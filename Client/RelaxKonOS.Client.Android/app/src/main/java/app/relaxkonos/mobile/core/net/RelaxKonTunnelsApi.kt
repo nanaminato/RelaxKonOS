@@ -1,0 +1,89 @@
+package app.relaxkonos.mobile.core.net
+
+import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.execute
+import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.requestEmptyResponse
+import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.webPublishingCall
+import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.webPublishingRead
+
+interface RelaxKonTunnelsGateway {
+    suspend fun tailscaleStatus(serverUrl: String, accessToken: String): ApiResult<TailscaleStatus>
+    suspend fun prepareTailscaleLogin(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginOperation>
+    suspend fun executeTailscaleLogin(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginOperation>
+    suspend fun tailscaleLoginOperation(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginOperation>
+    suspend fun tailscaleLoginChallenge(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginChallenge>
+    suspend fun tailscaleLoginRecovery(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginRecovery>
+    suspend fun closeTailscaleLogin(serverUrl: String, accessToken: String, id: String, revision: String): ApiResult<TailscaleLoginOperation>
+    suspend fun tailscaleControl(serverUrl: String, accessToken: String): ApiResult<TailscaleControl>
+    suspend fun prepareTailscale(serverUrl: String, accessToken: String, request: TailscalePlanRequest): ApiResult<TailscaleOperation>
+    suspend fun executeTailscale(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleOperation>
+    suspend fun tailscaleOperation(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleOperation>
+    suspend fun tailscaleRecovery(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleRecovery>
+    suspend fun closeTailscale(serverUrl: String, accessToken: String, id: String, revision: String): ApiResult<TailscaleOperation>
+
+    suspend fun managedFrps(serverUrl: String, accessToken: String): ApiResult<ManagedFrps>
+    suspend fun managedFrpsEditing(serverUrl: String, accessToken: String): ApiResult<ManagedFrpsEditing>
+    suspend fun saveManagedFrps(serverUrl: String, accessToken: String, request: ManagedFrpsRequest): ApiResult<ManagedFrps>
+    suspend fun startManagedFrps(serverUrl: String, accessToken: String): ApiResult<TunnelResult>
+    suspend fun stopManagedFrps(serverUrl: String, accessToken: String): ApiResult<TunnelResult>
+    suspend fun managedFrpsLogs(serverUrl: String, accessToken: String): ApiResult<List<TunnelLog>>
+    suspend fun managedFrpsAudit(serverUrl: String, accessToken: String): ApiResult<List<TunnelAudit>>
+    suspend fun tunnelProfiles(serverUrl: String, accessToken: String): ApiResult<List<TunnelProfile>>
+    suspend fun tunnelDefinitions(serverUrl: String, accessToken: String): ApiResult<List<TunnelDefinition>>
+    suspend fun tunnelRuntime(serverUrl: String, accessToken: String): ApiResult<TunnelRuntime>
+    suspend fun tunnelRuntimeDownload(serverUrl: String, accessToken: String, version: String): ApiResult<TunnelRuntimeDownload>
+    suspend fun detectTunnelRuntime(serverUrl: String, accessToken: String, path: String): ApiResult<TunnelRuntime>
+    suspend fun saveTunnelProfile(serverUrl: String, accessToken: String, id: String?, request: TunnelProfileRequest): ApiResult<TunnelProfile>
+    suspend fun deleteTunnelProfile(serverUrl: String, accessToken: String, id: String): ApiResult<Unit>
+    suspend fun setTunnelToken(serverUrl: String, accessToken: String, id: String, secret: String): ApiResult<Unit>
+    suspend fun saveTunnelDefinition(serverUrl: String, accessToken: String, id: String?, request: TunnelDefinitionRequest): ApiResult<TunnelDefinition>
+    suspend fun deleteTunnelDefinition(serverUrl: String, accessToken: String, id: String): ApiResult<Unit>
+    suspend fun applyTunnelProfile(serverUrl: String, accessToken: String, id: String): ApiResult<TunnelResult>
+    suspend fun stopTunnelProfile(serverUrl: String, accessToken: String, id: String): ApiResult<TunnelResult>
+    suspend fun tunnelLogs(serverUrl: String, accessToken: String, id: String): ApiResult<List<TunnelLog>>
+}
+
+internal object RelaxKonTunnelsApi : RelaxKonTunnelsGateway {
+    override suspend fun tailscaleStatus(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, TailscaleWire.STATUS, TailscaleWire::status)
+    override suspend fun prepareTailscaleLogin(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginOperation> {
+        TailscaleWire.id(id)
+        return webPublishingCall("POST",serverUrl,accessToken,TailscaleLoginWire.OPERATIONS,JsonBody().string("operationId",id),TailscaleLoginWire::operation)
+    }
+    override suspend fun executeTailscaleLogin(serverUrl: String, accessToken: String, id: String) = webPublishingCall("POST",serverUrl,accessToken,TailscaleLoginWire.route(id)+"/execute",JsonBody().raw("confirmed","true"),TailscaleLoginWire::operation)
+    override suspend fun tailscaleLoginOperation(serverUrl: String, accessToken: String, id: String) = webPublishingRead(serverUrl,accessToken,TailscaleLoginWire.route(id),TailscaleLoginWire::operation)
+    override suspend fun tailscaleLoginChallenge(serverUrl: String, accessToken: String, id: String) = webPublishingRead(serverUrl,accessToken,TailscaleLoginWire.route(id)+"/challenge",TailscaleLoginWire::challenge)
+    override suspend fun tailscaleLoginRecovery(serverUrl: String, accessToken: String, id: String) = webPublishingRead(serverUrl,accessToken,TailscaleLoginWire.route(id)+"/recovery",TailscaleLoginWire::recovery)
+    override suspend fun closeTailscaleLogin(serverUrl: String, accessToken: String, id: String, revision: String): ApiResult<TailscaleLoginOperation> {
+        TailscaleWire.revision(revision)
+        return webPublishingCall("POST",serverUrl,accessToken,TailscaleLoginWire.route(id)+"/recovery/close",JsonBody().string("operationId",id).string("expectedRevision",revision).raw("confirmed","true"),TailscaleLoginWire::operation)
+    }
+    override suspend fun tailscaleControl(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, TailscaleWire.ROOT + "/control", TailscaleWire::control)
+    override suspend fun prepareTailscale(serverUrl: String, accessToken: String, request: TailscalePlanRequest) = webPublishingCall("POST",serverUrl,accessToken,TailscaleWire.ROOT + "/operations",request.body(),TailscaleWire::operation)
+    override suspend fun executeTailscale(serverUrl: String, accessToken: String, id: String) = webPublishingCall("POST",serverUrl,accessToken,TailscaleWire.operationRoute(id) + "/execute",JsonBody().raw("confirmed","true"),TailscaleWire::operation)
+    override suspend fun tailscaleOperation(serverUrl: String, accessToken: String, id: String) = webPublishingRead(serverUrl,accessToken,TailscaleWire.operationRoute(id),TailscaleWire::operation)
+    override suspend fun tailscaleRecovery(serverUrl: String, accessToken: String, id: String) = webPublishingRead(serverUrl,accessToken,TailscaleWire.operationRoute(id) + "/recovery",TailscaleWire::recovery)
+    override suspend fun closeTailscale(serverUrl: String, accessToken: String, id: String, revision: String): ApiResult<TailscaleOperation> {
+        TailscaleWire.revision(revision)
+        return webPublishingCall("POST",serverUrl,accessToken,TailscaleWire.operationRoute(id) + "/recovery/close",JsonBody().string("operationId",id).string("expectedRevision",revision).raw("confirmed","true"),TailscaleWire::operation)
+    }
+
+    override suspend fun managedFrps(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, ManagedFrpsRoutes.ROOT, ManagedFrpsWire::configuration)
+    override suspend fun managedFrpsEditing(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, ManagedFrpsRoutes.EDITOR, ManagedFrpsWire::editing)
+    override suspend fun saveManagedFrps(serverUrl: String, accessToken: String, request: ManagedFrpsRequest) = webPublishingCall("PUT", serverUrl, ManagedFrpsRoutes.ROOT, accessToken, request.body(), ManagedFrpsWire::configuration)
+    override suspend fun startManagedFrps(serverUrl: String, accessToken: String) = webPublishingCall("POST", serverUrl, ManagedFrpsRoutes.START, accessToken, JsonBody(), TunnelWire::result)
+    override suspend fun stopManagedFrps(serverUrl: String, accessToken: String) = webPublishingCall("POST", serverUrl, ManagedFrpsRoutes.STOP, accessToken, JsonBody(), TunnelWire::result)
+    override suspend fun managedFrpsLogs(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, ManagedFrpsRoutes.LOGS, TunnelWire::logs)
+    override suspend fun managedFrpsAudit(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, ManagedFrpsRoutes.AUDIT, ManagedFrpsWire::audit)
+    override suspend fun tunnelProfiles(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, TunnelRoutes.PROFILES, TunnelWire::profiles)
+    override suspend fun tunnelDefinitions(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, TunnelRoutes.ROOT, TunnelWire::definitions)
+    override suspend fun tunnelRuntime(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, TunnelRoutes.RUNTIME, TunnelWire::runtime)
+    override suspend fun tunnelRuntimeDownload(serverUrl: String, accessToken: String, version: String) = webPublishingRead(serverUrl, accessToken, TunnelRoutes.download(version), TunnelWire::download)
+    override suspend fun detectTunnelRuntime(serverUrl: String, accessToken: String, path: String) = webPublishingCall("POST", serverUrl, TunnelRoutes.DETECT, accessToken, JsonBody().string("executablePath", path), TunnelWire::runtime)
+    override suspend fun saveTunnelProfile(serverUrl: String, accessToken: String, id: String?, request: TunnelProfileRequest) = webPublishingCall(if (id == null) "POST" else "PUT", serverUrl, id?.let(TunnelRoutes::profile) ?: TunnelRoutes.PROFILES, accessToken, request.body(), TunnelWire::profile)
+    override suspend fun deleteTunnelProfile(serverUrl: String, accessToken: String, id: String) = requestEmptyResponse("DELETE", serverUrl, accessToken, TunnelRoutes.profile(id))
+    override suspend fun setTunnelToken(serverUrl: String, accessToken: String, id: String, secret: String) = requestEmptyResponse("PUT", serverUrl, accessToken, TunnelRoutes.token(id), JsonBody().string("token", secret))
+    override suspend fun saveTunnelDefinition(serverUrl: String, accessToken: String, id: String?, request: TunnelDefinitionRequest) = webPublishingCall(if (id == null) "POST" else "PUT", serverUrl, id?.let(TunnelRoutes::definition) ?: TunnelRoutes.ROOT, accessToken, request.body(), TunnelWire::definition)
+    override suspend fun deleteTunnelDefinition(serverUrl: String, accessToken: String, id: String) = requestEmptyResponse("DELETE", serverUrl, accessToken, TunnelRoutes.definition(id))
+    override suspend fun applyTunnelProfile(serverUrl: String, accessToken: String, id: String) = webPublishingCall("POST", serverUrl, TunnelRoutes.apply(id), accessToken, JsonBody(), TunnelWire::result)
+    override suspend fun stopTunnelProfile(serverUrl: String, accessToken: String, id: String) = webPublishingCall("POST", serverUrl, TunnelRoutes.stop(id), accessToken, JsonBody(), TunnelWire::result)
+    override suspend fun tunnelLogs(serverUrl: String, accessToken: String, id: String) = webPublishingRead(serverUrl, accessToken, TunnelRoutes.logs(id), TunnelWire::logs)
+}

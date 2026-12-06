@@ -1,0 +1,680 @@
+using Avalonia.Reactive;
+using RelaxKonOS.Core.Applications;
+using Avalonia.VisualTree;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
+using Avalonia.Data.Converters;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using RelaxKonOS.Client.Localization;
+using RelaxKonOS.Client.Services;
+using RelaxKonOS.Client.ViewModels.Shell;
+using Microsoft.Extensions.DependencyInjection;
+using RelaxKonOS.AppSDK;
+using RelaxKonOS.Shell;
+using RelaxKonOS.WindowManager;
+using RelaxKonOS.UI.Themes;
+using VectorPath = Avalonia.Controls.Shapes.Path;
+
+namespace RelaxKonOS.Client.Views.Shell;
+
+/// <summary>
+/// Shared launcher primitives. Each concrete shell builds its own root layout; this type never
+/// wraps or instantiates the retired DesktopShellView style-only presentation.
+/// </summary>
+public abstract class LauncherDesktopShellBase : IDesktopShell
+{
+    protected readonly Grid _root = new();
+    private readonly Canvas _windowHost = new() { ClipToBounds = true };
+    private readonly Canvas _fullScreenHost = new() { ClipToBounds = true, IsHitTestVisible = false };
+    private readonly Panel _overlayHost = new() { IsHitTestVisible = false };
+    private readonly Border _backdrop = new() { Background = Brushes.Transparent };
+    private ShellPresentationContext? _context;
+    private DesktopShellViewModel? _vm;
+    private System.ComponentModel.PropertyChangedEventHandler? _wallpaperChanged;
+    private LocalizationService? _localization;
+    private EventHandler<SystemLanguageChangedEventArgs>? _languageChanged;
+    private Window? _topLevel;
+    private readonly List<IDisposable> _ownedIcons = [];
+    private static readonly object DesktopEntryMarker = new();
+
+    /// <summary>
+    /// Desktop icon names are narrow, so a long name is shortened with a character-based trailing
+    /// ellipsis. The tooltip always carries the untouched name, so nothing is silently lost.
+    /// </summary>
+    private static readonly TextTrimming DesktopNameTrimming = new TextTrailingTrimming("…", isWordBased: false);
+
+    protected LauncherDesktopShellBase(ShellDescriptor descriptor) => Descriptor = descriptor;
+    public ShellDescriptor Descriptor { get; }
+    public Control View => _root;
+
+    public Task InitializeAsync(ShellPresentationContext context, CancellationToken cancellationToken)
+    {
+        _context = context;
+        _vm = context.State.Snapshot as DesktopShellViewModel
+            ?? throw new InvalidOperationException("The client did not publish a desktop workspace state.");
+        _root.DataContext = _vm;
+        _root.PointerPressed += OnRootPointerPressed;
+        _root.DetachedFromVisualTree += OnDetachedFromVisualTree;
+        _root.Background = _vm.Settings.CurrentWallpaper;
+        _wallpaperChanged = (_, args) =>
+        {
+            if (args.PropertyName is null or nameof(ShellSettings.CurrentWallpaper))
+                _root.Background = _vm?.Settings.CurrentWallpaper;
+        };
+        _vm.Settings.PropertyChanged += _wallpaperChanged;
+        _localization = App.Services.GetRequiredService<LocalizationService>();
+        _languageChanged = (_, _) =>
+        {
+            if (_vm is not null)
+                _backdrop.ContextMenu = CreateDesktopContextMenu(_vm);
+        };
+        _localization.LanguageChanged += _languageChanged;
+        BuildLayout(_vm);
+        // Full-screen windows and system dialogs must cover every launcher chrome, rather than
+        // merely the regular work area that deliberately avoids a taskbar or Dock.
+        Grid.SetRowSpan(_fullScreenHost, Math.Max(1, _root.RowDefinitions.Count));
+        Grid.SetColumnSpan(_fullScreenHost, Math.Max(1, _root.ColumnDefinitions.Count));
+        Grid.SetRowSpan(_overlayHost, Math.Max(1, _root.RowDefinitions.Count));
+        Grid.SetColumnSpan(_overlayHost, Math.Max(1, _root.ColumnDefinitions.Count));
+        _root.Children.Add(_fullScreenHost);
+        _root.Children.Add(_overlayHost);
+        _windowHost.SizeChanged += (_, _) => ReportWorkArea();
+        _fullScreenHost.SizeChanged += (_, _) => ReportWorkArea();
+        context.Surfaces.Register(new ShellSurfaces(_windowHost, _fullScreenHost, _overlayHost, _backdrop));
+        return Task.CompletedTask;
+    }
+
+    public virtual Task ActivateAsync(CancellationToken cancellationToken)
+    {
+        TrackTopLevelActivation();
+        ReportWorkArea();
+        return Task.CompletedTask;
+    }
+
+    public virtual Task DeactivateAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public virtual ValueTask DisposeAsync()
+    {
+        if (_vm is not null && _wallpaperChanged is not null)
+            _vm.Settings.PropertyChanged -= _wallpaperChanged;
+        if (_localization is not null && _languageChanged is not null)
+            _localization.LanguageChanged -= _languageChanged;
+        _root.PointerPressed -= OnRootPointerPressed;
+        _root.DetachedFromVisualTree -= OnDetachedFromVisualTree;
+        if (_topLevel is not null) _topLevel.Deactivated -= OnTopLevelDeactivated;
+        _topLevel = null;
+        _wallpaperChanged = null;
+        _languageChanged = null;
+        _localization = null;
+        _context = null;
+        _vm = null;
+        foreach (var icon in _ownedIcons) icon.Dispose();
+        _ownedIcons.Clear();
+        return ValueTask.CompletedTask;
+    }
+
+    protected IImage? LoadDockIcon(string iconName)
+    {
+        var image = AppIconImageLoader.Load($"avares://RelaxKonOS.Client/Assets/AppIcons/{iconName}.png");
+        if (image is IDisposable owned) _ownedIcons.Add(owned);
+        return image;
+    }
+
+    protected abstract void BuildLayout(DesktopShellViewModel vm);
+
+    private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (_topLevel is not null) _topLevel.Deactivated -= OnTopLevelDeactivated;
+        _topLevel = null;
+    }
+
+    /// <summary>
+    /// Shell-facing host commands, available once the shell has been initialized. A shell may only
+    /// ask the host to act; it can never reach the window manager or the system UI layer directly.
+    /// </summary>
+    protected IShellActions? Actions => _context?.Actions;
+
+    protected Control Desktop(DesktopShellViewModel vm)
+    {
+        var workspace = new Grid { ClipToBounds = true };
+        _backdrop.ContextMenu = CreateDesktopContextMenu(vm);
+        _backdrop.Focusable = true;
+        _backdrop.PointerPressed += (_, args) =>
+        {
+            if (args.GetCurrentPoint(_backdrop).Properties.IsLeftButtonPressed) _backdrop.Focus();
+        };
+        _backdrop.KeyBindings.Add(new KeyBinding
+        {
+            Command = vm.PasteDesktopCommand,
+            Gesture = KeyGesture.Parse("Ctrl+V"),
+        });
+        workspace.KeyBindings.Add(new KeyBinding
+        {
+            Command = vm.OpenDesktopDisplaySettingsCommand,
+            Gesture = KeyGesture.Parse("Ctrl+Shift+D"),
+        });
+        workspace.Children.Add(_backdrop);
+        var icons = new ItemsControl
+        {
+            Margin = this is MacosLikeDesktopShell ? new Thickness(14, 14, 14, 88) : new Thickness(14),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new DesktopIconPanel(this is MacosLikeDesktopShell)),
+            ItemTemplate = new FuncDataTemplate<object>((item, _) => Icon(vm, item)),
+        };
+        icons.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.DesktopItems)));
+        icons.Bind(Visual.IsVisibleProperty, new Binding(nameof(vm.AreDesktopIconsVisible)));
+        workspace.Children.Add(icons);
+        if (this is MacosLikeDesktopShell) _windowHost.Margin = new Thickness(0, 0, 0, 88);
+        InstallDesktopSelection(workspace, icons, vm);
+        workspace.Children.Add(_windowHost);
+        return workspace;
+    }
+
+    private static void ActivateDesktopItem(DesktopShellViewModel vm, object item)
+    {
+        switch (item)
+        {
+            case AppEntryViewModel app: app.LaunchCommand.Execute(null); break;
+            case ShortcutEntryViewModel shortcut: shortcut.ActivateCommand.Execute(null); break;
+            case DesktopFileEntryViewModel file: vm.OpenDesktopEntryCommand.Execute(file); break;
+        }
+    }
+
+    private void InstallDesktopSelection(Grid workspace, ItemsControl icons, DesktopShellViewModel vm)
+    {
+        // A non-interactive overlay above icons, below managed windows; coordinates remain local
+        // to the desktop work area in every shell and at every display scale.
+        var overlay = new Canvas { IsHitTestVisible = false };
+        var rectangle = new Border { IsVisible = false, BorderThickness = new Thickness(1) };
+        ThemeResources.Bind(rectangle, Border.BackgroundProperty, "DesktopIconSelectedBrush");
+        ThemeResources.Bind(rectangle, Border.BorderBrushProperty, "AccentBrush");
+        overlay.Children.Add(rectangle);
+        workspace.Children.Add(overlay);
+        Point? origin = null;
+        IPointer? selectionPointer = null;
+        object[] initial = [];
+        bool dragging = false;
+        void Finish()
+        {
+            origin = null;
+            dragging = false;
+            rectangle.IsVisible = false;
+            var captured = selectionPointer;
+            selectionPointer = null;
+            captured?.Capture(null);
+        }
+        workspace.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (!e.GetCurrentPoint(workspace).Properties.IsLeftButtonPressed) return;
+            // Only empty desktop starts a marquee. Windows, menus, and icon presses retain their input.
+            if (!ReferenceEquals(e.Source, _backdrop) && !ReferenceEquals(e.Source, icons) &&
+                e.Source is not DesktopIconPanel) return;
+            initial = vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).ToArray();
+            if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) == 0)
+            {
+                initial = [];
+                vm.ClearDesktopSelectionCommand.Execute(null);
+            }
+            origin = e.GetPosition(workspace);
+            _backdrop.Focus();
+            selectionPointer = e.Pointer;
+            e.Pointer.Capture(workspace);
+            e.Handled = true;
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+        workspace.PointerMoved += (_, e) =>
+        {
+            if (origin is not { } start) return;
+            var position = e.GetPosition(workspace);
+            var bounds = new Rect(start, position).Normalize();
+            if (!dragging && bounds.Width < 4 && bounds.Height < 4) return;
+            dragging = true;
+            rectangle.IsVisible = true;
+            Canvas.SetLeft(rectangle, bounds.X);
+            Canvas.SetTop(rectangle, bounds.Y);
+            rectangle.Width = bounds.Width;
+            rectangle.Height = bounds.Height;
+            var hits = icons.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.IsEffectivelyVisible && ReferenceEquals(button.Tag, DesktopEntryMarker))
+                .Where(button => button.TranslatePoint(default, workspace) is { } point &&
+                    bounds.Intersects(new Rect(point, button.Bounds.Size)))
+                .Select(button => button.DataContext).OfType<object>();
+            vm.SetDesktopSelection(initial.Concat(hits));
+            e.Handled = true;
+        };
+        workspace.PointerReleased += (_, e) =>
+        {
+            if (origin is null) return;
+            Finish();
+            e.Pointer.Capture(null);
+            e.Handled = true;
+        };
+        workspace.PointerCaptureLost += (_, _) => Finish();
+        workspace.KeyDown += (_, e) =>
+        {
+            if (e.Handled || e.Source is Visual source && (ReferenceEquals(source, _windowHost) || source.GetVisualAncestors().Contains(_windowHost))) return;
+            if (e.Key == Key.Escape)
+            {
+                Finish();
+                vm.ClearDesktopSelectionCommand.Execute(null);
+                e.Handled = true;
+            }
+            else if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 && e.Key is Key.C or Key.X)
+            {
+                var file = vm.DesktopFiles.FirstOrDefault(item => item.IsDesktopSelected);
+                if (file is not null)
+                    (e.Key == Key.C ? vm.CopyDesktopEntryCommand : vm.CutDesktopEntryCommand).Execute(file);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Delete)
+            {
+                vm.DeleteDesktopItemsCommand.Execute(null);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.F2)
+            {
+                var selected = vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).ToArray();
+                if (selected.Length == 1 && selected[0] is DesktopFileEntryViewModel file)
+                    vm.RenameDesktopEntryCommand.Execute(file);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.A && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
+            {
+                if (vm.AreDesktopIconsVisible) vm.SetDesktopSelection(vm.DesktopItems);
+                e.Handled = true;
+            }
+        };
+    }
+
+    /// <summary>
+    /// Default desktop context menu, shared by shells that do not provide a platform-specific
+    /// interaction model. Built-in shells may override this while retaining the same commands.
+    /// </summary>
+    protected virtual ContextMenu CreateDesktopContextMenu(DesktopShellViewModel vm)
+    {
+        var view = new MenuItem { Header = LocalizedText.Get("common.view", "View") };
+        view.ItemsSource = new object[] { DesktopIconsToggle(vm) };
+
+        return new ContextMenu
+        {
+            ItemsSource = new object[]
+            {
+                view,
+                new MenuItem { Header = LocalizedText.Get("common.refresh", "Refresh"), Command = vm.RefreshDesktopCommand },
+                new MenuItem { Header = LocalizedText.Get("common.paste", "Paste"), IsVisible = vm.IsWorkspaceDesktop, Command = vm.PasteDesktopCommand, InputGesture = KeyGesture.Parse("Ctrl+V") },
+                new Separator(),
+                new MenuItem
+                {
+                    Header = LocalizedText.Get("shell.desktop_display.configure_ellipsis", "Configure desktop display..."),
+                    IsVisible = vm.IsWorkspaceDesktop, Command = vm.OpenDesktopDisplaySettingsCommand,
+                    InputGesture = KeyGesture.Parse("Ctrl+Shift+D"),
+                },
+                new Separator(),
+                new MenuItem { Header = LocalizedText.Get("shell.desktop.context.open_folder", "Open desktop folder"), IsVisible = vm.IsWorkspaceDesktop, Command = vm.OpenDesktopFolderCommand },
+                new MenuItem { Header = LocalizedText.Get("shell.desktop.context.open_explorer", "Open File Explorer"), Command = vm.OpenFileExplorerCommand },
+                new MenuItem { Header = LocalizedText.Get("shell.desktop.context.open_terminal", "Open Terminal"), Command = vm.OpenTerminalCommand },
+                new Separator(),
+                new MenuItem { Header = LocalizedText.Get("settings.page.personalization", "Personalization"), Command = vm.OpenPersonalizationCommand },
+            },
+        };
+    }
+
+    protected static MenuItem DesktopIconsToggle(DesktopShellViewModel vm)
+    {
+        var showIcons = new MenuItem
+        {
+            Header = LocalizedText.Get("shell.desktop.context.show_icons", "Show desktop icons"),
+            ToggleType = MenuItemToggleType.CheckBox,
+        };
+        // Context menus are detached from the visual tree, so this must use an explicit source
+        // rather than relying on inherited DataContext. Otherwise the menu can hide icons but
+        // cannot reliably turn them back on.
+        showIcons.Bind(MenuItem.IsCheckedProperty, new Binding(nameof(vm.AreDesktopIconsVisible))
+        {
+            Source = vm,
+            Mode = BindingMode.TwoWay,
+        });
+        return showIcons;
+    }
+
+    protected static Control AppLabelWithAvailability(TextBlock name, AppEntryViewModel app, double width = double.PositiveInfinity)
+    {
+        if (!app.HasAvailabilityBadge) return name;
+        var status = new TextBlock { Text = app.AvailabilityText.Resolve(), FontSize = 10, MaxWidth = width,
+            TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = name.HorizontalAlignment };
+        if (name.Classes.Contains("desktop-label"))
+        {
+            status.Classes.Add("desktop-label");
+            ThemeResources.Bind(status, TextBlock.ForegroundProperty, "DesktopItemLabelForegroundBrush");
+        }
+        else ThemeResources.Bind(status, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        ToolTip.SetTip(status, app.AvailabilityText.Resolve());
+        return new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { name, status } };
+    }
+
+    protected Control Launcher(DesktopShellViewModel vm, string label)
+    {
+        var panel = new Border
+        {
+            Padding = new Thickness(10), IsVisible = false, Width = 310, MaxHeight = 460,
+        };
+        ThemeResources.BindSurface(panel, "SurfaceRaisedBrush", borderKey: "BorderDefaultBrush",
+            borderThicknessKey: "ControlBorderThickness", cornerRadiusKey: "OverlayCornerRadius");
+        panel.Bind(Visual.IsVisibleProperty, new Binding(nameof(vm.IsStartOpen)));
+        var stack = new StackPanel { Spacing = 6 };
+        var title = new TextBlock { Text = label, FontWeight = FontWeight.SemiBold, FontSize = 15 };
+        ThemeResources.Bind(title, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        stack.Children.Add(title);
+        var apps = new ItemsControl
+        {
+            ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) =>
+            {
+                var button = new Button
+                {
+                    Content = AppLabelWithAvailability(new TextBlock { Text = app.DisplayName }, app), Command = app.LaunchCommand, ContextMenu = ApplicationPinMenu(vm, app.Id), HorizontalContentAlignment = HorizontalAlignment.Left,
+                };
+                ThemeResources.Bind(button, Avalonia.Controls.Documents.TextElement.ForegroundProperty, "TextPrimaryBrush");
+                return button;
+            }),
+        };
+        apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartApps)));
+        stack.Children.Add(apps); panel.Child = stack;
+        return panel;
+    }
+
+    protected Control AppBar(DesktopShellViewModel vm, string launcherGlyph, bool vertical = false)
+    {
+        var bar = new Border
+        {
+            Padding = new Thickness(5),
+        };
+        ThemeResources.BindSurface(bar, "SurfaceRaisedBrush", borderKey: "BorderDefaultBrush", borderThicknessKey: "ControlBorderThickness");
+        var stack = new StackPanel { Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal, Spacing = 4 };
+        var launcherButton = new Button
+        {
+            Content = launcherGlyph, Command = vm.ToggleStartCommand, Width = 38, Height = 34,
+        };
+        ThemeResources.Bind(launcherButton, Avalonia.Controls.Documents.TextElement.ForegroundProperty, "TextPrimaryBrush");
+        ToolTip.SetTip(launcherButton, LocalizedText.Get("shell.launcher.applications", "Applications"));
+        stack.Children.Add(launcherButton);
+        var groups = new ItemsControl
+        {
+            ItemTemplate = new FuncDataTemplate<TaskbarGroupViewModel>((group, _) => TaskbarButton(vm, group)),
+        };
+        groups.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.TaskbarGroups)));
+        stack.Children.Add(groups);
+        var showDesktopButton = new Button { Content = "⌄", Command = vm.ShowDesktopCommand, Width = 34, Height = 34 };
+        ThemeResources.Bind(showDesktopButton, Avalonia.Controls.Documents.TextElement.ForegroundProperty, "TextPrimaryBrush");
+        ToolTip.SetTip(showDesktopButton, LocalizedText.Get("shell.launcher.show_desktop", "Show desktop"));
+        stack.Children.Add(showDesktopButton);
+        var clock = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0) };
+        clock.Bind(TextBlock.TextProperty, new Binding(nameof(vm.Clock)));
+        stack.Children.Add(clock);
+        bar.Child = stack;
+        return bar;
+    }
+
+    private static Control Icon(DesktopShellViewModel vm, object item)
+    {
+        var (name, glyph, image) = item switch
+        {
+            AppEntryViewModel app => (app.DisplayName, app.IconGlyph ?? "◼", app.IconImage),
+            DesktopFileEntryViewModel file => (file.DisplayName, file.IconGlyph, file.IconImage),
+            ShortcutEntryViewModel shortcut => (shortcut.DisplayName, shortcut.IconGlyph ?? "↗", null),
+            _ => (item.ToString() ?? string.Empty, "◼", null),
+        };
+        var content = new StackPanel { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center };
+        if (image is not null)
+            content.Children.Add(new Image { Source = image, Width = 48, Height = 48, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center });
+        else
+            content.Children.Add(new TextBlock { Text = glyph, FontSize = 42, Height = 48, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center });
+        var label = new TextBlock
+        {
+            Text = name, MaxWidth = 88, MaxLines = 2, TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center, TextTrimming = DesktopNameTrimming,
+        };
+        label.Classes.Add("desktop-label");
+        // Desktop icons are narrow, so a long name is shortened to a preview. The untouched name
+        // stays reachable from the tooltip rather than being silently lost to the ellipsis.
+        ToolTip.SetTip(label, name);
+        if (item is AppEntryViewModel or ShortcutEntryViewModel)
+        {
+            var artwork = content.Children[0];
+            content.Children.RemoveAt(0);
+            var badge = new Grid { Width = 48, Height = 48 };
+            badge.Children.Add(artwork);
+            badge.Children.Add(new Border
+            {
+                Background = Brushes.White, CornerRadius = new CornerRadius(2),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
+                Child = new TextBlock { Text = "↗", Foreground = Brushes.Black, FontSize = 13, Margin = new Thickness(1, 0) },
+            });
+            if (item is AppEntryViewModel { HasAvailabilityBadge: true } app)
+            {
+                var dependency = new Border { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                    CornerRadius = new CornerRadius(6), Padding = new Thickness(3, 0),
+                    Child = new TextBlock { Text = "•", FontSize = 14 } };
+                ThemeResources.BindSurface(dependency, "SurfaceRaisedBrush");
+                ToolTip.SetTip(dependency, app.AvailabilityText.Resolve());
+                badge.Children.Add(dependency);
+                ToolTip.SetTip(label, name + "\n" + app.AvailabilityText.Resolve());
+            }
+            content.Children.Insert(0, badge);
+        }
+        content.Children.Add(label);
+        var button = new Button { Content = content, Width = 96, Height = 98, Margin = new Thickness(3),
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            Tag = DesktopEntryMarker };
+        button.Classes.Add("desktop-shortcut");
+        button.BorderThickness = new Thickness(1);
+        button.Padding = new Thickness(5);
+        void UpdateSelection() => button.Classes.Set("selected", DesktopShellViewModel.IsDesktopItemSelected(item));
+        System.ComponentModel.PropertyChangedEventHandler selectionChanged = (_, args) =>
+        {
+            if (args.PropertyName == "IsDesktopSelected") UpdateSelection();
+        };
+        button.AttachedToVisualTree += (_, _) =>
+        {
+            ((System.ComponentModel.INotifyPropertyChanged)item).PropertyChanged += selectionChanged;
+            UpdateSelection();
+        };
+        button.DetachedFromVisualTree += (_, _) => ((System.ComponentModel.INotifyPropertyChanged)item).PropertyChanged -= selectionChanged;
+        UpdateSelection();
+        button.AddHandler(InputElement.PointerPressedEvent, (_, args) =>
+        {
+            var properties = args.GetCurrentPoint(button).Properties;
+            if (properties.IsLeftButtonPressed)
+            {
+                if ((args.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
+                    vm.ToggleDesktopSelection(item);
+                else if ((args.KeyModifiers & KeyModifiers.Shift) != 0)
+                    vm.SetDesktopSelection(vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).Append(item));
+                else vm.SelectDesktopItemCommand.Execute(item);
+            }
+            else if (properties.IsRightButtonPressed && !DesktopShellViewModel.IsDesktopItemSelected(item))
+                vm.SelectDesktopItemCommand.Execute(item);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+        button.DoubleTapped += (_, _) =>
+        {
+            switch (item)
+            {
+                case AppEntryViewModel app: app.LaunchCommand.Execute(null); break;
+                case DesktopFileEntryViewModel file: vm.OpenDesktopEntryCommand.Execute(file); break;
+                case ShortcutEntryViewModel shortcut: shortcut.ActivateCommand.Execute(null); break;
+            }
+        };
+        if (item is DesktopFileEntryViewModel entry)
+        {
+            button.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Ctrl+C"), Command = vm.CopyDesktopEntryCommand, CommandParameter = entry });
+            button.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Ctrl+X"), Command = vm.CutDesktopEntryCommand, CommandParameter = entry });
+            button.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Ctrl+V"), Command = vm.PasteDesktopCommand, CommandParameter = entry });
+        }
+        button.KeyDown += (_, args) =>
+        {
+            if (args.Key == Key.Enter)
+            {
+                ActivateDesktopItem(vm, item);
+                args.Handled = true;
+            }
+        };
+        var contextMenu = new ContextMenu();
+        contextMenu.Opening += (_, _) =>
+        {
+            var entries = CreateDesktopItemContextMenu(vm, item).ItemsSource!.Cast<object>().ToList();
+            if (item is ShortcutEntryViewModel && vm.DesktopSelectionFor(item).Length == 1 && vm.DesktopApplicationId(item) is { } appId)
+                entries.Add(new MenuItem { Header = LocalizedText.Get(vm.IsTaskbarPinned(appId) ? "shell.taskbar.unpin" : "shell.taskbar.pin"), Command = vm.ToggleTaskbarPinCommand, CommandParameter = appId });
+            contextMenu.ItemsSource = entries;
+        };
+        button.ContextMenu = contextMenu;
+        return button;
+    }
+
+    /// <summary>All built-in shells use the same item operations; only their desktop chrome differs.</summary>
+    private static ContextMenu CreateDesktopItemContextMenu(DesktopShellViewModel vm, object item)
+    {
+        var selected = vm.DesktopSelectionFor(item);
+        if (selected.Length > 1)
+        {
+            var multiple = new List<object>();
+            if (selected.All(value => value is DesktopFileEntryViewModel) && item is DesktopFileEntryViewModel first)
+            {
+                multiple.Add(new MenuItem { Header = LocalizedText.Get("common.cut", "Cut"), Command = vm.CutDesktopEntryCommand, CommandParameter = first });
+                multiple.Add(new MenuItem { Header = LocalizedText.Get("common.copy", "Copy"), Command = vm.CopyDesktopEntryCommand, CommandParameter = first });
+                multiple.Add(new Separator());
+            }
+            multiple.Add(new MenuItem { Header = LocalizedText.Get("common.delete", "Delete"), Command = vm.DeleteDesktopItemsCommand, CommandParameter = item });
+            return new ContextMenu { ItemsSource = multiple };
+        }
+        MenuItem Delete() => new() { Header = LocalizedText.Get("common.delete", "Delete"), Command = vm.DeleteDesktopItemsCommand, CommandParameter = item };
+        MenuItem Pin(AppId id) => new()
+        {
+            Header = LocalizedText.Get(vm.IsTaskbarPinned(id) ? "shell.taskbar.unpin" : "shell.taskbar.pin", vm.IsTaskbarPinned(id) ? "Unpin from taskbar" : "Pin to taskbar"),
+            Command = vm.ToggleTaskbarPinCommand, CommandParameter = id,
+        };
+        if (item is AppEntryViewModel app)
+            return new ContextMenu
+            {
+                ItemsSource = new object[]
+                {
+                    new MenuItem { Header = LocalizedText.Get("common.open", "Open"), Command = vm.OpenDesktopAppCommand, CommandParameter = app },
+                    new Separator(),
+                    new MenuItem { Header = LocalizedText.Get("shell.desktop.context.app_details", "App details"), Command = vm.ShowDesktopAppDetailsCommand, CommandParameter = app },
+                    Pin(app.Id), Delete(),
+                },
+            };
+
+        if (item is ShortcutEntryViewModel shortcut)
+            return new ContextMenu
+            {
+                ItemsSource = new object[]
+                {
+                    new MenuItem { Header = LocalizedText.Get("common.open", "Open"), Command = shortcut.ActivateCommand },
+                    new Separator(), Delete(),
+                },
+            };
+
+        if (item is not DesktopFileEntryViewModel file) return new ContextMenu();
+        var items = new List<object>
+        {
+            new MenuItem { Header = LocalizedText.Get("common.open", "Open"), Command = vm.OpenDesktopEntryCommand, CommandParameter = file },
+        };
+        if (!file.IsDirectory)
+            items.Add(new MenuItem { Header = LocalizedText.Get("explorer.open_with", "Open with..."), Command = vm.OpenDesktopEntryWithCommand, CommandParameter = file });
+        items.Add(new Separator());
+        items.Add(new MenuItem { Header = LocalizedText.Get("common.cut", "Cut"), Command = vm.CutDesktopEntryCommand, CommandParameter = file });
+        items.Add(new MenuItem { Header = LocalizedText.Get("common.copy", "Copy"), Command = vm.CopyDesktopEntryCommand, CommandParameter = file });
+        if (file.IsDirectory)
+            items.Add(new MenuItem { Header = LocalizedText.Get("common.paste", "Paste"), IsVisible = vm.IsWorkspaceDesktop, Command = vm.PasteDesktopCommand, CommandParameter = file });
+        items.Add(new Separator());
+        items.Add(new MenuItem { Header = LocalizedText.Get("common.delete", "Delete"), Command = vm.DeleteDesktopItemsCommand, CommandParameter = file });
+        items.Add(new MenuItem { Header = LocalizedText.Get("common.rename", "Rename"), Command = vm.RenameDesktopEntryCommand, CommandParameter = file });
+        items.Add(new Separator());
+        items.Add(new MenuItem { Header = LocalizedText.Get("shell.desktop.context.show_in_explorer", "Show in File Explorer"), Command = vm.ShowDesktopEntryInExplorerCommand, CommandParameter = file });
+        items.Add(new MenuItem { Header = LocalizedText.Get("explorer.properties", "Properties"), Command = vm.ShowDesktopEntryPropertiesCommand, CommandParameter = file });
+        return new ContextMenu { ItemsSource = items };
+    }
+
+    private void TrackTopLevelActivation()
+    {
+        var next = TopLevel.GetTopLevel(_root) as Window;
+        if (ReferenceEquals(_topLevel, next)) return;
+        if (_topLevel is not null) _topLevel.Deactivated -= OnTopLevelDeactivated;
+        _topLevel = next;
+        if (_topLevel is not null) _topLevel.Deactivated += OnTopLevelDeactivated;
+    }
+
+    private void OnTopLevelDeactivated(object? sender, EventArgs args) => _vm?.CloseStartCommand.Execute(null);
+
+    private void OnRootPointerPressed(object? sender, PointerPressedEventArgs args)
+    {
+        if (args.Handled) return;
+        // Selection belongs to the desktop surface: a press inside a managed window, on a desktop
+        // entry or on taskbar chrome must keep it. The backdrop is the only control that means
+        // "empty desktop", and it answers both buttons the way the platform does.
+        if (!ReferenceEquals(args.Source, _backdrop)) return;
+        _vm?.ClearDesktopSelectionCommand.Execute(null);
+    }
+
+    protected static Control GroupArtwork(TaskbarGroupViewModel group, double size)
+    {
+        var content = new Grid { Width = size, Height = size };
+        var image = new Image { Width = size, Height = size };
+        image.Bind(Image.SourceProperty, new Binding(nameof(group.IconImage)) { Source = group });
+        image.Bind(Visual.IsVisibleProperty, new Binding(nameof(group.HasIconImage)) { Source = group });
+        var glyph = new TextBlock { FontSize = size - 3, TextAlignment = TextAlignment.Center };
+        glyph.Bind(TextBlock.TextProperty, new Binding(nameof(group.IconGlyph)) { Source = group });
+        glyph.Bind(Visual.IsVisibleProperty, new Binding("!" + nameof(group.HasIconImage)) { Source = group });
+        ThemeResources.Bind(glyph, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        content.Children.Add(image);
+        content.Children.Add(glyph);
+        return content;
+    }
+
+    protected static ContextMenu ApplicationPinMenu(DesktopShellViewModel vm, AppId id)
+    {
+        var menu = new ContextMenu();
+        menu.Opening += (_, _) => menu.ItemsSource = new object[]
+        {
+            new MenuItem { Header = LocalizedText.Get(vm.IsTaskbarPinned(id) ? "shell.taskbar.unpin" : "shell.taskbar.pin"), Command = vm.ToggleTaskbarPinCommand, CommandParameter = id },
+        };
+        return menu;
+    }
+
+    protected static ContextMenu TaskbarContextMenu(DesktopShellViewModel vm, TaskbarGroupViewModel group)
+    {
+        var menu = new ContextMenu();
+        menu.Opening += (_, _) => menu.ItemsSource = new object[]
+        {
+            new MenuItem { Header = LocalizedText.Get(group.IsPinned ? "shell.taskbar.unpin" : "shell.taskbar.pin"), Command = vm.ToggleTaskbarPinCommand, CommandParameter = group.AppId },
+        };
+        return menu;
+    }
+
+    private static Button TaskbarButton(DesktopShellViewModel vm, TaskbarGroupViewModel group)
+    {
+        var glyph = group.IconGlyph ?? "◼";
+        var button = new Button
+        {
+            Command = vm.ToggleTaskbarGroupCommand, CommandParameter = group,
+            Width = 38, Height = 34, Padding = new Thickness(2),
+        };
+        ThemeResources.Bind(button, Avalonia.Controls.Documents.TextElement.ForegroundProperty, "TextPrimaryBrush");
+        button.ContextMenu = TaskbarContextMenu(vm, group);
+        ToolTip.SetTip(button, group.DisplayName);
+        button.Content = group.IconImage is { } image
+            ? new Image { Source = image, Width = 22, Height = 22 }
+            : new TextBlock { Text = glyph, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center };
+        return button;
+    }
+
+    private void ReportWorkArea()
+    {
+        if (_context is null) return;
+        var b = _windowHost.Bounds;
+        _context.Surfaces.UpdateWorkArea(new RelaxKonOS.Core.Primitives.Rect(0, 0, b.Width, b.Height));
+    }
+}

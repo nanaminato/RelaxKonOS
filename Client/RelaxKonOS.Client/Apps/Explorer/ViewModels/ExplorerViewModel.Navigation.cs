@@ -1,0 +1,494 @@
+using RelaxKonOS.UI.FileBrowser;
+using RelaxKonOS.UI.Imaging;
+// 数据流移植自 Jaya ExplorerViewModel / NavigationViewModel / AddressbarViewModel / ToolbarViewModel /
+// StatusbarViewModel（BSD-3），合并为单一 VM 适配 RelaxKonOS DI 约定（去 ServiceLocator/EventAggregator）。
+// Copyright (c) 2020, Rubal Walia. 原始许可见 LICENSE-jaya.txt 与 THIRD_PARTY_NOTICES.md。
+using System.IO;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using RelaxKonOS.Client.Localization;
+using RelaxKonOS.Client.Services.Auth;
+using RelaxKonOS.Client.Apps.Explorer.Models;
+using RelaxKonOS.Protocol.Files;
+
+namespace RelaxKonOS.Client.Apps.Explorer.ViewModels;
+
+public sealed partial class ExplorerViewModel
+{
+    private readonly DirectoryListingCache<DirectoryDto> _listingCache = new();
+    private string? _listingScope;
+    public Func<string?>? FileListCacheScope { get; set; }
+    public void InvalidateFileListCache()
+    {
+        _listingGeneration++; _listingCache.Clear();
+        if (IsShowingCachedFiles) { _directoryEntries.Clear(); ApplyEntryFilter(); }
+        IsShowingCachedFiles = false;
+    }
+    private long _listingGeneration;
+    private Task _cacheRefreshTask = Task.CompletedTask;
+    [ObservableProperty] private bool _fileListCacheEnabled;
+    [ObservableProperty] private bool _isShowingCachedFiles;
+    partial void OnFileListCacheEnabledChanged(bool value)
+    {
+        var refresh = IsShowingCachedFiles && !value;
+        _listingGeneration++; _listingCache.Clear(); IsShowingCachedFiles = false;
+        if (refresh) _ = RefreshAsync();
+    }
+    public bool CanGoBack => _historyIndex > 0;
+    public bool CanGoForward => _historyIndex < _history.Count - 1;
+    public bool CanGoUp => !string.IsNullOrEmpty(AddressbarPath);
+    // ---- 加载根 ----
+
+    public async Task LoadRootAsync()
+    {
+        IsBusy = true;
+        StatusText = LocalizedText.Ref("explorer.status.loading_navigation");
+        try
+        {
+            // Special locations are optional shortcuts. A root policy may deliberately deny the
+            // root-home shortcut while still allowing a drive listing through the read fallback;
+            // that must never erase the Computer navigation tree.
+            var specialTask = _client.GetSpecialLocationsAsync();
+            var drivesTask = _client.GetDrivesAsync();
+            var drives = GetNavigationDrives(await drivesTask);
+            IReadOnlyList<SpecialLocationDto> specials;
+            try { specials = await specialTask; }
+            catch { specials = []; }
+
+            Nodes.Clear();
+
+            // (1) 主目录组节点：静态填充快捷入口（不含 dummy child，叶子节点点击直接导航，不挂 ExpandRequested）。
+            // 与 Windows 11 File Explorer Home 节点行为一致：展开=精选快捷入口；点击组节点本身=导航到家目录（右侧网格列全部子项）。
+            var homeEntry = specials.FirstOrDefault(s => s.Kind == SpecialFolderKind.Home);
+            TreeNodeModel? homeGroup = null;
+            if (homeEntry is not null)
+            {
+                homeGroup = new TreeNodeModel(LocalizedText.Get("explorer.home"), homeEntry.Path, iconKind: TreeNodeIconKind.Home);
+                foreach (var s in specials.Where(s => s.Kind != SpecialFolderKind.Home))
+                {
+                    var icon = s.Kind switch
+                    {
+                        SpecialFolderKind.Desktop   => TreeNodeIconKind.Desktop,
+                        SpecialFolderKind.Documents => TreeNodeIconKind.Documents,
+                        SpecialFolderKind.Downloads => TreeNodeIconKind.Downloads,
+                        SpecialFolderKind.Pictures  => TreeNodeIconKind.Pictures,
+                        SpecialFolderKind.Music      => TreeNodeIconKind.Music,
+                        SpecialFolderKind.Videos     => TreeNodeIconKind.Videos,
+                        _ => TreeNodeIconKind.Folder
+                    };
+                    // 快捷入口叶子节点：不 AddDummyChild、不挂 ExpandRequested（点击直接导航）
+                    homeGroup.Children.Add(new TreeNodeModel(s.Name, s.Path, iconKind: icon));
+                }
+                Nodes.Add(homeGroup);
+            }
+
+            // (2) 此电脑节点：保留盘符列表 + dummy child 懒加载（与原 Jaya 逻辑一致）
+            var thisPc = new TreeNodeModel(LocalizedText.Get("explorer.computer"), null,
+                iconKind: TreeNodeIconKind.Computer, isComputer: true);
+            thisPc.ExpandRequested = OnNodeExpandRequested;
+            foreach (var d in drives)
+            {
+                var node = new TreeNodeModel(d.Name, d.Path,
+                    iconKind: TreeNodeIconKind.Drive, isDrive: true);
+                node.AddDummyChild();
+                node.ExpandRequested = OnNodeExpandRequested;
+                thisPc.Children.Add(node);
+            }
+            Nodes.Add(thisPc);
+
+
+            if (homeGroup is not null) homeGroup.IsExpanded = true;
+            thisPc.IsExpanded = true;
+            StatusText = LocalizedText.Ref("explorer.status.root_ready", drives.Count, specials.Count);
+        }
+        catch (Exception ex) { StatusText = LocalizedText.Ref("explorer.status.load_failed", ex.Message); }
+        finally { IsBusy = false; }
+        if (IsPickerMode && (_usageMemory is null || _usageMemory.IsCurrent))
+        {
+            var directory = _initialDirectory ?? _usageMemory?.Directory(_memoryPurpose + ":" + _pickerOptions!.Mode, true);
+            // Restore directly, bypassing the interactive elevation retry.
+            try
+            {
+                if (directory is not null && await NavigateToAsyncCore(directory)) return;
+            }
+            catch (Exception e) when (e is RelaxKonOSAuthException or HttpRequestException or IOException) { }
+            try
+            {
+                if (await NavigateToAsyncCore(Nodes.FirstOrDefault(n => n.IconKind == TreeNodeIconKind.Home)?.Path)) return;
+            }
+            catch (RelaxKonOSAuthException) { }
+            await NavigateToAsyncCore(null);
+        }
+    }
+
+    private async Task OnNodeExpandRequested(TreeNodeModel node)
+    {
+        if (node.IsComputer || string.IsNullOrEmpty(node.Path)) { node.MarkChildrenLoaded(); return; }
+        if (node.IsLoading) return;
+        node.IsLoading = true;
+        try
+        {
+            var dir = await _client.GetDirectoryAsync(node.Path);
+            node.Children.Clear();
+            foreach (var sub in dir.Directories)
+            {
+                var child = new TreeNodeModel(sub.Name, sub.Path, iconKind: TreeNodeIconKind.Folder);
+                child.AddDummyChild();
+                child.ExpandRequested = OnNodeExpandRequested;
+                node.Children.Add(child);
+            }
+            node.MarkChildrenLoaded();
+        }
+        catch (Exception ex)
+        {
+            // 展开操作由 TreeNodeModel 以 fire-and-forget 方式发起，不能让异常丢失，
+            // 否则权限、网络或服务端错误都会表现为一个无法展开的空节点。
+            StatusText = LocalizedText.Ref("explorer.status.path_load_failed", node.Path, ex.Message);
+        }
+        finally { node.IsLoading = false; }
+    }
+
+    partial void OnSelectedNodeChanged(TreeNodeModel? value)
+    {
+        // 同步设置 SelectedNode 时抑制反向导航（避免循环 + 重复历史入栈）
+        if (_isSyncingTreeSelection) return;
+        // Unloaded tree nodes contain a dummy child solely to show the expand glyph.
+        // Its path is null, which used to be interpreted as the Computer root and
+        // therefore replaced the current directory with the drive list.
+        if (value is null || value.IsPlaceholder) return;
+        if (value.IsNetwork)
+        {
+            // 网络占位：当前不实现浏览，仅状态栏提示，不导航
+            StatusText = LocalizedText.Ref("explorer.status.network_not_implemented");
+            return;
+        }
+        _ = value.IsComputer ? NavigateToAsync(null) : NavigateToAsync(value.Path);
+    }
+
+    partial void OnAddressbarPathChanged(string? value)
+    {
+        if (!_isSwitchingTabs && ActiveTab is { } tab) tab.Path = value;
+        // AddressbarPath is the committed location; the editable draft lives in AddressInput.
+        // Synchronize the tree after a successful directory load, not from property notifications.
+        GoUpCommand.NotifyCanExecuteChanged();
+        OpenTerminalCommand.NotifyCanExecuteChanged();
+        PasteCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanGoUp));
+    }
+
+    partial void OnSelectedEntryChanged(FileSystemEntryDto? value)
+    {
+        NotifySelectionCommands();
+        OpenTerminalCommand.NotifyCanExecuteChanged();
+        ConfirmPickerCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(HasSelection));
+        if (IsPickerMode && !AllowMultipleFiles)
+        {
+            SelectedEntries.Clear();
+            if (value is not null) SelectedEntries.Add(value);
+            UpdatePickerEntryName();
+        }
+    }
+
+    partial void OnIsBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanChangeTabs));
+        NewTabCommand.NotifyCanExecuteChanged();
+        CloseTabCommand.NotifyCanExecuteChanged();
+        SaveDefaultViewCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(HasSelection));
+        NotifySelectionCommands();
+        PasteCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnSelectedFilterChanged(ExplorerFileFilter? value)
+    {
+        if (_pickerInitialized && IsFilePickerMode && !IsBusy)
+            _ = RefreshAsync();
+    }
+
+    partial void OnPickerEntryNameChanged(string value)
+    {
+        if (_isUpdatingPickerText) return;
+        SelectedEntries.Clear();
+        ConfirmPickerCommand.NotifyCanExecuteChanged();
+    }
+
+    // ---- 导航 ----
+
+    public async Task NavigateToAsync(string? path)
+    {
+        if (_isSwitchingTabs) return;
+        bool navigated;
+        try
+        {
+            navigated = await NavigateToAsyncCore(path);
+        }
+        catch (RelaxKonOSAuthException ex) when (path is not null && ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
+        {
+            if (RequestFileElevationAsync is null || !await RequestFileElevationAsync(path, FileElevationCapability.Read)) return;
+            navigated = await NavigateToAsyncCore(path);
+        }
+        if (!navigated) return;
+        if (_historyIndex >= 0 && PathEquals(_history[_historyIndex], AddressbarPath)) return;
+        if (_historyIndex < _history.Count - 1)
+            _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
+        _history.Add(AddressbarPath);
+        _historyIndex = _history.Count - 1;
+        RefreshHistoryCommands();
+    }
+
+    private async Task<bool> NavigateToAsyncCore(string? path, bool batchRefresh = false, bool tabSwitch = false, bool forceRefresh = false)
+    {
+        // Keep the committed location and listing intact until the server accepts navigation.
+        // Ignore overlapping navigation while a request (including tree synchronization) is active.
+        if ((_isSwitchingTabs && !tabSwitch) || _isNavigating || _isRenameCommitInProgress || (IsBatchActive && !batchRefresh)) return false;
+        var scope = FileListCacheScope?.Invoke();
+        if (scope != _listingScope) { _listingScope = scope; _listingCache.Clear(); }
+        var generation = ++_listingGeneration;
+        if (batchRefresh) _listingCache.Clear();
+        if (FileListCacheEnabled && !forceRefresh && _listingCache.TryGet(path ?? "\0roots", out var cached))
+        {
+            ApplyCachedDirectory(cached);
+            _cacheRefreshTask = RevalidateDirectoryAsync(path, generation);
+            return true;
+        }
+        IsShowingCachedFiles = false;
+        _isNavigating = true;
+        var wasBusy = IsBusy;
+        IsBusy = true;
+        try
+        {
+            var loaded = new List<FileSystemEntryDto>();
+            string? confirmedPath;
+            string status;
+            if (path is null)
+            {
+                var drives = GetNavigationDrives(await _client.GetDrivesAsync());
+                if (FileListCacheScope?.Invoke() != scope) return false;
+                loaded.AddRange(drives.Select(ToDriveEntry));
+                if (FileListCacheEnabled) _listingCache.Put("\0roots", new DirectoryDto("", "", FileSystemEntryType.Drive,
+                    loaded.ToArray(), [], null, null), loaded.Count);
+                confirmedPath = null;
+                status = LocalizedText.Format("explorer.status.drives_ready", drives.Count);
+            }
+            else
+            {
+                var dir = await _client.GetDirectoryAsync(path);
+                if (FileListCacheScope?.Invoke() != scope) return false;
+                if (FileListCacheEnabled) _listingCache.Put(dir.Path, dir, dir.Directories.Count + dir.Files.Count);
+                loaded.AddRange(dir.Directories);
+                if (!IsFolderPickerMode)
+                    loaded.AddRange(dir.Files.Where(f => !IsFilePickerMode || MatchesSelectedFilter(f.Name, dir.Path))
+                        .Select(f => new FileSystemEntryDto(f.Path, f.Name, f.Size, FileSystemEntryType.File,
+                            f.Created, f.Modified, f.Accessed, f.IsHidden, f.IsSystem, f.MimeType)));
+                confirmedPath = dir.Path;
+                status = LocalizedText.Format("explorer.status.directory_ready", dir.Directories.Count, dir.Files.Count);
+            }
+            if (_usageMemory is not null && !_usageMemory.IsCurrent) return false;
+            var locationChanged = !PathEquals(AddressbarPath, confirmedPath);
+            CancelRename();
+            _directoryEntries.Clear();
+            _directoryEntries.AddRange(loaded);
+            AddressbarPath = confirmedPath;
+            AddressInput = confirmedPath;
+            IsEditingAddress = false;
+            if (locationChanged) SearchText = string.Empty;
+            ApplyEntryFilter();
+            UpdatePickerEntryName();
+            UpdateBreadcrumbs();
+            StatusText = status;
+            await SyncTreeSelectionAsync(confirmedPath);
+            return true;
+        }
+        catch (RelaxKonOSAuthException ex) when (ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
+        {
+            // The public navigation method turns this into a single administrator prompt and retry.
+            throw;
+        }
+        catch (Exception ex)
+        {
+            StatusText = LocalizedText.Ref("explorer.status.load_failed", ex.Message);
+            return false;
+        }
+        finally
+        {
+            _isNavigating = false;
+            IsBusy = wasBusy;
+        }
+    }
+
+    private void ApplyCachedDirectory(DirectoryDto directory)
+    {
+        var confirmedPath = directory.Path.Length == 0 ? null : directory.Path;
+        var changed = !PathEquals(AddressbarPath, confirmedPath);
+        CancelRename(); _directoryEntries.Clear(); _directoryEntries.AddRange(directory.Directories);
+        if (!IsFolderPickerMode) _directoryEntries.AddRange(directory.Files
+            .Where(file => !IsFilePickerMode || MatchesSelectedFilter(file.Name, directory.Path))
+            .Select(file => new FileSystemEntryDto(file.Path, file.Name, file.Size, FileSystemEntryType.File,
+                file.Created, file.Modified, file.Accessed, file.IsHidden, file.IsSystem, file.MimeType)));
+        AddressbarPath = AddressInput = confirmedPath; IsEditingAddress = false;
+        if (changed) SearchText = string.Empty;
+        ApplyEntryFilter(); UpdatePickerEntryName(); UpdateBreadcrumbs();
+        IsShowingCachedFiles = true;
+        StatusText = LocalizedText.Ref("explorer.cache.refreshing");
+    }
+
+    private async Task RevalidateDirectoryAsync(string? path, long generation)
+    {
+        var scope = _listingScope;
+        try
+        {
+            var directory = path is not null ? await _client.GetDirectoryAsync(path)
+                : new DirectoryDto("", "", FileSystemEntryType.Drive,
+                    GetNavigationDrives(await _client.GetDrivesAsync()).Select(ToDriveEntry).ToArray(), [], null, null);
+            if (_disposed || generation != _listingGeneration || FileListCacheScope?.Invoke() != scope || !FileListCacheEnabled || IsBusy || IsRenaming || IsBatchActive) return;
+            _listingCache.Put(path ?? "\0roots", directory, directory.Directories.Count + directory.Files.Count);
+            ApplyCachedDirectory(directory); IsShowingCachedFiles = false;
+            StatusText = path is null ? LocalizedText.Ref("explorer.status.drives_ready", directory.Directories.Count)
+                : LocalizedText.Ref("explorer.status.directory_ready", directory.Directories.Count, directory.Files.Count);
+            await SyncTreeSelectionAsync(path is null ? null : directory.Path);
+        }
+        catch (Exception error)
+        {
+            if (_disposed || generation != _listingGeneration || FileListCacheScope?.Invoke() != scope) return;
+            if (error is RelaxKonOSAuthException { Status: 401 or 403 })
+            { _listingCache.Clear(); _directoryEntries.Clear(); ApplyEntryFilter(); IsShowingCachedFiles = false; }
+            StatusText = LocalizedText.Ref("explorer.cache.refresh_failed", error.Message);
+        }
+    }
+
+    // ---- 树选中同步（防循环） ----
+
+    /// <summary>路径变化后反向同步树选中：找到对应节点，必要时逐级懒加载祖先，最终设 SelectedNode。
+    /// 失败不抛（找不到时保持原选中，不阻塞右侧网格已展示内容）。</summary>
+    private async Task SyncTreeSelectionAsync(string? path)
+    {
+        if (_isSyncingTreeSelection) return;
+        // 早退：当前已选中节点的 path 与目标一致（如树点击触发的导航场景，避免冗余查找）
+        if (SelectedNode is { } current && PathEquals(current.Path, path)) return;
+
+        _isSyncingTreeSelection = true;
+        try
+        {
+            var node = await FindAndExpandNodeAsync(path);
+            if (PathEquals(AddressbarPath, path) && node is not null && !ReferenceEquals(SelectedNode, node))
+                SelectedNode = node;   // 触发 OnSelectedNodeChanged，但被 _isSyncingTreeSelection 抑制
+        }
+        finally { _isSyncingTreeSelection = false; }
+    }
+
+    /// <summary>查找路径对应的树节点，必要时逐级懒加载祖先。返回 null 表示未找到（不抛）。</summary>
+    private async Task<TreeNodeModel?> FindAndExpandNodeAsync(string? path)
+    {
+        // null 路径 → 选 "此电脑" 节点（与 NavigateToAsync(null) 的盘符聚合视图对应）
+        if (string.IsNullOrEmpty(path))
+            return Nodes.FirstOrDefault(n => n.IsComputer);
+
+        // 1) 先在顶层根节点与其快捷入口叶子里精确匹配（O(1) 命中主目录组节点 / 桌面 / 文档等）
+        foreach (var root in Nodes)
+        {
+            if (!root.IsPlaceholder && PathEquals(root.Path, path))
+                return root;
+            foreach (var child in root.Children)
+                if (!child.IsPlaceholder && PathEquals(child.Path, path))
+                    return child;
+        }
+
+        // 2) 否则按路径分段从"此电脑"下的盘符节点下钻，逐级懒加载祖先
+        var thisPc = Nodes.FirstOrDefault(n => n.IsComputer);
+        if (thisPc is null) return null;
+        foreach (var drive in thisPc.Children)
+        {
+            if (drive.IsPlaceholder) continue;
+            // 仅当下钻起点是目标路径的祖先时才进入（避免对每个盘符都展开）
+            if (!ExplorerPath.IsAncestorOrEqual(drive.Path, path)) continue;
+            var found = await DescendAsync(drive, path);
+            if (found is not null) return found;
+        }
+        return null;
+
+        async Task<TreeNodeModel?> DescendAsync(TreeNodeModel start, string target)
+        {
+            var current = start;
+            while (current is not null && !PathEquals(current.Path, target))
+            {
+                // 若子节点未懒加载：直接调 OnNodeExpandRequested 并 await（绕过 IsExpanded setter 的 fire-and-forget）
+                if (!current.HasLoadedChildren && current.ExpandRequested is not null)
+                {
+                    await OnNodeExpandRequested(current);
+                    current.IsExpanded = true;   // 加载已完成，setter 检测 _hasLoadedChildren 不再 Invoke
+                }
+                current = current.Children.FirstOrDefault(c =>
+                    !c.IsPlaceholder && ExplorerPath.IsAncestorOrEqual(c.Path, target));
+            }
+            return PathEquals(current?.Path, target) ? current : null;
+        }
+    }
+
+    // ---- 路径规范化辅助 ----
+
+    private static bool PathEquals(string? a, string? b)
+        => ExplorerPath.Equal(a, b);
+
+    // The server filters pseudo mounts and evaluates access for the current session.
+    // Preserve independently browsable mounted disks rather than collapsing Linux to '/'.
+    private static IReadOnlyList<DriveDto> GetNavigationDrives(IReadOnlyList<DriveDto> drives)
+        => drives.Where(d => d.IsReady && d.IsBrowsable).ToArray();
+
+    private static FileSystemEntryDto ToDriveEntry(DriveDto drive)
+        => new(drive.Path, drive.Name, drive.TotalSize, FileSystemEntryType.Drive, null, null, null, false, false, null)
+        { AvailableFreeSpace = drive.AvailableFreeSpace };
+    [RelayCommand(CanExecute = nameof(CanGoBack))]
+    private async Task GoBackAsync()
+    {
+        if (!CanGoBack) return;
+        var index = _historyIndex - 1;
+        if (await NavigateToAsyncCore(_history[index])) _historyIndex = index;
+        RefreshHistoryCommands();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanGoForward))]
+    private async Task GoForwardAsync()
+    {
+        if (!CanGoForward) return;
+        var index = _historyIndex + 1;
+        if (await NavigateToAsyncCore(_history[index])) _historyIndex = index;
+        RefreshHistoryCommands();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanGoUp))]
+    private async Task GoUpAsync()
+    {
+        if (string.IsNullOrEmpty(AddressbarPath)) return;
+        var parent = ExplorerBreadcrumb.ParentPath(AddressbarPath);
+        await NavigateToAsync(string.IsNullOrEmpty(parent) ? null : parent);
+    }
+
+    [RelayCommand]
+    private async Task RefreshAsync()
+    {
+        _listingCache.Clear();
+        await NavigateToAsyncCore(_history.Count > 0 ? _history[_historyIndex] : AddressbarPath, forceRefresh: true);
+    }
+
+    /// <summary>地址栏回车跳转。</summary>
+    public async Task AddressbarGoAsync(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) { await NavigateToAsync(null); return; }
+        path = path.Trim();
+        if (ExplorerPath.IsWindows(path) && path.Length == 2) path += "\\";
+        if (!ExplorerPath.IsAbsolute(path) && !string.IsNullOrEmpty(AddressbarPath))
+            path = ExplorerPath.Resolve(AddressbarPath, path);
+        await NavigateToAsync(path);
+    }
+
+    private void RefreshHistoryCommands()
+    {
+        GoBackCommand.NotifyCanExecuteChanged();
+        GoForwardCommand.NotifyCanExecuteChanged();
+        GoUpCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanGoUp));
+    }
+}

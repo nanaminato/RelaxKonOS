@@ -1,0 +1,157 @@
+package app.relaxkonos.mobile.core.net
+
+import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.deploymentMutation
+import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.execute
+import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.webPublishingCall
+import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.webPublishingRead
+
+interface RelaxKonWebPublishingGateway {
+    suspend fun saveWebServerSite(serverUrl: String, accessToken: String, instanceId: String,
+        request: WebServerSiteRequest): ApiResult<WebServerSite>
+    suspend fun deleteWebServerSite(serverUrl: String, accessToken: String, instanceId: String, siteId: String,
+        expectedUpdatedAt: String): ApiResult<Unit>
+    suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>>
+    suspend fun webServerCandidates(serverUrl: String, accessToken: String): ApiResult<List<WebServerCandidate>>
+    suspend fun webServerInstallCatalog(serverUrl: String, accessToken: String): ApiResult<WebServerInstallCatalog>
+    suspend fun webServerInstallDownload(serverUrl: String, accessToken: String, version: String): ApiResult<WebServerInstallDownload>
+    suspend fun integrateWebServer(serverUrl: String, accessToken: String, candidateId: String, confirmed: Boolean,
+        idempotencyKey: String): ApiResult<WebServerOperation>
+    suspend fun webServerLifecycle(serverUrl: String, accessToken: String, instanceId: String, action: WebServerAction,
+        idempotencyKey: String): ApiResult<WebServerOperation>
+    suspend fun webServerOperation(serverUrl: String, accessToken: String, operationId: String): ApiResult<WebServerOperation>
+    suspend fun cancelWebServerOperation(serverUrl: String, accessToken: String, operationId: String,
+        idempotencyKey: String): ApiResult<WebServerOperation>
+
+    suspend fun webServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> = ApiResult.Transport("Web servers are unavailable.")
+    suspend fun webServerStatus(serverUrl: String, accessToken: String, instanceId: String): ApiResult<WebServerStatus> = ApiResult.Transport("Web server status is unavailable.")
+    /** A server-side syntax check: it does not write, reload, or start the web server. */
+    suspend fun webServerConfigTest(serverUrl: String, accessToken: String, instanceId: String): ApiResult<WebServerConfigTest> = ApiResult.Transport("Web server configuration diagnostics are unavailable.")
+    suspend fun webServerSites(serverUrl: String, accessToken: String, instanceId: String): ApiResult<List<WebServerSite>> = ApiResult.Transport("Web server sites are unavailable.")
+    suspend fun certificates(serverUrl: String, accessToken: String): ApiResult<List<ManagedCertificate>> = ApiResult.Transport("Certificates are unavailable.")
+
+    suspend fun certificate(serverUrl: String, accessToken: String, id: String): ApiResult<ManagedCertificate>
+    suspend fun kestrelCertificateDeployment(serverUrl: String, accessToken: String, id: String): ApiResult<KestrelCertificateDeployment>
+    suspend fun certificatePreflight(serverUrl: String, accessToken: String, domains: List<String>, challenge: CertificateChallenge): ApiResult<CertificatePreflight>
+    suspend fun certificateMutation(serverUrl: String, accessToken: String, action: CertificateAction, id: String?, body: JsonBody, idempotencyKey: String): ApiResult<CertificateOperation>
+    suspend fun certificateRecovery(serverUrl: String, accessToken: String, operationId: String,
+        action: CertificateRecoveryRead): ApiResult<CertificateRecoveryEvidence> = ApiResult.Transport(null)
+    suspend fun applyCertificateRecovery(serverUrl: String, accessToken: String, operationId: String,
+        planToken: String): ApiResult<CertificateRecoveryEvidence> = ApiResult.Transport(null)
+    suspend fun certificateOperation(serverUrl: String, accessToken: String, id: String): ApiResult<CertificateOperation>
+    suspend fun cancelCertificateOperation(serverUrl: String, accessToken: String, id: String): ApiResult<CertificateOperation>
+    suspend fun publishWebsite(serverUrl: String, accessToken: String, request: WebsitePublishRequest, idempotencyKey: String): ApiResult<WebsitePublicationOperation> = ApiResult.Transport("Website publishing is unavailable.")
+    suspend fun websitePublicationHistory(serverUrl: String, accessToken: String, applicationId: String): ApiResult<List<WebsitePublicationOperation>> = ApiResult.Transport("Website publishing history is unavailable.")
+    suspend fun recoverWebsiteBootstrap(serverUrl: String, accessToken: String, id: String, action: BootstrapRecovery): ApiResult<WebsitePublicationOperation> =
+        ApiResult.Transport(null)
+    suspend fun compensateWebServer(serverUrl: String, accessToken: String, operation: WebServerOperation): ApiResult<WebServerOperation> =
+        ApiResult.Transport(null)
+    suspend fun websitePublication(serverUrl: String, accessToken: String, operationId: String): ApiResult<WebsitePublicationOperation> = ApiResult.Transport("Website publishing operation is unavailable.")
+}
+
+internal object RelaxKonWebPublishingApi : RelaxKonWebPublishingGateway {
+    override suspend fun certificate(serverUrl: String, accessToken: String, id: String): ApiResult<ManagedCertificate> =
+        webPublishingCall("GET", serverUrl, CertificateRoutes.certificate(id), accessToken, null, CertificateWire::certificate)
+    override suspend fun kestrelCertificateDeployment(serverUrl: String, accessToken: String, id: String): ApiResult<KestrelCertificateDeployment> =
+        webPublishingCall("GET", serverUrl, CertificateRoutes.kestrel(id), accessToken, null, CertificateWire::kestrel)
+    override suspend fun certificatePreflight(serverUrl: String, accessToken: String, domains: List<String>, challenge: CertificateChallenge): ApiResult<CertificatePreflight> =
+        webPublishingCall("POST", serverUrl, CertificateRoutes.PREFLIGHT, accessToken,
+            JsonBody().raw("domains", org.json.JSONArray(domains).toString()).string("challengeType", challenge.wire), CertificateWire::preflight)
+    override suspend fun certificateMutation(serverUrl: String, accessToken: String, action: CertificateAction, id: String?, body: JsonBody,
+        idempotencyKey: String): ApiResult<CertificateOperation> = deploymentMutation(if (action == CertificateAction.Delete) "DELETE" else "POST",
+            serverUrl, CertificateRoutes.mutation(action, id), accessToken, body, idempotencyKey, CertificateWire::operation)
+    override suspend fun certificateRecovery(serverUrl: String, accessToken: String, operationId: String,
+        action: CertificateRecoveryRead): ApiResult<CertificateRecoveryEvidence> =
+        webPublishingRead(serverUrl, accessToken, CertificateRoutes.order(operationId) + action.path) {
+            CertificateWire.recovery(it, action.statusField)
+        }
+
+    override suspend fun applyCertificateRecovery(serverUrl: String, accessToken: String, operationId: String,
+        planToken: String): ApiResult<CertificateRecoveryEvidence> =
+        webPublishingCall("POST", serverUrl, CertificateRoutes.order(operationId) + "/certificate/kestrel-recovery",
+            accessToken, JsonBody().string("planToken", planToken).bool("confirmed", true), CertificateWire::recoveryResult)
+
+    override suspend fun certificateOperation(serverUrl: String, accessToken: String, id: String): ApiResult<CertificateOperation> =
+        webPublishingCall("GET", serverUrl, CertificateRoutes.operation(id), accessToken, null, CertificateWire::operation)
+    override suspend fun cancelCertificateOperation(serverUrl: String, accessToken: String, id: String): ApiResult<CertificateOperation> =
+        webPublishingCall("POST", serverUrl, CertificateRoutes.cancel(id), accessToken, JsonBody(), CertificateWire::operation)
+
+    override suspend fun saveWebServerSite(serverUrl: String, accessToken: String, instanceId: String,
+        request: WebServerSiteRequest): ApiResult<WebServerSite> = webPublishingCall("POST", serverUrl,
+        WebPublishingRoutes.sites(instanceId), accessToken, request.body(), WebPublishingWire::site)
+    override suspend fun deleteWebServerSite(serverUrl: String, accessToken: String, instanceId: String, siteId: String,
+        expectedUpdatedAt: String): ApiResult<Unit> = when (val result = execute("DELETE", serverUrl, WebPublishingRoutes.site(instanceId, siteId),
+        accessToken, JsonBody().string("expectedUpdatedAt", expectedUpdatedAt))) {
+            is ApiResult.Success -> if (result.value.isBlank()) ApiResult.Success(Unit) else ApiResult.Transport(null)
+            is ApiResult.Problem -> result
+            is ApiResult.Transport -> result
+        }
+    override suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> =
+        webPublishingCall("POST", serverUrl, WebPublishingRoutes.discover(), accessToken, JsonBody(), WebPublishingWire::servers)
+    override suspend fun webServerCandidates(serverUrl: String, accessToken: String): ApiResult<List<WebServerCandidate>> =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.candidates(), WebPublishingWire::candidates)
+    override suspend fun webServerInstallCatalog(serverUrl: String, accessToken: String): ApiResult<WebServerInstallCatalog> =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.catalog(), WebPublishingWire::catalog)
+    override suspend fun webServerInstallDownload(serverUrl: String, accessToken: String, version: String): ApiResult<WebServerInstallDownload> =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.installDownload(version), WebPublishingWire::installDownload)
+    override suspend fun integrateWebServer(serverUrl: String, accessToken: String, candidateId: String, confirmed: Boolean,
+        idempotencyKey: String): ApiResult<WebServerOperation> = webPublishingMutation(serverUrl, accessToken,
+        WebPublishingRoutes.integrate(candidateId), JsonBody().bool("confirmed", confirmed), idempotencyKey, WebPublishingWire::operation)
+    override suspend fun webServerLifecycle(serverUrl: String, accessToken: String, instanceId: String, action: WebServerAction,
+        idempotencyKey: String): ApiResult<WebServerOperation> = webPublishingMutation(serverUrl, accessToken,
+        WebPublishingRoutes.lifecycle(instanceId, action), JsonBody(), idempotencyKey, WebPublishingWire::operation)
+    override suspend fun webServerOperation(serverUrl: String, accessToken: String, operationId: String): ApiResult<WebServerOperation> =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.operation(operationId), WebPublishingWire::operation)
+    override suspend fun cancelWebServerOperation(serverUrl: String, accessToken: String, operationId: String,
+        idempotencyKey: String): ApiResult<WebServerOperation> = webPublishingMutation(serverUrl, accessToken,
+        WebPublishingRoutes.cancel(operationId), JsonBody(), idempotencyKey, WebPublishingWire::operation)
+
+    override suspend fun webServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.servers(), WebPublishingWire::servers)
+
+    override suspend fun webServerStatus(serverUrl: String, accessToken: String, instanceId: String): ApiResult<WebServerStatus> =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.status(instanceId), WebPublishingWire::status)
+
+    override suspend fun webServerConfigTest(serverUrl: String, accessToken: String, instanceId: String): ApiResult<WebServerConfigTest> =
+        webPublishingCall("POST", serverUrl, WebPublishingRoutes.testConfiguration(instanceId), accessToken, JsonBody(), WebPublishingWire::configTest)
+
+    override suspend fun webServerSites(serverUrl: String, accessToken: String, instanceId: String): ApiResult<List<WebServerSite>> =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.sites(instanceId), WebPublishingWire::sites)
+
+    override suspend fun certificates(serverUrl: String, accessToken: String): ApiResult<List<ManagedCertificate>> =
+        webPublishingRead(serverUrl, accessToken, CertificateRoutes.ROOT, CertificateWire::list)
+
+    override suspend fun publishWebsite(
+        serverUrl: String, accessToken: String, request: WebsitePublishRequest, idempotencyKey: String,
+    ): ApiResult<WebsitePublicationOperation> = webPublishingMutation(
+        serverUrl, accessToken, WebPublishingRoutes.publish(),
+        JsonBody().string("applicationId", request.applicationId).string("webServerId", request.webServerId)
+            .string("domain", request.domain.trim()).string("certificateId", request.certificateId)
+            .string("contactEmail", request.contactEmail?.trim()?.takeIf(String::isNotEmpty))
+            .bool("acceptedTerms", request.acceptedTerms)
+            .bool("publicReachabilityConfirmed", request.publicReachabilityConfirmed)
+            .bool("confirmed", request.confirmed),
+        idempotencyKey, WebPublishingWire::publication,
+    )
+
+    override suspend fun websitePublicationHistory(serverUrl: String, accessToken: String, applicationId: String): ApiResult<List<WebsitePublicationOperation>> =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.publicationHistory(applicationId), WebPublishingWire::publicationHistory)
+
+    override suspend fun recoverWebsiteBootstrap(serverUrl: String, accessToken: String, id: String, action: BootstrapRecovery): ApiResult<WebsitePublicationOperation> =
+        webPublishingCall("POST", serverUrl, WebPublishingRoutes.recoverBootstrap(id, action), accessToken, JsonBody(), WebPublishingWire::publication)
+
+    override suspend fun compensateWebServer(serverUrl: String, accessToken: String, operation: WebServerOperation): ApiResult<WebServerOperation> =
+        webPublishingCall("POST", serverUrl, "${WebPublishingRoutes.operation(operation.operationId)}/${requireNotNull(operation.compensationRoute())}",
+            accessToken, JsonBody().bool("confirmed", true), WebPublishingWire::operation)
+
+    override suspend fun websitePublication(serverUrl: String, accessToken: String, operationId: String): ApiResult<WebsitePublicationOperation> =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.publication(operationId), WebPublishingWire::publication)
+
+    private suspend fun <T> webPublishingMutation(
+        serverUrl: String, accessToken: String, route: String, body: JsonBody, idempotencyKey: String, parse: (String) -> T,
+    ): ApiResult<T> = when (val result = execute("POST", serverUrl, route, accessToken, body, mapOf("Idempotency-Key" to idempotencyKey))) {
+        is ApiResult.Success -> runCatching { parse(result.value) }
+            .fold({ ApiResult.Success(it) }, { ApiResult.Transport("Malformed website publication operation.") })
+        is ApiResult.Problem -> result
+        is ApiResult.Transport -> result
+    }
+}

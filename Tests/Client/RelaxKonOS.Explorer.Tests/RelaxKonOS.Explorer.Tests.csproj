@@ -19,6 +19,10 @@
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <ProjectReference Include="../../../Shared/RelaxKonOS.Protocol/RelaxKonOS.Protocol.csproj" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/ViewModels/ExplorerViewModel.Archives.cs" Link="ExplorerViewModel.Archives.cs" />
+    <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/ViewModels/ExplorerViewModel.FileOperations.cs" Link="ExplorerViewModel.FileOperations.cs" />
+    <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/ViewModels/ExplorerViewModel.Navigation.cs" Link="ExplorerViewModel.Navigation.cs" />
+    <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/ViewModels/ExplorerViewModel.Tabs.cs" Link="ExplorerViewModel.Tabs.cs" />
+    <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/ViewModels/ExplorerViewModel.Uploads.cs" Link="ExplorerViewModel.Uploads.cs" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/ViewModels/ExplorerViewModel.cs" Link="ExplorerViewModel.cs" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/Models/*.cs" Link="Models/%(Filename)%(Extension)" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/Converters/EntryConverters.cs" Link="Converters/EntryConverters.cs" />
