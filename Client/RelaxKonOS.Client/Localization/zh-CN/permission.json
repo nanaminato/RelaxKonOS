@@ -1,6 +1,8 @@
 {
     "Culture": "zh-CN",
     "Strings": {
+        "permission.server.logs-timeline.read.display_name": "读取日志时间线",
+        "permission.server.logs-timeline.read.description": "查看获准来源中已脱敏的日志和操作记录。",
         "permission.category.server_files": "服务器文件",
         "permission.category.server_management": "服务器管理",
         "permission.category.server_network": "服务器网络",

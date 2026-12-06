@@ -29,6 +29,7 @@
                 <Button Content="{loc:Loc docker.action.restart}" Command="{Binding RestartStackCommand}" Margin="0,0,8,0" />
                 <Button Content="{loc:Loc docker.stack.edit}" Command="{Binding EditStackCommand}" Margin="0,0,8,0" />
                 <Button Content="{loc:Loc docker.stack.open_source}" Command="{Binding OpenSelectedStackSourceCommand}" Margin="0,0,8,0" />
+                <Button Content="{loc:Loc common.logs_timeline}" Command="{Binding OpenStackTimelineCommand}" Margin="0,0,8,0" />
                 <Button Content="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.stack.refresh_services}" Command="{Binding LoadStackServicesCommand}" />
                 <Button Content="{loc:Loc common.delete}" Command="{Binding DeleteStackCommand}" Foreground="{DynamicResource DangerBrush}" />
             </WrapPanel>

@@ -1,6 +1,8 @@
 {
     "Culture": "ja-JP",
     "Strings": {
+        "permission.server.logs-timeline.read.display_name": "ログタイムラインの読み取り",
+        "permission.server.logs-timeline.read.description": "許可されたソースの秘匿処理済みログと操作履歴を表示します。",
         "permission.category.server_files": "サーバーファイル",
         "permission.category.server_management": "サーバー管理",
         "permission.category.server_network": "サーバーネットワーク",

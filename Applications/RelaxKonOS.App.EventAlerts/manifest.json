@@ -8,7 +8,7 @@
   "entryType": "RelaxKonOS.App.EventAlerts.EventAlertCenterApp",
   "iconGlyph": "⚠",
   "instancePolicy": "singleWindow",
-  "requestedPermissions": ["server.event-alerts.read"],
+  "requestedPermissions": ["server.event-alerts.read", "server.logs-timeline.read"],
   "localizedMetadata": {
     "zh-CN": { "displayName": "事件与告警中心", "description": "查看所连接服务器的运维告警" },
     "ja-JP": { "displayName": "イベントとアラート センター", "description": "接続中のサーバーの運用アラートを表示" }

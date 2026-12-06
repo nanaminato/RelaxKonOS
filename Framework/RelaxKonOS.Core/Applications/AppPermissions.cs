@@ -16,6 +16,7 @@ public static class AppPermissions
     public const string ServerDockerRead = "server.docker.read";
     public const string ServerDockerManage = "server.docker.manage";
     public const string ServerEventAlertsRead = "server.event-alerts.read";
+    public const string ServerLogsTimelineRead = "server.logs-timeline.read";
     public const string ServerEventAlertsManage = "server.event-alerts.manage";
     public const string ServerApplicationDeploymentsRead = "server.application-deployments.read";
     public const string ServerApplicationDeploymentsManage = "server.application-deployments.manage";
@@ -77,6 +78,7 @@ public static class AppPermissions
         new(ServerDockerRead, "Read Docker resources", "View the server's local Docker status, containers, images, networks, volumes, and safe diagnostics.", "server_management"),
         new(ServerDockerManage, "Manage Docker resources", "Create and change local Docker containers, images, and Compose stacks on the server.", "server_management"),
         new(ServerEventAlertsRead, "Read operational alerts", "View safe operational event history, alert state, and remediation references on the server.", "server_management"),
+        new(ServerLogsTimelineRead, "Read logs timeline", "View sanitized logs and operation records from permitted server sources.", "server_management"),
         new(ServerEventAlertsManage, "Manage operational alerts", "Acknowledge, manually resolve permitted alerts, and create time-limited suppressions.", "server_management"),
         new(ServerApplicationDeploymentsRead, "Read deployed applications", "View deployed applications, their revisions, operation history, and bounded logs.", "server_management"),
         new(ServerApplicationDeploymentsManage, "Manage deployed applications", "Create, deploy, start, stop, roll back, and delete containerized applications on the server.", "server_management"),

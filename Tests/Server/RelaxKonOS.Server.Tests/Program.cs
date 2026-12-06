@@ -1,4 +1,9 @@
 using RelaxKonOS.Protocol.Proxy;
+if (args is ["--logs-timeline-only"])
+{
+    await LogsTimelineChecks.RunAsync();
+    return;
+}
 if (args is ["--deployment-runtime-live", var busyBoxImageId])
 {
     await DeploymentRuntimeLiveChecks.RunAsync(busyBoxImageId);

@@ -36,7 +36,8 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
 
         var connection = context.ServerConnection;
         var model = new WebServerManagerViewModel(context.WebServers, context.Certificates, connection,
-            connection.Platform, context.Permissions, new CapabilityAuthorization(), context.SystemLanguage);
+            connection.Platform, context.Permissions, new CapabilityAuthorization(), context.SystemLanguage)
+        { TimelineActivation = context.Activations };
         IExternalAppWindowHandle owner = null!;
         var workspace = WebServerManagerWorkspace.Create(model,
             () => context.ComponentDependencies?.CreateSettingsView(owner) ?? new ContentControl());

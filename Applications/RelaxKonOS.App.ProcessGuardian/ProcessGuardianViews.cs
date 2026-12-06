@@ -138,12 +138,19 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         return root;
     }
 
-    public Control CreateLogs(GuardianLogWindowViewModel vm)
+    public Control CreateLogs(GuardianLogWindowViewModel vm, Action? openTimeline = null)
     {
         var root = new DockPanel { Classes = { "builtin-app" }, Margin = new Avalonia.Thickness(16), DataContext = vm };
         var status = new TextBlock { Margin = new Avalonia.Thickness(0, 0, 0, 8), [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextSecondaryBrush") };
         status.Bind(TextBlock.TextProperty, new Avalonia.Data.Binding(nameof(vm.StatusText)));
         DockPanel.SetDock(status, Dock.Top); root.Children.Add(status);
+        if (openTimeline is not null)
+        {
+            var timeline = new Button { Content = localize("common.logs_timeline"), Margin = new Avalonia.Thickness(0, 0, 0, 8) };
+            timeline.Click += (_, _) => openTimeline();
+            DockPanel.SetDock(timeline, Dock.Top);
+            root.Children.Add(timeline);
+        }
         var logs = new ListBox();
         logs.Bind(ItemsControl.ItemsSourceProperty, new Avalonia.Data.Binding(nameof(vm.Lines)));
         root.Children.Add(logs);

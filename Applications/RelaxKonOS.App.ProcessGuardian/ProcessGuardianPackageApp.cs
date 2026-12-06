@@ -99,7 +99,9 @@ public sealed class ProcessGuardianPackageApp : IExternalRemoteApplication
         model.ShowLogsAsync = workload =>
         {
             var logs = new GuardianLogWindowViewModel(context.Guardian, workload, Label);
-            var logWindow = context.Windows.ShowWindow(logs.Title, views.CreateLogs(logs), new Rect(170, 120, 800, 520), Manifest.IconGlyph);
+            var logWindow = context.Windows.ShowWindow(logs.Title, views.CreateLogs(logs,
+                () => context.Activations.OpenLogsTimeline(RelaxKonOS.Protocol.Observability.LogsTimelineSource.Guardian, workload.Id)),
+                new Rect(170, 120, 800, 520), Manifest.IconGlyph);
             void RefreshLogs(object? sender, SystemLanguageChangedEventArgs args) => Dispatch(logWindow.Closed, () =>
             {
                 logWindow.Window.Title = logs.Title;

@@ -31,7 +31,7 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
             return Task.CompletedTask;
         }
 
-        var model = new DockerManagerViewModel(context.DockerResources, text);
+        var model = new DockerManagerViewModel(context.DockerResources, text) { TimelineActivation = context.Activations };
         var proxy = new DockerProxyStatusViewModel(context.DockerResources, text);
         var mirrors = new DockerImageMirrorsViewModel(context.DockerImageMirrors, text);
         IExternalAppWindowHandle? owner = null;

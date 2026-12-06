@@ -1,6 +1,8 @@
 {
     "Culture": "en-US",
     "Strings": {
+        "permission.server.logs-timeline.read.display_name": "Read logs timeline",
+        "permission.server.logs-timeline.read.description": "View sanitized logs and operation records from permitted server sources.",
         "permission.category.server_files": "Server files",
         "permission.category.server_management": "Server management",
         "permission.category.server_network": "Server network",

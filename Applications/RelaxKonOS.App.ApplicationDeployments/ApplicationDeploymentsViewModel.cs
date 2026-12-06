@@ -592,6 +592,15 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         }
     }
 
+    public IAppActivation? TimelineActivation { get; set; }
+
+    [RelayCommand]
+    private void OpenTimeline()
+    {
+        if (CanRead && SelectedApplication is { } application)
+            TimelineActivation?.OpenLogsTimeline(RelaxKonOS.Protocol.Observability.LogsTimelineSource.Deployment, application.Id.ToString("D"));
+    }
+
     [RelayCommand]
     private async Task LoadLogsAsync()
     {

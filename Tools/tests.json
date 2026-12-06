@@ -2,6 +2,14 @@
   "version": 1,
   "suites": [
     {
+      "id": "server-logs-timeline",
+      "name": "Logs timeline source authorization, pagination, redaction and cancellation",
+      "project": "Tests/Server/RelaxKonOS.Server.Tests/RelaxKonOS.Server.Tests.csproj",
+      "args": ["--logs-timeline-only"],
+      "default": true,
+      "timeoutSeconds": 300
+    },
+    {
       "id": "postgresql-bootstrap",
       "name": "PostgreSQL Noble package preflight and initialization planning",
       "project": "Tests/PostgreSql/RelaxKonOS.PostgreSql.Tests.csproj",

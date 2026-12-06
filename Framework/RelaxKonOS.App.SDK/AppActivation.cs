@@ -104,6 +104,31 @@ public interface IAppActivation
 /// <summary>Stable Shell-owned activation URIs exposed to built-in and package applications.</summary>
 public static class RelaxKonOSActivationUris
 {
+    public static Uri LogsTimeline(RelaxKonOS.Protocol.Observability.LogsTimelineSource source, string resourceId) =>
+        new($"relaxkonos://event-alerts/timeline?{source}={Uri.EscapeDataString(resourceId)}");
+
+    public static void OpenLogsTimeline(this IAppActivation activation,
+        RelaxKonOS.Protocol.Observability.LogsTimelineSource source, string resourceId)
+    {
+        if (!activation.Activate(LogsTimeline(source, resourceId)).IsAccepted)
+            activation.Activate(LaunchApplication(new AppId("relaxkonos.appinstaller")));
+    }
+
+    public static bool TryReadLogsTimeline(Uri uri, out RelaxKonOS.Protocol.Observability.LogsTimelineTarget? target)
+    {
+        target = null;
+        if (!uri.IsAbsoluteUri || uri.Scheme != "relaxkonos" || uri.Host != "event-alerts"
+            || uri.AbsolutePath != "/timeline" || uri.Port != -1 || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0
+            || uri.Query.Length is < 4 or > 400 || uri.Query.Contains('&')) return false;
+        var split = uri.Query.IndexOf('=');
+        if (split < 2 || !Enum.TryParse<RelaxKonOS.Protocol.Observability.LogsTimelineSource>(
+            uri.Query.AsSpan(1, split - 1), out var source) || !Enum.IsDefined(source)) return false;
+        var id = Uri.UnescapeDataString(uri.Query[(split + 1)..]);
+        if (id.Length is < 1 or > 128 || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')) return false;
+        target = new(source, id);
+        return true;
+    }
+
     public static Uri SettingsPersonalization { get; } = new("relaxkonos://settings/personalization");
     public static Uri SettingsApplications { get; } = new("relaxkonos://settings/apps");
     public static Uri SettingsEnvironment { get; } = new("relaxkonos://settings/system/environment");

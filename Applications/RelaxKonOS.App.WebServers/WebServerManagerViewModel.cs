@@ -421,6 +421,15 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         if (ShowSiteEditorAsync is not null) await ShowSiteEditorAsync(false);
     }
 
+    public IAppActivation? TimelineActivation { get; set; }
+
+    [RelayCommand]
+    private void OpenSiteTimeline()
+    {
+        if (SelectedSite is { } site)
+            TimelineActivation?.OpenLogsTimeline(RelaxKonOS.Protocol.Observability.LogsTimelineSource.WebsiteSite, site.Id);
+    }
+
     [RelayCommand(CanExecute = nameof(CanEditSite))]
     private async Task EditSiteAsync()
     {

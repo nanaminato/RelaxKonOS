@@ -3,12 +3,14 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.BackupRecovery;
 using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.Residency;
 
 namespace RelaxKonOS.Server.Startup.Modules;
 
-internal class ApplicationDeploymentsModule : IServerModule, IServerModuleDeactivationGuard
+internal class ApplicationDeploymentsModule : IServerModule, IServerModuleDeactivationGuard, IServerModuleWorkResidency
 {
     public string Id => ServerModules.ApplicationDeploymentsId;
+    public IServerModuleRuntimeFactory RuntimeFactory { get; } = new ResidentModuleWorkRuntimeFactory(ServerModules.ApplicationDeploymentsId);
     public IReadOnlyList<string> Capabilities => [ServerCapabilities.ApplicationDeployments];
     public IReadOnlyList<string> Requires => [];
     private protected virtual ApplicationArchiveExecution ArchiveExecution => ApplicationArchiveExecution.Bundled;

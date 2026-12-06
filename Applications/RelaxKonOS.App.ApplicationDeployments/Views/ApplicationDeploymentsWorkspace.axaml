@@ -554,6 +554,8 @@
                                     <TextBox Text="{Binding LogTailText}" Width="80" FontSize="12" />
                                     <Button Classes="card-action" Content="{loc:Loc application_deployments.load_logs}"
                                             Command="{Binding LoadLogsCommand}" />
+                                    <Button Classes="card-action" Content="{loc:Loc common.logs_timeline}"
+                                            Command="{Binding OpenTimelineCommand}" />
                                     <TextBlock Text="{loc:Loc application_deployments.log_truncated}"
                                                IsVisible="{Binding IsLogTruncated}"
                                                VerticalAlignment="Center" FontSize="11"

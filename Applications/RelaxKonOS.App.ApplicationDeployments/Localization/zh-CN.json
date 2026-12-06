@@ -1,6 +1,7 @@
 {
   "Culture": "zh-CN",
   "Strings": {
+    "common.logs_timeline": "日志时间线",
     "application_deployments.catalog.upgrade": "升级目录发布",
     "application_deployments.catalog.review_upgrade": "预览升级",
     "application_deployments.catalog.confirm_upgrade": "确认升级",

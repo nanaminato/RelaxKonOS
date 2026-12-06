@@ -11,6 +11,7 @@ using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.EventAlerts;
 using RelaxKonOS.Protocol.Identity;
+using RelaxKonOS.Protocol.Observability;
 using RelaxKonOS.Protocol.Workspace;
 
 internal static class EventAlertsCapabilityChecks
@@ -58,6 +59,27 @@ internal static class EventAlertsCapabilityChecks
         transport.Routes.Clear();
         Check(await capability.ReadAsync() is { Status: AppCapabilityResult.Unavailable, Snapshot: null }
             && transport.Routes.Count == 0, "A stale window must not send requests to the new server.");
+        session.ServiceId = "http://fixture.invalid";
+        transport.BeforeResponse = null;
+        var timeline = factory.Create(manifest with
+        {
+            RequestedPermissions = [AppPermissions.ServerEventAlertsRead, AppPermissions.ServerLogsTimelineRead]
+        }).ServerAlerts;
+        var now = DateTimeOffset.UtcNow;
+        var query = new LogsTimelineQuery([new(LogsTimelineSource.Guardian, "workload")], now.AddHours(-1), now);
+        Check((await timeline.QueryTimelineAsync(query)).Status == AppCapabilityResult.PermissionDenied
+            && transport.Routes.Count == 0, "Alert access does not automatically grant timeline access.");
+        permission.TimelineGranted = true;
+        Check(await timeline.QueryTimelineAsync(query) is { Status: AppCapabilityResult.Succeeded, Page: not null }
+            && transport.Routes.SequenceEqual([LogsTimelineRoutes.Query]), "Timeline uses its authenticated query route.");
+        transport.BeforeResponse = _ => permission.TimelineGranted = false;
+        Check(await timeline.QueryTimelineAsync(query) is { Status: AppCapabilityResult.PermissionDenied, Page: null },
+            "Revoking timeline permission discards an in-flight response.");
+        var route = RelaxKonOSActivationUris.LogsTimeline(LogsTimelineSource.Guardian, "workload");
+        Check(RelaxKonOSActivationUris.TryReadLogsTimeline(route, out var target)
+            && target == query.Targets[0]
+            && !RelaxKonOSActivationUris.TryReadLogsTimeline(new Uri("relaxkonos://event-alerts/timeline?Guardian=..%2Fpath"), out _),
+            "Timeline activation preserves the selected source and rejects filesystem paths.");
         Console.WriteLine("Event Alerts SDK authentication, grant, revocation and connection switch passed.");
     }
 
@@ -69,8 +91,10 @@ internal static class EventAlertsCapabilityChecks
     private sealed class Permission : IAppPermissionManager
     {
         public bool Granted { get; set; }
+        public bool TimelineGranted { get; set; }
         public bool IsGranted(AppId id, string permission) =>
-            Granted && id.Value == "relaxkonos.event-alerts" && permission == AppPermissions.ServerEventAlertsRead;
+            id.Value == "relaxkonos.event-alerts" && (permission == AppPermissions.ServerEventAlertsRead && Granted
+                || permission == AppPermissions.ServerLogsTimelineRead && TimelineGranted);
         public AppPermissionStatus GetStatus(AppId id, string permission) =>
             IsGranted(id, permission) ? AppPermissionStatus.Granted : AppPermissionStatus.Denied;
         public void SetStatus(AppId id, string permission, AppPermissionStatus status) => throw new NotSupportedException();
@@ -86,7 +110,8 @@ internal static class EventAlertsCapabilityChecks
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!;
-            Check(request.Method == HttpMethod.Get && uri.Host == "fixture.invalid"
+            var method = uri.AbsolutePath == LogsTimelineRoutes.Query ? HttpMethod.Post : HttpMethod.Get;
+            Check(request.Method == method && uri.Host == "fixture.invalid"
                 && request.Headers.Authorization is { Scheme: "Bearer", Parameter: "fixture-token" },
                 "The transport must use the original authenticated server and read-only routes.");
             Routes.Add(uri.AbsolutePath);
@@ -94,6 +119,8 @@ internal static class EventAlertsCapabilityChecks
             var timestamp = DateTimeOffset.UtcNow;
             var content = uri.AbsolutePath switch
             {
+                LogsTimelineRoutes.Query => JsonContent.Create(new LogsTimelinePage([], [], null),
+                    options: RelaxKonOSJsonOptions.Default),
                 EventAlertApiRoutes.Summary => JsonContent.Create(new EventAlertSummaryDto(1, 0, 1, EventAlertSeverity.Critical, timestamp),
                     options: RelaxKonOSJsonOptions.Default),
                 EventAlertApiRoutes.Alerts => JsonContent.Create(new EventAlertPageDto<OperationalAlertDto>(

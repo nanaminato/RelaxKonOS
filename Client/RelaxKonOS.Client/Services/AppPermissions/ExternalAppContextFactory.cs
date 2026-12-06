@@ -480,6 +480,35 @@ public sealed class ExternalAppContextFactory
     private sealed class ServerAlertsCapability(AppId appId, IAppPermissionManager permissions,
         IAuthSession session, UsageMemoryScope connection, IRemoteEventAlertClient alerts) : IServerAlerts
     {
+        public async Task<LogsTimelineResult> QueryTimelineAsync(RelaxKonOS.Protocol.Observability.LogsTimelineQuery query,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!permissions.IsGranted(appId, CoreAppPermissions.ServerLogsTimelineRead))
+                return new(AppCapabilityResult.PermissionDenied);
+            if (!IsConnected()) return new(AppCapabilityResult.Unavailable);
+            try
+            {
+                var page = await alerts.QueryTimelineAsync(connection, query, cancellationToken);
+                if (!IsConnected()) return new(AppCapabilityResult.Unavailable);
+                return permissions.IsGranted(appId, CoreAppPermissions.ServerLogsTimelineRead)
+                    ? new(AppCapabilityResult.Succeeded, page) : new(AppCapabilityResult.PermissionDenied);
+            }
+            catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.BadRequest)
+            {
+                return new(AppCapabilityResult.Unavailable, InvalidQuery: true);
+            }
+            catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            {
+                return new(AppCapabilityResult.PermissionDenied);
+            }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested
+                && error is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException)
+            {
+                return new(AppCapabilityResult.Unavailable);
+            }
+        }
+
         public async Task<ServerAlertsResult> ReadAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

@@ -6,19 +6,37 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
+using RelaxKonOS.Protocol.Observability;
 using Rect = RelaxKonOS.Core.Primitives.Rect;
 
 namespace RelaxKonOS.App.EventAlerts;
 
-public sealed class EventAlertCenterApp : IExternalRemoteApplication
+public sealed class EventAlertCenterApp : IExternalRemoteApplication, IExternalAppActivationHandler
 {
+    private LogsTimelineView? _timeline;
+    private TabControl? _tabs;
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.event-alerts"),
         "Event & Alert Center", "1.0.0", "⚠", "View operational alerts on the connected server",
-        [AppPermissions.ServerEventAlertsRead], InstancePolicy: ApplicationInstancePolicy.SingleWindow);
+        [AppPermissions.ServerEventAlertsRead, AppPermissions.ServerLogsTimelineRead], InstancePolicy: ApplicationInstancePolicy.SingleWindow);
 
-    public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)
+    public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default) =>
+        OpenAsync(context, null, cancellationToken);
+
+    public bool CanHandleActivation(Uri uri) => RelaxKonOSActivationUris.TryReadLogsTimeline(uri, out _);
+
+    public Task HandleActivationAsync(IExternalAppContext context, Uri uri, CancellationToken cancellationToken = default) =>
+        RelaxKonOSActivationUris.TryReadLogsTimeline(uri, out var target)
+            ? OpenAsync(context, target, cancellationToken) : Task.CompletedTask;
+
+    private Task OpenAsync(IExternalAppContext context, LogsTimelineTarget? target, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (_tabs is not null && _timeline is not null)
+        {
+            if (target is null) return Task.CompletedTask;
+            _tabs.SelectedIndex = 1;
+            return _timeline.OpenAsync(target);
+        }
         var root = new DockPanel { Margin = new Thickness(18) };
         var refresh = new Button { HorizontalAlignment = HorizontalAlignment.Right };
         var summary = new TextBlock { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold,
@@ -35,9 +53,29 @@ public sealed class EventAlertCenterApp : IExternalRemoteApplication
 
         var language = context.SystemLanguage;
         var strings = ReadStrings(language.CurrentLanguage);
-        var window = context.Windows.ShowWindow(strings["title"], root, new Rect(100, 75, 950, 640), Manifest.IconGlyph);
+        var alertTab = new TabItem { Header = strings["title"], Content = root };
+        var timelineTab = new TabItem { Header = strings["timeline.title"] };
+        var tabs = new TabControl { ItemsSource = new[] { alertTab, timelineTab }, SelectedIndex = target is null ? 0 : 1 };
+        var window = context.Windows.ShowWindow(strings["title"], tabs, new Rect(100, 75, 950, 640), Manifest.IconGlyph);
         var closed = window.Closed;
+        var timeline = new LogsTimelineView(context, closed, strings);
+        timelineTab.Content = timeline;
+        void WindowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(window.Window.IsActive) && !window.Window.IsActive)
+                timeline.StopFollowing();
+        }
+        window.Window.PropertyChanged += WindowChanged;
+        _tabs = tabs;
+        _timeline = timeline;
         ServerAlertsResult? current = null;
+        tabs.SelectionChanged += (_, e) =>
+        {
+            if (!ReferenceEquals(e.Source, tabs)) return;
+            if (tabs.SelectedIndex != 1) timeline.Stop();
+            if (tabs.SelectedIndex == 0 && current is null && refresh.IsEnabled)
+                _ = LoadAsync(requestPermission: false);
+        };
 
         void UpdateText()
         {
@@ -78,15 +116,28 @@ public sealed class EventAlertCenterApp : IExternalRemoteApplication
                 if (closed.IsCancellationRequested) return;
                 strings = ReadStrings(args.CurrentLanguage);
                 window.Window.Title = strings["title"];
+                alertTab.Header = strings["title"];
+                timelineTab.Header = strings["timeline.title"];
+                timeline.Localize(strings);
                 UpdateText();
             });
         }
 
         language.LanguageChanged += LanguageChanged;
-        closed.Register(() => language.LanguageChanged -= LanguageChanged);
+        closed.Register(() =>
+        {
+            window.Window.PropertyChanged -= WindowChanged;
+            language.LanguageChanged -= LanguageChanged;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!ReferenceEquals(_tabs, tabs)) return;
+                _tabs = null;
+                _timeline = null;
+            });
+        });
         refresh.Click += async (_, _) => await LoadAsync(requestPermission: true);
         UpdateText();
-        return LoadAsync(requestPermission: false);
+        return target is null ? LoadAsync(requestPermission: false) : timeline.OpenAsync(target);
     }
 
     private static Dictionary<string, string> ReadStrings(string culture)

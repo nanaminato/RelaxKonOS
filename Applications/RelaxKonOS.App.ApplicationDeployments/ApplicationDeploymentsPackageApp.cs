@@ -46,7 +46,7 @@ public sealed class ApplicationDeploymentsPackageApp : IExternalRemoteApplicatio
         if (!connection.IsCurrent) return;
 
         var client = context.ApplicationDeployments;
-        var model = new ApplicationDeploymentsViewModel(client, permissions, Label);
+        var model = new ApplicationDeploymentsViewModel(client, permissions, Label) { TimelineActivation = context.Activations };
         var view = ApplicationDeploymentsWorkspace.Create(model);
         var window = context.Windows.ShowWindow(Label(TitleKey), view, new Rect(60, 50, 1220, 780), Manifest.IconGlyph);
         view.AttachWindowHeader(window.Window);

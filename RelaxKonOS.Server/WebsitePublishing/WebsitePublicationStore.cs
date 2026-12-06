@@ -104,12 +104,18 @@ internal sealed class WebsitePublicationStore
     }
 
     public IReadOnlyList<WebsitePublicationOperationDto> History(Guid applicationId, int maximum)
+        => History(operation => operation.ApplicationId == applicationId, maximum);
+
+    internal IReadOnlyList<WebsitePublicationOperationDto> HistoryForSite(string siteId, int maximum)
+        => History(operation => operation.SiteId == siteId, maximum);
+
+    private IReadOnlyList<WebsitePublicationOperationDto> History(Func<WebsitePublicationOperationDto, bool> match, int maximum)
     {
         lock (gate)
         {
             EnsureAvailable();
-            return entries.Values.Where(entry => entry.Operation.ApplicationId == applicationId)
-                .OrderByDescending(entry => entry.Operation.CreatedAt).Take(Math.Clamp(maximum, 1, 100)).Select(entry => entry.Operation).ToArray();
+            return entries.Values.Select(entry => entry.Operation).Where(match)
+                .OrderByDescending(operation => operation.CreatedAt).Take(Math.Clamp(maximum, 1, 100)).ToArray();
         }
     }
 

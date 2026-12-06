@@ -19,6 +19,7 @@
                     <Button Classes="primary" Content="{loc:Loc webservers.site.new}" Command="{Binding NewSiteCommand}" />
                     <Button Content="{loc:Loc webservers.site.edit}" Command="{Binding EditSiteCommand}" Margin="8,0,0,0" />
                     <Button Content="{loc:Loc webservers.site.delete}" Command="{Binding DeleteSiteCommand}" Margin="8,0,0,0" />
+                    <Button Content="{loc:Loc common.logs_timeline}" Command="{Binding OpenSiteTimelineCommand}" Margin="8,0,0,0" />
                     <Button Content="{loc:Loc webservers.site.reload}" Command="{Binding ReloadCommand}" Margin="8,0,0,0"
                             ToolTip.Tip="{loc:Loc webservers.site.reload_tooltip}" />
                 </WrapPanel>

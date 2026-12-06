@@ -415,8 +415,8 @@ internal static class OfficialRoappChecks
                 File.Copy(artifact, path, overwrite: true);
             }
             if (isEventAlerts)
-                Check(candidate.Manifest.RequestedPermissions is [AppPermissions.ServerEventAlertsRead],
-                    "The official alert package must request only permission to read alerts.");
+                Check(candidate.Manifest.RequestedPermissions is [AppPermissions.ServerEventAlertsRead, AppPermissions.ServerLogsTimelineRead],
+                    "The official alert package must declare separate read permissions for alerts and the logs timeline.");
             if (isDocker)
             {
                 Check(candidate.Manifest.RequestedPermissions is [AppPermissions.ServerDockerRead, AppPermissions.ServerDockerManage, AppPermissions.ServerComponentsRead]
@@ -692,13 +692,32 @@ internal static class OfficialRoappChecks
                 windows.Attach(new Canvas { Width = 1100, Height = 800 });
                 Check(await packages.LaunchAsync(applicationId), "The installed Event & Alert Center opens from its archive.");
                 var alertWindow = windows.Windows.Single();
-                var alertList = ((DockPanel)alertWindow.View.Content!).Children.OfType<ListBox>().Single();
+                var tabs = (TabControl)alertWindow.View.Content!;
+                var alerts = (DockPanel)tabs.Items.OfType<TabItem>().First().Content!;
+                var alertList = alerts.Children.OfType<ListBox>().Single();
                 for (var attempt = 0; attempt < 100 && alertList.ItemsSource is null; attempt++)
                     await Task.Delay(50);
                 Check(alertList.ItemsSource?.Cast<string>().SingleOrDefault()?.Contains("deployment.build_failed", StringComparison.Ordinal) == true,
                     "The installed window displays the server's durable alert through the read capability.");
                 windows.ForceClose(alertWindow);
                 Console.WriteLine("The installed Event & Alert Center displayed a durable alert over loopback HTTP.");
+            }
+            if (isEventAlerts)
+            {
+                windows.Attach(new Canvas { Width = 1100, Height = 800 });
+                var route = RelaxKonOSActivationUris.LogsTimeline(
+                    RelaxKonOS.Protocol.Observability.LogsTimelineSource.Guardian, "guardian-fixture");
+                Check(applications.Activate(new AppActivationRequest(route)).IsAccepted,
+                    "The installed official package owns the timeline deep link.");
+                for (var attempt = 0; attempt < 100 && windows.Windows.Count == 0; attempt++) await Task.Delay(20);
+                var window = windows.Windows.Single();
+                var tabs = (TabControl)window.View.Content!;
+                var timeline = (DockPanel)((TabItem)tabs.Items[1]!).Content!;
+                var filters = timeline.Children.OfType<StackPanel>().Single().Children.OfType<WrapPanel>().First();
+                Check(tabs.SelectedIndex == 1 && filters.Children.OfType<StackPanel>()
+                    .SelectMany(panel => panel.Children.OfType<TextBox>()).Any(input => input.Text == "guardian-fixture"),
+                    "The official timeline selects the requested source and populates its resource filter.");
+                windows.ForceClose(window);
             }
             if (interactive || isTaskManager || isRegistry || isBrowser || isTerminal || isSshFiles)
             {
@@ -1330,7 +1349,7 @@ internal static class OfficialRoappChecks
                 appPermissions.Granted.Add(AppPermissions.ServerFilesRead);
                 appPermissions.Granted.Add(AppPermissions.ServerFilesWrite);
             }
-            var scopedPermissions = sshEditor || alertEndpoint is not null || performanceEndpoint is not null || registryEndpoint is not null || isDatabase || isCertificates || isWebServers || isGit || isFileServices || isFirewall
+            var scopedPermissions = sshEditor || isEventAlerts || performanceEndpoint is not null || registryEndpoint is not null || isDatabase || isCertificates || isWebServers || isGit || isFileServices || isFirewall
                 || isGuardian || isPortForwarding || isApplicationDeployments || isTunnels || isSquid || isProxyServer || isProxyManager || isTailscale;
             var postgres = isDatabase ? new OfficialPostgreSqlFixture() : null;
             var ssh = new SshDesktopSession(null!, settings);

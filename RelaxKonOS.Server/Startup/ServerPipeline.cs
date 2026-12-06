@@ -110,6 +110,7 @@ internal static class ServerPipeline
         app.MapBrowserEndpoints();
         app.MapHostNetworkEndpoints();
         app.MapProcessGuardianEndpoints();
+        app.MapLogsTimelineEndpoints();
         app.MapFileServiceEndpoints();
         app.MapInstallationEndpoints();
         if (eventAlertsOptions.Enabled) app.MapEventAlertEndpoints();

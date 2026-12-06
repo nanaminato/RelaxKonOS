@@ -96,6 +96,21 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     public Func<Task>? ShowResourceDetailsAsync { get; set; }
     /// <summary>Assigned by the app shell to report an error without using the operation log panel.</summary>
     public Func<string, Task>? ShowErrorDialogAsync { get; set; }
+    public IAppActivation? TimelineActivation { get; set; }
+
+    [RelayCommand]
+    private void OpenContainerTimeline()
+    {
+        if (SelectedContainer is { } container)
+            TimelineActivation?.OpenLogsTimeline(RelaxKonOS.Protocol.Observability.LogsTimelineSource.DockerContainer, container.Id);
+    }
+
+    [RelayCommand]
+    private void OpenStackTimeline()
+    {
+        if (SelectedStack is { } stack)
+            TimelineActivation?.OpenLogsTimeline(RelaxKonOS.Protocol.Observability.LogsTimelineSource.DockerStack, stack.Name);
+    }
     /// <summary>Assigned by the app shell to confirm destructive operations before they reach Docker.</summary>
     public Func<string, Task<bool>>? RequestDeletionConfirmationAsync { get; set; }
     /// <summary>Routes a known server-side Compose directory into RemoteExplorer.</summary>
