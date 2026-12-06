@@ -112,7 +112,7 @@ public static class AppCapabilityEndpoints
         .RequireAuthorization()
         .WithTags("Application capabilities");
 
-        app.MapMethods($"/{RelaxKonOS.Protocol.Common.RelaxKonOSEndpoints.ApiVersionPrefix}/media/{{leaseId}}", ["GET", "HEAD"], (
+        app.MapMethods($"/{RelaxKonOS.Protocol.Common.RelaxKonOSEndpoints.ApiVersionPrefix}/media/{{leaseId}}", ["GET", "HEAD"], async (
             string leaseId,
             HttpContext context,
             MediaLeaseFileReader files,
@@ -123,7 +123,7 @@ public static class AppCapabilityEndpoints
 
             try
             {
-                var read = files.OpenReadAsync(lease, context.RequestAborted).GetAwaiter().GetResult();
+                var read = await files.OpenReadAsync(lease, context.RequestAborted);
                 if (read is not (var stream, _, _))
                     return Results.NotFound();
 
