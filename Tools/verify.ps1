@@ -14,7 +14,10 @@ One or more suite ids from Tools/tests.json. Omit to run the default set.
 Prints the declared suites and exits without running anything.
 
 .PARAMETER NoBuild
-Passes --no-build to dotnet run. The projects must have been built already.
+Runs previously built Debug test assemblies.
+
+.PARAMETER BuildSolution
+Builds RelaxKonOS.sln before running the selected suites.
 
 .PARAMETER KeepLogs
 Keeps the log of passing suites too. By default only failed logs are kept.
@@ -25,7 +28,8 @@ Multiplies every suite timeout (default 1.0). Useful on a slow machine.
 .EXAMPLE
 pwsh Tools/verify.ps1 -List
 pwsh Tools/verify.ps1
-pwsh Tools/verify.ps1 -Suite server-modules, server-alias
+pwsh -File Tools/verify.ps1 -BuildSolution
+pwsh -File Tools/verify.ps1 -Suite server-modules,server-alias
 pwsh Tools/verify.ps1 -Suite optional-file-operations -TimeoutScale 2
 #>
 [CmdletBinding()]
@@ -33,6 +37,7 @@ param(
     [string[]]$Suite,
     [switch]$List,
     [switch]$NoBuild,
+    [switch]$BuildSolution,
     [switch]$KeepLogs,
     [double]$TimeoutScale = 1.0
 )
@@ -41,7 +46,9 @@ $ErrorActionPreference = 'Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
+$env:AVALONIA_TELEMETRY_OPTOUT = '1'
 $root = Split-Path -Parent $PSScriptRoot
+if ($NoBuild -and $BuildSolution) { throw '-NoBuild and -BuildSolution cannot be combined.' }
 $manifestPath = Join-Path $PSScriptRoot 'tests.json'
 if (-not (Test-Path -LiteralPath $manifestPath)) {
     throw "Missing suite manifest: $manifestPath"
@@ -77,7 +84,7 @@ if ($List) {
 
 $selected = @()
 if ($Suite -and $Suite.Count -gt 0) {
-    foreach ($requested in $Suite) {
+    foreach ($requested in ($Suite -split ',')) {
         $match = @($allSuites | Where-Object { $_.id -eq $requested })
         if ($match.Count -eq 0) {
             $known = ($allSuites | ForEach-Object { $_.id }) -join ', '
@@ -116,6 +123,23 @@ Write-Host ("Suites:     {0}" -f (($selected | ForEach-Object { $_.id }) -join '
 Write-Host ''
 
 $results = @()
+$assemblies = @{}
+$buildArguments = @('-c', 'Debug', '-m:1', '-p:UseSharedCompilation=false', '--nologo')
+$dotnet = (Get-Command dotnet -CommandType Application -ErrorAction Stop).Source
+
+function Invoke-RepositoryDotNet {
+    Push-Location -LiteralPath $root
+    try { & $dotnet @args }
+    finally { Pop-Location }
+}
+
+$sdkVersion = Invoke-RepositoryDotNet --version
+if ($LASTEXITCODE -ne 0) { throw 'Unable to resolve the .NET SDK declared in global.json.' }
+Write-Host ".NET SDK:   $sdkVersion"
+if ($BuildSolution) {
+    Invoke-RepositoryDotNet build (Join-Path $root 'RelaxKonOS.sln') @buildArguments
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 $index = 0
 foreach ($entry in $selected) {
     $index++
@@ -140,18 +164,39 @@ foreach ($entry in $selected) {
     if ($TimeoutScale -ne 1.0) { $timeoutSeconds = [int][math]::Ceiling($timeoutSeconds * $TimeoutScale) }
     if ($timeoutSeconds -lt 30) { $timeoutSeconds = 30 }
 
-    $arguments = @('run', '--project', $projectPath, '-c', 'Debug')
-    if ($NoBuild) { $arguments += '--no-build' }
+    if (-not $assemblies.ContainsKey($projectPath)) {
+        $assembly = $null
+        if (-not $NoBuild) {
+            Invoke-RepositoryDotNet build $projectPath @buildArguments | Out-Host
+            $buildFailed = $LASTEXITCODE -ne 0
+        } else {
+            $buildFailed = $false
+        }
+        if (-not $buildFailed) {
+            $targetPath = Invoke-RepositoryDotNet msbuild $projectPath '-nologo' '-p:Configuration=Debug' '-getProperty:TargetPath'
+            if ($LASTEXITCODE -eq 0 -and $targetPath -and (Test-Path -LiteralPath $targetPath -PathType Leaf)) {
+                $assembly = $targetPath
+            }
+        }
+        $assemblies[$projectPath] = $assembly
+    }
+    $assembly = $assemblies[$projectPath]
+    if (-not $assembly) {
+        Write-Host ("[{0}/{1}] FAIL {2} (Debug assembly unavailable for {3})" -f $index, $selected.Count, $entry.id, $entry.project)
+        $results += [pscustomobject]@{ Id = $entry.id; Status = 'fail'; Seconds = 0; Log = $null }
+        continue
+    }
+
+    $arguments = @($assembly)
     $suiteArguments = @()
     $declaredArguments = Get-Property $entry 'args'
     if ($null -ne $declaredArguments) { $suiteArguments = @($declaredArguments) }
     if ($suiteArguments.Count -gt 0) {
-        $arguments += '--'
         $arguments += $suiteArguments
     }
 
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-    $startInfo.FileName = 'dotnet'
+    $startInfo.FileName = $dotnet
     $startInfo.Arguments = Join-Arguments $arguments
     $startInfo.WorkingDirectory = $root
     $startInfo.UseShellExecute = $false

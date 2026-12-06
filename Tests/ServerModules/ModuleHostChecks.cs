@@ -22,7 +22,8 @@ internal static class ModuleHostChecks
 {
     internal static async Task RunAsync(Action<bool, string> check)
     {
-        var root = Path.Combine(Path.GetTempPath(), "module-host-" + Guid.NewGuid().ToString("N"));
+        // Keep the child process's test data under the build output, where both processes can write.
+        var root = Path.Combine(AppContext.BaseDirectory, "test-data", "module-host-" + Guid.NewGuid().ToString("N"));
         try
         {
             var rid = RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid;
@@ -96,7 +97,8 @@ internal static class ModuleHostChecks
                 "Portable RID normalization still refuses a complete package for a different architecture");
             await File.WriteAllTextAsync(Path.Combine(root, "manifest.json"), JsonSerializer.Serialize(manifest));
 
-            await using var client = new ModuleHostProcessClient(root, "fixture-host", Path.Combine(root, "process-data"));
+            await using var client = new ModuleHostProcessClient(root, "fixture-host", Path.Combine(root, "process-data"),
+                logError: Console.Error.Write);
             var ready = await client.StartAsync();
             using var http = new HttpClient { BaseAddress = new Uri(ready.Url) };
             using var unauthenticated = new HttpClient { BaseAddress = new Uri(ready.Url) };

@@ -241,9 +241,11 @@ Maintainer deployment engines, parameter mappings, packaging and manual diagnost
 
 #### Prerequisites
 
-- **.NET 10.0 SDK** or later
+- **.NET SDK 10.0.400** or a later patch in the same feature band, as specified in [global.json](./global.json)
 - **OS**: Windows 10/11, Windows Server 2016+, Ubuntu 20.04+
 - (Optional) Visual Studio 2022+ or JetBrains Rider
+
+From the repository root, run `pwsh -File Tools/verify.ps1 -BuildSolution` to build the solution and run the default test suites. Run `pwsh -File Tools/verify.ps1 -List` to see the available suites.
 
 #### 1. Clone the Repository
 

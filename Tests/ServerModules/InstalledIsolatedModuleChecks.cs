@@ -13,7 +13,7 @@ internal static class InstalledIsolatedModuleChecks
 {
     internal static async Task RunAsync(Action<bool, string> check)
     {
-        var root = Path.Combine(Path.GetTempPath(), "installed-isolated-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(AppContext.BaseDirectory, "test-data", "installed-isolated-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {

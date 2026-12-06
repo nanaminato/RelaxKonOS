@@ -43,6 +43,7 @@ public static class HostElevationWireChecks
         builder.Services.AddSingleton<OwnerDeviceKeyService>();
         var processes = new ProcessReads();
         builder.Services.AddSingleton<IProcessService>(processes);
+        builder.Services.AddSingleton<ISystemPerformanceWorkLeaseSource, TestSystemPerformanceWorkLeases>();
         builder.Services.AddSingleton<IPerformanceSampler>(_ => throw new NotSupportedException("Performance is outside this HTTP fixture."));
         builder.Services.ConfigureHttpJsonOptions(options =>
         { foreach (var converter in RelaxKonOSJsonOptions.Default.Converters) options.SerializerOptions.Converters.Add(converter); });

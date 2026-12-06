@@ -241,9 +241,11 @@ RelaxKonOS/
 
 #### 前置要求
 
-- **.NET 10.0 SDK** 或更高版本
+- **.NET SDK 10.0.400** 或同一功能带的更新补丁版本，见 [global.json](./global.json)
 - **操作系统**：Windows 10/11、Windows Server 2016+、Ubuntu 20.04+
 - （可选）Visual Studio 2022+ 或 JetBrains Rider
+
+在仓库根目录运行 `pwsh -File Tools/verify.ps1 -BuildSolution`，构建解决方案并执行默认测试套件。用 `pwsh -File Tools/verify.ps1 -List` 查看可单独运行的套件。
 
 #### 1. 克隆仓库
 

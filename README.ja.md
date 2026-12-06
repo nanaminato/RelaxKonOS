@@ -241,9 +241,11 @@ RelaxKonOS/
 
 #### 前提条件
 
-- **.NET 10.0 SDK** 以降
+- **.NET SDK 10.0.400** または同じフィーチャーバンドの新しいパッチ版（[global.json](./global.json) を参照）
 - **OS**: Windows 10/11、Windows Server 2016+、Ubuntu 20.04+
 - （任意）Visual Studio 2022+ または JetBrains Rider
+
+リポジトリのルートで `pwsh -File Tools/verify.ps1 -BuildSolution` を実行すると、ソリューションをビルドして既定のテストスイートを実行できます。`pwsh -File Tools/verify.ps1 -List` でスイートの一覧を表示できます。
 
 #### 1. リポジトリのクローン
 

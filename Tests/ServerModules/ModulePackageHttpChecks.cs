@@ -837,8 +837,16 @@ internal static class ModulePackageHttpChecks
                 await using (var composeScope = composeHost.Services.CreateAsyncScope())
                 {
                     var compose = composeScope.ServiceProvider.GetRequiredService<IDockerComposeService>();
-                    var preview = await compose.PreviewAsync(new("package-check", "services:\n  web:\n    image: nginx:alpine\n"));
-                    check(preview.Services.Single().Service == "web", "a fresh Core host parses a Compose preview using the restored signed execution package");
+                    var definition = new DockerStackDefinitionDto("package-check", "services:\n  web:\n    image: nginx:alpine\n");
+                    try
+                    {
+                        await compose.PreviewAsync(definition with { Name = "Invalid Name" });
+                        throw new InvalidOperationException("The restored Docker executor accepted an invalid Compose project name.");
+                    }
+                    catch (DockerStackException error) when (error.ProblemCode == DockerStackProblem.InvalidName)
+                    {
+                        check(error.StatusCode == 400, "the restored signed Docker executor validates a Compose preview before launching Docker");
+                    }
                     var engine = composeScope.ServiceProvider.GetRequiredService<IDockerEngineControlService>();
                     var restart = await engine.ApplyAsync("restart", confirmed: false);
                     check(!restart.Success && restart.ProblemCode == DockerEngineProblem.ConfirmationRequired,
@@ -849,8 +857,12 @@ internal static class ModulePackageHttpChecks
                         && mirrorResolver.Resolve(Guid.NewGuid(), "nginx:alpine") == "nginx:alpine",
                         "the restored signed Docker package rewrites only the owner's eligible Docker Hub reference");
                     if (liveDocker)
+                    {
+                        var preview = await compose.PreviewAsync(definition);
+                        check(preview.Services.Single().Service == "web", "a fresh Core host parses a Compose preview using the restored signed execution package");
                         await VerifyLiveComposeAsync(compose, composeHost.Services.GetRequiredService<DockerStackOperationCoordinator>(),
                             composeHost.Services.GetRequiredService<DockerStackOperationStore>(), check);
+                    }
                 }
                 if (database is not null)
                 {
