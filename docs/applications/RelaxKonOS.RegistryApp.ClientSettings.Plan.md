@@ -6,7 +6,7 @@
 
 优先增加影响客户端显示与交互的属性，让修改效果容易观察、容易恢复。服务端可以负责保存、同步、校验和权限检查；这些属性不修改服务器进程、PTY、shell 环境、系统注册表或服务配置。
 
-首批聚焦桌面终端和注册表应用，延续当前的内容边距、紧凑布局、窄滚动条和 JSON 树交互。其他应用按后续批次推进。Android 的具体界面和实现说明由 [Android 文档](../../mobile/README.md) 所链接的 Android-owned 文档维护；修改共享契约时仍需同步更新 Android 调用方，避免保存时丢失新字段。
+首批聚焦桌面终端和注册表应用，延续当前的内容边距、紧凑布局、窄滚动条和 JSON 树交互。其他应用按后续批次推进。Android 的具体界面和实现说明由 [Android 文档](../mobile/README.md) 所链接的 Android-owned 文档维护；修改共享契约时仍需同步更新 Android 调用方，避免保存时丢失新字段。
 
 ## 存储与生效原则
 
@@ -93,6 +93,6 @@
 ## 相关文档
 
 - [注册表应用](RelaxKonOS.RegistryApp.md)
-- [注册表交互设计](RelaxKonOS.RegistryApp.Design.md)
+- [注册表规范](RelaxKonOS.RegistryApp.md)
 - [终端应用](RelaxKonOS.Terminal.md)
 - [注册表架构](../architecture/RelaxKonOS.Registry.md)

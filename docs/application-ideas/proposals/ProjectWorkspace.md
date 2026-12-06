@@ -18,7 +18,7 @@
 
 ## 现有基础与边界
 
-复用[Git 项目编辑器](../../applications/RelaxKonOS.GitEditor.Design.md)与[应用部署](../../applications/RelaxKonOS.ApplicationDeployment.Design.md)。项目元数据只拥有对象关联，不另建 Git 状态、发布执行器、秘密存储或服务控制权威。
+复用[Git 项目编辑器](../../applications/RelaxKonOS.GitEditor.Specification.md)与[应用部署](../../applications/RelaxKonOS.ApplicationDeployment.Design.md)。项目元数据只拥有对象关联，不另建 Git 状态、发布执行器、秘密存储或服务控制权威。
 
 每次打开或执行操作时重新核对对象权限；项目访问权不自动授予所有关联资源的权限。切换项目不关闭应继续运行的终端或发布任务。
 

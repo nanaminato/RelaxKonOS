@@ -346,7 +346,7 @@ The client will open a login dialog. Enter your host system username and passwor
 | [RelaxKonOS.EventAlertCenter.md](./docs/applications/RelaxKonOS.EventAlertCenter.md) | Event and alert center: event ledger, alert projection and verification boundaries |
 | [RelaxKonOS.WebServerManager.Design.md](./docs/applications/RelaxKonOS.WebServerManager.Design.md) | Web Server management, Nginx integration, sites/snapshots/audit |
 | [RelaxKonOS.GitClient.md](./docs/applications/RelaxKonOS.GitClient.md) | Git client, repo/branch/commit/conflict/history |
-| [RelaxKonOS.FRP_Integration.Design.md](./docs/applications/RelaxKonOS.FRP_Integration.Design.md) | FRP NAT traversal architecture, security & operations boundaries |
+| [RelaxKonOS.FRP_Integration.Implementation.md](./docs/applications/RelaxKonOS.FRP_Integration.Implementation.md) | FRP NAT traversal architecture, security & operations boundaries |
 | [RelaxKonOS.ProxyManager.Design.md](./docs/applications/RelaxKonOS.ProxyManager.Design.md) | Proxy Manager, Mihomo runtime, TUN, subscriptions & profiles |
 | [RelaxKonOS.ProxyServer.Design.md](./docs/applications/RelaxKonOS.ProxyServer.Design.md) | Proxy Server design: sing-box, inbounds, access credentials, connection export and subscription |
 | [RelaxKonOS.RegistryApp.md](./docs/applications/RelaxKonOS.RegistryApp.md) | Configuration Registry browsing, writes and isolation boundaries |

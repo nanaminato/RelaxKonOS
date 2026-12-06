@@ -54,7 +54,7 @@ Git Diff 原有解析 70 项与渲染 40 项通过。Client 与 Server 主项目
 - 跨会话布局持久化及更多停靠交互。目前侧栏/底栏可折叠、缩放，尺寸在当前窗口记忆；窄窗口使用折叠菜单和覆盖侧栏，日志隐藏分支树并保留筛选入口，筛选栏横向滚动。
 - 真正连接 Windows/Ubuntu 服务端的全流程手工验收，包括远程 push/pull 凭据、复杂冲突和高 DPI。既有 Git 操作入口被保留，当前本地测试不能替代这些环境验证。
 
-目标与后续验收继续遵循 [改造设计](./RelaxKonOS.GitEditor.Design.md)。
+当前交互与条件保存契约见[项目编辑器规范](RelaxKonOS.GitEditor.Specification.md)。
 
 ## 截图布局调整（2026-10-24）
 

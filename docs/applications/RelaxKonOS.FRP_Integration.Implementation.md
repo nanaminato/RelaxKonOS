@@ -1,8 +1,8 @@
-# RelaxKonOS FRP 集成——当前实现边界
+# FRP 集成规范
 
-本文记录根据 FRP 集成 Goal 落地的代码级 V1 边界；它不改变 Goal 文档中的架构或安全约束。
+RelaxKonOS 保存隧道期望状态并管理 FRP 进程，网络流量由独立的 `frpc` 和 `frps` 转发。`frpc` 可连接第三方 `frps`。启动、登录和局域网 API 独立于隧道状态。运行时通用规则见[受管运行时设计](../platform/RelaxKonOS.ManagedRuntimes.Design.md)。
 
-## Windows 多版本与文件安装（2026-10-27）
+## Windows 版本与安装来源
 
 组件中心的 frpc/frps 共用同一个上游发行归档，版本选择读取 fatedier/frp 的 GitHub Releases 并匹配 Windows x64/arm64。支持服务器下载、本机下载后上传、本机文件、服务器文件及官方下载链接；手动提供文件时不要求联网下载对照包或预登记版本摘要，输入的版本仍须与两个程序的原生版本一致。安装写入原有 FRP 台账，Helper 保存实际导入程序的完整性信息；启用服务继续使用既有配置验证、固定服务身份与应用授权。Linux 的固定归档能力范围未在本次扩展。
 
@@ -23,7 +23,7 @@
 
 桌面隧道管理器作为官方可选应用包（relaxkonos.tunnels）交付，可从应用商店安装。启动要求当前 Server 提供 server.tunnels 能力。读取和管理权限分别授权，FRP 运行时仍在组件中心管理。
 
-Avalonia 隧道管理器是包含“概览、隧道、FRP 服务器、运行时”页面的单窗口工作区。配置文件和隧道编辑器在独立窗口打开；每个服务器行可打开独立的自动刷新日志窗口，因此可同时查看多个服务器日志。它会为每个请求使用已认证会话的绝对 Server URL（从不依赖未设置的 `HttpClient.BaseAddress`），支持配置文件/隧道期望状态 CRUD 和显式外部运行时探测，profile 编辑器使用空的替换 Token 字段，不读取已有 Token。运行时安装除了 Server 端确认检查外还需 UI 中明确确认。
+Avalonia 隧道管理器是包含“概览、隧道、FRP 服务器、运行时”页面的单窗口工作区。配置文件和隧道编辑器在独立窗口打开；每个服务器行可打开独立的自动刷新日志窗口，因此可同时查看多个服务器日志。它会为每个请求使用已认证会话的绝对 Server URL（从不依赖未设置的 `HttpClient.BaseAddress`），支持配置文件/隧道期望状态 CRUD 和显式外部运行时探测，profile 编辑器可显示和编辑已保存的 Token。运行时安装除了 Server 端确认检查外还需 UI 中明确确认。
 
 ## 运行时信任与发布操作
 
@@ -33,7 +33,7 @@ Avalonia 隧道管理器是包含“概览、隧道、FRP 服务器、运行时�
 
 运行时安全状态读 `/tunnels/runtime`，下载信息读 `/tunnels/runtime/download?version=...`，指定外部文件探测为 POST `/tunnels/runtime/external/detect`。
 
-任何安装来源都必须匹配宿主配置提供的当前 RID、HTTPS 官方 GitHub 发布 URL、固定 64 字符 SHA-256 与受支持归档格式。归档先进入私有临时文件，解压前必须与信任清单 SHA-256 匹配；没有 latest 或旧 runtime/managed 安装路由。
+使用宿主固定信任清单的安装来源必须匹配当前 RID、HTTPS 官方 GitHub 发布 URL、固定 64 字符 SHA-256 与受支持归档格式。归档先进入私有临时文件，解压前必须与信任清单 SHA-256 匹配；没有 latest 或旧 runtime/managed 安装路由。
 
 安装管线以有界流下载到私有临时文件，解压前验证 SHA-256，拒绝路径穿越、符号链接/设备条目、过大条目及意外归档内容，只解压 `frpc` / `frps`，检查 `frpc --version`，再以原子替换私有 `state.json` 指针激活新版本。旧版本保留在独立版本目录中；回滚会在切换指针前再次验证旧 `frpc`。下载、校验和、解压或健康检查失败都不能替换当前版本。
 
@@ -67,11 +67,11 @@ Windows FRPS/FRPC 使用独立 SCM 服务，Linux 使用独立 systemd unit，�
 
 `--frps-only` 使用隔离 SQLite/Data Protection 和独立服务传输替身，覆盖保存/应用版本、Server 退出后实例保留、重新创建管理器后的状态/版本恢复、显式停止、秘密审计及占用拒绝。`--independent-component-services-only` 检查实例命名隔离、路径边界和结构化应用证明。真实 SCM/systemd、FRP 协议与重启验收仍需要隔离主机。
 
-### 组件中心只读接入（2026-10-25）
+### 组件中心入口
 
-组件中心将 frpc 与 frps 分为独立目录项；frpc 读取程序探测，frps 只读服务状态，不能用 frpc 版本或保存配置代替 frps 程序安装证明。 可信版本与安装事务尚未迁入，详见[组件实施进度](../platform/RelaxKonOS.ComponentCenter.Progress.md)。
+组件中心将 frpc 与 frps 分为独立目录项；frpc 读取程序探测，frps 只读服务状态，不能用 frpc 版本或保存配置代替 frps 程序安装证明。 安装、更新和卸载从组件中心发起，隧道管理器负责业务配置及服务启停。
 
-## 组件中心 Linux 更新与卸载（2026-10-30，MR-04）
+## Linux 更新与卸载
 
 Linux Helper 在首次应用配置后若启动失败，会停用并移除本次 systemd 单元及其应用证明。已有实例仍走原配置回滚。隔离 Linux x64 systemd 实测覆盖端口占用、清理、重试和原有实例回滚。
 
