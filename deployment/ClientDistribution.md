@@ -14,6 +14,10 @@ chmod +x RelaxKonOS-client/payload/linux/client/RelaxKonOS
 ./RelaxKonOS-client/payload/linux/client/RelaxKonOS
 ```
 
+## Desktop client data
+
+The desktop client validates its data directory before startup. If the directory is unavailable, choose a writable parent directory in the startup recovery window. Release builds store local data in `RelaxKonOS` under that parent. The client remembers the location in `data-location.txt` next to the executable when the program directory is writable. `RELAXKONOS_DATA_HOME` takes precedence. Choosing a different directory leaves existing data in place. See [data paths and startup recovery](../docs/development/RelaxKonOS.DeveloperMode.md#profile-与结果).
+
 ## Windows MSIX
 
 Build on Windows with Python 3, the Windows SDK packaging tools, and a trusted code-signing certificate. The build checks the desktop executable architecture, official application archives, installation profiles, and the applications' compatibility with the bundled server module contracts before creating the MSIX.

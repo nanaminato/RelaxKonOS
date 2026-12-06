@@ -40,9 +40,11 @@
 
 因此本设计不把“第三方模块 + 进程内 + 确认框”包装成安全模型。需要第三方模块时，直接进入 v2 ModuleHost；v1 只用于官方签名模块，保持简单。
 
-## 2. 当前基线
+## 2. 初期实现基线
 
-| 事实 | 当前状态 |
+下表记录早期实现。当前官方模块清单与配置行为见 [ServerModules.Catalog.cs](../../RelaxKonOS.Server/Startup/ServerModules.Catalog.cs)，最新交付与运行方式见[模块边界进度](RelaxKonOS.ServerModuleBoundaries.Progress.md)和本文后续章节。
+
+| 事实 | 基线状态 |
 | --- | --- |
 | 官方目录 | 编译期 9 个模块：Terminal、Firewall、SystemPerformance、Git、Tailscale、Docker、Certificate、WebServer、Proxy |
 | 启停 | `Modules:<ConfigurationName>:Enabled`，重启生效；空配置默认全部启用 |
