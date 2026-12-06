@@ -42,9 +42,46 @@ Direct Deploy 将清单中的依赖随候选版本登记。启动检查读取候
 
 ### Profile 与结果
 
-- Debug 路径为 `%LOCALAPPDATA%/RelaxKonOS/Debug/<profile>/SystemDrive`。每个 profile 独立保存配对令牌和本地应用授权。可用 `RELAXKONOS_DEV_DATA_HOME` 指定 Debug 数据父目录，客户端仍在其中创建 `RelaxKonOS/Debug/<profile>`。同一个 profile 的数据目录只能由一个桌面进程打开。
+桌面端会先验证数据目录可写，再初始化依赖该目录的服务。目录不可用（包括 Debug profile 被占用）时显示“选择数据位置”窗口，不再因目录异常直接退出。用户可以浏览或输入数据父目录，验证失败会留在窗口中重试；选择器取消后也可继续输入，只有点击“退出”或关闭启动窗口才取消启动。选择新的位置不会移动或删除原有数据。
+
+验证成功后将位置保存到程序旁的 `data-location.txt`，下次启动自动使用；显式设置的 `RELAXKONOS_DATA_HOME` 优先于此文件。如果程序目录不可写，会明确提示无法记住位置，用户可选择“仅本次使用并继续”。清理构建输出会移除该位置记录，但不会删除放在输出目录之外的实际数据。此机制不自动选择临时目录，避免系统清理导致数据丢失。
+
+客户端持久文件统一由 `ClientDataPaths.Root` 定位，Debug 为 `<数据父目录>/RelaxKonOS/Debug/<profile>`，Release 为 `<数据父目录>/RelaxKonOS`。以下内容均在该根目录中，不再自行写入另一份 AppData：
+
+| 相对位置 | 内容 |
+| --- | --- |
+| `owner-device-keys.bin`、`owner-device-keys.encrypted.json`、`owner-device-pairing-endpoints.json` | Windows DPAPI 设备密钥、Linux 显式口令加密密钥、设备配对地址 |
+| `remembered-session.bin`、`remembered-connections.json`、`login-tunnels.json` | 记住的登录及登录隧道记录 |
+| `client-language.json`、`desktop-device.json`、`desktop-welcome.json`、`login-notifications.json`、`usage-memory.json` | 本机偏好和交互记忆 |
+| `servercenter/`、`ssh-desktop/` | 主机记录、SSH 凭据与信任、TLS 信任、操作记录及 SSH 桌面偏好 |
+| `component-catalog-sources/`、`component-drafts/`、`component-tasks/`、`module-operations/` | 组件来源信任与缓存、草稿、任务及模块操作引用 |
+| `port-forwarding.json`、`tailscale-operations.json`、`tailscale-login-operations.json`、`upload-resume.json` | 端口转发、Tailscale 和上传续传记录 |
+| `logs/`、`browser/` | 诊断日志；Windows WebView2、Linux GTK/WPE 的浏览器数据及缓存 |
+| `SystemDrive/`、`app-data/`、`app-permissions-v2.*`、`developer-mode.json`、`.client.lock` | 虚拟系统盘、应用数据和权限、开发者配置及 Debug 进程锁 |
+
+边界：程序旁的 `data-location.txt` 仅用于启动时发现数据根目录；传输、剪贴板、安装暂存及受保护的本机部署暂存仍按临时文件规则管理，用户主动保存或导出的文件使用用户所选目标。macOS Keychain 和 Linux Secret Service 继续由操作系统安全存储管理，不改为明文文件；WKWebView 不提供任意数据目录覆盖，macOS 内嵌网页存储使用非持久模式，Cookie 等状态不跨客户端重启保留。未在 macOS/Linux 实机验收该平台行为。
+
+切换目录不自动读取、合并或迁移旧目录的凭据和信任记录。需要保留时应在关闭客户端后显式复制对应文件；Windows DPAPI 文件仍绑定原 Windows 用户，不能通过复制给其他用户解密。旧开发包目录的启动迁移入口已移除，使用当前 VSD 包布局。
+
+2026-11-23 统一存储验收：Windows Debug/Release 分别通过两个独立进程完成设备密钥创建、更新、重启加载、相同公钥核对和私钥签名验证，并核对 16 个默认存储路径、浏览器环境目录配置及持久目录源码审计。完整 Windows Debug 桌面另行验证：从不可用数据父路径恢复到已保存测试密钥的可写目录，进入登录页并加载其中的语言偏好；清除路径环境变量后重启，仍直接进入同一语言的登录页；关闭后再次解密密钥、比对公钥并签名成功。仅验证本地密钥持久化，不代表服务端设备注册或真实 WebView 内核运行验收。登录、文件管理器和 ServerCenter 回归通过；Core 存储边界套件构建通过，但符号链接逃逸子项受本机缺少创建符号链接特权阻挡，未记为全量通过。
+
+启动恢复窗口在依赖注入和数据目录初始化之前使用内存中的默认外观，确保输入框与按钮正常显示。2026-11-23 已在 Windows Debug 真实界面验证：将数据父目录设为普通文件以触发不可用错误，通过原生目录选择器选择可写目录，点击“使用此目录”后进入登录页；关闭客户端并清除 `RELAXKONOS_DATA_HOME` 后重启，从 `data-location.txt` 读取先前选择并直接进入登录页。该验收没有提交登录请求，也不代表已完成服务端连接验证。
+
+也可以在 Rider 中打开 **Run → Edit Configurations → 桌面客户端配置 → Environment variables**，添加 `RELAXKONOS_DATA_HOME`，值填写实测可写的绝对路径。该路径是父目录，默认 Debug profile 会在其中创建 `RelaxKonOS\Debug\default`。用户目录同样可能受到运行环境限制，不能仅根据盘符或目录名称认定其可写。
+
+命令行使用相同配置：
+
+```powershell
+$env:RELAXKONOS_DATA_HOME = Join-Path $env:USERPROFILE 'RelaxKonOSData'
+dotnet run --project Client/RelaxKonOS.Client.Desktop -c Debug
+```
+
+默认使用操作系统提供的当前用户本地应用数据目录（Windows 通常为 `C:\Users\<用户名>\AppData\Local`），无需配置额外盘符，通常不需要管理员权限。自定义位置时建议使用构建输出目录之外的固定目录，避免清理 `bin` 时删除调试数据。切换目录不会自动迁移旧数据；如需保留旧配对和应用数据，请关闭客户端后将原 profile 目录完整复制到新位置。不同构建配置或 RID 的 Debug 构建默认复用同一 profile。
+
+- Debug 默认路径为 `%LOCALAPPDATA%/RelaxKonOS/Debug/<profile>/SystemDrive`。每个 profile 独立保存配对令牌和本地应用授权。同一个 profile 的数据目录只能由一个桌面进程打开。若此目录因 ACL 或运行环境限制无法写入，应检查权限或显式配置数据父目录，不能假定任意固定 C 盘目录都可写。
+- Debug 和 Release 均使用 `RELAXKONOS_DATA_HOME` 指定数据父目录（取代 `RELAXKONOS_DEV_DATA_HOME`）。Debug 在其中创建 `RelaxKonOS/Debug/<profile>`，Release 创建 `RelaxKonOS`；相对路径以程序所在目录为基准。未显式配置时使用记住的位置，否则使用默认目录。启动验证失败时由用户选择新位置，不静默切换目录。
 - 命名 profile 使用稳定的派生端口。端口被占用时，通过客户端的 `RELAXKONOS_DEV_PORT` 和 CLI 的 `--port` 指定同一可用端口。CLI 支持 `--profile`，桥接会校验请求目标。自动化可以在启动 Debug 进程时显式设 `RELAXKONOS_DEV_ENABLE=1`，配对仍使用该 profile 的 `developer-mode.json` 生成的令牌。
-- Release 继续使用 `%LOCALAPPDATA%/RelaxKonOS/SystemDrive` 及既有配对数据，拒绝 Direct Deploy 路由。远端工作区及服务端应用数据仍由所登录的服务器管理。
+- Release 未指定数据父目录时使用 `%LOCALAPPDATA%/RelaxKonOS/SystemDrive` 及既有配对数据，拒绝 Direct Deploy 路由。远端工作区及服务端应用数据仍由所登录的服务器管理。
 - `deploy`、`reload`、`rollback`、`status` 和 `diagnostics` 各写一行 JSON 到 stdout。`watch --direct` 每次尝试写一行 JSON，编译日志和监听信息写到 stderr。独立命令失败退出码为 `1`。Agent 可直接调用已构建的 CLI，以获得纯 JSON 输出。
 
 ```json
@@ -112,7 +149,7 @@ dotnet run --project /path/to/RelaxKonOS/Tools/RelaxKonOS.DevCli -- pack ./MyApp
 
 `pack` 需要一个当前进程能写的中转目录，按 `--work-dir` → `RELAXKONOS_DEVCLI_TMP` → 系统临时目录 → `%LOCALAPPDATA%\RelaxKonOS\DevCli` → `<项目>/.tmp/devcli` 的顺序取第一个通过写入探测的位置，并在使用非默认项时打印 `Scratch:`。受限宿主（应用容器、收紧的终端、杀软策略）会把系统临时目录和用户级 NuGet 缓存对 .NET 进程关闭；此时 CLI 会把子进程的 `TMP`/`TEMP` 指向同一中转根，并在默认包目录不可写时把 `NUGET_PACKAGES`、`NUGET_HTTP_CACHE_PATH` 改到 `<中转根>/nuget` 下并打印 `NuGet cache:`，因此打包会在工作区内完成而不是以权限错误终止。中转根可随时删除，代价是下次重新下载包。
 
-客户端必须有权写入当前 VSD 的 `Programs/External`。`vsd.package.storage-unavailable` 会给出受限目录。若沙箱限制应用数据目录，可用 `RELAXKONOS_DEV_DATA_HOME` 为 Debug 选择一个允许写入的父目录。
+客户端必须有权写入当前 VSD 的 `Programs/External`。`vsd.package.storage-unavailable` 会给出受限目录。若沙箱限制应用数据目录，可用 `RELAXKONOS_DATA_HOME` 选择一个允许写入的父目录。
 
 ## 开发包格式
 

@@ -29,6 +29,8 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var localPaths = context.BrowserLocalPaths;
+        BrowserDiagnostics.LogPath = localPaths?.DiagnosticsLogPath;
         BrowserDiagnostics.Record("Browser activation requested.");
         var language = context.SystemLanguage;
         string Label(string key) => BrowserLocalization.Resolve(language, key);
@@ -50,7 +52,7 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
         }
 
         var viewModel = new BrowserViewModel(client, language, BrowserDiagnostics.Record);
-        var view = new BrowserMainView { DataContext = viewModel };
+        var view = new BrowserMainView { WebViewDirectory = localPaths?.WebViewDirectory, DataContext = viewModel };
         BrowserDiagnostics.Record("Browser view and view-model created; opening managed window.");
         var owner = context.Windows.ShowWindow(Label("application.relaxkonos.browser.display_name"), view,
             bounds: new Rect(60, 50, 1100, 720),

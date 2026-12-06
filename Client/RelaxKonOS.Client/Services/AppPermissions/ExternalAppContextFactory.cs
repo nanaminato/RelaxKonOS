@@ -261,6 +261,9 @@ public sealed class ExternalAppContextFactory
         appId.Value == "relaxkonos.registry" && _presentationPreferences is not null
             ? new ExternalRegistryAppearance(_presentationPreferences, connection) : null,
         appId.Value == "relaxkonos.browser" && _browserData is not null ? new ExternalBrowserData(_browserData, connection) : null,
+        appId.Value == "relaxkonos.browser" ? new BrowserLocalPaths(
+            Path.Combine(ClientDataPaths.Root, "browser"),
+            Path.Combine(ClientDataPaths.Root, "logs", "browser-diagnostics.log")) : null,
         appId.Value == "relaxkonos.terminal" && sshEndpoint is null && connection.IsCurrent
             ? new ExternalTerminalSessionDiscovery(connection, _diagnostics) : null,
         appId.Value == "relaxkonos.terminal" && (sshEndpoint is null ? _devicePreferences : _sshSession.DevicePreferences) is { } terminalDevice
@@ -418,6 +421,7 @@ public sealed class ExternalAppContextFactory
         IFileServicesAdministratorPrompt? FileServicesAdministratorPrompt,
         IRegistryAppearancePreferences? RegistryAppearance,
         IBrowserData? BrowserData,
+        BrowserLocalPaths? BrowserLocalPaths,
         ITerminalSessionDiscovery? TerminalSessions,
         ITerminalDevicePreferences? TerminalDevicePreferences,
         ITerminalWorkspacePreferences? TerminalWorkspacePreferences,

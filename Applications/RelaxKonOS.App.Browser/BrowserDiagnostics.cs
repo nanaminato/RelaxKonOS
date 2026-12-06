@@ -11,9 +11,7 @@ namespace RelaxKonOS.App.Browser;
 internal static class BrowserDiagnostics
 {
     private static readonly object FileGate = new();
-    private static readonly string LogPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "RelaxKonOS", "logs", "browser-diagnostics.log");
+    internal static string? LogPath { get; set; }
 
     /// <summary>Starts a heartbeat for an open Browser workspace. Dispose on its UI thread.</summary>
     public sealed class UiWatchdog : IDisposable
@@ -52,13 +50,15 @@ internal static class BrowserDiagnostics
 
     public static void Record(string message)
     {
+        var path = LogPath;
+        if (path is null) return;
         try
         {
             var line = $"{DateTimeOffset.UtcNow:O} [tid:{Environment.CurrentManagedThreadId}] {message}{Environment.NewLine}";
             lock (FileGate)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
-                File.AppendAllText(LogPath, line);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.AppendAllText(path, line);
             }
         }
         catch

@@ -2,6 +2,8 @@ using RelaxKonOS.Protocol.Browser;
 
 namespace RelaxKonOS.AppSDK;
 
+public sealed record BrowserLocalPaths(string WebViewDirectory, string DiagnosticsLogPath);
+
 /// <summary>Server-backed personal browser data for the authenticated workspace.</summary>
 public interface IBrowserData
 {

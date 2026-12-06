@@ -14,6 +14,8 @@ namespace RelaxKonOS.App.Browser.Views;
 /// <summary>Bridges browser navigation to the view-model and selects the supported native host per platform.</summary>
 public partial class BrowserMainView : UserControl
 {
+    internal string? WebViewDirectory { get; init; }
+
     /// <summary>The widest a tab may become; past this a browser tab stops growing.</summary>
     private const double MaximumTabWidth = 210;
     /// <summary>The narrowest a tab may become: one icon slot; the selected tab uses it for close.</summary>
@@ -163,7 +165,8 @@ public partial class BrowserMainView : UserControl
     private void CreateEmbeddedWebView(BrowserTabViewModel tab)
     {
         var webView = new NativeWebView();
-        webView.EnvironmentRequested += ConfigureWebViewEnvironment;
+        if (WebViewDirectory is { } directory)
+            webView.EnvironmentRequested += (_, args) => ConfigureWebViewEnvironment(directory, args);
         webView.NavigationStarted += (_, args) =>
         {
             if (_closed || !_tabViews.ContainsKey(tab)) return;
@@ -213,23 +216,28 @@ public partial class BrowserMainView : UserControl
             surface.IsVisible = _nativeVisible && _openMenus == 0 && ReferenceEquals(surface, _webView);
     }
 
-    private static void ConfigureWebViewEnvironment(object? sender, WebViewEnvironmentRequestedEventArgs e)
+    private static void ConfigureWebViewEnvironment(string browserRoot, WebViewEnvironmentRequestedEventArgs e)
     {
         BrowserDiagnostics.Record($"NativeWebView environment requested: {e.GetType().FullName}.");
-        if (!OperatingSystem.IsLinux())
-            return;
-
-        // Avalonia 12 exposes this switch on its Linux-specific event args, while the
-        // public event uses the platform-neutral base type. Use the runtime type here so
-        // non-Linux builds do not need a reference to the internal backend type.
-        try
+        switch (e)
         {
-            ((dynamic)e).PreferWebKitGtkInstead = true;
-            BrowserDiagnostics.Record("Requested WebKitGTK backend on Linux.");
-        }
-        catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-        {
-            BrowserDiagnostics.Record("Linux WebView backend selection is unavailable in this runtime.");
+            case Avalonia.Platform.WindowsWebView2EnvironmentRequestedEventArgs windows:
+                windows.UserDataFolder = browserRoot;
+                break;
+            case Avalonia.Platform.GtkWebViewEnvironmentRequestedEventArgs gtk:
+                gtk.BaseDataDirectory = browserRoot;
+                gtk.BaseCacheDirectory = System.IO.Path.Combine(browserRoot, "cache");
+                break;
+            case Avalonia.Platform.LinuxWpeWebViewEnvironmentRequestedEventArgs wpe:
+                wpe.DataDirectory = browserRoot;
+                wpe.CacheDirectory = System.IO.Path.Combine(browserRoot, "cache");
+                wpe.PreferWebKitGtkInstead = true;
+                break;
+            case Avalonia.Platform.AppleWKWebViewEnvironmentRequestedEventArgs apple:
+                // WKWebView does not expose a directory override. Keep browser state in memory
+                // rather than writing a second persistent store outside the selected root.
+                apple.NonPersistentDataStore = true;
+                break;
         }
     }
 

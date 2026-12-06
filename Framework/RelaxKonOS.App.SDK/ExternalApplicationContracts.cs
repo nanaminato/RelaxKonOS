@@ -64,6 +64,8 @@ public interface IExternalAppContext
     IRegistryAppearancePreferences? RegistryAppearance { get; }
     /// <summary>Available only to the official Browser application.</summary>
     IBrowserData? BrowserData { get; }
+    /// <summary>Host-selected local storage for the official Browser application.</summary>
+    BrowserLocalPaths? BrowserLocalPaths { get; }
     /// <summary>Server PTY discovery for the official Terminal application.</summary>
     ITerminalSessionDiscovery? TerminalSessions { get; }
     ITerminalDevicePreferences? TerminalDevicePreferences { get; }

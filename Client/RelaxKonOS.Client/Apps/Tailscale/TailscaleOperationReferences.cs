@@ -1,4 +1,5 @@
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.Client.Services;
 using System.Text.Json;
 
 namespace RelaxKonOS.Client.Apps.Tailscale;
@@ -8,12 +9,10 @@ public sealed class TailscaleOperationReferences : ITailscaleOperationReferences
 {
     private readonly string _path;
     private readonly object _gate = new();
-    public TailscaleOperationReferences() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "RelaxKonOS", "tailscale-operations.json")) { }
+    public TailscaleOperationReferences() : this(Path.Combine(ClientDataPaths.Root, "tailscale-operations.json")) { }
     public TailscaleOperationReferences(string path) => _path = path;
 
-    internal static TailscaleOperationReferences CreateLoginStore() => new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RelaxKonOS", "tailscale-login-operations.json"));
+    internal static TailscaleOperationReferences CreateLoginStore() => new(Path.Combine(ClientDataPaths.Root, "tailscale-login-operations.json"));
     public IReadOnlyList<Guid> Read(HostSettingsConnection connection)
     {
         lock (_gate) return Load().Where(x => x.Host == connection.ServiceId && x.User == connection.UserId).Select(x => x.Operation).ToArray();

@@ -336,18 +336,15 @@ public static class Bootstrapper
         services.AddSingleton<Func<IServerMySql>>(provider => () => provider.GetRequiredService<IServerMySql>());
         services.AddSingleton<Func<IInstallationOperations>>(provider => () => provider.GetRequiredService<Installation.InstallationClient>());
         services.AddSingleton<DeveloperPackageManager>();
-        services.AddSingleton(_ => new RelaxKonOS.ManagedRuntimes.Catalog.ComponentCatalogSourceStore(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RelaxKonOS", "component-catalog-sources"), "desktop-user"));
+        services.AddSingleton(_ => new RelaxKonOS.ManagedRuntimes.Catalog.ComponentCatalogSourceStore(Path.Combine(ClientDataPaths.Root, "component-catalog-sources"), "desktop-user"));
         services.AddSingleton<AppPackageInstallerService>();
         services.AddSingleton<BundledApplicationProvisioner>();
-        services.AddSingleton(_ => new RelaxKonOS.Deployment.FileDeploymentJournal(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RelaxKonOS", "joint-deployment")));
+        services.AddSingleton(_ => new RelaxKonOS.Deployment.FileDeploymentJournal(Path.Combine(ClientDataPaths.Root, "joint-deployment")));
         services.AddSingleton<JointAppDeploymentService>();
         services.AddSingleton<DeveloperBridgeService>();
         // Port forwarding owns local ssh processes and a device-local, non-secret settings file.
         // It is intentionally not part of Workspace preference synchronization.
-        services.AddSingleton(new RelaxKonOS.Client.Apps.PortForwarding.PortForwardingSettingsStore(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RelaxKonOS", "port-forwarding.json")));
+        services.AddSingleton(new RelaxKonOS.Client.Apps.PortForwarding.PortForwardingSettingsStore(Path.Combine(ClientDataPaths.Root, "port-forwarding.json")));
         services.AddSingleton<RelaxKonOS.AppSDK.IPortForwardingService, RelaxKonOS.Client.Apps.PortForwarding.PortForwardingService>();
         // PreferencesSync 监听登录态，登录后把服务端偏好应用到 ShellSettings + DefaultAppRegistry。
         services.AddSingleton<PreferencesSync>();
@@ -363,12 +360,9 @@ public static class Bootstrapper
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
         services.AddSingleton<RelaxKonOS.AppSDK.IExplorerPackageWorkspace, RelaxKonOS.Client.Apps.Explorer.ExplorerPackageHostWorkspace>();
         services.AddSingleton<RelaxKonOS.AppSDK.IComponentCenterWorkspace, RelaxKonOS.Client.Apps.ComponentCenter.ComponentCenterHostWorkspace>();
-        services.AddSingleton(new RelaxKonOS.Client.Apps.ComponentCenter.ComponentDraftStore(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RelaxKonOS", "component-drafts")));
-        services.AddSingleton(new RelaxKonOS.Client.Apps.ComponentCenter.ComponentTaskReferenceStore(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RelaxKonOS", "component-tasks")));
-        services.AddSingleton(new RelaxKonOS.Client.Services.Modules.ServerModuleReferenceStore(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RelaxKonOS", "module-operations")));
+        services.AddSingleton(new RelaxKonOS.Client.Apps.ComponentCenter.ComponentDraftStore(Path.Combine(ClientDataPaths.Root, "component-drafts")));
+        services.AddSingleton(new RelaxKonOS.Client.Apps.ComponentCenter.ComponentTaskReferenceStore(Path.Combine(ClientDataPaths.Root, "component-tasks")));
+        services.AddSingleton(new RelaxKonOS.Client.Services.Modules.ServerModuleReferenceStore(Path.Combine(ClientDataPaths.Root, "module-operations")));
         services.AddSingleton<Func<RelaxKonOS.AppSDK.IServerProxyServer>>(provider => () => provider.GetRequiredService<RelaxKonOS.AppSDK.IServerProxyServer>());
         services.AddHttpClient<RelaxKonOS.AppSDK.IServerProxyServer, RelaxKonOS.Client.Apps.ProxyServer.RemoteProxyServerClient>()
             .RemoveAllLoggers();
