@@ -1,0 +1,269 @@
+using RelaxKonOS.AppSDK;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Platform.Storage;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using Avalonia.Threading;
+
+namespace RelaxKonOS.UI.SshFiles;
+
+internal partial class SshFileBrowserView
+{
+    private async void NewFolder_Click(object? sender, RoutedEventArgs e) => await CreateDirectoryAsync();
+
+    private async void Rename_Click(object? sender, RoutedEventArgs e) => await RenameAsync();
+    private async void Delete_Click(object? sender, RoutedEventArgs e) => await DeleteAsync();
+    private async void Upload_Click(object? sender, RoutedEventArgs e) => await UploadAsync();
+    private async void UploadFolder_Click(object? sender, RoutedEventArgs e) => await UploadFolderAsync();
+    private async void Download_Click(object? sender, RoutedEventArgs e) => await DownloadAsync();
+    private async void Properties_Click(object? sender, RoutedEventArgs e) => await ShowPropertiesAsync();
+
+    private async Task ShowPropertiesAsync()
+    {
+        if (EntriesGrid.SelectedItem is not SshFileEntry entry || TopLevel.GetTopLevel(this) is not Window owner) return;
+        await new SshFilePropertiesDialog(entry, _language).ShowDialog(owner);
+    }
+
+    private async Task<string?> PromptAsync(string title, string initial = "")
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return null;
+        return await new SshFileNameDialog(title, initial, _language).ShowDialog<string?>(owner);
+    }
+
+    private async Task CreateDirectoryAsync()
+    {
+        if (_busy || IsPackagePicker || _session.Connection is not { } endpoint) return;
+        var directory = _path;
+        var name = await PromptAsync(T("ssh_files.new_folder", "New folder"));
+        if (!ValidName(name) || !ReferenceEquals(endpoint, _session.Connection)) return;
+        await ChangeAsync(async () =>
+        {
+            if (!await _session.CreateDirectoryAsync(endpoint, Child(directory, name!)))
+                throw new IOException(T("ssh_files.exists", "Destination already exists"));
+        });
+    }
+
+    private Task RenameAsync()
+    {
+        if (_busy || IsPackagePicker || Selection() is not [var selected]) return Task.CompletedTask;
+        CancelRename();
+        _editingEntry = selected;
+        selected.RenameDraft = selected.Name;
+        selected.IsEditing = true;
+        if (EntriesGrid.IsVisible) EntriesGrid.ScrollIntoView(selected, null);
+        else _presentation.Items.ScrollIntoView(selected);
+        Dispatcher.UIThread.Post(() =>
+        {
+            var editor = FindRenameEditor(selected);
+            if (editor is null) return;
+            editor.Focus();
+            var extension = selected.IsDirectory ? -1 : selected.Name.LastIndexOf('.');
+            if (extension > 0) { editor.SelectionStart = 0; editor.SelectionEnd = extension; }
+            else editor.SelectAll();
+        }, DispatcherPriority.Background);
+        return Task.CompletedTask;
+    }
+
+    private TextBox? FindRenameEditor(SshFileEntry entry) => EntriesHost.GetVisualDescendants()
+        .OfType<TextBox>().FirstOrDefault(editor => editor.Classes.Contains("inline-rename")
+            && ReferenceEquals(editor.DataContext, entry) && editor.IsEffectivelyVisible);
+
+    private void CancelRename()
+    {
+        var entry = _editingEntry;
+        _editingEntry = null;
+        if (entry is not null)
+        {
+            entry.IsEditing = false;
+            StatusMessage = "";
+        }
+    }
+
+    private async void RenameBox_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        { e.Handled = true; CancelRename(); _presentation.Focus(); }
+        else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None)
+        { e.Handled = true; await CommitRenameAsync(); }
+    }
+
+    private async void RenameBox_LostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (!_renameCommitInProgress && sender is TextBox { DataContext: SshFileEntry entry }
+            && ReferenceEquals(entry, _editingEntry)) await CommitRenameAsync();
+    }
+
+    private async Task CommitRenameAsync()
+    {
+        if (_busy || _renameCommitInProgress || _editingEntry is not { } entry || _session.Connection is not { } endpoint) return;
+        var name = entry.RenameDraft;
+        if (name == entry.Name) { CancelRename(); _presentation.Focus(); return; }
+        if (!ValidName(name))
+        {
+            StatusMessage = SshStatus.Key("explorer.status.file_name_invalid", "Invalid file name");
+            Dispatcher.UIThread.Post(() => FindRenameEditor(entry)?.Focus());
+            return;
+        }
+        _renameCommitInProgress = true;
+        _busy = true; UpdateControls();
+        var target = Child(ParentPath(entry.Path), name);
+        var completed = false;
+        try
+        {
+            if (!await _session.RenamePathAsync(endpoint, entry.Path, target))
+                throw new IOException(T("ssh_files.exists", "Destination already exists"));
+            CancelRename();
+            completed = true;
+        }
+        catch (Exception ex) { StatusMessage = ex.Message; }
+        finally { _busy = false; _renameCommitInProgress = false; UpdateControls(); }
+        if (completed)
+        {
+            await RefreshAsync();
+            if (_entries.FirstOrDefault(file => file.Path == target) is { } renamed) EntriesGrid.SelectedItem = renamed;
+            _presentation.Focus();
+        }
+        else Dispatcher.UIThread.Post(() => FindRenameEditor(entry)?.Focus());
+    }
+
+    private static bool ValidName(string? name) => !string.IsNullOrWhiteSpace(name)
+        && name == name.Trim() && name is not ("." or "..") && !name.Contains('/') && !name.Contains('\\') && !name.Contains('\0');
+
+    private async Task DeleteAsync()
+    {
+        if (_busy || IsPackagePicker || _session.Connection is not { } endpoint) return;
+        var selected = Selection();
+        if (selected.Length == 0 || TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (!await new SshFileDeleteDialog(selected.Length, _language).ShowDialog<bool>(owner)
+            || !ReferenceEquals(endpoint, _session.Connection)) return;
+        await ChangeAsync(() => _session.DeletePathsAsync(endpoint,
+            selected.Select(entry => (entry.Path, entry.IsDirectory && !entry.IsLink)).ToArray()));
+    }
+
+    private async Task UploadAsync()
+    {
+        if (_busy || IsPackagePicker || _session.Connection is not { } endpoint) return;
+        var directory = _path;
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+        var picked = await _transferPicker.PickUploadFilesAsync(storage);
+        if (picked.Count == 0 || _busy || !ReferenceEquals(endpoint, _session.Connection)) return;
+        using var progress = new SshTransferProgressWindow(this, _language, uploading: true);
+        _busy = true; UpdateControls();
+        var uploaded = 0;
+        try
+        {
+            foreach (var file in picked)
+            {
+                progress.Cancellation.ThrowIfCancellationRequested();
+                StatusMessage = SshStatus.Key("ssh_files.uploading", "Uploading {0} of {1}: {2}", uploaded + 1, picked.Count, file.Name);
+                await using var input = await file.OpenReadAsync();
+                long? length = input.CanSeek ? input.Length : null;
+                progress.Report(file.Name, 0, length);
+                if (!await _session.UploadFileAsync(endpoint, input, Child(directory, file.Name),
+                    bytes => progress.Report(file.Name, (long)bytes, length)))
+                    throw new IOException($"{T("ssh_files.exists", "Destination already exists")}: {file.Name}");
+                uploaded++;
+            }
+        }
+        catch (Exception ex) { StatusMessage = SshStatus.Join(": ", [SshStatus.Key("ssh_files.upload_failed", "Upload failed"), SshStatus.Literal(ex.Message)]); }
+        finally { _busy = false; UpdateControls(); }
+        var message = StatusMessage;
+        await NavigateAsync(_path, false);
+        if (uploaded == picked.Count) StatusMessage = SshStatus.Key("ssh_files.uploaded", "Uploaded {0} files", uploaded);
+        else StatusMessage = message;
+    }
+
+    private async Task UploadFolderAsync()
+    {
+        if (_busy || IsPackagePicker || _session.Connection is not { } endpoint) return;
+        var directory = _path;
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage || _busy) return;
+        var localPath = await _transferPicker.PickUploadFolderAsync(storage);
+        if (localPath is null || _busy || !ReferenceEquals(endpoint, _session.Connection)) return;
+        var folder = new DirectoryInfo(localPath);
+        using var progress = new SshTransferProgressWindow(this, _language, uploading: true);
+        _busy = true; UpdateControls();
+        try
+        {
+            StatusMessage = SshStatus.Key("ssh_files.uploading_folder", "Uploading folder {0}", folder.Name);
+            if (!await _session.UploadDirectoryAsync(endpoint, folder, Child(directory, folder.Name), progress.Report, progress.Cancellation))
+                throw new IOException($"{T("ssh_files.exists", "Destination already exists")}: {folder.Name}");
+            StatusMessage = SshStatus.Key("ssh_files.uploaded_folder", "Uploaded folder {0}", folder.Name);
+        }
+        catch (Exception ex) { StatusMessage = SshStatus.Join(": ", [SshStatus.Key("ssh_files.upload_failed", "Upload failed"), SshStatus.Literal(ex.Message)]); }
+        finally { _busy = false; UpdateControls(); }
+        var message = StatusMessage;
+        await NavigateAsync(_path, false);
+        if (message.Resolve(_language).Length != 0) StatusMessage = message;
+    }
+
+    private async Task DownloadAsync()
+    {
+        if (_busy || IsPackagePicker || _session.Connection is not { } endpoint) return;
+        var selected = Selection();
+        if (selected.Length == 0 || TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage || _busy) return;
+        if (selected.FirstOrDefault(file => file.IsLink) is { } link)
+        {
+            StatusMessage = SshStatus.Join(": ", [SshStatus.Literal(link.Path), SshStatus.Key("ssh_files.link_unsupported", "Symbolic link transfer is unsupported")]);
+            return;
+        }
+        if (selected.Length == 1 && !selected[0].IsDirectory)
+        {
+            var file = await _transferPicker.PickDownloadFileAsync(storage, selected[0].Name);
+            if (file is null || _busy || !ReferenceEquals(endpoint, _session.Connection)) return;
+            await RunDownloadAsync(endpoint, selected[0], file);
+            return;
+        }
+        var folder = await _transferPicker.PickDownloadFolderAsync(storage);
+        if (folder is null || _busy || !ReferenceEquals(endpoint, _session.Connection)) return;
+        using var progress = new SshTransferProgressWindow(this, _language, uploading: false);
+        _busy = true; UpdateControls();
+        try
+        {
+            StatusMessage = SshStatus.Key("ssh_files.downloading", "Downloading {0}", string.Join(", ", selected.Select(file => file.Name)));
+            await _session.DownloadPathsAsync(endpoint, folder,
+                selected.Select(entry => (entry.Path, entry.Name, entry.IsDirectory)).ToArray(),
+                progress.Report, progress.Cancellation);
+            StatusMessage = SshStatus.Key("ssh_files.downloaded", "Downloaded {0} items", selected.Length);
+        }
+        catch (Exception ex) { StatusMessage = SshStatus.Join(": ", [SshStatus.Key("ssh_files.download_failed", "Download failed"), SshStatus.Literal(ex.Message)]); }
+        finally { _busy = false; UpdateControls(); }
+    }
+
+    private async Task RunDownloadAsync(ISshFileConnection endpoint, SshFileEntry entry, IStorageFile file)
+    {
+        using var progress = new SshTransferProgressWindow(this, _language, uploading: false);
+        progress.Report(entry.Name, 0, entry.Size);
+        _busy = true; UpdateControls();
+        try
+        {
+            await using var output = await file.OpenWriteAsync();
+            await _session.DownloadFileAsync(endpoint, entry.Path, output,
+                downloaded => progress.Report(entry.Name, (long)downloaded, entry.Size));
+            StatusMessage = SshStatus.Key("ssh_files.downloaded", "Downloaded {0} items", 1);
+        }
+        catch (Exception ex) { StatusMessage = SshStatus.Join(": ", [SshStatus.Key("ssh_files.download_failed", "Download failed"), SshStatus.Literal(ex.Message)]); }
+        finally { _busy = false; UpdateControls(); }
+    }
+
+    private async Task<bool> ChangeAsync(Func<Task> action)
+    {
+        if (_busy) return false;
+        _listingGeneration++; _listingCache.Clear();
+        _busy = true; UpdateControls();
+        var completed = false;
+        try
+        {
+            await action();
+            StatusMessage = "";
+            completed = true;
+        }
+        catch (Exception ex) { StatusMessage = ex.Message; }
+        finally { _busy = false; UpdateControls(); }
+        var message = StatusMessage;
+        await RefreshAsync();
+        if (message.Resolve(_language).Length != 0) StatusMessage = message;
+        return completed;
+    }
+}

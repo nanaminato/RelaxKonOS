@@ -1,0 +1,187 @@
+using RelaxKonOS.UI.FileBrowser;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+
+namespace RelaxKonOS.UI.SshFiles;
+
+internal partial class SshFileBrowserView
+{
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == SearchTextProperty && _viewReady) ApplyView();
+    }
+
+    private void NavigationToolbar_SizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        UpButton.IsVisible = RefreshButton.IsVisible = e.NewSize.Width >= 520;
+        var compact = e.NewSize.Width < 600;
+        if (compact != _compactSearch) _searchFlyout.Hide();
+        _compactSearch = compact;
+        CompactSearchButton.IsVisible = compact;
+        InlineSearchHost.IsVisible = !compact;
+        SearchBox.Width = Math.Clamp(e.NewSize.Width * 0.24, 140, 260);
+    }
+
+    private void CommandToolbar_SizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        var width = e.NewSize.Width;
+        RenameButton.IsVisible = DeleteButton.IsVisible = width >= 760;
+        CutButton.IsVisible = CopyButton.IsVisible = PasteButton.IsVisible = width >= 620;
+        EditingDivider.IsVisible = width >= 620;
+        ViewDivider.IsVisible = !IsPackagePicker && width >= 480;
+        NewFolderLabel.IsVisible = SortLabel.IsVisible = ViewLabel.IsVisible = width >= 480;
+        SortLabelChevron.IsVisible = ViewLabelChevron.IsVisible = width >= 480;
+    }
+
+    public void FocusSearchBox()
+    {
+        if (_compactSearch) _searchFlyout.ShowAt(CompactSearchButton);
+        var search = _compactSearch ? CompactSearchBox : SearchBox;
+        search.Focus(); search.SelectAll();
+    }
+
+    private void SearchBox_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        SearchText = string.Empty;
+        _searchFlyout.Hide();
+        _presentation.Focus();
+        e.Handled = true;
+    }
+
+    private void ScrollBreadcrumbsToLocation() => Dispatcher.UIThread.Post(() =>
+        BreadcrumbScroll.Offset = new Vector(Math.Max(0, BreadcrumbScroll.Extent.Width - BreadcrumbScroll.Viewport.Width), 0),
+        DispatcherPriority.Loaded);
+
+    private void ViewModeBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        CancelRename();
+        if (_presentation is not null && ViewModeBox.SelectedIndex >= 0)
+            _presentation.SetMode((ExplorerViewMode)ViewModeBox.SelectedIndex);
+    }
+
+    private void EntriesGrid_LayoutUpdated(object? sender, EventArgs e)
+    {
+        var width = EntriesGrid.Columns.Sum(column => column.ActualWidth);
+        if (width <= 0 || Math.Abs(width - EntriesTableWidth) < 0.1) return;
+        EntriesTableWidth = width;
+    }
+
+    private void SortBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_viewReady) return;
+        _sortIndex = Math.Max(0, SortBox.SelectedIndex);
+        UpdateSortGlyphs();
+        ApplyView();
+    }
+
+    private void DescendingBox_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (!_viewReady) return;
+        _descending = DescendingBox.IsChecked == true;
+        UpdateSortGlyphs();
+        ApplyView();
+    }
+
+    private void HiddenBox_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (!_viewReady) return;
+        _showHidden = HiddenBox.IsChecked == true;
+        ApplyView();
+        _ = RebuildNavigationTreeAsync();
+    }
+
+    private void EntriesGrid_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_viewReady) UpdateControls();
+    }
+
+    private void EntriesGrid_SortHeaderPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        _pressedSortHeader = null;
+        if (!e.GetCurrentPoint(EntriesGrid).Properties.IsLeftButtonPressed) return;
+        var header = FindVisualAncestor<DataGridColumnHeader>(e.Source);
+        if (header is not null && SortIndexForHeader(header).HasValue)
+        {
+            _pressedSortHeader = header;
+            _pressedSortHeaderWidth = header.Bounds.Width;
+        }
+    }
+
+    private void EntriesGrid_SortHeaderPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        var pressedHeader = _pressedSortHeader;
+        _pressedSortHeader = null;
+        if (_busy || pressedHeader is null || !ReferenceEquals(pressedHeader, FindVisualAncestor<DataGridColumnHeader>(e.Source))) return;
+        // Resizing a column must not also switch its sort order.
+        if (Math.Abs(pressedHeader.Bounds.Width - _pressedSortHeaderWidth) >= 0.1) return;
+        if (SortIndexForHeader(pressedHeader) is not { } sortIndex) return;
+
+        _descending = _sortIndex == sortIndex ? !_descending : false;
+        _sortIndex = sortIndex;
+        SortBox.SelectedIndex = sortIndex;
+        DescendingBox.IsChecked = _descending;
+        UpdateSortGlyphs();
+        ApplyView();
+    }
+
+    private int? SortIndexForHeader(DataGridColumnHeader header)
+    {
+        return ((header.Content as Control)?.Tag as string) switch
+        {
+            "name" => 0,
+            "modified" => 1,
+            "type" => 2,
+            "size" => 3,
+            _ => null
+        };
+    }
+
+    private void UpdateSortGlyphs()
+    {
+        var glyph = _descending ? "↓" : "↑";
+        NameSortGlyph = _sortIndex == 0 ? glyph : string.Empty;
+        ModifiedSortGlyph = _sortIndex == 1 ? glyph : string.Empty;
+        TypeSortGlyph = _sortIndex == 2 ? glyph : string.Empty;
+        SizeSortGlyph = _sortIndex == 3 ? glyph : string.Empty;
+    }
+
+    private SshFileEntry[] Selection() => EntriesGrid.SelectedItems.OfType<SshFileEntry>().ToArray();
+
+    private void ApplyView()
+    {
+        var query = SearchText.Trim();
+        IEnumerable<SshFileEntry> entries = _entries.Where(file =>
+            (_showHidden || !file.Name.StartsWith('.')) &&
+            (string.IsNullOrEmpty(query) || file.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)) &&
+            (!IsPackagePicker || file.IsDirectory || file.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)));
+        var selectedPaths = Selection().Select(entry => entry.Path).ToHashSet(StringComparer.Ordinal);
+        var sorted = entries.ToArray();
+        UpdateCutAppearance();
+        Array.Sort(sorted, CompareEntries);
+        EntriesGrid.ItemsSource = sorted;
+        foreach (var entry in sorted)
+            if (selectedPaths.Contains(entry.Path)) EntriesGrid.SelectedItems.Add(entry);
+        UpdateControls();
+    }
+
+    private int CompareEntries(SshFileEntry x, SshFileEntry y)
+    {
+        var group = y.IsDirectory.CompareTo(x.IsDirectory);
+        if (group != 0) return group;
+        var value = _sortIndex switch
+        {
+            1 => x.Modified.CompareTo(y.Modified),
+            2 => StringComparer.CurrentCultureIgnoreCase.Compare(FileName.Extension(x.Name), FileName.Extension(y.Name)),
+            3 => x.Size.CompareTo(y.Size),
+            _ => FileName.CompareNaturally(x.Name, y.Name),
+        };
+        if (value == 0) value = FileName.CompareNaturally(x.Name, y.Name);
+        if (value == 0) value = StringComparer.Ordinal.Compare(x.Path, y.Path);
+        return _descending ? -Math.Sign(value) : Math.Sign(value);
+    }
+}
