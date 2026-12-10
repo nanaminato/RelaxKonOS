@@ -6,7 +6,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Startup;
@@ -24,16 +24,16 @@ internal static class ModuleReleaseDirectoryChecks
                 { ["ModuleManagement:Authority"] = "managed" }).Build();
             string serviceId;
             using (var initial = new ModuleManagementStore(configuration, root)) serviceId = initial.ServiceId;
-            var rid = RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid;
+            var rid = RelaxKonOS.ServerModules.Packaging.ModulePackagePlatform.CurrentRid;
             var otherRid = rid == "linux-arm64" ? "win-x64" : "linux-arm64";
             var policy = new ModulePackageTrustPolicy(1, "official", 1, true, "relaxkon", "official", "https://unreachable.invalid/",
-                [ServerModules.FirewallId, "relaxkonos.future"], new Dictionary<string, string> { ["key-1"] = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()) }, 3600);
+                [RelaxKonOS.Server.Startup.ServerModules.FirewallId, "relaxkonos.future"], new Dictionary<string, string> { ["key-1"] = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()) }, 3600);
             byte[] Json<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, ModulePackageJson.Options);
             ModulePackageRelease Release(int version, string targetRid, string apiMinimum = "1.0.0", string apiMaximum = "2.0.0", bool dependency = false)
             {
-                var m = new ModulePackageManifest(3, "server-module", ServerModules.FirewallId, "release-" + version, version + ".0.0",
+                var m = new ModulePackageManifest(3, "server-module", RelaxKonOS.Server.Startup.ServerModules.FirewallId, "release-" + version, version + ".0.0",
                     "relaxkon", "official", targetRid, apiMinimum, apiMaximum, "server/" + targetRid + "/Module.dll", "Module.Entry",
-                    "build-" + version, new string('a', 40), dependency ? [new(ServerModules.GitId, "1.0.0", "2.0.0")] : [], ["firewall"],
+                    "build-" + version, new string('a', 40), dependency ? [new(RelaxKonOS.Server.Startup.ServerModules.GitId, "1.0.0", "2.0.0")] : [], ["firewall"],
                     [new("server/" + targetRid + "/Module.dll", 1, new string('b', 64))], "in-process", [], new("Fixture", "", "", null, "MIT"));
                 return new(m, Convert.ToHexStringLower(SHA256.HashData(Json(m))), version.ToString("x64"), 512, "https://unreachable.invalid/release-" + version + ".rkmodule");
             }
@@ -53,7 +53,7 @@ internal static class ModuleReleaseDirectoryChecks
             builder.Configuration.AddJsonFile("appsettings.host.json", false, false).AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ModuleManagement:Authority"] = "managed" });
             using var management = new ModuleManagementStore(builder.Configuration, root);
-            var modules = ServerModules.CreateManaged(management.DesiredIds);
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(management.DesiredIds);
             var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
             builder.Services.AddSingleton(management); builder.Services.AddSingleton(modules); builder.Services.AddSingleton(context);
             builder.Services.AddAuthentication("module-test").AddScheme<AuthenticationSchemeOptions, ModuleTestAuthentication>("module-test", _ => { });
@@ -62,7 +62,7 @@ internal static class ModuleReleaseDirectoryChecks
             app.UseAuthentication(); app.UseAuthorization(); app.MapServerModuleManagementEndpoints();
             app.Urls.Add("http://127.0.0.1:0"); await app.StartAsync();
             using var client = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
-            string Route(string moduleId = ServerModules.FirewallId, string sourceId = "official", string query = "") =>
+            string Route(string moduleId = RelaxKonOS.Server.Startup.ServerModules.FirewallId, string sourceId = "official", string query = "") =>
                 ServerModuleManagementRoutes.Releases + "?moduleId=" + Uri.EscapeDataString(moduleId) + "&sourceId=" + Uri.EscapeDataString(sourceId) + query;
             check((await client.GetAsync(Route())).StatusCode == HttpStatusCode.Unauthorized, "module releases require authentication before reading trust state");
             client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Observer);
@@ -70,7 +70,7 @@ internal static class ModuleReleaseDirectoryChecks
                 .Where(path => Path.GetFileName(path) != "host.lock").ToArray();
             var hashes = observedFiles.ToDictionary(p => p, p => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p))));
             var first = (await client.GetFromJsonAsync<ServerModuleReleasePageDto>(Route(query: "&limit=2"), RelaxKonOsJsonOptions.Default))!;
-            check(first.ServiceId == serviceId && first.SourceId == "official" && first.ModuleId == ServerModules.FirewallId
+            check(first.ServiceId == serviceId && first.SourceId == "official" && first.ModuleId == RelaxKonOS.Server.Startup.ServerModules.FirewallId
                 && first.CatalogSequence == 1 && first.PayloadSha256 == Convert.ToHexStringLower(SHA256.HashData(payload))
                 && first.ObservationScope == "signed-catalog" && first.HostRid == rid && first.HostApiVersion == "1.0.0",
                 "module releases bind server source exact signed directory and Host context");
@@ -86,7 +86,7 @@ internal static class ModuleReleaseDirectoryChecks
             check(second.NextOffset is null && second.CatalogRevision == first.CatalogRevision && second.Items[0].ReleaseId == "release-2"
                 && second.Items[0].TrustState == "catalog-verified" && second.Items[0].RidCompatible && second.Items[0].HostApiCompatible,
                 "module releases continuation pins exact catalog revision and exposes compatible signed metadata");
-            check(!second.Items[1].HostApiCompatible && second.Items[1].Dependencies.Single().ModuleId == ServerModules.GitId
+            check(!second.Items[1].HostApiCompatible && second.Items[1].Dependencies.Single().ModuleId == RelaxKonOS.Server.Startup.ServerModules.GitId
                 && second.Items[1].BlockedBy.Any(b => b.ProblemCode == "module-package-dependency-verification-required"),
                 "module releases preserve dependency ranges without claiming dependency or Host API readiness");
             check((await client.GetAsync(Route(query: "&offset=2"))).StatusCode == HttpStatusCode.BadRequest
@@ -107,7 +107,7 @@ internal static class ModuleReleaseDirectoryChecks
             check(changedPolicy.StatusCode == HttpStatusCode.ServiceUnavailable && (await changedPolicy.Content.ReadAsStringAsync()).Contains("module-package-source-refresh-required", StringComparison.Ordinal),
                 "module releases fail closed when current deployment policy has not been durably accepted");
             builder.Configuration["ModulePackages:Sources:official:Revision"] = "1";
-            try { ModulePackageReleaseDirectory.Read(context, management, modules, ServerModules.FirewallId, "official", 0, 25, now.AddDays(1)); throw new Exception("expired directory accepted"); }
+            try { ModulePackageReleaseDirectory.Read(context, management, modules, RelaxKonOS.Server.Startup.ServerModules.FirewallId, "official", 0, 25, now.AddDays(1)); throw new Exception("expired directory accepted"); }
             catch (ModulePackageException e) when (e.ProblemCode == "module-package-catalog-expired")
             { check(true, "module releases recheck catalog expiry on each observation"); }
             check(Directory.GetFiles(root, "*", SearchOption.AllDirectories)

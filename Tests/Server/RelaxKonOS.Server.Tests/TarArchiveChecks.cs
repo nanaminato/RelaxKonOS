@@ -1,3 +1,4 @@
+using RelaxKonOS.PrivilegedHelper;
 using System.Formats.Tar;
 using RelaxKonOS.Server.Files;
 

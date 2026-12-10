@@ -2,6 +2,7 @@ using RelaxKonOS.AppSDK;
 using RelaxKonOS.App.Settings.Views;
 using RelaxKonOS.Core.Primitives;
 using RelaxKonOS.Core.Applications;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.App.Settings;
 

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Loader;
 using RelaxKonOS.Server.WebsitePublishing;
+using RelaxKonOS.ServerModule.WebServer.Contracts;
 
 namespace RelaxKonOS.Server.WebServer;
 
@@ -9,7 +10,7 @@ namespace RelaxKonOS.Server.WebServer;
 internal sealed class WebServerExecutionCode
 {
     internal const string AssemblyFile = "RelaxKonOS.ServerModule.WebServer.dll";
-    internal const string EntryType = "RelaxKonOS.Server.WebsitePublishing.WebsitePublicationExecutor";
+    internal const string EntryType = "RelaxKonOS.ServerModule.WebServer.WebsitePublicationExecutor";
     internal static WebServerExecutionCode Shared { get; } = new(TimeSpan.FromSeconds(30));
     private const int MaximumGenerations = 4;
     private readonly object _gate = new();
@@ -90,10 +91,10 @@ internal sealed class WebServerExecutionCode
         using var stream = File.OpenRead(path);
         var assembly = context.LoadFromStream(stream);
         Require<IWebsitePublicationExecutor, IWebsitePublicationPorts>(EntryType);
-        Require<INginxIntegrationExecutor, INginxIntegrationPorts>("RelaxKonOS.Server.WebServer.NginxIntegrationExecutor");
-        Require<INginxReloadExecutor, INginxReloadPorts>("RelaxKonOS.Server.WebServer.NginxReloadExecutor");
-        Require<INginxWebRootExecutor, INginxWebRootPorts>("RelaxKonOS.Server.WebServer.NginxWebRootExecutor");
-        Require<INginxLifecycleExecutor, INginxLifecyclePorts>("RelaxKonOS.Server.WebServer.NginxLifecycleExecutor");
+        Require<INginxIntegrationExecutor, INginxIntegrationPorts>("RelaxKonOS.ServerModule.WebServer.NginxIntegrationExecutor");
+        Require<INginxReloadExecutor, INginxReloadPorts>("RelaxKonOS.ServerModule.WebServer.NginxReloadExecutor");
+        Require<INginxWebRootExecutor, INginxWebRootPorts>("RelaxKonOS.ServerModule.WebServer.NginxWebRootExecutor");
+        Require<INginxLifecycleExecutor, INginxLifecyclePorts>("RelaxKonOS.ServerModule.WebServer.NginxLifecycleExecutor");
         return assembly;
 
         void Require<TExecutor, TPorts>(string name)

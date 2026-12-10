@@ -4,6 +4,8 @@ using RelaxKonOS.ManagedRuntimes.MySql;
 using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.Protocol.Privileged;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     // In-place dictionary upgrades can outlast the ordinary socket start window.
@@ -72,7 +74,7 @@ public static partial class PrivilegedOperationExecutor
     private static async Task MyMaintenanceInventory(MySqlBootstrapInstance plan, string? privateUnit = null)
     {
         foreach (var path in new[] { "/var/lib/mysql", "/etc/mysql", "/etc/systemd/system/mysql.service", "/usr/lib/systemd/system/mysql.service",
-            "/etc/systemd/system/mariadb.service", "/usr/lib/systemd/system/mariadb.service" })
+                     "/etc/systemd/system/mariadb.service", "/usr/lib/systemd/system/mariadb.service" })
         {
             PgNoLinks(path);
             if (File.Exists(path) || Directory.Exists(path)) throw new PgFailure("database.external_installation");
@@ -84,7 +86,7 @@ public static partial class PrivilegedOperationExecutor
         var allowedPackages = MySqlBootstrapPolicy.Artifacts.Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
         var inventory = await PgRun("/usr/bin/dpkg-query", ["-W", "-f=${binary:Package}|${db:Status-Status}\\n", "mysql*", "mariadb*", "percona*"], allowFailure: true);
         if (inventory.Code is not (0 or 1) || inventory.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Any(line =>
-            !allowedPackages.Contains(line.Split('|')[0]) && !line.EndsWith("|not-installed", StringComparison.Ordinal)))
+                !allowedPackages.Contains(line.Split('|')[0]) && !line.EndsWith("|not-installed", StringComparison.Ordinal)))
             throw new PgFailure("database.external_installation");
         var allowedPids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var unit in new[] { plan.ServiceName, privateUnit }.OfType<string>())
@@ -107,10 +109,10 @@ public static partial class PrivilegedOperationExecutor
             throw new PgFailure("database.backup_scope_unsupported");
         var tablespaces = await MySqlQuery(plan, "SELECT HEX(PATH) FROM information_schema.innodb_datafiles;");
         if (tablespaces.Length == 0 || tablespaces.Split('\n').Any(value =>
-        {
-            var path = Encoding.UTF8.GetString(Convert.FromHexString(value));
-            return Path.IsPathRooted(path) || !Path.GetFullPath(path, plan.DataDirectory).StartsWith(plan.DataDirectory + "/", StringComparison.Ordinal);
-        })) throw new PgFailure("database.backup_scope_unsupported");
+            {
+                var path = Encoding.UTF8.GetString(Convert.FromHexString(value));
+                return Path.IsPathRooted(path) || !Path.GetFullPath(path, plan.DataDirectory).StartsWith(plan.DataDirectory + "/", StringComparison.Ordinal);
+            })) throw new PgFailure("database.backup_scope_unsupported");
         var identities = new[] { "mysql.infoschema@localhost", "mysql.session@localhost", "mysql.sys@localhost", "root@localhost" }
             .Concat((ledger.Accounts ?? []).Select(account => account.Identity)).Order(StringComparer.Ordinal);
         if (!(await MySqlQuery(plan, "SELECT CONCAT(user,'@',host) FROM mysql.user;")).Split('\n').Order(StringComparer.Ordinal).SequenceEqual(identities))
@@ -146,12 +148,12 @@ public static partial class PrivilegedOperationExecutor
     private static string MyReadBackup(MyLedger ledger, MySqlBootstrapInstance plan, Guid backup)
     {
         var record = ledger.Backups?.SingleOrDefault(x => x.Backup.Id == backup && x.Backup.Version == ledger.Version)
-            ?? throw new PgFailure("database.backup_unverified");
+                     ?? throw new PgFailure("database.backup_unverified");
         var root = MyBackupPath(plan.Id, backup);
         var manifestPath = root + "/manifest.json";
         if (PgFileHash(manifestPath) != record.ManifestHash) throw new PgFailure("database.backup_changed");
         var manifest = JsonSerializer.Deserialize<MyBackupManifest>(File.ReadAllBytes(manifestPath), PgJson)
-            ?? throw new PgFailure("database.backup_changed");
+                       ?? throw new PgFailure("database.backup_changed");
         if (manifest.Instance != plan.Id || manifest.Version != ledger.Version || manifest.CatalogHash != MyCatalogHash(ledger)
             || manifest.ConfigurationHash != PgFileHash(root + "/instance.service")
             || manifest.ConfigurationHash != PgHash(Encoding.UTF8.GetBytes(plan.UnitText)))
@@ -378,7 +380,7 @@ public static partial class PrivilegedOperationExecutor
                 ledger = MyPhase(ledger, "StartingMaintained");
             }
             catch (PgFailure error) when (action == MySqlMaintenanceAction.Update
-                && error.Message is "database.backup_unverified" or "database.connection_unverified" or "database.native_failed")
+                                          && error.Message is "database.backup_unverified" or "database.connection_unverified" or "database.native_failed")
             {
                 ledger = MyPhase(ledger, "CompensatingPackages");
             }

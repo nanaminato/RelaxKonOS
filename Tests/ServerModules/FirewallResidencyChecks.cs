@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Firewall.Contracts;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -25,10 +26,10 @@ internal static class FirewallResidencyChecks
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
             builder.Logging.ClearProviders();
-            var catalog = ServerModules.Create(new ConfigurationBuilder().Build());
+            var catalog = RelaxKonOS.Server.Startup.ServerModules.Create(new ConfigurationBuilder().Build());
             builder.Configuration.AddInMemoryCollection(catalog.KnownModuleIds.ToDictionary(
-                id => "Modules:" + ServerModules.ConfigurationName(id) + ":Enabled", id => (string?)(id == ServerModules.FirewallId).ToString()));
-            var modules = ServerModules.Create(builder.Configuration);
+                id => "Modules:" + RelaxKonOS.Server.Startup.ServerModules.ConfigurationName(id) + ":Enabled", id => (string?)(id == RelaxKonOS.Server.Startup.ServerModules.FirewallId).ToString()));
+            var modules = RelaxKonOS.Server.Startup.ServerModules.Create(builder.Configuration);
             var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
             var transport = new FirewallTransport();
             var mode = new FirewallMode(builder.Configuration);
@@ -50,31 +51,31 @@ internal static class FirewallResidencyChecks
             using var client = new HttpClient { BaseAddress = new Uri(address) };
             const string statusRoute = "/api/v1.0/firewall/status";
             check((await client.GetAsync(statusRoute)).StatusCode == HttpStatusCode.Unauthorized && transport.Calls == 0
-                && coordinator.Describe(ServerModules.FirewallId)!.Generation == 0,
+                && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation == 0,
                 "unauthenticated firewall request does not load its facade or call the Helper");
             client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
             var facts = (await client.GetFromJsonAsync<ServerModuleDto[]>("/inventory", RelaxKonOsJsonOptions.Default))!;
-            check(facts.Single(module => module.Id == ServerModules.FirewallId).Residency is { State: "dormant", Releasable: true }
+            check(facts.Single(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.FirewallId).Residency is { State: "dormant", Releasable: true }
                 && transport.Calls == 0, "firewall inventory reports the dormant object boundary without waking it");
             mode.Allowed = false;
             check((await client.GetAsync(statusRoute)).StatusCode == HttpStatusCode.Forbidden && transport.Calls == 0
-                && coordinator.Describe(ServerModules.FirewallId)!.Generation == 0,
+                && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation == 0,
                 "deployment feature denial precedes firewall runtime loading");
             mode.Allowed = true;
             var denied = await client.PutAsJsonAsync("/api/v1.0/firewall/enabled", new { enabled = true });
             var denial = (await denied.Content.ReadFromJsonAsync<FirewallOperationResult>(RelaxKonOsJsonOptions.Default))!;
-            check(!denial.Success && transport.Calls == 0 && coordinator.Describe(ServerModules.FirewallId)!.Generation == 0,
+            check(!denial.Success && transport.Calls == 0 && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation == 0,
                 "firewall mutation without elevation never wakes a module or calls the Helper");
             var status = await client.GetFromJsonAsync<FirewallStatusDto>(statusRoute, RelaxKonOsJsonOptions.Default);
             check(status is { IsAvailable: true, IsEnabled: true } && transport.Calls == 1
-                && coordinator.Describe(ServerModules.FirewallId) is { State: ModuleResidencyState.Active, ActiveLeases: 0 },
+                && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId) is { State: ModuleResidencyState.Active, ActiveLeases: 0 },
                 "authorized firewall read wakes the real platform facade and returns its fully materialized status");
-            var generation = coordinator.Describe(ServerModules.FirewallId)!.Generation;
-            check(await coordinator.TrySleepAsync(ServerModules.FirewallId, CancellationToken.None) is null
-                && !transport.Disposed && coordinator.Describe(ServerModules.FirewallId)!.State == ModuleResidencyState.Dormant,
+            var generation = coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation;
+            check(await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, CancellationToken.None) is null
+                && !transport.Disposed && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.State == ModuleResidencyState.Dormant,
                 "firewall object release leaves the Core Helper transport and external firewall untouched");
             await client.GetAsync(statusRoute);
-            check(coordinator.Describe(ServerModules.FirewallId)!.Generation > generation && transport.Calls == 2,
+            check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation > generation && transport.Calls == 2,
                 "the next firewall request creates a new facade generation and executes the read once");
             elevations.Allowed = true;
             await client.PutAsJsonAsync("/api/v1.0/firewall/enabled", new { enabled = true });
@@ -84,13 +85,13 @@ internal static class FirewallResidencyChecks
             using var cancelled = new CancellationTokenSource();
             var held = app.Services.GetRequiredService<IHostFirewallService>().GetStatusAsync(cancelled.Token);
             await transport.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            check(await coordinator.TrySleepAsync(ServerModules.FirewallId, CancellationToken.None) == "module-active-work",
+            check(await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, CancellationToken.None) == "module-active-work",
                 "a firewall request in the Helper holds a lease and blocks memory release");
             cancelled.Cancel();
             try { await held; throw new Exception("Cancelled firewall operation completed"); }
             catch (OperationCanceledException) { }
-            check(coordinator.Describe(ServerModules.FirewallId)!.ActiveLeases == 0
-                && await coordinator.TrySleepAsync(ServerModules.FirewallId, CancellationToken.None) is null && !transport.Disposed,
+            check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.ActiveLeases == 0
+                && await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, CancellationToken.None) is null && !transport.Disposed,
                 "cancelled firewall transport wait releases its facade lease without disposing Core resources");
             await app.StopAsync();
             await VerifyContainerFailureAsync(app.Services, context, check);
@@ -101,15 +102,15 @@ internal static class FirewallResidencyChecks
     private static async Task VerifyContainerFailureAsync(IServiceProvider services, ServerModuleContext context, Action<bool, string> check)
     {
         var factory = new FailingContainerFactory();
-        var ids = new HashSet<string>(StringComparer.Ordinal) { ServerModules.FirewallId };
+        var ids = new HashSet<string>(StringComparer.Ordinal) { RelaxKonOS.Server.Startup.ServerModules.FirewallId };
         var options = ModuleResidencyOptions.Parse(new ConfigurationBuilder().Build(), ids, ids);
         await using var coordinator = new ModuleResidencyCoordinator([factory], options, services, context,
             services.GetRequiredService<ILogger<ModuleResidencyCoordinator>>());
-        using (var lease = await coordinator.AcquireAsync(ServerModules.FirewallId)) _ = lease.Runtime.Resolve(typeof(FailingResource));
-        check(await coordinator.TrySleepAsync(ServerModules.FirewallId, CancellationToken.None) == "module-recovery-blocked"
+        using (var lease = await coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId)) _ = lease.Runtime.Resolve(typeof(FailingResource));
+        check(await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, CancellationToken.None) == "module-recovery-blocked"
             && factory.Failure.Disposals == 1 && factory.Other.Disposals == 1,
             "a real module container finishes other teardown but propagates resource failure to runtime quarantine");
-        try { using var lease = await coordinator.AcquireAsync(ServerModules.FirewallId); throw new Exception("Failed container reloaded"); }
+        try { using var lease = await coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId); throw new Exception("Failed container reloaded"); }
         catch (ModuleUnavailableException) { }
         await coordinator.DisposeAsync();
         check(factory.Created == 1 && factory.Failure.Disposals == 1 && factory.Other.Disposals == 1,
@@ -156,7 +157,7 @@ internal static class FirewallResidencyChecks
     private sealed class FailingContainerFactory : IServerModuleRuntimeFactory
     {
         internal readonly FailingResource Failure = new(); internal readonly OtherResource Other = new(); internal int Created;
-        public string ModuleId => ServerModules.FirewallId;
+        public string ModuleId => RelaxKonOS.Server.Startup.ServerModules.FirewallId;
         public ValueTask<IServerModuleRuntime> CreateAsync(IServiceProvider services, ServerModuleContext context, CancellationToken cancellationToken)
         { Created++; return ValueTask.FromResult<IServerModuleRuntime>(new FailingContainer(services, Failure, Other)); }
     }
@@ -165,11 +166,11 @@ internal static class FirewallResidencyChecks
         private readonly ModuleServiceContainer _container;
         internal FailingContainer(IServiceProvider services, FailingResource failure, OtherResource other)
         {
-            _container = new(ServerModules.FirewallId, services);
+            _container = new(RelaxKonOS.Server.Startup.ServerModules.FirewallId, services);
             _container.AddSingleton<OtherResource>(_ => other); _container.AddSingleton<FailingResource>(_ => failure);
             _ = _container.GetRequired<OtherResource>();
         }
-        public string ModuleId => ServerModules.FirewallId;
+        public string ModuleId => RelaxKonOS.Server.Startup.ServerModules.FirewallId;
         public object Resolve(Type serviceType) => _container.GetRequired(serviceType);
         public ValueTask<ModuleUnloadBlocker?> CanUnloadAsync(CancellationToken cancellationToken) => ValueTask.FromResult<ModuleUnloadBlocker?>(null);
         public ValueTask DisposeAsync() => _container.DisposeAsync();

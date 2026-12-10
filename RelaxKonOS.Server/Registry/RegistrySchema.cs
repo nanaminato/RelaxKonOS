@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.Registry;
 
-namespace RelaxKonOS.Server.ConfigurationRegistry;
+namespace RelaxKonOS.Server.Registry;
 
 /// <summary>Code-owned allow-list. Registry paths are never a generic database editing surface.</summary>
 public sealed record RegistrySchemaDefinition(

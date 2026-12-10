@@ -4,7 +4,7 @@ using System.Text;
 using Microsoft.Win32.SafeHandles;
 using SkiaSharp;
 
-namespace RelaxKonOS.Server.SystemPerformance;
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Resolves an icon for a confirmed process instance and caches the small PNG by executable.</summary>
 internal sealed partial class ProcessIconProvider : IDisposable

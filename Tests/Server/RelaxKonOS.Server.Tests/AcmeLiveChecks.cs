@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Server.Secrets;
 

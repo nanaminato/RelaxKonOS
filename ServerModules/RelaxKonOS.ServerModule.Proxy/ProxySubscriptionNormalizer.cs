@@ -1,8 +1,9 @@
 using System.Buffers;
 using System.Text;
 using System.Text.Json;
+using RelaxKonOS.ServerModule.Proxy.Contracts;
 
-namespace RelaxKonOS.Server.Proxy;
+namespace RelaxKonOS.ServerModule.Proxy;
 
 /// <summary>
 /// Normalizes a remote subscription into the YAML profile format consumed by Mihomo.

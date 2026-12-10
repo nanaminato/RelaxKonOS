@@ -1,4 +1,4 @@
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 
 namespace RelaxKonOS.Server.Startup;
 

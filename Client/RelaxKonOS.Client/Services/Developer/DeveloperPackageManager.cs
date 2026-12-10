@@ -10,10 +10,12 @@ using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.VirtualSystemDrive;
 using VirtualSystemDriveService = RelaxKonOS.Client.Services.VirtualSystemDrive.VirtualSystemDrive;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Core.VirtualSystemDrive;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.ManagedRuntimes;
+using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Runtime;
 using RelaxKonOS.WindowManager;
 using AppContext = RelaxKonOS.AppSDK.AppContext;
@@ -268,7 +270,7 @@ public sealed partial class DeveloperPackageManager
             var installed = FindInstalled(appId);
             if (installed?.Version != installedVersion || release is not null && installed?.InstallationPath != installedPath)
                 throw new InvalidOperationException("component.state_revision_conflict");
-            if (release is not null && !AppPackages.AppPackageInstallerService.CanInstallRelease(release, installed))
+            if (release is not null && !AppPackageInstallerService.CanInstallRelease(release, installed))
                 throw new InvalidOperationException("Choose the installed version or a newer official desktop release.");
 
             var record = await StageAsync(async (staging, ct) =>

@@ -1,7 +1,8 @@
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Startup.Modules;
 using RelaxKonOS.Server.SystemPerformance;
+using RelaxKonOS.ServerModule.SystemPerformance.Contracts;
 
 namespace RelaxKonOS.Server.Startup;
 

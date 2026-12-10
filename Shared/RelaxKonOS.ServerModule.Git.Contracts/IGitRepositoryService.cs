@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.Git;
 
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git.Contracts;
 
 /// <summary>The only server boundary allowed to invoke the host's git CLI and manage repository registrations.</summary>
 public interface IGitRepositoryService

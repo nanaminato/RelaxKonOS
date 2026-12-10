@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using RelaxKonOS.ModuleHost.Protocol;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 
 namespace RelaxKonOS.Server.Startup;
 

@@ -1,5 +1,4 @@
 using RelaxKonOS.Protocol.Privileged;
-using RelaxKonOS.Server.Tailscale;
 
 namespace RelaxKonOS.PrivilegedHelper;
 

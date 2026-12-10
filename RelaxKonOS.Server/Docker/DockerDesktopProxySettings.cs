@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Win32;
 using RelaxKonOS.Protocol.Docker;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Docker;
 
@@ -73,7 +74,7 @@ internal static class DockerDesktopProxySettings
         if (!OperatingSystem.IsWindows()) return [];
         try
         {
-            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList");
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList");
             if (key is null) return [];
             // An explicit loop rather than a query: the platform analyzer loses the Windows guard
             // once the body is captured in a lambda, and would flag the registry access.

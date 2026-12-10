@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Certificate;
 

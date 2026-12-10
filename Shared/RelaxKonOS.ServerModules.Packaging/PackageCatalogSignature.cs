@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace RelaxKonOS.ModulePackaging;
+namespace RelaxKonOS.ServerModules.Packaging;
 
 public sealed class PackageCatalogVerificationException(string code) : Exception(code)
 {

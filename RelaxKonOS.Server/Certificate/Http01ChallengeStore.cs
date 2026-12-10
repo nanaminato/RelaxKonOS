@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using RelaxKonOS.ManagedRuntimes;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Certificate;
 

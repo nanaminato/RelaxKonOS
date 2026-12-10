@@ -16,7 +16,7 @@ using RelaxKonOS.Client.Apps.AppInstaller.ViewModels;
 using RelaxKonOS.Client.Apps.ComponentCenter;
 using RelaxKonOS.Client.Apps.Explorer;
 using RelaxKonOS.Client.Apps.ProxyServer;
-using RelaxKonOS.Client.Services.AppPackages;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.Developer;

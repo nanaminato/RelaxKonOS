@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Docker;
 
-namespace RelaxKonOS.Server.Docker;
+namespace RelaxKonOS.ServerModule.Docker.Contracts;
 
 /// <summary>Server-owned topology. Environment entries describe injection targets without carrying credentials.</summary>
 public sealed record ManagedComposePlan(Guid InstanceId, string WebService, int HostPort, IReadOnlyList<ManagedComposeService> Services)

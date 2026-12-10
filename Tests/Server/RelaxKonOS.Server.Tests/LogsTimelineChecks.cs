@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Abstractions;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -35,7 +36,7 @@ internal static class LogsTimelineChecks
             .AddScheme<AuthenticationSchemeOptions, FixtureAuthentication>("timeline-fixture", _ => { });
         builder.Services.AddAuthorization(options => options.AddPolicy(ApplicationDeploymentEndpoints.ReadPolicy,
             policy => policy.RequireRole("observer")));
-        builder.Services.AddSingleton(ServerModules.CreateManaged(new HashSet<string> { ServerModules.DockerId }));
+        builder.Services.AddSingleton(RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.DockerId }));
         builder.Services.AddSingleton<IServerModeResolver, UploadSessionChecks.SystemMode>();
         builder.Services.AddSingleton<IObservabilitySanitizer>(new ObservabilitySanitizer(new ObservabilityOptions()));
         var leases = new Leases();

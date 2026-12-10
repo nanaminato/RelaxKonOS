@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Hosting;
 using RelaxKonOS.Protocol.SystemMonitor;
+using RelaxKonOS.ServerModule.SystemPerformance.Contracts;
 
 namespace RelaxKonOS.Server.SystemPerformance;
 

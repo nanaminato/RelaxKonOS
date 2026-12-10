@@ -1,3 +1,4 @@
+using RelaxKonOS.Settings.Contracts;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.App.Settings;
 using System.Diagnostics;

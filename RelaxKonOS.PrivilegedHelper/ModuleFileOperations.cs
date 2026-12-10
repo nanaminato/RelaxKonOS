@@ -1,7 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Protocol.Privileged;
+
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>
 /// Module configuration-file adapter. It never accepts a path outside the Host-approved root, an owner
@@ -39,7 +40,7 @@ public static partial class PrivilegedOperationExecutor
         if (!OperatingSystem.IsLinux())
             return Task.FromResult(Fail(69, PrivilegedProblemCode.UnsupportedOperation, "module file host is unsupported"));
         if (query is null || !ModuleResourceIdentity.CanonicalPath(query.Root)
-            || !ModuleResourceIdentity.WithinRoot(query.Root, query.Path) || !Enum.IsDefined(query.Action))
+                          || !ModuleResourceIdentity.WithinRoot(query.Root, query.Path) || !Enum.IsDefined(query.Action))
             return Task.FromResult(Fail(64, PrivilegedProblemCode.InvalidRequest, "module file query is invalid"));
         if (!ModuleResourcePolicy.TryLoad(ModuleResourcePolicyPath, out var policy, out _) || policy is null)
             return Task.FromResult(Fail(64, PrivilegedProblemCode.UnsupportedOperation, "module resource policy unavailable"));
@@ -73,9 +74,9 @@ public static partial class PrivilegedOperationExecutor
         if (!OperatingSystem.IsLinux())
             return Task.FromResult(Fail(69, PrivilegedProblemCode.UnsupportedOperation, "module file host is unsupported"));
         if (transaction is null || !Enum.IsDefined(transaction.Action)
-            || !ModuleResourceIdentity.CanonicalPath(transaction.Root)
-            || !ModuleResourceIdentity.WithinRoot(transaction.Root, transaction.Path)
-            || !ModuleResourceIdentity.Usable(transaction.Expected))
+                                || !ModuleResourceIdentity.CanonicalPath(transaction.Root)
+                                || !ModuleResourceIdentity.WithinRoot(transaction.Root, transaction.Path)
+                                || !ModuleResourceIdentity.Usable(transaction.Expected))
             return Task.FromResult(Fail(64, PrivilegedProblemCode.InvalidRequest, "module file transaction is invalid"));
         if (!ModuleResourcePolicy.TryLoad(ModuleResourcePolicyPath, out var policy, out _) || policy is null)
             return Task.FromResult(Fail(64, PrivilegedProblemCode.UnsupportedOperation, "module resource policy unavailable"));
@@ -87,8 +88,8 @@ public static partial class PrivilegedOperationExecutor
         if (transaction.Action == ModuleFileAction.Write)
         {
             if (transaction.ContentBase64 is null || transaction.Mode != desiredMode
-                || transaction.ContentBytes is < 0 or > ModuleFileMaximumContentBytes
-                || entry.MaximumBytes < transaction.ContentBytes)
+                                                  || transaction.ContentBytes is < 0 or > ModuleFileMaximumContentBytes
+                                                  || entry.MaximumBytes < transaction.ContentBytes)
                 return Task.FromResult(Fail(64, PrivilegedProblemCode.InvalidRequest, "module file content is invalid"));
         }
         else if (transaction.ContentBase64 is not null || transaction.ContentSha256 != "" || transaction.ContentBytes != 0)
@@ -130,8 +131,8 @@ public static partial class PrivilegedOperationExecutor
                     desiredGroup.ToString(), recursive: false);
                 var final = ReadModuleFileState(entry, transaction.Path);
                 if (final is null || final.Sha256 != transaction.ContentSha256
-                    || final.Bytes != transaction.ContentBytes || final.Mode != desiredMode
-                    || final.Owner != desiredOwner || final.Group != desiredGroup)
+                                  || final.Bytes != transaction.ContentBytes || final.Mode != desiredMode
+                                  || final.Owner != desiredOwner || final.Group != desiredGroup)
                     return Task.FromResult(Fail(65, PrivilegedProblemCode.InternalError,
                         "module file publication could not be verified"));
             }
@@ -165,7 +166,7 @@ public static partial class PrivilegedOperationExecutor
         // Reparse points and device/special files are never publishable configuration targets. They are
         // reported as non-regular so the Host refuses the plan instead of opening a FIFO or device.
         if (metadata.IsDirectory || metadata.Attributes.HasFlag(FileAttributes.ReparsePoint)
-            || metadata.Attributes.HasFlag(FileAttributes.Device))
+                                 || metadata.Attributes.HasFlag(FileAttributes.Device))
             return new ModuleFileState(true, metadata.IsDirectory,
                 metadata.Attributes.HasFlag(FileAttributes.ReparsePoint) || metadata.Attributes.HasFlag(FileAttributes.Device),
                 "", checked((long)metadata.Size), metadata.Owner, metadata.Group, mode);
@@ -177,9 +178,9 @@ public static partial class PrivilegedOperationExecutor
 
     private static bool SameFileState(ModuleFileState left, ModuleFileState right) =>
         left.Exists == right.Exists && left.IsDirectory == right.IsDirectory
-        && left.IsSymbolicLink == right.IsSymbolicLink && left.Sha256 == right.Sha256
-        && left.Bytes == right.Bytes && left.Owner == right.Owner && left.Group == right.Group
-        && left.Mode == right.Mode;
+                                    && left.IsSymbolicLink == right.IsSymbolicLink && left.Sha256 == right.Sha256
+                                    && left.Bytes == right.Bytes && left.Owner == right.Owner && left.Group == right.Group
+                                    && left.Mode == right.Mode;
 
     private static void WriteModuleResourceReceipt(string path, ModuleResourceReceipt receipt) =>
         WriteModuleResourceJson(path, receipt);

@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace RelaxKonOS.ModulePackaging;
+namespace RelaxKonOS.ServerModules.Packaging;
 
 /// <summary>Portable package target derived from the executing OS, architecture and libc, never a distro RID override.</summary>
 public static class ModulePackagePlatform

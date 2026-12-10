@@ -1,7 +1,7 @@
-using System.Text.RegularExpressions;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
-namespace RelaxKonOS.Server.Docker;
+namespace RelaxKonOS.ServerModule.Docker.Contracts;
 
 /// <summary>
 /// Conservatively rejects Compose features that AD04 deliberately does not import yet.

@@ -9,6 +9,7 @@ using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -47,7 +48,7 @@ public static class ApplicationDeploymentEndpoints
         group.MapGet(ApplicationDeploymentApiRoutes.CatalogTopologyPattern,
             (string templateId, string templateVersion, int hostPort, HttpContext http) =>
                 ResidentScopedResponse.ExecuteAsync(http, http.RequestServices.GetRequiredService<IResidentModuleWorkLeaseSource>(),
-                    ServerModules.DockerId, (services, ct) => HandleAsync(async () =>
+                    RelaxKonOS.Server.Startup.ServerModules.DockerId, (services, ct) => HandleAsync(async () =>
                     {
                         var release = ApplicationCatalog.Require(templateId, templateVersion);
                         var plan = release.CompileTopology(Guid.NewGuid(), hostPort);

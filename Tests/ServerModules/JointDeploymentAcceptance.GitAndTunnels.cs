@@ -1,5 +1,6 @@
 extern alias modulehelper;
 
+using RelaxKonOS.ServerModule.Tunnels.Contracts;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.GatewayProxy;
 using RelaxKonOS.Server.GatewayProxy;
@@ -21,7 +22,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Hubs;
-using RelaxKonOS.Client.Services.AppPackages;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Client.Services.Auth;
@@ -37,7 +38,7 @@ using RelaxKonOS.Client.Services.VirtualSystemDrive;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.ManagedRuntimes.Catalog;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Protocol.Git;
@@ -175,7 +176,7 @@ internal static partial class JointDeploymentAcceptance
 
         if (Environment.GetEnvironmentVariable("RK_TEST_FRPC") is { Length: > 0 } executable)
         {
-            var execution = host.Services.GetRequiredService<RelaxKonOS.ServerModule.Tunnels.ITunnelExecution>();
+            var execution = host.Services.GetRequiredService<RelaxKonOS.ServerModule.Tunnels.Contracts.ITunnelExecution>();
             var path = Path.Combine(root, "frpc.toml");
             await File.WriteAllTextAsync(path, execution.GenerateConfiguration(profile, [saved], null));
             var start = new System.Diagnostics.ProcessStartInfo(Path.GetFullPath(executable)) { UseShellExecute = false };

@@ -85,7 +85,7 @@ public static class GatewayProxyEndpoints
                 ProxyOperationScope.RunAsync(scopes, actor, "squid." + kind,
                     (services, execution) => action(services.GetRequiredService<SquidGatewayService>(), id, stage, requestIdentity, execution), token),
                 ct, requestIdentity);
-            return new ResidentOperationResult(ServerModules.ProxyId, Results.Accepted(ProxyApiRoutes.Proxy + "/operations/" + item.OperationId, new ProxyOperationAcceptedDto(item.OperationId)));
+            return new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.ProxyId, Results.Accepted(ProxyApiRoutes.Proxy + "/operations/" + item.OperationId, new ProxyOperationAcceptedDto(item.OperationId)));
         }
         catch (ProxyOperationValidationException error) { return Results.BadRequest(new { problemCode = error.ProblemCode }); }
     }

@@ -1,8 +1,9 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
-using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Protocol.Privileged;
+
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>
 /// Module data-lifecycle adapter. It names one exact Host-approved data root, freezes a structural
@@ -60,14 +61,14 @@ public static partial class PrivilegedOperationExecutor
         if (!OperatingSystem.IsLinux())
             return Task.FromResult(Fail(69, PrivilegedProblemCode.UnsupportedOperation, "module data host is unsupported"));
         if (transaction is null || !Enum.IsDefined(transaction.Action)
-            || !ModuleResourceIdentity.CanonicalPath(transaction.Root)
-            || !ModuleResourceIdentity.Identifier(transaction.Scope)
-            || !ModuleResourceIdentity.Usable(transaction.Expected)
-            || transaction.Expected is { Exists: false })
+                                || !ModuleResourceIdentity.CanonicalPath(transaction.Root)
+                                || !ModuleResourceIdentity.Identifier(transaction.Scope)
+                                || !ModuleResourceIdentity.Usable(transaction.Expected)
+                                || transaction.Expected is { Exists: false })
             return Task.FromResult(Fail(64, PrivilegedProblemCode.InvalidRequest, "module data transaction is invalid"));
         if (transaction.Action == ModuleDataAction.Backup
-            ? !ModuleResourceIdentity.Identifier(transaction.BackupRef)
-            : transaction.BackupRef is not null)
+                ? !ModuleResourceIdentity.Identifier(transaction.BackupRef)
+                : transaction.BackupRef is not null)
             return Task.FromResult(Fail(64, PrivilegedProblemCode.InvalidRequest, "module data backup reference is invalid"));
         if (!ModuleResourcePolicy.TryLoad(ModuleResourcePolicyPath, out var policy, out _) || policy is null)
             return Task.FromResult(Fail(64, PrivilegedProblemCode.UnsupportedOperation, "module resource policy unavailable"));
@@ -171,7 +172,7 @@ public static partial class PrivilegedOperationExecutor
         var metadata = LinuxUserFileOperations.GetMetadata(root);
         if (metadata is null) return new ModuleDataState(false, false, 0, 0, "");
         if (!metadata.IsDirectory || metadata.Attributes.HasFlag(FileAttributes.ReparsePoint)
-            || metadata.Attributes.HasFlag(FileAttributes.Device))
+                                  || metadata.Attributes.HasFlag(FileAttributes.Device))
             return new ModuleDataState(true, false, 0, 0, "");
         var entries = new List<(string Relative, long Bytes, string Sha256)>();
         long total = 0;
@@ -214,5 +215,5 @@ public static partial class PrivilegedOperationExecutor
 
     private static bool SameDataState(ModuleDataState left, ModuleDataState right) =>
         left.Exists == right.Exists && left.IsDirectory == right.IsDirectory
-        && left.Files == right.Files && left.Bytes == right.Bytes && left.Digest == right.Digest;
+                                    && left.Files == right.Files && left.Bytes == right.Bytes && left.Digest == right.Digest;
 }

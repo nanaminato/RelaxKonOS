@@ -1,6 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 
-namespace RelaxKonOS.App.Settings;
+namespace RelaxKonOS.Settings.Contracts;
 
 public sealed class SettingsHomePageContent(
     IReadOnlyList<SettingsPageModel> pages,

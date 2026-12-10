@@ -1,3 +1,5 @@
+using RelaxKonOS.ServerModule.Abstractions;
+
 namespace RelaxKonOS.Server.Residency;
 
 /// <summary>A running module takes protection before publishing work that outlives its caller.</summary>

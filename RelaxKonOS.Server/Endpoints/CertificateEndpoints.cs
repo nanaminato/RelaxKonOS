@@ -4,6 +4,7 @@ using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Certificate;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -121,7 +122,7 @@ public static class CertificateEndpoints
                 : StatusCodes.Status409Conflict;
             return Results.Problem(statusCode: status, extensions: new Dictionary<string, object?> { ["problemCode"] = operation.ProblemCode });
         }
-        return new ResidentOperationResult(ServerModules.CertificatesId, Results.Accepted($"{CertificateApiRoutes.Certificates}/operations/{operation.OperationId}", operation));
+        return new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.CertificatesId, Results.Accepted($"{CertificateApiRoutes.Certificates}/operations/{operation.OperationId}", operation));
     }
 
     private static string? Actor(HttpContext context) => context.User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Name)?.Value

@@ -78,7 +78,7 @@ public sealed class HostSystemProxyService(IPrivilegedOperationTransport transpo
         if (!Environment.UserInteractive) return false;
         try
         {
-            using var key = Registry.CurrentUser.CreateSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", writable: true);
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", writable: true);
             if (key is null) return false;
             key.SetValue("ProxyEnable", enabled ? 1 : 0, RegistryValueKind.DWord);
             key.SetValue("AutoDetect", enabled && options.UsePac ? 1 : 0, RegistryValueKind.DWord);

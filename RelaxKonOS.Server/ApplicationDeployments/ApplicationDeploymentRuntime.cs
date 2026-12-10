@@ -4,6 +4,7 @@ using System.Globalization;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Docker;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 

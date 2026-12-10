@@ -1,12 +1,11 @@
+using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
-using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Files;
-using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.Protocol.Git;
+using RelaxKonOS.Protocol.UserExecution;
 
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git;
 
 public sealed partial class LocalGitRepositoryService
 {

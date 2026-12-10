@@ -1,7 +1,8 @@
-using RelaxKonOS.ManagedRuntimes.ComponentPackages;
 using RelaxKonOS.ManagedRuntimes.PostgreSql;
 using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.Protocol.Privileged;
+
+namespace RelaxKonOS.PrivilegedHelper;
 
 public static partial class PrivilegedOperationExecutor
 {
@@ -63,7 +64,7 @@ public static partial class PrivilegedOperationExecutor
                 ledger = PgPhase(ledger, "AdminRepairDispatched");
                 // Fixed desired-state repair is idempotent. Only the built-in role OID is accepted.
                 const string sql = "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_authid WHERE oid=10 AND rolname='postgres') THEN RAISE EXCEPTION 'administrator identity changed'; END IF; END $$;\n"
-                    + "ALTER ROLE postgres WITH LOGIN SUPERUSER CREATEDB CREATEROLE INHERIT REPLICATION BYPASSRLS CONNECTION LIMIT -1 PASSWORD NULL VALID UNTIL 'infinity';\n";
+                                   + "ALTER ROLE postgres WITH LOGIN SUPERUSER CREATEDB CREATEROLE INHERIT REPLICATION BYPASSRLS CONNECTION LIMIT -1 PASSWORD NULL VALID UNTIL 'infinity';\n";
                 await PgRun("/usr/sbin/runuser", ["-u", "postgres", "--", PgBin(ledger, "postgres"), "--single", "-D", plan.DataDirectory,
                     "-c", "config_file=" + plan.ConfigurationDirectory + "/postgresql.conf", "-c", "exit_on_error=on", "postgres"], input: sql);
                 ledger = PgPhase(ledger, "AdminRepaired");

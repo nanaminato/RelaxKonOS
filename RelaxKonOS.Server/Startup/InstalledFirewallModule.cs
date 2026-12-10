@@ -1,4 +1,4 @@
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Firewall;
 using RelaxKonOS.Server.Residency;

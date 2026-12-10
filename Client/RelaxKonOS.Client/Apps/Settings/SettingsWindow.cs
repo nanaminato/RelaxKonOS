@@ -1,7 +1,5 @@
 using RelaxKonOS.Client.Apps.ComponentCenter;
-using RelaxKonOS.App.Settings;
 using RelaxKonOS.Client.Services.WorkspaceSettings;
-using RelaxKonOS.App.Settings.Views;
 using Avalonia.Threading;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input.Platform;
@@ -32,6 +30,7 @@ using RelaxKonOS.Runtime;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Settings;
 using RelaxKonOS.Protocol.Workspace;
+using RelaxKonOS.Settings.Contracts;
 using RelaxKonOS.WindowManager;
 using AppContext = RelaxKonOS.AppSDK.AppContext;
 using AvaloniaApplication = Avalonia.Application;

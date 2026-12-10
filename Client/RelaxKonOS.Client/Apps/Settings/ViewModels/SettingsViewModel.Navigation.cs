@@ -1,13 +1,12 @@
 using System.Windows.Input;
-using RelaxKonOS.App.Settings.Views;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using RelaxKonOS.App.Settings;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.HostSettings;
 using RelaxKonOS.Protocol.Settings;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 

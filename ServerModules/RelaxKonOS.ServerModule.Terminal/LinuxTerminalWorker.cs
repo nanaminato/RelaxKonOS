@@ -5,7 +5,7 @@ using RelaxKonOS.Protocol.Settings;
 using RelaxKonOS.Protocol.UserExecution;
 using RoyalTerminal.Terminal;
 
-namespace RelaxKonOS.Server.Terminal;
+namespace RelaxKonOS.ServerModule.Terminal;
 
 /// <summary>One exclusive process owns one PTY and every descendant, including reparented children.</summary>
 internal static class LinuxTerminalWorker

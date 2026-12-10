@@ -1,5 +1,6 @@
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.ApplicationDeployments;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Docker;
 

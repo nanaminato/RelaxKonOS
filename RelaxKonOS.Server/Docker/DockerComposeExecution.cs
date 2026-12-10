@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Loader;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Docker;
 
@@ -8,11 +9,11 @@ namespace RelaxKonOS.Server.Docker;
 internal sealed class DockerComposeExecution
 {
     internal const string AssemblyFile = "RelaxKonOS.ServerModule.Docker.dll";
-    internal const string EntryType = "RelaxKonOS.Server.Docker.DockerComposeExecutor";
-    internal const string EngineControlEntryType = "RelaxKonOS.Server.Docker.DockerEngineControlExecution";
-    internal const string ImageMirrorEntryType = "RelaxKonOS.Server.Docker.DockerImageMirrorExecution";
-    internal const string ProxyProjectionEntryType = "RelaxKonOS.Server.Docker.DockerProxyProjection";
-    internal const string StackOutcomeEntryType = "RelaxKonOS.Server.Docker.DockerStackOutcomePolicy";
+    internal const string EntryType = "RelaxKonOS.ServerModule.Docker.DockerComposeExecutor";
+    internal const string EngineControlEntryType = "RelaxKonOS.ServerModule.Docker.DockerEngineControlExecution";
+    internal const string ImageMirrorEntryType = "RelaxKonOS.ServerModule.Docker.DockerImageMirrorExecution";
+    internal const string ProxyProjectionEntryType = "RelaxKonOS.ServerModule.Docker.DockerProxyProjection";
+    internal const string StackOutcomeEntryType = "RelaxKonOS.ServerModule.Docker.DockerStackOutcomePolicy";
     internal static DockerComposeExecution Shared { get; } = new(TimeSpan.FromSeconds(30));
     internal static bool BundledAvailable => File.Exists(Path.Combine(AppContext.BaseDirectory, "Modules", "Docker", AssemblyFile));
     private const int MaximumGenerations = 4;

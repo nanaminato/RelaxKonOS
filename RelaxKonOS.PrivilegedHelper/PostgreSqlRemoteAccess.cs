@@ -7,6 +7,8 @@ using RelaxKonOS.ManagedRuntimes.PostgreSql;
 using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.Protocol.Privileged;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private static string PgRemoteRoot(PgLedger l) => PgRoot + "/remote-" + l.Instance!.Value.ToString("N");
@@ -17,7 +19,7 @@ public static partial class PrivilegedOperationExecutor
     {
         var path=PgRemoteDropIn(l); PgNoLinks(path); PgNoLinks(path+"/50-rk-database.conf");
         return Directory.Exists(path) && Directory.GetFileSystemEntries(path).Length == 1
-            && File.Exists(path+"/50-rk-database.conf") && File.ReadAllText(path+"/50-rk-database.conf") == PgRemoteGuard(l);
+                                      && File.Exists(path+"/50-rk-database.conf") && File.ReadAllText(path+"/50-rk-database.conf") == PgRemoteGuard(l);
     }
     private static void PgRemoteCertificate(PostgreSqlRemoteCommand c, PostgreSqlTlsMaterial? material)
     {
@@ -26,8 +28,8 @@ public static partial class PrivilegedOperationExecutor
         {
             using var certificate = X509Certificate2.CreateFromPem(material.CertificatePem, material.PrivateKeyPem);
             if(certificate.GetCertHashString(HashAlgorithmName.SHA256) != c.CertificateFingerprint?.ToUpperInvariant()
-                || certificate.NotBefore.ToUniversalTime() > DateTime.UtcNow || certificate.NotAfter.ToUniversalTime() < DateTime.UtcNow.AddDays(1)
-                || !certificate.MatchesHostname(c.ServerName!, allowWildcards:false, allowCommonName:false)) throw new PgFailure("database.tls_invalid");
+               || certificate.NotBefore.ToUniversalTime() > DateTime.UtcNow || certificate.NotAfter.ToUniversalTime() < DateTime.UtcNow.AddDays(1)
+               || !certificate.MatchesHostname(c.ServerName!, allowWildcards:false, allowCommonName:false)) throw new PgFailure("database.tls_invalid");
             var usage=certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().FirstOrDefault();
             if(usage is not null && !usage.EnhancedKeyUsages.Cast<Oid>().Any(x=>x.Value=="1.3.6.1.5.5.7.3.1")) throw new PgFailure("database.tls_invalid");
         }
@@ -36,7 +38,7 @@ public static partial class PrivilegedOperationExecutor
     private static async Task PgRemotePreflight(PgLedger ledger, PostgreSqlRemoteCommand c, PostgreSqlTlsMaterial? tls)
     {
         if(!PostgreSqlRemoteValidation.Valid(c) || ledger.Instance!=c.InstanceId || ledger.Revision!=c.ExpectedRevision
-            || c.Enabled == (ledger.RemoteAccess is not null)) throw new PgFailure("database.remote_request_invalid");
+           || c.Enabled == (ledger.RemoteAccess is not null)) throw new PgFailure("database.remote_request_invalid");
         await PgVerifyPackage(ledger); await PgVerifyConfiguration(ledger);
         if(!File.Exists("/usr/sbin/nft")) throw new PgFailure("database.firewall_unavailable");
         if(c.Enabled)

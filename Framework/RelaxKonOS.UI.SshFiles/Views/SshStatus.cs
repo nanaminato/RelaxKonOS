@@ -1,7 +1,7 @@
 using System.Globalization;
 using RelaxKonOS.AppSDK;
 
-namespace RelaxKonOS.UI.SshFiles;
+namespace RelaxKonOS.UI.SshFiles.Views;
 
 internal readonly struct SshStatus
 {

@@ -2,7 +2,7 @@ extern alias modulehelper;
 
 using System.Text;
 using RelaxKonOS.ModuleHost.Protocol;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Startup;
@@ -328,19 +328,19 @@ internal static class ModuleResourceTransactionChecks
               {"kind":"data","root":"/var/lib/mysql","actions":["preserve","backup","delete"],"maximumBytes":1073741824}
             ]}
             """);
-        check(modulehelper::ModuleResourcePolicy.TryParse(valid, out var policy, out var problem)
+        check(modulehelper::RelaxKonOS.PrivilegedHelper.ModuleResourcePolicy.TryParse(valid, out var policy, out var problem)
             && problem == "" && policy is not null && policy.Roots.Length == 2
             && policy.TryFindFile("/etc/mysql/mysql.conf.d", "write", out var fileRoot) && fileRoot is { Mode: 420 }
             && policy.TryFindData("/var/lib/mysql", "backup", out var dataRoot) && dataRoot is { MaximumBytes: 1073741824 }
             && !policy.TryFindFile("/etc/mysql/mysql.conf.d", "set-mode", out _),
             "root-owned module resource policy parses the documented camelCase roots and their closed actions");
-        check(!modulehelper::ModuleResourcePolicy.TryParse(Encoding.UTF8.GetBytes(
+        check(!modulehelper::RelaxKonOS.PrivilegedHelper.ModuleResourcePolicy.TryParse(Encoding.UTF8.GetBytes(
                 """{"schemaVersion":2,"roots":[{"kind":"file","root":"/etc/x","actions":["write"],"maximumBytes":1}]}"""),
                 out _, out _)
-            && !modulehelper::ModuleResourcePolicy.TryParse(Encoding.UTF8.GetBytes(
+            && !modulehelper::RelaxKonOS.PrivilegedHelper.ModuleResourcePolicy.TryParse(Encoding.UTF8.GetBytes(
                 """{"schemaVersion":1,"roots":[{"kind":"file","root":"/etc/x","actions":["write"],"maximumBytes":1,"extra":true}]}"""),
                 out _, out _)
-            && !modulehelper::ModuleResourcePolicy.TryParse(Encoding.UTF8.GetBytes(
+            && !modulehelper::RelaxKonOS.PrivilegedHelper.ModuleResourcePolicy.TryParse(Encoding.UTF8.GetBytes(
                 """{"SchemaVersion":1,"Roots":[{"Kind":"file","Root":"/etc/x","Actions":["write"],"MaximumBytes":1}]}"""),
                 out _, out _),
             "module resource policy rejects a changed schema, unknown members and non-camelCase fields");
@@ -355,7 +355,7 @@ internal static class ModuleResourceTransactionChecks
             """{"schemaVersion":1,"roots":[{"kind":"file","root":"/etc/x","actions":["write"],"maximumBytes":1},{"kind":"file","root":"/etc/x","actions":["delete"],"maximumBytes":1}]}""",
         };
         for (var index = 0; index < invalidPolicies.Length; index++)
-            check(!modulehelper::ModuleResourcePolicy.TryParse(Encoding.UTF8.GetBytes(invalidPolicies[index]), out _, out _),
+            check(!modulehelper::RelaxKonOS.PrivilegedHelper.ModuleResourcePolicy.TryParse(Encoding.UTF8.GetBytes(invalidPolicies[index]), out _, out _),
                 "module resource policy rejects traversal, relative roots, undelivered actions, zero limits, special mode bits and duplicates: " + index);
     }
 

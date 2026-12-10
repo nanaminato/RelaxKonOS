@@ -7,6 +7,7 @@ using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.UserExecution;
+using RelaxKonOS.ServerModule.Git.Contracts;
 
 namespace RelaxKonOS.Server.Git;
 

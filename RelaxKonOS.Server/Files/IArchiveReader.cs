@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.Files;
 
-namespace RelaxKonOS.Server.Files;
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Validated archive contents, independent of UI and host destination paths.</summary>
 public interface IArchiveReader : IAsyncDisposable

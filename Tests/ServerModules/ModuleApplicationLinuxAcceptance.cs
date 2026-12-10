@@ -27,7 +27,7 @@ internal static class ModuleApplicationLinuxAcceptance
     private const string Account = "relaxkonos_app";
     private const string AdminPassword = "admin-old-password";
     private const string OldPassword = "app-old-password";
-    private static readonly modulehelper::PrivilegedOperationPolicy HelperPolicy = new([], [], [], [], null);
+    private static readonly modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationPolicy HelperPolicy = new([], [], [], [], null);
 
     internal static async Task RunAsync(string[] args, Action<bool, string> check)
     {
@@ -64,9 +64,9 @@ internal static class ModuleApplicationLinuxAcceptance
             WriteSecret(AdminSecretPath, adminRevision, AdminUser, AdminPassword);
             WriteSecret(AccountSecretPath, accountRevision, Account, OldPassword);
             await WritePolicyAsync();
-            check(modulehelper::ModuleApplicationPolicy.TryLoad(PolicyPath, out _, out _)
-                && modulehelper::ModuleApplicationSecret.TryLoad(AdminSecretPath, AdminUser, out _, out _)
-                && modulehelper::ModuleApplicationSecret.TryLoad(AccountSecretPath, Account, out _, out _),
+            check(modulehelper::RelaxKonOS.PrivilegedHelper.ModuleApplicationPolicy.TryLoad(PolicyPath, out _, out _)
+                && modulehelper::RelaxKonOS.PrivilegedHelper.ModuleApplicationSecret.TryLoad(AdminSecretPath, AdminUser, out _, out _)
+                && modulehelper::RelaxKonOS.PrivilegedHelper.ModuleApplicationSecret.TryLoad(AccountSecretPath, Account, out _, out _),
                 "Helper loads the application policy and both root-only credential files");
 
             var query = await ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ModuleApplicationQuery,
@@ -115,7 +115,7 @@ internal static class ModuleApplicationLinuxAcceptance
                 OperationId: rotationId, Correlation: CorrelationContext.Create(rotationId),
                 ModuleApplicationApply: new(ModuleApplicationAction.RotateCredential, Instance, state!)));
             check(rotation.Success, "Helper rotates the real MySQL application credential through the frozen instance identity");
-            check(modulehelper::ModuleApplicationSecret.TryLoad(AccountSecretPath, Account, out var rotated, out _)
+            check(modulehelper::RelaxKonOS.PrivilegedHelper.ModuleApplicationSecret.TryLoad(AccountSecretPath, Account, out var rotated, out _)
                 && rotated is not null && rotated.Revision != accountRevision && rotated.Password != OldPassword,
                 "Helper atomically replaces the root-only account secret with a new revision and password");
             check((await RunSqlAsync(Socket, Account, OldPassword, "SELECT 1;")).ExitCode != 0,
@@ -143,7 +143,7 @@ internal static class ModuleApplicationLinuxAcceptance
             // Execute the real ALTER USER, then discard its successful response. This is the same
             // unknown-outcome boundary as a client timeout after the database committed.
             var lostResponseId = Guid.NewGuid();
-            var lostResponse = await modulehelper::PrivilegedOperationExecutor.ApplyModuleApplicationTransactionAsync(
+            var lostResponse = await modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationExecutor.ApplyModuleApplicationTransactionAsync(
                 new(ModuleApplicationAction.RotateCredential, Instance, newest!), lostResponseId,
                 async (socket, user, password, sql) =>
                 {
@@ -153,7 +153,7 @@ internal static class ModuleApplicationLinuxAcceptance
                 });
             check(!lostResponse.Success && lostResponse.ProblemCode == PrivilegedProblemCode.RecoveryRequired
                 && (await RunSqlAsync(Socket, Account, rotated.Password, "SELECT 1;")).ExitCode != 0
-                && modulehelper::ModuleApplicationSecret.TryLoad(AccountSecretPath, Account, out var unchanged, out _)
+                && modulehelper::RelaxKonOS.PrivilegedHelper.ModuleApplicationSecret.TryLoad(AccountSecretPath, Account, out var unchanged, out _)
                 && unchanged!.Revision == rotated.Revision,
                 "committed ALTER USER with a lost response requires recovery and never reports ordinary failure");
             var unknownReplay = await ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ModuleApplicationApply,
@@ -165,7 +165,7 @@ internal static class ModuleApplicationLinuxAcceptance
             var reset = await RunSqlAsync(Socket, AdminUser, AdminPassword,
                 $"ALTER USER '{Account}'@'localhost' IDENTIFIED BY '{rotated.Password}';");
             if (reset.ExitCode != 0) throw new InvalidOperationException("Could not reset the fault fixture.");
-            var timeoutResult = await modulehelper::PrivilegedOperationExecutor.ApplyModuleApplicationTransactionAsync(
+            var timeoutResult = await modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationExecutor.ApplyModuleApplicationTransactionAsync(
                 new(ModuleApplicationAction.RotateCredential, Instance, newest!), Guid.NewGuid(),
                 async (socket, user, password, sql) =>
                 {
@@ -241,7 +241,7 @@ internal static class ModuleApplicationLinuxAcceptance
     }
 
     private static async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request) =>
-        await modulehelper::PrivilegedOperationExecutor.ExecuteAsync(request, HelperPolicy);
+        await modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationExecutor.ExecuteAsync(request, HelperPolicy);
 
     private static async Task<(int ExitCode, string Output)> RunSqlAsync(string socket, string user, string password,
         string sql)

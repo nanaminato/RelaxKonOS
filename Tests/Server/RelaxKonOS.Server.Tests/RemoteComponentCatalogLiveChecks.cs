@@ -9,7 +9,7 @@ using System.Text;
 using System.Text.Json;
 using RelaxKonOS.ManagedRuntimes;
 using RelaxKonOS.ManagedRuntimes.Catalog;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 
 internal static class RemoteComponentCatalogLiveChecks
 {

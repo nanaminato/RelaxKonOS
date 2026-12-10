@@ -5,6 +5,7 @@ using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Git;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.ServerModule.Git.Contracts;
 
 namespace RelaxKonOS.Server.Startup.Modules;
 

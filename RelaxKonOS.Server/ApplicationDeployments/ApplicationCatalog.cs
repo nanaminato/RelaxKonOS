@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Docker;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 

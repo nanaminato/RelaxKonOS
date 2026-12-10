@@ -6,10 +6,10 @@ using RelaxKonOS.Protocol.Identity;
 using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Identity;
-using RelaxKonOS.Server.ConfigurationRegistry;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Server.Registry;
 
 namespace RelaxKonOS.Server.Endpoints;
 

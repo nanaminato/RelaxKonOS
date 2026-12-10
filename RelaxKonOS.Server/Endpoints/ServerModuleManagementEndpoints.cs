@@ -8,7 +8,7 @@ using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.ModuleHost.Protocol;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -20,13 +20,13 @@ internal static class ServerModuleManagementEndpoints
     {
         var group = app.MapGroup("").RequireAuthorization().WithTags("Server modules");
         group.MapGet(ServerModuleManagementRoutes.Detail, async (string moduleId, HttpContext http,
-            ServerModules modules, ServerModuleContext context, CancellationToken ct) => await Respond(async () =>
+            RelaxKonOS.Server.Startup.ServerModules modules, ServerModuleContext context, CancellationToken ct) => await Respond(async () =>
         {
             var module = (await modules.DescribeAsync(http.RequestServices, context, ct)).SingleOrDefault(x => x.Id == moduleId);
             return module is null ? Problem("module-not-found", 404) : Results.Ok(ForActor(module, http.User));
         }));
         group.MapPost(ServerModuleManagementRoutes.Plans, async (ServerModulePlanRequest request, HttpContext http,
-            ModuleManagementStore store, ServerModules modules, ServerModuleContext context, CancellationToken ct) =>
+            ModuleManagementStore store, RelaxKonOS.Server.Startup.ServerModules modules, ServerModuleContext context, CancellationToken ct) =>
             await Respond(async () => Results.Ok(store.Preview(Actor(http.User), request,
                 await modules.DescribeAsync(http.RequestServices, context, ct)))))
             .RequireAuthorization(ManagePolicy);
@@ -34,7 +34,7 @@ internal static class ServerModuleManagementEndpoints
             Respond(() => Task.FromResult<IResult>(Results.Ok(store.PlanStatus(Actor(http.User), planId)))))
             .RequireAuthorization(ManagePolicy);
         group.MapPost(ServerModuleManagementRoutes.Apply, async (Guid planId, HttpContext http,
-            ModuleManagementExecutor executor, ServerModules modules, ServerModuleContext context, CancellationToken ct) =>
+            ModuleManagementExecutor executor, RelaxKonOS.Server.Startup.ServerModules modules, ServerModuleContext context, CancellationToken ct) =>
             await Respond(async () => Results.Ok(executor.Apply(Actor(http.User), planId,
                 await modules.DescribeAsync(http.RequestServices, context, ct)))))
             .AddEndpointFilter(SerializePackageMutationAsync)
@@ -44,7 +44,7 @@ internal static class ServerModuleManagementEndpoints
             .RequireAuthorization(ManagePolicy);
         group.MapPut(ServerModuleManagementRoutes.DesktopDependency, async (Guid installationId,
             ServerDesktopDependencyRequest request, HttpContext http, ModuleManagementStore store,
-            ServerModules modules, ServerModuleContext context, CancellationToken ct) => await Respond(async () =>
+            RelaxKonOS.Server.Startup.ServerModules modules, ServerModuleContext context, CancellationToken ct) => await Respond(async () =>
         {
             if (request.ServiceId != store.ServiceId) return Problem("module-server-mismatch", 409);
             if (request.RequiredModules is null || request.RequiredModules.Count is 0 or > 128)
@@ -66,7 +66,7 @@ internal static class ServerModuleManagementEndpoints
                 Results.Ok(store.Operations(Actor(http.User), moduleId, offset ?? 0, limit ?? 25)))))
             .RequireAuthorization(ManagePolicy);
         group.MapGet(ServerModuleManagementRoutes.Releases, (string moduleId, string sourceId, int? offset, int? limit, string? expectedCatalogRevision,
-            ModuleManagementStore store, ServerModules modules, ServerModuleContext context) => Respond(() => Task.FromResult<IResult>(
+            ModuleManagementStore store, RelaxKonOS.Server.Startup.ServerModules modules, ServerModuleContext context) => Respond(() => Task.FromResult<IResult>(
                 Results.Ok(ModulePackageReleaseDirectory.Read(context, store, modules, moduleId, sourceId, offset ?? 0, limit ?? 25, DateTimeOffset.UtcNow, expectedCatalogRevision)))));
         group.MapGet(ServerModuleManagementRoutes.ModuleStoreSearch, (string? q, string? sourceId, int? offset, int? limit,
             ServerModuleContext context) => Respond(() => Task.FromResult<IResult>(Results.Ok(ModulePackageStore.Search(
@@ -104,7 +104,7 @@ internal static class ServerModuleManagementEndpoints
                 context.Environment, request.SourceId, request.ReleaseId, DateTimeOffset.UtcNow,
                 cancellationToken: cancellationToken))))
             .RequireAuthorization(ManagePolicy);
-        group.MapGet(ServerModuleManagementRoutes.ModuleHealth, async (ServerModules modules, ServerModuleContext context,
+        group.MapGet(ServerModuleManagementRoutes.ModuleHealth, async (RelaxKonOS.Server.Startup.ServerModules modules, ServerModuleContext context,
             CancellationToken cancellationToken) => Results.Ok(await modules.CheckHealthAsync(context.ContentRootPath, cancellationToken)))
             .RequireAuthorization(ManagePolicy);
         group.MapGet(ServerModuleManagementRoutes.ModuleHosts, ([FromServices] ModuleHostSupervisor hosts) =>
@@ -367,7 +367,7 @@ internal static class ServerModuleManagementEndpoints
             var previous = InstalledModuleStore.Read(context.ContentRootPath)
                 .SingleOrDefault(module => module.ModuleId == plan.ModuleId);
             var hosts = http.RequestServices.GetService<ModuleHostSupervisor>();
-            var modules = http.RequestServices.GetService<ServerModules>();
+            var modules = http.RequestServices.GetService<RelaxKonOS.Server.Startup.ServerModules>();
             if (previous is not null && previous.Runtime != candidate.Manifest.Runtime)
                 return Problem("module-package-runtime-changed", 409);
             // A frozen plan may grant first code consent to the exact archive installed offline.
@@ -446,7 +446,7 @@ internal static class ServerModuleManagementEndpoints
             EnsurePackageMutationAllowed(http.RequestServices.GetRequiredService<ModuleManagementStore>(), request.ModuleId);
             var current = InstalledModuleStore.Read(context.ContentRootPath).SingleOrDefault(module => module.ModuleId == request.ModuleId);
             if (current is null) return Problem("module-package-installed-module-not-found", 404);
-            if (current.Runtime == "module-host" && http.RequestServices.GetService<ServerModules>()?.IsEnabled(request.ModuleId) == true)
+            if (current.Runtime == "module-host" && http.RequestServices.GetService<RelaxKonOS.Server.Startup.ServerModules>()?.IsEnabled(request.ModuleId) == true)
                 return Problem("module-host-rollback-plan-required", 409);
             var record = await InstalledModuleInstaller.RollbackAsync(context.ContentRootPath, context.Configuration, request.ModuleId,
                 request.Version, cancellationToken);

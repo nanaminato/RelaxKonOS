@@ -1,6 +1,7 @@
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Certificate;
 
@@ -38,7 +39,7 @@ internal sealed class CertificateRenewalWorker(CertificateRenewalRunRepository r
 
     internal async Task RunDueScanAsync(CancellationToken ct)
     {
-        using var work = await leases.AcquireAsync(ServerModules.CertificatesId, ct);
+        using var work = await leases.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.CertificatesId, ct);
         using var stopping = CancellationTokenSource.CreateLinkedTokenSource(ct, work.Stopping);
         stopping.Token.ThrowIfCancellationRequested();
         Guid? scanned;

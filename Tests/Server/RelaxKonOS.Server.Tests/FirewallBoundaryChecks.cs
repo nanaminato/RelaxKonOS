@@ -1,8 +1,10 @@
+using RelaxKonOS.ServerModule.Firewall;
+using RelaxKonOS.ServerModule.Firewall.Contracts;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Builder;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Firewall;
 using RelaxKonOS.Server.Residency;
@@ -15,7 +17,7 @@ internal static class FirewallBoundaryChecks
         var count = 0;
         void Check(bool success, string message)
         { if (!success) throw new InvalidOperationException(message); Console.WriteLine($"PASS FIREWALL BOUNDARY {++count}: {message}"); }
-        Check(!typeof(ServerModules).Assembly.GetReferencedAssemblies().Any(name => name.Name == "RelaxKonOS.ServerModule.Firewall"),
+        Check(!typeof(RelaxKonOS.Server.Startup.ServerModules).Assembly.GetReferencedAssemblies().Any(name => name.Name == "RelaxKonOS.ServerModule.Firewall"),
             "Host does not statically reference the Firewall execution assembly");
         Check(typeof(IHostFirewallService).Assembly.GetName().Name == "RelaxKonOS.ServerModule.Firewall.Contracts"
             && !typeof(IHostFirewallService).Assembly.GetReferencedAssemblies().Any(name => name.Name is "RelaxKonOS.Server" or "RelaxKonOS.ServerModule.Firewall"),
@@ -28,7 +30,7 @@ internal static class FirewallBoundaryChecks
         {
             await using var fixture = new Fixture(platform);
             var factory = fixture.Factory; var coordinator = fixture.Coordinator; var service = fixture.Service; var transport = fixture.Transport;
-            Check(factory.LastCodeReference is null && coordinator.Describe(ServerModules.FirewallId)!.Generation == 0,
+            Check(factory.LastCodeReference is null && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation == 0,
                 $"{platform}: dormant inventory does not load execution code");
             var code = await RunRetainedVectorsAsync(fixture, retained);
             Check(code.All(reference => !reference.IsAlive),
@@ -46,8 +48,8 @@ internal static class FirewallBoundaryChecks
             await transport.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var protectedCode = factory.LastCodeReference!;
             cancellation.Cancel();
-            Check(!pending.IsCompleted && coordinator.Describe(ServerModules.FirewallId)!.ActiveLeases == 1
-                && await coordinator.TrySleepAsync(ServerModules.FirewallId, default) == "module-active-work",
+            Check(!pending.IsCompleted && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.ActiveLeases == 1
+                && await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, default) == "module-active-work",
                 $"{platform}: request cancellation cannot detach non-cooperative Helper work or release execution code");
             Collect();
             Check(protectedCode.IsAlive, $"{platform}: actual in-flight mutation retains its execution generation");
@@ -57,7 +59,7 @@ internal static class FirewallBoundaryChecks
             retained.Add(pending); retained.Add(unknown);
             Check(!unknown.Success && unknown.ProblemCode == "firewall.operation_failed" && transport.Calls == before,
                 $"{platform}: an ended Core operation with unknown result is neither reported successful nor replayed");
-            Check(await coordinator.TrySleepAsync(ServerModules.FirewallId, default) is null && !transport.Disposed,
+            Check(await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, default) is null && !transport.Disposed,
                 $"{platform}: only actual facade task completion permits release; OS/Helper responsibility remains external");
             await CollectAsync(protectedCode);
             Check(!protectedCode.IsAlive, $"{platform}: a retained completed mutation task does not pin execution code");
@@ -70,7 +72,7 @@ internal static class FirewallBoundaryChecks
             try { await lateDenied; throw new Exception("A late denied read unexpectedly succeeded"); }
             catch (FirewallRulesUnavailableException error) { retained.Add(error); }
             retained.Add(lateDenied);
-            Check(await coordinator.TrySleepAsync(ServerModules.FirewallId, default) is null,
+            Check(await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, default) is null,
                 $"{platform}: a genuinely asynchronous failed Helper read finishes before execution release");
             await CollectAsync(lateCode);
             Check(!lateCode.IsAlive,
@@ -117,12 +119,12 @@ internal static class FirewallBoundaryChecks
         var rid = ModulePackagePlatform.CurrentRid;
         var now = DateTimeOffset.UtcNow;
         var options = new ModulePackageBuildOptions(Path.GetDirectoryName(entry)!, Path.Combine(root, "package"),
-            ServerModules.FirewallId, "1.0.0", "firewall-boundary-" + rid, "fixture", "official", rid,
+            RelaxKonOS.Server.Startup.ServerModules.FirewallId, "1.0.0", "firewall-boundary-" + rid, "fixture", "official", rid,
             CollectibleFirewallExecution.AssemblyFile, CollectibleFirewallExecution.EntryType, "firewall-boundary", new string('a', 40),
             "fixture", 1, "https://modules.example/", keyPath, "fixture-key", 3600, Capabilities: [ServerCapabilities.Firewall]);
         var package = await ModulePackageBuilder.BuildAsync(options, now);
         var policy = new ModulePackageTrustPolicy(1, "fixture", 1, true, "fixture", "official", options.ArtifactOrigin,
-            [ServerModules.FirewallId], new Dictionary<string, string> { [options.KeyId] = package.PublicKeySpkiBase64 }, 3600);
+            [RelaxKonOS.Server.Startup.ServerModules.FirewallId], new Dictionary<string, string> { [options.KeyId] = package.PublicKeySpkiBase64 }, 3600);
         var context = new ModulePackageContext("firewall-boundary", rid, "1.0.0", false);
         await using var archive = File.OpenRead(package.ArchivePath);
         var accepted = await ModulePackageVerifier.VerifyCandidateAsync(archive, await File.ReadAllBytesAsync(package.CatalogPath),
@@ -132,7 +134,7 @@ internal static class FirewallBoundaryChecks
             accepted.ArchiveSha256, archive, now);
         var modules = InstalledModuleCatalog.Load(root);
         var installed = (InstalledFirewallModule)modules.Single();
-        _ = ServerModules.CreateManaged(new HashSet<string> { ServerModules.FirewallId }, modules);
+        _ = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.FirewallId }, modules);
         await using var runtime = await installed.RuntimeFactory.CreateAsync(fixture.App.Services, fixture.Context, default);
         var service = (IHostFirewallService)runtime.Resolve(typeof(IHostFirewallService));
         await service.ListRulesAsync(default);
@@ -178,7 +180,7 @@ internal static class FirewallBoundaryChecks
             }
             retained.Add(task);
             var reference = fixture.Factory.LastCodeReference!; code.Add(reference);
-            if (await fixture.Coordinator.TrySleepAsync(ServerModules.FirewallId, default) is not null)
+            if (await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, default) is not null)
                 throw new Exception("Completed Firewall generation refused release");
             await CollectAsync(reference);
             if (reference.IsAlive) throw new Exception($"Firewall execution context retained at {fixture.Platform} vector {cycle}");
@@ -229,11 +231,11 @@ internal static class FirewallBoundaryChecks
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = _root }); builder.Logging.ClearProviders();
             Context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory") with { Platform = platform };
             builder.Services.AddSingleton<IPrivilegedOperationTransport>(Transport);
-            var ids = new HashSet<string> { ServerModules.FirewallId };
+            var ids = new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.FirewallId };
             builder.Services.AddSingleton(services => new ModuleResidencyCoordinator([Factory],
                 ModuleResidencyOptions.Parse(builder.Configuration, ids, ids), services, Context, services.GetRequiredService<ILogger<ModuleResidencyCoordinator>>()));
             App = builder.Build(); Coordinator = App.Services.GetRequiredService<ModuleResidencyCoordinator>();
-            Service = ModuleServiceProxy<IHostFirewallService>.Create(Coordinator, ServerModules.FirewallId);
+            Service = ModuleServiceProxy<IHostFirewallService>.Create(Coordinator, RelaxKonOS.Server.Startup.ServerModules.FirewallId);
         }
         public async ValueTask DisposeAsync()
         {

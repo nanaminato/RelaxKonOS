@@ -1,4 +1,4 @@
-namespace RelaxKonOS.Server.Docker;
+namespace RelaxKonOS.ServerModule.Docker.Contracts;
 
 /// <summary>
 /// Stable problem codes and diagnostic keys for the Docker proxy feature. Each value is also the

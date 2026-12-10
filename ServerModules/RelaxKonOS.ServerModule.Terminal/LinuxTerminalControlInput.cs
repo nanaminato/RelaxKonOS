@@ -2,7 +2,7 @@ using System.Buffers;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
-namespace RelaxKonOS.Server.Terminal;
+namespace RelaxKonOS.ServerModule.Terminal;
 
 /// <summary>Exclusive worker stdin. Cancellation drains the actual native read, including partial frames.</summary>
 internal sealed class LinuxTerminalControlInput : Stream

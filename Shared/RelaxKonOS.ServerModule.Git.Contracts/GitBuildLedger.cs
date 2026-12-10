@@ -1,7 +1,8 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using RelaxKonOS.Protocol.Git;
-namespace RelaxKonOS.Server.Git;
+
+namespace RelaxKonOS.ServerModule.Git.Contracts;
 
 public sealed record GitBuildRecoveryFact(string ModuleId, string Description, bool RecoveryRequired);
 

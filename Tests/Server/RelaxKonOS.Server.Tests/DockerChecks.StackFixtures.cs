@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Docker.Contracts;
 using System.Collections.Concurrent;
 using RelaxKonOS.Server.EventAlerts;
 using RelaxKonOS.Server.Residency;
@@ -28,7 +29,7 @@ private sealed class LiveWorkEvents(ModuleResidencyCoordinator residency) : IOpe
     public Task PublishAsync(OperationalEventSignal signal, CancellationToken cancellationToken = default)
     {
         Calls++;
-        Unprotected |= !residency.HasBackgroundWork(ServerModules.DockerId);
+        Unprotected |= !residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.DockerId);
         return Task.CompletedTask;
     }
 }

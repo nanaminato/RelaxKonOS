@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using RelaxKonOS.ManagedRuntimes;
+using RelaxKonOS.Protocol.ManagedRuntimes;
 
 namespace RelaxKonOS.Deployment;
 

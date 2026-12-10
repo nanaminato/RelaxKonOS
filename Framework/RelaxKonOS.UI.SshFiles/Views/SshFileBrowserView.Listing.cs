@@ -1,11 +1,11 @@
-using RelaxKonOS.UI.FileBrowser;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using RelaxKonOS.UI.FileBrowser;
 
-namespace RelaxKonOS.UI.SshFiles;
+namespace RelaxKonOS.UI.SshFiles.Views;
 
 internal partial class SshFileBrowserView
 {
@@ -54,7 +54,7 @@ internal partial class SshFileBrowserView
     }
 
     private void ScrollBreadcrumbsToLocation() => Dispatcher.UIThread.Post(() =>
-        BreadcrumbScroll.Offset = new Vector(Math.Max(0, BreadcrumbScroll.Extent.Width - BreadcrumbScroll.Viewport.Width), 0),
+        BreadcrumbScroll.Offset = new Vector(Math.Max((double)0, BreadcrumbScroll.Extent.Width - BreadcrumbScroll.Viewport.Width), 0),
         DispatcherPriority.Loaded);
 
     private void ViewModeBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -66,7 +66,7 @@ internal partial class SshFileBrowserView
 
     private void EntriesGrid_LayoutUpdated(object? sender, EventArgs e)
     {
-        var width = EntriesGrid.Columns.Sum(column => column.ActualWidth);
+        var width = Enumerable.Sum<DataGridColumn>(EntriesGrid.Columns, column => column.ActualWidth);
         if (width <= 0 || Math.Abs(width - EntriesTableWidth) < 0.1) return;
         EntriesTableWidth = width;
     }
@@ -74,7 +74,7 @@ internal partial class SshFileBrowserView
     private void SortBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!_viewReady) return;
-        _sortIndex = Math.Max(0, SortBox.SelectedIndex);
+        _sortIndex = Math.Max((int)0, (int)SortBox.SelectedIndex);
         UpdateSortGlyphs();
         ApplyView();
     }
@@ -150,7 +150,7 @@ internal partial class SshFileBrowserView
         SizeSortGlyph = _sortIndex == 3 ? glyph : string.Empty;
     }
 
-    private SshFileEntry[] Selection() => EntriesGrid.SelectedItems.OfType<SshFileEntry>().ToArray();
+    private SshFileEntry[] Selection() => Enumerable.OfType<SshFileEntry>(EntriesGrid.SelectedItems).ToArray();
 
     private void ApplyView()
     {

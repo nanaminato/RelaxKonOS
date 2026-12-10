@@ -14,7 +14,7 @@ using RelaxKonOS.Client.Apps.AppInstaller.ViewModels;
 using RelaxKonOS.Client.Apps.AppInstaller.Views;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Developer;
-using RelaxKonOS.Client.Services.AppPackages;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.ServerCenter;

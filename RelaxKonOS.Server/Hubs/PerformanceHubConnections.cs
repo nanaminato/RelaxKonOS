@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.SystemPerformance;
+using RelaxKonOS.ServerModule.Abstractions;
 
 namespace RelaxKonOS.Server.Hubs;
 

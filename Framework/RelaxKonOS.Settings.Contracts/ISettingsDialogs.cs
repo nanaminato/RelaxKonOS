@@ -1,7 +1,7 @@
 using Avalonia.Controls;
 using RelaxKonOS.Protocol.Settings;
 
-namespace RelaxKonOS.App.Settings.Views;
+namespace RelaxKonOS.Settings.Contracts;
 
 public interface ISettingsDialogs
 {

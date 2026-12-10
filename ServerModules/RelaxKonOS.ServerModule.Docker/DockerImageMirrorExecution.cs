@@ -1,4 +1,6 @@
-namespace RelaxKonOS.Server.Docker;
+using RelaxKonOS.ServerModule.Docker.Contracts;
+
+namespace RelaxKonOS.ServerModule.Docker;
 
 public sealed class DockerImageMirrorExecution : IDockerImageMirrorExecution
 {

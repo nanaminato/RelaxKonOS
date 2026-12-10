@@ -4,6 +4,8 @@ using RelaxKonOS.ManagedRuntimes.MySql;
 using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.Protocol.Privileged;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private const string MyRoot = "/var/lib/relaxkonos/mysql-control";
@@ -17,15 +19,15 @@ public static partial class PrivilegedOperationExecutor
     private static async Task<PrivilegedOperationResult> ExecuteMySqlAsync(PrivilegedOperationRequest request)
     {
         if (request != new PrivilegedOperationRequest(request.Operation, OperationId: request.OperationId,
-            Correlation: request.Correlation, MySql: request.MySql, MySqlSecrets: request.MySqlSecrets, MySqlTls: request.MySqlTls)
+                Correlation: request.Correlation, MySql: request.MySql, MySqlSecrets: request.MySqlSecrets, MySqlTls: request.MySqlTls)
             || ((request.Operation == PrivilegedOperationKind.MySqlQuery) != (request.MySql is null)) || request.MySql is null && (request.MySqlSecrets is not null || request.MySqlTls is not null))
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "database.request_invalid");
 
         if (!OperatingSystem.IsLinux() || !File.Exists("/etc/os-release")
-            || !File.ReadAllLines("/etc/os-release").Contains("ID=ubuntu")
-            || !File.ReadAllLines("/etc/os-release").Contains("VERSION_ID=\"24.04\"")
-            || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64
-            || !Directory.Exists("/run/systemd/system"))
+                                       || !File.ReadAllLines("/etc/os-release").Contains("ID=ubuntu")
+                                       || !File.ReadAllLines("/etc/os-release").Contains("VERSION_ID=\"24.04\"")
+                                       || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64
+                                       || !Directory.Exists("/run/systemd/system"))
             return MyReply(new MySqlState(false, 0, false, null, false, false, null, null, "database.platform_unsupported"));
 
         await MyGate.WaitAsync();
@@ -118,8 +120,8 @@ public static partial class PrivilegedOperationExecutor
             return MyReply(await MyObserve(ledger, intent.RecoverOperationId ?? id));
         }
         catch (Exception error) when (error is PgFailure or IOException or UnauthorizedAccessException
-            or JsonException or HttpRequestException or InvalidOperationException or OperationCanceledException
-            or System.ComponentModel.Win32Exception)
+                                          or JsonException or HttpRequestException or InvalidOperationException or OperationCanceledException
+                                          or System.ComponentModel.Win32Exception)
         {
             return new PrivilegedOperationResult(false, 65, Error: error is PgFailure ? error.Message : "database.operation_unavailable",
                 ProblemCode: PrivilegedProblemCode.RecoveryRequired);
@@ -180,11 +182,11 @@ public static partial class PrivilegedOperationExecutor
             if (!verifyFiles) continue;
             var verification = await PgRun("/usr/bin/dpkg", ["--verify", artifact.Name]);
             if (verification.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Any(line =>
-                !line.StartsWith("missing") || (!line.Contains(" /usr/share/doc/") && !line.Contains(" /usr/share/man/"))))
+                    !line.StartsWith("missing") || (!line.Contains(" /usr/share/doc/") && !line.Contains(" /usr/share/man/"))))
                 throw new PgFailure("database.package_identity_changed");
         }
         foreach (var (file, owner) in new[] { (MySqlBootstrapPolicy.Server, "mysql-community-server-core"),
-            ("/usr/bin/mysql", "mysql-community-client-core"), ("/usr/lib/mysql/plugin/auth_socket.so", "mysql-community-server-core") })
+                     ("/usr/bin/mysql", "mysql-community-client-core"), ("/usr/lib/mysql/plugin/auth_socket.so", "mysql-community-server-core") })
         {
             PgNoLinks(file);
             if ((await PgRun("/usr/bin/dpkg-query", ["-S", file])).Output.Trim() != owner + ": " + file)
@@ -234,7 +236,7 @@ public static partial class PrivilegedOperationExecutor
             throw new PgFailure("database.configuration_drift");
         var identity = await PgRun("/usr/bin/systemctl", ["show", "-p", "FragmentPath", "-p", "DropInPaths", plan.ServiceName]);
         if (!identity.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Order().SequenceEqual(
-            new[] { "DropInPaths=" + dropIn, "FragmentPath=" + unitPath }))
+                new[] { "DropInPaths=" + dropIn, "FragmentPath=" + unitPath }))
             throw new PgFailure("database.service_identity_changed");
     }
 

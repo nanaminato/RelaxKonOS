@@ -4,6 +4,7 @@ using System.Text.Json;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.ManagedRuntimes;
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.ManagedRuntimes;
 
 namespace RelaxKonOS.Client.Services.Modules;
 

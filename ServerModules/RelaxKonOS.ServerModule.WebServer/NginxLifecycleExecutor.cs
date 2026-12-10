@@ -1,4 +1,6 @@
-namespace RelaxKonOS.Server.WebServer;
+using RelaxKonOS.ServerModule.WebServer.Contracts;
+
+namespace RelaxKonOS.ServerModule.WebServer;
 
 public sealed class NginxLifecycleExecutor(INginxLifecyclePorts ports) : INginxLifecycleExecutor
 {

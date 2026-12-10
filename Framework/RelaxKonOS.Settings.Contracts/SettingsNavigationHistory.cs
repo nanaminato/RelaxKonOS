@@ -1,4 +1,4 @@
-namespace RelaxKonOS.App.Settings;
+namespace RelaxKonOS.Settings.Contracts;
 
 public sealed record SettingsNavigationLocation(string Route, string SearchQuery);
 

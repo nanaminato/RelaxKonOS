@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json.Nodes;
 using RelaxKonOS.Deployment;
+using RelaxKonOS.Deployment.Tests;
 
 var hostDependencies = typeof(DeploymentResolver).Assembly.GetReferencedAssemblies()
     .Select(reference => reference.Name)
@@ -325,43 +326,46 @@ if (OperatingSystem.IsWindows())
 }
 Console.WriteLine("Deployment resolution and checkpoint checks passed.");
 
-sealed class Backend : IDeploymentBackend
+namespace RelaxKonOS.Deployment.Tests
 {
-    public DeploymentTarget Target = new("server", "state", "catalog");
-    public List<int> Applied = [];
-    public int Verifications;
-    public Action AfterStep;
-    public Func<Task> FinishStepAsync;
-    public int? ReviewRequiredAt;
-    public bool Offline;
-    public bool ReviewRequiredOnVerification;
-    public bool VerificationOffline;
-    public bool ReviewRequiredOnPreflight;
-    public int Preflights;
-    public Task VerifyBeforeExecutionAsync(DeploymentPlan plan, CancellationToken cancellationToken)
+    sealed class Backend : IDeploymentBackend
     {
-        Preflights++;
-        if (ReviewRequiredOnPreflight)
-            throw new DeploymentPlanReviewRequiredException("deployment-client-dependency-changed");
-        return Task.CompletedTask;
-    }
-    public Task<DeploymentTarget> ObserveAsync(CancellationToken cancellationToken) =>
-        Offline ? Task.FromException<DeploymentTarget>(new IOException("Server unreachable")) : Task.FromResult(Target);
-    public Task ApplyOrReconcileAsync(DeploymentPlan plan, int index, CancellationToken cancellationToken)
-    {
-        Applied.Add(index);
-        if (Applied.Count == 2) throw new IOException("Interrupted");
-        if (ReviewRequiredAt == index) throw new DeploymentPlanReviewRequiredException("deployment-module-plan-expired");
-        AfterStep?.Invoke();
-        return FinishStepAsync?.Invoke() ?? Task.CompletedTask;
-    }
-    public Task VerifyAsync(DeploymentPlan plan, CancellationToken cancellationToken)
-    {
-        Verifications++;
-        if (ReviewRequiredOnVerification)
-            throw new DeploymentPlanReviewRequiredException("deployment-client-dependency-changed");
-        if (VerificationOffline) throw new IOException("Verification unavailable");
-        return Task.CompletedTask;
+        public DeploymentTarget Target = new("server", "state", "catalog");
+        public List<int> Applied = [];
+        public int Verifications;
+        public Action AfterStep;
+        public Func<Task> FinishStepAsync;
+        public int? ReviewRequiredAt;
+        public bool Offline;
+        public bool ReviewRequiredOnVerification;
+        public bool VerificationOffline;
+        public bool ReviewRequiredOnPreflight;
+        public int Preflights;
+        public Task VerifyBeforeExecutionAsync(DeploymentPlan plan, CancellationToken cancellationToken)
+        {
+            Preflights++;
+            if (ReviewRequiredOnPreflight)
+                throw new DeploymentPlanReviewRequiredException("deployment-client-dependency-changed");
+            return Task.CompletedTask;
+        }
+        public Task<DeploymentTarget> ObserveAsync(CancellationToken cancellationToken) =>
+            Offline ? Task.FromException<DeploymentTarget>(new IOException("Server unreachable")) : Task.FromResult(Target);
+        public Task ApplyOrReconcileAsync(DeploymentPlan plan, int index, CancellationToken cancellationToken)
+        {
+            Applied.Add(index);
+            if (Applied.Count == 2) throw new IOException("Interrupted");
+            if (ReviewRequiredAt == index) throw new DeploymentPlanReviewRequiredException("deployment-module-plan-expired");
+            AfterStep?.Invoke();
+            return FinishStepAsync?.Invoke() ?? Task.CompletedTask;
+        }
+        public Task VerifyAsync(DeploymentPlan plan, CancellationToken cancellationToken)
+        {
+            Verifications++;
+            if (ReviewRequiredOnVerification)
+                throw new DeploymentPlanReviewRequiredException("deployment-client-dependency-changed");
+            if (VerificationOffline) throw new IOException("Verification unavailable");
+            return Task.CompletedTask;
+        }
     }
 }
 

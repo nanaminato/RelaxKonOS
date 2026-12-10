@@ -1,11 +1,12 @@
 using RelaxKonOS.Protocol.Proxy;
+using RelaxKonOS.ServerModule.Proxy.Contracts;
 
 namespace RelaxKonOS.Server.Proxy;
 
 /// <summary>Queues values only; accepted work owns a scope independent of the HTTP request.</summary>
 public sealed class ProxySubscriptionOperations(ProxyOperationStore operations, IServiceScopeFactory scopes)
 {
-    internal const string EntryType = "RelaxKonOS.Server.Proxy.ProxyQueuedSubscriptionExecutor";
+    internal const string EntryType = "RelaxKonOS.ServerModule.Proxy.ProxyQueuedSubscriptionExecutor";
     internal ProxyExecutionCodeGate Execution { private get; init; } = ProxySubscriptionContentNormalizer.BundledGate;
 
     public Task<ProxyOperationDto> EnqueueAsync(string key,

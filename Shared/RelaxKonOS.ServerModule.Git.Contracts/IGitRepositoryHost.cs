@@ -1,7 +1,7 @@
 using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Protocol.Git;
 
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git.Contracts;
 
 /// <summary>Materialized registration metadata; never an EF entity or query provider.</summary>
 public sealed class GitRepositoryRecord

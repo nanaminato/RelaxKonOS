@@ -21,7 +21,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Hubs;
-using RelaxKonOS.Client.Services.AppPackages;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Client.Services.Auth;
@@ -37,7 +37,7 @@ using RelaxKonOS.Client.Services.VirtualSystemDrive;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.ManagedRuntimes.Catalog;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Protocol.Git;
@@ -93,7 +93,7 @@ internal static partial class JointDeploymentAcceptance
             {
                 var optional = await WaitForChildAsync("app_installer.deployment.optional");
                 var choices = Controls<Avalonia.Controls.ItemsControl>(optional).Single().ItemsSource!.Cast<Avalonia.Controls.CheckBox>().ToArray();
-                Require(choices is [{ IsChecked: true }] && Equals(choices[0].Content, ServerModules.TerminalId),
+                Require(choices is [{ IsChecked: true }] && Equals(choices[0].Content, RelaxKonOS.Server.Startup.ServerModules.TerminalId),
                     "the catalog installer defaults to the signed Terminal module");
                 Click(optional, "common.ok");
             }

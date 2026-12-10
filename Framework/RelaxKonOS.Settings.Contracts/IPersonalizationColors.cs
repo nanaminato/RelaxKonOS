@@ -1,6 +1,6 @@
 using System.Windows.Input;
 
-namespace RelaxKonOS.App.Settings.Views;
+namespace RelaxKonOS.Settings.Contracts;
 
 public interface IPersonalizationColorsPage
 {

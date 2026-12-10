@@ -1,6 +1,6 @@
-using RelaxKonOS.App.Settings;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 

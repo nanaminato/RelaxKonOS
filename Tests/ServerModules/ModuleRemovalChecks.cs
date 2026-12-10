@@ -43,7 +43,7 @@ internal static class ModuleRemovalChecks
                 catch (ModuleManagementException error) when (error.Code == "module-package-plan-target-changed")
                 { check(true, "removal freezes the exact installation fact across preview and apply"); }
                 InstalledModuleStore.Write(root, [package]);
-                var startupModules = ServerModules.CreateManaged(store.DesiredIds, InstalledModuleCatalog.Load(root));
+                var startupModules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(store.DesiredIds, InstalledModuleCatalog.Load(root));
                 var plan = Preview("remove");
                 check(plan.BlockedBy.Count == 0 && !plan.RestartRequired, "disabled independent package can be removed without another restart");
                 try { store.Apply("observer", plan.PlanId, facts); throw new Exception("Wrong actor accepted"); }
@@ -105,7 +105,7 @@ internal static class ModuleRemovalChecks
                 "pre-unregister recovery guard survives host restart");
 
             var replacementRoot = Path.Combine(root, "bundled-replacement");
-            var git = new InstalledModuleRecord(ServerModules.GitId, "1.0.0", "git-1", "official", "publisher",
+            var git = new InstalledModuleRecord(RelaxKonOS.Server.Startup.ServerModules.GitId, "1.0.0", "git-1", "official", "publisher",
                 new string('a', 64), new string('b', 64), "packages/relaxkonos.git/1.0.0", "server/git.dll",
                 "Git.Executor", [ServerCapabilities.Git], [], "in-process", DateTimeOffset.UtcNow);
             InstalledModuleStore.Write(replacementRoot, [git]);
@@ -113,26 +113,26 @@ internal static class ModuleRemovalChecks
             using (var initial = new ModuleManagementStore(configuration, replacementRoot, replacementCatalog))
             {
                 var enabled = initial.DesiredIds;
-                var disable = initial.Preview("owner", new(initial.ServiceId, ServerModuleAction.Disable, [ServerModules.GitId],
-                    enabled.Where(id => id != ServerModules.GitId).ToArray(), initial.Revision, "disable-replacement"),
+                var disable = initial.Preview("owner", new(initial.ServiceId, ServerModuleAction.Disable, [RelaxKonOS.Server.Startup.ServerModules.GitId],
+                    enabled.Where(id => id != RelaxKonOS.Server.Startup.ServerModules.GitId).ToArray(), initial.Revision, "disable-replacement"),
                     enabled.Select(id => new ServerModuleDto(id, true, [], [], [], [])).ToArray());
                 initial.Apply("owner", disable.PlanId, enabled.Select(id => new ServerModuleDto(id, true, [], [], [], [])).ToArray());
                 initial.VerifyStartup(initial.DesiredIds);
-                var snapshot = ServerModules.CreateManaged(initial.DesiredIds, replacementCatalog);
+                var snapshot = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(initial.DesiredIds, replacementCatalog);
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = replacementRoot });
                 var context = ServerModuleContext.Create(configuration, builder.Environment, "memory");
                 using var services = new ServiceCollection().AddSingleton(initial).BuildServiceProvider();
                 var before = snapshot.DescribeAsync(services, context, default).GetAwaiter().GetResult();
-                var plan = initial.Preview("owner", new(initial.ServiceId, ServerModuleAction.Remove, [ServerModules.GitId],
+                var plan = initial.Preview("owner", new(initial.ServiceId, ServerModuleAction.Remove, [RelaxKonOS.Server.Startup.ServerModules.GitId],
                     initial.DesiredIds.ToArray(), initial.Revision, "remove-replacement"), before);
                 var removed = initial.Apply("owner", plan.PlanId, before);
-                var after = snapshot.DescribeAsync(services, context, default).GetAwaiter().GetResult().Single(item => item.Id == ServerModules.GitId);
+                var after = snapshot.DescribeAsync(services, context, default).GetAwaiter().GetResult().Single(item => item.Id == RelaxKonOS.Server.Startup.ServerModules.GitId);
                 check(removed.State == ServerModuleOperationState.Succeeded && after is
                     { Packaging: "bundled", EffectiveEnabled: false, DesiredEnabled: false, TrustState: "host", SourceId: "server-release" },
                     "removing an independent replacement immediately reveals the disabled bundled module in the deployment inventory");
             }
             using (var restarted = new ModuleManagementStore(configuration, replacementRoot))
-                check(restarted.EffectivePolicies.ContainsKey(ServerModules.GitId) && !restarted.DesiredIds.Contains(ServerModules.GitId),
+                check(restarted.EffectivePolicies.ContainsKey(RelaxKonOS.Server.Startup.ServerModules.GitId) && !restarted.DesiredIds.Contains(RelaxKonOS.Server.Startup.ServerModules.GitId),
                     "removing a Git replacement preserves its residency policy through the next Core startup");
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }

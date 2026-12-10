@@ -2,6 +2,7 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup.Modules;
+using RelaxKonOS.ServerModules.Packaging;
 
 namespace RelaxKonOS.Server.Startup;
 
@@ -55,7 +56,7 @@ internal sealed class InstalledIsolatedModule(InstalledModuleRecord record, stri
                 if (ModuleTrustStore.Read(contentRoot, record)?.Trusted != true)
                     problem = "module-host-code-trust-required";
             }
-            catch (Exception error) when (error is RelaxKonOS.ModulePackaging.ModulePackageException
+            catch (Exception error) when (error is ModulePackageException
                 or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
             {
                 problem = "module-package-trust-invalid";

@@ -2,8 +2,8 @@ using System.Text.Json;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Registry;
 using RelaxKonOS.Protocol.Workspace;
-using RelaxKonOS.Server.ConfigurationRegistry;
 using RelaxKonOS.Server.Domain;
+using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Storage;
 
 namespace RelaxKonOS.Server.Settings;

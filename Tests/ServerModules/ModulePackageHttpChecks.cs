@@ -1,3 +1,9 @@
+using RelaxKonOS.ServerModule.ApplicationDeployments;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
+using RelaxKonOS.ServerModule.Docker.Contracts;
+using RelaxKonOS.ServerModule.Tunnels.Contracts;
+using RelaxKonOS.ServerModule.WebServer;
+using RelaxKonOS.ServerModule.WebServer.Contracts;
 using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.InteropServices;
@@ -10,7 +16,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Options;
 using RelaxKonOS.ModuleHost.Protocol;
 using DesktopDeployment = RelaxKonOS.Deployment;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Docker;
@@ -56,7 +62,7 @@ internal static class ModulePackageHttpChecks
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             var keyPath = Path.Combine(root, "signing-key.pem");
             await File.WriteAllTextAsync(keyPath, key.ExportPkcs8PrivateKeyPem());
-            var rid = RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid;
+            var rid = RelaxKonOS.ServerModules.Packaging.ModulePackagePlatform.CurrentRid;
             var now = DateTimeOffset.UtcNow;
             var releaseId = "fixture-http-1.0.0-" + rid;
             var packageOptions = new ModulePackageBuildOptions(publish, output, "fixture-http",
@@ -91,7 +97,7 @@ internal static class ModulePackageHttpChecks
             var databaseOptions = packageOptions with
             {
                 PublishDirectory = databasePublish,
-                ModuleId = ServerModules.DatabaseId,
+                ModuleId = RelaxKonOS.Server.Startup.ServerModules.DatabaseId,
                 ReleaseId = "fixture-database-" + rid,
                 EntryAssembly = databaseAssembly,
                 EntryType = databaseEntry.FullName!,
@@ -177,7 +183,7 @@ internal static class ModulePackageHttpChecks
                 {
                     PublishDirectory = Path.Combine(AppContext.BaseDirectory, "Modules", "Firewall"),
                     OutputDirectory = Path.Combine(root, "firewall-package"),
-                    ModuleId = ServerModules.FirewallId,
+                    ModuleId = RelaxKonOS.Server.Startup.ServerModules.FirewallId,
                     ReleaseId = "firewall-1.0.0-" + rid,
                     EntryAssembly = CollectibleFirewallExecution.AssemblyFile,
                     EntryType = CollectibleFirewallExecution.EntryType,
@@ -191,7 +197,7 @@ internal static class ModulePackageHttpChecks
                 {
                     PublishDirectory = Path.Combine(AppContext.BaseDirectory, "Modules", "Git"),
                     OutputDirectory = Path.Combine(root, "git-package"),
-                    ModuleId = ServerModules.GitId,
+                    ModuleId = RelaxKonOS.Server.Startup.ServerModules.GitId,
                     ReleaseId = "git-1.0.0-" + rid,
                     EntryAssembly = CollectibleGitExecution.AssemblyFile,
                     EntryType = CollectibleGitExecution.EntryType,
@@ -208,7 +214,7 @@ internal static class ModulePackageHttpChecks
                 {
                     PublishDirectory = Path.Combine(AppContext.BaseDirectory, "Modules", "Docker"),
                     OutputDirectory = Path.Combine(root, "docker-package"),
-                    ModuleId = ServerModules.DockerId,
+                    ModuleId = RelaxKonOS.Server.Startup.ServerModules.DockerId,
                     ReleaseId = "docker-1.0.0-" + rid,
                     EntryAssembly = DockerComposeExecution.AssemblyFile,
                     EntryType = DockerComposeExecution.EntryType,
@@ -223,7 +229,7 @@ internal static class ModulePackageHttpChecks
                     PublishDirectory = Environment.GetEnvironmentVariable("RK_TEST_SIGNED_DEPLOYMENT_PUBLISH")
                         ?? Path.Combine(AppContext.BaseDirectory, "Modules", "ApplicationDeployments"),
                     OutputDirectory = Path.Combine(root, "application-deployments-package"),
-                    ModuleId = ServerModules.ApplicationDeploymentsId,
+                    ModuleId = RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId,
                     ReleaseId = "application-deployments-1.0.0-" + rid,
                     EntryAssembly = ApplicationArchiveExecution.AssemblyFile,
                     EntryType = ApplicationArchiveExecution.EntryType,
@@ -246,11 +252,11 @@ internal static class ModulePackageHttpChecks
                 {
                     PublishDirectory = Path.Combine(AppContext.BaseDirectory, "Modules", "WebServer"),
                     OutputDirectory = Path.Combine(root, "webserver-package"),
-                    ModuleId = ServerModules.WebServerId,
+                    ModuleId = RelaxKonOS.Server.Startup.ServerModules.WebServerId,
                     ReleaseId = "webserver-1.0.0-" + rid,
                     EntryAssembly = WebServerExecutionCode.AssemblyFile,
                     EntryType = WebServerExecutionCode.EntryType,
-                    Dependencies = [new(ServerModules.CertificatesId, "0.0.0", "9999.0.0")],
+                    Dependencies = [new(RelaxKonOS.Server.Startup.ServerModules.CertificatesId, "0.0.0", "9999.0.0")],
                     Capabilities = [ServerCapabilities.WebServer],
                     Ui = new("Web Server", "", "", null, "UNLICENSED"),
                 };
@@ -261,7 +267,7 @@ internal static class ModulePackageHttpChecks
                 {
                     PublishDirectory = Path.Combine(AppContext.BaseDirectory, "Modules", "Certificates"),
                     OutputDirectory = Path.Combine(root, "certificates-package"),
-                    ModuleId = ServerModules.CertificatesId,
+                    ModuleId = RelaxKonOS.Server.Startup.ServerModules.CertificatesId,
                     ReleaseId = "certificates-1.0.0-" + rid,
                     EntryAssembly = AcmeExecution.AssemblyFile,
                     EntryType = AcmeExecution.EntryType,
@@ -275,7 +281,7 @@ internal static class ModulePackageHttpChecks
                 {
                     PublishDirectory = Path.Combine(AppContext.BaseDirectory, "Modules", "Proxy"),
                     OutputDirectory = Path.Combine(root, "proxy-package"),
-                    ModuleId = ServerModules.ProxyId,
+                    ModuleId = RelaxKonOS.Server.Startup.ServerModules.ProxyId,
                     ReleaseId = "proxy-1.0.0-" + rid,
                     EntryAssembly = ProxyExecutionLoadContext.AssemblyFile,
                     EntryType = ProxyConnectionExecutionGate.OverviewEntryType,
@@ -310,9 +316,9 @@ internal static class ModulePackageHttpChecks
                 $"https://modules.example/{Path.GetFileName(result.ArchivePath)}");
             var policy = new ModulePackageTrustPolicy(1, "official", 1, true, "fixture", purpose,
                 "https://modules.example/", dependent is null ? ["fixture-http"]
-                    : ["fixture-http", "fixture-dependent", ServerModules.DatabaseId, "relaxkonos.tailscale",
-                        ServerModules.FirewallId, ServerModules.GitId, ServerModules.DockerId, ServerModules.ApplicationDeploymentsId, ServerModules.WebServerId,
-                        ServerModules.CertificatesId, ServerModules.ProxyId, "relaxkonos.tunnels"],
+                    : ["fixture-http", "fixture-dependent", RelaxKonOS.Server.Startup.ServerModules.DatabaseId, "relaxkonos.tailscale",
+                        RelaxKonOS.Server.Startup.ServerModules.FirewallId, RelaxKonOS.Server.Startup.ServerModules.GitId, RelaxKonOS.Server.Startup.ServerModules.DockerId, RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId, RelaxKonOS.Server.Startup.ServerModules.WebServerId,
+                        RelaxKonOS.Server.Startup.ServerModules.CertificatesId, RelaxKonOS.Server.Startup.ServerModules.ProxyId, "relaxkonos.tunnels"],
                 new Dictionary<string, string> { ["builder-key"] = built.PublicKeySpkiBase64 }, 3600);
             await File.WriteAllTextAsync(Path.Combine(root, "appsettings.host.json"), JsonSerializer.Serialize(new
             {
@@ -348,8 +354,8 @@ internal static class ModulePackageHttpChecks
             }
             var installedCatalog = InstalledModuleCatalog.Load(root);
             using var management = new ModuleManagementStore(builder.Configuration, root, installedCatalog);
-            var modules = preinstalled ? ServerModules.Create(builder.Configuration, installedCatalog)
-                : ServerModules.CreateManaged(management.DesiredIds);
+            var modules = preinstalled ? RelaxKonOS.Server.Startup.ServerModules.Create(builder.Configuration, installedCatalog)
+                : RelaxKonOS.Server.Startup.ServerModules.CreateManaged(management.DesiredIds);
             builder.Services.AddSingleton(management);
             builder.Services.AddSingleton<ModuleManagementExecutor>();
             builder.Services.AddHostedService(services => services.GetRequiredService<ModuleManagementExecutor>());
@@ -373,10 +379,10 @@ internal static class ModulePackageHttpChecks
             if (database is not null)
             {
                 var databaseOffers = await client.GetFromJsonAsync<ServerModuleStorePageDto>(
-                    ServerModuleManagementRoutes.ModuleStoreSearch + "?q=" + ServerModules.DatabaseId, RelaxKonOsJsonOptions.Default);
+                    ServerModuleManagementRoutes.ModuleStoreSearch + "?q=" + RelaxKonOS.Server.Startup.ServerModules.DatabaseId, RelaxKonOsJsonOptions.Default);
                 var completeOffer = databaseOffers?.Items.Single(item => item.ReleaseId == database.Manifest.ReleaseId);
                 check(database.Manifest.Capabilities.Length == 0 && completeOffer is
-                    { ModuleId: ServerModules.DatabaseId, Capabilities: [ServerCapabilities.Database], RidCompatible: true, BlockedBy: [] },
+                    { ModuleId: RelaxKonOS.Server.Startup.ServerModules.DatabaseId, Capabilities: [ServerCapabilities.Database], RidCompatible: true, BlockedBy: [] },
                     "the accepted official database offer advertises the Core-owned database capability");
                 var incompleteOffer = databaseOffers?.Items.Single(item => item.ReleaseId == incompleteDatabase!.Manifest.ReleaseId);
                 check(incompleteOffer?.BlockedBy.Any(blocker => blocker.ProblemCode == InstalledModuleInstaller.MissingDatabaseRuntimeFiles) == true,
@@ -387,12 +393,12 @@ internal static class ModulePackageHttpChecks
                 desktopIdentity.ConnectionIdentity = serviceId;
                 var desktopClient = new RelaxKonOS.Client.Services.Modules.ServerModuleManagementClient(client, desktopSession);
                 var snapshot = await new RelaxKonOS.Client.Services.Modules.ModuleDeploymentCatalog(desktopClient).ReadAsync(default);
-                check(snapshot.Store.Values.Where(item => item.ModuleId == ServerModules.DatabaseId)
+                check(snapshot.Store.Values.Where(item => item.ModuleId == RelaxKonOS.Server.Startup.ServerModules.DatabaseId)
                         .Select(item => item.ReleaseId).SequenceEqual([database.Manifest.ReleaseId])
-                    && snapshot.Releases.All(release => release.Package.Id != ServerModules.DatabaseId
+                    && snapshot.Releases.All(release => release.Package.Id != RelaxKonOS.Server.Startup.ServerModules.DatabaseId
                         || release.Version != incompleteDatabase!.Manifest.Version),
                     "desktop deployment accepts only the complete Databases release from the live store");
-                var databaseKey = new DesktopDeployment.DeploymentPackageKey(DesktopDeployment.DeploymentPackageKind.ServerModule, ServerModules.DatabaseId);
+                var databaseKey = new DesktopDeployment.DeploymentPackageKey(DesktopDeployment.DeploymentPackageKind.ServerModule, RelaxKonOS.Server.Startup.ServerModules.DatabaseId);
                 var desktopRelease = new DesktopDeployment.DeploymentRelease(new(DesktopDeployment.DeploymentPackageKind.Application, "fixture.database-desktop"),
                     "1.0.0", "fixture-desktop", false,
                     [new(databaseKey, database.Manifest.Version, Capability: ServerCapabilities.Database)],
@@ -458,9 +464,9 @@ internal static class ModulePackageHttpChecks
             if (incompatibleGit is not null)
             {
                 var gitOffers = await client.GetFromJsonAsync<ServerModuleStorePageDto>(
-                    ServerModuleManagementRoutes.ModuleStoreSearch + "?q=" + ServerModules.GitId, RelaxKonOsJsonOptions.Default);
+                    ServerModuleManagementRoutes.ModuleStoreSearch + "?q=" + RelaxKonOS.Server.Startup.ServerModules.GitId, RelaxKonOsJsonOptions.Default);
                 check(gitOffers?.Items.Single(item => item.Version == "3.0.0").BlockedBy is
-                    [{ ProblemCode: ServerModules.PackageModuleIdConflict }],
+                    [{ ProblemCode: RelaxKonOS.Server.Startup.ServerModules.PackageModuleIdConflict }],
                     "the store blocks a correctly signed Git package without its required capability contract");
                 try
                 {
@@ -468,7 +474,7 @@ internal static class ModulePackageHttpChecks
                         "official", incompatibleGit.Manifest.ReleaseId, now, downloadHandler);
                     check(false, "the blocked Git package must not download");
                 }
-                catch (ModulePackageException error) when (error.ProblemCode == ServerModules.PackageModuleIdConflict)
+                catch (ModulePackageException error) when (error.ProblemCode == RelaxKonOS.Server.Startup.ServerModules.PackageModuleIdConflict)
                 {
                     check(true, "the downloader rejects the same package before using the delivery handler");
                 }
@@ -479,7 +485,7 @@ internal static class ModulePackageHttpChecks
                 using var conflictingPlan = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackagePlans,
                     new ServerModulePackageInstallRequest("official", incompatibleGit.Manifest.ReleaseId, conflictingStage.UploadId), RelaxKonOsJsonOptions.Default);
                 using var conflictProblem = JsonDocument.Parse(await conflictingPlan.Content.ReadAsStringAsync());
-                check(!conflictingPlan.IsSuccessStatusCode && conflictProblem.RootElement.GetProperty("problemCode").GetString() == ServerModules.PackageModuleIdConflict,
+                check(!conflictingPlan.IsSuccessStatusCode && conflictProblem.RootElement.GetProperty("problemCode").GetString() == RelaxKonOS.Server.Startup.ServerModules.PackageModuleIdConflict,
                     "a manual upload cannot bypass the same bundled module replacement check");
             }
 
@@ -669,7 +675,7 @@ internal static class ModulePackageHttpChecks
                 await VerifyExecutionPackageVersionsAsync<InstalledDockerModule>(client, root, docker, check);
                 await VerifyExecutionPackageVersionsAsync<InstalledApplicationDeploymentsModule>(client, root, deployments, check);
                 var originalDeployment = InstalledModuleStore.Read(root)
-                    .Single(record => record.ModuleId == ServerModules.ApplicationDeploymentsId);
+                    .Single(record => record.ModuleId == RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId);
                 await using (var invalidArchive = File.OpenRead(invalidDeployment!.ArchivePath))
                 {
                     try
@@ -680,7 +686,7 @@ internal static class ModulePackageHttpChecks
                     }
                     catch (ModulePackageException error) when (error.ProblemCode == "module-package-execution-contract")
                     {
-                        var selectedDeployment = InstalledModuleStore.Read(root).Single(record => record.ModuleId == ServerModules.ApplicationDeploymentsId);
+                        var selectedDeployment = InstalledModuleStore.Read(root).Single(record => record.ModuleId == RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId);
                         check(selectedDeployment.Version == originalDeployment.Version && selectedDeployment.ArtifactSha256 == originalDeployment.ArtifactSha256,
                             "rejecting an invalid deployment execution contract preserves the selected signed package");
                     }
@@ -801,18 +807,18 @@ internal static class ModulePackageHttpChecks
                 await VerifyExecutionPackageVersionsAsync<InstalledProxyModule>(client, root, proxy, check);
                 await VerifyExecutionPackageVersionsAsync<InstalledTunnelsModule>(client, root, tunnels, check);
                 var tunnelHost = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
-                var tunnelModules = ServerModules.CreateManaged(new HashSet<string> { "relaxkonos.tunnels" }, InstalledModuleCatalog.Load(root));
+                var tunnelModules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { "relaxkonos.tunnels" }, InstalledModuleCatalog.Load(root));
                 tunnelModules.ConfigureServices(tunnelHost, ServerModuleContext.Create(tunnelHost.Configuration, tunnelHost.Environment, "sqlite"));
                 await using (var restoredTunnelHost = tunnelHost.Build())
                 {
-                    var execution = restoredTunnelHost.Services.GetRequiredService<RelaxKonOS.ServerModule.Tunnels.ITunnelExecution>();
+                    var execution = restoredTunnelHost.Services.GetRequiredService<RelaxKonOS.ServerModule.Tunnels.Contracts.ITunnelExecution>();
                     var request = new RelaxKonOS.Protocol.Tunnels.UpsertTunnelDefinitionRequest(Guid.Empty, "name",
                         RelaxKonOS.Protocol.Tunnels.TunnelProtocol.Http, "127.0.0.1", 8080, null, null, true, false, false);
                     check(execution.ValidateDefinition(request) == "tunnel.domain_required",
                         "a fresh Core host validates tunnel definitions through the restored signed execution package");
                 }
                 var proxyHost = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
-                var proxyModules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.ProxyId }, InstalledModuleCatalog.Load(root));
+                var proxyModules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ProxyId }, InstalledModuleCatalog.Load(root));
                 proxyModules.ConfigureServices(proxyHost, ServerModuleContext.Create(proxyHost.Configuration, proxyHost.Environment, "memory"));
                 await using (var restoredProxyHost = proxyHost.Build())
                     check(!ReferenceEquals(restoredProxyHost.Services.GetRequiredService<ProxyConnectionExecutionGate>(), ProxyConnectionExecutionGate.Shared),
@@ -831,7 +837,7 @@ internal static class ModulePackageHttpChecks
                 dockerHost.Services.AddSingleton<DockerStackOperationStore>();
                 dockerHost.Services.AddSingleton<RelaxKonOS.Server.EventAlerts.IOperationalEventPublisher, NoOperationalEvents>();
                 dockerHost.Services.AddSingleton(System.Reflection.DispatchProxy.Create<IDockerEngineService, GitRepositoryAssemblyChecks.RejectTransport>());
-                var dockerModules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.DockerId }, InstalledModuleCatalog.Load(root));
+                var dockerModules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.DockerId }, InstalledModuleCatalog.Load(root));
                 dockerModules.ConfigureServices(dockerHost, ServerModuleContext.Create(dockerHost.Configuration, dockerHost.Environment, "memory"));
                 await using (var composeHost = dockerHost.Build())
                 await using (var composeScope = composeHost.Services.CreateAsyncScope())
@@ -882,30 +888,30 @@ internal static class ModulePackageHttpChecks
                     var databaseInstall = (await install.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOsJsonOptions.Default))!;
                     var databaseReceipt = await client.GetFromJsonAsync<ServerPackageOperationDto>(ServerModuleManagementRoutes.PackageOperation
                         .Replace("{operationId:guid}", databaseInstall.OperationId.ToString()), RelaxKonOsJsonOptions.Default);
-                    var inventory = await app.Services.GetRequiredService<ServerModules>().DescribeAsync(app.Services,
+                    var inventory = await app.Services.GetRequiredService<RelaxKonOS.Server.Startup.ServerModules>().DescribeAsync(app.Services,
                         app.Services.GetRequiredService<ServerModuleContext>(), default);
-                    check(inventory.Single(module => module.Id == ServerModules.DatabaseId) is
+                    check(inventory.Single(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.DatabaseId) is
                         { Packaging: "independent", RestartRequired: true, TrustState: "installed" } pending
                         && pending.ArtifactDigest == database.ArchiveSha256 && pending.InstalledVersion == database.Manifest.Version
                         && pending.EffectiveVersion != pending.InstalledVersion,
                         "a first signed Databases install reports the pending replacement before Core restarts");
                     var databaseHost = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
                     var databaseContext = ServerModuleContext.Create(databaseHost.Configuration, databaseHost.Environment, "memory");
-                    var isolatedDatabase = InstalledModuleCatalog.Load(root).Single(module => module.Id == ServerModules.DatabaseId);
+                    var isolatedDatabase = InstalledModuleCatalog.Load(root).Single(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.DatabaseId);
                     isolatedDatabase.ConfigureServices(databaseHost, databaseContext);
                     check(databaseHost.Services.Any(service => service.ServiceType == typeof(IPostgreSqlBackupScheduleHost))
                         && databaseHost.Services.All(service => service.ServiceType != typeof(IDatabaseQueries)),
                         "isolated Databases keeps the Core backup port without registering the bundled observation implementation");
                     var afterDatabase = await client.GetFromJsonAsync<ServerModuleHealthPageDto>(
                         ServerModuleManagementRoutes.ModuleHealth, RelaxKonOsJsonOptions.Default);
-                    var runningDatabase = afterDatabase?.Modules.Single(module => module.ModuleId == ServerModules.DatabaseId);
+                    var runningDatabase = afterDatabase?.Modules.Single(module => module.ModuleId == RelaxKonOS.Server.Startup.ServerModules.DatabaseId);
                     check(databaseReceipt is { State: "AwaitingRestart" } && databaseReceipt.ArtifactSha256 == database.ArchiveSha256
                         && runningDatabase is { Status: "host" }
-                        && runningDatabase == beforeDatabase?.Modules.Single(module => module.ModuleId == ServerModules.DatabaseId),
+                        && runningDatabase == beforeDatabase?.Modules.Single(module => module.ModuleId == RelaxKonOS.Server.Startup.ServerModules.DatabaseId),
                         "Databases installation retains the original host health until the pending signed operation is adopted");
                 }
                 using var selectSecond = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackageRollback,
-                    new ServerModulePackageRollbackRequest(ServerModules.GitId, "2.0.0"), RelaxKonOsJsonOptions.Default);
+                    new ServerModulePackageRollbackRequest(RelaxKonOS.Server.Startup.ServerModules.GitId, "2.0.0"), RelaxKonOsJsonOptions.Default);
                 selectSecond.EnsureSuccessStatusCode();
                 var revocation = await ModulePackageBuilder.SignCatalogAsync(new ModulePackageCatalog(1, "official", 2, now,
                     now.AddHours(1), [Release(git[1])], [firewall[0].Manifest.ReleaseId], [git[0].ArchiveSha256]), "builder-key", keyPath);
@@ -913,7 +919,7 @@ internal static class ModulePackageHttpChecks
                     catalogs.Accept(revocation.Envelope, policy, context, ModulePackageCatalogStore.Read(root, serviceId).Revision,
                         "package-http", "revoke-git-archive", now);
                 using var rejectRollback = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackageRollback,
-                    new ServerModulePackageRollbackRequest(ServerModules.GitId, "1.0.0"), RelaxKonOsJsonOptions.Default);
+                    new ServerModulePackageRollbackRequest(RelaxKonOS.Server.Startup.ServerModules.GitId, "1.0.0"), RelaxKonOsJsonOptions.Default);
                 using var revokedProblem = JsonDocument.Parse(await rejectRollback.Content.ReadAsStringAsync());
                 check(!rejectRollback.IsSuccessStatusCode
                     && revokedProblem.RootElement.GetProperty("problemCode").GetString() == "module-package-release-revoked"
@@ -922,13 +928,13 @@ internal static class ModulePackageHttpChecks
                 var selected = (await selectSecond.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOsJsonOptions.Default))!;
                 ModulePackageStartupGuard.Begin(root, builder.Configuration, "failed-signed-startup");
                 var afterRevocation = InstalledModuleStore.Read(root);
-                var guarded = ServerModules.CreateManaged(new HashSet<string> { ServerModules.FirewallId, ServerModules.GitId }, InstalledModuleCatalog.Load(root));
-                check(afterRevocation.Single(record => record.ModuleId == ServerModules.FirewallId).Quarantined
-                    && !guarded.IsEnabled(ServerModules.FirewallId) && guarded.ConfiguredIds.Contains(ServerModules.FirewallId)
-                    && guarded.IsEnabled(ServerModules.GitId),
+                var guarded = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.FirewallId, RelaxKonOS.Server.Startup.ServerModules.GitId }, InstalledModuleCatalog.Load(root));
+                check(afterRevocation.Single(record => record.ModuleId == RelaxKonOS.Server.Startup.ServerModules.FirewallId).Quarantined
+                    && !guarded.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.FirewallId) && guarded.ConfiguredIds.Contains(RelaxKonOS.Server.Startup.ServerModules.FirewallId)
+                    && guarded.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.GitId),
                     "startup quarantines the revoked installed release, preserves desired state and leaves an unrelated module enabled");
                 ModulePackageStartupGuard.Begin(root, builder.Configuration, "recover-signed-startup");
-                check(InstalledModuleStore.Read(root).Single(record => record.ModuleId == ServerModules.GitId) is
+                check(InstalledModuleStore.Read(root).Single(record => record.ModuleId == RelaxKonOS.Server.Startup.ServerModules.GitId) is
                     { Version: "2.0.0", Quarantined: true }
                     && ModulePackageOperationStore.Read(root).Single(operation => operation.OperationId == selected.OperationId)
                         .ProblemCode == "module-package-operation-startup-rollback-failed-quarantined",
@@ -952,7 +958,7 @@ internal static class ModulePackageHttpChecks
         builder.Services.AddSingleton<FileHttp01ChallengeStore>();
         builder.Services.AddSingleton<CertificateMetadataRepository>();
         var installed = InstalledModuleCatalog.Load(root);
-        var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.WebServerId, ServerModules.CertificatesId }, installed);
+        var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.WebServerId, RelaxKonOS.Server.Startup.ServerModules.CertificatesId }, installed);
         var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
         modules.ConfigureServices(builder, context);
         await using var host = builder.Build();
@@ -967,20 +973,20 @@ internal static class ModulePackageHttpChecks
         check(await acme.ObserveOrderAsync(identity, default) == "unavailable" && installedAcme.CurrentCode is { IsAlive: true },
             "production ACME service activation uses the restored signed package and rejects an invalid CA directory");
         var ports = new WebServerReloadProbe();
-        using var lease = execution.Acquire<INginxReloadExecutor>("RelaxKonOS.Server.WebServer.NginxReloadExecutor", ports);
+        using var lease = execution.Acquire<INginxReloadExecutor>("RelaxKonOS.ServerModule.WebServer.NginxReloadExecutor", ports);
         check(await lease.Executor.ReloadAsync(default) == "" && ports.Confirmed,
             "the restored signed Web Server executor confirms an observed reload through its narrow port");
         ports.Confirmed = false;
         ports.DirectSuccess = false;
         check(await lease.Executor.ReloadAsync(default) == NginxReloadOutcome.RecoveryRequired && !ports.Confirmed,
             "the signed reload executor requests recovery when completion cannot be verified");
-        var certificate = InstalledModuleStore.Read(root).Single(record => record.ModuleId == ServerModules.CertificatesId);
-        var guarded = ServerModules.CreateManaged(new HashSet<string> { ServerModules.WebServerId, ServerModules.CertificatesId },
+        var certificate = InstalledModuleStore.Read(root).Single(record => record.ModuleId == RelaxKonOS.Server.Startup.ServerModules.CertificatesId);
+        var guarded = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.WebServerId, RelaxKonOS.Server.Startup.ServerModules.CertificatesId },
             [.. installed.Where(module => module.Id != certificate.ModuleId), new InstalledCertificateModule(certificate with { Quarantined = true }, root)]);
         var health = await guarded.CheckHealthAsync(root, default);
-        check(!guarded.IsEnabled(ServerModules.CertificatesId) && !guarded.IsEnabled(ServerModules.WebServerId)
+        check(!guarded.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) && !guarded.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.WebServerId)
             && !guarded.Capabilities.Contains(ServerCapabilities.Certificates) && !guarded.Capabilities.Contains(ServerCapabilities.WebServer)
-            && health.Modules.Single(module => module.ModuleId == ServerModules.WebServerId).ProblemCode == "module-package-dependency-quarantined",
+            && health.Modules.Single(module => module.ModuleId == RelaxKonOS.Server.Startup.ServerModules.WebServerId).ProblemCode == "module-package-dependency-quarantined",
             "a quarantined Certificates package blocks the dependent Web Server without advertising either capability");
     }
 

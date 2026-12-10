@@ -6,6 +6,7 @@ using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Proxy;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Storage.Sqlite;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Docker;
 

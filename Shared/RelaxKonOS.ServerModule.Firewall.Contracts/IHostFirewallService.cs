@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.Firewall;
 
-namespace RelaxKonOS.Server.Firewall;
+namespace RelaxKonOS.ServerModule.Firewall.Contracts;
 
 /// <summary>
 /// Narrow host firewall boundary. Implementations accept only validated, structured firewall options;

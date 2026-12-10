@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace RelaxKonOS.Server.Docker;
+namespace RelaxKonOS.ServerModule.Docker.Contracts;
 
 /// <summary>Domain failure carrying a stable problem code. Status codes follow the existing REST convention.</summary>
 public sealed class DockerStackException(string problemCode, int statusCode = 409) : Exception(problemCode)

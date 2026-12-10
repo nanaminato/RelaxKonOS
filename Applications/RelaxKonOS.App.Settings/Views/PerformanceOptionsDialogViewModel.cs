@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.App.Settings.Views;
 

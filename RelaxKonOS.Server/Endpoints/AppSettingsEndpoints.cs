@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using RelaxKonOS.Protocol.Registry;
-using RelaxKonOS.Server.ConfigurationRegistry;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
@@ -8,6 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using RelaxKonOS.Protocol.AppSettings;
 using RelaxKonOS.Server.Domain;
+using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Storage;
 
 namespace RelaxKonOS.Server.Endpoints;

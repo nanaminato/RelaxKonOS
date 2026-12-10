@@ -1,10 +1,9 @@
+using System.Security.Principal;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
-using RelaxKonOS.Protocol.Settings;
 
-namespace RelaxKonOS.Server.Terminal;
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Fresh OS-owned baseline for the effective account, not Server process environment.</summary>
 public static class TerminalUserEnvironment

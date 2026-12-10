@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using RelaxKonOS.ServerModule.Proxy.Contracts;
 
 namespace RelaxKonOS.Server.Proxy;
 
@@ -36,7 +37,7 @@ internal static class ProxySubscriptionContentNormalizer
             code = gate.Acquire();
             observe?.Invoke(code.Reference);
             return await ProxySubscriptionContentNormalizer.ConvertAsync(
-                code.Create<IProxySubscriptionNormalizer>("RelaxKonOS.Server.Proxy.ProxySubscriptionNormalizer"), stream, ct);
+                code.Create<IProxySubscriptionNormalizer>("RelaxKonOS.ServerModule.Proxy.ProxySubscriptionNormalizer"), stream, ct);
         }
         finally { code?.Dispose(); }
     }

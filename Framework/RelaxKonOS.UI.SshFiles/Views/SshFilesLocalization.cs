@@ -5,7 +5,7 @@ using Avalonia.Data.Converters;
 using Avalonia.Markup.Xaml;
 using RelaxKonOS.AppSDK;
 
-namespace RelaxKonOS.UI.SshFiles;
+namespace RelaxKonOS.UI.SshFiles.Views;
 
 internal static class SshFilesLocalization
 {

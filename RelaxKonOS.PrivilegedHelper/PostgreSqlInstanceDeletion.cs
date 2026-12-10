@@ -1,5 +1,7 @@
 using RelaxKonOS.ManagedRuntimes.PostgreSql;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private static async Task<PgLedger> PgContinueInstanceDeletion(PgLedger ledger)

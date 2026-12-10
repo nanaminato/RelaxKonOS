@@ -1,9 +1,11 @@
+using RelaxKonOS.PrivilegedHelper;
 using System.Runtime.InteropServices;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Hubs;
 using RelaxKonOS.Server.SystemMonitor;
 using RelaxKonOS.Server.SystemPerformance;
+using RelaxKonOS.ServerModule.SystemPerformance.Contracts;
 
 namespace RelaxKonOS.Server.Startup.Modules;
 

@@ -2,8 +2,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Docker;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
-namespace RelaxKonOS.Server.Docker;
+namespace RelaxKonOS.ServerModule.Docker;
 
 /// <summary>Runs only a small allow-list of Docker Compose operations from server-owned files.</summary>
 public sealed class DockerComposeExecutor(string dataDirectory) : IDockerComposeService

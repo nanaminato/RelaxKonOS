@@ -4,11 +4,12 @@ using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Secrets;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Storage;
+using RelaxKonOS.ServerModule.Terminal;
 
 switch (args)
 {
     case ["terminal-worker"]:
-        Environment.ExitCode = await RelaxKonOS.Server.Terminal.LinuxTerminalWorker.RunLocalAsync(RelaxKonOS.Server.Terminal.TerminalUserEnvironment.Linux); return;
+        Environment.ExitCode = await LinuxTerminalWorker.RunLocalAsync(RelaxKonOS.PrivilegedHelper.TerminalUserEnvironment.Linux); return;
     case ["mihomo-version-worker"]:
         Environment.ExitCode = await RelaxKonOS.Server.Proxy.Mihomo.MihomoVersionWorker.RunAsync(); return;
 }
@@ -55,8 +56,8 @@ var startupVerified = false;
 try
 {
     var serverModules = moduleManagement.Writable
-        ? ServerModules.CreateManaged(moduleManagement.DesiredIds, installedModules)
-        : ServerModules.Create(builder.Configuration, installedModules);
+        ? RelaxKonOS.Server.Startup.ServerModules.CreateManaged(moduleManagement.DesiredIds, installedModules)
+        : RelaxKonOS.Server.Startup.ServerModules.Create(builder.Configuration, installedModules);
     builder.Services.AddSingleton(moduleManagement);
     builder.Services.AddSingleton<ModuleManagementExecutor>();
     builder.Services.AddHostedService(services => services.GetRequiredService<ModuleManagementExecutor>());

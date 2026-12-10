@@ -1,3 +1,5 @@
+using RelaxKonOS.ServerModule.Docker.Contracts;
+
 internal static class ManagedOutboundProxyChecks
 {
     internal static async Task RunAsync(string root)

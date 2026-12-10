@@ -1,3 +1,5 @@
+using RelaxKonOS.ServerModule.Git.Contracts;
+using RelaxKonOS.ServerModule.Terminal;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -44,16 +46,16 @@ internal static class ModuleBaselineWorkload
         builder.Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", owner.ToString())], "fixture")) } });
         var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "sqlite");
         var factory = new GitModuleRuntimeFactory();
-        var ids = new HashSet<string> { ServerModules.GitId, ServerModules.TerminalId };
-        builder.Services.AddSingleton(services => new ModuleResidencyCoordinator([factory, new ResidentModuleWorkRuntimeFactory(ServerModules.TerminalId)],
-            ModuleResidencyOptions.Parse(builder.Configuration, ids, new HashSet<string> { ServerModules.GitId }), services, context,
-            services.GetRequiredService<ILogger<ModuleResidencyCoordinator>>(), residentWorkModuleIds: new HashSet<string> { ServerModules.TerminalId }));
+        var ids = new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.GitId, RelaxKonOS.Server.Startup.ServerModules.TerminalId };
+        builder.Services.AddSingleton(services => new ModuleResidencyCoordinator([factory, new ResidentModuleWorkRuntimeFactory(RelaxKonOS.Server.Startup.ServerModules.TerminalId)],
+            ModuleResidencyOptions.Parse(builder.Configuration, ids, new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.GitId }), services, context,
+            services.GetRequiredService<ILogger<ModuleResidencyCoordinator>>(), residentWorkModuleIds: new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.TerminalId }));
         await using var app = builder.Build();
         await using (var scope = app.Services.CreateAsyncScope())
         await using (var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<RelaxKonOsDbContext>>().CreateDbContextAsync())
             await db.Database.EnsureCreatedAsync();
         var coordinator = app.Services.GetRequiredService<ModuleResidencyCoordinator>();
-        var proxy = ModuleServiceProxy<IGitRepositoryService>.Create(coordinator, ServerModules.GitId);
+        var proxy = ModuleServiceProxy<IGitRepositoryService>.Create(coordinator, RelaxKonOS.Server.Startup.ServerModules.GitId);
         await Point("ready", new { startup_ms = watch.Elapsed.TotalMilliseconds, scope = "partial-production-service-fixture", connections = 0, sessions = 0 });
         await Point("idle", new { modules = "Git dormant; Terminal resident work identity" });
         if (order == "terminal-first") await Terminal();
@@ -71,13 +73,13 @@ internal static class ModuleBaselineWorkload
         var console = await proxy.GetConsoleAsync(id, owner);
         if (!console.Any(entry => entry.Command == "git --literal-pathspecs add -- tracked.txt" && entry.ExitCode == 0))
             throw new IOException("Git console did not confirm the successful staging command");
-        await Point("git-business", new { elapsed_ms = business.Elapsed.TotalMilliseconds, state = coordinator.Describe(ServerModules.GitId)!.State.ToString(), staged_path_confirmed = true, console_exit_confirmed = true });
-        var reason = await coordinator.TrySleepAsync(ServerModules.GitId, default);
-        if (reason is not null || coordinator.Describe(ServerModules.GitId)!.State != ModuleResidencyState.Dormant) throw new InvalidOperationException("Git release blocked: " + reason);
+        await Point("git-business", new { elapsed_ms = business.Elapsed.TotalMilliseconds, state = coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State.ToString(), staged_path_confirmed = true, console_exit_confirmed = true });
+        var reason = await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default);
+        if (reason is not null || coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State != ModuleResidencyState.Dormant) throw new InvalidOperationException("Git release blocked: " + reason);
         await Point("git-released", new { state = "Dormant", code_weak_reference_alive = factory.LastCodeReference!.IsAlive, gc_forced = false });
         business.Restart();
         VerifyStatus(await proxy.GetStatusAsync(id, owner));
-        await Point("git-rewake", new { elapsed_ms = business.Elapsed.TotalMilliseconds, generation = coordinator.Describe(ServerModules.GitId)!.Generation });
+        await Point("git-rewake", new { elapsed_ms = business.Elapsed.TotalMilliseconds, generation = coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.Generation });
         if (order == "git-first") await Terminal();
         await Point("firewall-missing", new { reason = "No authenticated real Helper transport in this fixture; no simulated firewall result counted as business" });
         await Point("complete", new { full_production_host_baseline = false });
@@ -96,7 +98,7 @@ internal static class ModuleBaselineWorkload
         }
         async Task Terminal()
         {
-            var lease = await new ResidentModuleWorkLeaseSource(coordinator).AcquireAsync(ServerModules.TerminalId);
+            var lease = await new ResidentModuleWorkLeaseSource(coordinator).AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.TerminalId);
             IPty pty = OperatingSystem.IsWindows() ? new ConPty() : new LocalUserTerminalPty(new DefaultPtyFactory().Create(), new(owner,
                 new(HostPlatformKind.Linux, geteuid().ToString(System.Globalization.CultureInfo.InvariantCulture), Environment.UserName, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))));
             var session = new TerminalSession("baseline", owner.ToString(), pty, new NullHub(), _ => { }, lease);
@@ -125,9 +127,9 @@ internal static class ModuleBaselineWorkload
                 // Expiry is a failed run and never emits terminal-live.
                 await ready.Task.WaitAsync(TimeSpan.FromSeconds(20));
                 if (!pty.IsRunning) throw new IOException("PTY not running");
-                await Point("terminal-live", new { transport_owner_pid = pty.ChildPid, sessions = 1, connections = 0, marker_observed = true, work_protected = coordinator.HasBackgroundWork(ServerModules.TerminalId) });
+                await Point("terminal-live", new { transport_owner_pid = pty.ChildPid, sessions = 1, connections = 0, marker_observed = true, work_protected = coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.TerminalId) });
                 await session.CloseAsync().WaitAsync(TimeSpan.FromSeconds(30));
-                if (coordinator.HasBackgroundWork(ServerModules.TerminalId)) throw new IOException("Terminal responsibility remains after close");
+                if (coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.TerminalId)) throw new IOException("Terminal responsibility remains after close");
                 await Point("terminal-closed", new { sessions = 0, close_confirmed = true });
             }
             finally

@@ -1,5 +1,5 @@
 using RelaxKonOS.ModuleHost.Protocol;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Startup;

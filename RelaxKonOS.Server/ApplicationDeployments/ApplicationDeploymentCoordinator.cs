@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.EventAlerts;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 
@@ -190,7 +191,7 @@ internal sealed class ApplicationDeploymentCoordinator(
     private DockerStackOperationDto? ObserveCompose(DeploymentEntry entry)
     {
         try { return managedCompose.ObserveOriginal(entry); }
-        catch (Exception error) when (error is ApplicationDeploymentException or Docker.DockerStackException)
+        catch (Exception error) when (error is ApplicationDeploymentException or DockerStackException)
         {
             logger.LogWarning("Unable to verify the original Compose receipt for application operation {OperationId}.",
                 entry.Operation.OperationId);
@@ -316,7 +317,7 @@ internal sealed class ApplicationDeploymentCoordinator(
                         continue;
                     }
                 }
-                catch (Exception error) when (error is ApplicationDeploymentException or Docker.DockerStackException or Docker.DockerReadException)
+                catch (Exception error) when (error is ApplicationDeploymentException or DockerStackException or Docker.DockerReadException)
                 {
                     logger.LogWarning("Managed Compose resources could not be verified for application operation {OperationId}.",
                         entry.Operation.OperationId);

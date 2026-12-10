@@ -2,6 +2,7 @@ using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Server.Certificate;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.ServerModule.WebServer.Contracts;
 
 namespace RelaxKonOS.Server.WebServer;
 
@@ -20,7 +21,7 @@ internal sealed partial class NginxWebServerManager
             {
                 var ports = new IntegrationPorts(nginx, instance, progress);
                 var lease = execution.Acquire<INginxIntegrationExecutor>(
-                    "RelaxKonOS.Server.WebServer.NginxIntegrationExecutor", ports);
+                    "RelaxKonOS.ServerModule.WebServer.NginxIntegrationExecutor", ports);
                 progress.HoldExecution(lease);
                 var result = await RunIntegrationAsync(lease.Executor, ports, ct);
                 if (result.Problem.Length == 0) await metadata.UpsertInstanceAsync(instance, ct, onlyIfChanged: true);
@@ -71,7 +72,7 @@ internal sealed partial class NginxWebServerManager
             WebServerOperationStore.OperationProgress progress, CancellationToken ct)
         {
             var lease = execution.Acquire<INginxReloadExecutor>(
-                "RelaxKonOS.Server.WebServer.NginxReloadExecutor", new ReloadPorts(nginx, instance, progress));
+                "RelaxKonOS.ServerModule.WebServer.NginxReloadExecutor", new ReloadPorts(nginx, instance, progress));
             progress.HoldExecution(lease);
             var problem = await RunReloadAsync(lease.Executor, ct);
             return new WebServerOperationResult(problem, NativeCompletionConfirmed: problem.Length == 0 && !nginx.UsesSystemPackageNginx(instance));
@@ -121,7 +122,7 @@ internal sealed partial class NginxWebServerManager
             try
             {
                 var lease = execution.Acquire<INginxWebRootExecutor>(
-                    "RelaxKonOS.Server.WebServer.NginxWebRootExecutor", new WebRootPorts(nginx, instance, directory, progress, logger));
+                    "RelaxKonOS.ServerModule.WebServer.NginxWebRootExecutor", new WebRootPorts(nginx, instance, directory, progress, logger));
                 progress.HoldExecution(lease);
                 return new WebServerOperationResult(await RunWebRootAsync(lease.Executor, ct));
             }
@@ -212,7 +213,7 @@ internal sealed partial class NginxWebServerManager
             {
                 var ports = new LifecyclePorts(nginx, layout, action, progress);
                 var lease = execution.Acquire<INginxLifecycleExecutor>(
-                    "RelaxKonOS.Server.WebServer.NginxLifecycleExecutor", ports);
+                    "RelaxKonOS.ServerModule.WebServer.NginxLifecycleExecutor", ports);
                 progress.HoldExecution(lease);
                 var succeeded = await RunLifecycleAsync(lease.Executor, ports, ct);
                 return succeeded is null ? new WebServerOperationResult(NginxReloadOutcome.RecoveryRequired)

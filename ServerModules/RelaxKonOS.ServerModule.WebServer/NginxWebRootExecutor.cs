@@ -1,4 +1,6 @@
-namespace RelaxKonOS.Server.WebServer;
+using RelaxKonOS.ServerModule.WebServer.Contracts;
+
+namespace RelaxKonOS.ServerModule.WebServer;
 
 public sealed class NginxWebRootExecutor(INginxWebRootPorts ports) : INginxWebRootExecutor
 {

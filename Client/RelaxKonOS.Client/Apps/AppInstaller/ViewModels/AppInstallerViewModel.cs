@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using RelaxKonOS.Client.Services.AppPackages;
 using RelaxKonOS.Client.Services.Developer;
 using RelaxKonOS.Client.Services.Modules;
 using RelaxKonOS.Client.Localization;
@@ -9,6 +8,7 @@ using RelaxKonOS.Client.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.DependencyInjection;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Deployment;
 

@@ -1,6 +1,8 @@
 using RelaxKonOS.ManagedRuntimes.MySql;
 using RelaxKonOS.Protocol.Databases;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private static string MyAccountName(MySqlAccountCommand account) => $"'{account.User}'@'{account.Host}'";
@@ -16,8 +18,8 @@ public static partial class PrivilegedOperationExecutor
     {
         if (!MySqlAccountCommand.Password(password)) throw new PgFailure("database.credential_invalid");
         var result = await PgRun("/usr/bin/mysql", ["--no-defaults", "--no-login-paths",
-            "--protocol=SOCKET", "--socket=" + plan.SocketDirectory + "/mysql.sock",
-            "--user=" + account.User, "--batch", "--skip-column-names", "--connect-timeout=2"],
+                "--protocol=SOCKET", "--socket=" + plan.SocketDirectory + "/mysql.sock",
+                "--user=" + account.User, "--batch", "--skip-column-names", "--connect-timeout=2"],
             allowFailure: true, input: "SELECT CURRENT_USER();", mysqlPassword: password);
         if (result.Code == 0 && result.Output.Trim() == account.User + "@" + account.Host) return true;
         if (result.Code != 0 && result.Error.StartsWith("ERROR 1045 ", StringComparison.Ordinal)) return false;
@@ -30,7 +32,7 @@ public static partial class PrivilegedOperationExecutor
         {
             MySqlAction.CreateAccount => secrets is { PreviousPassword: null } && MySqlAccountCommand.Password(secrets.Password),
             MySqlAction.ChangePassword => secrets is not null && MySqlAccountCommand.Password(secrets.Password)
-                && MySqlAccountCommand.Password(secrets.PreviousPassword) && secrets.PreviousPassword != secrets.Password,
+                                                              && MySqlAccountCommand.Password(secrets.PreviousPassword) && secrets.PreviousPassword != secrets.Password,
             _ => secrets is null
         };
         if (!valid) throw new PgFailure("database.credential_invalid");

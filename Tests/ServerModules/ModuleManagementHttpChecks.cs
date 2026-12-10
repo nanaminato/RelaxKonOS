@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Abstractions;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -38,7 +39,7 @@ internal static class ModuleManagementHttpChecks
                 ["ModuleManagement:Authority"] = "managed",
             });
             using var store = new ModuleManagementStore(builder.Configuration, root);
-            var modules = ServerModules.CreateManaged(store.DesiredIds);
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(store.DesiredIds);
             builder.Services.AddSingleton(store);
             builder.Services.AddSingleton<ModuleManagementExecutor>();
             builder.Services.AddHostedService(services => services.GetRequiredService<ModuleManagementExecutor>());
@@ -56,10 +57,10 @@ internal static class ModuleManagementHttpChecks
             await app.StartAsync();
             var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
             using var client = new HttpClient { BaseAddress = new Uri(address) };
-            var detail = ServerModuleManagementRoutes.Detail.Replace("{moduleId}", ServerModules.GitId);
+            var detail = ServerModuleManagementRoutes.Detail.Replace("{moduleId}", RelaxKonOS.Server.Startup.ServerModules.GitId);
             var installationId = Guid.NewGuid();
             var dependencyRoute = ServerModuleManagementRoutes.DesktopDependencies + "/" + installationId.ToString("D");
-            var dependency = new ServerDesktopDependencyRequest(store.ServiceId, "fixture.editor", [ServerModules.GitId]);
+            var dependency = new ServerDesktopDependencyRequest(store.ServiceId, "fixture.editor", [RelaxKonOS.Server.Startup.ServerModules.GitId]);
             check((await client.PutAsJsonAsync(dependencyRoute, dependency)).StatusCode == HttpStatusCode.Unauthorized,
                 "desktop dependency registration requires authentication");
             var receiptRoute = ServerModuleManagementRoutes.PackageOperation.Replace("{operationId:guid}", Guid.NewGuid().ToString("D"));
@@ -73,7 +74,7 @@ internal static class ModuleManagementHttpChecks
                 && (await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackagePlans,
                     new ServerModulePackageInstallRequest("official", "release-1", Guid.NewGuid().ToString("N")))).StatusCode == HttpStatusCode.Unauthorized
                 && (await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackageRollback,
-                    new ServerModulePackageRollbackRequest(ServerModules.GitId, "9.9.9"))).StatusCode == HttpStatusCode.Unauthorized
+                    new ServerModulePackageRollbackRequest(RelaxKonOS.Server.Startup.ServerModules.GitId, "9.9.9"))).StatusCode == HttpStatusCode.Unauthorized
                 && (await client.GetAsync(ServerModuleManagementRoutes.ModuleStoreSearch)).StatusCode == HttpStatusCode.Unauthorized
                 && (await client.GetAsync(ServerModuleManagementRoutes.ModuleStoreSources)).StatusCode == HttpStatusCode.Unauthorized
                 && (await client.PostAsJsonAsync(ServerModuleManagementRoutes.ModuleStoreDownload,
@@ -92,8 +93,8 @@ internal static class ModuleManagementHttpChecks
             var observer = await client.GetFromJsonAsync<ServerModuleDto>(detail, RelaxKonOsJsonOptions.Default);
             check(observer?.AllowedActions?.All(x => !x.Allowed && x.BlockedBy.Any(reason => reason.ProblemCode == "module-forbidden")) == true,
                 "ordinary module readers receive explicit forbidden action admissions");
-            var target = store.DesiredIds.Where(id => id != ServerModules.GitId).Order(StringComparer.Ordinal).ToArray();
-            var request = new ServerModulePlanRequest(store.ServiceId, ServerModuleAction.Disable, [ServerModules.GitId], target, store.Revision, "http-one");
+            var target = store.DesiredIds.Where(id => id != RelaxKonOS.Server.Startup.ServerModules.GitId).Order(StringComparer.Ordinal).ToArray();
+            var request = new ServerModulePlanRequest(store.ServiceId, ServerModuleAction.Disable, [RelaxKonOS.Server.Startup.ServerModules.GitId], target, store.Revision, "http-one");
             check((await client.PostAsJsonAsync(ServerModuleManagementRoutes.Plans, request)).StatusCode == HttpStatusCode.Forbidden,
                 "global module changes require the existing controller role");
             check((await client.PutAsJsonAsync(dependencyRoute, dependency)).StatusCode == HttpStatusCode.Forbidden,
@@ -122,7 +123,7 @@ internal static class ModuleManagementHttpChecks
             var installedPackages = await client.GetFromJsonAsync<ServerInstalledModulePageDto>(ServerModuleManagementRoutes.InstalledPackages, RelaxKonOsJsonOptions.Default);
             var packageOperations = await client.GetFromJsonAsync<ServerPackageOperationPageDto>(ServerModuleManagementRoutes.PackageOperations, RelaxKonOsJsonOptions.Default);
             var packageVersions = await client.GetFromJsonAsync<ServerInstalledModulePageDto>(
-                ServerModuleManagementRoutes.PackageVersions.Replace("{moduleId}", ServerModules.GitId), RelaxKonOsJsonOptions.Default);
+                ServerModuleManagementRoutes.PackageVersions.Replace("{moduleId}", RelaxKonOS.Server.Startup.ServerModules.GitId), RelaxKonOsJsonOptions.Default);
             var storeSearch = await client.GetFromJsonAsync<ServerModuleStorePageDto>(
                 ServerModuleManagementRoutes.ModuleStoreSearch, RelaxKonOsJsonOptions.Default);
             var storeSources = await client.GetFromJsonAsync<ServerModuleStoreSourcePageDto>(
@@ -150,7 +151,7 @@ internal static class ModuleManagementHttpChecks
             check((await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackagePlans,
                     new ServerModulePackageInstallRequest("official", "release-1", Guid.NewGuid().ToString("N")))).StatusCode == HttpStatusCode.NotFound
                 && (await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackageRollback,
-                    new ServerModulePackageRollbackRequest(ServerModules.GitId, "9.9.9"))).StatusCode == HttpStatusCode.NotFound,
+                    new ServerModulePackageRollbackRequest(RelaxKonOS.Server.Startup.ServerModules.GitId, "9.9.9"))).StatusCode == HttpStatusCode.NotFound,
                 "package plan and rollback reject missing uploads or uninstalled modules without mutating state");
             var response = await client.PostAsJsonAsync(ServerModuleManagementRoutes.Plans, request, RelaxKonOsJsonOptions.Default);
             response.EnsureSuccessStatusCode();
@@ -168,7 +169,7 @@ internal static class ModuleManagementHttpChecks
             var status = await client.GetFromJsonAsync<ServerModulePlanStatusDto>(ServerModuleManagementRoutes.Plan.Replace("{planId:guid}", plan.PlanId.ToString()), RelaxKonOsJsonOptions.Default);
             check(status?.Operation?.OperationId == operation.OperationId, "HTTP original plan lookup recovers receipt without resubmitting changes");
             var policyRequest = new ServerModulePlanRequest(store.ServiceId, ServerModuleAction.SetResidencyPolicy,
-                [ServerModules.GitId], target, store.Revision, "http-policy", Strategy: "KeepLoaded", IdleGraceSeconds: 42);
+                [RelaxKonOS.Server.Startup.ServerModules.GitId], target, store.Revision, "http-policy", Strategy: "KeepLoaded", IdleGraceSeconds: 42);
             var policyResponse = await client.PostAsJsonAsync(ServerModuleManagementRoutes.Plans, policyRequest, RelaxKonOsJsonOptions.Default);
             policyResponse.EnsureSuccessStatusCode();
             var policyPlan = (await policyResponse.Content.ReadFromJsonAsync<ServerModulePlanDto>(RelaxKonOsJsonOptions.Default))!;

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
+using RelaxKonOS.ServerModule.Git.Contracts;
 
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git;
 
 public sealed class GitExecutionModule(GitExecutionContext context) : IGitExecutionModule
 {

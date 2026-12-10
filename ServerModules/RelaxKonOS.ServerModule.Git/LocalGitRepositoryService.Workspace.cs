@@ -1,7 +1,7 @@
 using System.Text;
 using RelaxKonOS.Protocol.Git;
 
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git;
 
 public sealed partial class LocalGitRepositoryService
 {

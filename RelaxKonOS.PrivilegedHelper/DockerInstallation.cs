@@ -1,7 +1,8 @@
-using RelaxKonOS.PrivilegedHelper;
 using System.Runtime.InteropServices;
 using RelaxKonOS.ManagedRuntimes.ComponentPackages;
 using RelaxKonOS.Protocol.Privileged;
+
+namespace RelaxKonOS.PrivilegedHelper;
 
 public static partial class PrivilegedOperationExecutor
 {
@@ -16,7 +17,7 @@ public static partial class PrivilegedOperationExecutor
         var release = File.ReadAllLines("/etc/os-release").Where(line => line.Contains('='))
             .Select(line => line.Split('=', 2)).ToDictionary(parts => parts[0], parts => parts[1].Trim('"'));
         if (!release.TryGetValue("ID", out var distro) || !release.TryGetValue("VERSION_ID", out var version)
-            || LinuxDistributionSupport.ResolveDockerRepository(distro, version) is not { } repository)
+                                                       || LinuxDistributionSupport.ResolveDockerRepository(distro, version) is not { } repository)
             return DockerFailure(PrivilegedProblemCode.UnsupportedOperation);
         var architecture = RuntimeInformation.ProcessArchitecture switch { Architecture.X64 => "amd64", Architecture.Arm64 => "arm64", _ => null };
         if (architecture is null) return DockerFailure(PrivilegedProblemCode.UnsupportedOperation);
@@ -34,7 +35,7 @@ public static partial class PrivilegedOperationExecutor
         {
             var installed = await RunFixedCommandWithOutputAsync("/usr/bin/dpkg-query", ["-W", "-f=${db:Status-Status}", package], "package probe failed");
             if (installed.Success && installed.OutputBase64 is { } encoded
-                && System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(encoded)).Trim() == "installed")
+                                  && System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(encoded)).Trim() == "installed")
                 return DockerFailure(PrivilegedProblemCode.Conflict);
         }
         if (!File.Exists(sourcePath) && (File.Exists("/usr/bin/docker") || Directory.Exists("/var/lib/docker") && Directory.EnumerateFileSystemEntries("/var/lib/docker").Any()))
@@ -180,11 +181,11 @@ public static partial class PrivilegedOperationExecutor
     }
 
     private static bool IsValidProxyUrl(string value) => value.Length is > 0 and <= MaximumProxyValueLength
-        && value.All(IsSafeUnitValueCharacter)
-        && Uri.TryCreate(value, UriKind.Absolute, out var uri)
-        && uri.Scheme is "http" or "https"
-        && !string.IsNullOrWhiteSpace(uri.Host)
-        && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment);
+                                                         && value.All(IsSafeUnitValueCharacter)
+                                                         && Uri.TryCreate(value, UriKind.Absolute, out var uri)
+                                                         && uri.Scheme is "http" or "https"
+                                                         && !string.IsNullOrWhiteSpace(uri.Host)
+                                                         && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment);
 
     /// <summary>A bypass list is a comma-separated set of host, domain, or CIDR tokens.</summary>
     private static bool IsValidProxyBypassList(string value)
@@ -217,7 +218,7 @@ public static partial class PrivilegedOperationExecutor
     }
 
     private static bool HasReparsePoint(string path) => (File.Exists(path) || Directory.Exists(path))
-        && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+                                                        && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
     private static string? ReadDockerAccessUser()
     {
@@ -233,8 +234,8 @@ public static partial class PrivilegedOperationExecutor
     }
 
     private static bool IsValidLinuxUser(string value) => value.Length is >= 1 and <= 32
-        && (char.IsAsciiLetter(value[0]) || value[0] == '_')
-        && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
+                                                          && (char.IsAsciiLetter(value[0]) || value[0] == '_')
+                                                          && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
 
     static PrivilegedOperationResult DockerFailure(PrivilegedProblemCode code) => new(false, 1, ProblemCode: code);
 }

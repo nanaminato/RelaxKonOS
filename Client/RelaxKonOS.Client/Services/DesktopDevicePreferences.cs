@@ -1,6 +1,6 @@
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
-using RelaxKonOS.App.Settings;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.Client.Services;
 

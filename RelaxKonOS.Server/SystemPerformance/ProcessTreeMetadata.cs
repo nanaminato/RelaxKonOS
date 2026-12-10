@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace RelaxKonOS.Server.SystemPerformance;
+namespace RelaxKonOS.PrivilegedHelper;
 
 internal static class ProcessTreeMetadata
 {

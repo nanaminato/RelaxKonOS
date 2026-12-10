@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace RelaxKonOS.Server.SystemPerformance;
+namespace RelaxKonOS.PrivilegedHelper;
 
 internal sealed partial class ProcessIconProvider
 {

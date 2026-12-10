@@ -367,15 +367,15 @@ internal static class MihomoTunDescriptorAcceptance
         var authorization = new MihomoRuntimeAuthorizationProvider(store, paths, paths);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
         await using var services = builder.Services.BuildServiceProvider();
-        var ids = new HashSet<string> { ServerModules.ProxyId };
-        await using var coordinator = new ModuleResidencyCoordinator([new ResidentModuleWorkRuntimeFactory(ServerModules.ProxyId)],
+        var ids = new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ProxyId };
+        await using var coordinator = new ModuleResidencyCoordinator([new ResidentModuleWorkRuntimeFactory(RelaxKonOS.Server.Startup.ServerModules.ProxyId)],
             ModuleResidencyOptions.Parse(builder.Configuration, ids, ids), services,
             ServerModuleContext.Create(builder.Configuration, builder.Environment, "private-systemd"),
             NullLogger<ModuleResidencyCoordinator>.Instance, residentWorkModuleIds: ids);
         var coreRecovery = false;
         void RequireLease()
         {
-            var leases = coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases;
+            var leases = coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases;
             if (coreRecovery)
             {
                 if (leases != 0 || store.Gate.CurrentCount != 0)
@@ -413,7 +413,7 @@ internal static class MihomoTunDescriptorAcceptance
         if (runLifecycle)
         {
             var result = await RunIpcLifecycleAsync(store, runtime, leases, operation);
-            if (coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 0)
+            if (coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases != 0)
                 throw new InvalidOperationException("Managed TUN lifecycle retained a completed work lease.");
             Console.WriteLine(System.Text.Encoding.UTF8.GetString(RuntimeJson.Serialize(result)));
             return;
@@ -440,7 +440,7 @@ internal static class MihomoTunDescriptorAcceptance
         var replay = await PublishManagedAsync();
         var state = await store.ReadAsync(CancellationToken.None);
         if (resolved != replay || transport.ConfigureCalls != 0 || state.Pending is not null
-            || coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 0
+            || coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases != 0
             || await new MihomoPublicationFiles(paths).IdentityAsync(CancellationToken.None) != state.Identity)
             throw new InvalidOperationException("Managed TUN publication did not resolve its original receipt and release its work lease.");
         Console.WriteLine(System.Text.Encoding.UTF8.GetString(RuntimeJson.Serialize(new

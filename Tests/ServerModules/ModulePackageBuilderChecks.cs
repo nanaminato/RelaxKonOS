@@ -1,6 +1,8 @@
+using RelaxKonOS.ServerModule.ApplicationDeployments;
+using RelaxKonOS.ServerModule.WebServer;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Startup;
@@ -35,14 +37,14 @@ internal static class ModulePackageBuilderChecks
                 }).Build();
             var official = ModulePackageHostConfiguration.Source(provisioned, "official-modules");
             check(official.Enabled && official.Revision == 10 && official.AuthorizedModuleIds.ToHashSet(StringComparer.Ordinal).SetEquals(
-                ["cloud-storage", "cloud-webdav", "cloud-s3", "cloud-baidu", ServerModules.DatabaseId,
-                    "relaxkonos.tailscale", ServerModules.FirewallId, ServerModules.GitId, ServerModules.DockerId,
-                    ServerModules.WebServerId, ServerModules.CertificatesId, ServerModules.ProxyId, "relaxkonos.tunnels", ServerModules.ApplicationDeploymentsId,
-                    ServerModules.SystemPerformanceId, ServerModules.TerminalId]),
+                ["cloud-storage", "cloud-webdav", "cloud-s3", "cloud-baidu", RelaxKonOS.Server.Startup.ServerModules.DatabaseId,
+                    "relaxkonos.tailscale", RelaxKonOS.Server.Startup.ServerModules.FirewallId, RelaxKonOS.Server.Startup.ServerModules.GitId, RelaxKonOS.Server.Startup.ServerModules.DockerId,
+                    RelaxKonOS.Server.Startup.ServerModules.WebServerId, RelaxKonOS.Server.Startup.ServerModules.CertificatesId, RelaxKonOS.Server.Startup.ServerModules.ProxyId, "relaxkonos.tunnels", RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId,
+                    RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId, RelaxKonOS.Server.Startup.ServerModules.TerminalId]),
                 "the provisioned official source authorizes every supported signed execution package and the existing modules");
             var keyPath = Path.Combine(root, "signing-key.pem");
             await File.WriteAllTextAsync(keyPath, key.ExportPkcs8PrivateKeyPem());
-            var rid = RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid;
+            var rid = RelaxKonOS.ServerModules.Packaging.ModulePackagePlatform.CurrentRid;
             var now = DateTimeOffset.UtcNow;
             var options = new ModulePackageBuildOptions(publish, output, "fixture-builder", "1.0.0",
                 "fixture-builder-1.0.0-" + rid, "fixture", "official", rid, "FixtureModule.dll",
@@ -64,7 +66,7 @@ internal static class ModulePackageBuilderChecks
             var result = await ModulePackageBuilder.BuildAsync(options, now);
             var terminal = result.Manifest with
             {
-                ModuleId = ServerModules.TerminalId,
+                ModuleId = RelaxKonOS.Server.Startup.ServerModules.TerminalId,
                 Runtime = "in-process",
                 EntryType = BundledTerminalPtyFactory.EntryType,
                 EntryAssembly = $"server/{rid}/{BundledTerminalPtyFactory.AssemblyFile}",
@@ -72,7 +74,7 @@ internal static class ModulePackageBuilderChecks
             };
             var terminalEntry = Path.Combine(AppContext.BaseDirectory, "Modules", "Terminal", BundledTerminalPtyFactory.AssemblyFile);
             InstalledModuleInstaller.VerifyExecutionEntry(terminalEntry, terminal);
-            check(InstalledTerminalModule.MatchesManifest(terminal) && !ServerModules.ConflictsWithBundledModule(terminal),
+            check(InstalledTerminalModule.MatchesManifest(terminal) && !RelaxKonOS.Server.Startup.ServerModules.ConflictsWithBundledModule(terminal),
                 "the official Terminal execution entry can replace the bundled module");
             try
             {
@@ -87,7 +89,7 @@ internal static class ModulePackageBuilderChecks
             {
                 var performance = result.Manifest with
                 {
-                    ModuleId = ServerModules.SystemPerformanceId,
+                    ModuleId = RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId,
                     Runtime = "in-process",
                     Rid = target,
                     EntryType = RelaxKonOS.Server.SystemPerformance.BundledPerformanceSource.EntryType(target == "win-x64"),
@@ -152,7 +154,7 @@ internal static class ModulePackageBuilderChecks
                 "pack-package CLI creates a verifiable archive and catalog without host state");
             var blockedOutput = Path.Combine(root, "cli-blocked");
             arguments[Array.IndexOf(arguments, "--output-dir") + 1] = blockedOutput;
-            arguments[Array.IndexOf(arguments, "--module-id") + 1] = ServerModules.GitId;
+            arguments[Array.IndexOf(arguments, "--module-id") + 1] = RelaxKonOS.Server.Startup.ServerModules.GitId;
             var originalError = Console.Error;
             using var blockedError = new StringWriter();
             try
@@ -161,7 +163,7 @@ internal static class ModulePackageBuilderChecks
                 exit = await ModulePackageBuildCommand.RunAsync(arguments);
             }
             finally { Console.SetError(originalError); }
-            check(exit == 1 && blockedError.ToString().Trim() == ServerModules.PackageModuleIdConflict
+            check(exit == 1 && blockedError.ToString().Trim() == RelaxKonOS.Server.Startup.ServerModules.PackageModuleIdConflict
                 && !Directory.EnumerateFiles(blockedOutput).Any(),
                 "pack-package rejects an incompatible bundled module replacement before writing signed artifacts");
 
@@ -172,7 +174,7 @@ internal static class ModulePackageBuilderChecks
             string[] deploymentArguments = [.. arguments, "--capabilities", ServerCapabilities.ApplicationDeployments];
             deploymentArguments[Array.IndexOf(deploymentArguments, "--publish-dir") + 1] = legacyPublish;
             deploymentArguments[Array.IndexOf(deploymentArguments, "--output-dir") + 1] = legacyOutput;
-            deploymentArguments[Array.IndexOf(deploymentArguments, "--module-id") + 1] = ServerModules.ApplicationDeploymentsId;
+            deploymentArguments[Array.IndexOf(deploymentArguments, "--module-id") + 1] = RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId;
             deploymentArguments[Array.IndexOf(deploymentArguments, "--entry-assembly") + 1] = ApplicationArchiveExecution.AssemblyFile;
             deploymentArguments[Array.IndexOf(deploymentArguments, "--entry-type") + 1] = ApplicationArchiveExecution.EntryType;
             using var legacyError = new StringWriter();
@@ -211,7 +213,7 @@ internal static class ModulePackageBuilderChecks
             string[] webArguments = [.. deploymentArguments, "--dependencies", "relaxkonos.certificates:1.0.0:2.0.0"];
             webArguments[Array.IndexOf(webArguments, "--publish-dir") + 1] = webPublish;
             webArguments[Array.IndexOf(webArguments, "--output-dir") + 1] = webOutput;
-            webArguments[Array.IndexOf(webArguments, "--module-id") + 1] = ServerModules.WebServerId;
+            webArguments[Array.IndexOf(webArguments, "--module-id") + 1] = RelaxKonOS.Server.Startup.ServerModules.WebServerId;
             webArguments[Array.IndexOf(webArguments, "--entry-assembly") + 1] = webAssembly;
             webArguments[Array.IndexOf(webArguments, "--entry-type") + 1] = RelaxKonOS.Server.WebServer.WebServerExecutionCode.EntryType;
             webArguments[Array.IndexOf(webArguments, "--capabilities") + 1] = ServerCapabilities.WebServer;
@@ -277,7 +279,7 @@ internal static class ModulePackageBuilderChecks
             {
                 Manifest = firstRelease.Manifest with
                 {
-                    ModuleId = ServerModules.DatabaseId, Runtime = "module-host",
+                    ModuleId = RelaxKonOS.Server.Startup.ServerModules.DatabaseId, Runtime = "module-host",
                     HostApiMinimum = "2.4.0", HostApiMaximumExclusive = "3.0.0",
                 },
             };

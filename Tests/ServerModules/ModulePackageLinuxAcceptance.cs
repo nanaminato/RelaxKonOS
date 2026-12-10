@@ -53,7 +53,7 @@ internal static class ModulePackageLinuxAcceptance
     private static async Task AcceptAsync(string sourceRef, string[] baseUris, string[] packages, string package,
         Action<bool, string> check)
     {
-        check(modulehelper::ModulePackageSourcePolicy.TryLoad(PolicyPath, out _, out var policyProblem),
+        check(modulehelper::RelaxKonOS.PrivilegedHelper.ModulePackageSourcePolicy.TryLoad(PolicyPath, out _, out var policyProblem),
             $"Helper loads the root-owned source policy before resolving {package} (problem={policyProblem})");
         var resolved = await ExecuteAsync(PrivilegedOperationKind.ModulePackageQuery,
             ModulePackageQuery: new(sourceRef, package));
@@ -99,10 +99,10 @@ internal static class ModulePackageLinuxAcceptance
         ModulePackageTransaction? ModulePackageApply = null)
     {
         var id = operationId ?? Guid.NewGuid();
-        return await modulehelper::PrivilegedOperationExecutor.ExecuteAsync(new PrivilegedOperationRequest(operation,
+        return await modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationExecutor.ExecuteAsync(new PrivilegedOperationRequest(operation,
             OperationId: id, Correlation: CorrelationContext.Create(id),
             ModulePackageQuery: ModulePackageQuery, ModulePackageApply: ModulePackageApply),
-            new modulehelper::PrivilegedOperationPolicy([], [], [], []));
+            new modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationPolicy([], [], [], []));
     }
 
     private static bool Installed(string package, string version, string architecture)
@@ -132,7 +132,7 @@ internal static class ModulePackageLinuxAcceptance
         File.SetUnixFileMode(PolicyDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var temporary = PolicyPath + ".acceptance";
         File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(
-            new modulehelper::ModulePackageSourcePolicy(1, [new modulehelper::ModulePackageSourceEntry(sourceRef, baseUris, packages)]),
+            new modulehelper::RelaxKonOS.PrivilegedHelper.ModulePackageSourcePolicy(1, [new modulehelper::RelaxKonOS.PrivilegedHelper.ModulePackageSourceEntry(sourceRef, baseUris, packages)]),
             RelaxKonOsJsonOptions.Default));
         File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
         File.Move(temporary, PolicyPath, true);

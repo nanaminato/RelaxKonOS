@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.Docker;
 
-namespace RelaxKonOS.Server.Docker;
+namespace RelaxKonOS.ServerModule.Docker.Contracts;
 
 /// <summary>Controlled Compose executor. Callers supply structured definitions, never shell command strings.</summary>
 public interface IDockerComposeService

@@ -1,3 +1,5 @@
+using RelaxKonOS.ServerModule.Git;
+using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using Microsoft.AspNetCore.DataProtection;
@@ -9,7 +11,7 @@ internal static class GitAssemblyResidencyChecks
 {
     internal static async Task RunAsync(Action<bool, string> check)
     {
-        var coreReferences = typeof(ServerModules).Assembly.GetReferencedAssemblies().Select(reference => reference.Name).ToHashSet();
+        var coreReferences = typeof(RelaxKonOS.Server.Startup.ServerModules).Assembly.GetReferencedAssemblies().Select(reference => reference.Name).ToHashSet();
         foreach (var module in new[] { "Git", "Proxy", "Firewall", "Docker", "Certificates", "WebServer", "Database", "DatabaseObservation", "Tailscale",
                      "CloudStorage", "CloudBaidu", "CloudS3", "CloudWebDav" })
             check(!coreReferences.Contains($"RelaxKonOS.ServerModule.{module}"),
@@ -25,31 +27,31 @@ internal static class GitAssemblyResidencyChecks
             builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
             var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
             var factory = new GitModuleRuntimeFactory();
-            var ids = new HashSet<string> { ServerModules.GitId };
+            var ids = new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.GitId };
             builder.Services.AddSingleton(services => new ModuleResidencyCoordinator([factory],
                 ModuleResidencyOptions.Parse(builder.Configuration, ids, ids), services, context,
                 services.GetRequiredService<ILogger<ModuleResidencyCoordinator>>()));
             await using var app = builder.Build();
             var coordinator = app.Services.GetRequiredService<ModuleResidencyCoordinator>();
-            var proxy = ModuleServiceProxy<IGitBuildService>.Create(coordinator, ServerModules.GitId);
+            var proxy = ModuleServiceProxy<IGitBuildService>.Create(coordinator, RelaxKonOS.Server.Startup.ServerModules.GitId);
             check(factory.LastCodeReference is null && coordinator.DescribeAll().Count == 1,
                 "describing dormant Git does not load its implementation assembly");
             var owner = Guid.NewGuid();
             var original = proxy.SetCredential(owner, new("code-unload-test", "test-token"));
             check(IsCollectible(coordinator), "actual GitBuildService executes inside a collectible assembly context");
-            check(await coordinator.TrySleepAsync(ServerModules.GitId, default) is null, "Git execution generation releases after its real ledger write");
+            check(await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) is null, "Git execution generation releases after its real ledger write");
             Collect();
             check(!factory.LastCodeReference!.IsAlive, "actual Git execution ALC is collected after release");
             check(proxy.Credentials(owner).Single().Id == original.Id,
                 "a new Git execution generation reads its original persisted credential instead of resetting state");
-            await coordinator.TrySleepAsync(ServerModules.GitId, default);
+            await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default);
             Collect();
             var releases = new List<WeakReference>();
             for (var cycle = 0; cycle < 100; cycle++)
             {
                 check(proxy.Credentials(owner).Single().Id == original.Id, $"Git code cycle {cycle + 1} retains ledger identity");
                 releases.Add(factory.LastCodeReference!);
-                if (await coordinator.TrySleepAsync(ServerModules.GitId, default) is not null)
+                if (await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) is not null)
                     throw new InvalidOperationException("Git generation failed to release.");
                 Collect();
             }
@@ -76,7 +78,7 @@ internal static class GitAssemblyResidencyChecks
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool IsCollectible(ModuleResidencyCoordinator coordinator)
     {
-        using var lease = coordinator.AcquireAsync(ServerModules.GitId).GetAwaiter().GetResult();
+        using var lease = coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId).GetAwaiter().GetResult();
         var service = lease.Runtime.Resolve(typeof(IGitBuildService));
         return AssemblyLoadContext.GetLoadContext(service.GetType().Assembly)!.IsCollectible;
     }

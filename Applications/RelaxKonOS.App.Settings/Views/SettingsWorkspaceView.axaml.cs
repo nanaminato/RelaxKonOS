@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.App.Settings.Views;
 

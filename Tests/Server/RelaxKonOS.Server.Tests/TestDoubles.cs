@@ -1,3 +1,6 @@
+using RelaxKonOS.ServerModule.Docker.Contracts;
+using RelaxKonOS.ServerModule.SystemPerformance.Contracts;
+
 sealed class CapturingPrivilegedTransport : IPrivilegedOperationTransport
 {
     public PrivilegedOperationRequest? LastRequest { get; private set; }

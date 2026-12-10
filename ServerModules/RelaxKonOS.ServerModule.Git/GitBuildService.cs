@@ -4,11 +4,11 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Protocol.Git;
-using RelaxKonOS.Server.Endpoints;
-using RelaxKonOS.Server.Residency;
-using static RelaxKonOS.Server.Git.GitBuildLedger;
+using RelaxKonOS.ServerModule.Abstractions;
+using RelaxKonOS.ServerModule.Git.Contracts;
+using static RelaxKonOS.ServerModule.Git.Contracts.GitBuildLedger;
 
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git;
 
 /// <summary>Protected credentials and a durable, bounded build ledger. An unfinished build becomes
 /// interrupted when its runtime opens the ledger; a retry with the same key never reruns it.</summary>

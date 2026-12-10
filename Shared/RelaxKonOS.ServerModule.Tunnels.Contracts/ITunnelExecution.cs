@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.Tunnels;
 
-namespace RelaxKonOS.ServerModule.Tunnels;
+namespace RelaxKonOS.ServerModule.Tunnels.Contracts;
 
 public interface ITunnelExecution
 {

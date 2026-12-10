@@ -1,11 +1,11 @@
 using System.Collections.Concurrent;
-using Microsoft.Win32.SafeHandles;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using RoyalTerminal.Terminal;
 
-namespace RelaxKonOS.Server.Terminal;
+namespace RelaxKonOS.ServerModule.Terminal;
 
 /// <summary>
 /// Windows ConPTY-based <see cref="IPty"/> implementation. Shared with the Windows Helper,

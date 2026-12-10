@@ -1,4 +1,4 @@
-namespace RelaxKonOS.Server.SystemMonitor;
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Shared Linux process metadata reader. The passwd map is loaded once, while volatile /proc data stays per-process.</summary>
 internal static class LinuxProcessMetadata

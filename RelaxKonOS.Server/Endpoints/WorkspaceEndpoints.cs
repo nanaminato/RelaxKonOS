@@ -4,10 +4,10 @@ using static RelaxKonOS.Server.Settings.WorkspacePreferencesValidator;
 using RelaxKonOS.Server.Settings;
 using RelaxKonOS.Protocol.Desktop;
 using RelaxKonOS.Protocol.Workspace;
-using RelaxKonOS.Server.ConfigurationRegistry;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Observability;
 using RelaxKonOS.Protocol.Observability;
+using RelaxKonOS.Server.Registry;
 
 namespace RelaxKonOS.Server.Endpoints;
 

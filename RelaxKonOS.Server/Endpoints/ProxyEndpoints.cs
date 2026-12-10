@@ -5,6 +5,7 @@ using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Proxy;
 using RelaxKonOS.Server.Proxy.Mihomo;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.ServerModule.Proxy.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -238,7 +239,7 @@ public static class ProxyEndpoints
 
     private static Task ExecuteScopedAsync(HttpContext context, IResidentModuleWorkLeaseSource leases,
         Func<IServiceProvider, CancellationToken, Task<IResult>> observe) =>
-        ResidentScopedResponse.ExecuteAsync(context, leases, ServerModules.ProxyId, observe);
+        ResidentScopedResponse.ExecuteAsync(context, leases, RelaxKonOS.Server.Startup.ServerModules.ProxyId, observe);
 
     private static async Task<IResult> QueueValueAsync(HttpContext context,
         Func<string, string, CancellationToken, Task<ProxyOperationDto>> enqueue, CancellationToken ct)
@@ -248,7 +249,7 @@ public static class ProxyEndpoints
         try
         {
             var item = await enqueue(key, actor, ct);
-            return new ResidentOperationResult(ServerModules.ProxyId, Results.Accepted(ProxyApiRoutes.Proxy + "/operations/" + item.OperationId, new ProxyOperationAcceptedDto(item.OperationId)));
+            return new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.ProxyId, Results.Accepted(ProxyApiRoutes.Proxy + "/operations/" + item.OperationId, new ProxyOperationAcceptedDto(item.OperationId)));
         }
         catch (ProxyOperationValidationException error)
         {
@@ -278,7 +279,7 @@ public static class ProxyEndpoints
         try
         {
             var item = await operations.EnqueueAsync(key, operation, id, actor, ct);
-            return new ResidentOperationResult(ServerModules.ProxyId, Results.Accepted(ProxyApiRoutes.Proxy + "/operations/" + item.OperationId, new ProxyOperationAcceptedDto(item.OperationId)));
+            return new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.ProxyId, Results.Accepted(ProxyApiRoutes.Proxy + "/operations/" + item.OperationId, new ProxyOperationAcceptedDto(item.OperationId)));
         }
         catch (ProxyOperationValidationException error) { return Problem(error.ProblemCode, StatusCodes.Status400BadRequest); }
     }

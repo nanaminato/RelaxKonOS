@@ -1,4 +1,4 @@
-namespace RelaxKonOS.Server.Endpoints;
+namespace RelaxKonOS.ServerModule.Abstractions;
 
 /// <summary>
 /// A domain failure that carries the API problem it should become. Endpoints do not translate these

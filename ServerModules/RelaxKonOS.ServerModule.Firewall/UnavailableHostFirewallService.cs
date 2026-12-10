@@ -1,6 +1,7 @@
 using RelaxKonOS.Protocol.Firewall;
+using RelaxKonOS.ServerModule.Firewall.Contracts;
 
-namespace RelaxKonOS.Server.Firewall;
+namespace RelaxKonOS.ServerModule.Firewall;
 
 /// <summary>Unsupported hosts have no firewall implementation.</summary>
 internal sealed class UnavailableHostFirewallService : IHostFirewallService

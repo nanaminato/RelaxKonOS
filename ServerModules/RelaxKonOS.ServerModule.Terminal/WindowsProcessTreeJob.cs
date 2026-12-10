@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 
-namespace RelaxKonOS.Platform.Processes;
+namespace RelaxKonOS.ServerModule.Terminal;
 
 /// <summary>Native Windows Job ownership and exit proof shared by ModuleHost and terminal workers.</summary>
 [SupportedOSPlatform("windows")]

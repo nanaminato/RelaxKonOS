@@ -1,5 +1,7 @@
 extern alias modulehelper;
 
+using RelaxKonOS.ServerModule.Git.Contracts;
+using RelaxKonOS.ServerModule.Tunnels.Contracts;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.GatewayProxy;
 using RelaxKonOS.Server.GatewayProxy;
@@ -21,7 +23,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Hubs;
-using RelaxKonOS.Client.Services.AppPackages;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Client.Services.Auth;
@@ -37,7 +39,7 @@ using RelaxKonOS.Client.Services.VirtualSystemDrive;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.ManagedRuntimes.Catalog;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Protocol.Git;
@@ -181,7 +183,7 @@ internal static partial class JointDeploymentAcceptance
             builder.Configuration.AddConfiguration(config);
             var installed = InstalledModuleCatalog.Load(root);
             var store = new ModuleManagementStore(builder.Configuration, root, installed);
-            var modules = ServerModules.CreateManaged(store.DesiredIds, installed);
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(store.DesiredIds, installed);
             var online = installed.Where(module => modules.IsEnabled(module.Id)).ToArray();
             var hasTunnels = online.Any(module => module.Id == "relaxkonos.tunnels");
             var frpHelperSocket = hasTunnels && OperatingSystem.IsLinux()
@@ -208,8 +210,8 @@ internal static partial class JointDeploymentAcceptance
                 builder.Services.AddScoped<ITunnelAudit, TunnelAudit>();
                 builder.Services.AddScoped<ITunnelService, TunnelService>();
                 builder.Services.AddSingleton<ManagedRuntimeOperations>();
-                builder.Services.AddSingleton<Func<RelaxKonOS.ServerModule.Tunnels.ITunnelExecution>>(services =>
-                    () => services.GetRequiredService<RelaxKonOS.ServerModule.Tunnels.ITunnelExecution>());
+                builder.Services.AddSingleton<Func<RelaxKonOS.ServerModule.Tunnels.Contracts.ITunnelExecution>>(services =>
+                    () => services.GetRequiredService<RelaxKonOS.ServerModule.Tunnels.Contracts.ITunnelExecution>());
                 builder.Services.AddSingleton<ITunnelProvider, FrpTunnelProvider>();
                 builder.Services.AddHostedService(services => (FrpTunnelProvider)services.GetRequiredService<ITunnelProvider>());
                 builder.Services.AddSingleton(DispatchProxy.Create<IManagedFrpsService, GitRepositoryAssemblyChecks.RejectTransport>());
@@ -219,10 +221,10 @@ internal static partial class JointDeploymentAcceptance
                 builder.Services.AddSingleton(DispatchProxy.Create<RelaxKonOS.Server.ManagedRuntimes.IRuntimeDownloadProxyProvider, GitRepositoryAssemblyChecks.RejectTransport>());
                 builder.Services.AddSingleton(DispatchProxy.Create<IHostElevationSessionStore, GitRepositoryAssemblyChecks.RejectTransport>());
             }
-            if (online.Any(module => module.Id == ServerModules.GitId))
+            if (online.Any(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.GitId))
             {
                 builder.Services.AddSingleton(DispatchProxy.Create<RelaxKonOS.Server.Files.IFileService, GitRepositoryAssemblyChecks.RejectTransport>());
-                ServerModules.CreateManaged(new HashSet<string> { ServerModules.GitId }, installed).ConfigureServices(builder, context);
+                RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.GitId }, installed).ConfigureServices(builder, context);
                 builder.Services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(
                     new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
                 builder.Services.AddDbContextFactory<RelaxKonOsDbContext>(options =>
@@ -234,19 +236,19 @@ internal static partial class JointDeploymentAcceptance
             {
                 builder.Services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(
                     new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
-                ServerModules.CreateManaged(new HashSet<string> { "relaxkonos.tailscale" }, installed).ConfigureServices(builder, context);
+                RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { "relaxkonos.tailscale" }, installed).ConfigureServices(builder, context);
                 if (!hasTunnels)
                     builder.Services.AddSingleton<IHostElevationSessionStore, NoElevation>();
             }
-            var hasFirewall = online.Any(module => module.Id == ServerModules.FirewallId);
+            var hasFirewall = online.Any(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.FirewallId);
             if (hasFirewall)
             {
                 builder.Services.AddSingleton<IServerModeResolver>(new ServerModeResolver(builder.Configuration,
                     RelaxKonOS.Server.UserExecution.UserExecutionBackend.Helper));
                 builder.Services.AddSingleton<IHostElevationSessionStore, NoElevation>();
-                ServerModules.CreateManaged(new HashSet<string> { ServerModules.FirewallId }, installed).ConfigureServices(builder, context);
+                RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.FirewallId }, installed).ConfigureServices(builder, context);
             }
-            foreach (var module in online.Where(module => module.Id is not (ServerModules.FirewallId or ServerModules.GitId or "relaxkonos.tailscale" or ServerModules.CertificatesId or ServerModules.DockerId or ServerModules.WebServerId or ServerModules.ProxyId or ServerModules.ApplicationDeploymentsId)))
+            foreach (var module in online.Where(module => module.Id is not (RelaxKonOS.Server.Startup.ServerModules.FirewallId or RelaxKonOS.Server.Startup.ServerModules.GitId or "relaxkonos.tailscale" or RelaxKonOS.Server.Startup.ServerModules.CertificatesId or RelaxKonOS.Server.Startup.ServerModules.DockerId or RelaxKonOS.Server.Startup.ServerModules.WebServerId or RelaxKonOS.Server.Startup.ServerModules.ProxyId or RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId)))
                 module.ConfigureServices(builder, context);
             builder.Services.Configure<RelaxKonOS.Server.Docker.DockerComposeOptions>(options =>
                 options.DataDirectory = Path.Combine(root, "docker-compose"));
@@ -292,7 +294,7 @@ internal static partial class JointDeploymentAcceptance
             try
             {
                 app = builder.Build();
-                if (online.Any(module => module.Id == ServerModules.GitId))
+                if (online.Any(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.GitId))
                 {
                     await using var database = await app.Services.GetRequiredService<IDbContextFactory<RelaxKonOsDbContext>>().CreateDbContextAsync();
                     await database.Database.EnsureCreatedAsync();
@@ -309,7 +311,7 @@ internal static partial class JointDeploymentAcceptance
                         .Select(module => ServerModuleManagementEndpoints.ForActor(module, http.User)))).RequireAuthorization();
                 app.MapGet("/fixture-core", () => "ready");
                 app.MapServerModuleManagementEndpoints();
-                foreach (var module in online.Where(module => module.Id is not (ServerModules.CertificatesId or ServerModules.DockerId or ServerModules.WebServerId or ServerModules.ProxyId or ServerModules.ApplicationDeploymentsId))) module.MapEndpoints(app, context);
+                foreach (var module in online.Where(module => module.Id is not (RelaxKonOS.Server.Startup.ServerModules.CertificatesId or RelaxKonOS.Server.Startup.ServerModules.DockerId or RelaxKonOS.Server.Startup.ServerModules.WebServerId or RelaxKonOS.Server.Startup.ServerModules.ProxyId or RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId))) module.MapEndpoints(app, context);
                 app.Urls.Add("http://127.0.0.1:0");
                 await app.StartAsync();
                 store.VerifyStartup(modules.EnabledIds);
@@ -629,7 +631,7 @@ internal static partial class JointDeploymentAcceptance
                     var preview = (await response.Content.ReadFromJsonAsync<ServerModulePlanDto>(RelaxKonOsJsonOptions.Default, cancellationToken))!;
                     return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
                     {
-                        Content = JsonContent.Create(preview with { Removed = [ServerModules.CertificatesId] }, options: RelaxKonOsJsonOptions.Default),
+                        Content = JsonContent.Create(preview with { Removed = [RelaxKonOS.Server.Startup.ServerModules.CertificatesId] }, options: RelaxKonOsJsonOptions.Default),
                     };
                 }
             }

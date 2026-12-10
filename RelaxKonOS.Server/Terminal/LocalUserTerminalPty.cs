@@ -1,7 +1,9 @@
+using RelaxKonOS.PrivilegedHelper;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using RelaxKonOS.Protocol.Settings;
 using RelaxKonOS.Server.UserExecution;
+using RelaxKonOS.ServerModule.Terminal;
 using RoyalTerminal.Terminal;
 
 namespace RelaxKonOS.Server.Terminal;

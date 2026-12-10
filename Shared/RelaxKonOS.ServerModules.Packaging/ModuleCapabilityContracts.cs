@@ -1,7 +1,7 @@
 using System.Text.Json.Serialization;
 using RelaxKonOS.ModuleHost.Protocol;
 
-namespace RelaxKonOS.ModulePackaging;
+namespace RelaxKonOS.ServerModules.Packaging;
 
 /// <summary>
 /// One declared capability category with typed resource scope. A module declares what it needs; it never

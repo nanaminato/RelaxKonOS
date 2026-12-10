@@ -1,3 +1,4 @@
+using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Server.Files;
 
 public static class FileArchiveChecks

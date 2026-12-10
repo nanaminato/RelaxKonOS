@@ -3,7 +3,7 @@ using System.Security.Principal;
 using System.Text.Json;
 using System.Threading.Channels;
 using RelaxKonOS.ModuleHost.Protocol;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 
 namespace RelaxKonOS.Server.Privileged;
 

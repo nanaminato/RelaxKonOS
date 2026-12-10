@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.SystemMonitor;
 
-namespace RelaxKonOS.Server.SystemPerformance;
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>独立于性能页的进程采样和控制服务。</summary>
 public interface IProcessService

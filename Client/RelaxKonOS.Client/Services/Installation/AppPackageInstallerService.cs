@@ -1,14 +1,14 @@
-using RelaxKonOS.Client.Apps.Explorer;
-using RelaxKonOS.Client.Apps.ComponentCenter;
 using System.IO.Compression;
-using RelaxKonOS.Client.Services.Developer;
-using RelaxKonOS.Client.Services.Auth;
-using RelaxKonOS.Deployment;
 using System.Security.Cryptography;
+using RelaxKonOS.Client.Apps.ComponentCenter;
+using RelaxKonOS.Client.Apps.Explorer;
+using RelaxKonOS.Client.Services.Auth;
+using RelaxKonOS.Client.Services.Developer;
+using RelaxKonOS.Deployment;
 using RelaxKonOS.ManagedRuntimes.Catalog;
 using RelaxKonOS.Protocol.Developer;
 
-namespace RelaxKonOS.Client.Services.AppPackages;
+namespace RelaxKonOS.Client.Services.Installation;
 
 /// <summary>
 /// User-facing package installation service. Remote packages are copied to a private local

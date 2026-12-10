@@ -1,9 +1,9 @@
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services;
-using RelaxKonOS.App.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using System.ComponentModel;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 

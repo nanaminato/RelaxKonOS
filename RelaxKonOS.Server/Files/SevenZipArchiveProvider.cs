@@ -1,14 +1,14 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Security.AccessControl;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Files;
 
-namespace RelaxKonOS.Server.Files;
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>
 /// Official, pinned CLI. Receives only a private input snapshot; it never receives a user source or

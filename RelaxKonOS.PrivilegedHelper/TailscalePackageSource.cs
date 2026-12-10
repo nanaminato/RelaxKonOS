@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using RelaxKonOS.Protocol.ManagedRuntimes;
 
-using RelaxKonOS.PrivilegedHelper;
+namespace RelaxKonOS.PrivilegedHelper;
 
 public static partial class PrivilegedOperationExecutor
 {
@@ -33,19 +33,19 @@ public static partial class PrivilegedOperationExecutor
         foreach (var path in new[] { TailscaleKeyPath, TailscaleListPath })
             TailscaleControlProtection.Require(File.Exists(path) ? path : Path.GetDirectoryName(path)!);
         return File.Exists(TailscaleKeyPath) && File.Exists(TailscaleListPath)
-            && new FileInfo(TailscaleKeyPath).Length is > 0 and <= 65536
-            && new FileInfo(TailscaleListPath).Length is > 0 and <= 4096
-            && Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(TailscaleKeyPath))) == TailscaleKeySha256
-            && File.ReadAllText(TailscaleListPath) == TailscaleSourceText(distribution, suite);
+                                             && new FileInfo(TailscaleKeyPath).Length is > 0 and <= 65536
+                                             && new FileInfo(TailscaleListPath).Length is > 0 and <= 4096
+                                             && Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(TailscaleKeyPath))) == TailscaleKeySha256
+                                             && File.ReadAllText(TailscaleListPath) == TailscaleSourceText(distribution, suite);
     }
     private static bool TailscalePackageCandidateAllowed(ComponentPackageTarget target)
     {
         var (distribution, suite) = TailscalePackagePlatform();
         var root = "https://pkgs.tailscale.com/stable/" + distribution;
         return target.PackageName == "tailscale" && target.BaseUri.TrimEnd('/') == root && target.Suite == suite
-            && target.Area == "main" && Uri.TryCreate(target.PoolUri, UriKind.Absolute, out var uri)
-            && uri.Scheme == "https" && uri.Port == 443 && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0
-            && target.PoolUri.StartsWith(root + "/pool/", StringComparison.Ordinal);
+               && target.Area == "main" && Uri.TryCreate(target.PoolUri, UriKind.Absolute, out var uri)
+               && uri.Scheme == "https" && uri.Port == 443 && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0
+               && target.PoolUri.StartsWith(root + "/pool/", StringComparison.Ordinal);
     }
 
     private static async Task ConfigureTailscalePackageSourceAsync()
@@ -60,7 +60,7 @@ public static partial class PrivilegedOperationExecutor
             || File.Exists(TailscaleKeyPath) && (new FileInfo(TailscaleKeyPath).Length > 65536 || Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(TailscaleKeyPath))) != TailscaleKeySha256))
             throw new IOException("Existing Tailscale source requires administrator review.");
         using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
-        { Timeout = TimeSpan.FromSeconds(45), MaxResponseContentBufferSize = 65536 };
+            { Timeout = TimeSpan.FromSeconds(45), MaxResponseContentBufferSize = 65536 };
         var bytes = await client.GetByteArrayAsync($"https://pkgs.tailscale.com/stable/{distribution}/{suite}.noarmor.gpg");
         if (Convert.ToHexString(SHA256.HashData(bytes)) != TailscaleKeySha256)
             throw new IOException("Official Tailscale signing key mismatch.");

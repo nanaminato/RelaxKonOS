@@ -1,4 +1,4 @@
-namespace RelaxKonOS.Server.SystemPerformance;
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Instance-owned FIFO cache. Loading runs outside the lock; only retained payload is budgeted.</summary>
 internal sealed class ProcessIconCache : IDisposable

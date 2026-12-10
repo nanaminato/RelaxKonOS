@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging;
-using RelaxKonOS.Server.Residency;
+using RelaxKonOS.ServerModule.Abstractions;
 
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git.Contracts;
 
 /// <summary>Host-owned dependencies borrowed for one execution generation. No root service provider.</summary>
 public sealed record GitExecutionContext(string ContentRootPath, IDataProtectionProvider Protection,

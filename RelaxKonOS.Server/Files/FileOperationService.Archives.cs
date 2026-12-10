@@ -1,3 +1,4 @@
+using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.UserExecution;

@@ -1,6 +1,7 @@
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Certificate;
 using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Startup.Modules;
 

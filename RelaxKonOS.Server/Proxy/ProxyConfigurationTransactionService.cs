@@ -6,6 +6,7 @@ using RelaxKonOS.ManagedRuntimes;
 using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Server.ManagedRuntimes;
 using RelaxKonOS.Server.Proxy.Mihomo;
+using RelaxKonOS.ServerModule.Proxy.Contracts;
 
 namespace RelaxKonOS.Server.Proxy;
 

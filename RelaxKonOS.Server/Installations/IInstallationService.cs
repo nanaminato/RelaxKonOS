@@ -1,6 +1,7 @@
 using System.Text.Json;
 using RelaxKonOS.Protocol.Installations;
 using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.ServerModule.Abstractions;
 
 namespace RelaxKonOS.Server.Installations;
 

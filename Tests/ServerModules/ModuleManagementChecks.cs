@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Startup;
 
@@ -27,11 +28,11 @@ internal static class ModuleManagementChecks
             var externalRoot = Path.Combine(root, "external-layout");
             var external = new ConfigurationBuilder().AddConfiguration(configuration).AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ModuleManagement:DefaultDisabledModules:0"] = ServerModules.ApplicationDeploymentsId,
+                ["ModuleManagement:DefaultDisabledModules:0"] = RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId,
             }).Build();
             using (var store = new ModuleManagementStore(external, externalRoot))
             {
-                var module = ServerModules.ApplicationDeploymentsId;
+                var module = RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId;
                 check(store.Writable && !store.DesiredIds.Contains(module), "managed installation seeds the external layout in the disabled state");
                 var facts = store.DesiredIds.Select(id => new ServerModuleDto(id, true, [], [], [], []))
                     .Append(new ServerModuleDto(module, false, [], [], [], [])).ToArray();
@@ -47,7 +48,7 @@ internal static class ModuleManagementChecks
                 store.Apply("actor", plan.PlanId, facts);
             }
             using (var restarted = new ModuleManagementStore(external, externalRoot))
-                check(restarted.DesiredIds.Contains(ServerModules.ApplicationDeploymentsId),
+                check(restarted.DesiredIds.Contains(RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId),
                     "a managed enable survives restart despite the external layout default");
 
             var lockRoot = Path.Combine(root, "startup-lock");
@@ -66,15 +67,15 @@ internal static class ModuleManagementChecks
             using (var store = new ModuleManagementStore(configuration, root))
             {
                 service = store.ServiceId;
-                var all = ServerModules.Create(configuration).EnabledIds.Order(StringComparer.Ordinal).ToArray();
+                var all = RelaxKonOS.Server.Startup.ServerModules.Create(configuration).EnabledIds.Order(StringComparer.Ordinal).ToArray();
                 var facts = all.Select(id => new ServerModuleDto(id, true, [], [], [], [])).ToArray();
-                var target = all.Where(id => id != ServerModules.GitId).ToArray();
-                var request = new ServerModulePlanRequest(service, ServerModuleAction.Disable, [ServerModules.GitId], target, store.Revision, "one");
+                var target = all.Where(id => id != RelaxKonOS.Server.Startup.ServerModules.GitId).ToArray();
+                var request = new ServerModulePlanRequest(service, ServerModuleAction.Disable, [RelaxKonOS.Server.Startup.ServerModules.GitId], target, store.Revision, "one");
                 var plan = store.Preview("actor", request, facts);
                 planId = plan.PlanId;
                 check(plan.RestartRequired && plan.BlockedBy.Count == 0, "management exact-set preview freezes restart impact");
                 check(store.Preview("actor", request, facts).PlanId == planId, "management preview is idempotent");
-                Error(() => store.Preview("actor", request with { ModuleIds = [ServerModules.ProxyId] }, facts), "module-idempotency-conflict");
+                Error(() => store.Preview("actor", request with { ModuleIds = [RelaxKonOS.Server.Startup.ServerModules.ProxyId] }, facts), "module-idempotency-conflict");
                 Error(() => store.Apply("other", planId, facts), "module-plan-not-found");
                 var stale = store.Preview("actor", request with { IdempotencyKey = "stale" }, facts);
                 var operation = store.Apply("actor", planId, facts);
@@ -86,12 +87,12 @@ internal static class ModuleManagementChecks
                     catch (System.Text.Json.JsonException) { check(true, "module action wire rejects numeric or noncanonical alias " + wire); }
                 }
                 operationId = operation.OperationId;
-                check(operation.State == ServerModuleOperationState.AwaitingRestart && !store.DesiredIds.Contains(ServerModules.GitId),
+                check(operation.State == ServerModuleOperationState.AwaitingRestart && !store.DesiredIds.Contains(RelaxKonOS.Server.Startup.ServerModules.GitId),
                     "management atomically persists desired set and awaiting-restart receipt");
                 check(store.Apply("actor", planId, facts).OperationId == operationId, "management lost apply reply recovers the original receipt");
                 Error(() => store.Apply("actor", stale.PlanId, facts), "module-revision-conflict");
                 check(store.Operations("other", null, 0, 25).Items.Count == 0, "management history isolates actors");
-                check(store.Operations("actor", ServerModules.GitId, 0, 1).Items.Count == 1, "management history filters by module");
+                check(store.Operations("actor", RelaxKonOS.Server.Startup.ServerModules.GitId, 0, 1).Items.Count == 1, "management history filters by module");
                 var invalid = new ServerModulePlanRequest(service, ServerModuleAction.Disable, ["base"], ["dependent"], store.Revision, "dependency");
                 var rejected = store.Preview("actor", invalid, inventory);
                 check(rejected.BlockedBy.Any(x => x.ProblemCode == "module-dependency-blocked")
@@ -116,19 +117,19 @@ internal static class ModuleManagementChecks
                 var enabled = guarded.DesiredIds.ToArray();
                 var facts = enabled.Select(id => new ServerModuleDto(id, true, [], [], [], [])).ToArray();
                 var disable = new ServerModulePlanRequest(guarded.ServiceId, ServerModuleAction.Disable,
-                    [ServerModules.GitId], enabled.Where(id => id != ServerModules.GitId).ToArray(), guarded.Revision, "before-claim");
+                    [RelaxKonOS.Server.Startup.ServerModules.GitId], enabled.Where(id => id != RelaxKonOS.Server.Startup.ServerModules.GitId).ToArray(), guarded.Revision, "before-claim");
                 var original = guarded.Preview("operator", disable, facts);
-                guarded.RegisterDesktopDependency("owner", installId, "fixture.editor", [ServerModules.GitId], facts);
-                guarded.RegisterDesktopDependency("owner", installId, "fixture.editor", [ServerModules.GitId], facts);
+                guarded.RegisterDesktopDependency("owner", installId, "fixture.editor", [RelaxKonOS.Server.Startup.ServerModules.GitId], facts);
+                guarded.RegisterDesktopDependency("owner", installId, "fixture.editor", [RelaxKonOS.Server.Startup.ServerModules.GitId], facts);
                 Error(() => guarded.Apply("operator", original.PlanId, facts), "module-desktop-dependency-blocked");
                 check(true, "a desktop dependency registered after preview blocks apply");
             }
             try
             {
-                ModulePackageMaintenanceCommand.RemoveInstalledOffline(dependencyRoot, ServerModules.GitId);
+                ModulePackageMaintenanceCommand.RemoveInstalledOffline(dependencyRoot, RelaxKonOS.Server.Startup.ServerModules.GitId);
                 throw new InvalidOperationException("Expected offline module removal to respect the desktop dependency.");
             }
-            catch (RelaxKonOS.ModulePackaging.ModulePackageException error) when (error.ProblemCode == "module-desktop-dependency-blocked")
+            catch (RelaxKonOS.ServerModules.Packaging.ModulePackageException error) when (error.ProblemCode == "module-desktop-dependency-blocked")
             {
                 check(true, "offline module removal respects the persisted desktop dependency");
             }
@@ -137,10 +138,10 @@ internal static class ModuleManagementChecks
                 var enabled = guarded.DesiredIds.ToArray();
                 var facts = enabled.Select(id => new ServerModuleDto(id, true, [], [], [], [])).ToArray();
                 var disable = new ServerModulePlanRequest(guarded.ServiceId, ServerModuleAction.Disable,
-                    [ServerModules.GitId], enabled.Where(id => id != ServerModules.GitId).ToArray(), guarded.Revision, "after-restart");
+                    [RelaxKonOS.Server.Startup.ServerModules.GitId], enabled.Where(id => id != RelaxKonOS.Server.Startup.ServerModules.GitId).ToArray(), guarded.Revision, "after-restart");
                 guarded.ReleaseDesktopDependency("other", installId);
                 check(guarded.Preview("operator", disable, facts).BlockedBy.Any(item =>
-                    item.ProblemCode == "module-desktop-dependency-blocked" && item.ModuleId == ServerModules.GitId),
+                    item.ProblemCode == "module-desktop-dependency-blocked" && item.ModuleId == RelaxKonOS.Server.Startup.ServerModules.GitId),
                     "desktop dependency survives restart and cannot be released by another actor");
                 guarded.ReleaseDesktopDependency("owner", installId);
                 check(guarded.Preview("operator", disable with { IdempotencyKey = "after-release" }, facts).BlockedBy.Count == 0,

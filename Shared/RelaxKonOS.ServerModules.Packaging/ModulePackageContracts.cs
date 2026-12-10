@@ -1,4 +1,4 @@
-namespace RelaxKonOS.ModulePackaging;
+namespace RelaxKonOS.ServerModules.Packaging;
 
 public sealed record ModulePackageFile(string Path, long Length, string Sha256);
 public sealed record ModulePackageDependency(string ModuleId, string MinimumVersion, string MaximumVersionExclusive);

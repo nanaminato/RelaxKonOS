@@ -1,4 +1,4 @@
-namespace RelaxKonOS.App.Settings;
+namespace RelaxKonOS.Settings.Contracts;
 
 /// <summary>Settings resources loaded by the workspace and the desktop host.</summary>
 public static class SettingsLocalization

@@ -1,15 +1,12 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
-using RelaxKonOS.Protocol.AppSettings;
+using System.Text;
 using RelaxKonOS.Protocol.Git;
-using RelaxKonOS.Protocol.Privileged;
-using RelaxKonOS.Protocol.UserExecution;
 
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git;
 
 public sealed partial class LocalGitRepositoryService
 {

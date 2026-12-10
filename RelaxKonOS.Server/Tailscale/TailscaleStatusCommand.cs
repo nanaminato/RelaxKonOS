@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace RelaxKonOS.Server.Tailscale;
+namespace RelaxKonOS.PrivilegedHelper;
 
 public sealed record TailscaleCommandResult(string State,
     [property: System.Text.Json.Serialization.JsonIgnore] string? Json = null)

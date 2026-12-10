@@ -1,6 +1,7 @@
 using RelaxKonOS.Client.Apps.ComponentCenter;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.ManagedRuntimes;
+using RelaxKonOS.Protocol.ManagedRuntimes;
 
 internal static class ComponentSelectionChecks
 {

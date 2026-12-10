@@ -5,7 +5,7 @@ using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 using RelaxKonOS.Protocol.SystemMonitor;
 
-namespace RelaxKonOS.Server.SystemMonitor;
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Checks identity and terminates through the same OS handle, never a second PID lookup.</summary>
 public static class ProcessInstanceTermination

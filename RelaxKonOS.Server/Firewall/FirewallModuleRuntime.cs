@@ -1,6 +1,7 @@
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.Firewall.Contracts;
 
 namespace RelaxKonOS.Server.Firewall;
 
@@ -9,7 +10,7 @@ internal sealed class FirewallModuleRuntimeFactory(Func<string>? resolveEntry = 
 {
     private readonly List<WeakReference> _code = [];
     internal WeakReference? LastCodeReference { get; private set; }
-    public string ModuleId => ServerModules.FirewallId;
+    public string ModuleId => RelaxKonOS.Server.Startup.ServerModules.FirewallId;
     public ValueTask<IServerModuleRuntime> CreateAsync(IServiceProvider services, ServerModuleContext context, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -26,7 +27,7 @@ internal sealed class FirewallModuleRuntime : IServerModuleRuntime
     private readonly CollectibleFirewallExecution _execution;
     private readonly FirewallServiceBoundary _service;
     internal WeakReference CodeReference => _execution.CodeReference;
-    public string ModuleId => ServerModules.FirewallId;
+    public string ModuleId => RelaxKonOS.Server.Startup.ServerModules.FirewallId;
     internal FirewallModuleRuntime(IServiceProvider root, ServerModuleContext context, string entry, Action<WeakReference> created)
     {
         _execution = new CollectibleFirewallExecution(entry, new FirewallExecutionContext(context.Platform, new FirewallHostOperations(root.GetRequiredService<IPrivilegedOperationTransport>()),

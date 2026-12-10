@@ -28,7 +28,7 @@ internal static class ProxyObservationLeaseChecks
             options.AddPolicy("ProxyRead", policy => policy.RequireRole("reader"));
             options.AddPolicy("ProxyManage", policy => policy.RequireRole("manager"));
         });
-        var ids = new HashSet<string> { ServerModules.ProxyId };
+        var ids = new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ProxyId };
         var module = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
         builder.Services.AddSingleton(services => new ModuleResidencyCoordinator([new ProxyWorkRuntimeFactory()],
             ModuleResidencyOptions.Parse(builder.Configuration, ids, ids), services, module,
@@ -199,14 +199,14 @@ internal static class ProxyObservationLeaseChecks
             var remaining = http.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOsJsonOptions.Default, ct);
             try
             {
-                while (coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 4) await Task.Delay(10, ct);
+                while (coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases != 4) await Task.Delay(10, ct);
                 await firstCaller.CancelAsync();
                 try { using var unexpected = await first; throw new Exception("Expected overview client cancellation."); }
                 catch (OperationCanceledException) when (firstCaller.IsCancellationRequested) { }
                 scenario.ReleaseController.TrySetResult();
                 await scenario.CleanupEntered.Task.WaitAsync(ct);
                 TestAssert.Assert(!scenario.ControllerCancelled.Task.IsCompleted && scenario.ControllerCalls == 1 && !remaining.IsCompleted
-                    && coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases == 4,
+                    && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases == 4,
                     "Overlapping overview reads must share execution and retain the response leases through async cleanup.");
             }
             finally
@@ -226,14 +226,14 @@ internal static class ProxyObservationLeaseChecks
             var overview = http.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOsJsonOptions.Default, ct);
             try
             {
-                while (coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 4) await Task.Delay(10, ct);
+                while (coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases != 4) await Task.Delay(10, ct);
                 await runtimeCaller.CancelAsync();
                 try { using var unexpected = await runtime; throw new Exception("Expected runtime client cancellation."); }
                 catch (OperationCanceledException) when (runtimeCaller.IsCancellationRequested) { }
                 scenario.ReleaseController.TrySetResult();
                 await scenario.CleanupEntered.Task.WaitAsync(ct);
                 TestAssert.Assert(scenario.ControllerCalls == 1 && !scenario.ControllerCancelled.Task.IsCompleted && !overview.IsCompleted
-                    && coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases == 4,
+                    && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases == 4,
                     "Runtime and overview must retain the same in-flight observation through cleanup.");
             }
             finally
@@ -253,7 +253,7 @@ internal static class ProxyObservationLeaseChecks
             var second = http.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOsJsonOptions.Default, ct);
             try
             {
-                while (coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 3) await Task.Delay(10, ct);
+                while (coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases != 3) await Task.Delay(10, ct);
                 await firstCaller.CancelAsync();
                 await scenario.Disconnected.Task.WaitAsync(ct);
                 try { using var unexpected = await first; throw new Exception("Expected traffic client cancellation."); }
@@ -261,7 +261,7 @@ internal static class ProxyObservationLeaseChecks
                 scenario.ReleaseController.TrySetResult();
                 await scenario.CleanupEntered.Task.WaitAsync(ct);
                 TestAssert.Assert(!scenario.ControllerCancelled.Task.IsCompleted && scenario.ControllerCalls == 2
-                    && !second.IsCompleted && coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases == 3,
+                    && !second.IsCompleted && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases == 3,
                     "The remaining traffic reader must share one native sample and keep its work through scope cleanup.");
             }
             finally
@@ -287,7 +287,7 @@ internal static class ProxyObservationLeaseChecks
             var next = http.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOsJsonOptions.Default, ct);
             try
             {
-                while (coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 3) await Task.Delay(10, ct);
+                while (coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases != 3) await Task.Delay(10, ct);
                 TestAssert.Assert(scenario.ControllerCalls == 1 && !next.IsCompleted,
                     "A new reader must wait for the abandoned sample's controller scope to drain.");
             }
@@ -315,8 +315,8 @@ internal static class ProxyObservationLeaseChecks
             await Task.Delay(150, ct);
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
             TestAssert.Assert(reply.StatusCode == HttpStatusCode.InternalServerError
-                && coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases == 1
-                && coordinator.Describe(ServerModules.ProxyId)?.BlockedBy == "module-recovery-blocked"
+                && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases == 1
+                && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.BlockedBy == "module-recovery-blocked"
                 && scenario.PlatformResource is { IsAlive: true }
                 && code is { IsAlive: true } && ReferenceEquals(code, overviewCode.CurrentCode),
                 "Overview cleanup failure must retain the scope resource, work lease and original code beyond the idle window.");
@@ -328,13 +328,13 @@ internal static class ProxyObservationLeaseChecks
         finally
         {
             // The simulated cleanup fault intentionally leaves its lease counted. Unblock fixture shutdown.
-            if (coordinator.Describe(ServerModules.ProxyId)?.BlockedBy == "module-recovery-blocked")
-                coordinator.Release(ServerModules.ProxyId, backgroundWork: true);
+            if (coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.BlockedBy == "module-recovery-blocked")
+                coordinator.Release(RelaxKonOS.Server.Startup.ServerModules.ProxyId, backgroundWork: true);
         }
         Console.WriteLine("PASS PROXY OBSERVATION HTTP DRAIN: runtime, groups, controller configuration, connections, traffic and logs preserve authorization, cancellation, response and cleanup");
         await VerifyWriteCleanupAsync();
 
-        bool HasLease() => coordinator.HasBackgroundWork(ServerModules.ProxyId);
+        bool HasLease() => coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.ProxyId);
 
         async Task VerifyWriteAsync(string workload, Func<CancellationToken, Task<HttpResponseMessage>> send, HttpStatusCode success)
         {
@@ -367,7 +367,7 @@ internal static class ProxyObservationLeaseChecks
                         scenario.ReleaseController.TrySetResult();
                         scenario.ReleaseResponse.TrySetResult();
                         await scenario.CleanupEntered.Task.WaitAsync(ct);
-                        TestAssert.Assert(coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases == 1
+                        TestAssert.Assert(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases == 1
                             && (await File.ReadAllLinesAsync(audit, ct)).Length == (holdWriter ? 1 : 2),
                             "The original audit must persist before returning the scope and work lease.");
                     }
@@ -412,7 +412,7 @@ internal static class ProxyObservationLeaseChecks
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
-        var ids = new HashSet<string> { ServerModules.ProxyId };
+        var ids = new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ProxyId };
         var module = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
         builder.Services.AddSingleton(services => new ModuleResidencyCoordinator([new ProxyWorkRuntimeFactory()],
             ModuleResidencyOptions.Parse(builder.Configuration, ids, ids), services, module,
@@ -440,7 +440,7 @@ internal static class ProxyObservationLeaseChecks
             try
             {
                 await scenario.CleanupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                var owner = coordinator.Describe(ServerModules.ProxyId);
+                var owner = coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId);
                 originalGeneration = owner?.Generation;
                 TestAssert.Assert(!pending.IsCompleted && owner?.ActiveLeases == 1 && originalGeneration > 0,
                     "The completed write response must keep the original lease through scope cleanup.");
@@ -449,7 +449,7 @@ internal static class ProxyObservationLeaseChecks
             try { await pending; throw new InvalidOperationException("Expected the write cleanup failure."); }
             catch (IOException) { }
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
-            TestAssert.Assert(coordinator.Describe(ServerModules.ProxyId) is { BlockedBy: "module-recovery-blocked", ActiveLeases: 1 } blocked
+            TestAssert.Assert(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId) is { BlockedBy: "module-recovery-blocked", ActiveLeases: 1 } blocked
                 && blocked.Generation == originalGeneration
                 && scenario.PlatformResource is { IsAlive: true }, "The faulted generation must retain the original write scope and lease.");
             try
@@ -467,8 +467,8 @@ internal static class ProxyObservationLeaseChecks
         }
         finally
         {
-            if (coordinator.Describe(ServerModules.ProxyId)?.BlockedBy == "module-recovery-blocked")
-                coordinator.Release(ServerModules.ProxyId, backgroundWork: true);
+            if (coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.BlockedBy == "module-recovery-blocked")
+                coordinator.Release(RelaxKonOS.Server.Startup.ServerModules.ProxyId, backgroundWork: true);
         }
     }
 

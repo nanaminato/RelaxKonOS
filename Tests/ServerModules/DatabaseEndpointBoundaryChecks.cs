@@ -81,19 +81,19 @@ internal static class DatabaseEndpointBoundaryChecks
         {
             ["Modules:Database:Enabled"] = "false"
         }).Build();
-        static ServerDescriptorDto Describe(ServerModules modules) => RelaxKonOS.Server.HostMode.ServerDescriptorFactory.Create(
+        static ServerDescriptorDto Describe(RelaxKonOS.Server.Startup.ServerModules modules) => RelaxKonOS.Server.HostMode.ServerDescriptorFactory.Create(
             HostPlatformKind.Windows,
             new RelaxKonOS.Server.HostMode.ServerModeResolver(new ConfigurationBuilder().Build(), RelaxKonOS.Server.UserExecution.UserExecutionBackend.Helper),
             new RelaxKonOS.Server.EventAlerts.EventAlertsOptions(),
             new RelaxKonOS.Server.BackupRecovery.ConfigurationBackupRecoveryKeyProvider(new RelaxKonOS.Server.BackupRecovery.BackupRecoveryOptions()),
             modules.Capabilities);
-        var disabled = ServerModules.Create(config);
-        if (disabled.IsEnabled(ServerModules.DatabaseId) || disabled.Capabilities.Contains(ServerCapabilities.Database)
+        var disabled = RelaxKonOS.Server.Startup.ServerModules.Create(config);
+        if (disabled.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.DatabaseId) || disabled.Capabilities.Contains(ServerCapabilities.Database)
             || Describe(disabled).Capabilities.Contains(ServerCapabilities.Database)
-            || !Describe(ServerModules.Create(new ConfigurationBuilder().Build())).Capabilities.Contains(ServerCapabilities.Database))
+            || !Describe(RelaxKonOS.Server.Startup.ServerModules.Create(new ConfigurationBuilder().Build())).Capabilities.Contains(ServerCapabilities.Database))
             throw new InvalidOperationException("The database module switch must control both availability and advertised capability.");
 
-        var packageRecord = new InstalledModuleRecord(ServerModules.DatabaseId, "0.1.0", "database-fixture", "test", "test",
+        var packageRecord = new InstalledModuleRecord(RelaxKonOS.Server.Startup.ServerModules.DatabaseId, "0.1.0", "database-fixture", "test", "test",
             "", "", "", "", "", [], [], "module-host", DateTimeOffset.UtcNow);
         var packageRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var packagedDatabase = new InstalledIsolatedModule(packageRecord, packageRoot);
@@ -101,11 +101,11 @@ internal static class DatabaseEndpointBoundaryChecks
                 { Status: "blocked", ProblemCode: "module-host-code-trust-required" }
             || await packagedDatabase.CheckHealthAsync(false, default) is not { Status: "disabled", ProblemCode: null })
             throw new InvalidOperationException("The database package must distinguish missing code trust from module disablement.");
-        var packagedEnabled = ServerModules.Create(new ConfigurationBuilder().Build(), [packagedDatabase]);
-        var packagedDisabled = ServerModules.Create(config, [packagedDatabase]);
-        if (!packagedEnabled.IsEnabled(ServerModules.DatabaseId)
+        var packagedEnabled = RelaxKonOS.Server.Startup.ServerModules.Create(new ConfigurationBuilder().Build(), [packagedDatabase]);
+        var packagedDisabled = RelaxKonOS.Server.Startup.ServerModules.Create(config, [packagedDatabase]);
+        if (!packagedEnabled.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.DatabaseId)
             || !packagedEnabled.Capabilities.Contains(ServerCapabilities.Database)
-            || packagedDisabled.IsEnabled(ServerModules.DatabaseId)
+            || packagedDisabled.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.DatabaseId)
             || packagedDisabled.Capabilities.Contains(ServerCapabilities.Database))
             throw new InvalidOperationException("An installed database ModuleHost must share the database module switch and capability.");
 

@@ -1,5 +1,4 @@
 using System.Windows.Input;
-using RelaxKonOS.App.Settings.Views;
 using Avalonia.Threading;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -9,6 +8,7 @@ using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Protocol.Identity;
 using QRCoder;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 

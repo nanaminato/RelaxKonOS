@@ -1,8 +1,11 @@
-using RelaxKonOS.Protocol.Privileged;
 using System.Text;
 using RelaxKonOS.ManagedRuntimes.ComponentPackages;
 using RelaxKonOS.ManagedRuntimes.PostgreSql;
 using RelaxKonOS.Protocol.Databases;
+using RelaxKonOS.Protocol.Privileged;
+
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private static async Task PgVerifyMajorPackages(RelaxKonOS.Protocol.ManagedRuntimes.ComponentPackageTarget target)
@@ -19,7 +22,7 @@ public static partial class PrivilegedOperationExecutor
     private static async Task PgMajorPreflight(PgLedger l, PostgreSqlMaintenanceCommand c)
     {
         if(!PostgreSqlMaintenanceValidation.Valid(c)||l.Instance!=c.InstanceId||l.Revision!=c.ExpectedRevision
-            ||l.PackageRemoved||l.DataDeleted||l.Package?.Version!="16.15-0ubuntu0.24.04.1"||PgMajor(l)!=16||l.RemoteAccess is not null)
+           ||l.PackageRemoved||l.DataDeleted||l.Package?.Version!="16.15-0ubuntu0.24.04.1"||PgMajor(l)!=16||l.RemoteAccess is not null)
             throw new PgFailure("database.migration_invalid");
         await PgVerifyPackage(l);await PgVerifyConfiguration(l);await PgExclusiveInstance(l);
         if((l.Backups?.Count??0)>=8)throw new PgFailure("database.backup_capacity");

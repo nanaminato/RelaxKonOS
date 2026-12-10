@@ -1,16 +1,13 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text.Json;
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
-using RelaxKonOS.Protocol.AppSettings;
-using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Git;
-using RelaxKonOS.Protocol.Privileged;
-using RelaxKonOS.Protocol.UserExecution;
+using RelaxKonOS.ServerModule.Git.Contracts;
 
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git;
 
 /// <summary>Singleton service that invokes the host git CLI and manages repository registrations.
 /// Write operations are serialized per-repository via SemaphoreSlim to avoid index.lock conflicts.

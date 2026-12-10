@@ -2,6 +2,7 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Firewall;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.ServerModule.Firewall.Contracts;
 
 namespace RelaxKonOS.Server.Startup.Modules;
 

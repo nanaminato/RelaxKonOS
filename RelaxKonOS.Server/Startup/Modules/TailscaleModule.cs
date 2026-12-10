@@ -2,6 +2,7 @@ using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Tailscale;
 using RelaxKonOS.Server.Tailscale;
+using RelaxKonOS.ServerModule.Tailscale.Contracts;
 
 namespace RelaxKonOS.Server.Startup.Modules;
 

@@ -1,7 +1,8 @@
 using System.Buffers;
 using System.Text.Json;
+using RelaxKonOS.ServerModule.Proxy.Contracts;
 
-namespace RelaxKonOS.Server.Proxy.Mihomo;
+namespace RelaxKonOS.ServerModule.Proxy;
 
 /// <summary>Validates one finite controller snapshot and projects at most its first 2,000 records.</summary>
 public sealed class MihomoConnectionSnapshotReader(Action<ProxyConnectionSnapshotEntry>? project, bool statisticsOnly) : IProxyConnectionSnapshotReader

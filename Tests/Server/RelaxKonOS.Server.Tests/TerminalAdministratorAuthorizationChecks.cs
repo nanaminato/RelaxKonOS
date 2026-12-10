@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Terminal;
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using Microsoft.AspNetCore.SignalR;

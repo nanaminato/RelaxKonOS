@@ -1,3 +1,5 @@
+using RelaxKonOS.ServerModule.Docker.Contracts;
+
 internal static partial class DockerChecks
 {
     internal static void VerifyComposeSubsetValidation()

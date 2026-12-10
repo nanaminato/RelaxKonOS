@@ -2,7 +2,7 @@ using System.Text.Json;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.UserExecution;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 
 namespace RelaxKonOS.Server.Startup;
 

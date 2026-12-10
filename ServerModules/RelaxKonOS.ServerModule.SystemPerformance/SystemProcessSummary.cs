@@ -1,9 +1,9 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Diagnostics;
 
-namespace RelaxKonOS.Server.SystemPerformance;
+namespace RelaxKonOS.ServerModule.SystemPerformance;
 
 /// <summary>供性能采样器显示的系统级进程摘要；单个受保护进程不可读时仍保留其他进程的统计。</summary>
 internal static class SystemProcessSummary

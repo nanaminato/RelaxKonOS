@@ -1,5 +1,6 @@
-using RelaxKonOS.Server.Endpoints;
-namespace RelaxKonOS.Server.Git;
+using RelaxKonOS.ServerModule.Abstractions;
+
+namespace RelaxKonOS.ServerModule.Git.Contracts;
 
 public sealed class GitBuildOptions
 {

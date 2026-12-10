@@ -1,4 +1,3 @@
-using RelaxKonOS.Server.Terminal;
 using RoyalTerminal.Terminal;
 
 namespace RelaxKonOS.ServerModule.Terminal.Execution;

@@ -24,7 +24,7 @@ internal sealed class NginxCertificateRenewalCoordinator(CertificateOperationSto
                 if (pending.Count != 0)
                 {
                     delay = TimeSpan.FromSeconds(2);
-                    using var lease = await leases.AcquireAsync(ServerModules.WebServerId, stoppingToken);
+                    using var lease = await leases.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.WebServerId, stoppingToken);
                     using var stopping = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, lease.Stopping);
                     foreach (var renewal in pending)
                         await ReconcileAsync(renewal, stopping.Token);

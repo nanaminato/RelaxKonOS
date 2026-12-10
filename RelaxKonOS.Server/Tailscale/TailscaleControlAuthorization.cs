@@ -2,6 +2,7 @@ using System.Security.Claims;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Tailscale;
 using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.ServerModule.Tailscale.Contracts;
 
 namespace RelaxKonOS.Server.Tailscale;
 

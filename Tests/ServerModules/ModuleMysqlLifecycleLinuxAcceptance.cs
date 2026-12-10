@@ -23,7 +23,7 @@ internal static class ModuleMysqlLifecycleLinuxAcceptance
     private const string Scope = "mysql-acceptance";
     private const string BackupRef = "pre-uninstall";
     private const string Content = "[mysqld]\nmax_connections=123\n";
-    private static readonly modulehelper::PrivilegedOperationPolicy HelperPolicy = new([], [], [], [], null);
+    private static readonly modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationPolicy HelperPolicy = new([], [], [], [], null);
 
     internal static async Task RunAsync(string[] args, Action<bool, string> check)
     {
@@ -133,7 +133,7 @@ internal static class ModuleMysqlLifecycleLinuxAcceptance
     }
 
     private static Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request) =>
-        modulehelper::PrivilegedOperationExecutor.ExecuteAsync(request, HelperPolicy);
+        modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationExecutor.ExecuteAsync(request, HelperPolicy);
 
     private static async Task WritePolicyAsync()
     {

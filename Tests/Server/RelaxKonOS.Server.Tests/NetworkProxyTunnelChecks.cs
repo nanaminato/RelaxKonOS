@@ -1,3 +1,5 @@
+using RelaxKonOS.ServerModule.Proxy.Contracts;
+using RelaxKonOS.ServerModule.Tunnels.Contracts;
 using RelaxKonOS.ServerModule.Tunnels;
 using RelaxKonOS.Protocol.Proxy;
 internal static class NetworkProxyTunnelChecks

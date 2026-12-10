@@ -2,8 +2,9 @@ using System.Net;
 using System.Text.RegularExpressions;
 using RelaxKonOS.Protocol.Firewall;
 using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.ServerModule.Firewall.Contracts;
 
-namespace RelaxKonOS.Server.Firewall;
+namespace RelaxKonOS.ServerModule.Firewall;
 
 /// <summary>Linux-only, injection-safe facade over the root-owned UFW helper.</summary>
 internal sealed class LinuxUfwFirewallService : IHostFirewallService

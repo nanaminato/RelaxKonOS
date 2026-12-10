@@ -117,15 +117,15 @@ RelaxKonOS.Server modules sign-catalog --payload <合并后的JSON> --policy <�
 | 模块 ID | 目录 | 入口类型 | 能力 |
 | --- | --- | --- | --- |
 | `relaxkonos.tailscale` | `Tailscale` | `RelaxKonOS.ServerModule.Tailscale.TailscaleExecution` | `server.tailscale` |
-| `relaxkonos.firewall` | `Firewall` | `RelaxKonOS.Server.Firewall.FirewallExecutionModule` | `server.firewall` |
-| `relaxkonos.git` | `Git` | `RelaxKonOS.Server.Git.GitExecutionModule` | `server.git` |
-| `relaxkonos.docker` | `Docker` | `RelaxKonOS.Server.Docker.DockerComposeExecutor` | `server.docker` |
-| `relaxkonos.application-deployments` | `ApplicationDeployments` | `RelaxKonOS.Server.ApplicationDeployments.ApplicationArchiveExtractor` | `server.application-deployments` |
-| `relaxkonos.webserver` | `WebServer` | `RelaxKonOS.Server.WebsitePublishing.WebsitePublicationExecutor` | `server.web-server` |
-| `relaxkonos.certificates` | `Certificates` | `RelaxKonOS.Server.Certificate.AnvilAcmeExecutor` | `server.certificates` |
-| `relaxkonos.proxy` | `Proxy` | `RelaxKonOS.Server.Proxy.ProxyOverviewExecutor` | `server.proxy,server.gateway-proxy,server.proxy-server` |
+| `relaxkonos.firewall` | `Firewall` | `RelaxKonOS.ServerModule.Firewall.FirewallExecutionModule` | `server.firewall` |
+| `relaxkonos.git` | `Git` | `RelaxKonOS.ServerModule.Git.GitExecutionModule` | `server.git` |
+| `relaxkonos.docker` | `Docker` | `RelaxKonOS.ServerModule.Docker.DockerComposeExecutor` | `server.docker` |
+| `relaxkonos.application-deployments` | `ApplicationDeployments` | `RelaxKonOS.ServerModule.ApplicationDeployments.ApplicationArchiveExtractor` | `server.application-deployments` |
+| `relaxkonos.webserver` | `WebServer` | `RelaxKonOS.ServerModule.WebServer.WebsitePublicationExecutor` | `server.web-server` |
+| `relaxkonos.certificates` | `Certificates` | `RelaxKonOS.ServerModule.Certificates.AnvilAcmeExecutor` | `server.certificates` |
+| `relaxkonos.proxy` | `Proxy` | `RelaxKonOS.ServerModule.Proxy.ProxyOverviewExecutor` | `server.proxy,server.gateway-proxy,server.proxy-server` |
 | `relaxkonos.tunnels` | `Tunnels` | `RelaxKonOS.ServerModule.Tunnels.TunnelExecution` | `server.tunnels` |
-| `relaxkonos.system-performance` | `SystemPerformance` | `RelaxKonOS.Server.SystemPerformance.WindowsPerformanceSource`（Windows）或 `RelaxKonOS.Server.SystemPerformance.LinuxPerformanceSource`（Linux） | `server.metrics,server.processes` |
+| `relaxkonos.system-performance` | `SystemPerformance` | `RelaxKonOS.ServerModule.SystemPerformance.WindowsPerformanceSource`（Windows）或 `RelaxKonOS.ServerModule.SystemPerformance.LinuxPerformanceSource`（Linux） | `server.metrics,server.processes` |
 | `relaxkonos.terminal` | `Terminal` | `RelaxKonOS.ServerModule.Terminal.Execution.LocalTerminalPtyFactory` | `server.terminal` |
 
 入口程序集文件名为 `RelaxKonOS.ServerModule.<目录>.dll`，Terminal 使用 `RelaxKonOS.ServerModule.Terminal.Execution.dll`。Terminal 的 Hub、授权和会话驻留由 Core 处理。Core 和 Helper 各自随发行物提供 PTY 原语和用户执行 worker。Git 的 `capabilityContractVersions` 必须声明当前 `GitApiRoutes.CapabilityContractVersion`。Web Server 的依赖声明必须包含 `relaxkonos.certificates` 的受支持版本区间。Certificates 的发布目录须包含 `Certify.ACME.Anvil.dll`、`BouncyCastle.Cryptography.dll` 和 `Newtonsoft.Json.dll`。这些执行包的版本切换在 Core 重启时生效。离线 CLI 对这些官方执行包在归档和签名前执行与安装相同的入口契约检查。

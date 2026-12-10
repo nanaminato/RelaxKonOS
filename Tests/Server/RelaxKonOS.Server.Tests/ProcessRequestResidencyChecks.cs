@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -22,7 +23,7 @@ internal static class ProcessRequestResidencyChecks
         {
             f.Transport.Snapshot.TrySetResult(Snapshot());
             var first = await f.Sampler.QueryAsync(1, 50, null, null, true, elevated: true);
-            Check(first.TotalCount == 1 && f.Source.Acquired == 1 && f.Transport.SnapshotCalls == 1 && f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 0,
+            Check(first.TotalCount == 1 && f.Source.Acquired == 1 && f.Transport.SnapshotCalls == 1 && f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 0,
                 "Administrator snapshot uses real protection through materialization and returns its lease");
             var cached = await f.Sampler.QueryAsync(1, 50, null, null, true, elevated: true);
             Check(cached.SampledAt == first.SampledAt && f.Source.Acquired == 2 && f.Transport.SnapshotCalls == 1,
@@ -41,11 +42,11 @@ internal static class ProcessRequestResidencyChecks
             var first = f.Sampler.QueryAsync(1, 50, null, null, true, elevated: true);
             using var queuedCt = new CancellationTokenSource();
             var waiting = f.Sampler.QueryAsync(1, 50, null, null, true, elevated: true, queuedCt.Token);
-            Check(f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 2 && f.Transport.SnapshotCalls == 1,
+            Check(f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 2 && f.Transport.SnapshotCalls == 1,
                 "Waiting for the existing snapshot gate is also covered by a real lease");
             queuedCt.Cancel();
             try { await waiting; throw new Exception("Waiting query cancellation ignored"); } catch (OperationCanceledException) { }
-            Check(f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1 && f.Transport.SnapshotCalls == 1,
+            Check(f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1 && f.Transport.SnapshotCalls == 1,
                 "Cancelling a cache-gate waiter returns only its own lease without starting a second collection");
             f.Transport.Snapshot.TrySetResult(Snapshot()); await first;
         }
@@ -53,7 +54,7 @@ internal static class ProcessRequestResidencyChecks
         using (var client = new CancellationTokenSource())
         {
             var query = f.Sampler.QueryAsync(1, 50, null, null, true, elevated: true, client.Token);
-            Check(f.Transport.SnapshotToken == client.Token && f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(f.Transport.SnapshotToken == client.Token && f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Snapshot transport keeps the original request cancellation token and a real work lease");
             var ownerStop = f.Sampler.StopAsync(default);
             var coordinatorStop = f.Coordinator.DisposeAsync().AsTask(); client.Cancel();
@@ -66,13 +67,13 @@ internal static class ProcessRequestResidencyChecks
             {
                 budget.Cancel();
                 try { await f.Sampler.StopAsync(budget.Token); throw new Exception("Stop cancellation ignored"); } catch (OperationCanceledException) { }
-                Check(f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
+                Check(f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
                     "Cancelling stop wait cannot release a still-running query lease");
             }
             f.Transport.Snapshot.TrySetResult(Snapshot());
             try { await query; throw new Exception("Cancelled snapshot returned success"); } catch (OperationCanceledException) { }
             await Task.WhenAll(ownerStop, coordinatorStop).WaitAsync(TimeSpan.FromSeconds(5));
-            Check(f.Sampler.CachedProcessCounts == (0, 0) && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(f.Sampler.CachedProcessCounts == (0, 0) && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Cancelled snapshot never populates cache and actual completion precedes final cleanup");
         }
         await using (var f = new Fixture())
@@ -81,7 +82,7 @@ internal static class ProcessRequestResidencyChecks
             var start = DateTimeOffset.UtcNow.AddTicks(123);
             var kill = f.Sampler.KillAsync(123, start, elevated: true, client.Token);
             Check(f.Transport.TerminateRequest is { ProcessId: 123 } request && request.ProcessExpectedStartTime == start
-                && f.Transport.TerminateToken == client.Token && f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
+                && f.Transport.TerminateToken == client.Token && f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
                 "Termination retains exact PID/start time and original cancellation semantics under a real lease");
             var ownerStop = f.Sampler.StopAsync(default); var coordinatorStop = f.Coordinator.DisposeAsync().AsTask(); client.Cancel();
             Check(!kill.IsCompleted && !ownerStop.IsCompleted && !coordinatorStop.IsCompleted,
@@ -90,13 +91,13 @@ internal static class ProcessRequestResidencyChecks
             f.Transport.Terminated.TrySetResult(new(true, ProcessTermination: unknown));
             Check(await kill == unknown, "Unverified termination receipt is preserved instead of fabricated success or automatic replay");
             await Task.WhenAll(ownerStop, coordinatorStop).WaitAsync(TimeSpan.FromSeconds(5));
-            Check(f.Transport.TerminateCalls == 1 && f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 0,
+            Check(f.Transport.TerminateCalls == 1 && f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 0,
                 "Termination is issued once and the lease ends only after receipt and cache invalidation");
         }
         await using (var f = new Fixture())
         {
             var kill = f.Sampler.KillAsync(456, DateTimeOffset.UtcNow);
-            Check(f.Control.Kills == 1 && f.Transport.TerminateCalls == 0 && f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(f.Control.Kills == 1 && f.Transport.TerminateCalls == 0 && f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Ordinary termination uses only its existing control port and receives the same module protection");
             var stop = f.Sampler.StopAsync(default);
             f.Control.Result.TrySetResult(new(false, true, "process.permission_denied", null));
@@ -139,7 +140,7 @@ internal static class ProcessRequestResidencyChecks
         internal Fixture()
         {
             var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders();
-            var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.SystemPerformanceId });
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId });
             modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
             _app = builder.Build(); Source = new(_app.Services.GetRequiredService<ISystemPerformanceWorkLeaseSource>());
             Sampler = new(Control, new SystemMode(), Transport, Source);

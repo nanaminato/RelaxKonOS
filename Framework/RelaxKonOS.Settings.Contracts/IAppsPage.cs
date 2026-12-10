@@ -3,7 +3,7 @@ using System.Windows.Input;
 using Avalonia.Media;
 using RelaxKonOS.Core.Applications;
 
-namespace RelaxKonOS.App.Settings.Views;
+namespace RelaxKonOS.Settings.Contracts;
 
 public interface IApplicationDetailPage
 {

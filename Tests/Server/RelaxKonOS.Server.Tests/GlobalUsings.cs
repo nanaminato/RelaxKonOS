@@ -35,7 +35,7 @@ global using RelaxKonOS.Server.Runtimes;
 global using RelaxKonOS.Server.Installations;
 global using RelaxKonOS.Server.Secrets;
 global using RelaxKonOS.Server.WebServer;
-global using RelaxKonOS.Server.ConfigurationRegistry;
+global using RelaxKonOS.Server.Registry;
 global using RelaxKonOS.Protocol.Registry;
 global using RelaxKonOS.Protocol.Proxy;
 global using RelaxKonOS.Protocol.Files;

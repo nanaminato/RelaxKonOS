@@ -1,10 +1,10 @@
-using Microsoft.Extensions.Hosting;
+using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Hosting;
 using RelaxKonOS.Protocol.Tailscale;
-using System.Text.Json;
 
-namespace RelaxKonOS.Server.Tailscale;
+namespace RelaxKonOS.ServerModule.Tailscale;
 
 /// <summary>Encrypted login plans survive module eviction and Server restart; they are not host facts.</summary>
 public sealed class TailscaleLoginJournal

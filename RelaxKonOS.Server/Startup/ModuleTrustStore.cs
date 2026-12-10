@@ -1,5 +1,5 @@
 using System.Text.Json;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 
 namespace RelaxKonOS.Server.Startup;
 

@@ -6,7 +6,7 @@ using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Storage.Sqlite;
 
-namespace RelaxKonOS.Server.ConfigurationRegistry;
+namespace RelaxKonOS.Server.Registry;
 
 /// <summary>
 /// The configuration registry's authoritative runtime copy. Reads and mutations are served

@@ -5,10 +5,12 @@ using System.Text;
 using System.Text.Json;
 using Certify.ACME.Anvil;
 using Certify.ACME.Anvil.Acme;
-using RelaxKonOS.Protocol.Certificates;
 using Microsoft.Extensions.Logging;
+using RelaxKonOS.Protocol.Certificates;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
+using AcmeRenewalWindow = RelaxKonOS.ServerModule.Certificates.Contracts.AcmeRenewalWindow;
 
-namespace RelaxKonOS.Server.Certificate;
+namespace RelaxKonOS.ServerModule.Certificates;
 
 /// <summary>ACME v2 adapter. Anvil types are confined here so the manager and API remain SDK-independent.</summary>
 public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) : IAcmeService, IAcmeRenewalInfoProvider, IDisposable

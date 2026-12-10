@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using Avalonia.Media;
 
-namespace RelaxKonOS.App.Settings.Views;
+namespace RelaxKonOS.Settings.Contracts;
 
 public interface IPersonalizationOverview : INotifyPropertyChanged
 {

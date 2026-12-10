@@ -1,9 +1,9 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:models="clr-namespace:RelaxKonOS.App.Settings;assembly=RelaxKonOS.Settings.Contracts"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:RelaxKonOS.App.Settings.Views"
+             xmlns:contracts="clr-namespace:RelaxKonOS.Settings.Contracts;assembly=RelaxKonOS.Settings.Contracts"
              x:Class="RelaxKonOS.App.Settings.Views.SettingsHomePageView"
-             x:DataType="models:SettingsHomePageContent">
+             x:DataType="contracts:SettingsHomePageContent">
     <UserControl.Styles>
         <Style Selector="Button.settings-link">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -20,7 +20,7 @@
         </Style>
     </UserControl.Styles>
     <UserControl.Resources>
-        <DataTemplate x:Key="RouteTemplate" x:DataType="models:SettingsPageModel">
+        <DataTemplate x:Key="RouteTemplate" x:DataType="contracts:SettingsPageModel">
             <Button Classes="settings-link" Margin="0,0,0,8" Tag="{Binding Route}" Click="OnRouteClick">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
                     <Viewbox Width="22" Height="22" Stretch="Uniform" VerticalAlignment="Center">

@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
@@ -8,7 +8,7 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 internal sealed class ApplicationArchiveExecution(Func<string> resolvePath)
 {
     internal const string AssemblyFile = "RelaxKonOS.ServerModule.ApplicationDeployments.dll";
-    internal const string EntryType = "RelaxKonOS.Server.ApplicationDeployments.ApplicationArchiveExtractor";
+    internal const string EntryType = "RelaxKonOS.ServerModule.ApplicationDeployments.ApplicationArchiveExtractor";
     private static string BundledPath => Path.Combine(AppContext.BaseDirectory, "Modules", "ApplicationDeployments", AssemblyFile);
     internal static bool BundledAvailable => File.Exists(BundledPath);
     internal static ApplicationArchiveExecution Bundled { get; } = new(() => BundledPath);

@@ -1,7 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
-namespace RelaxKonOS.App.Settings.Views;
+namespace RelaxKonOS.Settings.Contracts;
 
 public abstract partial class AppPermissionEditor(
     string appId,

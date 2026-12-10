@@ -1,6 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
-using RelaxKonOS.Client.Services.AppPackages;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Client.Services.Developer;
 using RelaxKonOS.Client.Services.Modules;
 using RelaxKonOS.Core.Applications;
@@ -64,7 +64,7 @@ internal static class OfficialDesktopModuleContractChecks
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root.FullName });
             using var services = new ServiceCollection().BuildServiceProvider();
-            var modules = ServerModules.CreateManaged(new HashSet<string>());
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string>());
             var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
             return (await modules.DescribeAsync(services, context, default))
                 .ToDictionary(module => module.Id, StringComparer.Ordinal);

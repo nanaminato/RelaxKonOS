@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Settings;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.Tailscale.Contracts;
 
 namespace RelaxKonOS.Server.Tailscale;
 

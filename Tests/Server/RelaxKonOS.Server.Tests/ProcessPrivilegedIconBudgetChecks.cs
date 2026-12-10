@@ -1,3 +1,4 @@
+using RelaxKonOS.PrivilegedHelper;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -79,11 +80,11 @@ internal static class ProcessPrivilegedIconBudgetChecks
         internal readonly Transport Transport = new();
         internal ModuleResidencyCoordinator Coordinator => _app.Services.GetRequiredService<ModuleResidencyCoordinator>();
         internal ProcessSampler Sampler => _app.Services.GetRequiredService<ProcessSampler>();
-        internal int Active => Coordinator.Describe(ServerModules.SystemPerformanceId)?.ActiveLeases ?? 0;
+        internal int Active => Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)?.ActiveLeases ?? 0;
         internal Fixture()
         {
             var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders();
-            var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.SystemPerformanceId });
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId });
             modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
             builder.Services.AddSingleton(services => new ProcessSampler(null!, null!, Transport, services.GetRequiredService<ISystemPerformanceWorkLeaseSource>()));
             _app = builder.Build();

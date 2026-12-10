@@ -1,5 +1,6 @@
 using System.IO.Enumeration;
 using System.Net;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Docker;
 

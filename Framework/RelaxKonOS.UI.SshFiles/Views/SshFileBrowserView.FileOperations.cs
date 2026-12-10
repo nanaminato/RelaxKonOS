@@ -1,12 +1,12 @@
-using RelaxKonOS.AppSDK;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Platform.Storage;
 using Avalonia.Interactivity;
-using Avalonia.VisualTree;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using RelaxKonOS.AppSDK;
 
-namespace RelaxKonOS.UI.SshFiles;
+namespace RelaxKonOS.UI.SshFiles.Views;
 
 internal partial class SshFileBrowserView
 {
@@ -65,7 +65,7 @@ internal partial class SshFileBrowserView
         return Task.CompletedTask;
     }
 
-    private TextBox? FindRenameEditor(SshFileEntry entry) => EntriesHost.GetVisualDescendants()
+    private TextBox? FindRenameEditor(SshFileEntry entry) => VisualExtensions.GetVisualDescendants(EntriesHost)
         .OfType<TextBox>().FirstOrDefault(editor => editor.Classes.Contains("inline-rename")
             && ReferenceEquals(editor.DataContext, entry) && editor.IsEffectivelyVisible);
 

@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.Privileged;
 
-namespace RelaxKonOS.Server.WebServer;
+namespace RelaxKonOS.ServerModule.WebServer.Contracts;
 
 public interface INginxLifecycleExecutor
 {

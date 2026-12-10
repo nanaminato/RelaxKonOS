@@ -1,3 +1,4 @@
+using RelaxKonOS.Settings.Contracts;
 using RelaxKonOS.UI.ServerInstallation;
 using RelaxKonOS.Protocol.TaskOrchestration;
 using RelaxKonOS.App.ComponentCenter;
@@ -85,7 +86,7 @@ internal static class SettingsWindowChecks
             .AddSingleton<IRemoteDockerClient>(DispatchProxy.Create<IRemoteDockerClient, UnusedPreviewServices>()).BuildServiceProvider();
         typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, services);
         var memory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "usage.json"));
-        ExternalAppContextFactory CreateFactory(RelaxKonOS.App.Settings.ISettingsWindow workspace, IComponentCenterWorkspace? centerWorkspace,
+        ExternalAppContextFactory CreateFactory(RelaxKonOS.Settings.Contracts.ISettingsWindow workspace, IComponentCenterWorkspace? centerWorkspace,
             IServerCenterPackageWorkspace? serverCenterHost = null) =>
             new(null!, null!, localization, settings, null!, session,
             null!, windows, null!, new RelaxKonOS.Client.Apps.Explorer.ExplorerClient(http, session, memory),
@@ -143,12 +144,12 @@ internal static class SettingsWindowChecks
             && !OfficialDesktopPackages.OwnsShellRoute("relaxkonos.other", official, settingsUri)
             && !OfficialDesktopPackages.OwnsShellRoute(settingsManifest.Id.Value, official, new Uri("relaxkonos://applications/home")),
             "The official Settings package's Shell route ownership was not scoped to its ID, origin and host.");
-        var capability = ((RelaxKonOS.App.Settings.ISettingsPackageContext)
+        var capability = ((RelaxKonOS.Settings.Contracts.ISettingsPackageContext)
             factory.CreateForInstalledPackage(settingsManifest, official, packageLifetime.Token, null, null)).SettingsWindow;
         Check(capability is not null, "Official Settings did not receive the workspace capability.");
-        Check(((RelaxKonOS.App.Settings.ISettingsPackageContext)factory.Create(settingsManifest)).SettingsWindow is null
-            && ((RelaxKonOS.App.Settings.ISettingsPackageContext)factory.CreateForInstalledPackage(settingsManifest, local, default, null, null)).SettingsWindow is null
-            && ((RelaxKonOS.App.Settings.ISettingsPackageContext)factory.CreateForInstalledPackage(
+        Check(((RelaxKonOS.Settings.Contracts.ISettingsPackageContext)factory.Create(settingsManifest)).SettingsWindow is null
+            && ((RelaxKonOS.Settings.Contracts.ISettingsPackageContext)factory.CreateForInstalledPackage(settingsManifest, local, default, null, null)).SettingsWindow is null
+            && ((RelaxKonOS.Settings.Contracts.ISettingsPackageContext)factory.CreateForInstalledPackage(
                 settingsManifest with { Id = new AppId("relaxkonos.other") }, official, default, null, null)).SettingsWindow is null,
             "A workspace capability was exposed outside official Settings package activation.");
         packageLifetime.Cancel();
@@ -1062,7 +1063,7 @@ internal static class SettingsWindowChecks
     }
 
     private static void CheckInstalledPackage(string source, RelaxKonOS.WindowManager.WindowManager windows,
-        ApplicationManager applications, Func<RelaxKonOS.App.Settings.ISettingsWindow, ExternalAppContextFactory> createFactory,
+        ApplicationManager applications, Func<RelaxKonOS.Settings.Contracts.ISettingsWindow, ExternalAppContextFactory> createFactory,
         IServiceCollection hostServices)
     {
         var drive = new RelaxKonOS.Client.Services.VirtualSystemDrive.VirtualSystemDrive(
@@ -1071,9 +1072,9 @@ internal static class SettingsWindowChecks
         var diagnostics = new RoappCatalogChecks.Diagnostics();
         DeveloperPackageManager? packages = null;
         using var host = hostServices.AddSingleton(_ => packages!)
-            .AddSingleton<RelaxKonOS.App.Settings.ISettingsWindow, RelaxKonOS.Client.Apps.Settings.SettingsWindow>()
+            .AddSingleton<RelaxKonOS.Settings.Contracts.ISettingsWindow, RelaxKonOS.Client.Apps.Settings.SettingsWindow>()
             .BuildServiceProvider();
-        var factory = createFactory(host.GetRequiredService<RelaxKonOS.App.Settings.ISettingsWindow>());
+        var factory = createFactory(host.GetRequiredService<RelaxKonOS.Settings.Contracts.ISettingsWindow>());
         packages = new DeveloperPackageManager(applications, factory, windows, permissions, diagnostics, drive, source);
         const string id = "relaxkonos.settings";
         var path = Path.Combine(source, id + ".roapp");

@@ -1,3 +1,5 @@
+using RelaxKonOS.PrivilegedHelper;
+using RelaxKonOS.ServerModule.Terminal;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
@@ -10,7 +12,7 @@ using RelaxKonOS.Protocol.Registry;
 using RelaxKonOS.Protocol.Settings;
 using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.Protocol.Workspace;
-using RelaxKonOS.Server.ConfigurationRegistry;
+using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Hubs;

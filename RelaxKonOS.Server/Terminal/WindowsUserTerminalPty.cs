@@ -3,6 +3,7 @@ using System.Text;
 using RelaxKonOS.Protocol.Observability;
 using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.Server.UserExecution;
+using RelaxKonOS.ServerModule.Terminal;
 using RoyalTerminal.Terminal;
 
 namespace RelaxKonOS.Server.Terminal;

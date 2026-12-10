@@ -1,4 +1,4 @@
-namespace RelaxKonOS.Server.Proxy;
+namespace RelaxKonOS.ServerModule.Proxy.Contracts;
 
 /// <summary>Decodes and converts a body already opened and authorized by the Host.</summary>
 public interface IProxySubscriptionNormalizer

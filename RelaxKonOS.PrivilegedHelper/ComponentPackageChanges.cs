@@ -3,6 +3,8 @@ using RelaxKonOS.ManagedRuntimes.ComponentPackages;
 using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Protocol.Privileged;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private sealed record PackageChangeReceipt(Guid OperationId, ComponentPackageChange Change,
@@ -15,11 +17,11 @@ public static partial class PrivilegedOperationExecutor
         if (new FileInfo(path).Length > 262144) throw new IOException("Invalid package change receipt.");
         var result = JsonSerializer.Deserialize<PackageChangeReceipt>(File.ReadAllBytes(path)) ?? throw new IOException("Invalid package change receipt.");
         if (result.OperationId == Guid.Empty || !PackageIdentityPolicy.Valid(result.Change.InstalledPackage)
-            || result.Change.InstalledPackage.PackageName != definition.PackageName
-            || result.ResultIdentity is { } resultIdentity
-                && (resultIdentity.PackageName != definition.PackageName || !PackageIdentityPolicy.Valid(resultIdentity))
-            || result.Change.Change is not (RuntimeChange.Update or RuntimeChange.Uninstall)
-            || result.Change.Change == RuntimeChange.Update && (result.Target?.PackageName != definition.PackageName || !AptPackageResolution.IsUsableExpectation(result.Target)))
+                                             || result.Change.InstalledPackage.PackageName != definition.PackageName
+                                             || result.ResultIdentity is { } resultIdentity
+                                             && (resultIdentity.PackageName != definition.PackageName || !PackageIdentityPolicy.Valid(resultIdentity))
+                                             || result.Change.Change is not (RuntimeChange.Update or RuntimeChange.Uninstall)
+                                             || result.Change.Change == RuntimeChange.Update && (result.Target?.PackageName != definition.PackageName || !AptPackageResolution.IsUsableExpectation(result.Target)))
             throw new IOException("Invalid package change identity.");
         return result;
     }
@@ -43,10 +45,10 @@ public static partial class PrivilegedOperationExecutor
         ComponentPackageTarget? expected, ComponentPackageChange? change, Guid? operationId)
     {
         if (!OperatingSystem.IsLinux() || HostPackageDefinitions.Find(componentId) is not { } definition
-            || change is null || change.Change is not (RuntimeChange.Update or RuntimeChange.Uninstall)
-            || !PackageIdentityPolicy.Valid(change.InstalledPackage) || operationId is null || operationId == Guid.Empty
-            || change.Change == RuntimeChange.Update && (!AptPackageResolution.IsUsableExpectation(expected) || expected!.PackageName != definition.PackageName)
-            || change.InstalledPackage.PackageName != definition.PackageName)
+                                       || change is null || change.Change is not (RuntimeChange.Update or RuntimeChange.Uninstall)
+                                       || !PackageIdentityPolicy.Valid(change.InstalledPackage) || operationId is null || operationId == Guid.Empty
+                                       || change.Change == RuntimeChange.Update && (!AptPackageResolution.IsUsableExpectation(expected) || expected!.PackageName != definition.PackageName)
+                                       || change.InstalledPackage.PackageName != definition.PackageName)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid package change");
         using var nativeGate = definition.ComponentId == ComponentIds.Tailscale
             ? await RelaxKonOS.PrivilegedHelper.TailscaleControlOperations.AcquireLifecycleAsync() : null;
@@ -108,8 +110,8 @@ public static partial class PrivilegedOperationExecutor
         {
             if (definition.Service.Length != 0)
             {
-            var stop = await RunFixedCommandAsync("/usr/bin/systemctl", ["stop", definition.Service], TimeSpan.FromSeconds(90), "package service stop failed");
-            if (!stop.Success) return stop;
+                var stop = await RunFixedCommandAsync("/usr/bin/systemctl", ["stop", definition.Service], TimeSpan.FromSeconds(90), "package service stop failed");
+                if (!stop.Success) return stop;
             }
             // dpkg refuses reverse dependencies and removes only this exact package. Never purge,
             // autoremove or let an APT resolver remove unrelated applications/data.
@@ -129,7 +131,7 @@ public static partial class PrivilegedOperationExecutor
             if (!install.Success) return install;
             var (failure, updated) = await ResolveComponentPackageAsync(definition);
             if (failure is not null || updated?.InstalledVersion != expected.Version
-                || VerifiedPackageExecutable(definition) is not { } executable || !await OwnsPackageServiceAsync(definition))
+                                    || VerifiedPackageExecutable(definition) is not { } executable || !await OwnsPackageServiceAsync(definition))
                 return Fail(65, PrivilegedProblemCode.Conflict, "package update identity mismatch");
             var health = definition.ComponentId switch
             {
@@ -143,13 +145,13 @@ public static partial class PrivilegedOperationExecutor
             if (!health.Success) return health;
             if (definition.Service.Length != 0)
             {
-            var boot = await RunFixedCommandAsync("/usr/bin/systemctl", [wasEnabled ? "enable" : "disable", definition.Service], TimeSpan.FromSeconds(60), "boot state restore failed");
-            if (!boot.Success) return boot;
-            var service = await RunFixedCommandAsync("/usr/bin/systemctl", [wasRunning ? "restart" : "stop", definition.Service], TimeSpan.FromSeconds(90), "service state restore failed");
-            if (!service.Success) return service;
-            var healthState = await RunFixedCommandWithOutputAsync("/usr/bin/systemctl", ["is-active", definition.Service], "service health unavailable");
-            if (wasRunning ? !healthState.Success : healthState.ExitCode != 3 || DecodeUtf8(healthState.OutputBase64) != "inactive")
-                return Fail(65, PrivilegedProblemCode.Conflict, "service health mismatch");
+                var boot = await RunFixedCommandAsync("/usr/bin/systemctl", [wasEnabled ? "enable" : "disable", definition.Service], TimeSpan.FromSeconds(60), "boot state restore failed");
+                if (!boot.Success) return boot;
+                var service = await RunFixedCommandAsync("/usr/bin/systemctl", [wasRunning ? "restart" : "stop", definition.Service], TimeSpan.FromSeconds(90), "service state restore failed");
+                if (!service.Success) return service;
+                var healthState = await RunFixedCommandWithOutputAsync("/usr/bin/systemctl", ["is-active", definition.Service], "service health unavailable");
+                if (wasRunning ? !healthState.Success : healthState.ExitCode != 3 || DecodeUtf8(healthState.OutputBase64) != "inactive")
+                    return Fail(65, PrivilegedProblemCode.Conflict, "service health mismatch");
             }
         }
         var resultIdentity = change.Change == RuntimeChange.Update ? await VerifyInstalledPackageAsync(definition) : null;

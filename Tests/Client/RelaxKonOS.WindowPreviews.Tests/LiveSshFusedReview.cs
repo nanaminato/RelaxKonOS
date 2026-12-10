@@ -1,3 +1,4 @@
+using RelaxKonOS.UI.SshFiles.Views;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
@@ -45,7 +46,7 @@ internal static class LiveSshFusedReview
             await Task.Delay(100, ct);
         var view = (Control)fileWindow.View.Content!;
         var viewType = view.GetType();
-        Require(viewType.FullName == "RelaxKonOS.UI.SshFiles.SshFileBrowserView"
+        Require(viewType.FullName == "RelaxKonOS.UI.SshFiles.Views.SshFileBrowserView"
             && System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(viewType.Assembly)?.IsCollectible == true,
             "SSH Files must launch its installed official package.");
         const BindingFlags internalMember = BindingFlags.Instance | BindingFlags.NonPublic;

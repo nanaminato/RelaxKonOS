@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Hosting;
 using RelaxKonOS.Protocol.Tailscale;
 
-namespace RelaxKonOS.Server.Tailscale;
+namespace RelaxKonOS.ServerModule.Tailscale.Contracts;
 
 public interface ITailscaleExecution
 {

@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using RelaxKonOS.Protocol.Settings;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.App.Settings.Views;
 

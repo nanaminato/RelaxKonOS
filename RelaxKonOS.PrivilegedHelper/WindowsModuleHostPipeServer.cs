@@ -7,7 +7,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using RelaxKonOS.ModuleHost.Protocol;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
@@ -249,7 +249,7 @@ internal sealed class WindowsModuleHostPipeServer(WindowsHelperPipeConfiguration
         var manifest = ModulePackageJson.Read<ModulePackageManifest>(manifestBytes);
         ModulePackageVerifier.ValidateManifest(manifest);
         if (manifest.Runtime != "module-host" || manifest.ModuleId != launch.ModuleId || manifest.Version != launch.Version
-            || manifest.Rid != RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid) throw new InvalidDataException();
+            || manifest.Rid != ModulePackagePlatform.CurrentRid) throw new InvalidDataException();
         var runtime = Path.GetDirectoryName(policy.ExecutablePath)!;
         WindowsModuleHostSecurity.RequireProtected(policy.ExecutablePath);
         WindowsModuleHostSecurity.CreateProtectedDirectory(policy.IsolationRoot);

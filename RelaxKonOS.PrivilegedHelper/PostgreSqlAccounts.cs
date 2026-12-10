@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.ManagedRuntimes.PostgreSql;
+using RelaxKonOS.Protocol.Databases;
+
+namespace RelaxKonOS.PrivilegedHelper;
 
 public static partial class PrivilegedOperationExecutor
 {
@@ -10,12 +12,12 @@ public static partial class PrivilegedOperationExecutor
     private static string PgLiteral(string value) => "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";
     private static string PgOwner(string database) => "rk_owner_" + database;
     private const string PgWitnessSchema = "CREATE SCHEMA IF NOT EXISTS rk_db_control AUTHORIZATION postgres; REVOKE ALL ON SCHEMA rk_db_control FROM PUBLIC; "
-        + "CREATE TABLE IF NOT EXISTS rk_db_control.operations(id uuid PRIMARY KEY, identity text NOT NULL); REVOKE ALL ON rk_db_control.operations FROM PUBLIC; ";
+                                           + "CREATE TABLE IF NOT EXISTS rk_db_control.operations(id uuid PRIMARY KEY, identity text NOT NULL); REVOKE ALL ON rk_db_control.operations FROM PUBLIC; ";
     private static async Task<PgCommandResult> PgSql(PgLedger ledger, string database, string sql, bool allowFailure = false)
     {
         var plan = PostgreSqlInitializationPlanner.Create(ledger.Instance!.Value, ledger.Port, PgMajor(ledger));
         return await PgRun("/usr/sbin/runuser", ["-u", "postgres", "--", PgBin(ledger, "psql"), "-XqAtw", "-v", "ON_ERROR_STOP=1",
-            "-h", plan.SocketDirectory, "-p", ledger.Port.ToString(CultureInfo.InvariantCulture), "-d", database], allowFailure: allowFailure,
+                "-h", plan.SocketDirectory, "-p", ledger.Port.ToString(CultureInfo.InvariantCulture), "-d", database], allowFailure: allowFailure,
             input: "SET log_statement='none'; SET log_min_error_statement='panic'; SET log_min_messages='panic'; SET statement_timeout='30s'; SET lock_timeout='10s';\n" + sql);
     }
     private static async Task<string> PgScalar(PgLedger ledger, string database, string sql) => (await PgSql(ledger, database, sql)).Output.Trim();
@@ -31,8 +33,8 @@ public static partial class PrivilegedOperationExecutor
         if (command.Action == PostgreSqlAccountAction.CreateDatabase)
         {
             if (secrets is not null || ledger.Databases.Any(x => x.Name == command.Database)
-                || await PgScalar(ledger, "postgres", $"SELECT count(*) FROM pg_database WHERE datname={PgLiteral(command.Database)};") != "0"
-                || await PgScalar(ledger, "postgres", $"SELECT count(*) FROM pg_roles WHERE rolname={PgLiteral(PgOwner(command.Database))};") != "0")
+                                    || await PgScalar(ledger, "postgres", $"SELECT count(*) FROM pg_database WHERE datname={PgLiteral(command.Database)};") != "0"
+                                    || await PgScalar(ledger, "postgres", $"SELECT count(*) FROM pg_roles WHERE rolname={PgLiteral(PgOwner(command.Database))};") != "0")
                 throw new PgFailure("database.resource_exists");
             return;
         }
@@ -96,8 +98,8 @@ public static partial class PrivilegedOperationExecutor
     {
         var role = PgId(account); var owner = PgId(database.Owner);
         var sql = $"REVOKE {owner} FROM {role}; REVOKE ALL ON DATABASE {PgId(database.Name)} FROM {role}; GRANT CONNECT ON DATABASE {PgId(database.Name)} TO {role}; "
-            + $"REVOKE ALL ON SCHEMA public,app FROM {role}; REVOKE ALL ON ALL TABLES IN SCHEMA app FROM {role}; REVOKE ALL ON ALL SEQUENCES IN SCHEMA app FROM {role}; REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app FROM {role}; "
-            + $"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA app REVOKE ALL ON TABLES FROM {role}; ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA app REVOKE ALL ON SEQUENCES FROM {role}; ";
+                  + $"REVOKE ALL ON SCHEMA public,app FROM {role}; REVOKE ALL ON ALL TABLES IN SCHEMA app FROM {role}; REVOKE ALL ON ALL SEQUENCES IN SCHEMA app FROM {role}; REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app FROM {role}; "
+                  + $"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA app REVOKE ALL ON TABLES FROM {role}; ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA app REVOKE ALL ON SEQUENCES FROM {role}; ";
         if (permission == PostgreSqlPermission.Migration) return sql + $"GRANT {owner} TO {role} WITH INHERIT FALSE, SET TRUE;";
         sql += $"GRANT USAGE ON SCHEMA app TO {role}; ";
         var tables = permission == PostgreSqlPermission.ReadOnly ? "SELECT" : "SELECT,INSERT,UPDATE,DELETE";
@@ -118,7 +120,7 @@ public static partial class PrivilegedOperationExecutor
                 await PgSql(ledger, "postgres", PgWitnessSchema);
                 ledger = PgPhase(ledger, "OwnerDispatched");
                 await PgSql(ledger, "postgres", "BEGIN; " + $"CREATE ROLE {quotedOwner} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; "
-                    + $"COMMENT ON ROLE {quotedOwner} IS 'RelaxKonOS:{pending.Id}'; " + PgWitness(pending) + " COMMIT;");
+                                                          + $"COMMENT ON ROLE {quotedOwner} IS 'RelaxKonOS:{pending.Id}'; " + PgWitness(pending) + " COMMIT;");
             }
             if (ledger.Pending!.Phase == "OwnerDispatched")
             {
@@ -142,7 +144,7 @@ public static partial class PrivilegedOperationExecutor
                 await PgVerifyDatabase(ledger, ledger.Databases.Single(x => x.Name == command.Database));
                 await PgSql(ledger, "postgres", $"BEGIN; REVOKE ALL ON DATABASE {db} FROM PUBLIC; REVOKE CONNECT,TEMPORARY ON DATABASE postgres,template1 FROM PUBLIC; ALTER DATABASE {db} ALLOW_CONNECTIONS true; COMMIT;");
                 await PgSql(ledger, command.Database, "BEGIN; " + PgWitnessSchema + $"CREATE SCHEMA IF NOT EXISTS app AUTHORIZATION {quotedOwner}; REVOKE ALL ON SCHEMA public,app FROM PUBLIC; "
-                    + $"ALTER DEFAULT PRIVILEGES FOR ROLE {quotedOwner} REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC; ALTER DEFAULT PRIVILEGES FOR ROLE {quotedOwner} REVOKE USAGE ON TYPES FROM PUBLIC; COMMIT;");
+                                                      + $"ALTER DEFAULT PRIVILEGES FOR ROLE {quotedOwner} REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC; ALTER DEFAULT PRIVILEGES FOR ROLE {quotedOwner} REVOKE USAGE ON TYPES FROM PUBLIC; COMMIT;");
                 ledger = PgPhase(ledger, "Verified");
             }
             return ledger;
@@ -182,7 +184,7 @@ public static partial class PrivilegedOperationExecutor
             if (command.Action == PostgreSqlAccountAction.ChangePassword)
             {
                 if (secrets.PreviousPassword is null || secrets.PreviousPassword == secrets.Password
-                    || await PgPasswordConnection(ledger, next, secrets.PreviousPassword)) throw new PgFailure("database.old_password_not_rejected");
+                                                     || await PgPasswordConnection(ledger, next, secrets.PreviousPassword)) throw new PgFailure("database.old_password_not_rejected");
                 if (await PgScalar(ledger, "postgres", $"SELECT rolpassword FROM pg_authid WHERE oid={oid};") != verifier) throw new PgFailure("database.credential_identity_changed");
             }
             ledger = ledger with { Accounts = [.. ledger.Accounts.Where(x => x.Name != next.Name), next] };

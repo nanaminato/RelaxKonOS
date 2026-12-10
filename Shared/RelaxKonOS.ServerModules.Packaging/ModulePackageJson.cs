@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace RelaxKonOS.ModulePackaging;
+namespace RelaxKonOS.ServerModules.Packaging;
 
 public static class ModulePackageJson
 {

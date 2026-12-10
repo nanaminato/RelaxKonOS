@@ -1,13 +1,13 @@
-using RelaxKonOS.UI.FileBrowser;
-using RelaxKonOS.AppSDK;
 using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using RelaxKonOS.AppSDK;
+using RelaxKonOS.UI.FileBrowser;
 
-namespace RelaxKonOS.UI.SshFiles;
+namespace RelaxKonOS.UI.SshFiles.Views;
 
 internal partial class SshFileBrowserView : UserControl
 {

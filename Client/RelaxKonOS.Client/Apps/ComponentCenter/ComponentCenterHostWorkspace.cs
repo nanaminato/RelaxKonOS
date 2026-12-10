@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using RelaxKonOS.Client.Services.Installation;
-using RelaxKonOS.Client.Services.AppPackages;
 using RelaxKonOS.Client.Apps.AppInstaller;
 using RelaxKonOS.Client.Apps.WebServers;
 using Size = RelaxKonOS.Core.Primitives.Size;

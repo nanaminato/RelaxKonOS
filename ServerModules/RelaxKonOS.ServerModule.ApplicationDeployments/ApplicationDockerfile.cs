@@ -1,7 +1,7 @@
 using System.Text;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 
-namespace RelaxKonOS.Server.ApplicationDeployments;
+namespace RelaxKonOS.ServerModule.ApplicationDeployments;
 
 internal static class ApplicationDockerfile
 {

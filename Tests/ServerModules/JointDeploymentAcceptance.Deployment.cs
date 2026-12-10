@@ -21,7 +21,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Hubs;
-using RelaxKonOS.Client.Services.AppPackages;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Client.Services.Auth;
@@ -37,7 +37,7 @@ using RelaxKonOS.Client.Services.VirtualSystemDrive;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.ManagedRuntimes.Catalog;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Protocol.Git;
@@ -83,7 +83,7 @@ internal static partial class JointDeploymentAcceptance
         TestHost? host = null;
         try
         {
-            await PrepareDesktopArchiveAsync(archive, packagePath, optionalModuleId: ServerModules.FirewallId,
+            await PrepareDesktopArchiveAsync(archive, packagePath, optionalModuleId: RelaxKonOS.Server.Startup.ServerModules.FirewallId,
                 capability: ServerCapabilities.Metrics, contractVersion: "2");
             File.Copy(Path.Combine(AppContext.BaseDirectory, "FixtureModule.dll"), Path.Combine(publish, "FixtureModule.dll"));
             using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -693,14 +693,14 @@ internal static partial class JointDeploymentAcceptance
             await packages.UninstallAsync(prerequisiteId);
 
             var activationArchives = bundledModuleArchives.Where(path =>
-                Path.GetFileNameWithoutExtension(path) is ServerModules.FirewallId or ServerModules.GitId
-                    or ServerModules.DatabaseId or ServerModules.DockerId or ServerModules.ApplicationDeploymentsId
+                Path.GetFileNameWithoutExtension(path) is RelaxKonOS.Server.Startup.ServerModules.FirewallId or RelaxKonOS.Server.Startup.ServerModules.GitId
+                    or RelaxKonOS.Server.Startup.ServerModules.DatabaseId or RelaxKonOS.Server.Startup.ServerModules.DockerId or RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId
                     or "relaxkonos.webservers" or "relaxkonos.tunnels" or "relaxkonos.tailscale")
                 .ToDictionary(path => Path.GetFileNameWithoutExtension(path) == "relaxkonos.webservers"
-                    ? ServerModules.WebServerId : Path.GetFileNameWithoutExtension(path), StringComparer.Ordinal);
-            var activationDependencies = new[] { ServerModules.FirewallId, ModuleId }
-                .Concat(new[] { ServerModules.GitId, ServerModules.DatabaseId, ServerModules.DockerId, ServerModules.ApplicationDeploymentsId,
-                        ServerModules.WebServerId, "relaxkonos.tunnels", "relaxkonos.tailscale" }
+                    ? RelaxKonOS.Server.Startup.ServerModules.WebServerId : Path.GetFileNameWithoutExtension(path), StringComparer.Ordinal);
+            var activationDependencies = new[] { RelaxKonOS.Server.Startup.ServerModules.FirewallId, ModuleId }
+                .Concat(new[] { RelaxKonOS.Server.Startup.ServerModules.GitId, RelaxKonOS.Server.Startup.ServerModules.DatabaseId, RelaxKonOS.Server.Startup.ServerModules.DockerId, RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId,
+                        RelaxKonOS.Server.Startup.ServerModules.WebServerId, "relaxkonos.tunnels", "relaxkonos.tailscale" }
                     .Where(activationArchives.ContainsKey));
             foreach (var dependencyId in activationDependencies)
             {
@@ -747,9 +747,9 @@ internal static partial class JointDeploymentAcceptance
                     activationReview.Plan.OrderedReleases.Single(release => release.ActivationOnly)
                         is { Satisfied: false } activation && activation.Package.Id == dependencyId,
                     $"{dependencyId} is reviewed as enable-only without a package download");
-                if (dependencyId == ServerModules.WebServerId)
+                if (dependencyId == RelaxKonOS.Server.Startup.ServerModules.WebServerId)
                     Require(activationReview.Plan.OrderedReleases.Select(release => release.Package.Id)
-                            .SequenceEqual([ServerModules.CertificatesId, ServerModules.WebServerId, activationAppId])
+                            .SequenceEqual([RelaxKonOS.Server.Startup.ServerModules.CertificatesId, RelaxKonOS.Server.Startup.ServerModules.WebServerId, activationAppId])
                         && activationReview.Plan.OrderedReleases[0].Satisfied,
                         "the Web Server Manager review reuses Certificates before activating Web Servers");
                 await ExpectRestartAsync(joint, activationReview);
@@ -779,16 +779,16 @@ internal static partial class JointDeploymentAcceptance
                 var appId = Path.GetFileNameWithoutExtension(bundledArchive);
                 string[] expectedModules = appId switch
                 {
-                    "relaxkonos.certificates" => [ServerModules.CertificatesId],
-                    "relaxkonos.webservers" => [ServerModules.CertificatesId, ServerModules.WebServerId],
-                    "relaxkonos.git" => [ServerModules.GitId],
-                    "relaxkonos.firewall" => [ServerModules.FirewallId],
-                    "relaxkonos.database" => [ServerModules.DatabaseId],
-                    "relaxkonos.docker" => [ServerModules.DockerId],
-                    ServerModules.ApplicationDeploymentsId => [ServerModules.ApplicationDeploymentsId],
+                    "relaxkonos.certificates" => [RelaxKonOS.Server.Startup.ServerModules.CertificatesId],
+                    "relaxkonos.webservers" => [RelaxKonOS.Server.Startup.ServerModules.CertificatesId, RelaxKonOS.Server.Startup.ServerModules.WebServerId],
+                    "relaxkonos.git" => [RelaxKonOS.Server.Startup.ServerModules.GitId],
+                    "relaxkonos.firewall" => [RelaxKonOS.Server.Startup.ServerModules.FirewallId],
+                    "relaxkonos.database" => [RelaxKonOS.Server.Startup.ServerModules.DatabaseId],
+                    "relaxkonos.docker" => [RelaxKonOS.Server.Startup.ServerModules.DockerId],
+                    RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId => [RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId],
                     "relaxkonos.tunnels" => ["relaxkonos.tunnels"],
                     "relaxkonos.tailscale" => ["relaxkonos.tailscale"],
-                    "relaxkonos.proxy" or "relaxkonos.proxy-server" or "relaxkonos.squid" => [ServerModules.ProxyId],
+                    "relaxkonos.proxy" or "relaxkonos.proxy-server" or "relaxkonos.squid" => [RelaxKonOS.Server.Startup.ServerModules.ProxyId],
                     _ => throw new ArgumentException($"Unrecognized bundled-module test package: {appId}"),
                 };
                 var bundledPath = Path.Combine(official, appId + ".roapp");
@@ -816,13 +816,13 @@ internal static partial class JointDeploymentAcceptance
                 Require(installedBundled.Id == appId && applications.IsRegistered(new AppId(appId))
                     && ModulePackageOperationStore.Read(serverRoot).Count == operationsBefore,
                     $"{appId} installs through the coordinator without mutating existing modules");
-                if (expectedModules.Contains(ServerModules.ProxyId))
+                if (expectedModules.Contains(RelaxKonOS.Server.Startup.ServerModules.ProxyId))
                 {
                     proxyDependents.Add(appId);
                 }
                 else
                 {
-                    var directModules = appId == "relaxkonos.webservers" ? [ServerModules.WebServerId] : expectedModules;
+                    var directModules = appId == "relaxkonos.webservers" ? [RelaxKonOS.Server.Startup.ServerModules.WebServerId] : expectedModules;
                     var dependencies = directModules.Select(id => new DeploymentPackageKey(DeploymentPackageKind.ServerModule, id)).ToArray();
                     Require(dependencies.All(key => packages.RequiredBy(key).Contains(appId)),
                         $"{appId} is recorded as a dependent of each directly required module");
@@ -830,12 +830,12 @@ internal static partial class JointDeploymentAcceptance
                     {
                         var moduleClient = new ServerModuleManagementClient(factory.CreateClient("joint-fixture"), auth);
                         var inventory = await moduleClient.ReadAsync();
-                        var desired = inventory.Where(module => module.DesiredEnabled && module.Id != ServerModules.CertificatesId)
+                        var desired = inventory.Where(module => module.DesiredEnabled && module.Id != RelaxKonOS.Server.Startup.ServerModules.CertificatesId)
                             .Select(module => module.Id).Order(StringComparer.Ordinal).ToArray();
                         var disable = await moduleClient.PreviewAsync(new(serviceId, ServerModuleAction.Disable,
-                            [ServerModules.CertificatesId], desired, inventory[0].DesiredRevision!, "verify-webserver-certificate-protection"));
+                            [RelaxKonOS.Server.Startup.ServerModules.CertificatesId], desired, inventory[0].DesiredRevision!, "verify-webserver-certificate-protection"));
                         Require(disable.BlockedBy.Any(blocker => blocker.ProblemCode == "module-dependency-blocked"
-                            && blocker.ModuleId == ServerModules.CertificatesId),
+                            && blocker.ModuleId == RelaxKonOS.Server.Startup.ServerModules.CertificatesId),
                             "the server protects Certificates while Web Servers requires it");
                     }
                     await packages.UninstallAsync(appId);
@@ -845,7 +845,7 @@ internal static partial class JointDeploymentAcceptance
                 }
             }
 
-            var proxyModule = new DeploymentPackageKey(DeploymentPackageKind.ServerModule, ServerModules.ProxyId);
+            var proxyModule = new DeploymentPackageKey(DeploymentPackageKind.ServerModule, RelaxKonOS.Server.Startup.ServerModules.ProxyId);
             if (proxyDependents.Count > 0)
             {
                 Require(packages.RequiredBy(proxyModule).SequenceEqual(proxyDependents.Order(StringComparer.Ordinal)),

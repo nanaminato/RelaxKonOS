@@ -1,4 +1,6 @@
-namespace RelaxKonOS.Server.Proxy;
+using RelaxKonOS.ServerModule.Proxy.Contracts;
+
+namespace RelaxKonOS.ServerModule.Proxy;
 
 public sealed class MihomoDirectPublicationExecutor : IMihomoDirectPublicationExecutor
 {

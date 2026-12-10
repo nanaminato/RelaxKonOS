@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace RelaxKonOS.Server.Terminal;
+namespace RelaxKonOS.ServerModule.Terminal;
 
 /// <summary>Stable observation of an actual direct child; it never sends a signal by PID.</summary>
 internal sealed class LinuxTerminalProcessExit : IDisposable

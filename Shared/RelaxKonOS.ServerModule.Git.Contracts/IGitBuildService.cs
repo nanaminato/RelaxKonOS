@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.Git;
 
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git.Contracts;
 
 /// <summary>
 /// The Git build ledger as the routes see it. The implementation is owned by the module runtime, so the

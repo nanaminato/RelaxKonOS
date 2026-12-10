@@ -1,5 +1,6 @@
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.ServerModule.Firewall.Contracts;
 
 namespace RelaxKonOS.Server.Firewall;
 

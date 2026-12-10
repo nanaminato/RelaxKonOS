@@ -1,6 +1,6 @@
 using System.Net;
 
-namespace RelaxKonOS.Server.Docker;
+namespace RelaxKonOS.ServerModule.Docker.Contracts;
 
 public static class DockerProxyAddress
 {

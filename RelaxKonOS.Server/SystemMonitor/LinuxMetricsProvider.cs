@@ -1,3 +1,4 @@
+using RelaxKonOS.PrivilegedHelper;
 using System.Diagnostics;
 using RelaxKonOS.Protocol.SystemMonitor;
 

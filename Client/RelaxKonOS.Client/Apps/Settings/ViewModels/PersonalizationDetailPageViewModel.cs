@@ -1,5 +1,6 @@
-using RelaxKonOS.App.Settings.Views;
 using RelaxKonOS.Client.Services;
+using RelaxKonOS.Settings.Contracts;
+
 namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 
 /// <summary>Detail routes share one editor and its existing persistence lifecycle.</summary>

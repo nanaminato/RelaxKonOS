@@ -1,4 +1,5 @@
 using System.Runtime.Loader;
+using RelaxKonOS.ServerModule.SystemPerformance.Contracts;
 
 namespace RelaxKonOS.Server.SystemPerformance;
 
@@ -9,8 +10,8 @@ internal static class BundledPerformanceSource
     internal static bool BundledAvailable => File.Exists(AssemblyPath);
 
     internal static string EntryType(bool windows) => windows
-        ? "RelaxKonOS.Server.SystemPerformance.WindowsPerformanceSource"
-        : "RelaxKonOS.Server.SystemPerformance.LinuxPerformanceSource";
+        ? "RelaxKonOS.ServerModule.SystemPerformance.WindowsPerformanceSource"
+        : "RelaxKonOS.ServerModule.SystemPerformance.LinuxPerformanceSource";
 
     internal static ISystemPerformanceSource Create() => Create(AssemblyPath);
 
@@ -20,7 +21,7 @@ internal static class BundledPerformanceSource
         var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
         var type = ReadType(assembly, windows);
         return (ISystemPerformanceSource)(windows ? Activator.CreateInstance(type)
-            : Activator.CreateInstance(type, (Func<int, int>)SystemMonitor.LinuxProcessMetadata.CountThreads))!;
+            : Activator.CreateInstance(type, (Func<int, int>)RelaxKonOS.PrivilegedHelper.LinuxProcessMetadata.CountThreads))!;
     }
 
     internal static void Verify(string path, bool windows)

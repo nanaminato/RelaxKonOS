@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 using System.Net.Security;
 
 internal static class CertificateChecks

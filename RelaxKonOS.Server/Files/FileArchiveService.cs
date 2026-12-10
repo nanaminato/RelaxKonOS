@@ -2,7 +2,7 @@ using System.IO.Compression;
 using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Protocol.UserExecution;
 
-namespace RelaxKonOS.Server.Files;
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>All filesystem access is supplied by the job's authenticated identity adapter.</summary>
 public abstract class ArchiveFileSystem

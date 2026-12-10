@@ -1,8 +1,9 @@
 using System.Security.Claims;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.ServerModule.Abstractions;
 
 namespace RelaxKonOS.Server.Startup;
 

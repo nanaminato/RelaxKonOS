@@ -1,6 +1,7 @@
 using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Protocol.Git;
 using RelaxKonOS.Server.Files;
+using RelaxKonOS.ServerModule.Git.Contracts;
 
 namespace RelaxKonOS.Server.Git;
 

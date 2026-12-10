@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RelaxKonOS.Protocol.ManagedRuntimes;
 
 namespace RelaxKonOS.ManagedRuntimes;
 

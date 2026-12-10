@@ -1,14 +1,15 @@
 using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Text.Json;
+using RelaxKonOS.ServerModule.Proxy.Contracts;
 
 namespace RelaxKonOS.Server.Proxy;
 
 /// <summary>One reusable read generation for the connection parser and the overview executor.</summary>
 internal sealed class ProxyConnectionExecutionGate
 {
-    internal const string OverviewEntryType = "RelaxKonOS.Server.Proxy.ProxyOverviewExecutor";
-    internal const string SnapshotReaderEntryType = "RelaxKonOS.Server.Proxy.Mihomo.MihomoConnectionSnapshotReader";
+    internal const string OverviewEntryType = "RelaxKonOS.ServerModule.Proxy.ProxyOverviewExecutor";
+    internal const string SnapshotReaderEntryType = "RelaxKonOS.ServerModule.Proxy.MihomoConnectionSnapshotReader";
     internal static ProxyConnectionExecutionGate Shared { get; } = new(TimeSpan.FromSeconds(30));
     internal const int MaximumOutstandingGenerations = 4;
     private const int MaximumRecordBytes = 256 * 1024;

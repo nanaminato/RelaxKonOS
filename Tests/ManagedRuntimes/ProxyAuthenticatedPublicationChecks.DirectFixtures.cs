@@ -57,7 +57,7 @@ internal static partial class ProxyAuthenticatedPublicationChecks
         builder.Services.AddSingleton<IServerModeResolver, CompensationHostMode>();
         builder.Services.AddSingleton<IHostElevationSessionStore, MihomoRuntimeHttpChecks.Elevations>();
         builder.Services.AddSingleton<RuntimeCatalogService>(_ => throw new InvalidOperationException("Unexpected catalog resolution."));
-        var ids = new HashSet<string> { ServerModules.ProxyId };
+        var ids = new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ProxyId };
         builder.Services.AddSingleton(services => new ModuleResidencyCoordinator([new ProxyWorkRuntimeFactory()],
             ModuleResidencyOptions.Parse(builder.Configuration, ids, ids), services,
             ServerModuleContext.Create(builder.Configuration, builder.Environment, "private-compensation"),
@@ -96,12 +96,12 @@ internal static partial class ProxyAuthenticatedPublicationChecks
         {
             if (await Task.WhenAny(response, relay.Committed.Task, sending.Task).WaitAsync(ct) != relay.Committed.Task
                 || await relay.Committed.Task != (await store.ReadAsync(ct)).DirectReload?.Compensation?.Id
-                || coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 1)
+                || coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases != 1)
                 throw new InvalidOperationException("The original compensation did not own its live Helper response.");
             var id = await relay.Committed.Task;
             relay.DropHeldResponse();
             await sending.Task.WaitAsync(ct);
-            if (response.IsCompleted || coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 1)
+            if (response.IsCompleted || coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases != 1)
                 throw new InvalidOperationException("The compensation lost its lease before sending the HTTP response.");
             send.TrySetResult();
             await cleanup.Entered.Task.WaitAsync(ct);
@@ -109,10 +109,10 @@ internal static partial class ProxyAuthenticatedPublicationChecks
             reply.EnsureSuccessStatusCode();
             var result = await reply.Content.ReadFromJsonAsync<RuntimeSwitchResult>(ct);
             if (result is not { Outcome: RuntimeSwitchOutcome.RecoveryRequired } || result.OperationId != operation
-                || result.CompensationOperationId != id || coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 1)
+                || result.CompensationOperationId != id || coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases != 1)
                 throw new InvalidOperationException("The original HTTP receipt or its cleanup lease was lost.");
             cleanup.Release.TrySetResult();
-            while (coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 0) await Task.Delay(10, ct);
+            while (coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases != 0) await Task.Delay(10, ct);
             Console.WriteLine($"PASS MIHOMO COMPENSATION HTTP LEASE: original {operation}, compensation {id}, one lease through Helper, response and asynchronous cleanup");
             return result;
         }

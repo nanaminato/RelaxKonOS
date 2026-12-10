@@ -1,11 +1,11 @@
 using System.Runtime.InteropServices;
 using RelaxKonOS.ModuleHost.Protocol;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 
 /// <summary>Declarative capability fixtures shared by the module tests.</summary>
 internal static class ModuleCapabilityFixtures
 {
-    internal static string Platform => RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid.Split('-')[0] switch
+    internal static string Platform => RelaxKonOS.ServerModules.Packaging.ModulePackagePlatform.CurrentRid.Split('-')[0] switch
     {
         "win" => "windows",
         "osx" => "macos",

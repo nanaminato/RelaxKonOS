@@ -1,4 +1,4 @@
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git.Contracts;
 
 /// <summary>Resolves the host OS <c>git</c> executable path. Platform differences are encapsulated here; the service above uses a single CLI implementation.</summary>
 public interface IHostGitCli

@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.Extensions.Hosting;
 using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.Server.Proxy.Mihomo;
+using RelaxKonOS.ServerModule.Proxy.Contracts;
 
 namespace RelaxKonOS.Server.Proxy;
 

@@ -8,7 +8,7 @@ using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Settings;
 
-namespace RelaxKonOS.Server.ConfigurationRegistry;
+namespace RelaxKonOS.Server.Registry;
 
 /// <summary>Field views of canonical documents; edits atomically replace their one backing revision.</summary>
 public static class RegistryConfigurationFields

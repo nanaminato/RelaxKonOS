@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Proxy.Contracts;
 using Microsoft.AspNetCore.Hosting;
 
 internal static class ProxySubscriptionBoundaryChecks

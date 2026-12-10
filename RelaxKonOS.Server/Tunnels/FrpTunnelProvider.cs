@@ -9,6 +9,7 @@ using RelaxKonOS.Server.Secrets;
 using RelaxKonOS.Server.Storage.Sqlite;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.ServerModule.Tunnels.Contracts;
 
 namespace RelaxKonOS.Server.Tunnels;
 

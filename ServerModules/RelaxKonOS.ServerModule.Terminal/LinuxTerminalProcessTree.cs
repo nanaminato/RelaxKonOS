@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
-namespace RelaxKonOS.Server.Terminal;
+namespace RelaxKonOS.ServerModule.Terminal;
 
 /// <summary>Only for a dedicated terminal worker. Never installed on the shared Server process.</summary>
 internal sealed class LinuxTerminalProcessTree

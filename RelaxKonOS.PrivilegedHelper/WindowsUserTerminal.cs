@@ -3,7 +3,7 @@ using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Threading.Channels;
 using RelaxKonOS.Protocol.UserExecution;
-using RelaxKonOS.Server.Terminal;
+using RelaxKonOS.ServerModule.Terminal;
 
 namespace RelaxKonOS.PrivilegedHelper;
 

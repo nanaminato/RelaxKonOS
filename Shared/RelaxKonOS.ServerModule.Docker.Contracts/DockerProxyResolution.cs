@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.Docker;
 
-namespace RelaxKonOS.Server.Docker;
+namespace RelaxKonOS.ServerModule.Docker.Contracts;
 
 /// <summary>
 /// The effective outbound-proxy values for this host, resolved from the shared preference. Docker

@@ -1,9 +1,10 @@
 using System.Security.Cryptography;
-using RelaxKonOS.PrivilegedHelper;
 using System.Text.Json;
 using RelaxKonOS.ManagedRuntimes.ComponentPackages;
 using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Protocol.Privileged;
+
+namespace RelaxKonOS.PrivilegedHelper;
 
 public static partial class PrivilegedOperationExecutor
 {
@@ -17,7 +18,7 @@ public static partial class PrivilegedOperationExecutor
             if ((File.Exists(current) || Directory.Exists(current)) && File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint))
                 throw new UnauthorizedAccessException("Component package paths cannot contain links.");
         if ((File.Exists(path) || Directory.Exists(path)) && Path.GetFullPath(path).StartsWith(ComponentPackageRoot, StringComparison.Ordinal)
-            && (File.GetUnixFileMode(path) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
+                                                          && (File.GetUnixFileMode(path) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
             throw new UnauthorizedAccessException("Component package paths must be protected.");
     }
     internal static bool HasPendingSquidPackage()
@@ -44,7 +45,7 @@ public static partial class PrivilegedOperationExecutor
         if (new FileInfo(path).Length > 262144) throw new IOException("Invalid package receipt.");
         var receipt = JsonSerializer.Deserialize<PackageReceipt>(File.ReadAllBytes(path)) ?? throw new IOException("Invalid package receipt.");
         if (receipt.ComponentId != definition.ComponentId || receipt.OperationId == Guid.Empty
-            || receipt.Target.PackageName != definition.PackageName || !AptPackageResolution.IsUsableExpectation(receipt.Target))
+                                                          || receipt.Target.PackageName != definition.PackageName || !AptPackageResolution.IsUsableExpectation(receipt.Target))
             throw new IOException("Invalid package receipt identity.");
         return receipt;
     }
@@ -75,7 +76,7 @@ public static partial class PrivilegedOperationExecutor
         if (policyRun.Success && policyRun.OutputBase64 is not null && string.IsNullOrWhiteSpace(DecodeUtf8(policyRun.OutputBase64)))
             return (null, new ComponentPackageResolution(definition.PackageName, null, null));
         if (!policyRun.Success || !AptPackageResolution.TryParsePolicy(DecodeUtf8(policyRun.OutputBase64), definition.PackageName, out var policy)
-            || policy is null) return (Fail(65, PrivilegedProblemCode.InternalError, "component package policy unavailable"), null);
+                               || policy is null) return (Fail(65, PrivilegedProblemCode.InternalError, "component package policy unavailable"), null);
         ComponentPackageTarget? target = null;
         if (policy.CandidateVersion is { } version)
         {
@@ -90,7 +91,7 @@ public static partial class PrivilegedOperationExecutor
                 AptPackageResolution.TryBuildTarget(policy, main, dependencies, out target, out _);
         }
         var updateAvailable = policy.InstalledVersion is { } installedVersion && target is not null
-            && (await RunFixedCommandAsync("/usr/bin/dpkg", ["--compare-versions", target.Version, "gt", installedVersion], TimeSpan.FromSeconds(30), "package update comparison unavailable")).Success;
+                                                                              && (await RunFixedCommandAsync("/usr/bin/dpkg", ["--compare-versions", target.Version, "gt", installedVersion], TimeSpan.FromSeconds(30), "package update comparison unavailable")).Success;
         return (null, new ComponentPackageResolution(definition.PackageName, policy.InstalledVersion, target, CandidateVersion: policy.CandidateVersion, UpdateAvailable: updateAvailable));
     }
     private static async Task<PrivilegedOperationResult> QueryComponentPackageAsync(string? componentId, Guid? receiptOperationId = null)
@@ -124,26 +125,26 @@ public static partial class PrivilegedOperationExecutor
             var managed = ownership.Managed;
             var externalChange = ownership.ExternalChange;
             var exactCommit = receipt is { Committed: true, ExecutableSha256: not null }
-                && PackageIdentityPolicy.ProvesOriginalCommit(new ComponentInstalledPackage(definition.PackageName, receipt.Target.Version, receipt.Target.Architecture, receipt.ExecutableSha256), identity);
+                              && PackageIdentityPolicy.ProvesOriginalCommit(new ComponentInstalledPackage(definition.PackageName, receipt.Target.Version, receipt.Target.Architecture, receipt.ExecutableSha256), identity);
             if (receiptOperationId is { } registrationId && registration?.OperationId == registrationId)
                 recovered = new ComponentRecoveryReceipt(registrationId, Guid.Empty, ComponentRecoveryAction.RegisterPackage);
             // A binary outside the selected package is external, never an absence proof.
             if (resolution!.InstalledVersion is null && File.Exists(definition.Executable))
                 resolution = resolution with { InstalledVersion = "external" };
             if (resolution.InstalledVersion is null && definition.ComponentId is ComponentIds.SingBox or ComponentIds.Mihomo
-                && File.Exists("/usr/local/bin/" + definition.PackageName))
+                                                    && File.Exists("/usr/local/bin/" + definition.PackageName))
                 resolution = resolution with { InstalledVersion = "external" };
             var policyMissing = definition.ComponentId == ComponentIds.Docker && !DockerPackagePolicyReady()
-                || definition.ComponentId == ComponentIds.SingBox && !SingBoxPackagePolicyReady()
-                || definition.ComponentId == ComponentIds.Tailscale && (!TailscalePackagePolicyReady()
-                    || resolution.Candidate is { } candidate && !TailscalePackageCandidateAllowed(candidate));
+                                || definition.ComponentId == ComponentIds.SingBox && !SingBoxPackagePolicyReady()
+                                || definition.ComponentId == ComponentIds.Tailscale && (!TailscalePackagePolicyReady()
+                                    || resolution.Candidate is { } candidate && !TailscalePackageCandidateAllowed(candidate));
             return new PrivilegedOperationResult(true, ComponentPackage: resolution with {
                 Candidate = policyMissing ? null : resolution.Candidate,
                 BlockingProblem = policyMissing ? ComponentProblemCodes.HostPolicyRequired : null,
                 InstalledTarget = exactCommit ? receipt!.Target : null,
                 InstalledPackage = identity, ExternalPackageChange = externalChange, RecordedPackageVersion = authorized?.Version,
                 Managed = managed, RecoveryRequired = ownership.RecoveryRequired
-                    || definition.ComponentId == ComponentIds.Squid && RelaxKonOS.PrivilegedHelper.SquidOperations.HasPendingConfigurationOrControl(),
+                                                      || definition.ComponentId == ComponentIds.Squid && RelaxKonOS.PrivilegedHelper.SquidOperations.HasPendingConfigurationOrControl(),
                 CommittedOperationId = change is { Committed: true, Change.Change: RuntimeChange.Uninstall } && resolution.InstalledVersion is null ? change.OperationId : exactCommit ? receipt!.OperationId : change is { Committed: true, ResultIdentity: not null } && change.ResultIdentity == identity ? change.OperationId : null,
                 PendingOperationId = change is { Committed: false } ? change.OperationId : (receipt is not null || registration is not null) && !managed ? (receipt?.OperationId ?? registration!.OperationId) : null, RecoveryReceipt = recovered });
         }
@@ -153,8 +154,8 @@ public static partial class PrivilegedOperationExecutor
     private static async Task<PrivilegedOperationResult> InstallComponentPackageAsync(string? componentId, ComponentPackageTarget? expected, Guid? operationId)
     {
         if (!OperatingSystem.IsLinux() || HostPackageDefinitions.Find(componentId) is not { } definition
-            || operationId is null || operationId == Guid.Empty || !AptPackageResolution.IsUsableExpectation(expected)
-            || expected!.PackageName != definition.PackageName)
+                                       || operationId is null || operationId == Guid.Empty || !AptPackageResolution.IsUsableExpectation(expected)
+                                       || expected!.PackageName != definition.PackageName)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "component package installation request invalid");
         using var nativeGate = definition.ComponentId == ComponentIds.Tailscale
             ? await TailscaleControlOperations.AcquireLifecycleAsync() : null;
@@ -224,10 +225,10 @@ public static partial class PrivilegedOperationExecutor
         if (!await OwnsPackageServiceAsync(definition)) return Fail(65, PrivilegedProblemCode.Conflict, "component service is external");
         if (definition.Service.Length != 0)
         {
-        var service = await RunFixedCommandAsync("/usr/bin/systemctl", ["enable", "--now", definition.Service], TimeSpan.FromSeconds(60), "component service activation failed");
-        if (!service.Success) return service;
-        var running = await RunFixedCommandAsync("/usr/bin/systemctl", ["is-active", "--quiet", definition.Service], TimeSpan.FromSeconds(30), "component service unhealthy");
-        if (!running.Success) return running;
+            var service = await RunFixedCommandAsync("/usr/bin/systemctl", ["enable", "--now", definition.Service], TimeSpan.FromSeconds(60), "component service activation failed");
+            if (!service.Success) return service;
+            var running = await RunFixedCommandAsync("/usr/bin/systemctl", ["is-active", "--quiet", definition.Service], TimeSpan.FromSeconds(30), "component service unhealthy");
+            if (!running.Success) return running;
         }
         if (definition.ComponentId == ComponentIds.Docker)
         {
@@ -249,7 +250,7 @@ public static partial class PrivilegedOperationExecutor
         var release = File.ReadAllLines("/etc/os-release").Where(line => line.Contains('='))
             .Select(line => line.Split('=', 2)).ToDictionary(parts => parts[0], parts => parts[1].Trim('"'));
         if (!release.TryGetValue("ID", out var distro) || !release.TryGetValue("VERSION_ID", out var version)
-            || LinuxDistributionSupport.ResolveDockerRepository(distro, version) is not { } repository) return false;
+                                                       || LinuxDistributionSupport.ResolveDockerRepository(distro, version) is not { } repository) return false;
         var architecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch {
             System.Runtime.InteropServices.Architecture.X64 => "amd64", System.Runtime.InteropServices.Architecture.Arm64 => "arm64", _ => null };
         var (repositoryDistro, suite) = repository;
@@ -276,7 +277,7 @@ public static partial class PrivilegedOperationExecutor
         var show = await RunFixedCommandWithOutputAsync("/usr/bin/systemctl", ["show", "--property=FragmentPath", "--value", definition.Service], "service ownership unavailable");
         var path = DecodeUtf8(show.OutputBase64).Trim();
         if (!show.Success || !(path.StartsWith("/usr/lib/systemd/system/", StringComparison.Ordinal)
-            || path.StartsWith("/lib/systemd/system/", StringComparison.Ordinal)) || path.Contains('\n')) return false;
+                               || path.StartsWith("/lib/systemd/system/", StringComparison.Ordinal)) || path.Contains('\n')) return false;
         var owner = await RunFixedCommandWithOutputAsync("/usr/bin/dpkg-query", ["-S", path], "service package ownership unavailable");
         var owners = definition.ComponentId == ComponentIds.Nginx ? new[] { "nginx", "nginx-common" } : new[] { definition.PackageName };
         if (owner.Success && owners.Any(package => DecodeUtf8(owner.OutputBase64).StartsWith(package + ":", StringComparison.Ordinal))) return true;
@@ -335,7 +336,7 @@ public static partial class PrivilegedOperationExecutor
         // Debian's postrm masks a removed package; its next preinst unsets that mask. Only our
         // verified removal witness may authorize this shape. Administrator overrides remain refused.
         if (definition.ComponentId != ComponentIds.Tailscale || unit != "/etc/systemd/system/" + definition.Service
-            || ReadPackageChange(definition) is not { Committed: true, Change.Change: RuntimeChange.Uninstall }) return false;
+                                                             || ReadPackageChange(definition) is not { Committed: true, Change.Change: RuntimeChange.Uninstall }) return false;
         var marker = "/var/lib/systemd/deb-systemd-helper-masked/" + definition.Service;
         RequirePackagePath(Path.GetDirectoryName(unit)!); RequirePackagePath(marker);
         return File.Exists(marker) && new FileInfo(marker).Length == 0 && new FileInfo(unit).LinkTarget == "/dev/null";

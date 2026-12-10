@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using RelaxKonOS.ServerModule.Git.Contracts;
 
 namespace RelaxKonOS.Server.Git;
 
@@ -7,7 +8,7 @@ namespace RelaxKonOS.Server.Git;
 internal sealed class CollectibleGitExecution : IAsyncDisposable
 {
     internal const string AssemblyFile = "RelaxKonOS.ServerModule.Git.dll";
-    internal const string EntryType = "RelaxKonOS.Server.Git.GitExecutionModule";
+    internal const string EntryType = "RelaxKonOS.ServerModule.Git.GitExecutionModule";
     private AssemblyLoadContext? _context;
     private IGitExecutionModule? _module;
     internal WeakReference CodeReference { get; }

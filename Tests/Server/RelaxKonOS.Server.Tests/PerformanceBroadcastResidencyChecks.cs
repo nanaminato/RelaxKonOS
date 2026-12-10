@@ -21,13 +21,13 @@ internal static class PerformanceBroadcastResidencyChecks
         await using (var f = new Fixture())
         {
             await f.StartAsync();
-            Check(!f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId) && f.Client.Sends == 0,
+            Check(!f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId) && f.Client.Sends == 0,
                 "Idle broadcast takes no lease and performs no send");
             f.Sampler.Publish(Snapshot(1)); var first = await f.Client.NextAsync();
-            Check(first.Snapshot.Sequence == 1 && f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
+            Check(first.Snapshot.Sequence == 1 && f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
                 "Actual typed Hub send holds a real coordinator work lease");
             for (var i = 2; i <= 10; i++) f.Sampler.Publish(Snapshot(i));
-            Check(f.Client.Sends == 1 && f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
+            Check(f.Client.Sends == 1 && f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
                 "Queued snapshots do not acquire work leases or start parallel sends");
             first.Done.TrySetResult();
             var delivered = new List<long>();
@@ -35,11 +35,11 @@ internal static class PerformanceBroadcastResidencyChecks
             {
                 var call = await f.Client.NextAsync(); delivered.Add(call.Snapshot.Sequence); call.Done.TrySetResult();
             }
-            await UntilAsync(() => !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId));
+            await UntilAsync(() => !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId));
             Check(delivered.SequenceEqual([7L, 8L, 9L, 10L]) && f.Client.Sends == 5,
                 "Four-slot DropOldest queue preserves only the four newest waiting snapshots");
             await f.Broadcast.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
-            Check(f.Sampler.Subscribers == 0 && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(f.Sampler.Subscribers == 0 && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Completed broadcast stop unsubscribes and holds no work protection");
             f.Sampler.Publish(Snapshot(11));
             Check(f.Client.Sends == 5, "Stopped broadcast does not accept later sampler events");
@@ -50,15 +50,15 @@ internal static class PerformanceBroadcastResidencyChecks
             for (var i = 2; i <= 6; i++) f.Sampler.Publish(Snapshot(i));
             using var budget = new CancellationTokenSource();
             var stop = f.Broadcast.StopAsync(budget.Token); var coordinatorStop = f.Coordinator.DisposeAsync().AsTask();
-            Check(!coordinatorStop.IsCompleted && f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(!coordinatorStop.IsCompleted && f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Coordinator shutdown waits for an unfinished non-cooperative typed send");
             budget.Cancel(); try { await stop; } catch (OperationCanceledException) { }
-            Check(f.Broadcast.ExecuteTask is { IsCompleted: false } && f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
+            Check(f.Broadcast.ExecuteTask is { IsCompleted: false } && f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
                 "Stop wait timeout cannot detach the actual send or release its lease");
             f.Sampler.Publish(Snapshot(99)); active.Done.TrySetResult();
             await f.Broadcast.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
             await coordinatorStop.WaitAsync(TimeSpan.FromSeconds(5));
-            Check(f.Client.Sends == 1 && f.Sampler.Subscribers == 0 && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(f.Client.Sends == 1 && f.Sampler.Subscribers == 0 && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Actual send completion precedes drain, unsubscribe and zero leases without sending queued shutdown data");
             Check(f.QueueCount == 0, "Completed shutdown clears all queued snapshot references");
         }
@@ -73,10 +73,10 @@ internal static class PerformanceBroadcastResidencyChecks
         {
             await f.StartAsync(); f.Sampler.Publish(Snapshot(1)); var active = await f.Client.NextAsync();
             f.Broadcast.Dispose(); f.Sampler.Publish(Snapshot(2));
-            Check(f.Broadcast.ExecuteTask is { IsCompleted: false } && f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(f.Broadcast.ExecuteTask is { IsCompleted: false } && f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Synchronous disposal closes reception but retains an unfinished send's protection");
             active.Done.TrySetResult(); await UntilAsync(() => f.Broadcast.ExecuteTask?.IsCompleted == true);
-            Check(f.Client.Sends == 1 && f.Sampler.Subscribers == 0 && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(f.Client.Sends == 1 && f.Sampler.Subscribers == 0 && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Disposed broadcaster finishes its real send and releases its event ownership");
         }
         await using (var f = new Fixture())
@@ -86,7 +86,7 @@ internal static class PerformanceBroadcastResidencyChecks
             active.Done.TrySetException(new IOException("test Hub send"));
             try { await f.Broadcast.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5)); throw new Exception("Send failure hidden"); }
             catch (IOException) { }
-            Check(f.Client.Sends == 1 && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(f.Client.Sends == 1 && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Failed typed send returns protection without replaying or sending queued snapshots");
             Check(f.Sampler.Subscribers == 0 && f.QueueCount == 0,
                 "Send failure unsubscribes and clears queued snapshot references before completion");
@@ -159,7 +159,7 @@ internal static class PerformanceBroadcastResidencyChecks
         internal Fixture()
         {
             var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders();
-            var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.SystemPerformanceId });
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId });
             modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
             _app = builder.Build();
             Broadcast = new(Sampler, new HubContext(Client), _app.Services.GetRequiredService<ISystemPerformanceWorkLeaseSource>());

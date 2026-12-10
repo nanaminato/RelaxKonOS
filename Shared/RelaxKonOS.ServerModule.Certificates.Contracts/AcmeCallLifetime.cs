@@ -1,4 +1,4 @@
-namespace RelaxKonOS.Server.Certificate;
+namespace RelaxKonOS.ServerModule.Certificates.Contracts;
 
 /// <summary>Anvil calls without cancellation support remain owned until their actual task ends.</summary>
 public static class AcmeCallLifetime

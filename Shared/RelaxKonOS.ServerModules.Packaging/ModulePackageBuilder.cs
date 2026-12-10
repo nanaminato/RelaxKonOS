@@ -5,7 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace RelaxKonOS.ModulePackaging;
+namespace RelaxKonOS.ServerModules.Packaging;
 
 /// <summary>Inputs for an offline official module package build. The private key is read only for this call.</summary>
 public sealed record ModulePackageBuildOptions(

@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;

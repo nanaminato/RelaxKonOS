@@ -7,6 +7,7 @@ using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Server.Certificate;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.WebServer.Contracts;
 
 namespace RelaxKonOS.Server.WebServer;
 
@@ -57,7 +58,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         _path = LedgerPath(environment);
         _journal = journal;
         _logger = logger;
-        _workOwner = new ResidentBackgroundWorkOwner(leases, ServerModules.WebServerId);
+        _workOwner = new ResidentBackgroundWorkOwner(leases, RelaxKonOS.Server.Startup.ServerModules.WebServerId);
         _nativeOperations = nativeOperations;
         _metadata = metadata;
     }

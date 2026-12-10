@@ -4,6 +4,7 @@ using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Certificate;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.WebServer.Contracts;
 
 namespace RelaxKonOS.Server.WebsitePublishing;
 
@@ -21,7 +22,7 @@ internal sealed class WebsitePublicationCoordinator(
     ILogger<WebsitePublicationCoordinator> logger, IResidentModuleWorkLeaseSource leases) : IHostedService, IDisposable
 {
     private readonly object _gate = new();
-    private readonly ResidentBackgroundWorkOwner _workOwner = new(leases, ServerModules.WebServerId);
+    private readonly ResidentBackgroundWorkOwner _workOwner = new(leases, RelaxKonOS.Server.Startup.ServerModules.WebServerId);
     private readonly SemaphoreSlim _bootstrapRecoveryGate = new(1, 1);
     private bool _ready;
     internal bool HasResponsibility => _workOwner.HasResponsibility;

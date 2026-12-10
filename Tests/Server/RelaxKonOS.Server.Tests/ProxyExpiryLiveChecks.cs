@@ -67,8 +67,8 @@ internal static class ProxyExpiryLiveChecks
             builder.Services.AddSingleton<IPrivilegedOperationTransport>(transport);
             builder.Services.AddSingleton<IServerModeResolver>(new SystemMode());
             var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
-            var catalog = ServerModules.CreateManaged(new HashSet<string>());
-            var modules = ServerModules.CreateManaged(catalog.KnownModuleIds.Where(id => id != ServerModules.ProxyId).ToHashSet(StringComparer.Ordinal));
+            var catalog = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string>());
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(catalog.KnownModuleIds.Where(id => id != RelaxKonOS.Server.Startup.ServerModules.ProxyId).ToHashSet(StringComparer.Ordinal));
             modules.ConfigureServices(builder, context);
             await using var owner = builder.Build();
             await modules.ValidateDeactivationAsync(owner.Services, context, default);

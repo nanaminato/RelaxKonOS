@@ -1,3 +1,7 @@
+using RelaxKonOS.ServerModule.Abstractions;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
+using RelaxKonOS.ServerModule.Docker.Contracts;
+using RelaxKonOS.ServerModule.WebServer.Contracts;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -69,14 +73,14 @@ internal static class ModuleBackgroundOwnershipChecks
             var directory = Path.Combine(root, "isolated-certificate-recovery"); Directory.CreateDirectory(Path.Combine(directory, "data"));
             await File.WriteAllTextAsync(Path.Combine(directory, "data", "certificate-operations.json"), "{invalid");
             var f = await Fixture.CreateAsync(directory);
-            Check(f.Coordinator.Describe(ServerModules.CertificatesId) is { State: ModuleResidencyState.Faulted, ActiveLeases: 1 },
+            Check(f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) is { State: ModuleResidencyState.Faulted, ActiveLeases: 1 },
                 "Certificate Hosted startup returns with a quarantined module instead of failing the unrelated host lifecycle");
             using var website = WebsitePublicationTestScopes.Create(new WebsitePublicationStore(f.Environment), null!, null!, null!, null!, f.Certificates, null!,
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source);
             await website.StartAsync(default);
             try { await website.StartAsync(new PublishWebsiteRequest(Guid.NewGuid(), "nginx", "example.test", Guid.NewGuid(), Confirmed: true), "actor", "blocked"); throw new Exception("Blocked dependency published"); }
             catch (WebsitePublicationException error) when (error.ProblemCode == "website.operation_store_unavailable") { }
-            Check(!website.HasResponsibility && f.Active(ServerModules.CertificatesId) == 1,
+            Check(!website.HasResponsibility && f.Active(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) == 1,
                 "Website startup isolates an unavailable certificate dependency and refuses publication before invoking its application port");
             RetainedFaults.Add(f);
         }
@@ -86,7 +90,7 @@ internal static class ModuleBackgroundOwnershipChecks
             using var preCancelled = new CancellationTokenSource(); preCancelled.Cancel();
             try { await ledger.StartAsync("pre-cancelled", Guid.NewGuid(), "issue", "actor", _ => Task.FromResult(""), default, preCancelled.Token); throw new Exception("Precancelled certificate queued"); }
             catch (OperationCanceledException) { }
-            Check(CertificateOperationStore.ReadPending(f.Environment).Count == 0 && f.Active(ServerModules.CertificatesId) == 0,
+            Check(CertificateOperationStore.ReadPending(f.Environment).Count == 0 && f.Active(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) == 0,
                 "Pre-cancelled certificate admission creates neither a queued record nor a work owner");
             var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -96,27 +100,27 @@ internal static class ModuleBackgroundOwnershipChecks
             var operation = await ledger.StartAsync("first", id, "issue", "actor", ct =>
             { Interlocked.Increment(ref calls); entered.TrySetResult(ct); return release.Task; }, default, caller.Token);
             var token = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Check(f.Active(ServerModules.CertificatesId) == 1, "Certificate action owns a real resident work lease after returning its queued receipt");
+            Check(f.Active(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) == 1, "Certificate action owns a real resident work lease after returning its queued receipt");
             caller.Cancel();
-            Check(!token.IsCancellationRequested && f.Active(ServerModules.CertificatesId) == 1,
+            Check(!token.IsCancellationRequested && f.Active(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) == 1,
                 "Disconnecting the admission caller cannot cancel an already accepted certificate action");
             var replay = await ledger.StartAsync("first", Guid.NewGuid(), "issue", "actor", _ => throw new Exception("replay"), default, CancellationToken.None);
-            Check(replay.OperationId == operation.OperationId && calls == 1 && f.Active(ServerModules.CertificatesId) == 1,
+            Check(replay.OperationId == operation.OperationId && calls == 1 && f.Active(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) == 1,
                 "Certificate creation replay returns the original operation without executing or retaining a second action");
             var cancelled = await ledger.CancelAsync(operation.OperationId, default);
             Check(token.IsCancellationRequested && cancelled is { State: CertificateOperationState.Running, Stage: "cancel-requested", CompletedAt: null }
-                && f.Active(ServerModules.CertificatesId) == 1,
+                && f.Active(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) == 1,
                 "Certificate cancellation requests cancellation without declaring an unfinished action terminal");
             using var budget = new CancellationTokenSource();
             var stopping = ledger.StopAsync(budget.Token); budget.Cancel();
             try { await stopping; throw new Exception("Stop budget ignored"); } catch (OperationCanceledException) { }
-            Check(f.Active(ServerModules.CertificatesId) == 1 && !release.Task.IsCompleted, "Certificate Stop timeout retains real action responsibility");
+            Check(f.Active(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) == 1 && !release.Task.IsCompleted, "Certificate Stop timeout retains real action responsibility");
             try { await ledger.StartAsync("after-stop", Guid.NewGuid(), "issue", "actor", _ => Task.FromResult(""), default, CancellationToken.None); throw new Exception("Stopped certificate owner accepted"); }
             catch (ModuleUnavailableException) { }
             release.TrySetResult("");
             await ledger.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
             Check((await ledger.GetAsync(operation.OperationId, default)) is { State: CertificateOperationState.Cancelled, CompletedAt: not null }
-                && f.Active(ServerModules.CertificatesId) == 0 && calls == 1, "Only actual action completion persists terminal cancellation and returns its lease");
+                && f.Active(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) == 0 && calls == 1, "Only actual action completion persists terminal cancellation and returns its lease");
             Check(CertificateOperationStore.ReadPending(f.Environment).Count == 0, "Certificate disable inspection reads final persisted state without rewriting recovery records");
         }
         await using (var f = await Fixture.CreateAsync(Path.Combine(root, "certificate-stop")))
@@ -127,14 +131,14 @@ internal static class ModuleBackgroundOwnershipChecks
                 ct => { entered.TrySetResult(); return AcmeCallLifetime.AwaitAsync(() => release.Task, ct); }, default, CancellationToken.None);
             await entered.Task;
             var drain = f.Coordinator.DisposeAsync().AsTask();
-            Check(!drain.IsCompleted && f.Active(ServerModules.CertificatesId) == 1,
+            Check(!drain.IsCompleted && f.Active(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) == 1,
                 "Coordinator stop cannot detach an ACME call that does not support cancellation");
             release.TrySetResult(""); await f.Certificates.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5)); await drain.WaitAsync(TimeSpan.FromSeconds(5));
             Check((await f.Certificates.GetAsync(operation.OperationId, default))?.State == CertificateOperationState.Cancelled,
                 "ACME task lifetime propagates cancellation after its actual Task completes");
         }
         var immediateLeases = new TestResidentBackgroundLeases();
-        using (var owner = new ResidentBackgroundWorkOwner(immediateLeases, ServerModules.DockerId))
+        using (var owner = new ResidentBackgroundWorkOwner(immediateLeases, RelaxKonOS.Server.Startup.ServerModules.DockerId))
         {
             for (var index = 0; index < 100; index++)
             {
@@ -149,7 +153,7 @@ internal static class ModuleBackgroundOwnershipChecks
         }
         {
             var delayed = new DelayedLeases();
-            using var owner = new ResidentBackgroundWorkOwner(delayed, ServerModules.DockerId);
+            using var owner = new ResidentBackgroundWorkOwner(delayed, RelaxKonOS.Server.Startup.ServerModules.DockerId);
             var admission = owner.AdmitAsync(default).AsTask();
             await delayed.Entered.Task;
             using var budget = new CancellationTokenSource(); var stop = owner.StopAsync(budget.Token); budget.Cancel();
@@ -167,10 +171,10 @@ internal static class ModuleBackgroundOwnershipChecks
         await VerifyFaultAsync(Path.Combine(root, "challenge-cleanup"), true);
         {
             var f = await Fixture.CreateAsync(Path.Combine(root, "quarantined"));
-            var owner = new ResidentBackgroundWorkOwner(f.Source, ServerModules.DockerId);
+            var owner = new ResidentBackgroundWorkOwner(f.Source, RelaxKonOS.Server.Startup.ServerModules.DockerId);
             using var work = await owner.AdmitAsync(default);
             work.Fail(new IOException("test unresolved completion"));
-            Check(f.Coordinator.Describe(ServerModules.DockerId) is { State: ModuleResidencyState.Faulted, ActiveLeases: 1 },
+            Check(f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.DockerId) is { State: ModuleResidencyState.Faulted, ActiveLeases: 1 },
                 "Unresolved background completion quarantines the real coordinator generation and retains protection");
             try { await owner.AdmitAsync(default); throw new Exception("Faulted generation admitted work"); } catch (ModuleUnavailableException) { }
             Check(owner.HasResponsibility, "A quarantined generation refuses another side-effect owner without discarding original responsibility");
@@ -198,22 +202,22 @@ internal static class ModuleBackgroundOwnershipChecks
             var definition = new DockerStackDefinitionDto("owned", yaml);
             var operation = await coordinator.DeployAsync(new(definition, DockerStackValidation.DefinitionVersion("owned", yaml)), "actor", "once");
             await UntilAsync(() => compose.DeployCalls == 1);
-            Check(compose.DeployCalls == 1 && f.Active(ServerModules.DockerId) == 1, "Docker queued work retains a real lease while its Compose action is in progress");
+            Check(compose.DeployCalls == 1 && f.Active(RelaxKonOS.Server.Startup.ServerModules.DockerId) == 1, "Docker queued work retains a real lease while its Compose action is in progress");
             using var budget = new CancellationTokenSource(); var stop = coordinator.StopAsync(budget.Token); budget.Cancel();
             try { await stop; throw new Exception("Docker Stop detached"); } catch (OperationCanceledException) { }
-            Check(f.Active(ServerModules.DockerId) == 1, "Docker Stop timeout preserves a non-cooperative Compose task");
+            Check(f.Active(RelaxKonOS.Server.Startup.ServerModules.DockerId) == 1, "Docker Stop timeout preserves a non-cooperative Compose task");
             compose.ReleaseDeploy();
             var drain = coordinator.StopAsync(default);
             try
             {
                 await cleanupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                Check(executions == 1 && !drain.IsCompleted && f.Active(ServerModules.DockerId) == 1
+                Check(executions == 1 && !drain.IsCompleted && f.Active(RelaxKonOS.Server.Startup.ServerModules.DockerId) == 1
                     && DockerStackOperationStore.Active(store.Get(operation.OperationId)!.Operation),
                     "Docker shutdown keeps the original receipt and lease through asynchronous scope cleanup");
             }
             finally { cleanupReleased.TrySetResult(); }
             await drain.WaitAsync(TimeSpan.FromSeconds(5));
-            Check(f.Active(ServerModules.DockerId) == 0 && DockerStackOperationStore.Active(store.Get(operation.OperationId)!.Operation),
+            Check(f.Active(RelaxKonOS.Server.Startup.ServerModules.DockerId) == 0 && DockerStackOperationStore.Active(store.Get(operation.OperationId)!.Operation),
                 "Docker actual shutdown completion preserves its durable active record for original restart observation");
             var observations = 0;
             var recoveryScopes = new OperationTestScopeFactory<IDockerComposeService>(() =>
@@ -258,7 +262,7 @@ internal static class ModuleBackgroundOwnershipChecks
             var operation = await coordinator.StartAsync(request, "actor", "once");
             await controlled.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var observationCalls = controlled.Calls;
-            Check(f.Active(ServerModules.WebServerId) == 1, "Website publication retains a real lease during application observation");
+            Check(f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 1, "Website publication retains a real lease during application observation");
             try
             {
                 await coordinator.StartAsync(request with { ApplicationId = competingApp.Id, Domain = "EXAMPLE.TEST." }, "actor", "competing-domain");
@@ -266,22 +270,22 @@ internal static class ModuleBackgroundOwnershipChecks
             }
             catch (WebsitePublicationException error) when (error.ProblemCode == "website.operation_conflict") { }
             Check(await coordinator.StartAsync(request, "actor", "once") == store.Get(operation.OperationId)
-                && store.History(competingApp.Id, 10).Count == 0 && executions == 1 && f.Active(ServerModules.WebServerId) == 1,
+                && store.History(competingApp.Id, 10).Count == 0 && executions == 1 && f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 1,
                 "Same-domain admission rejects competing applications before opening another execution and preserves the original receipt");
             using var budget = new CancellationTokenSource(); var stop = coordinator.StopAsync(budget.Token); budget.Cancel();
             try { await stop; throw new Exception("Website stop detached"); } catch (OperationCanceledException) { }
-            Check(f.Active(ServerModules.WebServerId) == 1, "Website Stop timeout retains its actual observation task");
+            Check(f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 1, "Website Stop timeout retains its actual observation task");
             controlled.Complete();
             var cleanupDrain = coordinator.StopAsync(default);
             try
             {
                 await cleanupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                Check(!cleanupDrain.IsCompleted && executions == 1 && f.Active(ServerModules.WebServerId) == 1,
+                Check(!cleanupDrain.IsCompleted && executions == 1 && f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 1,
                     "Website Stop holds the original work lease through asynchronous execution scope cleanup");
             }
             finally { releaseCleanup.TrySetResult(); }
             await cleanupDrain.WaitAsync(TimeSpan.FromSeconds(5));
-            Check(WebsitePublicationStore.Active(store.Get(operation.OperationId)!) && f.Active(ServerModules.WebServerId) == 0,
+            Check(WebsitePublicationStore.Active(store.Get(operation.OperationId)!) && f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 0,
                 "Website stopping leaves a durable active record after actual observation ends");
             using var restarted = WebsitePublicationTestScopes.Create(store, observation, catalog, null!, null!, f.Certificates, clients,
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source);
@@ -302,13 +306,13 @@ internal static class ModuleBackgroundOwnershipChecks
             var draining = associating.StopAsync(default);
             try
             {
-                Check(!draining.IsCompleted && f.Active(ServerModules.WebServerId) == 1,
+                Check(!draining.IsCompleted && f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 1,
                     "Website stop retains work while the site provider returns its committed result");
             }
             finally { applied.Release.TrySetResult(); }
             await draining.WaitAsync(TimeSpan.FromSeconds(5));
             Check(catalog.Find(app.Id)?.SiteId == $"app{app.Id:N}"
-                && WebsitePublicationStore.Active(store.Get(association.OperationId)!) && f.Active(ServerModules.WebServerId) == 0,
+                && WebsitePublicationStore.Active(store.Get(association.OperationId)!) && f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 0,
                 "Website shutdown finishes catalog association for the already applied site before releasing its lease");
             var reopened = new WebsitePublicationStore(f.Environment);
             using var afterAssociation = WebsitePublicationTestScopes.Create(reopened, observation, catalog, web, cert, f.Certificates, clients,
@@ -374,7 +378,7 @@ internal static class ModuleBackgroundOwnershipChecks
                     + JsonSerializer.Serialize(reopened.Get(verifyingReceipt.OperationId))
                     + $"; client calls: {verification.Calls}; TLS: {verification.TlsObservation}", error);
             }
-            Check(f.Active(ServerModules.WebServerId) == 1
+            Check(f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 1
                 && reopened.Get(verifyingReceipt.OperationId)?.Stage == WebsitePublicationStage.Verifying,
                 "Website HTTPS verification owns its lease while real TLS response headers are pending");
             var code = verifyingCode.CurrentCode ?? throw new InvalidOperationException("Website execution did not load its collectible code.");
@@ -382,7 +386,7 @@ internal static class ModuleBackgroundOwnershipChecks
             Check(ReferenceEquals(code, verifyingCode.CurrentCode), "Website execution retains its generation across real in-flight TLS work");
             await verifying.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(10));
             await abortedHttps.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Check(f.Active(ServerModules.WebServerId) == 0 && WebsitePublicationStore.Active(reopened.Get(verifyingReceipt.OperationId)!),
+            Check(f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 0 && WebsitePublicationStore.Active(reopened.Get(verifyingReceipt.OperationId)!),
                 "Stopping drains the real HTTPS request and leaves the original active receipt for recovery");
             using (var collection = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
             {
@@ -422,7 +426,7 @@ internal static class ModuleBackgroundOwnershipChecks
             failedApply.Release.TrySetResult();
             await failedApply.Compensating.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var failedDrain = failing.StopAsync(default);
-            Check(!failedDrain.IsCompleted && f.Active(ServerModules.WebServerId) == 1,
+            Check(!failedDrain.IsCompleted && f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 1,
                 "Website association failure keeps its lease while compensation is still running");
             failedApply.CompensationResult.TrySetResult(false);
             await failedDrain.WaitAsync(TimeSpan.FromSeconds(5));
@@ -548,7 +552,7 @@ internal static class ModuleBackgroundOwnershipChecks
         {
             Directory.CreateDirectory(root); Environment = new(root);
             var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders(); builder.Environment.ContentRootPath = root;
-            var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.DockerId, ServerModules.CertificatesId, ServerModules.WebServerId });
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.DockerId, RelaxKonOS.Server.Startup.ServerModules.CertificatesId, RelaxKonOS.Server.Startup.ServerModules.WebServerId });
             modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
             _app = builder.Build(); Certificates = CreateCertificates(Environment, Source);
         }

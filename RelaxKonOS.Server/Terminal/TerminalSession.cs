@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.SignalR;
 using RelaxKonOS.Protocol.Hubs;
 using RelaxKonOS.Server.Hubs;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.ServerModule.Abstractions;
+using RelaxKonOS.ServerModule.Terminal;
 using RoyalTerminal.Terminal;
 
 namespace RelaxKonOS.Server.Terminal;

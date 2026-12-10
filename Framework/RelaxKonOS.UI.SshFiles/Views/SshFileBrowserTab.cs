@@ -1,8 +1,8 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.UI.Imaging;
-using CommunityToolkit.Mvvm.ComponentModel;
 
-namespace RelaxKonOS.UI.SshFiles;
+namespace RelaxKonOS.UI.SshFiles.Views;
 
 /// <summary>Window-local SFTP directory snapshot and independent navigation state.</summary>
 internal sealed partial class SshFileBrowserTab(ISystemLanguage language) : ObservableObject
@@ -13,7 +13,7 @@ internal sealed partial class SshFileBrowserTab(ISystemLanguage language) : Obse
     private string _path = ".";
     public void RefreshLocalizedText() => OnPropertyChanged(nameof(Title));
     public string Title => Path == "." ? SshFilesLocalization.Get(language, "ssh_files.home")
-        : Path == "/" ? "/" : Path.TrimEnd('/').Split('/').Last();
+        : Path == "/" ? "/" : Enumerable.Last<string>(Path.TrimEnd('/').Split('/'));
     public TreeNodeIconKind IconKind => Path == "/" ? TreeNodeIconKind.Drive : TreeNodeIconKind.Folder;
     public List<string> History { get; } = [];
     public int HistoryIndex { get; set; } = -1;

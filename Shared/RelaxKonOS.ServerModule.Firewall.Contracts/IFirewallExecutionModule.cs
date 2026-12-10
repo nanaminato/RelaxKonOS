@@ -1,7 +1,7 @@
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Privileged;
 
-namespace RelaxKonOS.Server.Firewall;
+namespace RelaxKonOS.ServerModule.Firewall.Contracts;
 
 /// <summary>Closed Firewall-only Host port. It cannot name file, service, package or arbitrary execution operations.</summary>
 public interface IFirewallHostOperations

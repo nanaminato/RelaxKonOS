@@ -8,7 +8,7 @@ using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text.Json;
 using RelaxKonOS.ModuleHost.Protocol;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Startup;
 using modulehelper::RelaxKonOS.PrivilegedHelper;

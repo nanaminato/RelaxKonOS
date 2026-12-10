@@ -1,5 +1,6 @@
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.Abstractions;
 
 namespace RelaxKonOS.Server.Proxy;
 
@@ -20,7 +21,7 @@ internal sealed class ProxyReadSampler<T>(IServiceScopeFactory scopes, IModuleWo
     {
         Task<T> read;
         var coordinator = services.GetRequiredService<ModuleResidencyCoordinator>();
-        using (var admission = await coordinator.AcquireAsync(ServerModules.ProxyId, ct))
+        using (var admission = await coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.ProxyId, ct))
             read = Resolve(admission.Runtime).ReadAsync(ct);
         return await read;
     }

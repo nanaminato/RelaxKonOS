@@ -6,6 +6,7 @@ using RelaxKonOS.Client.Services.Modules;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.ManagedRuntimes;
+using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Runtime;
 
 namespace RelaxKonOS.Client.Apps.ComponentCenter;

@@ -1,6 +1,6 @@
 using System.Windows.Input;
 
-namespace RelaxKonOS.App.Settings.Views;
+namespace RelaxKonOS.Settings.Contracts;
 
 /// <summary>Data and commands consumed by the Settings workspace independently of its page providers.</summary>
 public interface ISettingsWorkspace : ISettingsNavigationPresentation

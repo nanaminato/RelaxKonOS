@@ -1,3 +1,4 @@
+using RelaxKonOS.UI.SshFiles.Views;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
@@ -7,7 +8,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using RelaxKonOS.WindowManager;
 using Microsoft.Extensions.DependencyInjection;
-using RelaxKonOS.Client.Services.AppPackages;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.AppPermissions;
@@ -771,7 +772,7 @@ internal static class OfficialRoappChecks
                     "relaxkonos.taskmanager" => "RelaxKonOS.App.TaskManager.Views.TaskManagerMainView",
                     "relaxkonos.browser" => typeof(TextBlock).FullName,
                     "relaxkonos.terminal" => "RelaxKonOS.App.Terminal.TerminalWorkspaceView",
-                    "relaxkonos.ssh-files" => "RelaxKonOS.UI.SshFiles.SshFileBrowserView",
+                    "relaxkonos.ssh-files" => "RelaxKonOS.UI.SshFiles.Views.SshFileBrowserView",
                     "relaxkonos.certificates" => "RelaxKonOS.App.Certificates.Views.CertificateManagerWorkspace",
                     "relaxkonos.webservers" => "RelaxKonOS.App.WebServers.Views.WebServerManagerWorkspace",
                     "relaxkonos.git" => "RelaxKonOS.App.Git.Views.GitClientWorkspace",

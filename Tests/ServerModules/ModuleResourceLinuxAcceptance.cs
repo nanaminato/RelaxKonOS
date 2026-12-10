@@ -14,7 +14,7 @@ internal static class ModuleResourceLinuxAcceptance
 {
     private const string PolicyPath = "/etc/relaxkonos/module-resources.json";
     private const string StateRoot = "/var/lib/relaxkonos/module-resources";
-    private static readonly modulehelper::PrivilegedOperationPolicy HelperPolicy = new([], [], [], [], null);
+    private static readonly modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationPolicy HelperPolicy = new([], [], [], [], null);
 
     internal static async Task RunAsync(string[] args, Action<bool, string> check)
     {
@@ -184,7 +184,7 @@ internal static class ModuleResourceLinuxAcceptance
     }
 
     private static async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request) =>
-        await modulehelper::PrivilegedOperationExecutor.ExecuteAsync(request, HelperPolicy);
+        await modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationExecutor.ExecuteAsync(request, HelperPolicy);
 
     private static Task<PrivilegedOperationResult> QueryAsync(PrivilegedOperationKind operation,
         ModuleFileQuery? moduleFileQuery = null, ModuleDataQuery? moduleDataQuery = null)

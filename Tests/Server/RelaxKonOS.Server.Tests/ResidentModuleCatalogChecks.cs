@@ -49,13 +49,13 @@ internal static class ResidentModuleCatalogChecks
             await using (var app = Build(Environments.Production, config))
                 Check(app.Services.GetRequiredService<ModuleResidencyCoordinator>().Describe("demo.development") is null,
                     "Development configuration never registers an executable identity in Production");
-            config["ModuleHosts:Entries:0:ModuleId"] = ServerModules.TerminalId;
+            config["ModuleHosts:Entries:0:ModuleId"] = RelaxKonOS.Server.Startup.ServerModules.TerminalId;
             config["ModuleHosts:Entries:1:ModuleId"] = "demo.invalid-access";
             config["ModuleHosts:Entries:1:AllowedUsers:0"] = "not-a-user-id";
             await using (var app = Build(Environments.Development, config))
             {
                 var coordinator = app.Services.GetRequiredService<ModuleResidencyCoordinator>();
-                Check(coordinator.Describe(ServerModules.TerminalId) is null && coordinator.Describe("demo.invalid-access") is null,
+                Check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.TerminalId) is null && coordinator.Describe("demo.invalid-access") is null,
                     "Development entries cannot replace a disabled known module or admit invalid access metadata");
             }
         }
@@ -91,7 +91,7 @@ internal static class ResidentModuleCatalogChecks
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.Logging.ClearProviders();
         if (config is not null) builder.Configuration.AddInMemoryCollection(config);
-        var modules = ServerModules.CreateManaged(new HashSet<string>());
+        var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string>());
         modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
         return builder.Build();
     }

@@ -1,8 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RelaxKonOS.ManagedRuntimes.ComponentPackages;
-using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Protocol.Privileged;
+
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>One Host-approved package source. The module only ever names the reference, never a URL.</summary>
 public sealed record ModulePackageSourceEntry(string SourceRef, string[] BaseUris, string[] Packages);
@@ -65,7 +66,7 @@ public sealed record ModulePackageSourcePolicy(int SchemaVersion, ModulePackageS
     public bool TryFind(string? sourceRef, string? package, out ModulePackageSourceEntry? source)
     {
         source = Sources.FirstOrDefault(item => string.Equals(item.SourceRef, sourceRef, StringComparison.Ordinal)
-            && item.Packages.Contains(package!, StringComparer.Ordinal));
+                                                && item.Packages.Contains(package!, StringComparer.Ordinal));
         return source is not null;
     }
 
@@ -76,23 +77,23 @@ public sealed record ModulePackageSourcePolicy(int SchemaVersion, ModulePackageS
         if (source is null || !source.BaseUris.Contains(resolution.BaseUri, StringComparer.Ordinal)) return false;
         var root = resolution.BaseUri.TrimEnd('/') + "/";
         return resolution.PoolUri.StartsWith(root, StringComparison.Ordinal)
-            && resolution.Dependencies.All(item => item.Uri.StartsWith(root, StringComparison.Ordinal));
+               && resolution.Dependencies.All(item => item.Uri.StartsWith(root, StringComparison.Ordinal));
     }
 
     private bool Valid() => Sources is { Length: > 0 and <= 64 }
-        && Sources.All(source => source is not null && Identifier(source.SourceRef)
-            && source.BaseUris is { Length: > 0 and <= 8 } && source.BaseUris.All(SafeBaseUri)
-            && source.BaseUris.Distinct(StringComparer.Ordinal).Count() == source.BaseUris.Length
-            && source.Packages is { Length: > 0 and <= 128 } && source.Packages.All(Identifier)
-            && source.Packages.Distinct(StringComparer.Ordinal).Count() == source.Packages.Length)
-        && Sources.Select(source => source!.SourceRef).Distinct(StringComparer.Ordinal).Count() == Sources.Length;
+                            && Sources.All(source => source is not null && Identifier(source.SourceRef)
+                                                                        && source.BaseUris is { Length: > 0 and <= 8 } && source.BaseUris.All(SafeBaseUri)
+                                                                        && source.BaseUris.Distinct(StringComparer.Ordinal).Count() == source.BaseUris.Length
+                                                                        && source.Packages is { Length: > 0 and <= 128 } && source.Packages.All(Identifier)
+                                                                        && source.Packages.Distinct(StringComparer.Ordinal).Count() == source.Packages.Length)
+                            && Sources.Select(source => source!.SourceRef).Distinct(StringComparer.Ordinal).Count() == Sources.Length;
 
     public static bool Identifier(string? value) => value is { Length: > 0 and <= 96 } && value[0] is >= 'a' and <= 'z'
         && value.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '-');
 
     private static bool SafeBaseUri(string? value) => Uri.TryCreate(value, UriKind.Absolute, out var uri)
-        && uri.Scheme is "http" or "https" && string.IsNullOrEmpty(uri.UserInfo)
-        && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment) && value!.Length <= 8192;
+                                                      && uri.Scheme is "http" or "https" && string.IsNullOrEmpty(uri.UserInfo)
+                                                      && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment) && value!.Length <= 8192;
 }
 
 public static partial class PrivilegedOperationExecutor
@@ -110,7 +111,7 @@ public static partial class PrivilegedOperationExecutor
     private static async Task<PrivilegedOperationResult> QueryModulePackageAsync(ModulePackageQuery? query)
     {
         if (query is null || !ModulePackageSourcePolicy.Identifier(query.SourceRef)
-            || !ModulePackageSourcePolicy.Identifier(query.Package))
+                          || !ModulePackageSourcePolicy.Identifier(query.Package))
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "module package query is invalid");
         if (!ModulePackageSourcePolicy.TryLoad(ModulePackagePolicyPath, out var policy, out _) || policy is null)
             return Fail(64, PrivilegedProblemCode.UnsupportedOperation, "module package source policy unavailable");
@@ -128,7 +129,7 @@ public static partial class PrivilegedOperationExecutor
             return (Fail(64, PrivilegedProblemCode.UnsupportedOperation, "module package host is unsupported"), null);
         var policyRun = await RunFixedCommandWithOutputAsync("/usr/bin/apt-cache", ["policy", package], "package policy unavailable");
         if (!policyRun.Success || !AptPackageResolution.TryParsePolicy(DecodeUtf8(policyRun.OutputBase64), package, out var aptPolicy)
-            || aptPolicy is null)
+                               || aptPolicy is null)
             return (Fail(65, PrivilegedProblemCode.InternalError, "module package policy unavailable"), null);
         if (aptPolicy.CandidateVersion is not { } version)
             return (Fail(65, PrivilegedProblemCode.Conflict, "module package has no candidate"), null);
@@ -136,9 +137,9 @@ public static partial class PrivilegedOperationExecutor
         // The named cache directory is never created and no package manager state changes.
         var emptyCache = ModulePackageStateRoot + "/resolution-" + Guid.NewGuid().ToString("N");
         var plan = await RunFixedCommandWithOutputAsync("/usr/bin/apt-get",
-            ["-o", "Acquire::ForceHash=SHA256", "-o", "Dir::Cache::archives=" + emptyCache,
-                "install", "--print-uris", "--reinstall", "--yes", "--no-remove", "--no-install-recommends",
-                package + "=" + version], "package resolution unavailable");
+        ["-o", "Acquire::ForceHash=SHA256", "-o", "Dir::Cache::archives=" + emptyCache,
+            "install", "--print-uris", "--reinstall", "--yes", "--no-remove", "--no-install-recommends",
+            package + "=" + version], "package resolution unavailable");
         if (!plan.Success || !AptPackageResolution.TryParseUriPlan(DecodeUtf8(plan.OutputBase64), package, version,
                 out var main, out var dependencies))
             return (Fail(65, PrivilegedProblemCode.InternalError, "module package resolution unavailable"), null);
@@ -222,7 +223,7 @@ public static partial class PrivilegedOperationExecutor
         if (transaction.Action == ModulePackageTransactionAction.Remove)
             return text.Length == 0 || fields[0] is "deinstall ok config-files" or "unknown ok not-installed";
         return query.Success && fields.Length == 3 && fields[0] == "install ok installed"
-            && fields[1] == transaction.Target.Version && fields[2] == transaction.Target.Architecture;
+               && fields[1] == transaction.Target.Version && fields[2] == transaction.Target.Architecture;
     }
 
     private static ModulePackageReceipt ReadModulePackageReceipt(string path, Guid operationId)
@@ -231,7 +232,7 @@ public static partial class PrivilegedOperationExecutor
         if (info.Length is <= 0 or > 4096 || info.LinkTarget is not null)
             throw new IOException("Invalid module package receipt.");
         var receipt = JsonSerializer.Deserialize<ModulePackageReceipt>(File.ReadAllBytes(path))
-            ?? throw new IOException("Invalid module package receipt.");
+                      ?? throw new IOException("Invalid module package receipt.");
         if (receipt.OperationId != operationId)
             throw new IOException("Invalid module package receipt identity.");
         return receipt;

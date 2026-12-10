@@ -1,3 +1,4 @@
+using RelaxKonOS.PrivilegedHelper;
 using System.Diagnostics;
 using RelaxKonOS.Server.SystemMonitor;
 using RelaxKonOS.Protocol.SystemMonitor;
@@ -63,16 +64,16 @@ public static class ProcessTerminationChecks
         {
             using var current = Process.GetCurrentProcess();
             var identity = new DateTimeOffset(current.StartTime.ToUniversalTime());
-            var snapshot = RelaxKonOS.Server.SystemPerformance.HostProcessSnapshotCollector.Capture();
+            var snapshot = RelaxKonOS.PrivilegedHelper.HostProcessSnapshotCollector.Capture();
             Check(snapshot.Items.Any(item => item.Process.Id == current.Id && item.Process.StartTime == identity && item.Process.ParentProcessId is > 0),
                 "Windows helper snapshot contains the current instance and Toolhelp parent metadata");
             Check(snapshot.Items.Single(item => item.Process.Id == current.Id).Process.UserName is { Length: > 0 },
                 "Windows token owner resolves to a nonempty account");
             var rejected = false;
-            try { RelaxKonOS.Server.SystemPerformance.HostProcessSnapshotCollector.Capture(_ => throw new InvalidOperationException("test visibility failure")); }
+            try { RelaxKonOS.PrivilegedHelper.HostProcessSnapshotCollector.Capture(_ => throw new InvalidOperationException("test visibility failure")); }
             catch (InvalidOperationException error) { rejected = error.InnerException?.Message == "test visibility failure"; }
             Check(rejected, "An entirely failed enumeration reports its cause instead of an empty successful snapshot");
-            using var icons = new RelaxKonOS.Server.SystemPerformance.ProcessIconProvider();
+            using var icons = new RelaxKonOS.PrivilegedHelper.ProcessIconProvider();
             Check(await icons.GetIconAsync(current.Id, identity.AddMinutes(-1), default) is null,
                 "Windows icon lookup rejects a different process instance");
             Check(await icons.GetIconAsync(current.Id, identity, default) is { Data.Length: > 0, ContentType: "image/png" },
@@ -155,7 +156,7 @@ public static class ProcessTerminationChecks
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders(); builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthorization();
-        builder.Services.AddSingleton<RelaxKonOS.Server.SystemPerformance.IProcessService>(sampler);
+        builder.Services.AddSingleton<RelaxKonOS.PrivilegedHelper.IProcessService>(sampler);
         builder.Services.AddSingleton<RelaxKonOS.Server.SystemPerformance.IPerformanceSampler>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IServerModeResolver>(mode);
         builder.Services.AddSingleton<IHostAccountPrivilegeService>(new TestHostAccountPrivilegeService { Level = HostAccountPrivilege.HostAdministrator });

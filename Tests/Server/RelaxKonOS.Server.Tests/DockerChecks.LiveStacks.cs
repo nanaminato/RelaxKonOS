@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Docker.Contracts;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -55,7 +56,7 @@ internal static async Task VerifyStackOperationsLiveAsync(string root)
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         { ContentRootPath = root, EnvironmentName = Microsoft.Extensions.Hosting.Environments.Production });
     builder.Logging.ClearProviders();
-    var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.DockerId });
+    var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.DockerId });
     modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
     await using var ownerHost = builder.Build();
     var residency = ownerHost.Services.GetRequiredService<ModuleResidencyCoordinator>();
@@ -199,7 +200,7 @@ volumes:
         TestAssert.Assert(released.Success, $"A volume with no references could not be released: {released.ProblemCode}.");
 
         await coordinator.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(30));
-        TestAssert.Assert(events.Calls >= 4 && !events.Unprotected && !residency.HasBackgroundWork(ServerModules.DockerId),
+        TestAssert.Assert(events.Calls >= 4 && !events.Unprotected && !residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.DockerId),
             "Real Compose execution and terminal publication must remain protected until actual owner drain.");
         if (OperatingSystem.IsLinux())
             await VerifyLiveStopRecoveryAsync(project, image, ledgerDirectory, dataDirectory, compose, ownerHost.Services, residency, events);
@@ -242,11 +243,11 @@ services:
     var receipt = await original.ApplyActionAsync(project, DockerStackOperationKind.Stop, true, "live-actor", "live-key-interrupted-stop");
     await UntilAsync(async () => (await DockerAsync("logs", container)).Contains("stopping", StringComparison.Ordinal));
     var cliPid = FindLiveStopCli(container);
-    TestAssert.Assert(residency.HasBackgroundWork(ServerModules.DockerId)
+    TestAssert.Assert(residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.DockerId)
         && original.Get(receipt.OperationId)?.State == DockerStackOperationState.Running,
         "The real Docker stop must retain the original operation and work lease while the CLI is in flight.");
     await original.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(20));
-    TestAssert.Assert(!Directory.Exists(cliPid) && !residency.HasBackgroundWork(ServerModules.DockerId)
+    TestAssert.Assert(!Directory.Exists(cliPid) && !residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.DockerId)
         && original.Get(receipt.OperationId)?.State == DockerStackOperationState.Running,
         "Host shutdown must drain the actual Docker CLI before releasing work, leaving the receipt for reconciliation.");
 
@@ -281,7 +282,7 @@ internal static async Task RunLiveCrashWorkerAsync(string ledgerDirectory, strin
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         { ContentRootPath = dataDirectory, EnvironmentName = Microsoft.Extensions.Hosting.Environments.Production });
     builder.Logging.ClearProviders();
-    var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.DockerId });
+    var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.DockerId });
     modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
     builder.Services.Configure<DockerComposeOptions>(options => options.DataDirectory = dataDirectory);
     await using var host = builder.Build();
@@ -305,7 +306,7 @@ internal static async Task VerifyLiveHttpDisconnectAsync(string ledgerDirectory,
     var ownerBuilder = WebApplication.CreateBuilder(new WebApplicationOptions
         { ContentRootPath = dataDirectory, EnvironmentName = Microsoft.Extensions.Hosting.Environments.Production });
     ownerBuilder.Logging.ClearProviders();
-    var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.DockerId });
+    var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.DockerId });
     modules.ConfigureServices(ownerBuilder, ServerModuleContext.Create(ownerBuilder.Configuration, ownerBuilder.Environment, "memory"));
     await using var owner = ownerBuilder.Build();
     var residency = owner.Services.GetRequiredService<ModuleResidencyCoordinator>();
@@ -362,20 +363,20 @@ internal static async Task VerifyLiveHttpDisconnectAsync(string ledgerDirectory,
         await entered.Task.WaitAsync(ct);
         await UntilAsync(async () => (await DockerAsync("logs", container)).Split('\n').Count(line => line == "stopping") == initialStops + 1);
         var running = coordinator.GetByRequest("live-actor", key);
-        TestAssert.Assert(running is { State: DockerStackOperationState.Running } && residency.HasBackgroundWork(ServerModules.DockerId),
+        TestAssert.Assert(running is { State: DockerStackOperationState.Running } && residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.DockerId),
             "The real stop must hold its work lease while the HTTP response is pending.");
         cancel.Cancel();
         await disconnected.Task.WaitAsync(ct);
         try { using var unexpected = await send; throw new InvalidOperationException("Expected the client to disconnect."); }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
-        TestAssert.Assert(residency.HasBackgroundWork(ServerModules.DockerId) && coordinator.Get(running!.OperationId)?.State == DockerStackOperationState.Running,
+        TestAssert.Assert(residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.DockerId) && coordinator.Get(running!.OperationId)?.State == DockerStackOperationState.Running,
             "Client disconnect must leave the actual work and original Running receipt intact.");
         await UntilAsync(() => Task.FromResult(!coordinator.HasResponsibility));
-        TestAssert.Assert(residency.HasBackgroundWork(ServerModules.DockerId) && !responseExited.Task.IsCompleted,
+        TestAssert.Assert(residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.DockerId) && !responseExited.Task.IsCompleted,
             "A disconnected response must retain its independent lease after durable operation work ends.");
         release.SetResult();
         await responseExited.Task.WaitAsync(ct);
-        await UntilAsync(() => Task.FromResult(!residency.HasBackgroundWork(ServerModules.DockerId)));
+        await UntilAsync(() => Task.FromResult(!residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.DockerId)));
         var durable = NewStackStore(ledgerDirectory, 4).Get(running.OperationId)?.Operation;
         TestAssert.Assert(durable is { State: DockerStackOperationState.Succeeded } && !events.Unprotected,
             "The operation must persist its terminal receipt before releasing work.");

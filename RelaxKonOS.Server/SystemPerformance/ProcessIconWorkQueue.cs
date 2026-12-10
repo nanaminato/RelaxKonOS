@@ -1,4 +1,4 @@
-namespace RelaxKonOS.Server.SystemPerformance;
+namespace RelaxKonOS.PrivilegedHelper;
 
 internal readonly record struct ProcessIconWorkProtection(IDisposable Lease, CancellationToken Stopping);
 

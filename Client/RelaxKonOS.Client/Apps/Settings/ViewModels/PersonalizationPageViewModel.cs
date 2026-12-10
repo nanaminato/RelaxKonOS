@@ -1,4 +1,3 @@
-using RelaxKonOS.App.Settings.Views;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.Theming;
 using RelaxKonOS.Client.Localization;
@@ -9,6 +8,7 @@ using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Protocol.Workspace.SystemStyles;
 using RelaxKonOS.Shell;
 using Microsoft.Extensions.DependencyInjection;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 

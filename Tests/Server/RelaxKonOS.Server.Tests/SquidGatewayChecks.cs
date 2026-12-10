@@ -229,7 +229,7 @@ internal static class SquidGatewayChecks
         builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase)));
         builder.Services.AddSingleton<SquidConfigurationStore>();
         builder.Services.AddScoped<SquidGatewayService>();
-        var ids = new HashSet<string> { ServerModules.ProxyId };
+        var ids = new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ProxyId };
         var module = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
         builder.Services.AddSingleton(services => new ModuleResidencyCoordinator([new ProxyWorkRuntimeFactory()],
             ModuleResidencyOptions.Parse(builder.Configuration, ids, ids), services, module,
@@ -261,13 +261,13 @@ internal static class SquidGatewayChecks
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Check(!validating.IsCompleted && coordinator.Describe(ServerModules.ProxyId) is { ActiveLeases: 1 },
+            Check(!validating.IsCompleted && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId) is { ActiveLeases: 1 },
                 "Squid native validation must retain the management lease while the Helper response is pending.");
         }
         finally { release.TrySetResult(); }
         var native = await validating;
         helper.AwaitReply = null;
-        Check(coordinator.Describe(ServerModules.ProxyId) is { ActiveLeases: 0 },
+        Check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId) is { ActiveLeases: 0 },
             "Squid native validation must release the management lease after the response and scope cleanup.");
         Check(native.Status == 200 && JsonSerializer.Deserialize<SquidNativeValidation>(native.Body, RelaxKonOsJsonOptions.Default) is { Valid: false, Diagnostics: "native parse error" },
             "Native parse failure must preserve structured diagnostics for client editors.");

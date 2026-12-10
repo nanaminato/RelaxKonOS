@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.Docker;
 
-namespace RelaxKonOS.Server.Docker;
+namespace RelaxKonOS.ServerModule.Docker.Contracts;
 
 public static class DockerEngineProblem
 {

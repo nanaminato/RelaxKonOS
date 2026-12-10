@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Terminal;
 using System.Runtime.InteropServices;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
@@ -72,7 +73,7 @@ internal static class TerminalResidencyChecks
             Check(f.Factory.Calls == 1, "Stopped owner refuses new starts before factory access");
         }
         var leases = new TerminalTestLeases(); var faultPty = new Pty { StopFailure = new IOException("test cleanup") };
-        var fault = new TerminalSession("fault", "user", faultPty, new Hub(new Client()), _ => throw new Exception("False clean"), await leases.AcquireAsync(ServerModules.TerminalId));
+        var fault = new TerminalSession("fault", "user", faultPty, new Hub(new Client()), _ => throw new Exception("False clean"), await leases.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.TerminalId));
         fault.FinishStart();
         try { await fault.CloseAsync(); throw new Exception("Unknown cleanup released"); } catch (IOException) { }
         try { await fault.CloseAsync(); throw new Exception("Unknown cleanup retried"); } catch (IOException) { }
@@ -170,11 +171,11 @@ internal static class TerminalResidencyChecks
         internal readonly Factory Factory = new(); internal readonly Client Client = new();
         internal ModuleResidencyCoordinator Coordinator => _app.Services.GetRequiredService<ModuleResidencyCoordinator>();
         internal TerminalSessionManager Manager => _app.Services.GetRequiredService<TerminalSessionManager>();
-        internal int Active => Coordinator.Describe(ServerModules.TerminalId)?.ActiveLeases ?? 0;
+        internal int Active => Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.TerminalId)?.ActiveLeases ?? 0;
         internal Fixture()
         {
             var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders();
-            var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.TerminalId });
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.TerminalId });
             modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
             var workspaces = new InMemoryWorkspaceRepository(); workspaces.Add(new Workspace { Id = Guid.NewGuid(), UserId = User });
             builder.Services.AddScoped<IWorkspaceRepository>(_ => workspaces);

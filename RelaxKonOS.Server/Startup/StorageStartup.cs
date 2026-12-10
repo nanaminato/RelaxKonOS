@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Storage.Sqlite;
 
@@ -31,9 +32,9 @@ internal static class StorageStartup
             builder.Services.AddScoped<IAppSettingsRepository, SqliteAppSettingsRepository>();
             // The registry is the runtime configuration source. It is hydrated once at startup and
             // batches durable SQLite writes in the background, so configuration reads never hit SQLite.
-            builder.Services.AddSingleton<RelaxKonOS.Server.ConfigurationRegistry.CachedSqliteRegistryRepository>();
-            builder.Services.AddSingleton<IRegistryRepository>(sp => sp.GetRequiredService<RelaxKonOS.Server.ConfigurationRegistry.CachedSqliteRegistryRepository>());
-            builder.Services.AddHostedService(sp => sp.GetRequiredService<RelaxKonOS.Server.ConfigurationRegistry.CachedSqliteRegistryRepository>());
+            builder.Services.AddSingleton<CachedSqliteRegistryRepository>();
+            builder.Services.AddSingleton<IRegistryRepository>(sp => sp.GetRequiredService<CachedSqliteRegistryRepository>());
+            builder.Services.AddHostedService(sp => sp.GetRequiredService<CachedSqliteRegistryRepository>());
             if (!identityOnly)
             {
                 builder.Services.AddScoped<IImageMirrorRepository, SqliteImageMirrorRepository>();

@@ -4,6 +4,8 @@ using RelaxKonOS.ManagedRuntimes.MySql;
 using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.Protocol.Privileged;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private static string MyRemoteDrop(MySqlBootstrapInstance plan) => MyUnit(plan) + ".d/50-remote.conf";
@@ -27,8 +29,8 @@ public static partial class PrivilegedOperationExecutor
         {
             MyValidateCertificate(policy, tls);
             if (secrets is not { PreviousPassword: null } || !MySqlAccountCommand.Password(secrets.Password)
-                || !NetworkInterface.GetAllNetworkInterfaces().SelectMany(i => i.GetIPProperties().UnicastAddresses)
-                    .Any(a => a.Address.ToString() == policy.ListenAddress))
+                                                          || !NetworkInterface.GetAllNetworkInterfaces().SelectMany(i => i.GetIPProperties().UnicastAddresses)
+                                                              .Any(a => a.Address.ToString() == policy.ListenAddress))
                 throw new PgFailure("database.remote_request_invalid");
             await MyVerifyConnection(plan, ledger.Version);
             var account = ledger.Accounts?.SingleOrDefault(a => a.Database == policy.Database && a.User == policy.User
@@ -40,7 +42,7 @@ public static partial class PrivilegedOperationExecutor
             if (await MyRemoteOwner(plan, policy) != "absent") throw new PgFailure("database.external_installation");
             var existing = await MyRemoteTable(policy);
             if (existing.Code == 0 || Directory.Exists(MySqlRemotePlan.MaterialDirectory(plan.Id))
-                || File.Exists(MyRemoteRules(plan.Id)))
+                                   || File.Exists(MyRemoteRules(plan.Id)))
                 throw new PgFailure("database.external_installation");
         }
         else
@@ -59,7 +61,7 @@ public static partial class PrivilegedOperationExecutor
         var table = await MyRemoteTable(policy);
         if (table.Code != 0 && expected is null) return;
         if (table.Code != 0 || !new[] { false, true }.Any(open => (expected is null || expected == open)
-            && table.Output.TrimEnd() == MySqlRemotePlan.FirewallSnapshot(policy, owner, open)))
+                                                                  && table.Output.TrimEnd() == MySqlRemotePlan.FirewallSnapshot(policy, owner, open)))
             throw new PgFailure("database.firewall_drift");
     }
 

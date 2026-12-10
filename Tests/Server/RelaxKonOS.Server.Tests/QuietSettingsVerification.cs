@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Registry;
-using RelaxKonOS.Server.ConfigurationRegistry;
+using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Privileged;

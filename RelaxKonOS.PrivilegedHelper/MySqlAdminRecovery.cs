@@ -2,6 +2,8 @@ using System.Text;
 using RelaxKonOS.ManagedRuntimes.MySql;
 using RelaxKonOS.Protocol.Privileged;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     // Startup SQL only restores the existing local administrator's native socket authentication.
@@ -132,7 +134,7 @@ public static partial class PrivilegedOperationExecutor
                 "--no-login-paths", "--protocol=SOCKET", "--socket=" + repair.SocketDirectory + "/mysql.sock",
                 "--user=root", "--connect-timeout=2"], allowFailure: true, input: "SELECT 1;");
             if (denied.Code == 0 || !(denied.Error.StartsWith("ERROR 1698 ", StringComparison.Ordinal) ||
-                denied.Error.StartsWith("ERROR 1045 ", StringComparison.Ordinal)))
+                                      denied.Error.StartsWith("ERROR 1045 ", StringComparison.Ordinal)))
                 throw new PgFailure("database.admin_recovery_unverified");
         }
         finally { await MyCleanPrivate(repair, text, initFile); }

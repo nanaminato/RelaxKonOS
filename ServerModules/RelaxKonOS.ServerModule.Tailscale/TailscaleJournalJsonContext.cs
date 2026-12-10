@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.Common;
 
-namespace RelaxKonOS.Server.Tailscale;
+namespace RelaxKonOS.ServerModule.Tailscale;
 
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
 [JsonSerializable(typeof(StoredTailscaleOperation))]

@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
@@ -141,11 +142,11 @@ internal static class PerformanceHubBudgetChecks
         internal PerformanceSubscriptionRegistry Subscriptions => _app.Services.GetRequiredService<PerformanceSubscriptionRegistry>();
         internal ModuleResidencyCoordinator Coordinator => _app.Services.GetRequiredService<ModuleResidencyCoordinator>();
         internal Source Source => (Source)_app.Services.GetRequiredService<ISystemPerformanceWorkLeaseSource>();
-        internal int Active => Coordinator.Describe(ServerModules.SystemPerformanceId)?.ActiveLeases ?? 0;
+        internal int Active => Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)?.ActiveLeases ?? 0;
         internal Fixture()
         {
             var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders();
-            var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.SystemPerformanceId });
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId });
             modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
             builder.Services.RemoveAll<ISystemPerformanceWorkLeaseSource>();
             builder.Services.AddSingleton<ISystemPerformanceWorkLeaseSource>(services => new Source(new SystemPerformanceWorkLeaseSource(services.GetRequiredService<ModuleResidencyCoordinator>())));

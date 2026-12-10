@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.Privileged;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 /// <summary>
 /// One Host-approved database instance and the two root-owned credential files the Helper may use.
 /// The application account is deliberately distinct from the administrative account so a failed
@@ -69,29 +71,29 @@ public sealed record ModuleApplicationPolicy(int SchemaVersion, ModuleApplicatio
             _ => "",
         };
         entry = Instances.FirstOrDefault(item => item.Instance == instance
-            && item.Actions.Contains(name, StringComparer.Ordinal));
+                                                 && item.Actions.Contains(name, StringComparer.Ordinal));
         return entry is not null;
     }
 
     private bool Valid() => Instances is { Length: > 0 and <= 64 }
-        && Instances.All(item => item is not null
-            && ModuleApplicationIdentity.Identifier(item.Instance)
-            && item.Protocol == "mysql-admin"
-            && ModuleResourceIdentity.CanonicalPath(item.Socket)
-            && ModuleApplicationIdentity.MySqlAccount(item.AdminUser)
-            && SecretPath(item.AdminSecret)
-            && ModuleApplicationIdentity.MySqlAccount(item.Account)
-            && ModuleApplicationIdentity.MySqlHost(item.AccountHost)
-            && SecretPath(item.AccountSecret)
-            && item.Account != item.AdminUser
-            && item.Actions is { Length: > 0 and <= 8 }
-            && item.Actions.Distinct(StringComparer.Ordinal).Count() == item.Actions.Length
-            && item.Actions.All(action => action is "query" or "rotate-credential"))
-        && Instances.Select(item => item.Instance).Distinct(StringComparer.Ordinal).Count() == Instances.Length;
+                            && Instances.All(item => item is not null
+                                                     && ModuleApplicationIdentity.Identifier(item.Instance)
+                                                     && item.Protocol == "mysql-admin"
+                                                     && ModuleResourceIdentity.CanonicalPath(item.Socket)
+                                                     && ModuleApplicationIdentity.MySqlAccount(item.AdminUser)
+                                                     && SecretPath(item.AdminSecret)
+                                                     && ModuleApplicationIdentity.MySqlAccount(item.Account)
+                                                     && ModuleApplicationIdentity.MySqlHost(item.AccountHost)
+                                                     && SecretPath(item.AccountSecret)
+                                                     && item.Account != item.AdminUser
+                                                     && item.Actions is { Length: > 0 and <= 8 }
+                                                     && item.Actions.Distinct(StringComparer.Ordinal).Count() == item.Actions.Length
+                                                     && item.Actions.All(action => action is "query" or "rotate-credential"))
+                            && Instances.Select(item => item.Instance).Distinct(StringComparer.Ordinal).Count() == Instances.Length;
 
     private static bool SecretPath(string? value) => ModuleResourceIdentity.CanonicalPath(value)
-        && value.StartsWith(SecretRoot, StringComparison.Ordinal)
-        && value.Length > SecretRoot.Length;
+                                                     && value.StartsWith(SecretRoot, StringComparison.Ordinal)
+                                                     && value.Length > SecretRoot.Length;
 }
 
 /// <summary>Root-owned credential file. Its content never leaves the Helper.</summary>
@@ -117,7 +119,7 @@ public sealed record ModuleApplicationSecret(int SchemaVersion, string Revision,
             var (owner, _) = RelaxKonOS.PrivilegedHelper.LinuxFileOwnership.Read(path);
             if (owner != 0) return false;
             if ((File.GetUnixFileMode(path) & (UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
-                | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute)) != 0) return false;
+                                               | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute)) != 0) return false;
             if (!TryParse(File.ReadAllBytes(path), expectedUser, out secret, out problem)) return false;
             return true;
         }

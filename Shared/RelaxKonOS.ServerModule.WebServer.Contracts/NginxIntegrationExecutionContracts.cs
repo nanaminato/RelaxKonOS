@@ -1,4 +1,4 @@
-namespace RelaxKonOS.Server.WebServer;
+namespace RelaxKonOS.ServerModule.WebServer.Contracts;
 
 public sealed record NginxIntegrationPlan(string? Problem, string? SnapshotId, bool AlreadyIntegrated = false);
 public sealed record NginxIntegrationResult(string Problem, string? SnapshotId);

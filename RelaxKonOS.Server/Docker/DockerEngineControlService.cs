@@ -1,4 +1,5 @@
 using RelaxKonOS.Protocol.Docker;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Docker;
 

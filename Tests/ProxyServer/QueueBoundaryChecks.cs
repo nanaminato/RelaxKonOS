@@ -114,13 +114,13 @@ internal static class QueueBoundaryChecks
             try
             {
                 await reading.Task.WaitAsync(budget.Token);
-                Require(!readingReceipt.IsCompleted && coordinator.Describe(ServerModules.ProxyId) is { ActiveLeases: 1 },
+                Require(!readingReceipt.IsCompleted && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId) is { ActiveLeases: 1 },
                     "An inbound operation read retains its original generation while writing the response.");
             }
             finally { releaseRead.TrySetResult(); }
             using var readReceipt = await readingReceipt;
             Require(readReceipt.IsSuccessStatusCode && state.Created == 1, "Reading the original operation does not start another executor.");
-            while (coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 0) await Task.Delay(20, budget.Token);
+            while (coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases != 0) await Task.Delay(20, budget.Token);
             var export = ProxyServerRoutes.Credentials + "/" + Guid.NewGuid() + "/export";
             using var invalidExport = await client.PostAsJsonAsync(export, new ProxyServerExportRequest(Guid.Empty, "sing-box"), budget.Token);
             using var invalidIssue = await client.PostAsJsonAsync<IssueProxyServerSubscription?>(ProxyServerRoutes.Subscriptions, null, budget.Token);
@@ -141,7 +141,7 @@ internal static class QueueBoundaryChecks
 
     internal static void RegisterProxyGeneration(WebApplicationBuilder builder)
     {
-        var ids = new HashSet<string> { ServerModules.ProxyId };
+        var ids = new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ProxyId };
         var module = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
         builder.Services.AddSingleton(services => new ModuleResidencyCoordinator([new ProxyWorkRuntimeFactory()],
             ModuleResidencyOptions.Parse(builder.Configuration, ids, ids), services, module,

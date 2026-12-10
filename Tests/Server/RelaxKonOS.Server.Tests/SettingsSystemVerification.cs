@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Protocol.Desktop;
-using RelaxKonOS.Server.ConfigurationRegistry;
+using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Settings;
 using RelaxKonOS.Server.Storage;

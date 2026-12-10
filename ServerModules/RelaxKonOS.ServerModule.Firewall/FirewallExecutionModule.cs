@@ -1,6 +1,7 @@
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.ServerModule.Firewall.Contracts;
 
-namespace RelaxKonOS.Server.Firewall;
+namespace RelaxKonOS.ServerModule.Firewall;
 
 /// <summary>Owns one request-only Firewall facade. Borrowed Host ports and external OS rules are never disposed here.</summary>
 public sealed class FirewallExecutionModule : IFirewallExecutionModule

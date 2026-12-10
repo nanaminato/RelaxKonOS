@@ -1,7 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
+using RelaxKonOS.ServerModule.Proxy.Contracts;
 
-namespace RelaxKonOS.Server.Proxy;
+namespace RelaxKonOS.ServerModule.Proxy;
 
 public sealed class SquidReceiptVerifier : ISquidReceiptVerifier
 {

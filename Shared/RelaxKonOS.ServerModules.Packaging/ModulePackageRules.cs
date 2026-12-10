@@ -1,9 +1,9 @@
-using System.Text.RegularExpressions;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using RelaxKonOS.ModuleHost.Protocol;
 
-namespace RelaxKonOS.ModulePackaging;
+namespace RelaxKonOS.ServerModules.Packaging;
 
 internal static partial class ModulePackageRules
 {

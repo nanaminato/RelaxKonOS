@@ -1,11 +1,11 @@
 using System.Windows.Input;
-using RelaxKonOS.App.Settings.Views;
 using System.Diagnostics;
 using RelaxKonOS.Client.Apps.Docker;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.Auth;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 

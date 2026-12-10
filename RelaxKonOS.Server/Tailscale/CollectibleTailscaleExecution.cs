@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using RelaxKonOS.ServerModule.Tailscale.Contracts;
 
 namespace RelaxKonOS.Server.Tailscale;
 

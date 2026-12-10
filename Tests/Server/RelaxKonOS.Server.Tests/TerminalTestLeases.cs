@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Abstractions;
 using RelaxKonOS.Server.Residency;
 
 internal sealed class TerminalTestLeases : IResidentModuleWorkLeaseSource

@@ -4,7 +4,7 @@ using RelaxKonOS.Protocol.Registry;
 using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Storage;
 
-namespace RelaxKonOS.Server.ConfigurationRegistry;
+namespace RelaxKonOS.Server.Registry;
 
 public static class DeviceConfigurationRegistry
 {

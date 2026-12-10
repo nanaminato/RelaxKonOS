@@ -83,7 +83,7 @@ public sealed class LocalIdentityUserExecutionTransport(LocalFileService direct,
     {
         var (code, message) = exception switch
         {
-            RelaxKonOS.Server.Files.ArchivePasswordException ex => (ex.Code == "archive-password-required"
+            RelaxKonOS.PrivilegedHelper.ArchivePasswordException ex => (ex.Code == "archive-password-required"
                 ? UserExecutionProblemCode.ArchivePasswordRequired : UserExecutionProblemCode.ArchivePasswordInvalid, "archive password required or invalid"),
             InvalidDataException => (UserExecutionProblemCode.ArchiveInvalid, "invalid archive content"),
             DirectUserExecutionOperations.ContentTooLargeException =>

@@ -6,6 +6,7 @@ using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.ServerCenter;
 using RelaxKonOS.Protocol.Workspace;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.Client.Services;
 
@@ -108,9 +109,9 @@ public sealed class LocalizationService : ObservableObject, ISystemLanguage
     {
         var directory = Path.Combine(System.AppContext.BaseDirectory, "Localization");
         var loaded = new Dictionary<string, LanguageFileBuilder>(StringComparer.OrdinalIgnoreCase);
-        foreach (var resource in RelaxKonOS.App.Settings.SettingsLocalization.ResourceNames)
+        foreach (var resource in SettingsLocalization.ResourceNames)
         {
-            using var source = RelaxKonOS.App.Settings.SettingsLocalization.Open(resource);
+            using var source = SettingsLocalization.Open(resource);
             Merge(JsonSerializer.Deserialize<LanguageFile>(source), resource);
         }
 

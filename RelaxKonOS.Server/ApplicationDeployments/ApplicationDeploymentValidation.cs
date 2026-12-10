@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Server.Docker;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 

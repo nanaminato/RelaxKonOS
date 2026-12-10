@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.ServerModules.Packaging;
 
 namespace RelaxKonOS.Server.Startup;
 
@@ -63,7 +64,7 @@ internal sealed class ModuleManagementExecutor(ModuleManagementStore store, ISer
                         OperationCanceledException => "module-host-stopping",
                         ModuleUnavailableException unavailable => unavailable.Code,
                         ModuleManagementException management => management.Code,
-                        RelaxKonOS.ModulePackaging.ModulePackageException package => package.ProblemCode,
+                        ModulePackageException package => package.ProblemCode,
                         _ => "module-runtime-operation-failed"
                     };
                     if (currentModule is not null && !results.Any(x => x.ModuleId == currentModule)) results.Add(new ServerModuleActionResult(currentModule, false, code));

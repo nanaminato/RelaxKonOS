@@ -186,7 +186,7 @@ public sealed class WindowsLogonProvider : IIdentityProvider
                 return null;
 
             var sidText = new System.Security.Principal.SecurityIdentifier(sid).Value;
-            using var profile = Registry.LocalMachine.OpenSubKey(
+            using var profile = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
                 $@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sidText}");
             var rawPath = profile?.GetValue("ProfileImagePath") as string;
             return string.IsNullOrWhiteSpace(rawPath) ? null : Environment.ExpandEnvironmentVariables(rawPath);

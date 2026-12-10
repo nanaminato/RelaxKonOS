@@ -1,24 +1,26 @@
 using RelaxKonOS.ManagedRuntimes.PostgreSql;
 using RelaxKonOS.Protocol.Databases;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private static void PgValidateBackupPolicyLedger(PgLedger l)
     {
         if(l.BackupSchedule is {} policy && (policy.Id==Guid.Empty||policy.IntervalHours is <1 or >168||policy.KeepLast is <1 or >6
-            ||string.IsNullOrEmpty(policy.Version)||policy.Version.Length>128||policy.NextDueAt.Offset!=TimeSpan.Zero
-            ||policy.Enabled&&l.Instance is null))throw new PgFailure("database.state_invalid");
+                                             ||string.IsNullOrEmpty(policy.Version)||policy.Version.Length>128||policy.NextDueAt.Offset!=TimeSpan.Zero
+                                             ||policy.Enabled&&l.Instance is null))throw new PgFailure("database.state_invalid");
         var backups=l.Backups??[];
         if(backups.Any(x=>x.Id==Guid.Empty)||backups.Select(x=>x.Id).Distinct().Count()!=backups.Count)throw new PgFailure("database.state_invalid");
         var deletes=l.BackupDeletions??[];
         if(deletes.Any(x=>x.Id==Guid.Empty)||deletes.Select(x=>x.Id).Distinct().Count()!=deletes.Count
-            ||deletes.Any(x=>(l.Backups??[]).Any(b=>b.Id==x.Id))||deletes.Count>0&&l.Pending?.Request.Maintenance is null)
+                                           ||deletes.Any(x=>(l.Backups??[]).Any(b=>b.Id==x.Id))||deletes.Count>0&&l.Pending?.Request.Maintenance is null)
             throw new PgFailure("database.state_invalid");
     }
     private static async Task PgBackupPolicyPreflight(PgLedger l,PostgreSqlMaintenanceCommand c)
     {
         if(!PostgreSqlMaintenanceValidation.Valid(c)||l.Instance!=c.InstanceId||l.Package is null
-            ||c.Action!=PostgreSqlMaintenanceAction.ScheduledBackup&&l.Revision!=c.ExpectedRevision)
+           ||c.Action!=PostgreSqlMaintenanceAction.ScheduledBackup&&l.Revision!=c.ExpectedRevision)
             throw new PgFailure("database.maintenance_invalid");
         switch (c.Action)
         {

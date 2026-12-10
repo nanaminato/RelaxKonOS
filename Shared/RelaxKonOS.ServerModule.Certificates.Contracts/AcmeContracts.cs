@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using RelaxKonOS.Protocol.Certificates;
 
-namespace RelaxKonOS.Server.Certificate;
+namespace RelaxKonOS.ServerModule.Certificates.Contracts;
 
 public sealed record AcmeExecutionPorts(string DirectoryUrl, string? StorageRoot, SemaphoreSlim AccountGate,
     Func<Uri, string, string, string?, CancellationToken, Task> RecordAccount,

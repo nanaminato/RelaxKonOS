@@ -1,6 +1,6 @@
 using System.Buffers;
 
-namespace RelaxKonOS.Server.Proxy;
+namespace RelaxKonOS.ServerModule.Proxy.Contracts;
 
 public interface IProxyConnectionSnapshotReader
 {

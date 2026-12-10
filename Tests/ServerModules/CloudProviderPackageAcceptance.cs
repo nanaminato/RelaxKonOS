@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using RelaxKonOS.CloudStorage.Transport;
 using RelaxKonOS.ModuleHost.Protocol;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Server.Endpoints;
@@ -340,8 +340,8 @@ internal static class CloudProviderPackageAcceptance
         void SeedDeployment(IConfiguration configuration, IReadOnlyCollection<string> enabled)
         {
             var installed = InstalledModuleCatalog.Load(root);
-            var selection = ServerModules.Create(new ConfigurationBuilder().Build(), installed).KnownModuleIds
-                .ToDictionary(id => "Modules:" + ServerModules.ConfigurationName(id) + ":Enabled",
+            var selection = RelaxKonOS.Server.Startup.ServerModules.Create(new ConfigurationBuilder().Build(), installed).KnownModuleIds
+                .ToDictionary(id => "Modules:" + RelaxKonOS.Server.Startup.ServerModules.ConfigurationName(id) + ":Enabled",
                     id => (string?)enabled.Contains(id).ToString(), StringComparer.Ordinal);
             selection["ModuleManagement:Authority"] = "deployment";
             using var store = new ModuleManagementStore(new ConfigurationBuilder().AddConfiguration(configuration)
@@ -360,7 +360,7 @@ internal static class CloudProviderPackageAcceptance
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             var installed = InstalledModuleCatalog.Load(root);
             var store = new ModuleManagementStore(builder.Configuration, root, installed);
-            var modules = ServerModules.CreateManaged(store.DesiredIds, installed);
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(store.DesiredIds, installed);
             var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
             modules.ConfigureServices(builder, context);
             builder.Services.AddSingleton(store);

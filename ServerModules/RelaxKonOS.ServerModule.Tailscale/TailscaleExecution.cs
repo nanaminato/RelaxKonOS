@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Hosting;
-using RelaxKonOS.Server.Tailscale;
+using RelaxKonOS.ServerModule.Tailscale.Contracts;
 
 namespace RelaxKonOS.ServerModule.Tailscale;
 

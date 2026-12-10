@@ -1,7 +1,7 @@
 using System.Formats.Tar;
 using System.IO.Compression;
 
-namespace RelaxKonOS.Server.Files;
+namespace RelaxKonOS.PrivilegedHelper;
 
 public static partial class FileArchiveService
 {

@@ -1,8 +1,8 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.Client.Localization;
-using RelaxKonOS.Client.Services.AppPackages;
 using RelaxKonOS.Client.Services.Developer;
+using RelaxKonOS.Client.Services.Installation;
 
 namespace RelaxKonOS.Client.Apps.AppInstaller.ViewModels;
 

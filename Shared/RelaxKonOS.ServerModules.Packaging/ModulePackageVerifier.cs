@@ -1,11 +1,11 @@
+using System.Text;
 using System.IO.Compression;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using RelaxKonOS.ModuleHost.Protocol;
-using static RelaxKonOS.ModulePackaging.ModulePackageRules;
+using static RelaxKonOS.ServerModules.Packaging.ModulePackageRules;
 
-namespace RelaxKonOS.ModulePackaging;
+namespace RelaxKonOS.ServerModules.Packaging;
 
 /// <summary>Pure verification: never downloads, extracts, executes, or writes trust state.</summary>
 public static class ModulePackageVerifier

@@ -1,5 +1,5 @@
 using System.Runtime.InteropServices;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 
 namespace RelaxKonOS.Server.Startup;
 
@@ -28,6 +28,6 @@ internal static class ModulePackageHostConfiguration
         return policy;
     }
     internal static ModulePackageContext Context(string serviceId, IConfiguration configuration, IHostEnvironment environment) =>
-        new(serviceId, RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid, HostApiVersion,
+        new(serviceId, ModulePackagePlatform.CurrentRid, HostApiVersion,
             environment.IsDevelopment() && configuration.GetValue<bool>("ModulePackages:DevelopmentInstance"));
 }

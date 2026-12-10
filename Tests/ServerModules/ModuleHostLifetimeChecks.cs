@@ -1,10 +1,11 @@
+using RelaxKonOS.ServerModule.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.ModuleHost.Protocol;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using System.Diagnostics;
 using System.Reflection;
 
@@ -100,7 +101,7 @@ internal static class ModuleHostLifetimeChecks
 
         var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders();
         builder.Configuration.Sources.Clear();
-        var modules = ServerModules.CreateManaged(new HashSet<string>());
+        var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string>());
         modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
         builder.Services.AddSingleton<ModuleHostSupervisor>();
         await using var application = builder.Build();

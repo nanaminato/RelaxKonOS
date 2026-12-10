@@ -16,20 +16,20 @@ internal static class ModuleRecoveryChecks
     {
         var root = Path.Combine(AppContext.BaseDirectory, "test-data", "module-recovery-" + Guid.NewGuid().ToString("N"));
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ModuleManagement:Authority"] = "managed" }).Build();
-        var modules = ServerModules.Create(config);
+        var modules = RelaxKonOS.Server.Startup.ServerModules.Create(config);
         var all = modules.EnabledIds.Order(StringComparer.Ordinal).ToArray();
         var running = all.Select(id => new ServerModuleDto(id, true, [], [], [], [])).ToArray();
         var offline = running.Select(module => module with { EffectiveEnabled = false, OrphanedWork = ["module-offline-work-unknown"] }).ToArray();
         try
         {
             using var store = new ModuleManagementStore(config, root);
-            var plan = store.Preview("actor", new(store.ServiceId, ServerModuleAction.Disable, [ServerModules.GitId],
-                all.Where(id => id != ServerModules.GitId).ToArray(), store.Revision, "disable"), running);
+            var plan = store.Preview("actor", new(store.ServiceId, ServerModuleAction.Disable, [RelaxKonOS.Server.Startup.ServerModules.GitId],
+                all.Where(id => id != RelaxKonOS.Server.Startup.ServerModules.GitId).ToArray(), store.Revision, "disable"), running);
             var disabled = store.Apply("actor", plan.PlanId, running);
             var path = Path.Combine(root, "data", "module-management", "state.json");
             var before = File.ReadAllBytes(path);
             var report = ModuleManagementStore.ReadRecoveryReport(root);
-            check(report.ObservationScope == "desired-only" && !report.DesiredEnabledModuleIds.Contains(ServerModules.GitId)
+            check(report.ObservationScope == "desired-only" && !report.DesiredEnabledModuleIds.Contains(RelaxKonOS.Server.Startup.ServerModules.GitId)
                 && report.UnresolvedOperations.Any(operation => operation.OperationId == disabled.OperationId),
                 "offline diagnostics report desired intent and unresolved receipt without claiming effective health");
             check(before.SequenceEqual(File.ReadAllBytes(path)), "offline diagnostic reads do not mutate or verify pending operations");
@@ -113,12 +113,12 @@ internal static class ModuleRecoveryChecks
             check(verified.SequenceEqual(File.ReadAllBytes(path)),
                 "later host failure cannot rewrite already verified operation evidence");
 
-            var externalFacts = offline.Select(module => module.Id == ServerModules.ApplicationDeploymentsId
+            var externalFacts = offline.Select(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId
                 ? module with { Packaging = "independent", InstalledVersion = null, OrphanedWork = [] } : module).ToArray();
-            var available = modules.EnabledIds.Where(id => id != ServerModules.ApplicationDeploymentsId).ToHashSet(StringComparer.Ordinal);
+            var available = modules.EnabledIds.Where(id => id != RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId).ToHashSet(StringComparer.Ordinal);
             var externalConfig = new ConfigurationBuilder().AddConfiguration(config).AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ModuleManagement:DefaultDisabledModules:0"] = ServerModules.ApplicationDeploymentsId,
+                ["ModuleManagement:DefaultDisabledModules:0"] = RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId,
             }).Build();
             using var externalStore = new ModuleManagementStore(externalConfig, Path.Combine(root, "external"));
             await RejectAsync(check, () => ModuleMaintenanceCommand.RecoverAll(externalStore, externalStore.ServiceId, externalStore.Revision,

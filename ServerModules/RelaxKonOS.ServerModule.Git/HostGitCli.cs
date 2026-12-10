@@ -1,6 +1,7 @@
 using System.Diagnostics;
+using RelaxKonOS.ServerModule.Git.Contracts;
 
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git;
 
 /// <summary>Resolves the git executable path on the host OS (Linux: which/git; Windows: where/PATH). Does not hardcode drive letters or registry keys.</summary>
 public sealed class HostGitCli : IHostGitCli

@@ -1,5 +1,4 @@
 using System.Windows.Input;
-using RelaxKonOS.App.Settings.Views;
 using RelaxKonOS.AppSDK;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.Client.Services.Diagnostics;
@@ -7,6 +6,7 @@ using System.Globalization;
 using RelaxKonOS.Client.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RelaxKonOS.Protocol.Workspace;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 

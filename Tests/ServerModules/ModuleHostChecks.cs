@@ -15,7 +15,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Endpoints;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.ServerModuleHost;
 
 internal static class ModuleHostChecks
@@ -26,12 +26,12 @@ internal static class ModuleHostChecks
         var root = Path.Combine(AppContext.BaseDirectory, "test-data", "module-host-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var rid = RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid;
+            var rid = RelaxKonOS.ServerModules.Packaging.ModulePackagePlatform.CurrentRid;
             var priorRid = Environment.GetEnvironmentVariable("DOTNET_RUNTIME_ID");
             try
             {
                 Environment.SetEnvironmentVariable("DOTNET_RUNTIME_ID", "different-distro-wrong-arch");
-                check(RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid == rid,
+                check(RelaxKonOS.ServerModules.Packaging.ModulePackagePlatform.CurrentRid == rid,
                     "Module target identity is independent of a parent runtime RID environment override");
             }
             finally { Environment.SetEnvironmentVariable("DOTNET_RUNTIME_ID", priorRid); }
@@ -125,7 +125,7 @@ internal static class ModuleHostChecks
             var environment = new TestEnvironment(root);
             var ownerBuilder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root, EnvironmentName = Environments.Development });
             ownerBuilder.Configuration.AddConfiguration(configuration);
-            var ownerModules = ServerModules.CreateManaged(new HashSet<string>());
+            var ownerModules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string>());
             ownerModules.ConfigureServices(ownerBuilder, ServerModuleContext.Create(ownerBuilder.Configuration, ownerBuilder.Environment, "memory"));
             await using var ownerServices = ownerBuilder.Build();
             using var supervisor = new ModuleHostSupervisor(environment, configuration,
@@ -182,7 +182,7 @@ internal static class ModuleHostChecks
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root, EnvironmentName = Environments.Development });
         builder.Configuration.AddConfiguration(configuration);
-        var modules = ServerModules.CreateManaged(new HashSet<string>());
+        var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string>());
         modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
         await using var app = builder.Build();
         using var supervisor = new ModuleHostSupervisor(new TestEnvironment(root), configuration,
@@ -220,7 +220,7 @@ internal static class ModuleHostChecks
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root, EnvironmentName = Environments.Development });
         builder.Logging.ClearProviders(); builder.Configuration.Sources.Clear(); builder.Configuration.AddConfiguration(configuration);
         using var management = new ModuleManagementStore(builder.Configuration, root);
-        var modules = ServerModules.CreateManaged(new HashSet<string>());
+        var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string>());
         var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
         modules.ConfigureServices(builder, context);
         builder.Services.AddSingleton(modules); builder.Services.AddSingleton(context); builder.Services.AddSingleton(management);

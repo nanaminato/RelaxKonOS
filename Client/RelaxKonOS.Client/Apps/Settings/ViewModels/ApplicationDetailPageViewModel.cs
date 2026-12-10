@@ -1,7 +1,7 @@
-using RelaxKonOS.App.Settings.Views;
 using System.ComponentModel;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Core.Applications;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 

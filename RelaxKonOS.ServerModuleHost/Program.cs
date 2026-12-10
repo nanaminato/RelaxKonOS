@@ -1,5 +1,5 @@
 using System.Reflection;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
@@ -170,7 +170,7 @@ public static class ModuleHostProgram
         var manifest = ModulePackageJson.Read<ModulePackageManifest>(File.ReadAllBytes(path));
         ModulePackageVerifier.ValidateManifest(manifest);
         if (manifest.Runtime != "module-host" || manifest.ModuleId != moduleId
-            || manifest.Rid != RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid
+            || manifest.Rid != ModulePackagePlatform.CurrentRid
             || !ModulePackageVerifier.SupportsHostApi(manifest, HostApiVersion))
             throw new ModuleHostException("module-host-package-invalid");
         return manifest;

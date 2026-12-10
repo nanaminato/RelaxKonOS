@@ -180,19 +180,19 @@ internal static class TailscaleInstallerOperations
         using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tailscale");
         var image = key?.GetValue("ImagePath") as string;
         if (image is null || !(image == Daemon || image == '"' + Daemon + '"' || image.StartsWith('"' + Daemon + "\" ", StringComparison.OrdinalIgnoreCase))) return false;
-        var output = await RelaxKonOS.Server.Tailscale.TailscaleStatusCommand.RunFixedAsync(["version"], ct);
+        var output = await TailscaleStatusCommand.RunFixedAsync(["version"], ct);
         return output.State == "observed" && output.Json?.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Split('-')[0] == version;
     }
     private static async Task<string> PreferencesAsync(CancellationToken ct)
     {
-        var result = await RelaxKonOS.Server.Tailscale.TailscaleStatusCommand.RunFixedAsync(["get", "--json"], ct);
+        var result = await TailscaleStatusCommand.RunFixedAsync(["get", "--json"], ct);
         if (result.State != "observed" || result.Json is null) throw new IOException("Tailscale preferences unavailable.");
         using var json = JsonDocument.Parse(result.Json);
         return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(TailscaleNativeControl.Canonical(json.RootElement))));
     }
     private static async Task<string?> NodeIdAsync(CancellationToken ct)
     {
-        var result = await RelaxKonOS.Server.Tailscale.TailscaleStatusCommand.RunFixedAsync(["status", "--json"], ct);
+        var result = await TailscaleStatusCommand.RunFixedAsync(["status", "--json"], ct);
         if (result.State != "observed" || result.Json is null) throw new IOException("Tailscale identity unavailable.");
         using var json = JsonDocument.Parse(result.Json);
         return json.RootElement.TryGetProperty("Self", out var self) && self.ValueKind == JsonValueKind.Object

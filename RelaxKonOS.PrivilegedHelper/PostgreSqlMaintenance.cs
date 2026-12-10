@@ -6,6 +6,8 @@ using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Protocol.Privileged;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private sealed record PgBackupManifest(Guid Instance, string Version, PgLedger Snapshot, Dictionary<string,string> Files, Dictionary<string,string> ConfigurationFiles);
@@ -99,7 +101,7 @@ public static partial class PrivilegedOperationExecutor
         {
             if(c.Action!=PostgreSqlMaintenanceAction.Repair)await PgVerifyPackage(l);
             else if((await PgRun("/usr/bin/dpkg-query",["-W","-f=${Status}|${Version}",l.Package!.PackageName])).Output.Trim()!="install ok installed|"+l.Package.Version
-                || PgFileHash(PostgreSqlBootstrapPolicy.ServiceTemplate)!=l.ServiceHash)throw new PgFailure("database.package_identity_changed");
+                    || PgFileHash(PostgreSqlBootstrapPolicy.ServiceTemplate)!=l.ServiceHash)throw new PgFailure("database.package_identity_changed");
             await PgVerifyConfiguration(l);
         }
         if(c.Target is {} target)
@@ -107,14 +109,14 @@ public static partial class PrivilegedOperationExecutor
             if(!AptPackageResolution.MatchesExpectation(target,await PgResolveMaintenance(l)))throw new PgFailure("database.plan_changed");
             var comparison=DebianVersion.Compare(target.Version,l.Package.Version);
             if(c.Action==PostgreSqlMaintenanceAction.Update && comparison<=0 || c.Action==PostgreSqlMaintenanceAction.Repair && comparison!=0
-                || c.Action==PostgreSqlMaintenanceAction.Reinstall && comparison<0)throw new PgFailure("database.maintenance_invalid");
+                                                                             || c.Action==PostgreSqlMaintenanceAction.Reinstall && comparison<0)throw new PgFailure("database.maintenance_invalid");
         }
         if(c.Action==PostgreSqlMaintenanceAction.Restore)
         {
             var backup=PgReadBackup(l,c.BackupId!.Value);
             // Never revive a password or permission revoked since this backup.
             if(backup.Version!=l.Package.Version || backup.Snapshot.ConfigurationHash!=l.ConfigurationHash || JsonSerializer.Serialize(backup.Snapshot.Accounts)!=JsonSerializer.Serialize(l.Accounts)
-                || JsonSerializer.Serialize(backup.Snapshot.Databases)!=JsonSerializer.Serialize(l.Databases))throw new PgFailure("database.backup_identity_changed");
+               || JsonSerializer.Serialize(backup.Snapshot.Databases)!=JsonSerializer.Serialize(l.Databases))throw new PgFailure("database.backup_identity_changed");
         }
         if((l.Backups?.Count??0)>=8 && c.Action!=PostgreSqlMaintenanceAction.UninstallDeleteData && c.Action!=PostgreSqlMaintenanceAction.Reinstall)throw new PgFailure("database.backup_capacity");
     }
@@ -216,7 +218,7 @@ public static partial class PrivilegedOperationExecutor
             if(await PgScalar(l,"postgres","SELECT count(*) FROM pg_replication_slots;")!="0")throw new PgFailure("database.backup_scope_unsupported");
             foreach(var db in l.Databases.Select(x=>x.Name).Prepend("postgres").Append("template1"))
                 if(await PgScalar(l,db,"SELECT count(*) FROM pg_extension WHERE extname<>'plpgsql';")!="0"
-                    || await PgScalar(l,db,"SELECT count(*) FROM pg_subscription;")!="0")throw new PgFailure("database.backup_scope_unsupported");
+                   || await PgScalar(l,db,"SELECT count(*) FROM pg_subscription;")!="0")throw new PgFailure("database.backup_scope_unsupported");
             foreach(var db in l.Databases)await PgVerifyDatabase(l,db);
             foreach(var account in l.Accounts)await PgVerifyAccount(l,account);
         }
@@ -272,7 +274,7 @@ public static partial class PrivilegedOperationExecutor
         if(l.Pending!.Phase=="Prepared" && command.Target is {} target)
         {if(!AptPackageResolution.MatchesExpectation(target,await PgResolveMaintenance(l)))throw new PgFailure("database.plan_changed");await PgDownloadMaintenance(target);}
         if(l.Instance is not null && !l.DataDeleted && l.Pending!.Phase!="RestoreDispatched"
-            && !(command.Action==PostgreSqlMaintenanceAction.UninstallDeleteData && l.Pending.Phase=="PackageRemoved"))
+           && !(command.Action==PostgreSqlMaintenanceAction.UninstallDeleteData && l.Pending.Phase=="PackageRemoved"))
             await PgVerifyConfiguration(l,allowAdminMask:true);
         await PgMaskAdmin(l,plan);
         await PgStopPrivate(plan);

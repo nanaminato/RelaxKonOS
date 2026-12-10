@@ -8,7 +8,6 @@ using System.Text;
 using Microsoft.Win32.SafeHandles;
 using RelaxKonOS.Protocol.Git;
 using RelaxKonOS.Protocol.UserExecution;
-using RelaxKonOS.Server.Terminal;
 
 namespace RelaxKonOS.PrivilegedHelper;
 

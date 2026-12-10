@@ -1,3 +1,5 @@
+using RelaxKonOS.ServerModule.Abstractions;
+using RelaxKonOS.ServerModule.SystemPerformance.Contracts;
 using System.Diagnostics;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.Builder;
@@ -43,10 +45,10 @@ internal static class PerformanceResidencyChecks
         await using (var f = new Fixture())
         {
             await f.Sampler.StartAsync(default); await Task.Delay(100);
-            Check(f.Source.Reads == 0 && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId), "Idle sampler performs no source reads and acquires no work lease");
+            Check(f.Source.Reads == 0 && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId), "Idle sampler performs no source reads and acquires no work lease");
             f.Subscriptions.Subscribe("old");
             var old = await f.Source.NextAsync();
-            Check(f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1, "An actual source read owns a real coordinator work lease");
+            Check(f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1, "An actual source read owns a real coordinator work lease");
             f.Subscriptions.Unsubscribe("old"); f.Subscriptions.Subscribe("new");
             old.Result.TrySetResult(Sample(100));
             var baseline = await f.Source.NextAsync();
@@ -55,7 +57,7 @@ internal static class PerformanceResidencyChecks
             var next = await f.Source.NextAsync();
             Check(await f.Sampler.GetLatestAsync() is null, "The first source result in the new period establishes a baseline rather than publishing a cross-period delta");
             var published = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-            f.Sampler.SnapshotAvailable += _ => published.TrySetResult(f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases);
+            f.Sampler.SnapshotAvailable += _ => published.TrySetResult(f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases);
             next.Result.TrySetResult(Sample(2));
             var leasesDuringPublication = await published.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Check(await f.Sampler.GetLatestAsync() is { Sequence: 1, Cpu.TotalPercent: 80 } && leasesDuringPublication == 1,
@@ -68,20 +70,20 @@ internal static class PerformanceResidencyChecks
             using var budget = new CancellationTokenSource();
             var ownerStop = f.Sampler.StopAsync(budget.Token);
             var coordinatorStop = f.Coordinator.DisposeAsync().AsTask();
-            Check(inFlight.Token.IsCancellationRequested && !coordinatorStop.IsCompleted && f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(inFlight.Token.IsCancellationRequested && !coordinatorStop.IsCompleted && f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Stopping signals the read but preserves its lease while a non-cooperative source remains unfinished");
             budget.Cancel();
             try { await ownerStop; } catch (OperationCanceledException) { }
-            Check(f.Sampler.ExecuteTask is { IsCompleted: false } && f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1
+            Check(f.Sampler.ExecuteTask is { IsCompleted: false } && f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1
                 && f.History.Latest() is not null, "Stop wait budget cannot clear a live read's protection or claim final state cleanup");
             try { await f.Sampler.ReadSnapshotAsync(TimeSpan.Zero); throw new Exception("Stopped owner served cached REST snapshot"); }
             catch (ModuleUnavailableException) { }
-            Check(f.History.Latest() is not null && f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
+            Check(f.History.Latest() is not null && f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
                 "Retained cached snapshot cannot bypass closed REST owner admission");
             inFlight.Result.TrySetResult(Sample(3));
             await f.Sampler.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
             await coordinatorStop.WaitAsync(TimeSpan.FromSeconds(5));
-            Check(f.History.Latest() is null && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(f.History.Latest() is null && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Actual loop completion precedes final baseline/history cleanup and zero coordinator work");
         }
         await using (var f = new Fixture())
@@ -94,12 +96,12 @@ internal static class PerformanceResidencyChecks
         {
             f.Subscriptions.Subscribe("failure"); await f.Sampler.StartAsync(default);
             var first = await f.Source.NextAsync(); first.Result.TrySetException(new IOException("test native read"));
-            await UntilAsync(() => !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId));
+            await UntilAsync(() => !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId));
             var retry = await f.Source.NextAsync();
-            Check(f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1 && f.History.Latest() is null,
+            Check(f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1 && f.History.Latest() is null,
                 "Read failure returns its lease; the next authorized sample obtains fresh protection and no false snapshot");
             f.Subscriptions.Unsubscribe("failure"); retry.Result.TrySetResult(Sample(1));
-            await UntilAsync(() => !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId));
+            await UntilAsync(() => !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId));
             Check(f.History.Latest() is null, "A read finishing after demand disappears cannot restore idle history");
         }
         await using (var f = new Fixture())
@@ -107,31 +109,31 @@ internal static class PerformanceResidencyChecks
             using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
             try { await f.Sampler.GetInfoAsync(cancelled.Token); throw new Exception("Cancelled info accepted"); }
             catch (OperationCanceledException) { }
-            Check(f.Source.InfoReads == 0 && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId), "Pre-cancelled static info does not read or take a work lease");
+            Check(f.Source.InfoReads == 0 && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId), "Pre-cancelled static info does not read or take a work lease");
             var read = f.Sampler.GetInfoAsync().AsTask(); var call = await f.Source.NextInfoAsync();
-            Check(f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1 && f.Source.Reads == 0,
+            Check(f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1 && f.Source.Reads == 0,
                 "Static info owns real work protection without creating realtime demand");
             var info = Info(); call.Result.TrySetResult(info);
-            Check(ReferenceEquals(await read, info) && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId), "Completed static info returns the source DTO and releases protection");
+            Check(ReferenceEquals(await read, info) && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId), "Completed static info returns the source DTO and releases protection");
             var failure = f.Sampler.GetInfoAsync().AsTask(); var failed = await f.Source.NextInfoAsync();
             failed.Result.TrySetException(new IOException("test static read"));
             try { await failure; throw new Exception("Info failure hidden"); } catch (IOException) { }
-            Check(!f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId), "Static info failure propagates without leaking or replaying work");
+            Check(!f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId), "Static info failure propagates without leaking or replaying work");
             using var requestCancellation = new CancellationTokenSource();
             var pending = f.Sampler.GetInfoAsync(requestCancellation.Token).AsTask(); var live = await f.Source.NextInfoAsync();
             requestCancellation.Cancel();
-            Check(live.Token.IsCancellationRequested && !pending.IsCompleted && f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(live.Token.IsCancellationRequested && !pending.IsCompleted && f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Request cancellation signals static source but cannot detach a non-cooperative Task");
             using var budget = new CancellationTokenSource(); var stop = f.Sampler.StopAsync(budget.Token); budget.Cancel();
             try { await stop; } catch (OperationCanceledException) { }
-            Check(!pending.IsCompleted && f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId), "Owner stop budget preserves unfinished static info protection");
+            Check(!pending.IsCompleted && f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId), "Owner stop budget preserves unfinished static info protection");
             try { await f.Sampler.GetInfoAsync(); throw new Exception("Stopped owner accepted info"); }
             catch (ModuleUnavailableException) { }
             Check(f.Source.InfoReads == 3, "Closed owner refuses new static reads before source access");
             live.Result.TrySetResult(Info());
             try { await pending; throw new Exception("Cancelled info returned"); } catch (OperationCanceledException) { }
             await f.Sampler.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
-            Check(!f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId), "Actual static read completion drains owner and does not return a cancelled result");
+            Check(!f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId), "Actual static read completion drains owner and does not return a cancelled result");
         }
         await using (var f = new Fixture())
         {
@@ -143,7 +145,7 @@ internal static class PerformanceResidencyChecks
             await stop.WaitAsync(TimeSpan.FromSeconds(5));
             try { await f.Sampler.GetInfoAsync(); throw new Exception("Closed coordinator accepted info"); }
             catch (ModuleUnavailableException) { }
-            Check(f.Source.InfoReads == 1 && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId), "Closed coordinator rejects static reads without fallback");
+            Check(f.Source.InfoReads == 1 && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId), "Closed coordinator rejects static reads without fallback");
         }
         await using (var f = new Fixture())
         {
@@ -157,15 +159,15 @@ internal static class PerformanceResidencyChecks
             using var cancellation = new CancellationTokenSource();
             var first = f.Sampler.ReadSnapshotAsync(TimeSpan.FromSeconds(30), cancellation.Token).AsTask();
             var second = f.Sampler.ReadSnapshotAsync(TimeSpan.FromSeconds(30)).AsTask();
-            await UntilAsync(() => f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 2);
+            await UntilAsync(() => f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 2);
             Check(f.Subscriptions.NeedsCollection && f.Source.Reads == 0, "Two REST waiters independently hold real leases and demand without directly reading the source");
             cancellation.Cancel();
             try { await first; throw new Exception("Cancelled waiter returned"); } catch (OperationCanceledException) { }
-            Check(f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1 && f.Subscriptions.NeedsCollection && !second.IsCompleted,
+            Check(f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1 && f.Subscriptions.NeedsCollection && !second.IsCompleted,
                 "Cancelling one REST waiter releases only its own demand and lease");
             await f.Sampler.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
             try { await second; throw new Exception("Stopped waiter returned"); } catch (ModuleUnavailableException) { }
-            Check(!f.Subscriptions.NeedsCollection && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId), "Owner stop wakes REST waiters and drains demand plus protection");
+            Check(!f.Subscriptions.NeedsCollection && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId), "Owner stop wakes REST waiters and drains demand plus protection");
             try { await f.Sampler.ReadSnapshotAsync(TimeSpan.Zero); throw new Exception("Stopped REST owner accepted"); }
             catch (ModuleUnavailableException) { }
             Check(f.Leases.Acquisitions == 2, "Stopped owner rejects REST admission before acquiring another lease");
@@ -173,7 +175,7 @@ internal static class PerformanceResidencyChecks
         await using (var f = new Fixture())
         {
             Check(await f.Sampler.ReadSnapshotAsync(TimeSpan.Zero) is null && !f.Subscriptions.NeedsCollection
-                && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId), "REST timeout returns null and releases demand and work protection");
+                && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId), "REST timeout returns null and releases demand and work protection");
             var pending = f.Sampler.ReadSnapshotAsync(TimeSpan.FromSeconds(30)).AsTask();
             await UntilAsync(() => f.Subscriptions.NeedsCollection);
             await f.Coordinator.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -181,7 +183,7 @@ internal static class PerformanceResidencyChecks
             Check(!f.Subscriptions.NeedsCollection, "Coordinator stop wakes REST waiting and returns its demand before drain completes");
             try { await f.Sampler.ReadSnapshotAsync(TimeSpan.Zero); throw new Exception("Closed coordinator accepted REST"); }
             catch (ModuleUnavailableException) { }
-            Check(!f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId), "Closed coordinator refuses REST without unprotected fallback");
+            Check(!f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId), "Closed coordinator refuses REST without unprotected fallback");
         }
         await using (var f = new Fixture())
         {
@@ -189,13 +191,13 @@ internal static class PerformanceResidencyChecks
             using var cancellation = new CancellationTokenSource();
             var pending = f.Sampler.ReadSnapshotAsync(TimeSpan.FromSeconds(30), cancellation.Token).AsTask();
             var read = await f.Source.NextAsync();
-            Check(f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 2, "REST waiter and its actual sampler tick have separate work protection");
+            Check(f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 2, "REST waiter and its actual sampler tick have separate work protection");
             cancellation.Cancel();
             try { await pending; throw new Exception("Cancelled REST read returned"); } catch (OperationCanceledException) { }
-            Check(!f.Subscriptions.NeedsCollection && f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
+            Check(!f.Subscriptions.NeedsCollection && f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
                 "REST cancellation does not detach the unfinished non-cooperative sampler read");
             read.Result.TrySetResult(Sample(1));
-            await UntilAsync(() => !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId));
+            await UntilAsync(() => !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId));
             Check(f.History.Latest() is null, "Late read cannot restore a cancelled REST demand's history");
         }
         await using (var f = new Fixture())
@@ -215,17 +217,17 @@ internal static class PerformanceResidencyChecks
             var latest = await f.Sampler.GetLatestAsync(); var history = await f.Sampler.GetHistoryAsync(60);
             Check(ReferenceEquals(latest, newest) && history.SequenceEqual([oldest, middle, newest]) && f.Leases.Acquisitions == acquisitions + 2,
                 "Latest and materialized history each acquire real work protection even when all data is cached");
-            Check(f.Source.Reads == 0 && f.Source.InfoReads == 0 && !f.Subscriptions.NeedsCollection && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(f.Source.Reads == 0 && f.Source.InfoReads == 0 && !f.Subscriptions.NeedsCollection && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Completed cached reads return all protection without starting demand or either source read");
             Check((await f.Sampler.GetHistoryAsync(-1)).SequenceEqual([newest]) && (await f.Sampler.GetHistoryAsync(100)).Count == 3,
                 "Async history retains the existing one-to-sixty-second window bounds");
             f.History.Clear();
-            Check(history.SequenceEqual([oldest, middle, newest]) && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(history.SequenceEqual([oldest, middle, newest]) && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Returned materialized history remains valid after owner storage changes without retaining a work lease");
             f.History.Add(newest); await f.Sampler.StopAsync(default);
             try { await f.Sampler.GetLatestAsync(); throw new Exception("Stopped owner served latest"); } catch (ModuleUnavailableException) { }
             try { await f.Sampler.GetHistoryAsync(60); throw new Exception("Stopped owner served history"); } catch (ModuleUnavailableException) { }
-            Check(f.History.Latest() is not null && !f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(f.History.Latest() is not null && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Retained cached data cannot bypass closed latest or history owner admission");
         }
         await using (var f = new Fixture())
@@ -241,27 +243,27 @@ internal static class PerformanceResidencyChecks
         {
             var release = f.Leases.BlockReturn();
             var read = f.Sampler.GetHistoryAsync(60).AsTask();
-            await UntilAsync(() => f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId));
+            await UntilAsync(() => f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId));
             using var budget = new CancellationTokenSource(); var stop = f.Sampler.StopAsync(budget.Token); budget.Cancel();
             try { await stop; } catch (OperationCanceledException) { }
-            Check(!read.IsCompleted && f.Coordinator.Describe(ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
+            Check(!read.IsCompleted && f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1,
                 "Stop wait timeout cannot detach an admitted cached read or discard its real lease");
             release.TrySetResult();
             try { await read; throw new Exception("Stopped delayed history returned"); } catch (ModuleUnavailableException) { }
             await f.Sampler.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
-            Check(!f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            Check(!f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "A delayed read observes owner closure before materializing and drains its work protection");
         }
         await using (var f = new Fixture())
         {
             var release = f.Leases.BlockReturn(); using var cancellation = new CancellationTokenSource();
             var read = f.Sampler.GetLatestAsync(cancellation.Token).AsTask();
-            await UntilAsync(() => f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId)); cancellation.Cancel();
-            Check(!read.IsCompleted && f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId),
+            await UntilAsync(() => f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)); cancellation.Cancel();
+            Check(!read.IsCompleted && f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
                 "Request cancellation preserves ownership until the actual delayed latest admission finishes");
             release.TrySetResult();
             try { await read; throw new Exception("Cancelled delayed latest returned"); } catch (OperationCanceledException) { }
-            Check(!f.Coordinator.HasBackgroundWork(ServerModules.SystemPerformanceId), "Cancelled delayed latest returns protection without publishing a result");
+            Check(!f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId), "Cancelled delayed latest returns protection without publishing a result");
         }
         Console.WriteLine($"Performance residency checks passed: {count}");
     }
@@ -326,7 +328,7 @@ internal static class PerformanceResidencyChecks
         internal Fixture()
         {
             var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders();
-            var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.SystemPerformanceId });
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId });
             modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
             _app = builder.Build();
             Leases = new(_app.Services.GetRequiredService<ISystemPerformanceWorkLeaseSource>());

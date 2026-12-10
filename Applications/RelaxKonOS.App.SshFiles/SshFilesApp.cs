@@ -3,6 +3,8 @@ using RelaxKonOS.UI.SshFiles;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Core.Primitives;
+using RelaxKonOS.UI.SshFiles.Views;
+using SshFileBrowserView = RelaxKonOS.UI.SshFiles.Views.SshFileBrowserView;
 
 namespace RelaxKonOS.App.SshFiles;
 

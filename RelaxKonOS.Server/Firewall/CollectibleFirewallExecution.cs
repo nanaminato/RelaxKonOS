@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using RelaxKonOS.ServerModule.Firewall.Contracts;
 
 namespace RelaxKonOS.Server.Firewall;
 
@@ -7,7 +8,7 @@ namespace RelaxKonOS.Server.Firewall;
 internal sealed class CollectibleFirewallExecution : IAsyncDisposable
 {
     internal const string AssemblyFile = "RelaxKonOS.ServerModule.Firewall.dll";
-    internal const string EntryType = "RelaxKonOS.Server.Firewall.FirewallExecutionModule";
+    internal const string EntryType = "RelaxKonOS.ServerModule.Firewall.FirewallExecutionModule";
     private AssemblyLoadContext? _context;
     private IFirewallExecutionModule? _module;
     internal WeakReference CodeReference { get; }

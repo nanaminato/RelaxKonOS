@@ -1,5 +1,13 @@
 extern alias modulehelper;
 
+using RelaxKonOS.ServerModule.Certificates.Contracts;
+using RelaxKonOS.ServerModule.Docker;
+using RelaxKonOS.ServerModule.Firewall.Contracts;
+using RelaxKonOS.ServerModule.Git.Contracts;
+using RelaxKonOS.ServerModule.Proxy;
+using RelaxKonOS.ServerModule.Tailscale.Contracts;
+using RelaxKonOS.ServerModule.Tunnels.Contracts;
+using RelaxKonOS.ServerModule.WebServer;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.GatewayProxy;
 using RelaxKonOS.Server.GatewayProxy;
@@ -21,7 +29,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Hubs;
-using RelaxKonOS.Client.Services.AppPackages;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Client.Services.Auth;
@@ -37,7 +45,7 @@ using RelaxKonOS.Client.Services.VirtualSystemDrive;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.ManagedRuntimes.Catalog;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Protocol.Git;
@@ -121,26 +129,26 @@ internal static partial class JointDeploymentAcceptance
                 "https://modules.example/", key, "fixture-key", 3600, Capabilities: [capability, .. additionalCapabilities ?? []],
                 Dependencies: dependencies, CapabilityContractVersions: contractVersions), now);
             ModulePackageBuildResult? incompatible = null;
-            if (moduleId is ServerModules.ProxyId or ServerModules.FirewallId or ServerModules.DockerId or ServerModules.WebServerId
-                or ServerModules.CertificatesId or ServerModules.GitId or "relaxkonos.tailscale" or "relaxkonos.tunnels")
+            if (moduleId is RelaxKonOS.Server.Startup.ServerModules.ProxyId or RelaxKonOS.Server.Startup.ServerModules.FirewallId or RelaxKonOS.Server.Startup.ServerModules.DockerId or RelaxKonOS.Server.Startup.ServerModules.WebServerId
+                or RelaxKonOS.Server.Startup.ServerModules.CertificatesId or RelaxKonOS.Server.Startup.ServerModules.GitId or "relaxkonos.tailscale" or "relaxkonos.tunnels")
             {
                 var incompatibleSource = Directory.CreateDirectory(Path.Combine(root, "incompatible-execution")).FullName;
                 var bytes = await File.ReadAllBytesAsync(Path.Combine(executionDirectory, entryAssembly));
                 var name = bytes.AsSpan().IndexOf(moduleId switch
                 {
-                    ServerModules.ProxyId => "ProxyQueuedSubscriptionExecutor\0"u8,
-                    ServerModules.FirewallId => "IFirewallExecutionModule\0"u8,
-                    ServerModules.DockerId => "DockerImageMirrorExecution\0"u8,
-                    ServerModules.WebServerId => "NginxReloadExecutor\0"u8,
-                    ServerModules.CertificatesId => "IAcmeRenewalInfoProvider\0"u8,
-                    ServerModules.GitId => "IGitExecutionModule\0"u8,
+                    RelaxKonOS.Server.Startup.ServerModules.ProxyId => "ProxyQueuedSubscriptionExecutor\0"u8,
+                    RelaxKonOS.Server.Startup.ServerModules.FirewallId => "IFirewallExecutionModule\0"u8,
+                    RelaxKonOS.Server.Startup.ServerModules.DockerId => "DockerImageMirrorExecution\0"u8,
+                    RelaxKonOS.Server.Startup.ServerModules.WebServerId => "NginxReloadExecutor\0"u8,
+                    RelaxKonOS.Server.Startup.ServerModules.CertificatesId => "IAcmeRenewalInfoProvider\0"u8,
+                    RelaxKonOS.Server.Startup.ServerModules.GitId => "IGitExecutionModule\0"u8,
                     "relaxkonos.tailscale" => "ITailscaleExecution\0"u8,
                     _ => "ITunnelExecution\0"u8,
                 });
                 if (name < 0) throw new InvalidOperationException("The fixture could not find the incompatible execution type name.");
                 bytes[name] = (byte)'X';
                 await File.WriteAllBytesAsync(Path.Combine(incompatibleSource, entryAssembly), bytes);
-                if (moduleId == ServerModules.CertificatesId)
+                if (moduleId == RelaxKonOS.Server.Startup.ServerModules.CertificatesId)
                     foreach (var dependency in AcmeExecution.Dependencies)
                         File.Copy(Path.Combine(executionDirectory, dependency + ".dll"),
                             Path.Combine(incompatibleSource, dependency + ".dll"));
@@ -214,7 +222,7 @@ internal static partial class JointDeploymentAcceptance
             var installer = new AppPackageInstallerService(packages, null!, trust);
             var joint = new JointAppDeploymentService(factory, auth, installer, packages, apps, new(Path.Combine(root, "journal")));
             var candidate = await installer.InspectLocalAsync(appArchive);
-            if (moduleId == ServerModules.ProxyId && Environment.GetEnvironmentVariable("RK_TEST_PROXY_SHARED_APPS") == "1")
+            if (moduleId == RelaxKonOS.Server.Startup.ServerModules.ProxyId && Environment.GetEnvironmentVariable("RK_TEST_PROXY_SHARED_APPS") == "1")
             {
                 var profilePath = Path.Combine(Path.GetDirectoryName(archive)!, "installation-profiles.json");
                 var profiles = JsonNode.Parse(await File.ReadAllTextAsync(profilePath))!;
@@ -278,7 +286,7 @@ internal static partial class JointDeploymentAcceptance
                 Require(dependencies.All(dependency => review.Plan.OrderedReleases.Any(release =>
                     release.Package == new DeploymentPackageKey(DeploymentPackageKind.ServerModule, dependency.ModuleId) && release.Satisfied)),
                     "the signed Web Server plan reuses its effective Certificates dependency");
-            if (moduleId == ServerModules.WebServerId)
+            if (moduleId == RelaxKonOS.Server.Startup.ServerModules.WebServerId)
             {
                 factory.SubstituteAppliedPublisher = true;
                 try
@@ -343,7 +351,7 @@ internal static partial class JointDeploymentAcceptance
                 try
                 {
                     Require(await readiness.RefreshAsync(apps.GetManifest(new AppId(installed.Id))!) is
-                        { CanOpen: false, ComponentId: ServerModules.CertificatesId },
+                        { CanOpen: false, ComponentId: RelaxKonOS.Server.Startup.ServerModules.CertificatesId },
                         "launch readiness rejects an effective transitive dependency outside the observed version range");
                 }
                 finally { factory.IncompatibleDependencyModule = null; }
@@ -401,7 +409,7 @@ internal static partial class JointDeploymentAcceptance
                 await VerifySignedTunnelsAsync(host, root, (id, start) => UseInstalledTunnelWindowAsync(apps, windows, id, start));
             else
                 await verifyBusiness(host, root);
-            var verifySharedProxy = moduleId == ServerModules.ProxyId && Environment.GetEnvironmentVariable("RK_TEST_PROXY_SHARED_APPS") == "1";
+            var verifySharedProxy = moduleId == RelaxKonOS.Server.Startup.ServerModules.ProxyId && Environment.GetEnvironmentVariable("RK_TEST_PROXY_SHARED_APPS") == "1";
             if (verifySharedProxy)
             {
                 string[] siblingIds = ["relaxkonos.proxy-server", "relaxkonos.squid"];

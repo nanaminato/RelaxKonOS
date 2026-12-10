@@ -1,5 +1,6 @@
 using System.Text;
 using RelaxKonOS.Protocol.Tunnels;
+using RelaxKonOS.ServerModule.Tunnels.Contracts;
 
 namespace RelaxKonOS.ServerModule.Tunnels;
 

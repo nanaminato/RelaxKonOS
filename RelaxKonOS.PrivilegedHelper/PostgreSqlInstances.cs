@@ -1,6 +1,8 @@
 using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.Protocol.Privileged;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private static string PgLedgerPath(Guid? instance) =>
@@ -9,7 +11,7 @@ public static partial class PrivilegedOperationExecutor
     private static PgLedger[] PgReadAdditional() =>
         Directory.EnumerateFiles(PgRoot, "instance-*.json")
             .Select(path => Guid.TryParseExact(Path.GetFileNameWithoutExtension(path)["instance-".Length..], "N", out var id)
-                && id != Guid.Empty ? PgRead(id) : throw new PgFailure("database.state_invalid"))
+                            && id != Guid.Empty ? PgRead(id) : throw new PgFailure("database.state_invalid"))
             .ToArray();
 
     private static Guid? PgTarget(PostgreSqlInstallationRequest? request) =>
@@ -30,7 +32,7 @@ public static partial class PrivilegedOperationExecutor
             if (intent is not null || request.Operation != PrivilegedOperationKind.PostgreSqlQuery)
                 throw new PgFailure("database.request_invalid");
             return ledgers.SingleOrDefault(l => !(l.DataDeleted && l.LedgerInstance is not null) && (l.Instance ?? l.LedgerInstance) == selected)
-                ?? throw new PgFailure("database.instance_invalid");
+                   ?? throw new PgFailure("database.instance_invalid");
         }
 
         var original = intent?.RecoverOperationId ?? operation;
@@ -70,7 +72,7 @@ public static partial class PrivilegedOperationExecutor
         if (request.Maintenance?.Action == PostgreSqlMaintenanceAction.DeleteInstance && ledger.LedgerInstance is null)
             throw new PgFailure("database.maintenance_invalid");
         if (ledger.LedgerInstance is not null && (request.RemoteAccess is not null ||
-            request.Maintenance?.Action is PostgreSqlMaintenanceAction.ConfigureBackupSchedule or PostgreSqlMaintenanceAction.ScheduledBackup))
+                                                  request.Maintenance?.Action is PostgreSqlMaintenanceAction.ConfigureBackupSchedule or PostgreSqlMaintenanceAction.ScheduledBackup))
             throw new PgFailure("database.maintenance_invalid");
     }
 }

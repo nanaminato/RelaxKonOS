@@ -41,7 +41,7 @@ internal static class MihomoTunHttpAcceptance
             options.AddPolicy(RuntimeCatalogEndpoints.ReadPolicy, policy => policy.RequireAuthenticatedUser());
             options.AddPolicy(RuntimeCatalogEndpoints.ManagePolicy, policy => policy.RequireClaim("permission", "manage"));
         });
-        var ids = new HashSet<string> { ServerModules.ProxyId };
+        var ids = new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ProxyId };
         builder.Services.AddSingleton(services => new ModuleResidencyCoordinator([new ProxyWorkRuntimeFactory()],
             ModuleResidencyOptions.Parse(builder.Configuration, ids, ids), services,
             ServerModuleContext.Create(builder.Configuration, builder.Environment, "private-systemd-http"),
@@ -92,12 +92,12 @@ internal static class MihomoTunHttpAcceptance
         if (quarantine)
         {
             var coordinator = app.Services.GetRequiredService<ModuleResidencyCoordinator>();
-            using var admission = await coordinator.AcquireAsync(ServerModules.ProxyId);
+            using var admission = await coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.ProxyId);
             // Inject the same retained generation lease as a failed management cleanup before Core starts.
             new ModuleWorkLeaseSource(coordinator, admission.Runtime).Acquire().RequireRecovery();
             app.MapGet("/api/v1.0/proxy/fixture-core-publication", async (CancellationToken ct) =>
             {
-                var owner = coordinator.Describe(ServerModules.ProxyId)!;
+                var owner = coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)!;
                 return Results.Json(new { pending = (await store.ReadAsync(ct)).Pending?.OperationId,
                     state = owner.State.ToString(), owner.Generation, owner.ActiveLeases });
             }).RequireAuthorization("ProxyDangerous");
@@ -132,7 +132,7 @@ internal static class MihomoTunHttpAcceptance
         app.MapTunOperationEndpoints();
         if (manual) app.MapRuntimeCatalogEndpoints();
         app.MapGet("/api/v1.0/proxy/fixture-work-leases", (ModuleResidencyCoordinator coordinator) =>
-            coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases ?? 0).RequireAuthorization("ProxyDangerous");
+            coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases ?? 0).RequireAuthorization("ProxyDangerous");
         await app.StartAsync();
         await File.WriteAllTextAsync(Path.Combine(paths.GetStateDirectory(), "http-ready"), Environment.ProcessId.ToString());
         await app.WaitForShutdownAsync();
@@ -170,7 +170,7 @@ internal static class MihomoTunHttpAcceptance
                 await HoldTunActionAsync(request, "after");
             if (firstRun && !pending && request.Operation == PrivilegedOperationKind.MihomoRuntimeConfigure)
             {
-                if (coordinator.Describe(ServerModules.ProxyId) is not { ActiveLeases: >= 2 })
+                if (coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId) is not { ActiveLeases: >= 2 })
                     throw new InvalidOperationException("The queued HTTP operation lost its publication work leases.");
                 await File.WriteAllTextAsync(Path.Combine(state, "server-cut-ready"), request.OperationId!.Value.ToString("N"));
                 await Task.Delay(Timeout.InfiniteTimeSpan);
@@ -178,7 +178,7 @@ internal static class MihomoTunHttpAcceptance
             if (!firstRun && pending && request.Operation == PrivilegedOperationKind.MihomoRuntimeRecover)
             {
                 var expectedLeases = managementLeasePresent ? 1 : 0;
-                if (store.Gate.CurrentCount != 0 || coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != expectedLeases)
+                if (store.Gate.CurrentCount != 0 || coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases != expectedLeases)
                     throw new InvalidOperationException("The original recovery did not hold its publication gate and expected management leases through the Helper response.");
                 var ready = Path.Combine(state, "http-recovery-reply");
                 await File.WriteAllTextAsync(ready + ".new",
@@ -193,7 +193,7 @@ internal static class MihomoTunHttpAcceptance
 
         private async Task HoldTunActionAsync(PrivilegedOperationRequest request, string boundary)
         {
-            if (coordinator.Describe(ServerModules.ProxyId) is not { ActiveLeases: >= 1 })
+            if (coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId) is not { ActiveLeases: >= 1 })
                 throw new InvalidOperationException("The named TUN action lost its work lease.");
             var ready = Path.Combine(state, "http-action-ready");
             await File.WriteAllTextAsync(ready + ".new", $"{request.OperationId!.Value:N} {boundary}");

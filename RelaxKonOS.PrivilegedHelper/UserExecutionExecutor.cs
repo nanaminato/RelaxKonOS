@@ -6,8 +6,8 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.Protocol.Git;
+using RelaxKonOS.ServerModule.Terminal;
 using RoyalTerminal.Terminal;
-using RelaxKonOS.Server.Files;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
@@ -81,8 +81,8 @@ public static class UserExecutionExecutor
         // the flag is inherited by the PTY shell and cannot be cleared once set.
         if (!TryAssumeIdentity(account, preventPrivilegeGain: false)) return 77;
 
-        return await RelaxKonOS.Server.Terminal.LinuxTerminalWorker.RunAsync(request, shell, account.Home, account.Name,
-            RelaxKonOS.Server.Terminal.TerminalUserEnvironment.Linux);
+        return await LinuxTerminalWorker.RunAsync(request, shell, account.Home, account.Name,
+            TerminalUserEnvironment.Linux);
     }
 
     private static async Task<int> WriteAsync(UserExecutionResult result)

@@ -1,7 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
-namespace RelaxKonOS.App.Settings;
+namespace RelaxKonOS.Settings.Contracts;
 
 public sealed partial class AboutPageContent(Func<string, string> localize) : ObservableObject
 {

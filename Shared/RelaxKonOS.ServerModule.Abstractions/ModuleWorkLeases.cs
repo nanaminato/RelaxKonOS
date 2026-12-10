@@ -1,4 +1,4 @@
-namespace RelaxKonOS.Server.Residency;
+namespace RelaxKonOS.ServerModule.Abstractions;
 
 public interface IModuleWorkLeaseSource
 {

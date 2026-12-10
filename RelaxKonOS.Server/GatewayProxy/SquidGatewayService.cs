@@ -4,12 +4,13 @@ using RelaxKonOS.Protocol.GatewayProxy;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Proxy;
+using RelaxKonOS.ServerModule.Proxy.Contracts;
 
 namespace RelaxKonOS.Server.GatewayProxy;
 
 public sealed class SquidGatewayService(IPrivilegedOperationTransport helper, SquidConfigurationStore configurations)
 {
-    internal const string ReceiptVerifierEntryType = "RelaxKonOS.Server.Proxy.SquidReceiptVerifier";
+    internal const string ReceiptVerifierEntryType = "RelaxKonOS.ServerModule.Proxy.SquidReceiptVerifier";
     internal static ProxyExecutionCodeGate BundledReceiptExecution { get; } = new("squid-receipts");
     internal ProxyExecutionCodeGate ReceiptExecution { get; init; } = BundledReceiptExecution;
 

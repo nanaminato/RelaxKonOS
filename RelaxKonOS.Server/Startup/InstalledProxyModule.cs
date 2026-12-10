@@ -1,9 +1,10 @@
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.GatewayProxy;
 using RelaxKonOS.Server.Proxy;
 using RelaxKonOS.Server.Proxy.Mihomo;
 using RelaxKonOS.Server.Startup.Modules;
+using RelaxKonOS.ServerModule.Proxy.Contracts;
 
 namespace RelaxKonOS.Server.Startup;
 
@@ -39,7 +40,7 @@ internal sealed class InstalledProxyModule(InstalledModuleRecord record, string 
         code.RequireConstructor<IProxyOverviewExecutor>(ProxyConnectionExecutionGate.OverviewEntryType);
         code.RequireConstructor<IProxyConnectionSnapshotReader>(ProxyConnectionExecutionGate.SnapshotReaderEntryType,
             typeof(Action<ProxyConnectionSnapshotEntry>), typeof(bool));
-        code.RequireConstructor<IProxySubscriptionNormalizer>("RelaxKonOS.Server.Proxy.ProxySubscriptionNormalizer");
+        code.RequireConstructor<IProxySubscriptionNormalizer>("RelaxKonOS.ServerModule.Proxy.ProxySubscriptionNormalizer");
         code.RequireConstructor<IProxyQueuedSubscriptionExecutor>(ProxySubscriptionOperations.EntryType,
             typeof(IProxySubscriptionActions), typeof(IProxySubscriptionBatch));
         code.RequireConstructor<IMihomoDirectPublicationExecutor>(MihomoDirectPublicationCode.EntryType);
@@ -51,7 +52,7 @@ internal sealed class InstalledProxyModule(InstalledModuleRecord record, string 
         if (record.Quarantined) return;
         using var verified = Execution.AcquireOverview();
         using var subscription = SubscriptionExecution.Acquire();
-        _ = subscription.Create<IProxySubscriptionNormalizer>("RelaxKonOS.Server.Proxy.ProxySubscriptionNormalizer");
+        _ = subscription.Create<IProxySubscriptionNormalizer>("RelaxKonOS.ServerModule.Proxy.ProxySubscriptionNormalizer");
         subscription.RequireConstructor<IProxyQueuedSubscriptionExecutor>(ProxySubscriptionOperations.EntryType,
             typeof(IProxySubscriptionActions), typeof(IProxySubscriptionBatch));
         using var publication = MihomoDirectPublicationCode.Acquire(DirectPublication);

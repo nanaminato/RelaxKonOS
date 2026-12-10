@@ -9,6 +9,8 @@ using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Protocol.Privileged;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private const string PgRoot = PostgreSqlInitializationPlanner.ControlRoot;
@@ -27,13 +29,13 @@ public static partial class PrivilegedOperationExecutor
     private static async Task<PrivilegedOperationResult> ExecutePostgreSqlAsync(PrivilegedOperationRequest request)
     {
         if (request != new PrivilegedOperationRequest(request.Operation, OperationId: request.OperationId,
-            Correlation: request.Correlation, PostgreSql: request.PostgreSql, PostgreSqlSecrets: request.PostgreSqlSecrets, PostgreSqlTls: request.PostgreSqlTls, PostgreSqlInstance: request.PostgreSqlInstance))
+                Correlation: request.Correlation, PostgreSql: request.PostgreSql, PostgreSqlSecrets: request.PostgreSqlSecrets, PostgreSqlTls: request.PostgreSqlTls, PostgreSqlInstance: request.PostgreSqlInstance))
             return new PrivilegedOperationResult(false, 64, Error: "database.request_invalid", ProblemCode: PrivilegedProblemCode.InvalidRequest);
         if (request.Operation is (PrivilegedOperationKind.PostgreSqlQuery or PrivilegedOperationKind.PostgreSqlInstallPlan or PrivilegedOperationKind.PostgreSqlMaintenancePlan or PrivilegedOperationKind.PostgreSqlBackupScheduleQuery or PrivilegedOperationKind.PostgreSqlMigrationPlan) && (request.PostgreSql is not null || request.PostgreSqlSecrets is not null || request.PostgreSqlTls is not null))
             return new PrivilegedOperationResult(false, 64, Error: "database.request_invalid", ProblemCode: PrivilegedProblemCode.InvalidRequest);
         if (!OperatingSystem.IsLinux() || PgHostPlatform() is null
-            || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64
-            || !Directory.Exists("/run/systemd/system")) return PgReply(PgUnsupported());
+                                       || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64
+                                       || !Directory.Exists("/run/systemd/system")) return PgReply(PgUnsupported());
         await PgGate.WaitAsync();
         try
         {
@@ -123,7 +125,7 @@ public static partial class PrivilegedOperationExecutor
             return PgReply(await PgObserve(ledger, options.RecoverOperationId ?? id));
         }
         catch (Exception ex) when (ex is PgFailure or IOException or UnauthorizedAccessException or JsonException
-            or InvalidOperationException or System.ComponentModel.Win32Exception or OperationCanceledException or System.Net.Sockets.SocketException)
+                                       or InvalidOperationException or System.ComponentModel.Win32Exception or OperationCanceledException or System.Net.Sockets.SocketException)
         {
             return new PrivilegedOperationResult(false, 65, Error: ex is PgFailure ? ex.Message : "database.operation_unavailable",
                 ProblemCode: PrivilegedProblemCode.RecoveryRequired);
@@ -163,7 +165,7 @@ public static partial class PrivilegedOperationExecutor
             || value.Port is < 1024 or > 65535 || value.Instance == Guid.Empty
             || value.Instance is not null && value.Package is null
             || value.Pending is { } pending && (pending.Id == Guid.Empty || string.IsNullOrEmpty(pending.Identity) || pending.Request is null
-                || pending.Identity != PgHash(JsonSerializer.SerializeToUtf8Bytes(pending.Request, PgJson))))
+                                                || pending.Identity != PgHash(JsonSerializer.SerializeToUtf8Bytes(pending.Request, PgJson))))
             throw new PgFailure("database.state_invalid");
         PgValidateBackupPolicyLedger(value);
         return value;
@@ -196,14 +198,14 @@ public static partial class PrivilegedOperationExecutor
         if (request.FrozenPackage is { } frozen)
         {
             if (frozen.ComponentId != ComponentIds.PostgreSql || frozen.Request.ComponentId != ComponentIds.PostgreSql
-                || frozen.Request.Change != RuntimeChange.Install || frozen.Request.Mode != ComponentSourceMode.SystemPackage
-                || frozen.Request.HostId != Environment.MachineName || frozen.Request.ExpectedRevision != ledger.Revision
-                || frozen.Request.SourceId is not null || frozen.Request.ReleaseId is not null || !frozen.Request.KeepData
-                || frozen.Request.ExpectedSourceRevision != 0 || frozen.Request.ExpectedTrustRevision != 0
-                || frozen.Request.IdempotencyKey is not { Length: > 0 and <= 128 }
-                || frozen.Expected is not { Mode: ComponentSourceMode.SystemPackage, Archive: null, Pin: null, Installer: null, InstalledPackage: null }
-                || frozen.Expected?.Package is not { } package || ledger.Package is not null
-                || frozen.Request.RequestedVersion is { } requestedVersion && requestedVersion != package.Version)
+                                                              || frozen.Request.Change != RuntimeChange.Install || frozen.Request.Mode != ComponentSourceMode.SystemPackage
+                                                              || frozen.Request.HostId != Environment.MachineName || frozen.Request.ExpectedRevision != ledger.Revision
+                                                              || frozen.Request.SourceId is not null || frozen.Request.ReleaseId is not null || !frozen.Request.KeepData
+                                                              || frozen.Request.ExpectedSourceRevision != 0 || frozen.Request.ExpectedTrustRevision != 0
+                                                              || frozen.Request.IdempotencyKey is not { Length: > 0 and <= 128 }
+                                                              || frozen.Expected is not { Mode: ComponentSourceMode.SystemPackage, Archive: null, Pin: null, Installer: null, InstalledPackage: null }
+                                                              || frozen.Expected?.Package is not { } package || ledger.Package is not null
+                                                              || frozen.Request.RequestedVersion is { } requestedVersion && requestedVersion != package.Version)
                 throw new PgFailure("database.plan_changed");
             await PgRequireEmptyHost();
             var current = await PgResolve();
@@ -408,7 +410,7 @@ public static partial class PrivilegedOperationExecutor
     private static async Task PgVerifyPackage(PgLedger ledger)
     {
         if (ledger.Package is null || PgFileHash(PgBin(ledger, "postgres")) != ledger.BinaryHash
-            || PgFileHash(PostgreSqlBootstrapPolicy.ServiceTemplate) != ledger.ServiceHash) throw new PgFailure("database.package_identity_changed");
+                                   || PgFileHash(PostgreSqlBootstrapPolicy.ServiceTemplate) != ledger.ServiceHash) throw new PgFailure("database.package_identity_changed");
         var version = (await PgRun("/usr/bin/dpkg-query", ["-W", "-f=${Status}|${Version}|${Architecture}", ledger.Package!.PackageName])).Output.Trim();
         if (version != "install ok installed|" + ledger.Package.Version + "|amd64") throw new PgFailure("database.package_identity_changed");
         foreach (var pair in new[] { (PgBin(ledger, "postgres"), ledger.Package!.PackageName), (PostgreSqlBootstrapPolicy.ServiceTemplate, "postgresql-common") })
@@ -419,8 +421,8 @@ public static partial class PrivilegedOperationExecutor
         if ((await PgRun("/usr/bin/dpkg", ["--audit"])).Output.Trim().Length != 0) throw new PgFailure("database.package_recovery_required");
         var integrity = await PgRun("/usr/bin/dpkg", ["--verify", ledger.Package!.PackageName, "postgresql-client-"+PgMajor(ledger), "postgresql-common", "postgresql-client-common"], allowFailure: true);
         if (integrity.Code is not (0 or 1) || integrity.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Any(line => !line.EndsWith(" " + PgCreateConfig, StringComparison.Ordinal)
-                && !(line.StartsWith("missing", StringComparison.Ordinal) && (line.Contains(" /usr/share/doc/", StringComparison.Ordinal) || line.Contains(" /usr/share/man/", StringComparison.Ordinal) || line.Contains(" /usr/share/locale/", StringComparison.Ordinal) && line.EndsWith(".mo", StringComparison.Ordinal))))) throw new PgFailure("database.package_identity_changed");
+                .Any(line => !line.EndsWith(" " + PgCreateConfig, StringComparison.Ordinal)
+                             && !(line.StartsWith("missing", StringComparison.Ordinal) && (line.Contains(" /usr/share/doc/", StringComparison.Ordinal) || line.Contains(" /usr/share/man/", StringComparison.Ordinal) || line.Contains(" /usr/share/locale/", StringComparison.Ordinal) && line.EndsWith(".mo", StringComparison.Ordinal))))) throw new PgFailure("database.package_identity_changed");
         foreach (var unit in new[] { "/etc/systemd/system/postgresql@.service", "/run/systemd/system/postgresql@.service" })
             if (File.Exists(unit) || Directory.Exists(unit + ".d")) throw new PgFailure("database.service_identity_changed");
     }
@@ -471,7 +473,7 @@ public static partial class PrivilegedOperationExecutor
         try
         {
             if (ledger.LedgerInstance is not null && (ledger.DataDeleted ||
-                ledger.Pending?.Request.Maintenance?.Action == PostgreSqlMaintenanceAction.DeleteInstance))
+                                                      ledger.Pending?.Request.Maintenance?.Action == PostgreSqlMaintenanceAction.DeleteInstance))
             {
                 // Deletion receipts and pending work must remain readable after any owned path is gone.
             }
@@ -542,4 +544,3 @@ public static partial class PrivilegedOperationExecutor
         catch { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } throw; }
     }
 }
-

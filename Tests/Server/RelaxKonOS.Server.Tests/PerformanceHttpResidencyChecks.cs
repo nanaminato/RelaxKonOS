@@ -1,3 +1,5 @@
+using RelaxKonOS.PrivilegedHelper;
+using RelaxKonOS.ServerModule.Abstractions;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
@@ -35,7 +37,7 @@ internal static class PerformanceHttpResidencyChecks
         builder.Services.AddSingleton<IPrivilegedOperationTransport, DisabledPrivilegedOperationTransport>();
         builder.Services.AddSingleton<IHostElevationSessionStore>(new HostElevationSessionStore(
             new TestHostAccountPrivilegeService(), mode, new HostElevationSessionState()));
-        var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.SystemPerformanceId });
+        var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId });
         var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
         modules.ConfigureServices(builder, context);
         await using var app = builder.Build();
@@ -162,14 +164,14 @@ internal static class PerformanceHttpResidencyChecks
         internal readonly Processes Processes = new();
         internal ModuleResidencyCoordinator Coordinator => _app.Services.GetRequiredService<ModuleResidencyCoordinator>();
         internal Source Source => (Source)_app.Services.GetRequiredService<ISystemPerformanceWorkLeaseSource>();
-        internal int Active => Coordinator.Describe(ServerModules.SystemPerformanceId)?.ActiveLeases ?? 0;
+        internal int Active => Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)?.ActiveLeases ?? 0;
         internal RouteEndpoint KillEndpoint { get; }
         internal RouteEndpoint Endpoint(string route) => ((IEndpointRouteBuilder)_app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
             .Single(endpoint => endpoint.RoutePattern.RawText == route);
         internal Fixture()
         {
             var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders();
-            var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.SystemPerformanceId });
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId });
             modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
             builder.Services.RemoveAll<ISystemPerformanceWorkLeaseSource>();
             builder.Services.AddSingleton<ISystemPerformanceWorkLeaseSource>(sp => new Source(new SystemPerformanceWorkLeaseSource(sp.GetRequiredService<ModuleResidencyCoordinator>())));

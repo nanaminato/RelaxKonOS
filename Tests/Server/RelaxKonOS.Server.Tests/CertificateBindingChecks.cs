@@ -1,5 +1,6 @@
 extern alias desktopclient;
 
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Features;

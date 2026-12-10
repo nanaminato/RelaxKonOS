@@ -1,10 +1,10 @@
-using RelaxKonOS.AppSDK;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using RelaxKonOS.AppSDK;
 
-namespace RelaxKonOS.UI.SshFiles;
+namespace RelaxKonOS.UI.SshFiles.Views;
 
 internal sealed class SshTransferProgressWindow : Window, IDisposable
 {

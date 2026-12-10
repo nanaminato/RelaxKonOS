@@ -1,9 +1,8 @@
 using System.Diagnostics;
 using System.Security.Principal;
 using RelaxKonOS.Protocol.SystemMonitor;
-using RelaxKonOS.Server.SystemMonitor;
 
-namespace RelaxKonOS.Server.SystemPerformance;
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Used in the Server's ordinary context and in the Helper's privileged context.</summary>
 internal static class HostProcessSnapshotCollector

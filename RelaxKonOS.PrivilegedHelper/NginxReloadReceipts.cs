@@ -2,8 +2,9 @@ using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
 using RelaxKonOS.ManagedRuntimes;
-using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Protocol.Privileged;
+
+namespace RelaxKonOS.PrivilegedHelper;
 
 public static partial class PrivilegedOperationExecutor
 {

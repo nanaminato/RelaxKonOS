@@ -1,6 +1,7 @@
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.Abstractions;
 
 namespace RelaxKonOS.Server.Proxy;
 
@@ -14,7 +15,7 @@ internal sealed class ProxyRequestScopeOwner(IServiceScopeFactory scopes, IModul
         Func<IServiceProvider, CancellationToken, Task<IResult>> execute)
     {
         Task response;
-        using (var admission = await coordinator.AcquireAsync(ServerModules.ProxyId, context.RequestAborted))
+        using (var admission = await coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.ProxyId, context.RequestAborted))
         {
             var owner = (ProxyRequestScopeOwner)admission.Runtime.Resolve(typeof(ProxyRequestScopeOwner));
             response = owner.ExecuteAsync(context, execute);

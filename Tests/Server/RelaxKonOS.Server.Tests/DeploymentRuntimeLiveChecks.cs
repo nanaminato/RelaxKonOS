@@ -152,7 +152,7 @@ internal static class DeploymentRuntimeLiveChecks
             if (installedRoot is not null)
                 Require(installed.OfType<InstalledApplicationDeploymentsModule>().SingleOrDefault() is
                     { InstalledVersion: "1.0.0", TrustState: "installed" }, "Expected the restored signed deployment execution version.");
-            var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.ApplicationDeploymentsId }, installed);
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId }, installed);
             modules.ConfigureServices(builder, moduleContext);
             builder.Services.AddSingleton<RelaxKonOS.Server.EventAlerts.IOperationalEventPublisher, CatalogUpdateEventPublisher>();
             builder.Services.AddSingleton<IFileService>(_ => throw new NotSupportedException("No staged input is used."));

@@ -1,4 +1,5 @@
 using RelaxKonOS.Protocol.Certificates;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Certificate;
 

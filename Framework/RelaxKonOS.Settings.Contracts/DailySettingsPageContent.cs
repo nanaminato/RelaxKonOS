@@ -2,7 +2,7 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
-namespace RelaxKonOS.App.Settings;
+namespace RelaxKonOS.Settings.Contracts;
 
 public readonly record struct DailySettingsOptions(bool NotificationsEnabled, bool DoNotDisturb,
     bool RestoreTerminals, bool KeepConnectionBarVisible);

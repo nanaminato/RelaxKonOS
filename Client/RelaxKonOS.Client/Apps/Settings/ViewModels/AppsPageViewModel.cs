@@ -1,5 +1,4 @@
 using System.Windows.Input;
-using RelaxKonOS.App.Settings.Views;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using Avalonia.Media;
@@ -15,6 +14,7 @@ using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Runtime;
 using RelaxKonOS.Protocol.Browser;
+using RelaxKonOS.Settings.Contracts;
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.Client.Apps.Settings.ViewModels;

@@ -1,4 +1,4 @@
-using RelaxKonOS.UI.SshFiles;
+using RelaxKonOS.UI.SshFiles.Views;
 using Microsoft.Extensions.DependencyInjection;
 using System.Reflection;
 using Avalonia;

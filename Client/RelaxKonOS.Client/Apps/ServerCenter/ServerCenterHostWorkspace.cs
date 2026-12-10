@@ -12,6 +12,7 @@ using RelaxKonOS.Client.Services;
 using RelaxKonOS.WindowManager;
 using RelaxKonOS.Core.Primitives;
 using Size = RelaxKonOS.Core.Primitives.Size;
+using SshFileBrowserView = RelaxKonOS.UI.SshFiles.Views.SshFileBrowserView;
 
 namespace RelaxKonOS.Client.Apps.ServerCenter;
 

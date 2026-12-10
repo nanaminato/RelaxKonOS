@@ -1,4 +1,5 @@
 using RelaxKonOS.Server.ApplicationDeployments;
+using RelaxKonOS.ServerModule.Git.Contracts;
 
 namespace RelaxKonOS.Server.Git;
 

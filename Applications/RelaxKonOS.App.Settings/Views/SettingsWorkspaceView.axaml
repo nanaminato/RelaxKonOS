@@ -1,8 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:contracts="clr-namespace:RelaxKonOS.App.Settings.Views;assembly=RelaxKonOS.Settings.Contracts"
-             xmlns:models="clr-namespace:RelaxKonOS.App.Settings;assembly=RelaxKonOS.Settings.Contracts"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:settingsApp="clr-namespace:RelaxKonOS.App.Settings.Views"
+             xmlns:contracts="clr-namespace:RelaxKonOS.Settings.Contracts;assembly=RelaxKonOS.Settings.Contracts"
              x:Class="RelaxKonOS.App.Settings.Views.SettingsWorkspaceView"
              x:DataType="contracts:ISettingsWorkspace"
              x:CompileBindings="True"
@@ -15,19 +14,19 @@
         </Style>
     </UserControl.Styles>
     <UserControl.DataTemplates>
-        <DataTemplate DataType="models:SettingsHomePageContent">
+        <DataTemplate DataType="contracts:SettingsHomePageContent">
             <settingsApp:SettingsHomePageView VerticalAlignment="Top" RouteRequested="OnPageRouteRequested" />
         </DataTemplate>
-        <DataTemplate DataType="models:DefaultAppsPageContent">
+        <DataTemplate DataType="contracts:DefaultAppsPageContent">
             <settingsApp:DefaultAppsPageView VerticalAlignment="Top" />
         </DataTemplate>
-        <DataTemplate DataType="models:AccessibilityPageContent">
+        <DataTemplate DataType="contracts:AccessibilityPageContent">
             <settingsApp:AccessibilityPageView VerticalAlignment="Top" />
         </DataTemplate>
-        <DataTemplate DataType="models:DailySettingsPageContent">
+        <DataTemplate DataType="contracts:DailySettingsPageContent">
             <settingsApp:DailySettingsPageView VerticalAlignment="Top" />
         </DataTemplate>
-        <DataTemplate DataType="models:AboutPageContent">
+        <DataTemplate DataType="contracts:AboutPageContent">
             <settingsApp:AboutPageView VerticalAlignment="Top" />
         </DataTemplate>
         <DataTemplate DataType="contracts:AppPermissionEditor">
@@ -102,7 +101,7 @@
                          AutomationProperties.Name="{settingsApp:Loc settings.search.category}"
                          ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="models:SettingsPageModel">
+                        <DataTemplate x:DataType="contracts:SettingsPageModel">
                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="4,6">
                                 <Viewbox Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center">
                                     <Canvas Width="24" Height="24">
@@ -194,7 +193,7 @@
                              Background="Transparent" BorderThickness="0" AutomationProperties.Name="{settingsApp:Loc settings.search.category}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="models:SettingsPageModel">
+                            <DataTemplate x:DataType="contracts:SettingsPageModel">
                                 <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="40" Tag="{Binding Route}" Click="OnQuickLinkClick">
                                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                                         <Viewbox Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center">

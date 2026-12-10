@@ -1,3 +1,4 @@
+using RelaxKonOS.PrivilegedHelper;
 using System.Net;
 using System.Net.Http.Json;
 using RelaxKonOS.Protocol.Common;

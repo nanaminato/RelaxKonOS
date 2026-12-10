@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.AppSettings;
 using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Storage.Sqlite;
+using RelaxKonOS.ServerModule.Git.Contracts;
 
 namespace RelaxKonOS.Server.Git;
 

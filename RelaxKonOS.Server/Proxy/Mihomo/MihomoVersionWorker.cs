@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.Privileged;
-using RelaxKonOS.Server.Terminal;
+using RelaxKonOS.ServerModule.Terminal;
 
 namespace RelaxKonOS.Server.Proxy.Mihomo;
 

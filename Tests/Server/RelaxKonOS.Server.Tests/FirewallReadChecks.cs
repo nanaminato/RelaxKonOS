@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Firewall.Contracts;
 using RelaxKonOS.Protocol.Firewall;
 
 internal static class FirewallReadChecks

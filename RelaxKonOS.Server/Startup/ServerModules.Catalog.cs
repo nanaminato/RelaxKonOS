@@ -1,3 +1,5 @@
+using RelaxKonOS.ServerModules.Packaging;
+
 namespace RelaxKonOS.Server.Startup;
 
 // The compiled catalog and the configuration that selects from it. Keeping these apart from the
@@ -13,7 +15,7 @@ internal sealed partial class ServerModules
 
     internal static bool HasBundledResidencyPolicy(string moduleId) => BundledReleasableIds.Value.Contains(moduleId);
 
-    internal static bool ConflictsWithBundledModule(RelaxKonOS.ModulePackaging.ModulePackageManifest manifest) =>
+    internal static bool ConflictsWithBundledModule(ModulePackageManifest manifest) =>
         BundledIds.Value.Contains(manifest.ModuleId) && !IsOfficialDatabaseModuleHost(manifest)
         && !InstalledTailscaleModule.MatchesManifest(manifest) && !InstalledFirewallModule.MatchesManifest(manifest)
         && !InstalledGitModule.MatchesManifest(manifest) && !InstalledDockerModule.MatchesManifest(manifest)
@@ -22,7 +24,7 @@ internal sealed partial class ServerModules
         && !InstalledProxyModule.MatchesManifest(manifest) && !InstalledTunnelsModule.MatchesManifest(manifest)
         && !InstalledSystemPerformanceModule.MatchesManifest(manifest) && !InstalledTerminalModule.MatchesManifest(manifest);
 
-    internal static bool IsOfficialDatabaseModuleHost(RelaxKonOS.ModulePackaging.ModulePackageManifest manifest) =>
+    internal static bool IsOfficialDatabaseModuleHost(ModulePackageManifest manifest) =>
         manifest.ModuleId == DatabaseId && manifest.Runtime == "module-host" && manifest.Purpose == "official";
 
     /// <summary>

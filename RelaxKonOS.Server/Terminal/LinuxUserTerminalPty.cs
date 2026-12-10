@@ -5,6 +5,7 @@ using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.UserExecution;
+using RelaxKonOS.ServerModule.Terminal;
 using RoyalTerminal.Terminal;
 
 namespace RelaxKonOS.Server.Terminal;

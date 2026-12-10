@@ -1,4 +1,5 @@
-using RelaxKonOS.ManagedRuntimes.PostgreSql;
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private static int PgMajor(PgLedger ledger) => ledger.Package?.PackageName switch
@@ -19,6 +20,6 @@ public static partial class PrivilegedOperationExecutor
     {
         PgNoLinks(data + "/PG_VERSION");
         return File.ReadAllText(data + "/PG_VERSION").Trim() switch
-        { "16" => 16, "17" => 17, "18" => 18, _ => throw new PgFailure("database.instance_invalid") };
+            { "16" => 16, "17" => 17, "18" => 18, _ => throw new PgFailure("database.instance_invalid") };
     }
 }

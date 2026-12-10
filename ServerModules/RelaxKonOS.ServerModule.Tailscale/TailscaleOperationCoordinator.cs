@@ -1,8 +1,8 @@
 using System.Security.Claims;
-using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Tailscale;
+using RelaxKonOS.ServerModule.Tailscale.Contracts;
 
-namespace RelaxKonOS.Server.Tailscale;
+namespace RelaxKonOS.ServerModule.Tailscale;
 
 /// <summary>Serializes every mutation and journals intent before IPC. Interrupted writes are never replayed.</summary>
 public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal journal, ITailscaleControlHost host,

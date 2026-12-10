@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Firewall.Contracts;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Firewall;
 

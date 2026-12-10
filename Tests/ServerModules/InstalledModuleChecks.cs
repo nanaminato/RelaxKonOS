@@ -5,7 +5,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Server.Startup;
 using ServerModulesCatalog = RelaxKonOS.Server.Startup.ServerModules;
 
@@ -77,7 +77,7 @@ internal static class InstalledModuleChecks
                 && document.RootElement.GetProperty("modules").GetArrayLength() == 1,
                 "list-installed reports installation facts without claiming effective state");
 
-            var rid = RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid;
+            var rid = RelaxKonOS.ServerModules.Packaging.ModulePackagePlatform.CurrentRid;
             var fixturePath = Path.Combine(AppContext.BaseDirectory, "FixtureModule.dll");
             var fixtureBytes = await File.ReadAllBytesAsync(fixturePath);
             var entryAssembly = "server/" + rid + "/FixtureModule.dll";
@@ -100,7 +100,7 @@ internal static class InstalledModuleChecks
             var dependencyConfiguration = new ConfigurationBuilder().Build();
             Variable("missing");
             Variable("self");
-            var bundledVersion = ServerModules.BundledModuleAssemblyVersion;
+            var bundledVersion = RelaxKonOS.Server.Startup.ServerModules.BundledModuleAssemblyVersion;
             var nextMajorVersion = new Version(bundledVersion.Major + 1, 0, 0).ToString();
             var followingMajorVersion = new Version(bundledVersion.Major + 2, 0, 0).ToString();
             InstalledModuleInstaller.ValidateDependencies(root, dependencyConfiguration, fixtureManifest with

@@ -1,6 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:model="clr-namespace:RelaxKonOS.App.Settings;assembly=RelaxKonOS.Settings.Contracts"
+             xmlns:contracts="clr-namespace:RelaxKonOS.Settings.Contracts;assembly=RelaxKonOS.Settings.Contracts"
              x:Class="RelaxKonOS.App.Settings.Views.SettingsSearchResultsView"
              x:Name="ResultsView">
     <Grid RowDefinitions="Auto,Auto,*">
@@ -12,7 +12,7 @@
                  AutomationProperties.Name="{Binding #ResultsView.ResultsLabel}"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="model:SettingsSearchEntry">
+                <DataTemplate x:DataType="contracts:SettingsSearchEntry">
                     <StackPanel Spacing="3" Margin="8,10">
                         <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding Category}" TextWrapping="Wrap" />

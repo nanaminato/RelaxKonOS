@@ -3,6 +3,8 @@ using System.Text.Json;
 using RelaxKonOS.Protocol.Installations;
 using RelaxKonOS.Protocol.Privileged;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 /// <summary>
 /// Fixed host-process execution and protocol framing shared by the closed operation handlers.
 /// No caller-controlled executable or command line reaches this boundary.
@@ -91,8 +93,8 @@ public static partial class PrivilegedOperationExecutor
                 {
                     var fields = line.ToString().Split(':', 4);
                     if (fields.Length >= 3 && fields[0] is "pmstatus" or "dlstatus"
-                        && double.TryParse(fields[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var percent)
-                        && double.IsFinite(percent) && percent is >= 0 and <= 100)
+                                           && double.TryParse(fields[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var percent)
+                                           && double.IsFinite(percent) && percent is >= 0 and <= 100)
                     {
                         var current = (int)percent;
                         if (current != previous && Progress.Value is { } observer)

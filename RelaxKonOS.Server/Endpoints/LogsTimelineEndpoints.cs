@@ -12,6 +12,8 @@ using RelaxKonOS.Server.ProcessGuardian;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.WebsitePublishing;
+using RelaxKonOS.ServerModule.Docker.Contracts;
+using RelaxKonOS.ServerModule.WebServer.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -26,7 +28,7 @@ internal static class LogsTimelineEndpoints
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192));
 
     private static async Task<IResult> QueryAsync(LogsTimelineQuery query, HttpContext http,
-        IAuthorizationService authorization, IServerModeResolver mode, ServerModules modules,
+        IAuthorizationService authorization, IServerModeResolver mode, RelaxKonOS.Server.Startup.ServerModules modules,
         IObservabilitySanitizer sanitizer, IResidentModuleWorkLeaseSource leases)
     {
         if (!IsValid(query))
@@ -43,9 +45,9 @@ internal static class LogsTimelineEndpoints
             var (module, feature) = target.Source switch
             {
                 LogsTimelineSource.DockerContainer or LogsTimelineSource.DockerStack =>
-                    (ServerModules.DockerId, (ServerHostFeature?)ServerHostFeature.Docker),
-                LogsTimelineSource.Website or LogsTimelineSource.WebsiteSite => (ServerModules.WebServerId, ServerHostFeature.WebServer),
-                LogsTimelineSource.Deployment => (ServerModules.ApplicationDeploymentsId, ServerHostFeature.ApplicationDeployments),
+                    (RelaxKonOS.Server.Startup.ServerModules.DockerId, (ServerHostFeature?)ServerHostFeature.Docker),
+                LogsTimelineSource.Website or LogsTimelineSource.WebsiteSite => (RelaxKonOS.Server.Startup.ServerModules.WebServerId, ServerHostFeature.WebServer),
+                LogsTimelineSource.Deployment => (RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId, ServerHostFeature.ApplicationDeployments),
                 _ => (null, null)
             };
             if (target.Source is LogsTimelineSource.Website or LogsTimelineSource.WebsiteSite or LogsTimelineSource.Deployment

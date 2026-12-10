@@ -1,5 +1,4 @@
 using System.Windows.Input;
-using RelaxKonOS.App.Settings.Views;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.Auth;
@@ -8,6 +7,7 @@ using RelaxKonOS.Protocol.Identity;
 using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Protocol.Common;
 using CommunityToolkit.Mvvm.Input;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 

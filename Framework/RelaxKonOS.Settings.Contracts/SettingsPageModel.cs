@@ -1,6 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 
-namespace RelaxKonOS.App.Settings;
+namespace RelaxKonOS.Settings.Contracts;
 
 /// <summary>Presentation metadata shared by Settings pages and their navigation.</summary>
 public abstract class SettingsPageModel(Func<string, string, string> localize) : ObservableObject

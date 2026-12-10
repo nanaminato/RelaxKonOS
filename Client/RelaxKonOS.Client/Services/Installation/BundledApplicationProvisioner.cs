@@ -4,10 +4,10 @@ using RelaxKonOS.Client.Services.Developer;
 using RelaxKonOS.Client.Services.VirtualSystemDrive;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Core.VirtualSystemDrive;
-using RelaxKonOS.ManagedRuntimes;
+using RelaxKonOS.Protocol.ManagedRuntimes;
 using Drive = RelaxKonOS.Client.Services.VirtualSystemDrive.VirtualSystemDrive;
 
-namespace RelaxKonOS.Client.Services.AppPackages;
+namespace RelaxKonOS.Client.Services.Installation;
 
 /// <summary>Provisions the selected desktop distribution profile once per app ID.</summary>
 internal sealed class BundledApplicationProvisioner(DeveloperPackageManager packages, AppPackageInstallerService installer,

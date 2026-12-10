@@ -1,3 +1,5 @@
+using RelaxKonOS.ServerModule.Tailscale;
+using RelaxKonOS.ServerModule.Tailscale.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.PrivilegedHelper;

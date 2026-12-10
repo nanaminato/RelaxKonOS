@@ -1,7 +1,8 @@
-using RelaxKonOS.Protocol.Tailscale;
 using System.Text.Json;
+using RelaxKonOS.Protocol.Tailscale;
+using RelaxKonOS.ServerModule.Tailscale.Contracts;
 
-namespace RelaxKonOS.Server.Tailscale;
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Read-only observation of an externally owned local daemon.</summary>
 public sealed class TailscaleManager(ITailscaleStatusCommand command) : ITailscaleManager

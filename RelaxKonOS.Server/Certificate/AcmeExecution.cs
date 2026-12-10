@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Loader;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Certificate;
 
@@ -8,7 +9,7 @@ namespace RelaxKonOS.Server.Certificate;
 internal sealed class AcmeExecution
 {
     internal const string AssemblyFile = "RelaxKonOS.ServerModule.Certificates.dll";
-    internal const string EntryType = "RelaxKonOS.Server.Certificate.AnvilAcmeExecutor";
+    internal const string EntryType = "RelaxKonOS.ServerModule.Certificates.AnvilAcmeExecutor";
     internal static IReadOnlyList<string> Dependencies { get; } = ["Certify.ACME.Anvil", "BouncyCastle.Cryptography", "Newtonsoft.Json"];
     internal static AcmeExecution Shared { get; } = new(TimeSpan.FromSeconds(30));
     private const int MaximumGenerations = 4;

@@ -1,3 +1,4 @@
+using RelaxKonOS.Settings.Contracts;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -256,11 +257,11 @@ static async Task Until(Func<bool> condition)
     throw new Exception("Timed out waiting for preference editor state.");
 }
 
-public interface ISettingsPackageProbeContext : RelaxKonOS.AppSDK.IExternalAppContext, RelaxKonOS.App.Settings.ISettingsPackageContext;
+public interface ISettingsPackageProbeContext : RelaxKonOS.AppSDK.IExternalAppContext, RelaxKonOS.Settings.Contracts.ISettingsPackageContext;
 
 public class SettingsPackageContextProbe : DispatchProxy
 {
-    public RelaxKonOS.App.Settings.ISettingsWindow? Workspace { get; set; }
+    public RelaxKonOS.Settings.Contracts.ISettingsWindow? Workspace { get; set; }
 
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
     {
@@ -270,11 +271,11 @@ public class SettingsPackageContextProbe : DispatchProxy
     };
 }
 
-sealed class SettingsWindowProbe : RelaxKonOS.App.Settings.ISettingsWindow
+sealed class SettingsWindowProbe : RelaxKonOS.Settings.Contracts.ISettingsWindow
 {
     public string? Target { get; private set; }
-    public void Open(RelaxKonOS.App.Settings.Views.ISettingsDialogs dialogs,
-        Func<RelaxKonOS.App.Settings.Views.ISettingsWorkspace, RelaxKonOS.WindowManager.ManagedWindow> showWorkspace) =>
+    public void Open(RelaxKonOS.Settings.Contracts.ISettingsDialogs dialogs,
+        Func<RelaxKonOS.Settings.Contracts.ISettingsWorkspace, RelaxKonOS.WindowManager.ManagedWindow> showWorkspace) =>
         Target = "window";
     public void Navigate(string route) => Target = route;
     public void OpenEnvironment() => Target = "environment dialog";

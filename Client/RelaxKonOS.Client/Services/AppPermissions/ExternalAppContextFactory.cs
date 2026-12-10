@@ -1,4 +1,3 @@
-using RelaxKonOS.App.Settings;
 using RelaxKonOS.Client.Services.Developer;
 using RelaxKonOS.Client.Apps.ProcessGuardian;
 using RelaxKonOS.Protocol.ProcessGuardian;
@@ -29,6 +28,7 @@ using RelaxKonOS.Protocol.Git;
 using RelaxKonOS.Core.Primitives;
 using RelaxKonOS.WindowManager;
 using RelaxKonOS.Runtime;
+using RelaxKonOS.Settings.Contracts;
 using CoreAppPermissions = RelaxKonOS.Core.Applications.AppPermissions;
 
 namespace RelaxKonOS.Client.Services.AppPermissions;
@@ -318,7 +318,7 @@ public sealed class ExternalAppContextFactory
 
     private sealed class SettingsPackageWindow(ISettingsWindow workspace, CancellationToken lifetime) : ISettingsWindow
     {
-        public void Open(RelaxKonOS.App.Settings.Views.ISettingsDialogs dialogs, Func<RelaxKonOS.App.Settings.Views.ISettingsWorkspace, ManagedWindow> showWorkspace)
+        public void Open(ISettingsDialogs dialogs, Func<ISettingsWorkspace, ManagedWindow> showWorkspace)
         {
             lifetime.ThrowIfCancellationRequested();
             workspace.Open(dialogs, showWorkspace);

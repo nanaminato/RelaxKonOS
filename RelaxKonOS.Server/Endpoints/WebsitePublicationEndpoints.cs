@@ -6,6 +6,7 @@ using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.WebsitePublishing;
+using RelaxKonOS.ServerModule.WebServer.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -25,7 +26,7 @@ public static class WebsitePublicationEndpoints
             if (request.CertificateId is null && !elevations.IsGranted(context.User, HostElevationCapability.CertificateIssue, "certificates/issue"))
                 return ElevationRequired("website.certificate_elevation_required");
             var operation = await coordinator.StartAsync(request, Actor(context.User), Key(context), ct);
-            return new ResidentOperationResult(ServerModules.WebServerId, Results.Accepted(WebsitePublicationApiRoutes.Operation.Replace("{operationId}", operation.OperationId.ToString("D")), operation));
+            return new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.WebServerId, Results.Accepted(WebsitePublicationApiRoutes.Operation.Replace("{operationId}", operation.OperationId.ToString("D")), operation));
         })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
 
         group.MapGet(WebsitePublicationApiRoutes.ByApplicationPattern, (Guid applicationId, int? limit, WebsitePublicationCoordinator coordinator) =>
@@ -53,7 +54,7 @@ public static class WebsitePublicationEndpoints
         if (!elevations.IsGranted(context.User, HostElevationCapability.NginxConfigurationWrite, operation.WebServerId))
             return ElevationRequired();
         var receipt = await coordinator.RecoverBootstrapAsync(operationId, resume, ct);
-        return new ResidentOperationResult(ServerModules.WebServerId, Results.Ok(receipt));
+        return new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.WebServerId, Results.Ok(receipt));
     }
 
     private static string Key(HttpContext context) => context.Request.Headers["Idempotency-Key"].ToString();

@@ -2,7 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using RelaxKonOS.Client.Services;
-using static RelaxKonOS.Client.Services.AppPackages.BundledApplicationProvisioner;
+using static RelaxKonOS.Client.Services.Installation.BundledApplicationProvisioner;
 
 namespace RelaxKonOS.Client.Views.Login;
 

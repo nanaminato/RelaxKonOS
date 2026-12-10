@@ -29,7 +29,7 @@ internal static class MihomoRegistrationChecks
         var coreOwnsValidator = builder.Services.Any(item => item.ServiceType == typeof(IMihomoConfigurationValidator));
         var coreOwnsTunDispatch = builder.Services.Any(item => item.ServiceType == typeof(MihomoManagedTunOperations)
             || item.ServiceType == typeof(MihomoNamedTunStartRecovery));
-        ServerModules.CreateManaged(new HashSet<string> { ServerModules.ProxyId }).ConfigureServices(builder,
+        RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ProxyId }).ConfigureServices(builder,
             ServerModuleContext.Create(builder.Configuration, builder.Environment, "sqlite"));
         var proxyHostedFactories = builder.Services.Where(item => item.ServiceType == typeof(IHostedService)
             && item.ImplementationFactory is not null).ToArray();

@@ -4,6 +4,7 @@ using RelaxKonOS.Protocol.Tunnels;
 using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Secrets;
 using RelaxKonOS.Server.Storage.Sqlite;
+using RelaxKonOS.ServerModule.Tunnels.Contracts;
 
 namespace RelaxKonOS.Server.Tunnels;
 

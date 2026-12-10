@@ -2,6 +2,8 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     // The publisher's own signed apt root. It is a flat repository (no dists/<suite>), so the source
@@ -34,10 +36,10 @@ public static partial class PrivilegedOperationExecutor
         if (SingBoxArchitecture() is not { } architecture) return false;
         RequirePackagePath(SingBoxKeyPath); RequirePackagePath(SingBoxListPath);
         return File.Exists(SingBoxKeyPath) && File.Exists(SingBoxListPath)
-            && new FileInfo(SingBoxKeyPath).Length is > 0 and <= 65536
-            && new FileInfo(SingBoxListPath).Length is > 0 and <= 4096
-            && Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(SingBoxKeyPath))) == SingBoxKeySha256
-            && File.ReadAllText(SingBoxListPath) == SingBoxSourceText(architecture);
+                                           && new FileInfo(SingBoxKeyPath).Length is > 0 and <= 65536
+                                           && new FileInfo(SingBoxListPath).Length is > 0 and <= 4096
+                                           && Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(SingBoxKeyPath))) == SingBoxKeySha256
+                                           && File.ReadAllText(SingBoxListPath) == SingBoxSourceText(architecture);
     }
 
     private static async Task ConfigureSingBoxPackageSourceAsync()
@@ -46,12 +48,12 @@ public static partial class PrivilegedOperationExecutor
         RequirePackagePath(SingBoxKeyPath); RequirePackagePath(SingBoxListPath);
         // An administrator's existing trust is never overwritten or silently rotated.
         if (File.Exists(SingBoxListPath) && (new FileInfo(SingBoxListPath).Length > 4096
-                || File.ReadAllText(SingBoxListPath) != SingBoxSourceText(architecture))
+                                             || File.ReadAllText(SingBoxListPath) != SingBoxSourceText(architecture))
             || File.Exists(SingBoxKeyPath) && (new FileInfo(SingBoxKeyPath).Length > 65536
-                || Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(SingBoxKeyPath))) != SingBoxKeySha256))
+                                               || Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(SingBoxKeyPath))) != SingBoxKeySha256))
             throw new IOException("Existing sing-box source requires administrator review.");
         using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
-        { Timeout = TimeSpan.FromSeconds(45), MaxResponseContentBufferSize = 131072 };
+            { Timeout = TimeSpan.FromSeconds(45), MaxResponseContentBufferSize = 131072 };
         var armored = await client.GetByteArrayAsync(SingBoxSourceKeyUri);
         if (Convert.ToHexString(SHA256.HashData(armored)) != SingBoxArmoredKeySha256)
             throw new IOException("Official sing-box signing key mismatch.");
@@ -59,10 +61,10 @@ public static partial class PrivilegedOperationExecutor
         if (keyring is null || Convert.ToHexString(SHA256.HashData(keyring)) != SingBoxKeySha256)
             throw new IOException("Official sing-box signing key mismatch.");
         foreach (var (path, content) in new[]
-        {
-            (SingBoxKeyPath, keyring),
-            (SingBoxListPath, Encoding.UTF8.GetBytes(SingBoxSourceText(architecture)))
-        })
+                 {
+                     (SingBoxKeyPath, keyring),
+                     (SingBoxListPath, Encoding.UTF8.GetBytes(SingBoxSourceText(architecture)))
+                 })
         {
             RequirePackagePath(Path.GetDirectoryName(path)!);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -73,7 +75,7 @@ public static partial class PrivilegedOperationExecutor
                 using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite
-                        | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+                                                                          | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
                     stream.Write(content);
                     stream.Flush(true);
                 }

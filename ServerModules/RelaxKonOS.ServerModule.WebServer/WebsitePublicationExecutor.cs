@@ -3,8 +3,9 @@ using System.Security.Authentication;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Protocol.WebsitePublishing;
+using RelaxKonOS.ServerModule.WebServer.Contracts;
 
-namespace RelaxKonOS.Server.WebsitePublishing;
+namespace RelaxKonOS.ServerModule.WebServer;
 
 /// <summary>Executes one admitted publication and its compensation under the coordinator's work lease.</summary>
 public sealed class WebsitePublicationExecutor(IWebsitePublicationPorts ports) : IWebsitePublicationExecutor

@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using RelaxKonOS.Protocol.Files;
 
-namespace RelaxKonOS.Server.Files;
+namespace RelaxKonOS.PrivilegedHelper;
 
 public static partial class FileArchiveService
 {

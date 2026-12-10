@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Terminal;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -142,11 +143,11 @@ internal static class TerminalTreeChecks
                 WriteScripts(directory);
                 if (helperContext is not null) AssignOwner(directory, helperContext);
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = directory }); builder.Logging.ClearProviders();
-                var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.TerminalId });
+                var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.TerminalId });
                 modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
                 await using var app = builder.Build();
                 var coordinator = app.Services.GetRequiredService<ModuleResidencyCoordinator>();
-                var lease = await app.Services.GetRequiredService<IResidentModuleWorkLeaseSource>().AcquireAsync(ServerModules.TerminalId, default);
+                var lease = await app.Services.GetRequiredService<IResidentModuleWorkLeaseSource>().AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.TerminalId, default);
                 using var sentinel = new TerminalProcessProbe(StartSentinel(helperContext));
                 IPty pty = helperContext is not null ? new LinuxUserTerminalPty(helperContext, new PrivilegedHelperOptions { HelperPath = helperPath!, SudoPath = "/usr/bin/sudo" })
                     : OperatingSystem.IsWindows() ? new ConPty() : new LocalUserTerminalPty(new DefaultPtyFactory().Create(), new(Guid.NewGuid(),
@@ -181,7 +182,7 @@ internal static class TerminalTreeChecks
                         foreach (var child in children.Split(' ', StringSplitOptions.RemoveEmptyEntries))
                             PrintMemory("transport-child", int.Parse(child));
                     }
-                    Check(handles.All(process => !process.HasExited) && coordinator.HasBackgroundWork(ServerModules.TerminalId),
+                    Check(handles.All(process => !process.HasExited) && coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.TerminalId),
                         $"{(natural ? "root-first" : "close")}: real root, child and detached grandchild are alive under a real resident lease");
                     session.Detach("not-attached");
                     Check(handles.All(process => !process.HasExited) && !session.Completion.IsCompleted,
@@ -190,11 +191,11 @@ internal static class TerminalTreeChecks
                     else _ = session.CloseAsync();
                     await session.Completion.WaitAsync(TimeSpan.FromSeconds(30));
                     var observed = handles.Select(process => $"pid={process.Id},kernel-exited={process.HasExited},cached-net-exited={process.CachedHasExited},reaped={process.IsReaped},proc-present={Directory.Exists($"/proc/{process.Id}")},stat={ReadStat(process.Id)}").ToArray();
-                    Console.WriteLine("TERMINAL TREE COMPLETION background=" + coordinator.HasBackgroundWork(ServerModules.TerminalId)
-                        + " active=" + coordinator.Describe(ServerModules.TerminalId)?.ActiveLeases + " processes=[" + string.Join("; ", observed) + "]");
-                    Check(handles.All(process => process.HasExited && process.IsReaped) && !coordinator.HasBackgroundWork(ServerModules.TerminalId),
+                    Console.WriteLine("TERMINAL TREE COMPLETION background=" + coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.TerminalId)
+                        + " active=" + coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.TerminalId)?.ActiveLeases + " processes=[" + string.Join("; ", observed) + "]");
+                    Check(handles.All(process => process.HasExited && process.IsReaped) && !coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.TerminalId),
                         (natural ? "Root-first natural exit drains detached descendants before releasing the real lease" : "Explicit close confirms the entire detached tree before releasing the real lease")
-                        + "; background=" + coordinator.HasBackgroundWork(ServerModules.TerminalId) + "; " + string.Join("; ", observed));
+                        + "; background=" + coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.TerminalId) + "; " + string.Join("; ", observed));
                     if (natural) Check(await actualExit.Task.WaitAsync(TimeSpan.FromSeconds(2)) == expectedCode,
                         $"Natural root exit preserves its real status {expectedCode} after complete tree cleanup");
                     Check(!sentinel.HasExited, "Unrelated process with the same identity survives terminal tree cleanup");

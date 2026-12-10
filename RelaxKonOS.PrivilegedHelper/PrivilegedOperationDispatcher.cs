@@ -1,8 +1,9 @@
 using System.Text.Json;
 using RelaxKonOS.Protocol.Installations;
 using RelaxKonOS.Protocol.Privileged;
-using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Protocol.SystemMonitor;
+
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>
 /// Validates and dispatches the closed privileged-operation protocol. Domain implementations live
@@ -11,7 +12,7 @@ using RelaxKonOS.Protocol.SystemMonitor;
 public static partial class PrivilegedOperationExecutor
 {
     // Helper has its own bounded process-lifetime owner, separate from the Server's ordinary cache.
-    private static readonly RelaxKonOS.Server.SystemPerformance.ProcessIconProvider ProcessIcons = new();
+    private static readonly ProcessIconProvider ProcessIcons = new();
     private static readonly AsyncLocal<Func<PrivilegedOperationFrame, Task>?> Progress = new();
 
     public static async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, PrivilegedOperationPolicy policy,
@@ -201,7 +202,7 @@ public static partial class PrivilegedOperationExecutor
             try
             {
                 if (request.Operation == PrivilegedOperationKind.ProcessSnapshot)
-                    return new PrivilegedOperationResult(true, ProcessSnapshot: RelaxKonOS.Server.SystemPerformance.HostProcessSnapshotCollector.Capture());
+                    return new PrivilegedOperationResult(true, ProcessSnapshot: HostProcessSnapshotCollector.Capture());
                 if (request.ProcessId is not > 0 || request.ProcessExpectedStartTime is not { } expectedStartTime || expectedStartTime == default)
                     return Fail(64, PrivilegedProblemCode.InvalidRequest, "process id and expected start time are required");
                 if (request.Operation == PrivilegedOperationKind.ProcessIcon)
@@ -213,7 +214,7 @@ public static partial class PrivilegedOperationExecutor
                 }
                 if (request.ProcessId.Value == Environment.ProcessId)
                     return new PrivilegedOperationResult(false, 1, ProcessTermination: new KillProcessResultDto(false, false, "process.helper_self_protected", null));
-                var termination = RelaxKonOS.Server.SystemMonitor.ProcessInstanceTermination.Terminate(
+                var termination = ProcessInstanceTermination.Terminate(
                     request.ProcessId.Value, expectedStartTime, CancellationToken.None);
                 return new PrivilegedOperationResult(termination.Success, ExitCode: termination.Success ? 0 : 1, ProcessTermination: termination);
             }
@@ -235,7 +236,7 @@ public static partial class PrivilegedOperationExecutor
             or PrivilegedOperationKind.TailscaleLoginRecoveryRead or PrivilegedOperationKind.TailscaleLoginClose or PrivilegedOperationKind.TailscaleLoginRecoveryReceipt)
             return await TailscaleControlOperations.ExecuteAsync(request);
         if (request.TailscaleChange is not null || request.TailscaleRecovery is not null
-            || request.TailscaleLogin is not null || request.TailscaleLoginIdentity is not null || request.TailscaleLoginClose is not null)
+                                                || request.TailscaleLogin is not null || request.TailscaleLoginIdentity is not null || request.TailscaleLoginClose is not null)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "Tailscale fields require a dedicated operation");
         switch (request.Operation)
         {
@@ -258,7 +259,7 @@ public static partial class PrivilegedOperationExecutor
                 return OperatingSystem.IsWindows()
                     ? await WindowsManagedRuntimeHost.ExecuteAsync(request.ManagedRuntime, policy.WindowsRuntimes)
                     : OperatingSystem.IsLinux() ? await LinuxFrpServiceManager.ExecuteAsync(request.ManagedRuntime)
-                    : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "Managed service operation is unavailable");
+                        : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "Managed service operation is unavailable");
             }
             catch (UnauthorizedAccessException) { return Fail(77, PrivilegedProblemCode.ResourceNotAllowed, "Managed service ownership validation failed"); }
             catch (Exception exception) when (exception is TimeoutException or System.ServiceProcess.TimeoutException or OperationCanceledException)
@@ -267,7 +268,7 @@ public static partial class PrivilegedOperationExecutor
             { return Fail(70, PrivilegedProblemCode.InternalError, "Managed service operation failed"); }
         }
         if (OperatingSystem.IsWindows() && request.Operation is PrivilegedOperationKind.NginxWriteManagedFile
-            or PrivilegedOperationKind.NginxMoveManagedFile or PrivilegedOperationKind.NginxDeleteManagedFile)
+                or PrivilegedOperationKind.NginxMoveManagedFile or PrivilegedOperationKind.NginxDeleteManagedFile)
             return await WindowsManagedRuntimeHost.FileAsync(request, policy.WindowsRuntimes);
         if (OperatingSystem.IsWindows() && request.Operation is >= PrivilegedOperationKind.SmbDetect and <= PrivilegedOperationKind.SmbSetUserPassword)
         {
@@ -296,7 +297,7 @@ public static partial class PrivilegedOperationExecutor
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "docker proxy fields require their dedicated operation");
 
         if (request.Operation is not (PrivilegedOperationKind.LinuxSystemProxyRead or PrivilegedOperationKind.LinuxSystemProxyApply
-            or PrivilegedOperationKind.LinuxSystemProxyApplyTracked or PrivilegedOperationKind.LinuxSystemProxyReceipt)
+                or PrivilegedOperationKind.LinuxSystemProxyApplyTracked or PrivilegedOperationKind.LinuxSystemProxyReceipt)
             && request.LinuxSystemProxy is not null)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "Linux system proxy fields require their dedicated operation");
 
@@ -307,8 +308,8 @@ public static partial class PrivilegedOperationExecutor
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "an offset requires the upload chunk operation");
 
         if (request.Operation == PrivilegedOperationKind.FileRead
-            ? request.Offset is not >= 0 || request.ReadCount is not (>= 0 and <= RelaxKonOS.Protocol.UserExecution.UserExecutionFileReads.MaximumChunkBytes)
-            : request.ReadCount is not null)
+                ? request.Offset is not >= 0 || request.ReadCount is not (>= 0 and <= RelaxKonOS.Protocol.UserExecution.UserExecutionFileReads.MaximumChunkBytes)
+                : request.ReadCount is not null)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid file read range");
 
         if (request.Operation is >= PrivilegedOperationKind.FirewallWindowsStatus and <= PrivilegedOperationKind.FirewallWindowsDeleteRule)
@@ -322,22 +323,22 @@ public static partial class PrivilegedOperationExecutor
             || request.UnixMode is not null && request.Operation != PrivilegedOperationKind.FileSetUnixPermissions
             || request.Recursive && request.Operation is not (PrivilegedOperationKind.FileSetUnixPermissions or PrivilegedOperationKind.FileSetUnixOwnership)
             || request.Operation == PrivilegedOperationKind.FileSetUnixOwnership
-                && (string.IsNullOrWhiteSpace(request.UnixOwner) || string.IsNullOrWhiteSpace(request.UnixGroup)
-                    || request.UnixOwner.Length > 256 || request.UnixGroup.Length > 256)
+            && (string.IsNullOrWhiteSpace(request.UnixOwner) || string.IsNullOrWhiteSpace(request.UnixGroup)
+                                                             || request.UnixOwner.Length > 256 || request.UnixGroup.Length > 256)
             || request.Operation != PrivilegedOperationKind.FileSetUnixOwnership
-                && (request.UnixOwner is not null || request.UnixGroup is not null))
+            && (request.UnixOwner is not null || request.UnixGroup is not null))
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "file authorization shape is invalid");
         var fileRoots = isFileOperation ? policy.FileRoots(request.FileAuthorizationSource!.Value) : Array.Empty<string>();
         try
         {
             // Generic elevated file grants cannot mutate the Helper's executable/configuration store.
             if (OperatingSystem.IsWindows() && policy.WindowsRuntimes is { } runtimes
-                && isFileOperation && new[] { request.Path, request.DestinationPath }.Any(path => path is not null
-                    && (WindowsManagedRuntimePolicy.Contains(runtimes.PrivateRoot, path)
-                        || request.Operation is not (PrivilegedOperationKind.FileRead or PrivilegedOperationKind.FileListDirectory
-                            or PrivilegedOperationKind.FileGetInfo or PrivilegedOperationKind.FileGetProperties or PrivilegedOperationKind.FileGetSpecialLocations)
-                        && WindowsManagedRuntimePolicy.Contains(runtimes.NginxRoot, path)
-                        && !WindowsManagedRuntimePolicy.Contains(Path.Combine(runtimes.NginxRoot, "sites"), path))))
+                                            && isFileOperation && new[] { request.Path, request.DestinationPath }.Any(path => path is not null
+                                                && (WindowsManagedRuntimePolicy.Contains(runtimes.PrivateRoot, path)
+                                                    || request.Operation is not (PrivilegedOperationKind.FileRead or PrivilegedOperationKind.FileListDirectory
+                                                        or PrivilegedOperationKind.FileGetInfo or PrivilegedOperationKind.FileGetProperties or PrivilegedOperationKind.FileGetSpecialLocations)
+                                                    && WindowsManagedRuntimePolicy.Contains(runtimes.NginxRoot, path)
+                                                    && !WindowsManagedRuntimePolicy.Contains(Path.Combine(runtimes.NginxRoot, "sites"), path))))
                 return Fail(64, PrivilegedProblemCode.ResourceNotAllowed, "runtime files require dedicated operations");
             // File roots are a privilege boundary, not merely an input filter. Keep their directory
             // descriptors open throughout the operation so a path component replaced after validation
@@ -351,8 +352,8 @@ public static partial class PrivilegedOperationExecutor
             {
                 PrivilegedOperationKind.LinuxSystemProxyRead or PrivilegedOperationKind.LinuxSystemProxyApply
                     or PrivilegedOperationKind.LinuxSystemProxyApplyTracked or PrivilegedOperationKind.LinuxSystemProxyReceipt => OperatingSystem.IsLinux()
-                    ? LinuxSystemProxyOperations.Execute(request)
-                    : Fail(69, PrivilegedProblemCode.UnsupportedOperation, "Linux system proxy is unavailable on this platform"),
+                        ? LinuxSystemProxyOperations.Execute(request)
+                        : Fail(69, PrivilegedProblemCode.UnsupportedOperation, "Linux system proxy is unavailable on this platform"),
                 PrivilegedOperationKind.HostEnvironmentRead or PrivilegedOperationKind.HostEnvironmentApply => OperatingSystem.IsWindows()
                     ? RelaxKonOS.PrivilegedHelper.WindowsEnvironmentOperations.Execute(request)
                     : OperatingSystem.IsLinux()

@@ -1,7 +1,8 @@
 using System.Security.Claims;
 using RelaxKonOS.Protocol.Tailscale;
+using RelaxKonOS.ServerModule.Tailscale.Contracts;
 
-namespace RelaxKonOS.Server.Tailscale;
+namespace RelaxKonOS.ServerModule.Tailscale;
 
 /// <summary>
 /// Binds one first-login attempt to the authenticated account, login session and host installation.

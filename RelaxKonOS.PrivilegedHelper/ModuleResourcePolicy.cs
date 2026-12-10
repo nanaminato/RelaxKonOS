@@ -1,8 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RelaxKonOS.ModuleHost.Protocol;
-using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Protocol.Privileged;
+
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>One root the host administrator approved for module file or data work. A module names the
 /// root in its manifest, but only this root-owned document can turn that declaration into an adapter.</summary>
@@ -71,7 +72,7 @@ public sealed record ModuleResourcePolicy(int SchemaVersion, ModuleResourceRoot[
     private bool TryFind(string kind, string? root, string? action, string category, out ModuleResourceRoot? entry)
     {
         entry = Roots.FirstOrDefault(item => item.Kind == kind && item.Root == root
-            && item.Actions.Contains(action!, StringComparer.Ordinal));
+                                                               && item.Actions.Contains(action!, StringComparer.Ordinal));
         return entry is not null && ModuleCapabilityCatalog.IsAction(category, action);
     }
 

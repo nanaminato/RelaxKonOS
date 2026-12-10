@@ -2,7 +2,7 @@ extern alias modulehelper;
 
 using System.Text;
 using RelaxKonOS.ModuleHost.Protocol;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Startup;
@@ -249,14 +249,14 @@ internal static class ModuleApplicationTransactionChecks
                "actions":["query","rotate-credential"]}
             ]}
             """);
-        check(modulehelper::ModuleApplicationPolicy.TryParse(policy, out var parsed, out var problem)
+        check(modulehelper::RelaxKonOS.PrivilegedHelper.ModuleApplicationPolicy.TryParse(policy, out var parsed, out var problem)
             && problem == "" && parsed is not null && parsed.Instances.Length == 1
             && parsed.TryFind("mysql", ModuleApplicationAction.Query, out var queryInstance) && queryInstance is not null
             && parsed.TryFind("mysql", ModuleApplicationAction.RotateCredential, out var rotateInstance)
             && rotateInstance is { AdminUser: "root", Account: "relaxkonos_app" },
             "root-owned application policy parses one mysql-admin instance and its two credential files");
         var originalInstance = parsed!.Instances.Single();
-        var originalRevision = modulehelper::PrivilegedOperationExecutor.ApplicationPolicyRevision(originalInstance, Revision, Revision);
+        var originalRevision = modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationExecutor.ApplicationPolicyRevision(originalInstance, Revision, Revision);
         foreach (var changed in new[]
         {
             originalInstance with { Socket = "/run/other/mysql.sock" },
@@ -265,14 +265,14 @@ internal static class ModuleApplicationTransactionChecks
             originalInstance with { AccountSecret = "/etc/relaxkonos/secrets/other-app.json" },
             originalInstance with { Actions = ["query"] },
         })
-            check(modulehelper::PrivilegedOperationExecutor.ApplicationPolicyRevision(changed, Revision, Revision) != originalRevision,
+            check(modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationExecutor.ApplicationPolicyRevision(changed, Revision, Revision) != originalRevision,
                 "application policy revision binds socket, administrator, secret paths and allowed actions");
-        check(modulehelper::PrivilegedOperationExecutor.ApplicationPolicyRevision(originalInstance, NextRevision, Revision) != originalRevision
-            && modulehelper::PrivilegedOperationExecutor.ApplicationPolicyRevision(originalInstance, Revision, NextRevision) != originalRevision,
+        check(modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationExecutor.ApplicationPolicyRevision(originalInstance, NextRevision, Revision) != originalRevision
+            && modulehelper::RelaxKonOS.PrivilegedHelper.PrivilegedOperationExecutor.ApplicationPolicyRevision(originalInstance, Revision, NextRevision) != originalRevision,
             "application policy revision binds both administrative and account secret revisions");
         var secret = Encoding.UTF8.GetBytes(
             """{"schemaVersion":1,"revision":"11111111111111111111111111111111","user":"root","password":"fixture-password"}""");
-        check(modulehelper::ModuleApplicationSecret.TryParse(secret, "root", out var parsedSecret, out var secretProblem)
+        check(modulehelper::RelaxKonOS.PrivilegedHelper.ModuleApplicationSecret.TryParse(secret, "root", out var parsedSecret, out var secretProblem)
             && secretProblem == "" && parsedSecret is { User: "root", Revision: "11111111111111111111111111111111" },
             "root-only application secret parses the exact revision, user and password without exposing them elsewhere");
         var invalidPolicies = new[]
@@ -285,12 +285,12 @@ internal static class ModuleApplicationTransactionChecks
             """{"schemaVersion":1,"instances":[{"instance":"mysql","protocol":"mysql-admin","socket":"/run/mysqld/mysqld.sock","adminUser":"root","adminSecret":"/etc/relaxkonos/secrets/a.json","account":"app","accountHost":"localhost","accountSecret":"/etc/relaxkonos/secrets/b.json","actions":["configure"]}]}""",
         };
         foreach (var invalid in invalidPolicies)
-            check(!modulehelper::ModuleApplicationPolicy.TryParse(Encoding.UTF8.GetBytes(invalid), out _, out _),
+            check(!modulehelper::RelaxKonOS.PrivilegedHelper.ModuleApplicationPolicy.TryParse(Encoding.UTF8.GetBytes(invalid), out _, out _),
                 "application policy rejects unknown protocol/schema, relative socket, unapproved secret path, admin-as-app and undelivered actions");
-        check(!modulehelper::ModuleApplicationSecret.TryParse(secret, "other", out _, out _)
-            && !modulehelper::ModuleApplicationSecret.TryParse(Encoding.UTF8.GetBytes(
+        check(!modulehelper::RelaxKonOS.PrivilegedHelper.ModuleApplicationSecret.TryParse(secret, "other", out _, out _)
+            && !modulehelper::RelaxKonOS.PrivilegedHelper.ModuleApplicationSecret.TryParse(Encoding.UTF8.GetBytes(
                 """{"schemaVersion":1,"revision":"short","user":"root","password":"x"}"""), "root", out _, out _)
-            && !modulehelper::ModuleApplicationSecret.TryParse(Encoding.UTF8.GetBytes(
+            && !modulehelper::RelaxKonOS.PrivilegedHelper.ModuleApplicationSecret.TryParse(Encoding.UTF8.GetBytes(
                 """{"schemaVersion":1,"revision":"11111111111111111111111111111111","user":"root","password":"x","extra":true}"""),
                 "root", out _, out _),
             "application secret rejects a mismatched user, malformed revision and unknown fields");

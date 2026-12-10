@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.SystemMonitor;
 
-namespace RelaxKonOS.Server.SystemPerformance;
+namespace RelaxKonOS.ServerModule.SystemPerformance.Contracts;
 
 /// <summary>
 /// 平台性能原始数据源。实现只读取当前 OS 状态；差分、速率、历史和推送全部由

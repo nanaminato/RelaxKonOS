@@ -1,8 +1,9 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
-using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Protocol.Privileged;
+
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>
 /// MySQL application-management adapter. The module never supplies SQL, a socket, a user, a password
@@ -45,8 +46,8 @@ public static partial class PrivilegedOperationExecutor
         if (!OperatingSystem.IsLinux())
             return Fail(69, PrivilegedProblemCode.UnsupportedOperation, "module application host is unsupported");
         if (transaction is null || !Enum.IsDefined(transaction.Action)
-            || !ModuleApplicationIdentity.Usable(transaction.Expected)
-            || transaction.Instance != transaction.Expected.Instance)
+                                || !ModuleApplicationIdentity.Usable(transaction.Expected)
+                                || transaction.Instance != transaction.Expected.Instance)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "module application transaction is invalid");
         if (!ModuleApplicationPolicy.TryLoad(ModuleApplicationPolicyPath, out var policy, out _) || policy is null)
             return Fail(65, PrivilegedProblemCode.PlanChanged, "module application policy unavailable");
@@ -128,7 +129,7 @@ public static partial class PrivilegedOperationExecutor
             return null;
         var policyRevision = ApplicationPolicyRevision(instance, adminSecret.Revision, accountSecret.Revision);
         var query = RunMysqlAsync(instance.Socket, instance.AdminUser, adminSecret.Password,
-            $"SELECT VERSION(), COUNT(*) FROM mysql.user WHERE user='{instance.Account}' AND host='{instance.AccountHost}';")
+                $"SELECT VERSION(), COUNT(*) FROM mysql.user WHERE user='{instance.Account}' AND host='{instance.AccountHost}';")
             .GetAwaiter().GetResult();
         if (!query.Success || ApplicationPolicyRevision(instance) != policyRevision) return null;
         var fields = query.Output.Trim().Split('\t', StringSplitOptions.TrimEntries);
@@ -162,10 +163,10 @@ public static partial class PrivilegedOperationExecutor
         };
         start.Environment["MYSQL_PWD"] = password;
         foreach (var argument in new[]
-        {
-            "--protocol=socket", "--socket=" + socket, "--user=" + user, "--batch", "--skip-column-names",
-            "--connect-timeout=10",
-        }) start.ArgumentList.Add(argument);
+                 {
+                     "--protocol=socket", "--socket=" + socket, "--user=" + user, "--batch", "--skip-column-names",
+                     "--connect-timeout=10",
+                 }) start.ArgumentList.Add(argument);
         using var process = Process.Start(start);
         if (process is null) return (false, "");
         try
@@ -209,7 +210,7 @@ public static partial class PrivilegedOperationExecutor
 
     internal static string ApplicationPolicyRevision(ModuleApplicationInstance instance, string adminRevision,
         string accountRevision) => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            new { instance, adminRevision, accountRevision })));
+        new { instance, adminRevision, accountRevision })));
 
     private static bool SameApplicationState(ModuleApplicationState left, ModuleApplicationState right) =>
         left.Instance == right.Instance && left.Protocol == right.Protocol && left.Account == right.Account

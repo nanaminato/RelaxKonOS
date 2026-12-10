@@ -4,12 +4,12 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
-using RelaxKonOS.Platform.Processes;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.ServerModule.Terminal;
 
 namespace RelaxKonOS.Server.Proxy.Mihomo;
 

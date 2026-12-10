@@ -1,10 +1,10 @@
-using System.Collections.Concurrent;
 using System.Security.Claims;
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using RelaxKonOS.Protocol.Git;
 
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git;
 
 public sealed partial class LocalGitRepositoryService
 {

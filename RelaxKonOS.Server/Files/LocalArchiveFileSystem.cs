@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using RelaxKonOS.Protocol.Files;
 
-namespace RelaxKonOS.Server.Files;
+namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Used only where an existing file job already runs as the personal Unix user.</summary>
 public sealed class LocalArchiveFileSystem : ArchiveFileSystem

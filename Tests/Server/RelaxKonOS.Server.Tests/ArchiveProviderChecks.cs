@@ -1,3 +1,4 @@
+using RelaxKonOS.PrivilegedHelper;
 using System.Diagnostics;
 using System.IO.Compression;
 using RelaxKonOS.Protocol.Files;

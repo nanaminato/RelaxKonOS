@@ -1,6 +1,6 @@
 using System.ComponentModel;
 
-namespace RelaxKonOS.App.Settings.Views;
+namespace RelaxKonOS.Settings.Contracts;
 
 public interface ISettingsNavigationPresentation : INotifyPropertyChanging, INotifyPropertyChanged
 {

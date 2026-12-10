@@ -1,3 +1,6 @@
+using RelaxKonOS.ServerModule.Abstractions;
+using RelaxKonOS.ServerModule.Git;
+using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -16,13 +19,13 @@ internal static class ModuleBackgroundWorkChecks
     {
         await using (var fixture = new Fixture())
         {
-            var request = await fixture.Coordinator.AcquireAsync(ServerModules.GitId);
+            var request = await fixture.Coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId);
             var oldSource = fixture.Factory.Last!.Source;
             var work = oldSource.Acquire(); request.Dispose();
-            check(fixture.Leases == 1 && await fixture.Coordinator.TrySleepAsync(ServerModules.GitId, default) == "module-active-work",
+            check(fixture.Leases == 1 && await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) == "module-active-work",
                 "accepted background work protects its exact module generation after the request lease ends");
-            work.Dispose(); await fixture.Coordinator.TrySleepAsync(ServerModules.GitId, default);
-            using (var next = await fixture.Coordinator.AcquireAsync(ServerModules.GitId))
+            work.Dispose(); await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default);
+            using (var next = await fixture.Coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId))
             {
                 try { using var wrong = oldSource.Acquire(); throw new Exception("Old generation started work"); }
                 catch (ModuleUnavailableException error) when (error.Code == "module-runtime-generation-mismatch")
@@ -113,12 +116,12 @@ internal static class ModuleBackgroundWorkChecks
                 "Git build idempotency returns the original record without creating another worker or work lease");
             fixture.Proxy.Cancel(owner, operation.Id);
             await fixture.Runner.CleanupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            check(fixture.Leases == 1 && await fixture.Coordinator.TrySleepAsync(ServerModules.GitId, default) == "module-active-work",
+            check(fixture.Leases == 1 && await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) == "module-active-work",
                 "Git build cancellation retains protection through its operation-owned image cleanup");
             fixture.Runner.Cleanup.TrySetResult(); await fixture.Idle();
             check(fixture.Proxy.Get(owner, operation.Id)?.State == "cancelled" && fixture.Runner.Cleanups == 1,
                 "Git build cleanup persists the cancellation result before ending background ownership");
-            await fixture.Coordinator.TrySleepAsync(ServerModules.GitId, default);
+            await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default);
             replay = await fixture.Proxy.StartAsync(owner, requestBody, "work-request-one", default);
             check(replay.State == "cancelled" && fixture.Runner.Builds == 1 && fixture.Leases == 0,
                 "Git build replay after runtime release reads its original ledger instead of rerunning the build");
@@ -139,7 +142,7 @@ internal static class ModuleBackgroundWorkChecks
                 && replay.ProblemCode == "git-build.image-cleanup-unverified" && fixture.Runner.Builds == 1
                 && GitBuildLedger.InspectLedger(Path.GetDirectoryName(Path.GetDirectoryName(fixture.Ledger))!,
                     new GitBuildOptions { RootDirectory = "builds" }).Single().RecoveryRequired
-                && await fixture.Coordinator.TrySleepAsync(ServerModules.GitId, default) == "module-release-blocked",
+                && await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) == "module-release-blocked",
                 "unverified image cleanup persists the original receipt and blocks release without replaying the build");
         }
         await using (var fixture = new Fixture())
@@ -160,7 +163,7 @@ internal static class ModuleBackgroundWorkChecks
             await fixture.Runner.BuildEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Directory.CreateDirectory(fixture.Ledger + ".tmp");
             fixture.Runner.Build.TrySetResult(); await fixture.Idle();
-            check(await fixture.Coordinator.TrySleepAsync(ServerModules.GitId, default) == "module-recovery-blocked"
+            check(await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) == "module-recovery-blocked"
                 && fixture.Factory.Created == 1 && fixture.Factory.Last!.Service.RequiresRecovery,
                 "Git build terminal persistence failure quarantines its original runtime instead of silently dropping recovery responsibility");
         }
@@ -224,7 +227,7 @@ internal static class ModuleBackgroundWorkChecks
         builder.Logging.ClearProviders();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["GitBuilds:RootDirectory"] = "builds" });
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-        var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.GitId });
+        var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.GitId });
         modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
         await using var app = builder.Build();
         var git = app.Services.GetRequiredService<IGitBuildService>();
@@ -241,7 +244,7 @@ internal static class ModuleBackgroundWorkChecks
         }
         catch (GitBuildProblem error) when (error.Code == expected) { }
         var coordinator = app.Services.GetRequiredService<ModuleResidencyCoordinator>();
-        var release = await coordinator.TrySleepAsync(ServerModules.GitId, default);
+        var release = await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default);
         if (unknown ? release != "module-release-blocked" : release is not null)
             throw new InvalidOperationException("The Git runtime release did not agree with the durable dispatch proof.");
     }
@@ -255,14 +258,14 @@ internal static class ModuleBackgroundWorkChecks
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root }); builder.Logging.ClearProviders();
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["GitBuilds:RootDirectory"] = "builds" });
             builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-            var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.GitId });
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.GitId });
             modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
             await using var app = builder.Build();
             try { app.Services.GetRequiredService<IGitBuildService>().Credentials(Guid.NewGuid()); throw new Exception("Invalid build ledger accepted"); }
             catch (GitBuildProblem error) when (error.Code == "git-build.store-unavailable") { }
             var coordinator = app.Services.GetRequiredService<ModuleResidencyCoordinator>();
-            check(await coordinator.TrySleepAsync(ServerModules.GitId, default) == "module-release-blocked"
-                && coordinator.Describe(ServerModules.GitId)!.BlockedBy == "module-recovery-blocked",
+            check(await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) == "module-release-blocked"
+                && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.BlockedBy == "module-recovery-blocked",
                 "the actual Git runtime refuses memory release when its build ledger cannot be read");
         }
         finally { Directory.Delete(root, true); }
@@ -304,18 +307,18 @@ internal static class ModuleBackgroundWorkChecks
         internal readonly Runner Runner = new(); internal readonly WorkFactory Factory;
         internal ModuleResidencyCoordinator Coordinator { get; }
         internal IGitBuildService Proxy { get; }
-        internal int Leases => Coordinator.Describe(ServerModules.GitId)!.ActiveLeases;
+        internal int Leases => Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.ActiveLeases;
         internal string Ledger => Path.Combine(_root, "builds", "builds.json");
         internal Fixture()
         {
             Directory.CreateDirectory(_root);
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = _root });
             Factory = new WorkFactory(builder.Environment, Runner);
-            var ids = new HashSet<string> { ServerModules.GitId };
+            var ids = new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.GitId };
             Coordinator = new([Factory], ModuleResidencyOptions.Parse(builder.Configuration, ids, ids), _services,
                 ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"), _services.GetRequiredService<ILogger<ModuleResidencyCoordinator>>());
             Factory.Coordinator = Coordinator;
-            Proxy = ModuleServiceProxy<IGitBuildService>.Create(Coordinator, ServerModules.GitId);
+            Proxy = ModuleServiceProxy<IGitBuildService>.Create(Coordinator, RelaxKonOS.Server.Startup.ServerModules.GitId);
         }
         internal async Task Idle()
         {
@@ -332,7 +335,7 @@ internal static class ModuleBackgroundWorkChecks
     {
         internal ModuleResidencyCoordinator Coordinator = null!; internal Runtime? Last; internal int Created;
         private readonly IDataProtectionProvider _protection = new EphemeralDataProtectionProvider();
-        public string ModuleId => ServerModules.GitId;
+        public string ModuleId => RelaxKonOS.Server.Startup.ServerModules.GitId;
         public ValueTask<IServerModuleRuntime> CreateAsync(IServiceProvider services, ServerModuleContext context, CancellationToken ct)
         { Created++; return ValueTask.FromResult<IServerModuleRuntime>(Last = new Runtime(Coordinator, environment, runner, _protection, services)); }
     }
@@ -345,7 +348,7 @@ internal static class ModuleBackgroundWorkChecks
             Service = new(environment.ContentRootPath, protection, new GitBuildOptions { RootDirectory = "builds", BuilderName = "test-builder", BuilderContainer = "test-container", BuilderNetwork = "test-network" },
                 Source, runner, services.GetRequiredService<ILogger<GitBuildService>>());
         }
-        public string ModuleId => ServerModules.GitId;
+        public string ModuleId => RelaxKonOS.Server.Startup.ServerModules.GitId;
         public object Resolve(Type type) => Service;
         public ValueTask<ModuleUnloadBlocker?> CanUnloadAsync(CancellationToken ct) =>
             ValueTask.FromResult<ModuleUnloadBlocker?>(Service.RequiresRecovery ? new("module-recovery-blocked") : null);

@@ -4,6 +4,7 @@ using System.Security.Claims;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -15,7 +16,7 @@ public static class DockerEndpoints
         group.MapGet("/status", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => service.GetStatusAsync(ct));
         // Host-wide engine lifecycle. Stopping or restarting the engine terminates every running
         // container, so the request has to carry an explicit confirmation.
-        group.MapPost("/engine/{action}", (string action, DockerEngineActionRequest request, RelaxKonOS.Server.Docker.IDockerEngineControlService service, CancellationToken ct) => service.ApplyAsync(action, request.Confirmed, ct));
+        group.MapPost("/engine/{action}", (string action, DockerEngineActionRequest request, IDockerEngineControlService service, CancellationToken ct) => service.ApplyAsync(action, request.Confirmed, ct));
         group.MapGet("/containers", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListContainersAsync(ct)));
         group.MapGet("/containers/{id}", (string id, IDockerEngineService service, CancellationToken ct) => HandleAsync(async () =>
         {
@@ -97,12 +98,12 @@ public static class DockerEndpoints
         group.MapPost("/stacks/{name}/{action}", (string name, string action, DockerStackActionRequest request, HttpContext http, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator, CancellationToken ct) =>
             HandleAsync(async () => DockerStackActionRoutes.TryParseAction(action, out var kind)
                 ? Accepted(await coordinator.ApplyActionAsync(name, kind, request.Confirmed, Actor(http.User), Key(http), ct), coordinator)
-                : Problem(RelaxKonOS.Server.Docker.DockerStackProblem.ValidationFailed, 400)));
+                : Problem(DockerStackProblem.ValidationFailed, 400)));
         return app;
     }
 
     private static Task ComposeReadAsync(HttpContext context, Func<IDockerComposeService, CancellationToken, Task<IResult>> read) =>
-        ResidentScopedResponse.ExecuteAsync(context, context.RequestServices.GetRequiredService<IResidentModuleWorkLeaseSource>(), ServerModules.DockerId,
+        ResidentScopedResponse.ExecuteAsync(context, context.RequestServices.GetRequiredService<IResidentModuleWorkLeaseSource>(), RelaxKonOS.Server.Startup.ServerModules.DockerId,
             (services, ct) => HandleAsync(() => read(services.GetRequiredService<IDockerComposeService>(), ct)),
             static error => error is DockerComposeCleanupException);
 
@@ -116,13 +117,13 @@ public static class DockerEndpoints
     {
         var receipt = Results.Accepted(DockerApiRoutes.StackOperation(operation.OperationId), operation);
         // The original work owns the cleanup gate. Reading its durable receipt requires no new work.
-        return coordinator.HoldsCleanupResponsibility(operation.OperationId) ? receipt : new ResidentOperationResult(ServerModules.DockerId, receipt);
+        return coordinator.HoldsCleanupResponsibility(operation.OperationId) ? receipt : new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.DockerId, receipt);
     }
 
     private static IResult Handle(Func<IResult> action)
     {
         try { return action(); }
-        catch (RelaxKonOS.Server.Docker.DockerStackException error) { return Problem(error.ProblemCode, error.StatusCode); }
+        catch (DockerStackException error) { return Problem(error.ProblemCode, error.StatusCode); }
         catch (RelaxKonOS.Server.Docker.DockerReadException error) { return Problem(error.ProblemCode, StatusCodes.Status503ServiceUnavailable); }
         catch (UnauthorizedAccessException) { return Results.Unauthorized(); }
     }
@@ -130,7 +131,7 @@ public static class DockerEndpoints
     private static async Task<IResult> HandleAsync(Func<Task<IResult>> action)
     {
         try { return await action(); }
-        catch (RelaxKonOS.Server.Docker.DockerStackException error) { return Problem(error.ProblemCode, error.StatusCode); }
+        catch (DockerStackException error) { return Problem(error.ProblemCode, error.StatusCode); }
         catch (RelaxKonOS.Server.Docker.DockerReadException error) { return Problem(error.ProblemCode, StatusCodes.Status503ServiceUnavailable); }
         catch (UnauthorizedAccessException) { return Results.Unauthorized(); }
     }

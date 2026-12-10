@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.WebServers;
 
-namespace RelaxKonOS.Server.WebServer;
+namespace RelaxKonOS.ServerModule.WebServer.Contracts;
 
 public enum WebRootMarkerState { Missing, Owned, Conflict }
 

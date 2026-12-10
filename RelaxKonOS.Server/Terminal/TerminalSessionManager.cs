@@ -64,7 +64,7 @@ public sealed class TerminalSessionManager : IHostedService, IDisposable
 
         // 2) 新建：spawn PTY
         var id = Guid.NewGuid().ToString("N");
-        var lease = await _leases.AcquireAsync(ServerModules.TerminalId, ct);
+        var lease = await _leases.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.TerminalId, ct);
         IPty pty;
         try { ct.ThrowIfCancellationRequested(); lease.Stopping.ThrowIfCancellationRequested();
             if (_stopping) throw new InvalidOperationException("terminal.host_stopping");

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Certificate;
 

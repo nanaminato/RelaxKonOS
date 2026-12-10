@@ -1,5 +1,6 @@
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.Abstractions;
 
 namespace RelaxKonOS.Server.Proxy;
 
@@ -18,7 +19,7 @@ internal sealed class ProxyWorkLeaseSource(ModuleResidencyCoordinator coordinato
     {
         try
         {
-            using var admission = await coordinator.AcquireAsync(ServerModules.ProxyId, ct);
+            using var admission = await coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.ProxyId, ct);
             return new ModuleWorkLeaseSource(coordinator, admission.Runtime).Acquire();
         }
         catch (ModuleUnavailableException) { throw new ProxyOperationValidationException(RelaxKonOS.Protocol.Proxy.ProxyProblemCodes.OperationInterrupted); }
@@ -28,7 +29,7 @@ internal sealed class ProxyWorkLeaseSource(ModuleResidencyCoordinator coordinato
 /// <summary>The resident Proxy work owner also owns the in-flight read samplers.</summary>
 internal sealed class ProxyWorkRuntimeFactory : IServerModuleRuntimeFactory
 {
-    public string ModuleId => ServerModules.ProxyId;
+    public string ModuleId => RelaxKonOS.Server.Startup.ServerModules.ProxyId;
     public ValueTask<IServerModuleRuntime> CreateAsync(IServiceProvider services, ServerModuleContext context, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -49,7 +50,7 @@ internal sealed class ProxyWorkRuntimeFactory : IServerModuleRuntimeFactory
                 .ToDictionary(registration => registration.ServiceType, registration => registration.Create(scopes, leases, this));
         }
 
-        public string ModuleId => ServerModules.ProxyId;
+        public string ModuleId => RelaxKonOS.Server.Startup.ServerModules.ProxyId;
         public object Resolve(Type serviceType) => serviceType == typeof(ProxyRequestScopeOwner) ? _requests
             : _samplers.TryGetValue(serviceType, out var sampler)
             ? sampler : throw new InvalidOperationException($"Proxy runtime does not own {serviceType}.");

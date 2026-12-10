@@ -1,4 +1,4 @@
-namespace RelaxKonOS.App.Settings.Views;
+namespace RelaxKonOS.Settings.Contracts;
 
 public sealed record PersonalizationOption(string Id, string SelectionDisplayName, string? UnavailableReason)
 {

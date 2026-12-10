@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Git.Contracts;
 using Microsoft.AspNetCore.DataProtection;
 using System.Runtime.Loader;
 using RelaxKonOS.Protocol.Git;
@@ -24,7 +25,7 @@ internal static class GitBuildNativeChecks
             ["GitBuilds:BuilderNetwork"] = "mb03-git",
         });
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-        var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.GitId });
+        var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.GitId });
         modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
         await using var app = builder.Build();
         var git = app.Services.GetRequiredService<IGitBuildService>();
@@ -48,7 +49,7 @@ internal static class GitBuildNativeChecks
                 throw new InvalidOperationException("The unresolved build admitted another executor.");
             }
             catch (GitBuildProblem error) when (error.Code == "git-build.recovery-required") { }
-            Require(await residency.TrySleepAsync(ServerModules.GitId, ct) == "module-release-blocked", "uncertain dispatch blocks release");
+            Require(await residency.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, ct) == "module-release-blocked", "uncertain dispatch blocks release");
             Console.WriteLine($"PASS GIT BUILDKIT CRASH RECOVERY: {id}; original receipt and dispatch gate");
             return;
         }
@@ -74,8 +75,8 @@ internal static class GitBuildNativeChecks
         {
             await WaitAsync(() => File.Exists(Path.Combine(root, "fetch-entered")));
             Require(GitBuildLedger.ReadLedger(ledger).Builds.Single(entry => entry.Operation.Id == id).DispatchStarted == true
-                && residency.HasBackgroundWork(ServerModules.GitId)
-                && await residency.TrySleepAsync(ServerModules.GitId, ct) == "module-active-work", "real HTTPS fetch holds the original generation");
+                && residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.GitId)
+                && await residency.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, ct) == "module-active-work", "real HTTPS fetch holds the original generation");
             if (mode == "crash")
             {
                 File.WriteAllText(Path.Combine(root, "crash-id"), id.ToString());
@@ -83,19 +84,19 @@ internal static class GitBuildNativeChecks
             }
             git.Cancel(owner, id);
             await WaitAsync(() => File.Exists(Path.Combine(root, "cleanup-entered")));
-            Require(git.Get(owner, id)?.FinishedAt is null && residency.HasBackgroundWork(ServerModules.GitId)
-                && await residency.TrySleepAsync(ServerModules.GitId, ct) == "module-active-work", "image cleanup retains the original work");
+            Require(git.Get(owner, id)?.FinishedAt is null && residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.GitId)
+                && await residency.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, ct) == "module-active-work", "image cleanup retains the original work");
             File.WriteAllText(Path.Combine(root, "release-cleanup"), "");
         }
 
-        await WaitAsync(() => !residency.HasBackgroundWork(ServerModules.GitId));
+        await WaitAsync(() => !residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.GitId));
         var terminal = git.Get(owner, id)!;
         Require(terminal.FinishedAt is not null && (mode == "success"
             ? terminal.State == "succeeded" && terminal.ImageReference == image && terminal.ImageId is not null
             : terminal.State == "cancelled" && terminal.ProblemCode == "git-build.cancelled" && terminal.ImageReference is null),
             $"durable {mode} receipt ({terminal.State}/{terminal.ProblemCode}, {string.Join(" | ", terminal.Logs.TakeLast(6))})");
         var code = factory.LastCodeReference!;
-        Require(await residency.TrySleepAsync(ServerModules.GitId, ct) is null, "completed real build releases its generation");
+        Require(await residency.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, ct) is null, "completed real build releases its generation");
         return (terminal, code);
 
         async Task WaitAsync(Func<bool> condition)

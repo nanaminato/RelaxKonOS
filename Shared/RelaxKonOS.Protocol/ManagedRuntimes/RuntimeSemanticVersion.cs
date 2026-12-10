@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 
-namespace RelaxKonOS.ManagedRuntimes;
+namespace RelaxKonOS.Protocol.ManagedRuntimes;
 
 /// <summary>Strict SemVer precedence, only for adapters that explicitly use this version scheme.</summary>
 public sealed class RuntimeSemanticVersion : IComparable<RuntimeSemanticVersion>

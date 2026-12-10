@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
-namespace RelaxKonOS.App.Settings;
+namespace RelaxKonOS.Settings.Contracts;
 
 /// <summary>Top-level editor for URI scheme and file-extension default application mappings.</summary>
 public sealed partial class DefaultAppsPageContent(Action save, Func<string, string> labels) : ObservableObject

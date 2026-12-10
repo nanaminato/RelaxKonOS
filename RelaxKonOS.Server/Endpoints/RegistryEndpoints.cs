@@ -6,10 +6,10 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Registry;
-using RelaxKonOS.Server.ConfigurationRegistry;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Settings;
 using RelaxKonOS.Protocol.Workspace;
+using RelaxKonOS.Server.Registry;
 
 namespace RelaxKonOS.Server.Endpoints;
 

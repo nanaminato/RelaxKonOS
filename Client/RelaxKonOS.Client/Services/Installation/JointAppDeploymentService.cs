@@ -7,10 +7,11 @@ using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.ManagedRuntimes;
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Runtime;
 
-namespace RelaxKonOS.Client.Services.AppPackages;
+namespace RelaxKonOS.Client.Services.Installation;
 
 internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSession session,
     AppPackageInstallerService installer, DeveloperPackageManager packages, ApplicationManager applications,

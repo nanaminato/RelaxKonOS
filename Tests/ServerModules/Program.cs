@@ -1,3 +1,9 @@
+using RelaxKonOS.PrivilegedHelper;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
+using RelaxKonOS.ServerModule.Docker.Contracts;
+using RelaxKonOS.ServerModule.Firewall.Contracts;
+using RelaxKonOS.ServerModule.Git;
+using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Net;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
@@ -236,30 +242,30 @@ if (args is ["--signed-git-joint-acceptance", var signedGitApp])
 if (args is ["--live-performance-joint-deployment", var performanceServer, var performanceArchive, var performanceState, var performancePhase])
 {
     JointDeploymentAcceptance.RunLiveExternalModule(performanceServer, performanceArchive, performanceState, performancePhase,
-        ServerModules.SystemPerformanceId);
+        RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId);
     return;
 }
 
 if (args is ["--live-terminal-joint-deployment", var terminalServer, var terminalArchive, var terminalState, var terminalPhase])
 {
     JointDeploymentAcceptance.RunLiveExternalModule(terminalServer, terminalArchive, terminalState, terminalPhase,
-        ServerModules.TerminalId);
+        RelaxKonOS.Server.Startup.ServerModules.TerminalId);
     return;
 }
 
 if (args is ["--live-application-deployments-joint-deployment", var appServer, var appArchive, var appState, var appPhase])
 {
-    JointDeploymentAcceptance.RunLiveExternalModule(appServer, appArchive, appState, appPhase, ServerModules.ApplicationDeploymentsId);
+    JointDeploymentAcceptance.RunLiveExternalModule(appServer, appArchive, appState, appPhase, RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId);
     return;
 }
 if (args is ["--live-docker-joint-deployment", var dockerServer, var dockerArchive, var dockerState, var dockerPhase])
 {
-    JointDeploymentAcceptance.RunLiveExternalModule(dockerServer, dockerArchive, dockerState, dockerPhase, ServerModules.DockerId);
+    JointDeploymentAcceptance.RunLiveExternalModule(dockerServer, dockerArchive, dockerState, dockerPhase, RelaxKonOS.Server.Startup.ServerModules.DockerId);
     return;
 }
 if (args is ["--live-proxy-joint-deployment", var proxyServer, var proxyArchive, var proxyState, var proxyPhase])
 {
-    JointDeploymentAcceptance.RunLiveExternalModule(proxyServer, proxyArchive, proxyState, proxyPhase, ServerModules.ProxyId);
+    JointDeploymentAcceptance.RunLiveExternalModule(proxyServer, proxyArchive, proxyState, proxyPhase, RelaxKonOS.Server.Startup.ServerModules.ProxyId);
     return;
 }
 
@@ -273,7 +279,7 @@ if (args is ["--live-network-module-joint-deployment", var networkServer, var ne
 if (args is [var websiteCommand, var websiteServer, var websiteArchive, var websiteState, var websitePhase]
     && websiteCommand is "--live-certificates-joint-deployment" or "--live-webserver-joint-deployment" or "--live-webserver-full-joint-deployment")
 {
-    var moduleId = websiteCommand == "--live-certificates-joint-deployment" ? ServerModules.CertificatesId : ServerModules.WebServerId;
+    var moduleId = websiteCommand == "--live-certificates-joint-deployment" ? RelaxKonOS.Server.Startup.ServerModules.CertificatesId : RelaxKonOS.Server.Startup.ServerModules.WebServerId;
     JointDeploymentAcceptance.RunLiveExternalModule(websiteServer, websiteArchive, websiteState, websitePhase, moduleId,
         installCertificates: websiteCommand == "--live-webserver-full-joint-deployment");
     return;
@@ -461,10 +467,10 @@ if (args is ["--write-module-recovery-fixture", var recoveryDirectory])
     var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["ModuleManagement:Authority"] = "managed" }).Build();
     using var store = new ModuleManagementStore(configuration, recoveryDirectory);
-    var modules = ServerModules.Create(configuration);
+    var modules = RelaxKonOS.Server.Startup.ServerModules.Create(configuration);
     var facts = modules.EnabledIds.Select(id => new ServerModuleDto(id, true, [], [], [], [])).ToArray();
-    var plan = store.Preview("fixture", new(store.ServiceId, ServerModuleAction.Disable, [ServerModules.GitId],
-        modules.EnabledIds.Where(id => id != ServerModules.GitId).ToArray(), store.Revision, "fixture-disable"), facts);
+    var plan = store.Preview("fixture", new(store.ServiceId, ServerModuleAction.Disable, [RelaxKonOS.Server.Startup.ServerModules.GitId],
+        modules.EnabledIds.Where(id => id != RelaxKonOS.Server.Startup.ServerModules.GitId).ToArray(), store.Revision, "fixture-disable"), facts);
     store.Apply("fixture", plan.PlanId, facts);
     Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(ModuleManagementStore.ReadRecoveryReport(recoveryDirectory), RelaxKonOsJsonOptions.Default));
     return;
@@ -477,7 +483,7 @@ if (args is ["--write-unresolved-stack", var fixtureDirectory])
     var fixtureStore = new RelaxKonOS.Server.Docker.DockerStackOperationStore(fixtureBuilder.Environment, fixtureOptions);
     var fixtureEntry = fixtureStore.Create("gate", RelaxKonOS.Protocol.Docker.DockerStackOperationKind.Deploy,
         "fixture", "gate-" + Guid.NewGuid().ToString("N"),
-        RelaxKonOS.Server.Docker.DockerStackValidation.Reference("deploy|gate|v1"), out _);
+        RelaxKonOS.ServerModule.Docker.Contracts.DockerStackValidation.Reference("deploy|gate|v1"), out _);
     fixtureStore.Update(fixtureEntry.Operation.OperationId, current => current with
     {
         State = RelaxKonOS.Protocol.Docker.DockerStackOperationState.Running,
@@ -512,7 +518,7 @@ static IConfiguration Config(params (string Key, string? Value)[] values) =>
     new ConfigurationBuilder().AddInMemoryCollection(values.ToDictionary(item => item.Key, item => item.Value)).Build();
 
 var empty = new ConfigurationBuilder().Build();
-var defaults = ServerModules.Create(empty);
+var defaults = RelaxKonOS.Server.Startup.ServerModules.Create(empty);
 ModuleManagementChecks.Run(Check);
 ModuleRemovalChecks.Run(Check);
 ModulePolicyManagementChecks.Run(Check);
@@ -547,16 +553,16 @@ await ModulePackageHttpChecks.RunAsync(Check, isolated: true, preinstalled: true
 await ModuleRuntimeManagementChecks.RunAsync(Check);
 
 // The default set must reproduce a Server that predates the registry: every official module on.
-Check(defaults.IsEnabled(ServerModules.TerminalId), "default enables terminal");
-Check(defaults.IsEnabled(ServerModules.FirewallId), "default enables firewall");
-Check(defaults.IsEnabled(ServerModules.SystemPerformanceId), "default enables system performance");
-Check(defaults.IsEnabled(ServerModules.GitId), "default enables git");
-Check(defaults.IsEnabled(ServerModules.DockerId), "default enables docker");
-Check(defaults.IsEnabled(ServerModules.ApplicationDeploymentsId), "default enables application deployments");
-Check(defaults.IsEnabled(ServerModules.CertificatesId), "default enables certificates");
-Check(defaults.IsEnabled(ServerModules.WebServerId), "default enables web server");
-Check(defaults.IsEnabled(ServerModules.ProxyId), "default enables proxy");
-Check(ServerModules.ConfigurationName(ServerModules.SystemPerformanceId) == "SystemPerformance",
+Check(defaults.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.TerminalId), "default enables terminal");
+Check(defaults.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.FirewallId), "default enables firewall");
+Check(defaults.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId), "default enables system performance");
+Check(defaults.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.GitId), "default enables git");
+Check(defaults.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.DockerId), "default enables docker");
+Check(defaults.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId), "default enables application deployments");
+Check(defaults.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.CertificatesId), "default enables certificates");
+Check(defaults.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.WebServerId), "default enables web server");
+Check(defaults.IsEnabled(RelaxKonOS.Server.Startup.ServerModules.ProxyId), "default enables proxy");
+Check(RelaxKonOS.Server.Startup.ServerModules.ConfigurationName(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId) == "SystemPerformance",
     "configuration name is derived from the module ID so the two cannot drift");
 Check(new RelaxKonOS.App.Terminal.TerminalPackageApp().Manifest.Server.RequiredCapabilities.Contains(ServerCapabilities.Terminal),
     "desktop terminal requires server terminal capability");
@@ -567,45 +573,45 @@ Check(new RelaxKonOS.App.Git.GitPackageApp().Manifest.Server.RequiredCapabilitie
     "desktop project editor requires server git capability");
 
 // Configuration errors must stop startup instead of silently disabling a module.
-Reject(() => ServerModules.Create(Config(("Modules:Terminal:Enabled", "perhaps"))), "invalid boolean rejected");
-Reject(() => ServerModules.Create(Config(("Modules:Termnal:Enabled", "false"))), "unknown module rejected");
-Reject(() => ServerModules.Create(Config(("Modules:Firewal:Enabled", "false"))), "unknown module rejected for every module name");
-Reject(() => ServerModules.Create(Config(("Modules:Terminal", "false"))), "malformed module section rejected");
-Reject(() => ServerModules.Create(Config(("Modules:Terminal:Enable", "false"))), "unknown module setting rejected");
-Reject(() => ServerModules.Create(Config(("Modules:Terminal:Enabled:Enabled", "false"))), "nested module setting rejected");
-Reject(() => ServerModules.Create(Config(("Modules:Terminal:Enabled", "false"), ("Modules:Terminal:Extra", "1"))), "extra module setting rejected");
-Reject(() => ServerModules.Resolve([new FakeModule("a", [], [ServerCapabilities.Files]), new FakeModule("a", [], [])],
+Reject(() => RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:Terminal:Enabled", "perhaps"))), "invalid boolean rejected");
+Reject(() => RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:Termnal:Enabled", "false"))), "unknown module rejected");
+Reject(() => RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:Firewal:Enabled", "false"))), "unknown module rejected for every module name");
+Reject(() => RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:Terminal", "false"))), "malformed module section rejected");
+Reject(() => RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:Terminal:Enable", "false"))), "unknown module setting rejected");
+Reject(() => RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:Terminal:Enabled:Enabled", "false"))), "nested module setting rejected");
+Reject(() => RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:Terminal:Enabled", "false"), ("Modules:Terminal:Extra", "1"))), "extra module setting rejected");
+Reject(() => RelaxKonOS.Server.Startup.ServerModules.Resolve([new FakeModule("a", [], [ServerCapabilities.Files]), new FakeModule("a", [], [])],
     new HashSet<string> { "a" }), "duplicate module rejected");
-Reject(() => ServerModules.Resolve([new FakeModule("a", ["b"], []), new FakeModule("b", ["a"], [])],
+Reject(() => RelaxKonOS.Server.Startup.ServerModules.Resolve([new FakeModule("a", ["b"], []), new FakeModule("b", ["a"], [])],
     new HashSet<string> { "a", "b" }), "dependency cycle rejected");
-Reject(() => ServerModules.Resolve([new FakeModule("a", ["b"], [])], new HashSet<string> { "a" }), "missing dependency rejected");
-Reject(() => ServerModules.Resolve([new FakeModule("relaxkonos.a-b", [], []), new FakeModule("relaxkonos.a.b", [], [])],
+Reject(() => RelaxKonOS.Server.Startup.ServerModules.Resolve([new FakeModule("a", ["b"], [])], new HashSet<string> { "a" }), "missing dependency rejected");
+Reject(() => RelaxKonOS.Server.Startup.ServerModules.Resolve([new FakeModule("relaxkonos.a-b", [], []), new FakeModule("relaxkonos.a.b", [], [])],
     new HashSet<string>()), "module configuration name collision rejected");
-Reject(() => ServerModules.Resolve([new FakeModule("a", [], ["server.metric"])], new HashSet<string>()),
+Reject(() => RelaxKonOS.Server.Startup.ServerModules.Resolve([new FakeModule("a", [], ["server.metric"])], new HashSet<string>()),
     "undeclared capability name rejected");
 
-foreach (var disabled in new[] { ServerModules.TerminalId, ServerModules.FirewallId, ServerModules.SystemPerformanceId,
-             ServerModules.GitId, ServerModules.DockerId, ServerModules.ApplicationDeploymentsId, ServerModules.WebServerId, ServerModules.ProxyId })
+foreach (var disabled in new[] { RelaxKonOS.Server.Startup.ServerModules.TerminalId, RelaxKonOS.Server.Startup.ServerModules.FirewallId, RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId,
+             RelaxKonOS.Server.Startup.ServerModules.GitId, RelaxKonOS.Server.Startup.ServerModules.DockerId, RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId, RelaxKonOS.Server.Startup.ServerModules.WebServerId, RelaxKonOS.Server.Startup.ServerModules.ProxyId })
 {
-    var name = ServerModules.ConfigurationName(disabled);
-    var modules = ServerModules.Create(Config(($"Modules:{name}:Enabled", "false")));
+    var name = RelaxKonOS.Server.Startup.ServerModules.ConfigurationName(disabled);
+    var modules = RelaxKonOS.Server.Startup.ServerModules.Create(Config(($"Modules:{name}:Enabled", "false")));
     Check(!modules.IsEnabled(disabled), $"explicit false disables {disabled}");
     Check(modules.EnabledIds.Count == defaults.EnabledIds.Count - 1, $"other modules stay enabled when {disabled} is disabled");
-    Check(ServerModules.Create(Config(($"Modules:{name}:Enabled", "true"))).IsEnabled(disabled),
+    Check(RelaxKonOS.Server.Startup.ServerModules.Create(Config(($"Modules:{name}:Enabled", "true"))).IsEnabled(disabled),
         $"explicit true keeps {disabled}");
 }
 
 // The one real hard dependency in the catalog: website publication binds a site to a certificate.
-Reject(() => ServerModules.Create(Config(("Modules:Certificates:Enabled", "false"))),
+Reject(() => RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:Certificates:Enabled", "false"))),
     "disabling a module that another enabled module requires stops startup");
-Check(ServerModules.Create(Config(("Modules:Certificates:Enabled", "false"), ("Modules:WebServer:Enabled", "false")))
+Check(RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:Certificates:Enabled", "false"), ("Modules:WebServer:Enabled", "false")))
         .EnabledIds.Count == defaults.EnabledIds.Count - 2,
     "the dependent module can be disabled together with its dependency");
-Check(ServerModules.Create(Config(("Modules:WebServer:Enabled", "false"))).IsEnabled(ServerModules.CertificatesId),
+Check(RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:WebServer:Enabled", "false"))).IsEnabled(RelaxKonOS.Server.Startup.ServerModules.CertificatesId),
     "disabling the dependent module leaves the certificate module enabled");
 
-Check(ServerModules.Create(Config(("Modules:Firewall:Enabled", "false")))
-        .IsEnabled(ServerModules.SystemPerformanceId),
+Check(RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:Firewall:Enabled", "false")))
+        .IsEnabled(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId),
     "disabling one module never cascades into an unrelated module");
 
 // Capability sets follow the snapshot: a disabled module contributes nothing.
@@ -619,7 +625,7 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
 // Web server / website publication is asserted without a host: its publication coordinator is bound
 // to the application-deployment domain, and its routes are verified against a real Server process.
 {
-    static ServerDescriptorDto Describe(ServerModules modules, IConfiguration? configuration = null) => ServerDescriptorFactory.Create(
+    static ServerDescriptorDto Describe(RelaxKonOS.Server.Startup.ServerModules modules, IConfiguration? configuration = null) => ServerDescriptorFactory.Create(
         HostPlatformKind.Windows,
         new ServerModeResolver(configuration ?? new ConfigurationBuilder().Build(),
             RelaxKonOS.Server.UserExecution.UserExecutionBackend.Helper),
@@ -630,17 +636,17 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
     Check(advertised.Host!.Capabilities.Tunnels && advertised.Capabilities.Contains(ServerCapabilities.Tunnels)
           && !memory.Host!.Capabilities.Tunnels && !memory.Capabilities.Contains(ServerCapabilities.Tunnels),
         "the server descriptor advertises tunnels only with the required storage provider");
-    Check(!Describe(ServerModules.Create(Config(("Modules:Tunnels:Enabled", "false")))).Capabilities.Contains(ServerCapabilities.Tunnels),
+    Check(!Describe(RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:Tunnels:Enabled", "false")))).Capabilities.Contains(ServerCapabilities.Tunnels),
         "the server descriptor omits tunnels when the module is disabled");
     Check(advertised.Capabilities.Contains(ServerCapabilities.Database)
-          && !Describe(ServerModules.Create(Config(("Modules:Database:Enabled", "false")))).Capabilities.Contains(ServerCapabilities.Database),
+          && !Describe(RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:Database:Enabled", "false")))).Capabilities.Contains(ServerCapabilities.Database),
         "the server descriptor follows database module enablement");
     Check(advertised.Capabilities.Contains(ServerCapabilities.WebServer) && advertised.Host!.Capabilities.WebServer,
         "web server capability is advertised together with the Host flag");
-    var withdrawn = Describe(ServerModules.Create(Config(("Modules:WebServer:Enabled", "false"))));
+    var withdrawn = Describe(RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:WebServer:Enabled", "false"))));
     Check(!withdrawn.Capabilities.Contains(ServerCapabilities.WebServer) && !withdrawn.Host!.Capabilities.WebServer,
         "disabling the web server module withdraws its capability from both descriptions");
-    Check(ServerModules.Create(Config(("Modules:WebServer:Enabled", "false"))).IsEnabled(ServerModules.CertificatesId),
+    Check(RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:WebServer:Enabled", "false"))).IsEnabled(RelaxKonOS.Server.Startup.ServerModules.CertificatesId),
         "disabling publication keeps the certificate module it depended on");
 }
 
@@ -649,7 +655,7 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
 // resolver resolve that backbone whether or not this process serves the proxy UI, so a disabled
 // module has to leave it exactly as the Host registered it.
 {
-    static ServerDescriptorDto Describe(ServerModules modules) => ServerDescriptorFactory.Create(
+    static ServerDescriptorDto Describe(RelaxKonOS.Server.Startup.ServerModules modules) => ServerDescriptorFactory.Create(
         HostPlatformKind.Windows,
         new ServerModeResolver(new ConfigurationBuilder().Build(), RelaxKonOS.Server.UserExecution.UserExecutionBackend.Helper),
         new EventAlertsOptions(), new ConfigurationBackupRecoveryKeyProvider(new BackupRecoveryOptions()), modules.Capabilities);
@@ -660,7 +666,7 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
             && advertised.Capabilities.Contains(ServerCapabilities.ProxyServer)
             && advertised.Host!.Capabilities.Proxy,
         "the proxy module advertises all three proxy applications together");
-    var withdrawn = Describe(ServerModules.Create(Config(("Modules:Proxy:Enabled", "false"))));
+    var withdrawn = Describe(RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:Proxy:Enabled", "false"))));
     Check(!withdrawn.Capabilities.Contains(ServerCapabilities.Proxy)
             && !withdrawn.Capabilities.Contains(ServerCapabilities.GatewayProxy)
             && !withdrawn.Capabilities.Contains(ServerCapabilities.ProxyServer)
@@ -678,7 +684,7 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
             ["Modules:Proxy:Enabled"] = enabled.ToString(),
         });
         var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, storage);
-        var modules = ServerModules.Create(builder.Configuration);
+        var modules = RelaxKonOS.Server.Startup.ServerModules.Create(builder.Configuration);
         builder.Services.AddDataProtection();
         // The Host registers the backbone first; a module may only add its own surface on top.
         builder.AddProxyRuntimeServices();
@@ -745,19 +751,19 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
             new BackupRecoveryOptions { RootDirectory = Path.Combine(root, "backups") }));
         using var services = collection.BuildServiceProvider();
 
-        var inventory = await ServerModules.Create(new ConfigurationBuilder().Build())
+        var inventory = await RelaxKonOS.Server.Startup.ServerModules.Create(new ConfigurationBuilder().Build())
             .DescribeAsync(services, context, CancellationToken.None);
         Check(inventory.Count == defaults.EnabledIds.Count && inventory.All(item => item.EffectiveEnabled && item.OrphanedWork.Count == 0),
             "every official module is listed as enabled with nothing outstanding");
-        Check(inventory.Single(item => item.Id == ServerModules.CertificatesId).RequiredBy.SequenceEqual([ServerModules.WebServerId]),
+        Check(inventory.Single(item => item.Id == RelaxKonOS.Server.Startup.ServerModules.CertificatesId).RequiredBy.SequenceEqual([RelaxKonOS.Server.Startup.ServerModules.WebServerId]),
             "an enabled dependent is reported as a reason its dependency cannot be disabled");
 
-        var withoutWebServer = await ServerModules.Create(Config(("Modules:WebServer:Enabled", "false")))
+        var withoutWebServer = await RelaxKonOS.Server.Startup.ServerModules.Create(Config(("Modules:WebServer:Enabled", "false")))
             .DescribeAsync(services, context, CancellationToken.None);
-        var webServer = withoutWebServer.Single(item => item.Id == ServerModules.WebServerId);
+        var webServer = withoutWebServer.Single(item => item.Id == RelaxKonOS.Server.Startup.ServerModules.WebServerId);
         Check(!webServer.EffectiveEnabled && webServer.OrphanedWork.Count == 0 && webServer.Capabilities.Count == 1,
             "a disabled module is reported as disabled, keeps its declared capability, and is not inspected");
-        Check(withoutWebServer.Single(item => item.Id == ServerModules.CertificatesId).RequiredBy.Count == 0,
+        Check(withoutWebServer.Single(item => item.Id == RelaxKonOS.Server.Startup.ServerModules.CertificatesId).RequiredBy.Count == 0,
             "a disabled dependent stops being a reason to keep its dependency enabled");
     }
     finally
@@ -780,7 +786,7 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
     var enabledDurable = new FakeDurableModule("relaxkonos.enabled",
         new ServerModuleOrphanedWork("relaxkonos.enabled", "must never be inspected"));
 
-    var gated = ServerModules.Resolve([blocked, clean, enabledDurable],
+    var gated = RelaxKonOS.Server.Startup.ServerModules.Resolve([blocked, clean, enabledDurable],
         new HashSet<string> { "relaxkonos.enabled" });
     var message = await FailureAsync(() => gated.ValidateDeactivationAsync(services, context, CancellationToken.None));
     Check(message is not null && message.Contains("relaxkonos.blocked") && message.Contains("6f4c"),
@@ -788,7 +794,7 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
     Check(clean.Inspections == 1 && enabledDurable.Inspections == 0,
         "the gate asks every disabled guard and never an enabled module");
 
-    var allEnabled = ServerModules.Resolve([blocked, clean, enabledDurable],
+    var allEnabled = RelaxKonOS.Server.Startup.ServerModules.Resolve([blocked, clean, enabledDurable],
         new HashSet<string> { "relaxkonos.blocked", "relaxkonos.clean", "relaxkonos.enabled" });
     var inspectedWhileGated = blocked.Inspections;
     await allEnabled.ValidateDeactivationAsync(services, context, CancellationToken.None);
@@ -813,7 +819,7 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
         Check(nothingOrphaned.Count == 0, "an empty compose stack ledger leaves nothing orphaned");
 
         var operation = store.Create("web", RelaxKonOS.Protocol.Docker.DockerStackOperationKind.Deploy, "actor",
-            "gate-key", RelaxKonOS.Server.Docker.DockerStackValidation.Reference("deploy|web|v1"), out _).Operation;
+            "gate-key", RelaxKonOS.ServerModule.Docker.Contracts.DockerStackValidation.Reference("deploy|web|v1"), out _).Operation;
         store.Update(operation.OperationId, current => current with
         {
             State = RelaxKonOS.Protocol.Docker.DockerStackOperationState.Running,
@@ -822,12 +828,12 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
         }, "started");
 
         var orphaned = await guard.InspectOrphanedWorkAsync(services, context, CancellationToken.None);
-        Check(orphaned.Count == 1 && orphaned[0].ModuleId == ServerModules.DockerId
+        Check(orphaned.Count == 1 && orphaned[0].ModuleId == RelaxKonOS.Server.Startup.ServerModules.DockerId
                 && orphaned[0].Description.Contains(operation.OperationId.ToString()),
             "the docker guard reports the queued or running compose stack operation");
 
-        var inventory = await ServerModules.Resolve(new IServerModule[] { guard },
-                new HashSet<string> { ServerModules.DockerId })
+        var inventory = await RelaxKonOS.Server.Startup.ServerModules.Resolve(new IServerModule[] { guard },
+                new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.DockerId })
             .DescribeAsync(services, context, CancellationToken.None);
         Check(inventory.Count == 1 && inventory[0].OrphanedWork.Count == 1,
             "the module inventory publishes the same unresolved work the gate would refuse");
@@ -854,7 +860,7 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
         var guard = new RelaxKonOS.Server.Startup.Modules.WebServerModule();
         using var services = new ServiceCollection().BuildServiceProvider();
         var orphaned = await guard.InspectOrphanedWorkAsync(services, context, CancellationToken.None);
-        Check(orphaned.Count == 1 && orphaned[0].ModuleId == ServerModules.WebServerId
+        Check(orphaned.Count == 1 && orphaned[0].ModuleId == RelaxKonOS.Server.Startup.ServerModules.WebServerId
                 && orphaned[0].Description.Contains("example.test"),
             "the web server guard reports the queued site publication");
         Check(new RelaxKonOS.Server.WebsitePublishing.WebsitePublicationStore(hostBuilder.Environment).Pending().Count == 1,
@@ -926,7 +932,7 @@ foreach (var enabled in new[] { true, false })
         ["Modules:ApplicationDeployments:Enabled"] = "false",
     });
     var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "sqlite");
-    var modules = ServerModules.Create(builder.Configuration);
+    var modules = RelaxKonOS.Server.Startup.ServerModules.Create(builder.Configuration);
     builder.Services.AddSignalR();
     builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, NoAuthentication>("test", _ => { });
     builder.Services.AddAuthorization();
@@ -968,7 +974,7 @@ foreach (var enabled in new[] { true, false })
     Check(builder.Services.Count(service => service.ServiceType == typeof(RelaxKonOS.Server.Docker.IDockerEngineService)) == engineTransportBefore
             && builder.Services.Count(service => service.ServiceType == typeof(RelaxKonOS.Server.Docker.IDockerProxyResolver)) == proxyResolverBefore,
         $"the docker module never registers the shared engine transport enabled={enabled}");
-    Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.Server.Docker.IDockerComposeService)) == enabled,
+    Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.ServerModule.Docker.Contracts.IDockerComposeService)) == enabled,
         $"docker compose registration enabled={enabled}");
     Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.Server.Docker.DockerStackOperationCoordinator)) == enabled,
         $"docker stack coordinator registration enabled={enabled}");
@@ -976,7 +982,7 @@ foreach (var enabled in new[] { true, false })
         $"docker proxy manager registration enabled={enabled}");
     Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.Server.Certificate.ICertificateManager)) == enabled,
         $"certificate manager registration enabled={enabled}");
-    Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.Server.Certificate.IAcmeService)) == enabled,
+    Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.ServerModule.Certificates.Contracts.IAcmeService)) == enabled,
         $"acme service registration enabled={enabled}");
     // TLS boot belongs to Core and must survive a disabled certificate manager: the module may not
     // register the certificate store or the web server manager that other domains depend on.
@@ -987,23 +993,23 @@ foreach (var enabled in new[] { true, false })
         $"disabled publication module registers no background loop enabled={enabled}");
     Check(builder.Services.Any(service => service.ServiceType == typeof(IPtyFactory)) == enabled, $"PTY registration enabled={enabled}");
     Check(builder.Services.Any(service => service.ServiceType == typeof(TerminalSessionManager)) == enabled, $"session manager enabled={enabled}");
-    Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.Server.Firewall.IHostFirewallService)) == enabled,
+    Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.ServerModule.Firewall.Contracts.IHostFirewallService)) == enabled,
         $"firewall service registration enabled={enabled}");
     Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.Server.SystemPerformance.PerformanceSampler)) == enabled,
         $"performance sampler registration enabled={enabled}");
-    Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.Server.SystemPerformance.IProcessService)) == enabled,
+    Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.PrivilegedHelper.IProcessService)) == enabled,
         $"process service registration enabled={enabled}");
     Check(builder.Services.Any(service => service.ImplementationType == typeof(RelaxKonOS.Server.Hubs.PerformanceBroadcastService)) == enabled,
         $"performance broadcast background service enabled={enabled}");
-    Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.Server.Git.IGitRepositoryService)) == enabled,
+    Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.ServerModule.Git.Contracts.IGitRepositoryService)) == enabled,
         $"git repository service registration enabled={enabled}");
-    Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.Server.Git.IGitBuildService)) == enabled,
+    Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.ServerModule.Git.Contracts.IGitBuildService)) == enabled,
         $"git build ledger gate enabled={enabled}");
     // Residency boundary: the Host holds lease-taking gates, never the releasable implementations, so
     // one process can drop the module's object graph without rebuilding the root container.
-    Check(builder.Services.All(service => service.ServiceType != typeof(RelaxKonOS.Server.Git.GitBuildService)
-            && service.ServiceType != typeof(RelaxKonOS.Server.Git.LocalGitRepositoryService)
-            && service.ServiceType != typeof(RelaxKonOS.Server.Git.HostGitCli)),
+    Check(builder.Services.All(service => service.ServiceType != typeof(RelaxKonOS.ServerModule.Git.GitBuildService)
+            && service.ServiceType != typeof(RelaxKonOS.ServerModule.Git.LocalGitRepositoryService)
+            && service.ServiceType != typeof(RelaxKonOS.ServerModule.Git.HostGitCli)),
         $"releasable git implementations are not root singletons enabled={enabled}");
     // The deployment domain only knows the port; the Git module replaces the Host's unavailable
     // default. A disabled module must leave the default in place rather than a missing service.
@@ -1090,7 +1096,7 @@ foreach (var enabled in new[] { true, false })
 
 // Residency: the default rule, the state machine and the Git pilot lease gates
 {
-    var residencyIds = new HashSet<string>(StringComparer.Ordinal) { ServerModules.GitId };
+    var residencyIds = new HashSet<string>(StringComparer.Ordinal) { RelaxKonOS.Server.Startup.ServerModules.GitId };
     var residencyContextBuilder = WebApplication.CreateBuilder();
     var residencyContext = ServerModuleContext.Create(residencyContextBuilder.Configuration,
         residencyContextBuilder.Environment, "sqlite");
@@ -1099,14 +1105,14 @@ foreach (var enabled in new[] { true, false })
     Check(residencyDefaults.Default.Strategy == ModuleResidencyStrategy.IdleDelayed
           && residencyDefaults.Default.IdleGracePeriod == TimeSpan.FromMinutes(5),
         "residency defaults to idle delayed release with a provisional five minute grace period");
-    Check(residencyDefaults.For(ServerModules.GitId).Strategy == ModuleResidencyStrategy.IdleDelayed,
+    Check(residencyDefaults.For(RelaxKonOS.Server.Startup.ServerModules.GitId).Strategy == ModuleResidencyStrategy.IdleDelayed,
         "a module without an override inherits the server-level rule");
 
     var overrideOptions = ModuleResidencyOptions.Parse(Config(
         ("ModuleResidency:Strategy", "ReleaseOnLogout"),
         ("ModuleResidency:IdleGraceSeconds", "30"),
         ("ModuleResidency:Modules:relaxkonos.git:IdleGraceSeconds", "5")), residencyIds, residencyIds);
-    Check(overrideOptions.For(ServerModules.GitId) is { Strategy: ModuleResidencyStrategy.ReleaseOnLogout, IdleGracePeriod.TotalSeconds: 5 }
+    Check(overrideOptions.For(RelaxKonOS.Server.Startup.ServerModules.GitId) is { Strategy: ModuleResidencyStrategy.ReleaseOnLogout, IdleGracePeriod.TotalSeconds: 5 }
           && overrideOptions.Default.IdleGracePeriod.TotalSeconds == 30,
         "a per-module override inherits the strategy and changes only its own grace period");
 
@@ -1121,120 +1127,120 @@ foreach (var enabled in new[] { true, false })
         "residency for an unknown module is rejected");
     Reject(() => ModuleResidencyOptions.Parse(Config(
             ("ModuleResidency:Modules:relaxkonos.terminal:IdleGraceSeconds", "1")),
-            new HashSet<string>(StringComparer.Ordinal) { ServerModules.GitId, ServerModules.TerminalId }, residencyIds),
+            new HashSet<string>(StringComparer.Ordinal) { RelaxKonOS.Server.Startup.ServerModules.GitId, RelaxKonOS.Server.Startup.ServerModules.TerminalId }, residencyIds),
         "residency for a module without a release boundary is rejected");
 
     // A coordinator that can merge concurrent first requests: the fake factory is slow on purpose.
-    var slowFactory = new FakeRuntimeFactory(ServerModules.GitId);
+    var slowFactory = new FakeRuntimeFactory(RelaxKonOS.Server.Startup.ServerModules.GitId);
     var residencyServices = new ServiceCollection().AddLogging().AddHttpContextAccessor().BuildServiceProvider();
     var residencyLogger = residencyServices.GetRequiredService<ILogger<ModuleResidencyCoordinator>>();
     var zeroGrace = ModuleResidencyOptions.Parse(Config(("ModuleResidency:IdleGraceSeconds", "0")), residencyIds, residencyIds);
     var limited = ModuleResidencyOptions.Parse(Config(("ModuleResidency:MaxWaitingPerModule", "1")), residencyIds, residencyIds);
     var ready = new TaskCompletionSource<IServerModuleRuntime>(TaskCreationOptions.RunContinuationsAsynchronously);
-    var queuedFactory = new FakeRuntimeFactory(ServerModules.GitId) { Pending = ready.Task };
+    var queuedFactory = new FakeRuntimeFactory(RelaxKonOS.Server.Startup.ServerModules.GitId) { Pending = ready.Task };
     await using (var bounded = new ModuleResidencyCoordinator([queuedFactory], limited, residencyServices, residencyContext, residencyLogger))
     {
         using var cancelled = new CancellationTokenSource();
-        var waiting = bounded.AcquireAsync(ServerModules.GitId, cancelled.Token);
-        var overload = await UnavailableAsync(() => bounded.AcquireAsync(ServerModules.GitId));
+        var waiting = bounded.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, cancelled.Token);
+        var overload = await UnavailableAsync(() => bounded.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId));
         Check(overload?.Code == "module-wake-overloaded" && queuedFactory.Created == 1, "bounded wake queue rejects overload without a second load");
         cancelled.Cancel();
         try { await waiting; throw new Exception("cancelled waiter acquired a lease"); }
         catch (OperationCanceledException) { }
-        var second = bounded.AcquireAsync(ServerModules.GitId);
-        ready.SetResult(new FakeRuntime(ServerModules.GitId));
+        var second = bounded.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId);
+        ready.SetResult(new FakeRuntime(RelaxKonOS.Server.Startup.ServerModules.GitId));
         using var lease = await second;
         Check(queuedFactory.Created == 1, "cancelled wake waiter frees admission without cancelling shared initialization");
         using var alreadyCancelled = new CancellationTokenSource();
         alreadyCancelled.Cancel();
-        try { using var _ = await bounded.AcquireAsync(ServerModules.GitId, alreadyCancelled.Token); throw new Exception("cancelled request admitted"); }
-        catch (OperationCanceledException) { Check(bounded.Describe(ServerModules.GitId)!.ActiveLeases == 1, "cancelled request cannot acquire an active runtime lease"); }
+        try { using var _ = await bounded.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, alreadyCancelled.Token); throw new Exception("cancelled request admitted"); }
+        catch (OperationCanceledException) { Check(bounded.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.ActiveLeases == 1, "cancelled request cannot acquire an active runtime lease"); }
     }
     await using (var coordinator = new ModuleResidencyCoordinator([slowFactory], zeroGrace, residencyServices,
                      residencyContext, residencyLogger, sweepInterval: TimeSpan.FromMilliseconds(20)))
     {
-        Check(coordinator.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Dormant,
+        Check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Dormant,
             "a releasable module starts dormant");
         Check(slowFactory.Created == 0, "reading residency state never loads the module");
 
-        var first = await Task.WhenAll(coordinator.AcquireAsync(ServerModules.GitId),
-            coordinator.AcquireAsync(ServerModules.GitId));
-        Check(slowFactory.Created == 1 && coordinator.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Active,
+        var first = await Task.WhenAll(coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId),
+            coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId));
+        Check(slowFactory.Created == 1 && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Active,
             "concurrent first leases are merged into one load");
-        Check(coordinator.Describe(ServerModules.GitId)!.ActiveLeases == 2,
+        Check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.ActiveLeases == 2,
             "the residency snapshot reports the active lease count");
 
         await coordinator.SweepAsync();
-        Check(coordinator.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Active,
+        Check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Active,
             "a module with an active lease is never released");
 
         first[0].Dispose();
         first[1].Dispose();
         await coordinator.SweepAsync();
-        Check(coordinator.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Dormant
+        Check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Dormant
               && slowFactory.Last!.Disposed == 1,
             "the last lease plus the grace period releases the module runtime");
 
-        var second = await coordinator.AcquireAsync(ServerModules.GitId);
-        Check(slowFactory.Created == 2 && coordinator.Describe(ServerModules.GitId)!.LastWakeMilliseconds is >= 0,
+        var second = await coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId);
+        Check(slowFactory.Created == 2 && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.LastWakeMilliseconds is >= 0,
             "a dormant module wakes on the next request with a new instance and a recorded wake time");
         second.Dispose();
         await coordinator.SweepAsync();
     }
 
     // A blocked release keeps the module and reports why; a failing load fails closed with a retry hint.
-    var blockedFactory = new FakeRuntimeFactory(ServerModules.GitId)
+    var blockedFactory = new FakeRuntimeFactory(RelaxKonOS.Server.Startup.ServerModules.GitId)
         { Blocker = new ModuleUnloadBlocker("one git build is still running") };
     await using (var coordinator = new ModuleResidencyCoordinator([blockedFactory], zeroGrace, residencyServices,
                      residencyContext, residencyLogger, sweepInterval: TimeSpan.FromMilliseconds(20)))
     {
-        var lease = await coordinator.AcquireAsync(ServerModules.GitId);
+        var lease = await coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId);
         lease.Dispose();
         await coordinator.SweepAsync();
-        var snapshot = coordinator.Describe(ServerModules.GitId)!;
+        var snapshot = coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!;
         Check(snapshot.State == ModuleResidencyState.Active
               && snapshot.BlockedBy == "one git build is still running"
               && blockedFactory.Last!.Disposed == 0,
             "a runtime that reports unfinished work is kept alive with the reason");
     }
 
-    var failingFactory = new FakeRuntimeFactory(ServerModules.GitId) { Failure = new InvalidOperationException("boom") };
+    var failingFactory = new FakeRuntimeFactory(RelaxKonOS.Server.Startup.ServerModules.GitId) { Failure = new InvalidOperationException("boom") };
     await using (var coordinator = new ModuleResidencyCoordinator([failingFactory], zeroGrace, residencyServices,
                      residencyContext, residencyLogger, sweepInterval: TimeSpan.FromMilliseconds(20)))
     {
-        var failure = await UnavailableAsync(() => coordinator.AcquireAsync(ServerModules.GitId));
+        var failure = await UnavailableAsync(() => coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId));
         Check(failure is { Code: "module-load-failed" } && failingFactory.Created == 1,
             "a failed load surfaces exactly one attempt to the waiting requests");
-        Check(coordinator.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Faulted
-              && coordinator.Describe(ServerModules.GitId)!.Failure!.Contains("boom", StringComparison.Ordinal),
+        Check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Faulted
+              && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.Failure!.Contains("boom", StringComparison.Ordinal),
             "a failed load is reported as faulted with its cause");
-        Check(coordinator.TryAcquire(ServerModules.GitId, TimeSpan.FromMilliseconds(50)) is null,
+        Check(coordinator.TryAcquire(RelaxKonOS.Server.Startup.ServerModules.GitId, TimeSpan.FromMilliseconds(50)) is null,
             "a synchronous cross-domain call fails closed instead of blocking on a broken module");
     }
 
     var hangSource = new TaskCompletionSource<IServerModuleRuntime>(TaskCreationOptions.RunContinuationsAsynchronously);
-    var hangingFactory = new FakeRuntimeFactory(ServerModules.GitId) { Pending = hangSource.Task };
+    var hangingFactory = new FakeRuntimeFactory(RelaxKonOS.Server.Startup.ServerModules.GitId) { Pending = hangSource.Task };
     var shortWake = ModuleResidencyOptions.Parse(Config(("ModuleResidency:WakeTimeoutSeconds", "0"),
         ("ModuleResidency:IdleGraceSeconds", "0")), residencyIds, residencyIds);
     await using (var coordinator = new ModuleResidencyCoordinator([hangingFactory], shortWake, residencyServices,
                      residencyContext, residencyLogger, sweepInterval: TimeSpan.FromMilliseconds(20)))
     {
-        var failure = await UnavailableAsync(() => coordinator.AcquireAsync(ServerModules.GitId));
+        var failure = await UnavailableAsync(() => coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId));
         Check(failure is { Code: "module-wake-timeout" },
             "a wake that exceeds the timeout returns a stable unavailable result");
         Check(hangingFactory.Created == 1, "a timed out wait does not cancel the shared load for the next caller");
     }
 
-    var keepFactory = new FakeRuntimeFactory(ServerModules.GitId);
+    var keepFactory = new FakeRuntimeFactory(RelaxKonOS.Server.Startup.ServerModules.GitId);
     var keepOptions = ModuleResidencyOptions.Parse(Config(("ModuleResidency:Strategy", "KeepLoaded"),
         ("ModuleResidency:IdleGraceSeconds", "0")), residencyIds, residencyIds);
     await using (var coordinator = new ModuleResidencyCoordinator([keepFactory], keepOptions, residencyServices,
                      residencyContext, residencyLogger, sweepInterval: TimeSpan.FromMilliseconds(20)))
     {
-        var lease = await coordinator.AcquireAsync(ServerModules.GitId);
+        var lease = await coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId);
         lease.Dispose();
         await coordinator.SweepAsync();
-        Check(coordinator.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Active
+        Check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Active
               && keepFactory.Last!.Disposed == 0,
             "keep-loaded keeps the object graph after the last lease");
     }
@@ -1246,30 +1252,30 @@ foreach (var enabled in new[] { true, false })
     {
         User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sid", sessionId.ToString("D"))], "test")),
     };
-    var logoutFactory = new FakeRuntimeFactory(ServerModules.GitId);
+    var logoutFactory = new FakeRuntimeFactory(RelaxKonOS.Server.Startup.ServerModules.GitId);
     var logoutOptions = ModuleResidencyOptions.Parse(Config(("ModuleResidency:Strategy", "ReleaseOnLogout"),
         ("ModuleResidency:IdleGraceSeconds", "3600")), residencyIds, residencyIds);
     await using (var coordinator = new ModuleResidencyCoordinator([logoutFactory], logoutOptions, residencyServices,
                      residencyContext, residencyLogger, sweepInterval: TimeSpan.FromMilliseconds(20)))
     {
-        var lease = await coordinator.AcquireAsync(ServerModules.GitId);
+        var lease = await coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId);
         lease.Dispose();
         await coordinator.SweepAsync();
-        Check(coordinator.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Active,
+        Check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Active,
             "a release-on-logout module waits out its grace period while the session is open");
         coordinator.OnSessionEnded(sessionId);
-        Check(await WaitForAsync(() => coordinator.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Dormant),
+        Check(await WaitForAsync(() => coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Dormant),
             "logout releases the modules that session used without waiting for the grace period");
         Check(logoutFactory.Last!.Disposed == 1, "the released runtime is disposed exactly once");
     }
 
     // The inventory reports residency without waking anything.
-    var inventoryFactory = new FakeRuntimeFactory(ServerModules.GitId);
+    var inventoryFactory = new FakeRuntimeFactory(RelaxKonOS.Server.Startup.ServerModules.GitId);
     var inventoryServices = new ServiceCollection().AddSingleton(new ModuleResidencyCoordinator(
         [inventoryFactory], zeroGrace, residencyServices, residencyContext, residencyLogger,
         sweepInterval: TimeSpan.FromMilliseconds(20))).BuildServiceProvider();
-    var inventory = await ServerModules.Create(empty).DescribeAsync(inventoryServices, residencyContext, CancellationToken.None);
-    Check(inventory.Single(item => item.Id == ServerModules.GitId).Residency is { Releasable: true, State: "dormant" }
+    var inventory = await RelaxKonOS.Server.Startup.ServerModules.Create(empty).DescribeAsync(inventoryServices, residencyContext, CancellationToken.None);
+    Check(inventory.Single(item => item.Id == RelaxKonOS.Server.Startup.ServerModules.GitId).Residency is { Releasable: true, State: "dormant" }
           && inventoryFactory.Created == 0,
         "the module inventory reports residency without loading the module");
     Check(inventory.Where(item => item.EffectiveEnabled && !defaults.KnownReleasableModuleIds.Contains(item.Id))
@@ -1304,7 +1310,7 @@ foreach (var enabled in new[] { true, false })
     pilotBuilder.Services.AddAuthorization();
     var pilotContext = ServerModuleContext.Create(pilotBuilder.Configuration, pilotBuilder.Environment, "sqlite");
     // Only the pilot is part of this host. Other modules have independent fixtures for their workers.
-    var pilotModules = ServerModules.CreateManaged(new HashSet<string>(StringComparer.Ordinal) { ServerModules.GitId });
+    var pilotModules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string>(StringComparer.Ordinal) { RelaxKonOS.Server.Startup.ServerModules.GitId });
     pilotModules.ConfigureServices(pilotBuilder, pilotContext);
     await using var pilotApp = pilotBuilder.Build();
     await using (var scope = pilotApp.Services.CreateAsyncScope())
@@ -1324,18 +1330,18 @@ foreach (var enabled in new[] { true, false })
         .Get<IServerAddressesFeature>()!.Addresses.Single();
     using var pilotClient = new HttpClient { BaseAddress = new Uri(pilotAddress) };
 
-    Check(pilotResidency.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Dormant,
+    Check(pilotResidency.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Dormant,
         "the git pilot is dormant after startup");
     var repositoriesRoute = $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/git/repositories";
     Check((await pilotClient.GetAsync(repositoriesRoute)).StatusCode == HttpStatusCode.OK,
         "a git read-only request succeeds and loads the pilot");
-    Check(pilotResidency.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Active,
+    Check(pilotResidency.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Active,
         "the pilot is active while it serves the request");
-    Check(await WaitForAsync(() => pilotResidency.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Dormant),
+    Check(await WaitForAsync(() => pilotResidency.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Dormant),
         "the idle sweep releases the pilot after the grace period");
     Check((await pilotClient.GetAsync(repositoriesRoute)).StatusCode == HttpStatusCode.OK,
         "the next git request after a release succeeds again");
-    Check(pilotResidency.Describe(ServerModules.GitId)!.Generation == 2,
+    Check(pilotResidency.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.Generation == 2,
         "the wake after a release is a new runtime generation");
     await pilotApp.StopAsync();
 }
@@ -1426,10 +1432,10 @@ sealed class NoCertificateStore : RelaxKonOS.Server.Certificate.ICertificateStor
 {
     private static NotSupportedException Missing() => new("The module checks never touch stored certificates.");
 
-    public Task SaveAsync(RelaxKonOS.Server.Certificate.CertificateMaterial material, CancellationToken ct) => throw Missing();
+    public Task SaveAsync(RelaxKonOS.ServerModule.Certificates.Contracts.CertificateMaterial material, CancellationToken ct) => throw Missing();
     public Task<RelaxKonOS.Server.Certificate.StoredCertificate?> GetAsync(Guid certificateId, CancellationToken ct) => throw Missing();
     public Task<IReadOnlyList<RelaxKonOS.Server.Certificate.StoredCertificate>> ListAsync(CancellationToken ct) => throw Missing();
-    public Task UpdateRenewalWindowAsync(Guid certificateId, RelaxKonOS.Server.Certificate.AcmeRenewalWindow? window, CancellationToken ct) => throw Missing();
+    public Task UpdateRenewalWindowAsync(Guid certificateId, RelaxKonOS.ServerModule.Certificates.Contracts.AcmeRenewalWindow? window, CancellationToken ct) => throw Missing();
     public Task UpdateRenewalOutcomeAsync(Guid certificateId, DateTimeOffset? renewedAt, string? problemCode, CancellationToken ct) => throw Missing();
     public Task UpdateStatusAsync(Guid certificateId, RelaxKonOS.Protocol.Certificates.CertificateStatus status, CancellationToken ct) => throw Missing();
     public Task<System.Security.Cryptography.X509Certificates.X509Certificate2?> LoadCurrentAsync(Guid certificateId, CancellationToken ct) => throw Missing();
@@ -1469,7 +1475,7 @@ sealed class NoDockerEngine : RelaxKonOS.Server.Docker.IDockerEngineService
 
     public Task<bool> UsesLocalComposeEndpointAsync(CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerStatusDto> GetStatusAsync(CancellationToken ct = default) => throw Missing();
-    public Task<RelaxKonOS.Server.Docker.DockerEngineProxyState?> GetProxyStateAsync(CancellationToken ct = default) => throw Missing();
+    public Task<RelaxKonOS.ServerModule.Docker.Contracts.DockerEngineProxyState?> GetProxyStateAsync(CancellationToken ct = default) => throw Missing();
     public Task<IReadOnlyList<RelaxKonOS.Protocol.Docker.DockerContainerDto>> ListContainersAsync(CancellationToken ct = default) => throw Missing();
     public Task<IReadOnlyList<RelaxKonOS.Protocol.Docker.DockerImageDto>> ListImagesAsync(CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Server.Docker.DockerImageIdentity?> InspectImageAsync(string imageReference, CancellationToken ct = default) => throw Missing();

@@ -201,11 +201,11 @@ internal static class PerformanceHubConnectionChecks
         internal PerformanceHubConnections Owner => _app.Services.GetRequiredService<PerformanceHubConnections>();
         internal PerformanceSubscriptionRegistry Subscriptions => _app.Services.GetRequiredService<PerformanceSubscriptionRegistry>();
         internal ModuleResidencyCoordinator Coordinator => _app.Services.GetRequiredService<ModuleResidencyCoordinator>();
-        internal int Active => Coordinator.Describe(ServerModules.SystemPerformanceId)?.ActiveLeases ?? 0;
+        internal int Active => Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)?.ActiveLeases ?? 0;
         internal Fixture()
         {
             var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders();
-            var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.SystemPerformanceId });
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId });
             modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
             _app = builder.Build();
         }

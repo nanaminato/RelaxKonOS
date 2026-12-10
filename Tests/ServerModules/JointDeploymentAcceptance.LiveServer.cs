@@ -21,7 +21,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Hubs;
-using RelaxKonOS.Client.Services.AppPackages;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Client.Services.Auth;
@@ -37,7 +37,7 @@ using RelaxKonOS.Client.Services.VirtualSystemDrive;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.ManagedRuntimes.Catalog;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Protocol.Git;
@@ -73,7 +73,7 @@ using RelaxKonOS.Server.Storage.Sqlite;
 internal static partial class JointDeploymentAcceptance
 {
     public static void RunLiveDatabases(string server, string archive, string state, string phase) =>
-        RunWithDispatcher(() => RunLiveAsync(new Uri(server), Path.GetFullPath(archive), Path.GetFullPath(state), phase, ServerModules.DatabaseId));
+        RunWithDispatcher(() => RunLiveAsync(new Uri(server), Path.GetFullPath(archive), Path.GetFullPath(state), phase, RelaxKonOS.Server.Startup.ServerModules.DatabaseId));
 
     public static void RunLiveExternalModule(string server, string archive, string state, string phase, string moduleId,
         bool installCertificates = false) =>
@@ -82,19 +82,19 @@ internal static partial class JointDeploymentAcceptance
 
     public static void RunLiveGit(string server, string archive, string state, string phase, string repository) =>
         RunWithDispatcher(() => RunLiveAsync(new Uri(server), Path.GetFullPath(archive), Path.GetFullPath(state), phase,
-            ServerModules.GitId, repository));
+            RelaxKonOS.Server.Startup.ServerModules.GitId, repository));
 
     private static async Task RunLiveAsync(Uri server, string archive, string state, string phase, string moduleId,
         string? repository = null, bool installCertificates = false)
     {
-        var externalLayout = moduleId is ServerModules.ApplicationDeploymentsId or ServerModules.GitId or ServerModules.DockerId
-            or ServerModules.CertificatesId or ServerModules.WebServerId or ServerModules.ProxyId or ServerModules.FirewallId
+        var externalLayout = moduleId is RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId or RelaxKonOS.Server.Startup.ServerModules.GitId or RelaxKonOS.Server.Startup.ServerModules.DockerId
+            or RelaxKonOS.Server.Startup.ServerModules.CertificatesId or RelaxKonOS.Server.Startup.ServerModules.WebServerId or RelaxKonOS.Server.Startup.ServerModules.ProxyId or RelaxKonOS.Server.Startup.ServerModules.FirewallId
             or RelaxKonOS.Server.Startup.Modules.TailscaleModule.ModuleId or RelaxKonOS.Server.Startup.Modules.TunnelsModule.ModuleId;
         var appId = moduleId switch
         {
-            ServerModules.WebServerId => "relaxkonos.webservers",
-            ServerModules.SystemPerformanceId => "relaxkonos.taskmanager",
-            ServerModules.ProxyId when Path.GetFileName(archive) == "relaxkonos.proxy-server.roapp" => "relaxkonos.proxy-server",
+            RelaxKonOS.Server.Startup.ServerModules.WebServerId => "relaxkonos.webservers",
+            RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId => "relaxkonos.taskmanager",
+            RelaxKonOS.Server.Startup.ServerModules.ProxyId when Path.GetFileName(archive) == "relaxkonos.proxy-server.roapp" => "relaxkonos.proxy-server",
             _ => moduleId,
         };
         if (server.Scheme != "http" || server.Host != "127.0.0.1" || server.PathAndQuery != "/"
@@ -127,7 +127,7 @@ internal static partial class JointDeploymentAcceptance
         var verifyProxyServerWindow = appId == "relaxkonos.proxy-server" && phase == "resume";
         var publishProxyServer = appId == "relaxkonos.proxy-server" && Environment.GetEnvironmentVariable("RK_TEST_PROXY_SERVER_PUBLISH") == "1";
         var proxyPublicationEvidence = Path.Combine(state, "proxy-tls-evidence.json");
-        if (moduleId == ServerModules.TerminalId || verifyProxyServerWindow)
+        if (moduleId == RelaxKonOS.Server.Startup.ServerModules.TerminalId || verifyProxyServerWindow)
         {
             windows.Attach(new Avalonia.Controls.Canvas { Width = 1000, Height = 720 });
             devicePreferences.Update(current => current with { TerminalVtEngine = "Native" });
@@ -204,7 +204,7 @@ internal static partial class JointDeploymentAcceptance
             applications, new FileDeploymentJournal(Path.Combine(state, "journal")));
         var candidate = await installer.InspectLocalAsync(archive);
         Require(candidate.Manifest.Id == appId, $"the fixture uses the {appId} desktop package");
-        if (moduleId == ServerModules.GitId && phase == "reuse")
+        if (moduleId == RelaxKonOS.Server.Startup.ServerModules.GitId && phase == "reuse")
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(repository);
             var review = await deployment.PrepareAsync(candidate, [], default);
@@ -247,7 +247,7 @@ internal static partial class JointDeploymentAcceptance
             Require(push is { Success: true, Operation: "push", RequiresCredentials: false },
                 "the desktop Git client pushes the selected branch to the isolated bare repository");
         }
-        if (moduleId == ServerModules.TerminalId && phase is "start" or "enable" or "resume")
+        if (moduleId == RelaxKonOS.Server.Startup.ServerModules.TerminalId && phase is "start" or "enable" or "resume")
         {
             await VerifyTerminalCatalogReviewAsync(windows, installer, deployment, candidate, phase);
             Require(applications.IsRegistered(new AppId(appId)) == (phase == "resume"),
@@ -273,17 +273,17 @@ internal static partial class JointDeploymentAcceptance
                 Require(blocked.BlockedBy.Any(blocker => blocker.ModuleId == moduleId && blocker.ProblemCode == "module-package-install-required"),
                     "the real managed enable plan requires the signed execution package");
             }
-            var optionalModule = moduleId is ServerModules.SystemPerformanceId or ServerModules.TerminalId;
+            var optionalModule = moduleId is RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId or RelaxKonOS.Server.Startup.ServerModules.TerminalId;
             var optional = optionalModule ? candidate.Manifest.Dependencies?.Optional ?? [] : [];
             if (optionalModule)
                 Require(optional is [var requirement] && requirement.Package.Id == moduleId,
                     $"the official {appId} package offers {moduleId} as an optional dependency");
             var review = await deployment.PrepareAsync(candidate, optional, default);
-            string[] expected = installCertificates ? [ServerModules.CertificatesId, moduleId] : [moduleId];
+            string[] expected = installCertificates ? [RelaxKonOS.Server.Startup.ServerModules.CertificatesId, moduleId] : [moduleId];
             Require(review.Plan.PreparedSteps.Select(step => step.Package.Id).SequenceEqual(expected),
                 "the desktop prepares signed packages in dependency order before installation");
-            if (moduleId == ServerModules.WebServerId && !installCertificates)
-                Require(review.Plan.OrderedReleases.Any(release => release.Package.Id == ServerModules.CertificatesId && release.Satisfied),
+            if (moduleId == RelaxKonOS.Server.Startup.ServerModules.WebServerId && !installCertificates)
+                Require(review.Plan.OrderedReleases.Any(release => release.Package.Id == RelaxKonOS.Server.Startup.ServerModules.CertificatesId && release.Satisfied),
                     "Web Server Manager reuses the running Certificates dependency before downloading WebServer");
             await ExpectRestartAsync(deployment, review);
             Require(!applications.IsRegistered(new AppId(appId)),
@@ -339,11 +339,11 @@ internal static partial class JointDeploymentAcceptance
                 await Task.Delay(50, timeout.Token);
             }
         }
-        if (moduleId == ServerModules.GitId)
+        if (moduleId == RelaxKonOS.Server.Startup.ServerModules.GitId)
             await VerifyGitRepositoryAsync();
-        if (moduleId is ServerModules.CertificatesId or ServerModules.WebServerId)
+        if (moduleId is RelaxKonOS.Server.Startup.ServerModules.CertificatesId or RelaxKonOS.Server.Startup.ServerModules.WebServerId)
         {
-            var route = moduleId == ServerModules.CertificatesId
+            var route = moduleId == RelaxKonOS.Server.Startup.ServerModules.CertificatesId
                 ? CertificateApiRoutes.Certificates : RelaxKonOS.Protocol.WebServers.WebServerApiRoutes.WebServers;
             using var collection = await moduleHttp.GetAsync(new Uri(server, route));
             collection.EnsureSuccessStatusCode();
@@ -354,12 +354,12 @@ internal static partial class JointDeploymentAcceptance
         if (installCertificates)
         {
             var inventory = await moduleClient.ReadAsync();
-            var certificates = inventory.Single(module => module.Id == ServerModules.CertificatesId);
+            var certificates = inventory.Single(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.CertificatesId);
             Require(certificates is { Packaging: "independent", EffectiveEnabled: true, EffectiveVersion: not null }
                 && certificates.RequiredBy.Contains(moduleId),
                 "the same plan activates the signed Certificates dependency before WebServer");
         }
-        if (moduleId == ServerModules.SystemPerformanceId)
+        if (moduleId == RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)
         {
             using var snapshot = await moduleHttp.GetAsync(new Uri(server, RelaxKonOS.Protocol.SystemMonitor.SystemMonitorApiRoutes.PerformanceSnapshot));
             snapshot.EnsureSuccessStatusCode();
@@ -368,7 +368,7 @@ internal static partial class JointDeploymentAcceptance
                 "the running signed module reports native physical memory");
             return;
         }
-        if (moduleId == ServerModules.TerminalId)
+        if (moduleId == RelaxKonOS.Server.Startup.ServerModules.TerminalId)
         {
             var participant = new TerminalDesktopRestoreParticipant(packages, applications, devicePreferences);
             await VerifyTerminalSessionRecoveryAsync(server, auth, participant, windows);

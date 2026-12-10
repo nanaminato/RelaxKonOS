@@ -1,5 +1,6 @@
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.Git.Contracts;
 
 namespace RelaxKonOS.Server.Git;
 
@@ -12,7 +13,7 @@ namespace RelaxKonOS.Server.Git;
 /// </summary>
 internal sealed class GitModuleRuntimeFactory(Func<string>? resolveEntry = null) : IServerModuleRuntimeFactory
 {
-    public string ModuleId => ServerModules.GitId;
+    public string ModuleId => RelaxKonOS.Server.Startup.ServerModules.GitId;
 
     private readonly List<WeakReference> _code = [];
     internal WeakReference? LastCodeReference { get; private set; }
@@ -34,7 +35,7 @@ internal sealed class GitModuleRuntimeFactory(Func<string>? resolveEntry = null)
 
 internal sealed class GitModuleRuntime : IServerModuleRuntime
 {
-    private readonly string _moduleId = ServerModules.GitId;
+    private readonly string _moduleId = RelaxKonOS.Server.Startup.ServerModules.GitId;
     private readonly CollectibleGitExecution _execution;
     internal WeakReference CodeReference => _execution.CodeReference;
 

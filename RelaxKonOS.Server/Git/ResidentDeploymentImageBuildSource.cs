@@ -1,6 +1,7 @@
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.Git.Contracts;
 
 namespace RelaxKonOS.Server.Git;
 
@@ -15,7 +16,7 @@ internal sealed class ResidentDeploymentImageBuildSource(ModuleResidencyCoordina
 
     public DeploymentImageBuildResult Resolve(Guid owner, Guid buildId)
     {
-        using var lease = residency.TryAcquire(ServerModules.GitId, LoadTimeout);
+        using var lease = residency.TryAcquire(RelaxKonOS.Server.Startup.ServerModules.GitId, LoadTimeout);
         if (lease is null) return new DeploymentImageBuildResult(DeploymentImageBuildStatus.Unavailable);
         var builds = (IGitBuildService)lease.Runtime.Resolve(typeof(IGitBuildService));
         return new GitDeploymentImageBuildSource(builds).Resolve(owner, buildId);

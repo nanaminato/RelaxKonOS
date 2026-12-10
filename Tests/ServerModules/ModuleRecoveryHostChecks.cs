@@ -32,7 +32,7 @@ internal static class ModuleRecoveryHostChecks
                 serviceId = initial.ServiceId;
                 var ids = initial.DesiredIds;
                 oldPlan = initial.Preview(ModuleTestAuthentication.Admin, new(serviceId, ServerModuleAction.Disable,
-                    [ServerModules.GitId], ids.Where(id => id != ServerModules.GitId).ToArray(), initial.Revision, "normal-before-recovery"),
+                    [RelaxKonOS.Server.Startup.ServerModules.GitId], ids.Where(id => id != RelaxKonOS.Server.Startup.ServerModules.GitId).ToArray(), initial.Revision, "normal-before-recovery"),
                     ids.Select(id => new ServerModuleDto(id, true, [], [], [], [])).ToArray()).PlanId;
             }
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root, EnvironmentName = "Development" });
@@ -68,7 +68,7 @@ internal static class ModuleRecoveryHostChecks
                 "recovery inventory retains authentication requirement");
             client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Observer);
             var facts = (await client.GetFromJsonAsync<ServerModuleDto[]>(ServerApiRoutes.Modules, RelaxKonOsJsonOptions.Default))!;
-            var knownIds = ServerModules.Create(new ConfigurationBuilder().Build()).KnownModuleIds;
+            var knownIds = RelaxKonOS.Server.Startup.ServerModules.Create(new ConfigurationBuilder().Build()).KnownModuleIds;
             check(facts.Select(module => module.Id).ToHashSet(StringComparer.Ordinal).SetEquals(knownIds) && facts.All(module => !module.EffectiveEnabled && module.ServiceId == serviceId
                 && module.RecoveryState == "host-recovery" && module.OrphanedWork.Count > 0 && module.EffectiveRevision != module.DesiredRevision),
                 "recovery facts retain stable Server identity and desired intent while effective modules and work stay unverified");

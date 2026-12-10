@@ -1,4 +1,4 @@
-namespace RelaxKonOS.App.Settings;
+namespace RelaxKonOS.Settings.Contracts;
 
 /// <summary>Immutable local index. Queries never perform network I/O and include unavailable entries.</summary>
 public sealed class SettingsSearchIndex(IEnumerable<SettingsSearchEntry> entries)

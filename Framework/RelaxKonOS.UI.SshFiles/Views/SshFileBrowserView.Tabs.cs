@@ -6,7 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using RelaxKonOS.WindowManager;
 
-namespace RelaxKonOS.UI.SshFiles;
+namespace RelaxKonOS.UI.SshFiles.Views;
 
 internal partial class SshFileBrowserView
 {
@@ -69,7 +69,7 @@ internal partial class SshFileBrowserView
         if (ReferenceEquals(tab, _tabs.LastOrDefault())) offset = extent - viewport;
         else if (origin.X < 0) offset += origin.X;
         else if (origin.X + container.Bounds.Width > viewport) offset += origin.X + container.Bounds.Width - viewport;
-        TabScroller.Offset = TabScroller.Offset.WithX(Math.Clamp(offset, 0, extent - viewport));
+        TabScroller.Offset = TabScroller.Offset.WithX(Math.Clamp((double)offset, 0, extent - viewport));
         UpdateTabScrollMarks();
     }
 

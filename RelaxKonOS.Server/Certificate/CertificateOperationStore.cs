@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.Abstractions;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Certificate;
 
@@ -45,7 +47,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
         _deployments = deployments;
         _protection = protection;
         _logger = logger;
-        _work = new ResidentBackgroundWorkOwner(leases, ServerModules.CertificatesId);
+        _work = new ResidentBackgroundWorkOwner(leases, RelaxKonOS.Server.Startup.ServerModules.CertificatesId);
     }
 
     internal bool HasResponsibility => _work.HasResponsibility;

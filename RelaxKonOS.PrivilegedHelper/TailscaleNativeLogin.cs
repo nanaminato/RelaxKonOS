@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using RelaxKonOS.Server.Tailscale;
 
 namespace RelaxKonOS.PrivilegedHelper;
 

@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Windows.Input;
 using Avalonia.Media;
 
-namespace RelaxKonOS.App.Settings.Views;
+namespace RelaxKonOS.Settings.Contracts;
 
 public interface IPersonalizationBackgroundPage
 {

@@ -1,3 +1,5 @@
+using RelaxKonOS.ServerModule.Tailscale;
+using RelaxKonOS.ServerModule.Tailscale.Contracts;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Security.Claims;
@@ -8,7 +10,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Tailscale;
@@ -300,7 +302,7 @@ internal static class TailscaleBoundaryChecks
         internal ITailscaleControl Control { get; }
         internal ITailscaleLogin Login { get; }
         internal Guid HostId => App.Services.GetRequiredService<ServerRuntimeSettingsStore>().Current.InstanceId;
-        private readonly ServerModules _modules;
+        private readonly RelaxKonOS.Server.Startup.ServerModules _modules;
         private readonly ServerModuleContext _context;
         internal async Task<ServerModuleDto> DescribeAsync() =>
             (await _modules.DescribeAsync(App.Services, _context, default)).Single(module => module.Id == ModuleId);
@@ -313,7 +315,7 @@ internal static class TailscaleBoundaryChecks
             builder.Services.AddSingleton(new ServerRuntimeSettingsStore(Path.Combine(root, "settings.json")));
             builder.Services.AddSingleton<IPrivilegedOperationTransport>(Transport);
             builder.Services.AddScoped<IHostElevationSessionStore>(_ => new ScopedGrants(Grants));
-            _modules = ServerModules.CreateManaged(new HashSet<string> { ModuleId }, InstalledModuleCatalog.Load(root));
+            _modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { ModuleId }, InstalledModuleCatalog.Load(root));
             _context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
             _modules.ConfigureServices(builder, _context);
             App = builder.Build(); Manager = App.Services.GetRequiredService<ITailscaleManager>(); Control = App.Services.GetRequiredService<ITailscaleControl>(); Login = App.Services.GetRequiredService<ITailscaleLogin>();

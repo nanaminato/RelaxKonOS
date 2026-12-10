@@ -1,5 +1,6 @@
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.ServerModules.Packaging;
 
 namespace RelaxKonOS.Server.Startup;
 
@@ -93,7 +94,7 @@ internal sealed partial class ServerModules
             if (activePackage is { Quarantined: false } && activePackage.Version == effectiveVersion)
             {
                 try { dependencies = InstalledModuleStore.ReadDependencyRanges(context.ContentRootPath, activePackage); }
-                catch (Exception error) when (error is RelaxKonOS.ModulePackaging.ModulePackageException or IOException or UnauthorizedAccessException)
+                catch (Exception error) when (error is ModulePackageException or IOException or UnauthorizedAccessException)
                 { recoveryRequired = true; }
             }
             var capabilities = installed?.TrustState == "quarantined" || QuarantinedDependencies.Contains(module.Id) ? [] : module.Capabilities;
@@ -118,7 +119,7 @@ internal sealed partial class ServerModules
                     installed is not null, isEnabled, all.Any(other => other.Id != module.Id && other.Requires.Contains(module.Id)
                         && (other is IInstalledModuleInfo || currentPackages.ContainsKey(other.Id) || HasBundledExecution(other.Id))),
                     awaitingExternalPackage), Name: ConfigurationName(module.Id),
-                Rid: RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid,
+                Rid: ModulePackagePlatform.CurrentRid,
                 HostApiRequirement: version,
                 ResourceReleaseLevel: host is not null ? "process" : module is IServerModuleResidency ? "objects" : "none",
                 DesiredResidencyPolicy: desiredPolicy, EffectiveResidencyPolicy: effectivePolicy,

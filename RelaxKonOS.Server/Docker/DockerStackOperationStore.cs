@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Proxy.Mihomo;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Docker;
 

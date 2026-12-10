@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using RelaxKonOS.Protocol.Hubs;
 using RelaxKonOS.Protocol.Registry;
-using RelaxKonOS.Server.ConfigurationRegistry;
+using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Settings;
 using RelaxKonOS.Server.Storage;
 

@@ -61,7 +61,7 @@ internal static class DeploymentDefinitionChecks
 
         var guardRoot = Directory.CreateDirectory(Path.Combine(root, "module-guard")).FullName;
         var disabledBuilder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = guardRoot });
-        var disabled = ServerModules.CreateManaged(new HashSet<string>());
+        var disabled = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string>());
         var context = ServerModuleContext.Create(disabledBuilder.Configuration, disabledBuilder.Environment, "memory");
         disabledBuilder.Services.AddApplicationDeploymentState();
         disabledBuilder.Services.AddBackupRecoveryState();

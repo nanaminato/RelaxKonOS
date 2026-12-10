@@ -1,4 +1,4 @@
-namespace RelaxKonOS.Server.Proxy;
+namespace RelaxKonOS.ServerModule.Proxy.Contracts;
 
 public enum ProxySubscriptionOperation { RefreshAll, Refresh, Activate }
 

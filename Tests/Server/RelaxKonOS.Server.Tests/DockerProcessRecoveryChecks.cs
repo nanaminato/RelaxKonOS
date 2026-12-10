@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Docker.Contracts;
 using System.Diagnostics;
 
 internal static class DockerProcessRecoveryChecks

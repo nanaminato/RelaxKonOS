@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 using RelaxKonOS.Protocol.Privileged;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private static async Task<PrivilegedOperationResult> CheckNginxFirstWebsiteAsync()

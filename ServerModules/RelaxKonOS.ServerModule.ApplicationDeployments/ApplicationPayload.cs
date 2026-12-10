@@ -1,9 +1,9 @@
-using System.Text.Json;
 using System.IO.Compression;
 using System.Text;
+using System.Text.Json;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 
-namespace RelaxKonOS.Server.ApplicationDeployments;
+namespace RelaxKonOS.ServerModule.ApplicationDeployments;
 
 internal static class ApplicationPayload
 {

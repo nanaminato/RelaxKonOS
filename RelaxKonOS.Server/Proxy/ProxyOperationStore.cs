@@ -6,6 +6,7 @@ using RelaxKonOS.Server.ManagedRuntimes;
 using RelaxKonOS.Server.GatewayProxy;
 using RelaxKonOS.Server.Proxy.Mihomo;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.ServerModule.Abstractions;
 
 namespace RelaxKonOS.Server.Proxy;
 
@@ -81,7 +82,7 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
             throw new ProxyOperationValidationException(ProxyProblemCodes.IdempotencyKeyRequired);
         await _gate.WaitAsync(cancellationToken);
         ProxyOperationDto item;
-        RelaxKonOS.Server.Residency.IModuleWorkLease? work = null;
+        IModuleWorkLease? work = null;
         try
         {
             var entries = await ReadEntriesAsync(paths, cancellationToken);
@@ -118,7 +119,7 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
         Func<Guid, CancellationToken, Task<string?>> recover, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
-        RelaxKonOS.Server.Residency.IModuleWorkLease? work = null;
+        IModuleWorkLease? work = null;
         ProxyOperationDto original;
         try
         {
@@ -146,7 +147,7 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
         return original;
     }
 
-    private async Task ExecuteTrackedAsync(ProxyOperationDto original, Func<ProxyOperationStageReporter, Action<IDisposable>, CancellationToken, Task<string?>> operation, RelaxKonOS.Server.Residency.IModuleWorkLease work)
+    private async Task ExecuteTrackedAsync(ProxyOperationDto original, Func<ProxyOperationStageReporter, Action<IDisposable>, CancellationToken, Task<string?>> operation, IModuleWorkLease work)
     {
         var id = original.OperationId;
         Exception? failure = null;
@@ -450,7 +451,7 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
     }
 
     private async Task ExecuteAsync(ProxyOperationDto original, Func<ProxyOperationStageReporter, CancellationToken, Task<string?>> operation,
-        RelaxKonOS.Server.Residency.IModuleWorkLease work)
+        IModuleWorkLease work)
     {
         var id = original.OperationId;
         try

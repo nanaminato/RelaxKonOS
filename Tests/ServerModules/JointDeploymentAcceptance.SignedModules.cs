@@ -1,5 +1,10 @@
 extern alias modulehelper;
 
+using RelaxKonOS.ServerModule.Certificates.Contracts;
+using RelaxKonOS.ServerModule.Docker.Contracts;
+using RelaxKonOS.ServerModule.Proxy.Contracts;
+using RelaxKonOS.ServerModule.WebServer;
+using RelaxKonOS.ServerModule.WebServer.Contracts;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.GatewayProxy;
 using RelaxKonOS.Server.GatewayProxy;
@@ -21,7 +26,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Hubs;
-using RelaxKonOS.Client.Services.AppPackages;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Client.Services.Auth;
@@ -37,7 +42,7 @@ using RelaxKonOS.Client.Services.VirtualSystemDrive;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.ManagedRuntimes.Catalog;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Protocol.Git;
@@ -73,7 +78,7 @@ using RelaxKonOS.Server.Storage.Sqlite;
 internal static partial class JointDeploymentAcceptance
 {
     public static void RunSignedGit(string archive) => RunWithDispatcher(() => RunSignedExecutionAsync(Path.GetFullPath(archive),
-        ServerModules.GitId, ServerCapabilities.Git, "Git", CollectibleGitExecution.AssemblyFile, CollectibleGitExecution.EntryType,
+        RelaxKonOS.Server.Startup.ServerModules.GitId, ServerCapabilities.Git, "Git", CollectibleGitExecution.AssemblyFile, CollectibleGitExecution.EntryType,
         new Dictionary<string, string> { [ServerCapabilities.Git] = GitApiRoutes.CapabilityContractVersion }, VerifySignedGitAsync));
 
     public static void RunSignedTunnels(string archive) => RunWithDispatcher(() => RunSignedExecutionAsync(Path.GetFullPath(archive),
@@ -107,7 +112,7 @@ internal static partial class JointDeploymentAcceptance
     }
 
     public static void RunSignedCertificates(string archive) => RunWithDispatcher(() => RunSignedExecutionAsync(Path.GetFullPath(archive),
-        ServerModules.CertificatesId, ServerCapabilities.Certificates, "Certificates", AcmeExecution.AssemblyFile,
+        RelaxKonOS.Server.Startup.ServerModules.CertificatesId, ServerCapabilities.Certificates, "Certificates", AcmeExecution.AssemblyFile,
         AcmeExecution.EntryType, null, VerifySignedCertificatesAsync));
 
     private static async Task VerifySignedCertificatesAsync(TestHost _, string root)
@@ -120,14 +125,14 @@ internal static partial class JointDeploymentAcceptance
             StorageRoot = Path.Combine(serverRoot, "certificates"),
             ChallengeRoot = Path.Combine(serverRoot, "challenges"),
         };
-        (WebApplicationBuilder Builder, ServerModules Modules) ConfigureHost()
+        (WebApplicationBuilder Builder, RelaxKonOS.Server.Startup.ServerModules Modules) ConfigureHost()
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = serverRoot });
             builder.Configuration["Storage:Provider"] = "memory";
             builder.Services.AddSingleton(options);
             builder.Services.AddSingleton<FileHttp01ChallengeStore>();
             builder.Services.AddSingleton<CertificateMetadataRepository>();
-            var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.CertificatesId }, InstalledModuleCatalog.Load(serverRoot));
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.CertificatesId }, InstalledModuleCatalog.Load(serverRoot));
             modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
             if (fixture is not null)
             {
@@ -258,11 +263,11 @@ internal static partial class JointDeploymentAcceptance
     }
 
     public static void RunSignedDocker(string archive) => RunWithDispatcher(() => RunSignedExecutionAsync(Path.GetFullPath(archive),
-        ServerModules.DockerId, ServerCapabilities.Docker, "Docker", DockerComposeExecution.AssemblyFile,
+        RelaxKonOS.Server.Startup.ServerModules.DockerId, ServerCapabilities.Docker, "Docker", DockerComposeExecution.AssemblyFile,
         DockerComposeExecution.EntryType, null, VerifySignedDockerAsync));
 
     public static void RunSignedApplicationDeployments(string archive) => RunWithDispatcher(() => RunSignedExecutionAsync(Path.GetFullPath(archive),
-        ServerModules.ApplicationDeploymentsId, ServerCapabilities.ApplicationDeployments, "ApplicationDeployments",
+        RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId, ServerCapabilities.ApplicationDeployments, "ApplicationDeployments",
         ApplicationArchiveExecution.AssemblyFile, ApplicationArchiveExecution.EntryType, null, VerifySignedApplicationDeploymentsAsync));
 
     private static async Task VerifySignedApplicationDeploymentsAsync(TestHost _, string root)
@@ -302,7 +307,7 @@ internal static partial class JointDeploymentAcceptance
         builder.Services.AddSingleton<DockerStackOperationStore>();
         builder.Services.AddSingleton<RelaxKonOS.Server.EventAlerts.IOperationalEventPublisher, NoOperationalEvents>();
         builder.Services.AddSingleton(DispatchProxy.Create<IDockerEngineService, GitRepositoryAssemblyChecks.RejectTransport>());
-        var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.DockerId }, InstalledModuleCatalog.Load(serverRoot));
+        var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.DockerId }, InstalledModuleCatalog.Load(serverRoot));
         modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
         await using var host = builder.Build();
         await using var scope = host.Services.CreateAsyncScope();
@@ -317,21 +322,21 @@ internal static partial class JointDeploymentAcceptance
     }
 
     public static void RunSignedWebServer(string archive) => RunWithDispatcher(() => RunSignedExecutionAsync(Path.GetFullPath(archive),
-        ServerModules.WebServerId, ServerCapabilities.WebServer, "WebServer", WebServerExecutionCode.AssemblyFile,
+        RelaxKonOS.Server.Startup.ServerModules.WebServerId, ServerCapabilities.WebServer, "WebServer", WebServerExecutionCode.AssemblyFile,
         WebServerExecutionCode.EntryType, null, VerifySignedWebServerAsync,
-        [new(ServerModules.CertificatesId, "0.0.0", "9999.0.0")]));
+        [new(RelaxKonOS.Server.Startup.ServerModules.CertificatesId, "0.0.0", "9999.0.0")]));
 
     private static async Task VerifySignedWebServerAsync(TestHost _, string root)
     {
         var serverRoot = Path.Combine(root, "server");
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = serverRoot });
-        var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.WebServerId, ServerModules.CertificatesId },
+        var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.WebServerId, RelaxKonOS.Server.Startup.ServerModules.CertificatesId },
             InstalledModuleCatalog.Load(serverRoot));
         modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
         await using var host = builder.Build();
         var execution = host.Services.GetRequiredService<WebServerExecutionCode>();
         var probe = new ModulePackageHttpChecks.WebServerReloadProbe();
-        using var lease = execution.Acquire<INginxReloadExecutor>("RelaxKonOS.Server.WebServer.NginxReloadExecutor", probe);
+        using var lease = execution.Acquire<INginxReloadExecutor>("RelaxKonOS.ServerModule.WebServer.NginxReloadExecutor", probe);
         Require(!ReferenceEquals(execution, WebServerExecutionCode.Shared)
             && ReferenceEquals(host.Services.GetRequiredService<AcmeExecution>(), AcmeExecution.Shared)
             && await lease.Executor.ReloadAsync(default) == "" && probe.Confirmed,
@@ -357,14 +362,14 @@ internal static partial class JointDeploymentAcceptance
             await WaitForResponseAsync("before");
             await WriteConfigAsync("after");
             var ports = new ModulePackageHttpChecks.WebServerReloadProbe(RunReloadAsync);
-            using var lease = execution.Acquire<INginxReloadExecutor>("RelaxKonOS.Server.WebServer.NginxReloadExecutor", ports);
+            using var lease = execution.Acquire<INginxReloadExecutor>("RelaxKonOS.ServerModule.WebServer.NginxReloadExecutor", ports);
             Require(await lease.Executor.ReloadAsync(ct) == "" && ports.Confirmed, "the signed executor confirms a real Nginx reload");
             await WaitForResponseAsync("after");
             Require(!nginx.HasExited, "the original loopback Nginx master serves the new response after reload");
 
             await File.WriteAllTextAsync(config, "invalid_directive_for_acceptance;", ct);
             var failedPorts = new ModulePackageHttpChecks.WebServerReloadProbe(RunReloadAsync);
-            using var failedLease = execution.Acquire<INginxReloadExecutor>("RelaxKonOS.Server.WebServer.NginxReloadExecutor", failedPorts);
+            using var failedLease = execution.Acquire<INginxReloadExecutor>("RelaxKonOS.ServerModule.WebServer.NginxReloadExecutor", failedPorts);
             Require(await failedLease.Executor.ReloadAsync(ct) == NginxReloadOutcome.RecoveryRequired && !failedPorts.Confirmed,
                 "the installed signed executor requires recovery when real Nginx rejects a candidate");
             Require(await client.GetStringAsync("/", ct) == "after" && !nginx.HasExited,
@@ -372,7 +377,7 @@ internal static partial class JointDeploymentAcceptance
 
             await WriteConfigAsync("recovered");
             var recoveryPorts = new ModulePackageHttpChecks.WebServerReloadProbe(RunReloadAsync);
-            using var recoveryLease = execution.Acquire<INginxReloadExecutor>("RelaxKonOS.Server.WebServer.NginxReloadExecutor", recoveryPorts);
+            using var recoveryLease = execution.Acquire<INginxReloadExecutor>("RelaxKonOS.ServerModule.WebServer.NginxReloadExecutor", recoveryPorts);
             Require(await recoveryLease.Executor.ReloadAsync(ct) == "" && recoveryPorts.Confirmed,
                 "the installed signed executor confirms a corrected Nginx configuration after rejection");
             await WaitForResponseAsync("recovered");
@@ -416,7 +421,7 @@ internal static partial class JointDeploymentAcceptance
     }
 
     public static void RunSignedFirewall(string archive) => RunWithDispatcher(() => RunSignedExecutionAsync(Path.GetFullPath(archive),
-        ServerModules.FirewallId, ServerCapabilities.Firewall, "Firewall", CollectibleFirewallExecution.AssemblyFile,
+        RelaxKonOS.Server.Startup.ServerModules.FirewallId, ServerCapabilities.Firewall, "Firewall", CollectibleFirewallExecution.AssemblyFile,
         CollectibleFirewallExecution.EntryType, null, VerifySignedFirewallAsync));
 
     private static async Task VerifySignedFirewallAsync(TestHost host, string _)
@@ -443,7 +448,7 @@ internal static partial class JointDeploymentAcceptance
     }
 
     public static void RunSignedProxy(string archive) => RunWithDispatcher(() => RunSignedExecutionAsync(Path.GetFullPath(archive),
-        ServerModules.ProxyId, ServerCapabilities.Proxy, "Proxy", ProxyExecutionLoadContext.AssemblyFile,
+        RelaxKonOS.Server.Startup.ServerModules.ProxyId, ServerCapabilities.Proxy, "Proxy", ProxyExecutionLoadContext.AssemblyFile,
         ProxyConnectionExecutionGate.OverviewEntryType, null, VerifySignedProxyAsync,
         additionalCapabilities: [ServerCapabilities.GatewayProxy, ServerCapabilities.ProxyServer]));
 
@@ -454,7 +459,7 @@ internal static partial class JointDeploymentAcceptance
         var helper = new SquidPublicationHelper();
         builder.Services.AddSingleton<IPrivilegedOperationTransport>(helper);
         builder.Services.AddSingleton<IProxyPlatformPaths>(new SquidPublicationPaths(Path.Combine(root, "squid")));
-        var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.ProxyId }, InstalledModuleCatalog.Load(serverRoot));
+        var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ProxyId }, InstalledModuleCatalog.Load(serverRoot));
         modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
         await using var host = builder.Build();
         var execution = host.Services.GetRequiredService<ProxyConnectionExecutionGate>();
@@ -542,7 +547,7 @@ internal static partial class JointDeploymentAcceptance
             && await overview.ReadAsync(reads, default) is { TunEnabled: true, ActiveConnections: 3 },
             "the joint-installed signed Proxy package computes an overview from host observations");
 
-        var installed = InstalledModuleStore.Read(serverRoot).Single(record => record.ModuleId == ServerModules.ProxyId);
+        var installed = InstalledModuleStore.Read(serverRoot).Single(record => record.ModuleId == RelaxKonOS.Server.Startup.ServerModules.ProxyId);
         var manifest = InstalledModuleStore.VerifyPackage(serverRoot, installed);
         var packageRoot = InstalledModuleStore.ResolvePackageRoot(serverRoot, installed.PackagePath);
         var subscriptions = new ProxyExecutionCodeGate("joint-subscription", () => Path.Combine(packageRoot, manifest.EntryAssembly));

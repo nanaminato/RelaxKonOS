@@ -1,8 +1,9 @@
 using System.IO.Compression;
 using System.Text;
 using RelaxKonOS.Protocol.ApplicationDeployments;
+using RelaxKonOS.Server;
 
-namespace RelaxKonOS.Server.ApplicationDeployments;
+namespace RelaxKonOS.ServerModule.ApplicationDeployments;
 
 /// <summary>
 /// Bounded, traversal-safe archive extraction for a deployment build context. Only declared files

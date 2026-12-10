@@ -1,4 +1,4 @@
-using RelaxKonOS.Client.Services.AppPackages;
+using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.ManagedRuntimes;
 using RelaxKonOS.ManagedRuntimes.Catalog;
 

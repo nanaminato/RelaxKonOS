@@ -6,7 +6,7 @@ using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Storage;
 
-namespace RelaxKonOS.Server.ConfigurationRegistry;
+namespace RelaxKonOS.Server.Registry;
 
 /// <summary>Workspace presentation settings live exclusively in the configuration registry.</summary>
 public static class WorkspaceConfigurationRegistry

@@ -266,7 +266,7 @@ public static class ProxyServerEndpoints
             var item = await queue.EnqueueIdentifiedAsync(actor, context.Request.Headers["Idempotency-Key"].ToString(), kind, request, operations,
                 Run, recoverPublication ? (id, token) => ProxyOperationScope.RunAsync(scopes, actor, "proxy_server.recovery",
                     (services, executionToken) => services.GetRequiredService<ProxyServerService>().RecoverQueuedPublicationAsync(id, executionToken), token) : null, ct);
-            return new ResidentOperationResult(ServerModules.ProxyId, Results.Accepted(ProxyServerRoutes.Root + "/operations/" + item.OperationId, new ProxyOperationAcceptedDto(item.OperationId)));
+            return new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.ProxyId, Results.Accepted(ProxyServerRoutes.Root + "/operations/" + item.OperationId, new ProxyOperationAcceptedDto(item.OperationId)));
         }
         catch (ProxyServerException ex) { return Problem(ex.Message); }
         catch (ProxyOperationValidationException ex) { return Problem(ex.ProblemCode); }

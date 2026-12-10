@@ -1,7 +1,6 @@
 using Microsoft.Win32.SafeHandles;
-using RelaxKonOS.Platform.Processes;
 
-namespace RelaxKonOS.Server.Terminal;
+namespace RelaxKonOS.ServerModule.Terminal;
 
 /// <summary>Terminal owner of the shared non-breakaway Windows Job proof.</summary>
 internal sealed class WindowsTerminalProcessTree : IDisposable

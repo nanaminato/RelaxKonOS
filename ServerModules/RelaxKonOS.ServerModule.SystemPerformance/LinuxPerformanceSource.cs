@@ -3,8 +3,9 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using RelaxKonOS.Protocol.SystemMonitor;
+using RelaxKonOS.ServerModule.SystemPerformance.Contracts;
 
-namespace RelaxKonOS.Server.SystemPerformance;
+namespace RelaxKonOS.ServerModule.SystemPerformance;
 
 /// <summary>Linux 原始性能数据源。只读取 /proc、/sys 与 .NET 网络/文件系统 API，不保存差分状态。</summary>
 public sealed class LinuxPerformanceSource(Func<int, int> countThreads) : ISystemPerformanceSource

@@ -1,8 +1,9 @@
 using System.Text.Json;
 using RelaxKonOS.Protocol.Firewall;
 using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.ServerModule.Firewall.Contracts;
 
-namespace RelaxKonOS.Server.Firewall;
+namespace RelaxKonOS.ServerModule.Firewall;
 
 /// <summary>All Windows host changes go through the authenticated privileged Helper.</summary>
 internal sealed class WindowsFirewallService(IFirewallHostOperations transport) : IHostFirewallService

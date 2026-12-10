@@ -1,6 +1,6 @@
 using RelaxKonOS.Protocol.ApplicationDeployments;
 
-namespace RelaxKonOS.Server.ApplicationDeployments;
+namespace RelaxKonOS.ServerModule.ApplicationDeployments;
 
 // The previous contract prepared contexts but did not implement retention.
 public static class ApplicationArchiveExtractor

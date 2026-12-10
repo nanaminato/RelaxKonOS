@@ -4,8 +4,9 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using RelaxKonOS.Protocol.SystemMonitor;
+using RelaxKonOS.ServerModule.SystemPerformance.Contracts;
 
-namespace RelaxKonOS.Server.SystemPerformance;
+namespace RelaxKonOS.ServerModule.SystemPerformance;
 
 /// <summary>Windows 原始性能数据源。仅封装 Win32/NT 查询；不持有任何差分状态。</summary>
 public sealed class WindowsPerformanceSource : ISystemPerformanceSource

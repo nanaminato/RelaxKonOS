@@ -123,18 +123,18 @@ internal static class ModulePackageTransactionChecks
         var documentedPolicy = Encoding.UTF8.GetBytes("""
             {"schemaVersion":1,"sources":[{"sourceRef":"host-approved-mysql","baseUris":["http://archive.ubuntu.com/ubuntu"],"packages":["mysql-server"]}]}
             """);
-        check(modulehelper::ModulePackageSourcePolicy.TryParse(documentedPolicy, out var parsedPolicy, out var policyProblem)
+        check(modulehelper::RelaxKonOS.PrivilegedHelper.ModulePackageSourcePolicy.TryParse(documentedPolicy, out var parsedPolicy, out var policyProblem)
             && policyProblem == "" && parsedPolicy is not null
             && parsedPolicy.Sources.Length == 1 && parsedPolicy.Sources[0].SourceRef == "host-approved-mysql"
             && parsedPolicy.Sources[0].Packages.Length == 1 && parsedPolicy.Sources[0].Packages[0] == "mysql-server",
             "root-owned module package policy parses the documented camelCase source document");
-        check(!modulehelper::ModulePackageSourcePolicy.TryParse(
+        check(!modulehelper::RelaxKonOS.PrivilegedHelper.ModulePackageSourcePolicy.TryParse(
                 Encoding.UTF8.GetBytes("""{"schemaVersion":2,"sources":[{"sourceRef":"host-approved-mysql","baseUris":["http://archive.ubuntu.com/ubuntu"],"packages":["mysql-server"]}]}"""),
                 out _, out _)
-            && !modulehelper::ModulePackageSourcePolicy.TryParse(
+            && !modulehelper::RelaxKonOS.PrivilegedHelper.ModulePackageSourcePolicy.TryParse(
                 Encoding.UTF8.GetBytes("""{"schemaVersion":1,"sources":[{"sourceRef":"host-approved-mysql","baseUris":["http://archive.ubuntu.com/ubuntu"],"packages":["mysql-server"],"extra":true}]}"""),
                 out _, out _)
-            && !modulehelper::ModulePackageSourcePolicy.TryParse(
+            && !modulehelper::RelaxKonOS.PrivilegedHelper.ModulePackageSourcePolicy.TryParse(
                 Encoding.UTF8.GetBytes("""{"SchemaVersion":1,"Sources":[{"SourceRef":"host-approved-mysql","BaseUris":["http://archive.ubuntu.com/ubuntu"],"Packages":["mysql-server"]}]}"""),
                 out _, out _),
             "module package policy rejects a changed schema, unknown members and non-camelCase fields");

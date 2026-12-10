@@ -1,7 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using RelaxKonOS.Protocol.Browser;
-using RelaxKonOS.Server.ConfigurationRegistry;
+using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Storage;
 
 namespace RelaxKonOS.Server.Endpoints;

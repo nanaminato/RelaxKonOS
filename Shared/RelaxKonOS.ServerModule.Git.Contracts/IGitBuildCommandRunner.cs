@@ -1,4 +1,4 @@
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git.Contracts;
 
 public interface IGitBuildCommandRunner
 {

@@ -1,8 +1,9 @@
+using RelaxKonOS.ServerModule.Firewall.Contracts;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Firewall;
 using RelaxKonOS.Server.Privileged;
@@ -22,7 +23,7 @@ internal static class WindowsFirewallPackageAcceptance
             var rid = ModulePackagePlatform.CurrentRid;
             var now = DateTimeOffset.UtcNow;
             const string source = "firewall-acceptance";
-            const string moduleId = ServerModules.FirewallId;
+            const string moduleId = RelaxKonOS.Server.Startup.ServerModules.FirewallId;
             var policy = new ModulePackageTrustPolicy(1, source, 1, true, source, "official", "https://modules.example/",
                 [moduleId], new Dictionary<string, string> { [source] = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()) }, 3600);
             var context = new ModulePackageContext(source, rid, "1.0.0", false);
@@ -56,7 +57,7 @@ internal static class WindowsFirewallPackageAcceptance
                 var installed = InstalledModuleCatalog.Load(root);
                 if (installed.Single() is not InstalledFirewallModule firewall || firewall.InstalledVersion != version)
                     throw new InvalidOperationException("The selected Firewall package version did not match.");
-                var modules = ServerModules.CreateManaged(new HashSet<string> { moduleId }, installed);
+                var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { moduleId }, installed);
                 modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
                 await using var app = builder.Build();
                 var service = app.Services.GetRequiredService<IHostFirewallService>();

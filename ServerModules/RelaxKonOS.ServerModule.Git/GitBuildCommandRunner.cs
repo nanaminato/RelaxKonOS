@@ -1,7 +1,8 @@
 using System.Diagnostics;
 using System.Text;
+using RelaxKonOS.ServerModule.Git.Contracts;
 
-namespace RelaxKonOS.Server.Git;
+namespace RelaxKonOS.ServerModule.Git;
 
 internal sealed class GitBuildProcessCleanupException(Exception inner) : Exception("Git build process cleanup requires recovery.", inner);
 internal sealed class GitBuildCommandRunner : IGitBuildCommandRunner

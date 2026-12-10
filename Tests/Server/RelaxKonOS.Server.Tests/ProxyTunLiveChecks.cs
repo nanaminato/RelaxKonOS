@@ -138,8 +138,8 @@ internal static class ProxyTunLiveChecks
                     builder.Services.AddSingleton<IProxyTunSafetyService>(safety);
                     builder.Services.AddSingleton<ILogger<ProxyRecoveryHostedService>>(recoveryLog);
                     var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
-                    var catalog = ServerModules.CreateManaged(new HashSet<string>());
-                    var modules = ServerModules.CreateManaged(catalog.KnownModuleIds.Where(id => id != ServerModules.ProxyId).ToHashSet(StringComparer.Ordinal));
+                    var catalog = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string>());
+                    var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(catalog.KnownModuleIds.Where(id => id != RelaxKonOS.Server.Startup.ServerModules.ProxyId).ToHashSet(StringComparer.Ordinal));
                     modules.ConfigureServices(builder, context);
                     var recoveryRegistration = builder.Services.Single(service => service.ServiceType == typeof(IHostedService)
                         && service.ImplementationType == typeof(ProxyRecoveryHostedService));

@@ -1,9 +1,9 @@
 using Avalonia.Threading;
-using RelaxKonOS.App.Settings;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Runtime;
+using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 

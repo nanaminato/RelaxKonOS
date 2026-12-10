@@ -2,7 +2,7 @@ using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Protocol.WebsitePublishing;
 
-namespace RelaxKonOS.Server.WebsitePublishing;
+namespace RelaxKonOS.ServerModule.WebServer.Contracts;
 
 public sealed class WebsitePublicationException(string problemCode, int statusCode = 409) : Exception(problemCode)
 {

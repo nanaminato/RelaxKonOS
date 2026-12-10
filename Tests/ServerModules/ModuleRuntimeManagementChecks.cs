@@ -12,8 +12,8 @@ internal static class ModuleRuntimeManagementChecks
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
             using var store = new ModuleManagementStore(builder.Configuration, root);
-            var modules = ServerModules.Create(builder.Configuration);
-            var factory = new FakeRuntimeFactory(ServerModules.GitId);
+            var modules = RelaxKonOS.Server.Startup.ServerModules.Create(builder.Configuration);
+            var factory = new FakeRuntimeFactory(RelaxKonOS.Server.Startup.ServerModules.GitId);
             var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
             var options = ModuleResidencyOptions.Parse(builder.Configuration, modules.KnownModuleIds, modules.ReleasableModuleIds);
             var services = new ServiceCollection().AddLogging();
@@ -24,11 +24,11 @@ internal static class ModuleRuntimeManagementChecks
             await executor.StartAsync(CancellationToken.None);
             var all = store.DesiredIds.Order(StringComparer.Ordinal).ToArray();
             IReadOnlyList<ServerModuleDto> Inventory() => all.Select(id => new ServerModuleDto(id, true, [], [], [], [],
-                id == ServerModules.GitId ? new ServerModuleResidencyDto(coordinator.Describe(id)!.State.ToString().ToLowerInvariant(), true,
+                id == RelaxKonOS.Server.Startup.ServerModules.GitId ? new ServerModuleResidencyDto(coordinator.Describe(id)!.State.ToString().ToLowerInvariant(), true,
                     "IdleDelayed", 300, coordinator.Describe(id)!.ActiveLeases, null, null, null, null, null) : null,
-                ResourceReleaseLevel: id == ServerModules.GitId ? "objects" : "none")).ToArray();
+                ResourceReleaseLevel: id == RelaxKonOS.Server.Startup.ServerModules.GitId ? "objects" : "none")).ToArray();
             ServerModulePlanDto Preview(ServerModuleAction action) => store.Preview("actor", new(store.ServiceId, action,
-                [ServerModules.GitId], all, store.Revision, Guid.NewGuid().ToString("N")), Inventory());
+                [RelaxKonOS.Server.Startup.ServerModules.GitId], all, store.Revision, Guid.NewGuid().ToString("N")), Inventory());
             async Task<ServerModuleOperationDto> Complete(Guid id)
             {
                 for (var attempt = 0; attempt < 200; attempt++)
@@ -48,7 +48,7 @@ internal static class ModuleRuntimeManagementChecks
                 "runtime wake persists a successful receipt without changing desired configuration revision");
             check(executor.Apply("actor", wake.PlanId, Inventory()).OperationId == started.OperationId && factory.Created == 1,
                 "runtime apply retries recover one original operation without replaying initialization");
-            using (var business = await coordinator.AcquireAsync(ServerModules.GitId))
+            using (var business = await coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId))
             {
                 var sleep = Preview(ServerModuleAction.TrySleep);
                 check(sleep.BlockedBy.Any(x => x.ProblemCode == "module-active-work") && factory.Last!.Disposed == 0,
@@ -57,15 +57,15 @@ internal static class ModuleRuntimeManagementChecks
             var release = Preview(ServerModuleAction.TrySleep);
             var released = await Complete(executor.Apply("actor", release.PlanId, Inventory()).OperationId);
             check(released.State == ServerModuleOperationState.Succeeded && factory.Last!.Disposed == 1
-                && coordinator.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Dormant,
+                && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Dormant,
                 "manual sleep uses the real release boundary and persists its module result");
-            check(released.ModuleResults is [{ Succeeded: true, ModuleId: ServerModules.GitId }], "runtime receipt identifies completed module actions");
+            check(released.ModuleResults is [{ Succeeded: true, ModuleId: RelaxKonOS.Server.Startup.ServerModules.GitId }], "runtime receipt identifies completed module actions");
             await executor.StopAsync(CancellationToken.None);
             Guid interruptedId;
             var interruptedRoot = Path.Combine(root, "interrupted");
             using (var first = new ModuleManagementStore(builder.Configuration, interruptedRoot))
             {
-                var intention = first.Preview("actor", new(first.ServiceId, ServerModuleAction.Wake, [ServerModules.GitId], all,
+                var intention = first.Preview("actor", new(first.ServiceId, ServerModuleAction.Wake, [RelaxKonOS.Server.Startup.ServerModules.GitId], all,
                     first.Revision, "crash-intention"), Inventory());
                 interruptedId = first.BeginRuntime("actor", intention.PlanId, Inventory()).Operation.OperationId;
             }

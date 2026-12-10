@@ -4,6 +4,8 @@ using RelaxKonOS.ManagedRuntimes.ComponentPackages;
 using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Protocol.Privileged;
 
+namespace RelaxKonOS.PrivilegedHelper;
+
 public static partial class PrivilegedOperationExecutor
 {
     private static string RegistrationPath(HostPackageDefinition definition) => Path.Combine(ComponentPackageRoot, definition.ComponentId, "registration.json");
@@ -69,7 +71,7 @@ public static partial class PrivilegedOperationExecutor
         string path;
         try { path = File.ResolveLinkTarget(definition.Executable, returnFinalTarget: true)?.FullName ?? definition.Executable; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
-            or System.Security.SecurityException) { return null; }
+                                       or System.Security.SecurityException) { return null; }
         try { RequirePackagePath(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
         return File.Exists(path) ? path : null;
@@ -85,7 +87,7 @@ public static partial class PrivilegedOperationExecutor
         var owner = await RunFixedCommandWithOutputAsync("/usr/bin/dpkg-query", ["-S", executable], "binary owner unavailable");
         var owned = (DecodeUtf8(owner.OutputBase64) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         if (!owner.Success || owned.Length != 1 || !(owned[0].StartsWith(definition.PackageName + ": ", StringComparison.Ordinal)
-            || owned[0].StartsWith(definition.PackageName + ":" + fields[2] + ": ", StringComparison.Ordinal))) return null;
+                                                     || owned[0].StartsWith(definition.PackageName + ":" + fields[2] + ": ", StringComparison.Ordinal))) return null;
         var verify = await RunFixedCommandWithOutputAsync("/usr/bin/dpkg", ["--verify", definition.PackageName], "package verification unavailable");
         if ((!verify.Success && (verify.ExitCode != 1 || string.IsNullOrWhiteSpace(DecodeUtf8(verify.OutputBase64))))
             || !PackageIdentityPolicy.OnlyConfigurationChanges(DecodeUtf8(verify.OutputBase64))

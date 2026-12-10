@@ -6,6 +6,7 @@ using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.EventAlerts;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Docker;
 
@@ -29,7 +30,7 @@ internal sealed class DockerStackOperationCoordinator(
     DockerComposeExecution? execution = null) : IHostedService, IDisposable
 {
     private readonly DockerComposeExecution _outcomeExecution = execution ?? DockerComposeExecution.Shared;
-    private readonly ResidentBackgroundWorkOwner _workOwner = new(leases, ServerModules.DockerId);
+    private readonly ResidentBackgroundWorkOwner _workOwner = new(leases, RelaxKonOS.Server.Startup.ServerModules.DockerId);
     internal bool HasResponsibility => _workOwner.HasResponsibility;
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _cancellations = new();

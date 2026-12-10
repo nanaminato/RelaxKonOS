@@ -1,3 +1,5 @@
+using RelaxKonOS.ServerModule.Certificates.Contracts;
+
 internal static class CertificateOperationReplayChecks
 {
     internal static async Task RunAsync(string root)

@@ -1,7 +1,6 @@
-using RelaxKonOS.App.Settings.Views;
 using RelaxKonOS.WindowManager;
 
-namespace RelaxKonOS.App.Settings;
+namespace RelaxKonOS.Settings.Contracts;
 
 public interface ISettingsWindow
 {

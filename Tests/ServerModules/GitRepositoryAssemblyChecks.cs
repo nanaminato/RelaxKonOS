@@ -1,3 +1,5 @@
+using RelaxKonOS.ServerModule.Git;
+using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
@@ -5,7 +7,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Git;
 using RelaxKonOS.Server.Git;
@@ -19,7 +21,7 @@ internal static class GitRepositoryAssemblyChecks
 {
     internal static async Task RunAsync(Action<bool, string> check)
     {
-        check(typeof(ServerModules).Assembly.GetType("RelaxKonOS.Server.Git.LocalGitRepositoryService") is null,
+        check(typeof(RelaxKonOS.Server.Startup.ServerModules).Assembly.GetType("RelaxKonOS.ServerModule.Git.LocalGitRepositoryService") is null,
             "repository editing implementation is absent from the Server assembly");
         var root = Path.Combine(AppContext.BaseDirectory, "test-data", "repository-code-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -38,7 +40,7 @@ internal static class GitRepositoryAssemblyChecks
             var coordinator = app.Services.GetRequiredService<ModuleResidencyCoordinator>();
             var proxy = app.Services.GetRequiredService<IGitRepositoryService>();
             var inventory = await modules.DescribeAsync(app.Services, context, default);
-            check(inventory.Single(module => module.Id == ServerModules.GitId) is
+            check(inventory.Single(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.GitId) is
                 { Packaging: "independent", EffectiveVersion: "1.0.0", RestartRequired: false },
                 "the Git host selects and reports the verified independent package");
             var repository = Path.Combine(root, "worktree");
@@ -60,7 +62,7 @@ internal static class GitRepositoryAssemblyChecks
             await proxy.StageAsync(id, owner, new(["tracked.txt"]));
             check((await proxy.GetConsoleAsync(id, owner)).Any(value => value.Command.Contains(" add ", StringComparison.Ordinal)),
                 "real repository console records remain caller scoped inside the module");
-            await coordinator.TrySleepAsync(ServerModules.GitId, default);
+            await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default);
             await CollectAsync(factory.LastCodeReference!);
             check(!factory.LastCodeReference!.IsAlive,
                 "real repository, console, credential JSON and EF-backed calls do not root a released Git ALC");
@@ -75,7 +77,7 @@ internal static class GitRepositoryAssemblyChecks
                 valid &= (await proxy.ListRepositoriesAsync(owner)).Single().Id == id.ToString();
                 await proxy.GetStatusAsync(id, owner);
                 releases.Add(factory.LastCodeReference!);
-                if (await coordinator.TrySleepAsync(ServerModules.GitId, default) is not null)
+                if (await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) is not null)
                     throw new InvalidOperationException("Repository generation did not release.");
                 await CollectAsync(factory.LastCodeReference!);
             }
@@ -100,7 +102,7 @@ internal static class GitRepositoryAssemblyChecks
             await using (var next = await storage.BeginCredentialUpdateAsync(owner, null, default).WaitAsync(TimeSpan.FromSeconds(5)))
                 check(next.Settings.Count == 1, "credential cancellation and rejected writes release the gate without changing saved accounts");
             await InstallExecutionPackageAsync(root, "2.0.0");
-            var pending = (await modules.DescribeAsync(app.Services, context, default)).Single(module => module.Id == ServerModules.GitId);
+            var pending = (await modules.DescribeAsync(app.Services, context, default)).Single(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.GitId);
             check(pending is { EffectiveVersion: "1.0.0", DesiredVersion: "2.0.0", RestartRequired: true },
                 "the existing Git host reports that the installed update needs a restart");
             var updated = BuildHost();
@@ -115,7 +117,7 @@ internal static class GitRepositoryAssemblyChecks
                 check((await nextProxy.StageAsync(id, owner, new(["updated.txt"]))).Success,
                     "the updated package stages a real file in the existing worktree");
             }
-            await InstalledModuleInstaller.RollbackAsync(root, app.Configuration, ServerModules.GitId, "1.0.0");
+            await InstalledModuleInstaller.RollbackAsync(root, app.Configuration, RelaxKonOS.Server.Startup.ServerModules.GitId, "1.0.0");
             var restored = BuildHost();
             await using var restoredHost = restored.App;
             var restoredProxy = restoredHost.Services.GetRequiredService<IGitRepositoryService>();
@@ -128,7 +130,7 @@ internal static class GitRepositoryAssemblyChecks
             GC.KeepAlive(retainedTasks);
             GC.KeepAlive(proxy);
 
-            (WebApplication App, ServerModules Modules, ServerModuleContext Context, InstalledGitModule Installed) BuildHost()
+            (WebApplication App, RelaxKonOS.Server.Startup.ServerModules Modules, ServerModuleContext Context, InstalledGitModule Installed) BuildHost()
             {
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
                 builder.Logging.ClearProviders();
@@ -143,7 +145,7 @@ internal static class GitRepositoryAssemblyChecks
                 });
                 var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "sqlite");
                 var installed = InstalledModuleCatalog.Load(root).OfType<InstalledGitModule>().Single();
-                var modules = ServerModules.CreateManaged(new HashSet<string> { ServerModules.GitId }, [installed]);
+                var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.GitId }, [installed]);
                 modules.ConfigureServices(builder, context);
                 return (builder.Build(), modules, context, installed);
             }
@@ -171,12 +173,12 @@ internal static class GitRepositoryAssemblyChecks
         var release = $"{source}-{version}-{rid}";
         var package = await ModulePackageBuilder.BuildAsync(new(
             Path.GetDirectoryName(CollectibleGitExecution.ResolveBundledPath())!, Path.Combine(root, "package"),
-            ServerModules.GitId, version, release, source, "official", rid, CollectibleGitExecution.AssemblyFile,
+            RelaxKonOS.Server.Startup.ServerModules.GitId, version, release, source, "official", rid, CollectibleGitExecution.AssemblyFile,
             CollectibleGitExecution.EntryType, source, new string('a', 40), source, 1, origin, keyPath, source, 3600,
             Capabilities: [ServerCapabilities.Git], CapabilityContractVersions: new Dictionary<string, string>
             { [ServerCapabilities.Git] = GitApiRoutes.CapabilityContractVersion }), now);
         var policy = new ModulePackageTrustPolicy(1, source, 1, true, source, "official", origin,
-            [ServerModules.GitId], new Dictionary<string, string> { [source] = package.PublicKeySpkiBase64 }, 3600);
+            [RelaxKonOS.Server.Startup.ServerModules.GitId], new Dictionary<string, string> { [source] = package.PublicKeySpkiBase64 }, 3600);
         var context = new ModulePackageContext(source, rid, "1.0.0", false);
         await using var archive = File.OpenRead(package.ArchivePath);
         var verified = await ModulePackageVerifier.VerifyCandidateAsync(archive, await File.ReadAllBytesAsync(package.CatalogPath),
@@ -189,7 +191,7 @@ internal static class GitRepositoryAssemblyChecks
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool IsCollectible(ModuleResidencyCoordinator coordinator)
     {
-        using var lease = coordinator.AcquireAsync(ServerModules.GitId).GetAwaiter().GetResult();
+        using var lease = coordinator.AcquireAsync(RelaxKonOS.Server.Startup.ServerModules.GitId).GetAwaiter().GetResult();
         return AssemblyLoadContext.GetLoadContext(lease.Runtime.Resolve(typeof(IGitRepositoryService)).GetType().Assembly)!.IsCollectible;
     }
     private static async Task CollectAsync(WeakReference code)

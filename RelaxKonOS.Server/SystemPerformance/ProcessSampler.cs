@@ -1,3 +1,4 @@
+using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Protocol.SystemMonitor;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Privileged;
@@ -182,7 +183,7 @@ public sealed class ProcessSampler : IProcessService, IDisposable, IHostedServic
     {
         if (_mode.Mode != ServerMode.User || OperatingSystem.IsWindows()) return true;
         if (!OperatingSystem.IsLinux()) return false;
-        var uid = RelaxKonOS.Server.SystemMonitor.LinuxProcessMetadata.ReadUid(pid);
+        var uid = RelaxKonOS.PrivilegedHelper.LinuxProcessMetadata.ReadUid(pid);
         var owner = _mode.Describe().ExecutionIdentity.Uid;
         return uid is { } actual && owner >= 0 && actual == (uint)owner;
     }

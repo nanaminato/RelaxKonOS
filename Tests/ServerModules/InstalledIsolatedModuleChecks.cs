@@ -5,7 +5,7 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
-using RelaxKonOS.ModulePackaging;
+using RelaxKonOS.ServerModules.Packaging;
 using RelaxKonOS.ModuleHost.Protocol;
 using RelaxKonOS.Server.Startup;
 
@@ -18,9 +18,9 @@ internal static class InstalledIsolatedModuleChecks
         try
         {
             var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "HostFixture.dll"));
-            var entry = "server/" + RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid + "/HostFixture.dll";
+            var entry = "server/" + RelaxKonOS.ServerModules.Packaging.ModulePackagePlatform.CurrentRid + "/HostFixture.dll";
             var manifest = new ModulePackageManifest(3, "server-module", "fixture-host", "fixture-host-release", "1.0.0",
-                "fixture", "third-party", RelaxKonOS.ModulePackaging.ModulePackagePlatform.CurrentRid, "2.0.0", "3.0.0", entry,
+                "fixture", "third-party", RelaxKonOS.ServerModules.Packaging.ModulePackagePlatform.CurrentRid, "2.0.0", "3.0.0", entry,
                 "HostFixture.FixtureHostEntry", "fixture-build", new string('a', 40), [], [],
                 [new(entry, bytes.Length, Hash(bytes))], "module-host", [ModuleCapabilityFixtures.Service("fixture.service", "restart")],
                 new("Fixture", "Isolation test", "", null, "MIT"));
@@ -74,7 +74,7 @@ internal static class InstalledIsolatedModuleChecks
             await File.WriteAllBytesAsync(Path.Combine(obsoleteRoot, "manifest.json"), obsoleteMetadata);
             obsolete = obsolete with { ManifestSha256 = Hash(obsoleteMetadata) };
             InstalledModuleStore.WriteInstallMetadata(obsoleteRoot, obsolete);
-            var modules = ServerModules.CreateManaged(new HashSet<string> { record.ModuleId }, [module]);
+            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { record.ModuleId }, [module]);
             using (var management = new ModuleManagementStore(builder.Configuration, root, [module]))
             {
                 modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));

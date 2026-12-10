@@ -1,6 +1,7 @@
 using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.ServerModule.WebServer.Contracts;
 
-namespace RelaxKonOS.Server.WebServer;
+namespace RelaxKonOS.ServerModule.WebServer;
 
 public sealed class NginxReloadExecutor(INginxReloadPorts ports) : INginxReloadExecutor
 {

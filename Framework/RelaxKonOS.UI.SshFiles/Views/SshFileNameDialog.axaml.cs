@@ -1,9 +1,9 @@
-using RelaxKonOS.AppSDK;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using RelaxKonOS.AppSDK;
 
-namespace RelaxKonOS.UI.SshFiles;
+namespace RelaxKonOS.UI.SshFiles.Views;
 
 internal partial class SshFileNameDialog : Window
 {

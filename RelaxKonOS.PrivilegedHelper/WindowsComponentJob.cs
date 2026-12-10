@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
-using RelaxKonOS.Platform.Processes;
+using RelaxKonOS.ServerModule.Terminal;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
