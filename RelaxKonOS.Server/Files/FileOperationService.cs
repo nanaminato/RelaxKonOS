@@ -240,8 +240,15 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
                         ? new[] { FileOperationDecision.Replace, FileOperationDecision.Skip, FileOperationDecision.KeepBoth }
                         : new[] { FileOperationDecision.Skip, FileOperationDecision.KeepBoth };
                     var decision = await AskAsync(job, "conflict", source, destination, "Destination already exists.", choices);
-                    if (decision == FileOperationDecision.Skip) return Skip(job, source, "Destination already exists.");
-                    if (decision == FileOperationDecision.KeepBoth) destination = CopyName(destination!, directory);
+                    switch (decision)
+                    {
+                        case FileOperationDecision.Skip:
+                            return Skip(job, source, "Destination already exists.");
+                        case FileOperationDecision.KeepBoth:
+                            destination = CopyName(destination!, directory);
+                            break;
+                    }
+
                     replace = decision == FileOperationDecision.Replace;
                     continue;
                 }
@@ -343,36 +350,43 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
                         ? new[] { FileOperationDecision.Replace, FileOperationDecision.Skip, FileOperationDecision.KeepBoth }
                         : new[] { FileOperationDecision.Skip, FileOperationDecision.KeepBoth };
                     var decision = await AskAsync(job, "conflict", source, destination, "Destination already exists.", choices);
-                    if (decision == FileOperationDecision.Skip) return Skip(job, source, "Destination already exists.");
-                    if (decision == FileOperationDecision.KeepBoth)
-                        destination = await CopyNameUserAsync(job, destination!, ct);
+                    switch (decision)
+                    {
+                        case FileOperationDecision.Skip:
+                            return Skip(job, source, "Destination already exists.");
+                        case FileOperationDecision.KeepBoth:
+                            destination = await CopyNameUserAsync(job, destination!, ct);
+                            break;
+                    }
+
                     replace = decision == FileOperationDecision.Replace;
                     continue;
                 }
 
-                if (job.Request.Kind == FileOperationKind.Delete)
+                switch (job.Request.Kind)
                 {
-                    await ExecuteUserAsync<bool>(job, UserExecutionOperationKind.FileDelete, source, cancellationToken: ct);
-                }
-                else if (job.Request.Kind == FileOperationKind.Move && directory && destinationInfo?.Type == FileSystemEntryType.Directory)
-                {
-                    // Directory.Move cannot merge into an existing directory. Reproduce the
-                    // established job semantics through identity-bound enumeration and child
-                    // moves, then remove the now-empty source directory as that same user.
-                    var children = await ExecuteUserAsync<DirectoryDto>(job, UserExecutionOperationKind.FileListDirectory, source, cancellationToken: ct);
-                    var complete = true;
-                    foreach (var child in children.Directories.Select(item => item.Path).Concat(children.Files.Select(item => item.Path)))
-                        complete &= await ProcessUserExecutionAsync(job, child, Path.Combine(destination!, Path.GetFileName(child)));
-                    if (complete)
+                    case FileOperationKind.Delete:
                         await ExecuteUserAsync<bool>(job, UserExecutionOperationKind.FileDelete, source, cancellationToken: ct);
-                    job.ProcessedOne(source, complete);
-                    return complete;
-                }
-                else
-                {
-                    await ExecuteUserAsync<FileSystemEntryDto>(job,
-                        job.Request.Kind == FileOperationKind.Copy ? UserExecutionOperationKind.FileCopy : UserExecutionOperationKind.FileMove,
-                        source, destination, overwrite: replace, cancellationToken: ct);
+                        break;
+                    case FileOperationKind.Move when (directory && destinationInfo?.Type == FileSystemEntryType.Directory):
+                    {
+                        // Directory.Move cannot merge into an existing directory. Reproduce the
+                        // established job semantics through identity-bound enumeration and child
+                        // moves, then remove the now-empty source directory as that same user.
+                        var children = await ExecuteUserAsync<DirectoryDto>(job, UserExecutionOperationKind.FileListDirectory, source, cancellationToken: ct);
+                        var complete = true;
+                        foreach (var child in children.Directories.Select(item => item.Path).Concat(children.Files.Select(item => item.Path)))
+                            complete &= await ProcessUserExecutionAsync(job, child, Path.Combine(destination!, Path.GetFileName(child)));
+                        if (complete)
+                            await ExecuteUserAsync<bool>(job, UserExecutionOperationKind.FileDelete, source, cancellationToken: ct);
+                        job.ProcessedOne(source, complete);
+                        return complete;
+                    }
+                    default:
+                        await ExecuteUserAsync<FileSystemEntryDto>(job,
+                            job.Request.Kind == FileOperationKind.Copy ? UserExecutionOperationKind.FileCopy : UserExecutionOperationKind.FileMove,
+                            source, destination, overwrite: replace, cancellationToken: ct);
+                        break;
                 }
                 job.ProcessedOne(source);
                 return true;
@@ -448,22 +462,26 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
         var response = operation == UserExecutionOperationKind.FileExtractArchive && archiveProgress is not null
             ? await executionTransport.ExecuteArchiveAsync(executionRequest, archiveProgress, cancellationToken)
             : await executionTransport.ExecuteAsync(executionRequest, cancellationToken);
-        if (!response.Success && operation != UserExecutionOperationKind.FileExtractArchive && response.ProblemCode == UserExecutionProblemCode.AccessDenied
-            && TryAuthorize(job, path!, destinationPath, Capability(operation)) is { } authorized)
-            return await ExecutePrivilegedOperationAsync<T>(authorized, operation, path, destinationPath, overwrite, cancellationToken, offset, expectedBytes, content);
-        if (!response.Success)
-            throw response.ProblemCode switch
-            {
-                UserExecutionProblemCode.AccessDenied => new UnauthorizedAccessException("Access denied for the authenticated OS user."),
-                UserExecutionProblemCode.NotFound => new FileNotFoundException("User-execution path was not found.", path),
-                UserExecutionProblemCode.Conflict => new IOException("User-execution file operation failed."),
-                UserExecutionProblemCode.InvalidRequest or UserExecutionProblemCode.ContentTooLarge => new ArgumentException("Invalid user-execution file request."),
-                UserExecutionProblemCode.TimedOut => new TimeoutException("User-execution file operation timed out."),
-                UserExecutionProblemCode.ArchivePasswordRequired => new ArchivePasswordException(),
-                UserExecutionProblemCode.ArchivePasswordInvalid => new ArchivePasswordException(true),
-                UserExecutionProblemCode.ArchiveInvalid => new InvalidDataException("Invalid archive content."),
-                _ => new InvalidOperationException("User-execution Helper is unavailable."),
-            };
+        switch (response.Success)
+        {
+            case false when operation != UserExecutionOperationKind.FileExtractArchive && response.ProblemCode == UserExecutionProblemCode.AccessDenied
+                && TryAuthorize(job, path!, destinationPath, Capability(operation)) is { } authorized:
+                return await ExecutePrivilegedOperationAsync<T>(authorized, operation, path, destinationPath, overwrite, cancellationToken, offset, expectedBytes, content);
+            case false:
+                throw response.ProblemCode switch
+                {
+                    UserExecutionProblemCode.AccessDenied => new UnauthorizedAccessException("Access denied for the authenticated OS user."),
+                    UserExecutionProblemCode.NotFound => new FileNotFoundException("User-execution path was not found.", path),
+                    UserExecutionProblemCode.Conflict => new IOException("User-execution file operation failed."),
+                    UserExecutionProblemCode.InvalidRequest or UserExecutionProblemCode.ContentTooLarge => new ArgumentException("Invalid user-execution file request."),
+                    UserExecutionProblemCode.TimedOut => new TimeoutException("User-execution file operation timed out."),
+                    UserExecutionProblemCode.ArchivePasswordRequired => new ArchivePasswordException(),
+                    UserExecutionProblemCode.ArchivePasswordInvalid => new ArchivePasswordException(true),
+                    UserExecutionProblemCode.ArchiveInvalid => new InvalidDataException("Invalid archive content."),
+                    _ => new InvalidOperationException("User-execution Helper is unavailable."),
+                };
+        }
+
         try { return JsonSerializer.Deserialize<T>(Convert.FromBase64String(response.OutputBase64!), RelaxKonOSJsonOptions.Default)!; }
         catch (Exception exception) when (exception is FormatException or JsonException)
         {

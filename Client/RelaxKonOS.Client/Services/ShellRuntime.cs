@@ -344,15 +344,19 @@ internal sealed class DesktopShellActions(ShellStateStore state, IWindowManager 
     {
         var entry = Find(entryId);
         if (entry is null) return Task.CompletedTask;
-        if (action == DesktopEntryAction.Delete) return Vm.DeleteDesktopItemsCommand.ExecuteAsync(entry);
-        if (action is DesktopEntryAction.PinToTaskbar or DesktopEntryAction.UnpinFromTaskbar)
-            return Vm.DesktopApplicationId(entry) is { } appId ? SetTaskbarPinnedAsync(appId, action == DesktopEntryAction.PinToTaskbar, cancellationToken) : Task.CompletedTask;
-        if (action == DesktopEntryAction.Open) return OpenDesktopEntryAsync(entryId, cancellationToken);
-        if (action == DesktopEntryAction.Properties && entry is AppEntryViewModel app)
+        switch (action)
         {
-            Vm.ShowDesktopAppDetailsCommand.Execute(app);
-            return Task.CompletedTask;
+            case DesktopEntryAction.Delete:
+                return Vm.DeleteDesktopItemsCommand.ExecuteAsync(entry);
+            case DesktopEntryAction.PinToTaskbar or DesktopEntryAction.UnpinFromTaskbar:
+                return Vm.DesktopApplicationId(entry) is { } appId ? SetTaskbarPinnedAsync(appId, action == DesktopEntryAction.PinToTaskbar, cancellationToken) : Task.CompletedTask;
+            case DesktopEntryAction.Open:
+                return OpenDesktopEntryAsync(entryId, cancellationToken);
+            case DesktopEntryAction.Properties when entry is AppEntryViewModel app:
+                Vm.ShowDesktopAppDetailsCommand.Execute(app);
+                return Task.CompletedTask;
         }
+
         if (entry is not DesktopFileEntryViewModel file) return Task.CompletedTask;
         var command = action switch
         {

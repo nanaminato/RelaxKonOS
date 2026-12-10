@@ -381,11 +381,18 @@ public sealed class LocalFileService(IServerModeResolver mode) : IFileService
         {
             EnsureUserModePath(entry);
             var attributes = File.GetAttributes(entry);
-            if (recursive && (attributes & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Symbolic links cannot have their permissions changed.");
-            if (recursive && (attributes & FileAttributes.Directory) != 0)
-                foreach (var child in Directory.EnumerateFileSystemEntries(entry))
-                    if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) == 0) Apply(child);
+            switch (recursive)
+            {
+                case true when (attributes & FileAttributes.ReparsePoint) != 0:
+                    throw new IOException("Symbolic links cannot have their permissions changed.");
+                case true when (attributes & FileAttributes.Directory) != 0:
+                {
+                    foreach (var child in Directory.EnumerateFileSystemEntries(entry))
+                        if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) == 0) Apply(child);
+                    break;
+                }
+            }
+
             File.SetUnixFileMode(entry, (UnixFileMode)unixMode);
         }
         Apply(path);
@@ -665,25 +672,40 @@ public sealed class LocalFileService(IServerModeResolver mode) : IFileService
     private static bool SniffIsTextContent(Span<byte> span)
     {
         var length = span.Length;
-        if (length >= 3 && span[0] == 0xEF && span[1] == 0xBB && span[2] == 0xBF) return true;
-        if (length >= 2 && span[0] == 0xFF && span[1] == 0xFE) return true;
-        if (length >= 2 && span[0] == 0xFE && span[1] == 0xFF) return true;
-        if (length >= 4 && span[0] == 0x00 && span[1] == 0x00 && span[2] == 0xFE && span[3] == 0xFF) return true;
-        if (length >= 4 && span[0] == 0xFF && span[1] == 0xFE && span[2] == 0x00 && span[3] == 0x00) return true;
+        switch (length)
+        {
+            case >= 3 when span[0] == 0xEF && span[1] == 0xBB && span[2] == 0xBF:
+            case >= 2 when span[0] == 0xFF && span[1] == 0xFE:
+            case >= 2 when span[0] == 0xFE && span[1] == 0xFF:
+            case >= 4 when span[0] == 0x00 && span[1] == 0x00 && span[2] == 0xFE && span[3] == 0xFF:
+            case >= 4 when span[0] == 0xFF && span[1] == 0xFE && span[2] == 0x00 && span[3] == 0x00:
+                return true;
+        }
 
         var printable = 0;
         for (var i = 0; i < length; i++)
         {
             var b = span[i];
-            if (b == 0x00) return false;
-            // ASCII 可打印 + 常见空白控制字符
-            if ((b >= 0x20 && b <= 0x7E) || b == (byte)'\t' || b == (byte)'\n' || b == (byte)'\r' || b == (byte)'\f' || b == 0x0B) printable++;
-            // UTF-8 多字节序列：起始字节 (>=0xC2) + 续字节 (0x80–0xBF) 都宽松计为"可能文本"
-            //   2 字节字符：起始 0xC0–0xDF（含 0xC2 起的合法范围）+ 1 个续字节
-            //   3 字节字符：起始 0xE0–0xEF + 2 个续字节（中文等）
-            //   4 字节字符：起始 0xF0–0xF7 + 3 个续字节（Emoji 等）
-            // 这样每个中文 3 字节都被完整计入，避免 2/3 比例低于阈值被误判为二进制。
-            else if (b >= 0x80) printable++;
+            switch (b)
+            {
+                case 0x00:
+                    return false;
+                // ASCII 可打印 + 常见空白控制字符
+                case >= 0x20 and <= 0x7E:
+                case (byte)'\t':
+                case (byte)'\n':
+                case (byte)'\r':
+                case (byte)'\f':
+                case 0x0B:
+                // UTF-8 多字节序列：起始字节 (>=0xC2) + 续字节 (0x80–0xBF) 都宽松计为"可能文本"
+                //   2 字节字符：起始 0xC0–0xDF（含 0xC2 起的合法范围）+ 1 个续字节
+                //   3 字节字符：起始 0xE0–0xEF + 2 个续字节（中文等）
+                //   4 字节字符：起始 0xF0–0xF7 + 3 个续字节（Emoji 等）
+                // 这样每个中文 3 字节都被完整计入，避免 2/3 比例低于阈值被误判为二进制。
+                case >= 0x80:
+                    printable++;
+                    break;
+            }
         }
         return printable >= (length * 7 / 10);
     }

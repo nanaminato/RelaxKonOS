@@ -34,14 +34,18 @@ public sealed class MihomoRemovalPublicationService(MihomoPublicationStore store
                 if (completed.NotStarted && observed.Receipt is null && IsRestored(state, plan, observed)
                     && observed.Installation.StateRevision == plan.Request.ExpectedStateRevision)
                     return new(operationId, MihomoPublicationOutcome.NotStarted, null);
-                if (completed.Confirmed && observed.Receipt is { Outcome: RuntimeSwitchOutcome.Succeeded }
-                    && IsAbsent(observed) && observed.ConfigurationIdentity == state.Identity
-                    && (plan.Request.KeepData ? state.Published is not null : state.Published is null))
-                    return new(operationId, MihomoPublicationOutcome.Confirmed, observed.Receipt);
-                if (!completed.Confirmed && IsRestored(state, plan, observed)
-                    && observed.Receipt is { Outcome: RuntimeSwitchOutcome.Failed or RuntimeSwitchOutcome.Interrupted or RuntimeSwitchOutcome.Cancelled })
-                    return new(operationId, MihomoPublicationOutcome.Compensated, observed.Receipt);
-                throw new RuntimePolicyException("runtime.publication_unconfirmed");
+                switch (completed.Confirmed)
+                {
+                    case true when observed.Receipt is { Outcome: RuntimeSwitchOutcome.Succeeded }
+                                   && IsAbsent(observed) && observed.ConfigurationIdentity == state.Identity
+                                   && (plan.Request.KeepData ? state.Published is not null : state.Published is null):
+                        return new(operationId, MihomoPublicationOutcome.Confirmed, observed.Receipt);
+                    case false when IsRestored(state, plan, observed)
+                                    && observed.Receipt is { Outcome: RuntimeSwitchOutcome.Failed or RuntimeSwitchOutcome.Interrupted or RuntimeSwitchOutcome.Cancelled }:
+                        return new(operationId, MihomoPublicationOutcome.Compensated, observed.Receipt);
+                    default:
+                        throw new RuntimePolicyException("runtime.publication_unconfirmed");
+                }
             }
             var before = await runtime.QueryHelperAsync(ct, operationId);
             RequireInstance(plan, before);

@@ -159,17 +159,26 @@ public sealed partial class FileOperationService
             {
                 using var response = await client.PostAsJsonAsync(target + "/commit", new CommitUploadRequest(),
                     RelaxKonOSJsonOptions.Default, ct);
-                if (response.StatusCode == HttpStatusCode.Accepted)
+                switch (response.StatusCode)
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(1), ct);
-                    continue;
+                    case HttpStatusCode.Accepted:
+                        await Task.Delay(TimeSpan.FromSeconds(1), ct);
+                        continue;
+                    case HttpStatusCode.Conflict:
+                    {
+                        var problem = await response.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(cancellationToken: ct);
+                        switch (problem?.Title)
+                        {
+                            case CloudStorageApi.UploadReplaceAvailable:
+                                throw new CloudTransferConflictException(canReplace: true);
+                            case "cloud-upload-publish-failed":
+                                throw new CloudTransferConflictException();
+                        }
+
+                        break;
+                    }
                 }
-                if (response.StatusCode == HttpStatusCode.Conflict)
-                {
-                    var problem = await response.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(cancellationToken: ct);
-                    if (problem?.Title == CloudStorageApi.UploadReplaceAvailable) throw new CloudTransferConflictException(canReplace: true);
-                    if (problem?.Title == "cloud-upload-publish-failed") throw new CloudTransferConflictException();
-                }
+
                 await EnsureCloudTransferSuccessAsync(response, ct);
                 lock (job.Gate) job.TotalBytes = length;
                 return;

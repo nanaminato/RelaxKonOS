@@ -184,9 +184,15 @@ internal static partial class WindowsManagedRuntimeHost
 
     private static async Task<PrivilegedOperationResult> FrpAsync(ManagedRuntimeRequest request, WindowsManagedRuntimePolicy policy)
     {
-        if (request.Runtime == ManagedRuntime.Frpc && request.Action is not (ManagedRuntimeAction.Install or ManagedRuntimeAction.Uninstall)
-            && (request.ProfileId is null || request.ProfileId == Guid.Empty)) return Failure(PrivilegedProblemCode.InvalidRequest);
-        if (request.Runtime == ManagedRuntime.Frps && request.ProfileId is not null) return Failure(PrivilegedProblemCode.InvalidRequest);
+        switch (request.Runtime)
+        {
+            case ManagedRuntime.Frpc when request.Action is not (ManagedRuntimeAction.Install or ManagedRuntimeAction.Uninstall)
+                                          && (request.ProfileId is null || request.ProfileId == Guid.Empty):
+                return Failure(PrivilegedProblemCode.InvalidRequest);
+            case ManagedRuntime.Frps when request.ProfileId is not null:
+                return Failure(PrivilegedProblemCode.InvalidRequest);
+        }
+
         var key = request.Runtime == ManagedRuntime.Frps ? "frps" : request.ProfileId?.ToString("N") ?? "frpc";
         var releases = Path.Combine(policy.PrivateRoot, "frp", "versions");
         if (request.Action == ManagedRuntimeAction.Install)
@@ -234,20 +240,22 @@ internal static partial class WindowsManagedRuntimeHost
             finally { if (Directory.Exists(stage)) Directory.Delete(stage, recursive: true); }
         }
         if (request.ArchivePath is not null) return Failure(PrivilegedProblemCode.InvalidRequest);
-        if (request.Action == ManagedRuntimeAction.Uninstall)
+        switch (request.Action)
         {
-            if (request.Runtime != ManagedRuntime.Frpc || request.ProfileId is not null || request.Client is not null || request.Server is not null) return Failure(PrivilegedProblemCode.InvalidRequest);
-            await WindowsComponentService.RemoveFrpAsync(policy.PrivateRoot);
-            if (Directory.Exists(releases)) { RequireTreeWithoutLinks(releases); Directory.Delete(releases, recursive: true); }
-            return new(true);
+            case ManagedRuntimeAction.Uninstall:
+            {
+                if (request.Runtime != ManagedRuntime.Frpc || request.ProfileId is not null || request.Client is not null || request.Server is not null) return Failure(PrivilegedProblemCode.InvalidRequest);
+                await WindowsComponentService.RemoveFrpAsync(policy.PrivateRoot);
+                if (Directory.Exists(releases)) { RequireTreeWithoutLinks(releases); Directory.Delete(releases, recursive: true); }
+                return new(true);
+            }
+            case ManagedRuntimeAction.Status:
+                return new(true, ComponentProcess: WindowsComponentService.Snapshot(request.Runtime == ManagedRuntime.Frpc ? ComponentKind.Frpc : ComponentKind.Frps, policy.PrivateRoot, request.ProfileId?.ToString("N")));
+            case ManagedRuntimeAction.Stop:
+                await WindowsComponentService.StopAsync(request.Runtime == ManagedRuntime.Frpc ? ComponentKind.Frpc : ComponentKind.Frps, policy.PrivateRoot, request.ProfileId?.ToString("N"));
+                return new(true, ComponentProcess: WindowsComponentService.Snapshot(request.Runtime == ManagedRuntime.Frpc ? ComponentKind.Frpc : ComponentKind.Frps, policy.PrivateRoot, request.ProfileId?.ToString("N")));
         }
-        if (request.Action == ManagedRuntimeAction.Status)
-            return new(true, ComponentProcess: WindowsComponentService.Snapshot(request.Runtime == ManagedRuntime.Frpc ? ComponentKind.Frpc : ComponentKind.Frps, policy.PrivateRoot, request.ProfileId?.ToString("N")));
-        if (request.Action == ManagedRuntimeAction.Stop)
-        {
-            await WindowsComponentService.StopAsync(request.Runtime == ManagedRuntime.Frpc ? ComponentKind.Frpc : ComponentKind.Frps, policy.PrivateRoot, request.ProfileId?.ToString("N"));
-            return new(true, ComponentProcess: WindowsComponentService.Snapshot(request.Runtime == ManagedRuntime.Frpc ? ComponentKind.Frpc : ComponentKind.Frps, policy.PrivateRoot, request.ProfileId?.ToString("N")));
-        }
+
         if (request.Action is not (ManagedRuntimeAction.Start or ManagedRuntimeAction.Test)) return Failure(PrivilegedProblemCode.InvalidRequest);
         var expectedRelease = RelaxKonOS.ManagedRuntimes.ComponentPackages.OfficialComponentReleases.Describe("frpc", WindowsManagedRuntimePolicy.Rid, request.Version ?? "");
         var release = Path.Combine(releases, request.Version!);

@@ -33,10 +33,19 @@ public sealed partial class RegistryJsonNode : ObservableObject
     {
         if (!value || _loaded || !IsContainer) return;
         Children.Clear();
-        if (_value is JsonObject obj)
-            foreach (var property in obj) Children.Add(new RegistryJsonNode(property.Key, property.Value));
-        else if (_value is JsonArray array)
-            for (var index = 0; index < array.Count; index++) Children.Add(new RegistryJsonNode($"[{index}]", array[index]));
+        switch (_value)
+        {
+            case JsonObject obj:
+            {
+                foreach (var property in obj) Children.Add(new RegistryJsonNode(property.Key, property.Value));
+                break;
+            }
+            case JsonArray array:
+            {
+                for (var index = 0; index < array.Count; index++) Children.Add(new RegistryJsonNode($"[{index}]", array[index]));
+                break;
+            }
+        }
         _loaded = true;
     }
 

@@ -142,12 +142,16 @@ public sealed partial class ServerModulesViewModel
         var requiredBy = RequiredByApplications(action, targets.Select(module => module.Id));
         if (requiredBy.Length > 0)
             return LocalizedStatus.Format("server_modules.action.required_by_apps", string.Join(", ", requiredBy));
-        if (action == ServerModuleAction.Enable && targets.All(module => module.DesiredEnabled))
-            return LocalizedStatus.Key("server_modules.action.already_enabled");
-        if (action == ServerModuleAction.Disable && targets.All(module => !module.DesiredEnabled))
-            return LocalizedStatus.Key("server_modules.action.already_disabled");
-        if (action == ServerModuleAction.Wake && targets.All(module => module.Residency?.State is "active" or "resident"))
-            return LocalizedStatus.Key("server_modules.action.already_loaded");
+        switch (action)
+        {
+            case ServerModuleAction.Enable when targets.All(module => module.DesiredEnabled):
+                return LocalizedStatus.Key("server_modules.action.already_enabled");
+            case ServerModuleAction.Disable when targets.All(module => !module.DesiredEnabled):
+                return LocalizedStatus.Key("server_modules.action.already_disabled");
+            case ServerModuleAction.Wake when targets.All(module => module.Residency?.State is "active" or "resident"):
+                return LocalizedStatus.Key("server_modules.action.already_loaded");
+        }
+
         var admissions = targets.Select(module => module.AllowedActions?.FirstOrDefault(item => item.Action == action)).ToArray();
         if (admissions.Any(admission => admission is null))
             return LocalizedStatus.Key("server_modules.action.admission_unknown");

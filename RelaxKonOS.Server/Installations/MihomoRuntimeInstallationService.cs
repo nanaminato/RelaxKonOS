@@ -162,11 +162,17 @@ public sealed class MihomoRuntimeInstallationService(MihomoPublicationStore stor
                         if (pending.OperationId != operationId) return Failed("runtime.recovery_target_conflict");
                         await using var scope = scopes.CreateAsyncScope();
                         MihomoPublicationResult publication;
-                        if (kind == InstallationOperationKind.Install && pending.InstallationPlan is not null)
-                            publication = await scope.ServiceProvider.GetRequiredService<MihomoInstallationPublicationService>().RecoverUnderGateAsync(state, ct);
-                        else if (kind == InstallationOperationKind.Uninstall && pending.RemovalPlan is not null)
-                            publication = await scope.ServiceProvider.GetRequiredService<MihomoRemovalPublicationService>().RecoverUnderGateAsync(state, ct);
-                        else return Failed("runtime.publication_unconfirmed");
+                        switch (kind)
+                        {
+                            case InstallationOperationKind.Install when pending.InstallationPlan is not null:
+                                publication = await scope.ServiceProvider.GetRequiredService<MihomoInstallationPublicationService>().RecoverUnderGateAsync(state, ct);
+                                break;
+                            case InstallationOperationKind.Uninstall when pending.RemovalPlan is not null:
+                                publication = await scope.ServiceProvider.GetRequiredService<MihomoRemovalPublicationService>().RecoverUnderGateAsync(state, ct);
+                                break;
+                            default:
+                                return Failed("runtime.publication_unconfirmed");
+                        }
                         return FromPublication(publication, operationId);
                     }
                     var observed = await runtime.QueryHelperAsync(ct, operationId);
@@ -189,13 +195,18 @@ public sealed class MihomoRuntimeInstallationService(MihomoPublicationStore stor
                     if (receipt.OperationId != operationId) return Failed("runtime.operation_id_conflict");
                     if (receipt.Outcome == RuntimeSwitchOutcome.Succeeded)
                     {
-                        // A successful native install/removal is insufficient until its Server publication
-                        // also confirms. Never use process liveness or infer a missing publication success.
-                        if (kind == InstallationOperationKind.Install && state.LastInstallation is not { Confirmed: true })
-                            return Failed("runtime.publication_unconfirmed");
-                        if (kind == InstallationOperationKind.Install && state.LastInstallation!.OperationId != operationId
-                            || kind == InstallationOperationKind.Uninstall && (state.LastRemoval is not { Confirmed: true }
-                                || state.LastRemoval.OperationId != operationId)) return Failed("runtime.publication_unconfirmed");
+                        switch (kind)
+                        {
+                            // A successful native install/removal is insufficient until its Server publication
+                            // also confirms. Never use process liveness or infer a missing publication success.
+                            case InstallationOperationKind.Install when state.LastInstallation is not { Confirmed: true }:
+                                return Failed("runtime.publication_unconfirmed");
+                            case InstallationOperationKind.Install when state.LastInstallation!.OperationId != operationId:
+                            case InstallationOperationKind.Uninstall when (state.LastRemoval is not { Confirmed: true }
+                                                                           || state.LastRemoval.OperationId != operationId):
+                                return Failed("runtime.publication_unconfirmed");
+                        }
+
                         if (observed.ConfigurationIdentity != state.Identity) return Failed("runtime.configuration_drift");
                         if (kind != InstallationOperationKind.Uninstall && (observed.Installation.Ownership != RuntimeOwnership.Managed
                             || observed.ActiveRevisionId is null || state.Published is null)) return Failed("runtime.state_unknown");
@@ -218,19 +229,31 @@ public sealed class MihomoRuntimeInstallationService(MihomoPublicationStore stor
     private static void RequireCompleted(MihomoPublicationResult result, Guid operationId)
     {
         if (result.OperationId != operationId) throw new InstallationException("runtime.operation_id_conflict");
-        if (result.Outcome == MihomoPublicationOutcome.RecoveryRequired)
-            throw new InstallationException(result.Receipt?.ProblemCode ?? "runtime.publication_unconfirmed");
-        if (result.Outcome == MihomoPublicationOutcome.NotStarted) throw new InstallationInterruptedException("runtime.operation_not_started");
+        switch (result.Outcome)
+        {
+            case MihomoPublicationOutcome.RecoveryRequired:
+                throw new InstallationException(result.Receipt?.ProblemCode ?? "runtime.publication_unconfirmed");
+            case MihomoPublicationOutcome.NotStarted:
+                throw new InstallationInterruptedException("runtime.operation_not_started");
+        }
+
         if (result.Receipt is null || (result.Outcome == MihomoPublicationOutcome.Confirmed)
             != (result.Receipt.Outcome == RuntimeSwitchOutcome.Succeeded)) throw new InstallationException("runtime.helper_response_invalid");
         RequireRecovery(FromReceipt(result.Receipt));
     }
     private static void RequireRecovery(InstallationRecovery result)
     {
-        if (result.State == InstallationOperationState.Succeeded) return;
-        if (result.State == InstallationOperationState.Cancelled) throw new InstallationCancelledException(result.ProblemCode ?? "runtime.operation_cancelled");
-        if (result.State == InstallationOperationState.Interrupted) throw new InstallationInterruptedException(result.ProblemCode ?? "runtime.operation_interrupted");
-        throw new InstallationException(result.ProblemCode ?? "runtime.operation_failed");
+        switch (result.State)
+        {
+            case InstallationOperationState.Succeeded:
+                return;
+            case InstallationOperationState.Cancelled:
+                throw new InstallationCancelledException(result.ProblemCode ?? "runtime.operation_cancelled");
+            case InstallationOperationState.Interrupted:
+                throw new InstallationInterruptedException(result.ProblemCode ?? "runtime.operation_interrupted");
+            default:
+                throw new InstallationException(result.ProblemCode ?? "runtime.operation_failed");
+        }
     }
     private static InstallationRecovery FromPublication(MihomoPublicationResult result, Guid operationId) =>
         result.OperationId != operationId ? Failed("runtime.operation_id_conflict")

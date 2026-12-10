@@ -54,15 +54,19 @@ public sealed class ServerCenterDeploymentClient(IServerCenterSshTransport trans
             if (needsArchive && (archive is null || !archive.CanRead || !archive.CanSeek ||
                 !ServerDeploymentInputRules.IsSafeStagedPackageName(options.StagedPackageName)))
                 throw new ArgumentException("A readable local ZIP is required.");
-            if (options.Source == ServerPackageSourceKind.RemoteBundle &&
-                (string.IsNullOrWhiteSpace(options.RemotePackagePath) ||
-                 !options.RemotePackagePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
-                 options.RemotePackagePath.Any(char.IsControl)))
-                throw new ArgumentException("A server ZIP path is required.");
-            if (options.Source == ServerPackageSourceKind.DirectUrl &&
-                (!Uri.TryCreate(options.PackageUri, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
-                 !ServerDeploymentInputRules.IsSha256(options.PackageDigest)))
-                throw new ArgumentException("A custom HTTPS URL and SHA-256 are required.");
+            switch (options.Source)
+            {
+                case ServerPackageSourceKind.RemoteBundle when
+                    (string.IsNullOrWhiteSpace(options.RemotePackagePath) ||
+                     !options.RemotePackagePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
+                     options.RemotePackagePath.Any(char.IsControl)):
+                    throw new ArgumentException("A server ZIP path is required.");
+                case ServerPackageSourceKind.DirectUrl when
+                    (!Uri.TryCreate(options.PackageUri, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
+                     !ServerDeploymentInputRules.IsSha256(options.PackageDigest)):
+                    throw new ArgumentException("A custom HTTPS URL and SHA-256 are required.");
+            }
+
             if (needsCertificate && (certificate is null || !certificate.CanRead || !certificate.CanSeek))
                 throw new ArgumentException("A readable certificate is required for custom TLS.");
             if (platform == HostPlatformKind.Windows && options.Mode != ServerInstallMode.WindowsSystem ||
@@ -228,23 +232,27 @@ public sealed class ServerCenterDeploymentClient(IServerCenterSshTransport trans
     private async Task<string> CreatePrivateDirectoryAsync(HostPlatformKind platform, CancellationToken cancellationToken)
     {
         string command;
-        if (platform == HostPlatformKind.Linux)
+        switch (platform)
         {
-            command = "umask 077; mktemp -d -p /tmp relaxkonos-deploy.XXXXXXXX";
+            case HostPlatformKind.Linux:
+                command = "umask 077; mktemp -d -p /tmp relaxkonos-deploy.XXXXXXXX";
+                break;
+            case HostPlatformKind.Windows:
+            {
+                const string script = "$p=Join-Path $env:TEMP ('relaxkonos-deploy-'+[guid]::NewGuid().ToString('N'));" +
+                                      "[IO.Directory]::CreateDirectory($p)|Out-Null;" +
+                                      "$u=[Security.Principal.WindowsIdentity]::GetCurrent().Name;" +
+                                      "& icacls $p /inheritance:r /grant:r ($u+':(OI)(CI)F') 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' *> $null;" +
+                                      "if($LASTEXITCODE -ne 0){exit 1};" +
+                                      "& icacls $p /setowner $u *> $null;" +
+                                      "if($LASTEXITCODE -ne 0){exit 1};[Console]::WriteLine($p)";
+                command = "powershell.exe -NoProfile -NonInteractive -EncodedCommand " +
+                          Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+                break;
+            }
+            default:
+                throw new ArgumentOutOfRangeException(nameof(platform));
         }
-        else if (platform == HostPlatformKind.Windows)
-        {
-            const string script = "$p=Join-Path $env:TEMP ('relaxkonos-deploy-'+[guid]::NewGuid().ToString('N'));" +
-                "[IO.Directory]::CreateDirectory($p)|Out-Null;" +
-                "$u=[Security.Principal.WindowsIdentity]::GetCurrent().Name;" +
-                "& icacls $p /inheritance:r /grant:r ($u+':(OI)(CI)F') 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' *> $null;" +
-                "if($LASTEXITCODE -ne 0){exit 1};" +
-                "& icacls $p /setowner $u *> $null;" +
-                "if($LASTEXITCODE -ne 0){exit 1};[Console]::WriteLine($p)";
-            command = "powershell.exe -NoProfile -NonInteractive -EncodedCommand " +
-                Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-        }
-        else throw new ArgumentOutOfRangeException(nameof(platform));
 
         var result = await transport.RunAsync(command, cancellationToken).ConfigureAwait(false);
         if (!result.Succeeded) throw new IOException("The remote private staging directory could not be created.");

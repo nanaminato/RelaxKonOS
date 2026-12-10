@@ -86,22 +86,29 @@ internal static class SingBoxOperations
                 }
                 RequireInstalled();
                 if (File.Exists(Pending)) return Failure("proxy_server.recovery_required");
-                if (action == ProxyServerAction.Rollback)
+                switch (action)
                 {
-                    await RollbackAsync();
-                    return Json(await StatusAsync());
+                    case ProxyServerAction.Rollback:
+                        await RollbackAsync();
+                        return Json(await StatusAsync());
+                    case ProxyServerAction.Start or ProxyServerAction.Restart:
+                    {
+                        if ((await StatusAsync()).ProblemCode == "proxy_server.configuration_drift")
+                            return Failure("proxy_server.configuration_drift");
+                        if (!File.Exists(Config)) return Failure("proxy_server.configuration_missing");
+                        await CheckAsync(Config);
+                        if (action == ProxyServerAction.Restart) await StopAsync();
+                        await StartAsync();
+                        break;
+                    }
+                    default:
+                    {
+                        if (OperatingSystem.IsWindows()) await WindowsComponentService.SetStartupAsync(ComponentKind.SingBox, Root, action == ProxyServerAction.Enable);
+                        else await SystemctlAsync(action == ProxyServerAction.Enable ? "enable" : "disable");
+                        break;
+                    }
                 }
-                if (action is ProxyServerAction.Start or ProxyServerAction.Restart)
-                {
-                    if ((await StatusAsync()).ProblemCode == "proxy_server.configuration_drift")
-                        return Failure("proxy_server.configuration_drift");
-                    if (!File.Exists(Config)) return Failure("proxy_server.configuration_missing");
-                    await CheckAsync(Config);
-                    if (action == ProxyServerAction.Restart) await StopAsync();
-                    await StartAsync();
-                }
-                else if (OperatingSystem.IsWindows()) await WindowsComponentService.SetStartupAsync(ComponentKind.SingBox, Root, action == ProxyServerAction.Enable);
-                else await SystemctlAsync(action == ProxyServerAction.Enable ? "enable" : "disable");
+
                 return Json(await StatusAsync());
             }
             RequireInstalled();

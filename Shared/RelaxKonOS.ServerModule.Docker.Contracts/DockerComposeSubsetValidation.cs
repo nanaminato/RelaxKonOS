@@ -122,13 +122,25 @@ public static partial class DockerComposeSubsetValidation
         for (var index = 0; index < value.Length; index++)
         {
             var character = value[index];
-            if (quote == '\0')
+            switch (quote)
             {
-                if (character is '\'' or '"') quote = character;
-                else if (character == '#') return value[..index];
-                continue;
+                case '\0':
+                {
+                    switch (character)
+                    {
+                        case '\'' or '"':
+                            quote = character;
+                            break;
+                        case '#':
+                            return value[..index];
+                    }
+
+                    continue;
+                }
+                case '"' when character == '\\':
+                    index++; continue;
             }
-            if (quote == '"' && character == '\\') { index++; continue; }
+
             if (character != quote) continue;
             // A single-quoted scalar escapes its own quote by doubling it.
             if (quote == '\'' && index + 1 < value.Length && value[index + 1] == '\'') { index++; continue; }

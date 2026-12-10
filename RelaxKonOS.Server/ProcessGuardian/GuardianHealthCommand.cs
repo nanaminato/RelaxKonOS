@@ -10,15 +10,24 @@ public static class GuardianHealthCommand
         try
         {
             var configuration = new ConfigurationBuilder();
-            if (args.Length == 3 && args[1] == "--host-config")
-                configuration.AddJsonFile(Path.GetFullPath(args[2]), optional: false);
-            else if (args.Length == 3 && args[1] == "--environment-file")
-                configuration.AddInMemoryCollection(File.ReadLines(args[2])
-                    .Where(line => line.StartsWith("GuardianAgent__", StringComparison.Ordinal))
-                    .Select(line => line.Split('=', 2))
-                    .Where(parts => parts.Length == 2)
-                    .ToDictionary(parts => parts[0].Replace("__", ":"), parts => (string?)parts[1]));
-            else if (args.Length != 1) return 64;
+            switch (args.Length)
+            {
+                case 3 when args[1] == "--host-config":
+                    configuration.AddJsonFile(Path.GetFullPath(args[2]), optional: false);
+                    break;
+                case 3 when args[1] == "--environment-file":
+                    configuration.AddInMemoryCollection(File.ReadLines(args[2])
+                        .Where(line => line.StartsWith("GuardianAgent__", StringComparison.Ordinal))
+                        .Select(line => line.Split('=', 2))
+                        .Where(parts => parts.Length == 2)
+                        .ToDictionary(parts => parts[0].Replace("__", ":"), parts => (string?)parts[1]));
+                    break;
+                default:
+                {
+                    if (args.Length != 1) return 64;
+                    break;
+                }
+            }
             configuration.AddEnvironmentVariables();
             var options = configuration.Build().GetSection("GuardianAgent").Get<GuardianAgentOptions>() ?? new();
             if (!options.Enabled) return 0;

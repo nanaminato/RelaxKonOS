@@ -137,19 +137,25 @@ internal sealed class TailscaleNativeLogin
         {
             var observed = await ReadAsync(ct);
             if (observed.PreferencesRevision != baseline.PreferencesRevision) throw Invalid();
-            if (result.State == "completed" && observed.BackendState != "Running" || result.State == "approval-required" && observed.BackendState != "NeedsMachineAuth") throw Invalid();
-            if (result.State == "awaiting-browser")
+            switch (result.State)
             {
-                // Re-read the daemon's current URL and bind it to this command's challenge, then return it once.
-                var secret = result.TakeAuthenticationUrl();
-                var status = await Read("status", ct);
-                using var json = JsonDocument.Parse(status);
-                TailscaleNativeControl.Canonical(json.RootElement);
-                if (json.RootElement.GetProperty("BackendState").GetString() != "NeedsLogin"
-                    || json.RootElement.GetProperty("AuthURL").GetString() != secret || !TailscaleLoginOutput.IsOfficialUrl(secret)) throw Invalid();
-                result.Dispose();
-                return new("awaiting-browser", secret, observed);
+                case "completed" when observed.BackendState != "Running":
+                case "approval-required" when observed.BackendState != "NeedsMachineAuth":
+                    throw Invalid();
+                case "awaiting-browser":
+                {
+                    // Re-read the daemon's current URL and bind it to this command's challenge, then return it once.
+                    var secret = result.TakeAuthenticationUrl();
+                    var status = await Read("status", ct);
+                    using var json = JsonDocument.Parse(status);
+                    TailscaleNativeControl.Canonical(json.RootElement);
+                    if (json.RootElement.GetProperty("BackendState").GetString() != "NeedsLogin"
+                        || json.RootElement.GetProperty("AuthURL").GetString() != secret || !TailscaleLoginOutput.IsOfficialUrl(secret)) throw Invalid();
+                    result.Dispose();
+                    return new("awaiting-browser", secret, observed);
+                }
             }
+
             var state = result.State; result.Dispose();
             return new(state, observation: observed);
         }

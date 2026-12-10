@@ -43,8 +43,13 @@ internal sealed class LinuxTerminalControlInput : Stream
             cancellationToken.ThrowIfCancellationRequested();
             descriptor.ReturnedEvents = 0;
             var ready = Poll(ref descriptor, 1, 50);
-            if (ready == 0) continue;
-            if (ready < 0 && Marshal.GetLastPInvokeError() == 4) continue;
+            switch (ready)
+            {
+                case 0:
+                case < 0 when Marshal.GetLastPInvokeError() == 4:
+                    continue;
+            }
+
             if (ready < 0 || (descriptor.ReturnedEvents & (1 | 16)) == 0)
                 throw new IOException("terminal.control_input_failed", new Win32Exception(Marshal.GetLastPInvokeError()));
             cancellationToken.ThrowIfCancellationRequested();

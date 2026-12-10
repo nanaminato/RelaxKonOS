@@ -307,19 +307,23 @@ public partial class CloudBrowserView : UserControl
         }
         finally
         {
-            if (loading && ReferenceEquals(_loading, request))
+            switch (loading)
             {
-                _loading = null;
-                UpdateButtons();
-            }
-            else if (!loading && !lifetime.IsCancellationRequested)
-            {
-                _busy = false;
-                UpdateButtons();
-                if (_savedConnection is { } saved)
+                case true when ReferenceEquals(_loading, request):
+                    _loading = null;
+                    UpdateButtons();
+                    break;
+                case false when !lifetime.IsCancellationRequested:
                 {
-                    _savedConnection = null;
-                    _ = ConnectionSavedAsync(saved);
+                    _busy = false;
+                    UpdateButtons();
+                    if (_savedConnection is { } saved)
+                    {
+                        _savedConnection = null;
+                        _ = ConnectionSavedAsync(saved);
+                    }
+
+                    break;
                 }
             }
         }

@@ -16,8 +16,13 @@ public static class ExplorerIconAssetResolver
     public static string ForEntry(FileSystemEntryType type, string? name, bool isLink = false)
     {
         if (isLink) return LinkAssetName;
-        if (type == FileSystemEntryType.Drive) return "navigation-drive";
-        if (type == FileSystemEntryType.Directory) return "file-folder";
+        switch (type)
+        {
+            case FileSystemEntryType.Drive:
+                return "navigation-drive";
+            case FileSystemEntryType.Directory:
+                return "file-folder";
+        }
 
         var normalizedName = name?.Trim().ToLowerInvariant() ?? string.Empty;
         var specialName = normalizedName switch

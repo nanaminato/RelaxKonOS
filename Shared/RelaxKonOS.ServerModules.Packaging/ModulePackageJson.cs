@@ -32,13 +32,21 @@ public static class ModulePackageJson
     }
     private static void Unique(JsonElement node)
     {
-        if (node.ValueKind == JsonValueKind.Object)
+        switch (node.ValueKind)
         {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var item in node.EnumerateObject())
-            { if (!names.Add(item.Name)) throw new JsonException(); Unique(item.Value); }
+            case JsonValueKind.Object:
+            {
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var item in node.EnumerateObject())
+                { if (!names.Add(item.Name)) throw new JsonException(); Unique(item.Value); }
+
+                break;
+            }
+            case JsonValueKind.Array:
+            {
+                foreach (var item in node.EnumerateArray()) Unique(item);
+                break;
+            }
         }
-        else if (node.ValueKind == JsonValueKind.Array)
-            foreach (var item in node.EnumerateArray()) Unique(item);
     }
 }

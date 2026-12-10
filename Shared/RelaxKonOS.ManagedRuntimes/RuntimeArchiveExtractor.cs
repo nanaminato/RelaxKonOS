@@ -43,9 +43,18 @@ public static class RuntimeArchiveExtractor
         try
         {
             var extraction = new Extraction(stage, artifact, ct);
-            if (artifact.Format == "zip") await extraction.ZipAsync(archive);
-            else if (artifact.Format == "gz") await extraction.GzipAsync(archive);
-            else await extraction.TarGzipAsync(archive);
+            switch (artifact.Format)
+            {
+                case "zip":
+                    await extraction.ZipAsync(archive);
+                    break;
+                case "gz":
+                    await extraction.GzipAsync(archive);
+                    break;
+                default:
+                    await extraction.TarGzipAsync(archive);
+                    break;
+            }
             extraction.RequireComplete();
             return new(stage, Path.Combine(stage, artifact.EntryPoint.Replace('/', Path.DirectorySeparatorChar)));
         }

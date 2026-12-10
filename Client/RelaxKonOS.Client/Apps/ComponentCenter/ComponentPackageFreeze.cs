@@ -253,8 +253,16 @@ public partial class ComponentCenterViewModel
             foreach (var id in affected)
                 _componentStates[id] = await _lifecycle.StateAsync(id, _inspectionLifetime.Token);
         }
-        if (componentId == "nginx" && NginxSelection is not null) await NginxSelection.RefreshCommand.ExecuteAsync(null);
-        if (componentId == "git" && GitEngine is not null) await GitEngine.RefreshEngineStatusCommand.ExecuteAsync(null);
+        switch (componentId)
+        {
+            case "nginx" when NginxSelection is not null:
+                await NginxSelection.RefreshCommand.ExecuteAsync(null);
+                break;
+            case "git" when GitEngine is not null:
+                await GitEngine.RefreshEngineStatusCommand.ExecuteAsync(null);
+                break;
+        }
+
         // A fresh host reading can be the first time the target platform is known, and that answer
         // decides which components and which install method apply at all.
         RefreshTree();

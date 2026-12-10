@@ -105,16 +105,24 @@ public static class RuntimeJson
 
     private static void RejectDuplicates(JsonElement element)
     {
-        if (element.ValueKind == JsonValueKind.Object)
+        switch (element.ValueKind)
         {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in element.EnumerateObject())
+            case JsonValueKind.Object:
             {
-                if (!names.Add(property.Name)) throw new RuntimePolicyException("runtime.metadata_invalid");
-                RejectDuplicates(property.Value);
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var property in element.EnumerateObject())
+                {
+                    if (!names.Add(property.Name)) throw new RuntimePolicyException("runtime.metadata_invalid");
+                    RejectDuplicates(property.Value);
+                }
+
+                break;
+            }
+            case JsonValueKind.Array:
+            {
+                foreach (var item in element.EnumerateArray()) RejectDuplicates(item);
+                break;
             }
         }
-        else if (element.ValueKind == JsonValueKind.Array)
-            foreach (var item in element.EnumerateArray()) RejectDuplicates(item);
     }
 }

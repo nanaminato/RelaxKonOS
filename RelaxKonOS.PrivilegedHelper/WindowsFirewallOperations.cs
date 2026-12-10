@@ -39,42 +39,51 @@ internal static class WindowsFirewallOperations
     {
         if (!ValidRequest(request)) return Failure(PrivilegedProblemCode.InvalidRequest);
         dynamic policy = policyObject;
-        if (request.Operation == PrivilegedOperationKind.FirewallWindowsStatus)
+        switch (request.Operation)
         {
-            var incoming = Profiles.Select(p => (int)policy.DefaultInboundAction[p]).Distinct().ToArray();
-            var outgoing = Profiles.Select(p => (int)policy.DefaultOutboundAction[p]).Distinct().ToArray();
-            return Output(new FirewallStatusDto(true, Profiles.All(p => (bool)policy.FirewallEnabled[p]), "windows-defender", null,
-                incoming.Length == 1 ? PolicyName(incoming[0]) : null, outgoing.Length == 1 ? PolicyName(outgoing[0]) : null));
+            case PrivilegedOperationKind.FirewallWindowsStatus:
+            {
+                var incoming = Profiles.Select(p => (int)policy.DefaultInboundAction[p]).Distinct().ToArray();
+                var outgoing = Profiles.Select(p => (int)policy.DefaultOutboundAction[p]).Distinct().ToArray();
+                return Output(new FirewallStatusDto(true, Profiles.All(p => (bool)policy.FirewallEnabled[p]), "windows-defender", null,
+                    incoming.Length == 1 ? PolicyName(incoming[0]) : null, outgoing.Length == 1 ? PolicyName(outgoing[0]) : null));
+            }
+            case PrivilegedOperationKind.FirewallWindowsRules:
+                return Output(ReadRules((object)policy));
         }
-        if (request.Operation == PrivilegedOperationKind.FirewallWindowsRules) return Output(ReadRules((object)policy));
+
         if ((int)policy.LocalPolicyModifyState != 0) return Failure(PrivilegedProblemCode.AccessDenied);
-        if (request.Operation == PrivilegedOperationKind.FirewallWindowsSetEnabled)
+        switch (request.Operation)
         {
-            var before = Profiles.Select(p => (bool)policy.FirewallEnabled[p]).ToArray();
-            try { foreach (var profile in Profiles) policy.FirewallEnabled[profile] = request.FirewallEnabled!.Value; }
-            catch { for (var i = 0; i < Profiles.Length; i++) policy.FirewallEnabled[Profiles[i]] = before[i]; throw; }
-            return Profiles.All(p => (bool)policy.FirewallEnabled[p] == request.FirewallEnabled!.Value)
-                ? new(true) : Failure(PrivilegedProblemCode.Conflict);
-        }
-        if (request.Operation == PrivilegedOperationKind.FirewallWindowsSetDefaults)
-        {
-            var incoming = Profiles.Select(p => (int)policy.DefaultInboundAction[p]).ToArray();
-            var outgoing = Profiles.Select(p => (int)policy.DefaultOutboundAction[p]).ToArray();
-            var nextIn = request.FirewallIncomingPolicy == FirewallDefaultPolicy.Allow ? 1 : 0;
-            var nextOut = request.FirewallOutgoingPolicy == FirewallDefaultPolicy.Allow ? 1 : 0;
-            try
+            case PrivilegedOperationKind.FirewallWindowsSetEnabled:
             {
-                foreach (var profile in Profiles) { policy.DefaultInboundAction[profile] = nextIn; policy.DefaultOutboundAction[profile] = nextOut; }
+                var before = Profiles.Select(p => (bool)policy.FirewallEnabled[p]).ToArray();
+                try { foreach (var profile in Profiles) policy.FirewallEnabled[profile] = request.FirewallEnabled!.Value; }
+                catch { for (var i = 0; i < Profiles.Length; i++) policy.FirewallEnabled[Profiles[i]] = before[i]; throw; }
+                return Profiles.All(p => (bool)policy.FirewallEnabled[p] == request.FirewallEnabled!.Value)
+                    ? new(true) : Failure(PrivilegedProblemCode.Conflict);
             }
-            catch
+            case PrivilegedOperationKind.FirewallWindowsSetDefaults:
             {
-                for (var i = 0; i < Profiles.Length; i++) { policy.DefaultInboundAction[Profiles[i]] = incoming[i]; policy.DefaultOutboundAction[Profiles[i]] = outgoing[i]; }
-                throw;
+                var incoming = Profiles.Select(p => (int)policy.DefaultInboundAction[p]).ToArray();
+                var outgoing = Profiles.Select(p => (int)policy.DefaultOutboundAction[p]).ToArray();
+                var nextIn = request.FirewallIncomingPolicy == FirewallDefaultPolicy.Allow ? 1 : 0;
+                var nextOut = request.FirewallOutgoingPolicy == FirewallDefaultPolicy.Allow ? 1 : 0;
+                try
+                {
+                    foreach (var profile in Profiles) { policy.DefaultInboundAction[profile] = nextIn; policy.DefaultOutboundAction[profile] = nextOut; }
+                }
+                catch
+                {
+                    for (var i = 0; i < Profiles.Length; i++) { policy.DefaultInboundAction[Profiles[i]] = incoming[i]; policy.DefaultOutboundAction[Profiles[i]] = outgoing[i]; }
+                    throw;
+                }
+                return Profiles.All(p => (int)policy.DefaultInboundAction[p] == nextIn && (int)policy.DefaultOutboundAction[p] == nextOut)
+                    ? new(true) : Failure(PrivilegedProblemCode.Conflict);
             }
-            return Profiles.All(p => (int)policy.DefaultInboundAction[p] == nextIn && (int)policy.DefaultOutboundAction[p] == nextOut)
-                ? new(true) : Failure(PrivilegedProblemCode.Conflict);
+            default:
+                return ChangeRule((object)policy, request, createRule);
         }
-        return ChangeRule((object)policy, request, createRule);
     }
 
     internal static bool ValidRequest(PrivilegedOperationRequest r)

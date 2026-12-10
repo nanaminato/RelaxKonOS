@@ -16,19 +16,29 @@ internal static partial class TunnelValidation
     {
         if (!NamePattern().IsMatch(name) || !IsHost(host) || !IsPort(port)) return "tunnel.profile_invalid";
         if (authKind is not TunnelAuthKind.None and not TunnelAuthKind.Token) return "tunnel.auth_unsupported";
-        if (runtimeMode == TunnelRuntimeMode.External && string.IsNullOrWhiteSpace(externalPath)) return "tunnel.external_path_required";
-        if (runtimeMode == TunnelRuntimeMode.External && !Path.IsPathFullyQualified(externalPath!)) return "tunnel.external_path_invalid";
-        return null;
+        switch (runtimeMode)
+        {
+            case TunnelRuntimeMode.External when string.IsNullOrWhiteSpace(externalPath):
+                return "tunnel.external_path_required";
+            case TunnelRuntimeMode.External when !Path.IsPathFullyQualified(externalPath!):
+                return "tunnel.external_path_invalid";
+            default:
+                return null;
+        }
     }
 
     public static string? ValidateDefinition(string name, TunnelProtocol protocol, string localHost, int localPort, int? remotePort, string? domain)
     {
         if (!NamePattern().IsMatch(name) || !IsHost(localHost) || !IsPort(localPort)) return "tunnel.definition_invalid";
-        if (protocol is TunnelProtocol.Tcp or TunnelProtocol.Udp)
-            return remotePort is > 0 and <= 65535 && string.IsNullOrWhiteSpace(domain) ? null : "tunnel.remote_port_required";
-        if (protocol is TunnelProtocol.Http or TunnelProtocol.Https)
-            return remotePort is null && IsDomain(domain) ? null : "tunnel.domain_required";
-        return "tunnel.protocol_unsupported";
+        switch (protocol)
+        {
+            case TunnelProtocol.Tcp or TunnelProtocol.Udp:
+                return remotePort is > 0 and <= 65535 && string.IsNullOrWhiteSpace(domain) ? null : "tunnel.remote_port_required";
+            case TunnelProtocol.Http or TunnelProtocol.Https:
+                return remotePort is null && IsDomain(domain) ? null : "tunnel.domain_required";
+            default:
+                return "tunnel.protocol_unsupported";
+        }
     }
 
     public static bool IsPort(int port) => port is > 0 and <= 65535;

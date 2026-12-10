@@ -357,18 +357,25 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
         var server = Keys.SingleOrDefault();
         RegistryKeyNode? current = null;
         var start = 1;
-        if (input.Length >= 2 && input[0].Equals("Server", StringComparison.OrdinalIgnoreCase) && input[1].Equals("Runtime", StringComparison.OrdinalIgnoreCase))
-            { current = server?.Children.FirstOrDefault(node => node.Scope == RegistryScope.Server); start = 2; }
-        else if (input.Length > 0 && (input[0].Equals("HKCU", StringComparison.OrdinalIgnoreCase) || input[0].Equals("HKEY_CURRENT_USER", StringComparison.OrdinalIgnoreCase)))
-            current = server?.Children.Single(node => node.Kind == RegistryKeyKind.CurrentUser);
-        else if (input.Length > 0 && (input[0].Equals("HKU", StringComparison.OrdinalIgnoreCase) || input[0].Equals("HKEY_USERS", StringComparison.OrdinalIgnoreCase)))
+        switch (input.Length)
         {
-            current = server?.Children.Single(node => node.Kind == RegistryKeyKind.Users);
-            if (input.Length > 1)
+            case >= 2 when input[0].Equals("Server", StringComparison.OrdinalIgnoreCase) && input[1].Equals("Runtime", StringComparison.OrdinalIgnoreCase):
+                current = server?.Children.FirstOrDefault(node => node.Scope == RegistryScope.Server); start = 2;
+                break;
+            case > 0 when (input[0].Equals("HKCU", StringComparison.OrdinalIgnoreCase) || input[0].Equals("HKEY_CURRENT_USER", StringComparison.OrdinalIgnoreCase)):
+                current = server?.Children.Single(node => node.Kind == RegistryKeyKind.CurrentUser);
+                break;
+            case > 0 when (input[0].Equals("HKU", StringComparison.OrdinalIgnoreCase) || input[0].Equals("HKEY_USERS", StringComparison.OrdinalIgnoreCase)):
             {
-                await LoadChildrenAsync(current);
-                current = Guid.TryParse(input[1], out var owner) ? current?.Children.SingleOrDefault(node => node.TargetUserId == owner) : null;
-                start = 2;
+                current = server?.Children.Single(node => node.Kind == RegistryKeyKind.Users);
+                if (input.Length > 1)
+                {
+                    await LoadChildrenAsync(current);
+                    current = Guid.TryParse(input[1], out var owner) ? current?.Children.SingleOrDefault(node => node.TargetUserId == owner) : null;
+                    start = 2;
+                }
+
+                break;
             }
         }
         try
@@ -414,19 +421,29 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
                 }
                 PopulateJsonChildren(key);
                 var value = RegistryJsonProjection.Resolve(key.Document!.DesiredValue, key.JsonPath);
-                if (value.ValueKind == JsonValueKind.Object)
-                    foreach (var property in value.EnumerateObject())
-                        Entries.Add(CreateJsonRow(key.Document, property.Name, [.. key.JsonPath, property.Name]));
-                else if (value.ValueKind == JsonValueKind.Array)
+                switch (value.ValueKind)
                 {
-                    var index = 0;
-                    foreach (var item in value.EnumerateArray())
+                    case JsonValueKind.Object:
                     {
-                        var part = (index++).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        Entries.Add(CreateJsonRow(key.Document, RegistryJsonProjection.Label(part, item), [.. key.JsonPath, part]));
+                        foreach (var property in value.EnumerateObject())
+                            Entries.Add(CreateJsonRow(key.Document, property.Name, [.. key.JsonPath, property.Name]));
+                        break;
                     }
+                    case JsonValueKind.Array:
+                    {
+                        var index = 0;
+                        foreach (var item in value.EnumerateArray())
+                        {
+                            var part = (index++).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            Entries.Add(CreateJsonRow(key.Document, RegistryJsonProjection.Label(part, item), [.. key.JsonPath, part]));
+                        }
+
+                        break;
+                    }
+                    default:
+                        Entries.Add(CreateJsonRow(key.Document, key.NavigationName, key.JsonPath));
+                        break;
                 }
-                else Entries.Add(CreateJsonRow(key.Document, key.NavigationName, key.JsonPath));
                 PaneState = Entries.Count == 0 ? RegistryPaneState.Empty : RegistryPaneState.Ready;
                 StatusText = Entries.Count == 0 ? Text.RefWithFallback("registry.status.empty", "No values in this key.") : RegistryLabel.Literal("");
                 OnPropertyChanged(nameof(ValueCountText));
@@ -562,18 +579,26 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
             node.Name = JsonNodeLabel(label, RegistryJsonProjection.Resolve(key.Document.DesiredValue, node.JsonPath));
             key.Children.Add(node);
         }
-        if (value.ValueKind == JsonValueKind.Array)
+        switch (value.ValueKind)
         {
-            var index = 0;
-            foreach (var item in value.EnumerateArray())
+            case JsonValueKind.Array:
             {
-                var part = (index++).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                Add(part, RegistryJsonProjection.Label(part, item));
+                var index = 0;
+                foreach (var item in value.EnumerateArray())
+                {
+                    var part = (index++).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    Add(part, RegistryJsonProjection.Label(part, item));
+                }
+
+                break;
+            }
+            case JsonValueKind.Object:
+            {
+                foreach (var property in value.EnumerateObject())
+                    if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) Add(property.Name, property.Name);
+                break;
             }
         }
-        else if (value.ValueKind == JsonValueKind.Object)
-            foreach (var property in value.EnumerateObject())
-                if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) Add(property.Name, property.Name);
         key.ChildrenLoaded = true;
     }
 

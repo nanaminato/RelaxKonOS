@@ -10,16 +10,21 @@ public sealed class NginxWebRootExecutor(INginxWebRootPorts ports) : INginxWebRo
             if (plan.Problem is not null) return plan.Problem;
             if (plan.Sites.Count == 0) return "webserver.acme_no_managed_sites";
             var marker = ports.ReadMarker();
-            if (marker == WebRootMarkerState.Conflict) return "webserver.ownership_conflict";
-            if (marker == WebRootMarkerState.Missing)
+            switch (marker)
             {
-                try
-                {
-                    if (!await ports.StageMarkerAsync(cancellationToken) || !await ports.PublishMarkerAsync(cancellationToken))
-                        return "webserver.config_elevation_required";
-                }
-                finally { await ports.CleanMarkerStageAsync(); }
+                case WebRootMarkerState.Conflict:
+                    return "webserver.ownership_conflict";
+                case WebRootMarkerState.Missing:
+                    try
+                    {
+                        if (!await ports.StageMarkerAsync(cancellationToken) || !await ports.PublishMarkerAsync(cancellationToken))
+                            return "webserver.config_elevation_required";
+                    }
+                    finally { await ports.CleanMarkerStageAsync(); }
+
+                    break;
             }
+
             foreach (var site in plan.Sites)
             {
                 cancellationToken.ThrowIfCancellationRequested();

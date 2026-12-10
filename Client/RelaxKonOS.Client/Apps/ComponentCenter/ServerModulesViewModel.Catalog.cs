@@ -183,9 +183,16 @@ public sealed partial class ServerModulesViewModel
                 {
                     OperationText += "\n" + DescribeOperation(recovered);
                     if (Pending(recovered)) { _operationId = recovered.OperationId; _operationPending = true; }
-                    if (recovered.State == ServerModuleOperationState.Failed || recovered.State == ServerModuleOperationState.Succeeded && MatchesTarget(original, recovered))
-                        references.Resolve(connectionId, actor, original.PlanId);
-                    else if (recovered.State == ServerModuleOperationState.Succeeded) Status = "module-effective-target-mismatch";
+                    switch (recovered.State)
+                    {
+                        case ServerModuleOperationState.Failed:
+                        case ServerModuleOperationState.Succeeded when MatchesTarget(original, recovered):
+                            references.Resolve(connectionId, actor, original.PlanId);
+                            break;
+                        case ServerModuleOperationState.Succeeded:
+                            Status = "module-effective-target-mismatch";
+                            break;
+                    }
                 }
                 else OperationText += $"\n{original.PlanId} · {LocalizedText.Get("server_modules.unsubmitted")}";
             }

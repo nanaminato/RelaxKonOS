@@ -175,16 +175,33 @@ public sealed class ClientPresentationPreferences : IDisposable, IRegistryAppear
     {
         if (!IsCurrent(entry.Address)) return;
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => OnRegistrySaved(entry)); return; }
-        if (entry.Scope == RegistryScope.Device && entry.Address.ScopeId == _session.CurrentDevice?.Id)
+        switch (entry.Scope)
         {
-            if (entry.Path == ClientPresentationPaths.Synchronization) { Synchronization = Patch(Synchronization, entry); ConfigurePolling(); }
-            else if (entry.Path == ClientPresentationPaths.Registry) Registry = Patch(Registry, entry);
-            else if (entry.Path == ClientPresentationPaths.Terminal) TerminalPadding = Patch(TerminalPadding, entry);
-            else return;
+            case RegistryScope.Device when (entry.Address.ScopeId == _session.CurrentDevice?.Id):
+            {
+                switch (entry.Path)
+                {
+                    case ClientPresentationPaths.Synchronization:
+                        Synchronization = Patch(Synchronization, entry); ConfigurePolling();
+                        break;
+                    case ClientPresentationPaths.Registry:
+                        Registry = Patch(Registry, entry);
+                        break;
+                    case ClientPresentationPaths.Terminal:
+                        TerminalPadding = Patch(TerminalPadding, entry);
+                        break;
+                    default:
+                        return;
+                }
+
+                break;
+            }
+            case RegistryScope.Workspace when (entry.Address.ScopeId == _session.CurrentWorkspace?.Id && entry.Path == "Workspace\\Terminal"):
+                Terminal = Patch(Terminal, entry);
+                break;
+            default:
+                return;
         }
-        else if (entry.Scope == RegistryScope.Workspace && entry.Address.ScopeId == _session.CurrentWorkspace?.Id && entry.Path == "Workspace\\Terminal")
-            Terminal = Patch(Terminal, entry);
-        else return;
         ++_generation;
         var key = (entry.Scope, entry.Address.ScopeId, entry.Path);
         if (_revisions.TryGetValue(key, out var previous) && entry.Revision > previous + 1)

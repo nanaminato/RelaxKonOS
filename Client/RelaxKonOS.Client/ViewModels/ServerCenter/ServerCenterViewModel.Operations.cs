@@ -153,47 +153,53 @@ public partial class ServerCenterViewModel
                 return;
             }
 
-            if (kind == ServerDeploymentKind.Rollback)
+            switch (kind)
             {
-                var before = await ExecuteReadOnlyAsync(session, tools, ServerDeploymentKind.Status, StatusOptions(probe.ExistingMode!.Value), cancellationToken, sudoPassword).ConfigureAwait(true);
-                if (before.State != ServerDeploymentState.Succeeded || before.Snapshot is not { Installed: true } reviewed ||
-                    reviewed.InstallationId != probe.ExistingInstallationId || reviewed.Mode != probe.ExistingMode ||
-                    string.IsNullOrWhiteSpace(reviewed.Version) || string.IsNullOrWhiteSpace(reviewed.PreviousVersion))
+                case ServerDeploymentKind.Rollback:
                 {
-                    ErrorMessage = T("server_center.rollback_unavailable", "Current and previous versions could not be verified. Refresh the installation and try again.");
-                    return;
+                    var before = await ExecuteReadOnlyAsync(session, tools, ServerDeploymentKind.Status, StatusOptions(probe.ExistingMode!.Value), cancellationToken, sudoPassword).ConfigureAwait(true);
+                    if (before.State != ServerDeploymentState.Succeeded || before.Snapshot is not { Installed: true } reviewed ||
+                        reviewed.InstallationId != probe.ExistingInstallationId || reviewed.Mode != probe.ExistingMode ||
+                        string.IsNullOrWhiteSpace(reviewed.Version) || string.IsNullOrWhiteSpace(reviewed.PreviousVersion))
+                    {
+                        ErrorMessage = T("server_center.rollback_unavailable", "Current and previous versions could not be verified. Refresh the installation and try again.");
+                        return;
+                    }
+                    var review = new ServerRollbackReview(target.DisplayName, reviewed.Version, reviewed.PreviousVersion);
+                    if (ConfirmRollbackAsync is not { } confirm || !await confirm(review).ConfigureAwait(true))
+                    {
+                        StatusMessage = T("server_center.rollback_cancelled", "Version restore canceled. No changes were made.");
+                        return;
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var after = await ExecuteReadOnlyAsync(session, tools, ServerDeploymentKind.Status, StatusOptions(probe.ExistingMode.Value), cancellationToken, sudoPassword).ConfigureAwait(true);
+                    if (after.State != ServerDeploymentState.Succeeded || SelectedHost?.HostId != target.HostId || after.Snapshot is not { Installed: true } current ||
+                        current.InstallationId != reviewed.InstallationId || current.Mode != reviewed.Mode ||
+                        current.Version != reviewed.Version || current.PreviousVersion != reviewed.PreviousVersion)
+                    {
+                        ErrorMessage = T("server_center.rollback_changed", "The installation or versions changed. Review the versions again before restoring.");
+                        return;
+                    }
+                    rollbackVersion = reviewed.PreviousVersion;
+                    break;
                 }
-                var review = new ServerRollbackReview(target.DisplayName, reviewed.Version, reviewed.PreviousVersion);
-                if (ConfirmRollbackAsync is not { } confirm || !await confirm(review).ConfigureAwait(true))
+                case ServerDeploymentKind.Configure:
                 {
-                    StatusMessage = T("server_center.rollback_cancelled", "Version restore canceled. No changes were made.");
-                    return;
+                    var fresh = await ExecuteReadOnlyAsync(session, tools, ServerDeploymentKind.Status, StatusOptions(probe.ExistingMode!.Value), cancellationToken, sudoPassword).ConfigureAwait(true);
+                    if (target.HostId != _reviewedConfigurationHostId || fresh.Snapshot is not { } current ||
+                        _reviewedConfiguration is not { } reviewed || current.InstallationId != reviewed.InstallationId ||
+                        current.Mode != reviewed.Mode || current.Version != reviewed.Version ||
+                        current.FileAccess != reviewed.FileAccess || !(current.FileRoots ?? []).SequenceEqual(reviewed.FileRoots ?? []) || current.AutoStart != reviewed.AutoStart || current.ListenUrl != reviewed.ListenUrl || current.GuardianEnabled != reviewed.GuardianEnabled ||
+                        current.InstallRoot != reviewed.InstallRoot || current.DataRoot != reviewed.DataRoot)
+                    {
+                        ErrorMessage = T("server_center.configuration_changed", "The installation changed. Refresh and review the settings again.");
+                        return;
+                    }
+
+                    break;
                 }
-                cancellationToken.ThrowIfCancellationRequested();
-                var after = await ExecuteReadOnlyAsync(session, tools, ServerDeploymentKind.Status, StatusOptions(probe.ExistingMode.Value), cancellationToken, sudoPassword).ConfigureAwait(true);
-                if (after.State != ServerDeploymentState.Succeeded || SelectedHost?.HostId != target.HostId || after.Snapshot is not { Installed: true } current ||
-                    current.InstallationId != reviewed.InstallationId || current.Mode != reviewed.Mode ||
-                    current.Version != reviewed.Version || current.PreviousVersion != reviewed.PreviousVersion)
-                {
-                    ErrorMessage = T("server_center.rollback_changed", "The installation or versions changed. Review the versions again before restoring.");
-                    return;
-                }
-                rollbackVersion = reviewed.PreviousVersion;
             }
 
-            if (kind == ServerDeploymentKind.Configure)
-            {
-                var fresh = await ExecuteReadOnlyAsync(session, tools, ServerDeploymentKind.Status, StatusOptions(probe.ExistingMode!.Value), cancellationToken, sudoPassword).ConfigureAwait(true);
-                if (target.HostId != _reviewedConfigurationHostId || fresh.Snapshot is not { } current ||
-                    _reviewedConfiguration is not { } reviewed || current.InstallationId != reviewed.InstallationId ||
-                    current.Mode != reviewed.Mode || current.Version != reviewed.Version ||
-                    current.FileAccess != reviewed.FileAccess || !(current.FileRoots ?? []).SequenceEqual(reviewed.FileRoots ?? []) || current.AutoStart != reviewed.AutoStart || current.ListenUrl != reviewed.ListenUrl || current.GuardianEnabled != reviewed.GuardianEnabled ||
-                    current.InstallRoot != reviewed.InstallRoot || current.DataRoot != reviewed.DataRoot)
-                {
-                    ErrorMessage = T("server_center.configuration_changed", "The installation changed. Refresh and review the settings again.");
-                    return;
-                }
-            }
             var operationMode = recovering ? ServerInstallMode.LinuxSystem : probe.ExistingMode!.Value;
             var rotateCertificate = kind == ServerDeploymentKind.Repair && !recovering && RepairLanCertificate;
             if (rotateCertificate && (operationMode == ServerInstallMode.LinuxUser ||
@@ -260,27 +266,29 @@ public partial class ServerCenterViewModel
                 ErrorMessage = T("server_center.maintenance_verification_failed", "The host state after the operation does not confirm success. Check the operation record.");
                 return;
             }
-            if (kind == ServerDeploymentKind.Rollback &&
-                (status.Snapshot.Version != rollbackVersion || status.Snapshot.InstallationId != request.Options!.ExpectedInstallationId))
+            switch (kind)
             {
-                ErrorMessage = T("server_center.maintenance_verification_failed", "The host state after the operation does not confirm success. Check the operation record.");
-                return;
-            }
-            if (kind == ServerDeploymentKind.Configure &&
-                (status.Snapshot.InstallationId != request.Options!.ExpectedInstallationId ||
-                 status.Snapshot.GuardianEnabled != request.Options.GuardianEnabled ||
-                 request.Options.AutoStart.HasValue && status.Snapshot.AutoStart != request.Options.AutoStart ||
-                 request.Options.FileAccess.HasValue && status.Snapshot.FileAccess != request.Options.FileAccess ||
-                 request.Options.FileAccess == ServerFileAccessScope.Whitelist &&
+                case ServerDeploymentKind.Rollback when
+                    (status.Snapshot.Version != rollbackVersion || status.Snapshot.InstallationId != request.Options!.ExpectedInstallationId):
+                    ErrorMessage = T("server_center.maintenance_verification_failed", "The host state after the operation does not confirm success. Check the operation record.");
+                    return;
+                case ServerDeploymentKind.Configure when
+                    (status.Snapshot.InstallationId != request.Options!.ExpectedInstallationId ||
+                     status.Snapshot.GuardianEnabled != request.Options.GuardianEnabled ||
+                     request.Options.AutoStart.HasValue && status.Snapshot.AutoStart != request.Options.AutoStart ||
+                     request.Options.FileAccess.HasValue && status.Snapshot.FileAccess != request.Options.FileAccess ||
+                     request.Options.FileAccess == ServerFileAccessScope.Whitelist &&
                      !(status.Snapshot.FileRoots ?? []).SequenceEqual(request.Options.FileRoots ?? []) ||
-                 !Uri.TryCreate(status.Snapshot.ListenUrl, UriKind.Absolute, out var configuredEndpoint) ||
-                 configuredEndpoint.Port != request.Options.ServerPort ||
-                 configuredEndpoint.Host != (request.Options.Network == ServerNetworkProfile.Lan ? "0.0.0.0" : "127.0.0.1")))
-            {
-                ErrorMessage = T("server_center.maintenance_verification_failed", "The host state after the operation does not confirm success. Check the operation record.");
-                return;
+                     !Uri.TryCreate(status.Snapshot.ListenUrl, UriKind.Absolute, out var configuredEndpoint) ||
+                     configuredEndpoint.Port != request.Options.ServerPort ||
+                     configuredEndpoint.Host != (request.Options.Network == ServerNetworkProfile.Lan ? "0.0.0.0" : "127.0.0.1")):
+                    ErrorMessage = T("server_center.maintenance_verification_failed", "The host state after the operation does not confirm success. Check the operation record.");
+                    return;
+                case ServerDeploymentKind.Configure:
+                    ConfigurationApplied?.Invoke();
+                    break;
             }
-            if (kind == ServerDeploymentKind.Configure) ConfigurationApplied?.Invoke();
+
             StatusMessage = kind switch
             {
                 ServerDeploymentKind.Firewall => T("server_center.firewall_completed", "Managed Server firewall operation completed; other host rules were retained."),
@@ -291,8 +299,15 @@ public partial class ServerCenterViewModel
                 ServerDeploymentKind.Uninstall => T("server_center.uninstall_deleted_succeeded", "The server and managed data were uninstalled."),
                 _ => receipt.SafeMessage ?? T("server_center.operation_succeeded", "The server operation completed.")
             };
-            if (receipt.Result?.FirewallStatus == "disabled") StatusMessage += " " + T("server_center.firewall_disabled", "The host firewall is disabled; no rule was added.");
-            if (receipt.Result?.FirewallStatus == "ruleAdded") StatusMessage += " " + T("server_center.firewall_added", "The server TCP port firewall rule was added.");
+            switch (receipt.Result?.FirewallStatus)
+            {
+                case "disabled":
+                    StatusMessage += " " + T("server_center.firewall_disabled", "The host firewall is disabled; no rule was added.");
+                    break;
+                case "ruleAdded":
+                    StatusMessage += " " + T("server_center.firewall_added", "The server TCP port firewall rule was added.");
+                    break;
+            }
         }
         catch (ServerCenterHostKeyRejectedException rejected)
         {

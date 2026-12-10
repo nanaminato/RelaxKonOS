@@ -217,8 +217,15 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
     partial void OnIsAutoRefreshChanged(bool value)
     {
-        if (value && ActiveTab == TaskManagerTab.Processes && !_processTimer.IsEnabled) _processTimer.Start();
-        else if (!value && _processTimer.IsEnabled) _processTimer.Stop();
+        switch (value)
+        {
+            case true when ActiveTab == TaskManagerTab.Processes && !_processTimer.IsEnabled:
+                _processTimer.Start();
+                break;
+            case false when _processTimer.IsEnabled:
+                _processTimer.Stop();
+                break;
+        }
     }
 
     partial void OnProcessFilterChanged(string value) => RebuildFilteredProcesses(SelectedProcess);
@@ -381,8 +388,17 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
     private void ApplySnapshot(PerformanceRealtimeSnapshotDto snapshot, bool resetHistory)
     {
-        if (!resetHistory && snapshot.Sequence <= _lastSequence) return;
-        if (resetHistory) { foreach (var item in PerformanceItems) item.ClearHistory(); _lastSequence = 0; }
+        switch (resetHistory)
+        {
+            case false when snapshot.Sequence <= _lastSequence:
+                return;
+            case true:
+            {
+                foreach (var item in PerformanceItems) item.ClearHistory(); _lastSequence = 0;
+                break;
+            }
+        }
+
         _lastSequence = Math.Max(_lastSequence, snapshot.Sequence);
         Snapshot = snapshot;
         foreach (var item in PerformanceItems) UpdateItem(item, snapshot);

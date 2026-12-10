@@ -25,83 +25,87 @@ internal static class ModulePackageMaintenanceCommand
             || !Path.IsPathFullyQualified(root) || !Directory.Exists(root)) throw new ModulePackageException("module-package-command-invalid");
         root = Path.GetFullPath(root);
         var identity = ModuleManagementStore.ReadRecoveryReport(root);
-        if (command == "host-probe")
+        switch (command)
         {
-            if (values.Count is < 3 or > 5 || !values.TryGetValue("--package-root", out var packageRoot)
-                || !values.TryGetValue("--module-id", out var hostModuleId)
-                || !Path.IsPathFullyQualified(packageRoot) || !Directory.Exists(packageRoot)
-                || !ModulePackageHostConfiguration.Identifier(hostModuleId))
-                throw new ModulePackageException("module-package-command-invalid");
-            if (!AuthMaintenanceCommand.IsAdministrator())
-                throw new ModulePackageException("module-package-local-administrator-required");
-            var dataPath = values.TryGetValue("--data-path", out var configuredData)
-                ? Path.GetFullPath(configuredData) : Path.Combine(root, "data", "module-data", hostModuleId);
-            values.TryGetValue("--host-executable", out var hostExecutable);
-            await using var client = new ModuleHostProcessClient(packageRoot, hostModuleId, dataPath, hostExecutable);
-            var ready = await client.StartAsync();
-            var health = await client.HealthAsync();
-            await client.ShutdownAsync();
-            Console.WriteLine(JsonSerializer.Serialize(new { hostProbe = true, ready, health }, ModulePackageJson.Options));
-            return health.Healthy ? 0 : 1;
+            case "host-probe":
+            {
+                if (values.Count is < 3 or > 5 || !values.TryGetValue("--package-root", out var packageRoot)
+                                               || !values.TryGetValue("--module-id", out var hostModuleId)
+                                               || !Path.IsPathFullyQualified(packageRoot) || !Directory.Exists(packageRoot)
+                                               || !ModulePackageHostConfiguration.Identifier(hostModuleId))
+                    throw new ModulePackageException("module-package-command-invalid");
+                if (!AuthMaintenanceCommand.IsAdministrator())
+                    throw new ModulePackageException("module-package-local-administrator-required");
+                var dataPath = values.TryGetValue("--data-path", out var configuredData)
+                    ? Path.GetFullPath(configuredData) : Path.Combine(root, "data", "module-data", hostModuleId);
+                values.TryGetValue("--host-executable", out var hostExecutable);
+                await using var client = new ModuleHostProcessClient(packageRoot, hostModuleId, dataPath, hostExecutable);
+                var ready = await client.StartAsync();
+                var health = await client.HealthAsync();
+                await client.ShutdownAsync();
+                Console.WriteLine(JsonSerializer.Serialize(new { hostProbe = true, ready, health }, ModulePackageJson.Options));
+                return health.Healthy ? 0 : 1;
+            }
+            case "catalog-status":
+            {
+                if (values.Count != 1) throw new ModulePackageException("module-package-command-invalid");
+                var state = ModulePackageCatalogStore.Read(root, identity.ServiceId);
+                Console.WriteLine(JsonSerializer.Serialize(new { readOnly = true, state.ServiceId, state.Revision,
+                    observationScope = "persisted-catalogs", sources = state.Sources.Select(p => new {
+                        sourceId = p.Key, p.Value.History.Sequence, p.Value.History.PolicyRevision }) }, ModulePackageJson.Options));
+                return 0;
+            }
+            case "list-installed":
+            {
+                if (values.Count != 1) throw new ModulePackageException("module-package-command-invalid");
+                Console.WriteLine(JsonSerializer.Serialize(new { readOnly = true,
+                    modules = InstalledModuleStore.Read(root) }, ModulePackageJson.Options));
+                return 0;
+            }
+            case "list-versions":
+            {
+                if (values.Count != 2 || !values.TryGetValue("--module-id", out var moduleId))
+                    throw new ModulePackageException("module-package-command-invalid");
+                Console.WriteLine(JsonSerializer.Serialize(new { readOnly = true, moduleId,
+                    versions = InstalledModuleStore.ReadVersions(root, moduleId) }, ModulePackageJson.Options));
+                return 0;
+            }
+            case "list-package-operations":
+            {
+                if (values.Count != 1) throw new ModulePackageException("module-package-command-invalid");
+                Console.WriteLine(JsonSerializer.Serialize(new { readOnly = true,
+                    operations = ModulePackageOperationStore.Read(root) }, ModulePackageJson.Options));
+                return 0;
+            }
+            case "rollback-installed":
+            {
+                if (values.Count != 3 || !values.TryGetValue("--module-id", out var moduleId)
+                                      || !values.TryGetValue("--version", out var version))
+                    throw new ModulePackageException("module-package-command-invalid");
+                if (!AuthMaintenanceCommand.IsAdministrator())
+                    throw new ModulePackageException("module-package-local-administrator-required");
+                using var hostLock = AcquireHostLock(root);
+                var previous = InstalledModuleStore.Read(root).SingleOrDefault(module => module.ModuleId == moduleId);
+                var rollbackHost = CreateHostBuilder(root);
+                using var rollbackConfiguration = (IDisposable)rollbackHost.Configuration;
+                var record = await InstalledModuleInstaller.RollbackAsync(root, rollbackHost.Configuration, moduleId, version);
+                var operation = ModulePackageOperationStore.Record(root, "rollback", record, previous?.Version, DateTimeOffset.UtcNow);
+                Console.WriteLine(JsonSerializer.Serialize(new { rolledBack = true, effective = false,
+                    operationId = operation.OperationId, record }, ModulePackageJson.Options));
+                return 0;
+            }
+            case "remove-installed":
+            {
+                if (values.Count != 2 || !values.TryGetValue("--module-id", out var moduleId))
+                    throw new ModulePackageException("module-package-command-invalid");
+                if (!AuthMaintenanceCommand.IsAdministrator())
+                    throw new ModulePackageException("module-package-local-administrator-required");
+                RemoveInstalledOffline(root, moduleId);
+                Console.WriteLine(JsonSerializer.Serialize(new { removed = true, moduleId, filesPreserved = true }, ModulePackageJson.Options));
+                return 0;
+            }
         }
-        if (command == "catalog-status")
-        {
-            if (values.Count != 1) throw new ModulePackageException("module-package-command-invalid");
-            var state = ModulePackageCatalogStore.Read(root, identity.ServiceId);
-            Console.WriteLine(JsonSerializer.Serialize(new { readOnly = true, state.ServiceId, state.Revision,
-                observationScope = "persisted-catalogs", sources = state.Sources.Select(p => new {
-                    sourceId = p.Key, p.Value.History.Sequence, p.Value.History.PolicyRevision }) }, ModulePackageJson.Options));
-            return 0;
-        }
-        if (command == "list-installed")
-        {
-            if (values.Count != 1) throw new ModulePackageException("module-package-command-invalid");
-            Console.WriteLine(JsonSerializer.Serialize(new { readOnly = true,
-                modules = InstalledModuleStore.Read(root) }, ModulePackageJson.Options));
-            return 0;
-        }
-        if (command == "list-versions")
-        {
-            if (values.Count != 2 || !values.TryGetValue("--module-id", out var moduleId))
-                throw new ModulePackageException("module-package-command-invalid");
-            Console.WriteLine(JsonSerializer.Serialize(new { readOnly = true, moduleId,
-                versions = InstalledModuleStore.ReadVersions(root, moduleId) }, ModulePackageJson.Options));
-            return 0;
-        }
-        if (command == "list-package-operations")
-        {
-            if (values.Count != 1) throw new ModulePackageException("module-package-command-invalid");
-            Console.WriteLine(JsonSerializer.Serialize(new { readOnly = true,
-                operations = ModulePackageOperationStore.Read(root) }, ModulePackageJson.Options));
-            return 0;
-        }
-        if (command == "rollback-installed")
-        {
-            if (values.Count != 3 || !values.TryGetValue("--module-id", out var moduleId)
-                || !values.TryGetValue("--version", out var version))
-                throw new ModulePackageException("module-package-command-invalid");
-            if (!AuthMaintenanceCommand.IsAdministrator())
-                throw new ModulePackageException("module-package-local-administrator-required");
-            using var hostLock = AcquireHostLock(root);
-            var previous = InstalledModuleStore.Read(root).SingleOrDefault(module => module.ModuleId == moduleId);
-            var rollbackHost = CreateHostBuilder(root);
-            using var rollbackConfiguration = (IDisposable)rollbackHost.Configuration;
-            var record = await InstalledModuleInstaller.RollbackAsync(root, rollbackHost.Configuration, moduleId, version);
-            var operation = ModulePackageOperationStore.Record(root, "rollback", record, previous?.Version, DateTimeOffset.UtcNow);
-            Console.WriteLine(JsonSerializer.Serialize(new { rolledBack = true, effective = false,
-                operationId = operation.OperationId, record }, ModulePackageJson.Options));
-            return 0;
-        }
-        if (command == "remove-installed")
-        {
-            if (values.Count != 2 || !values.TryGetValue("--module-id", out var moduleId))
-                throw new ModulePackageException("module-package-command-invalid");
-            if (!AuthMaintenanceCommand.IsAdministrator())
-                throw new ModulePackageException("module-package-local-administrator-required");
-            RemoveInstalledOffline(root, moduleId);
-            Console.WriteLine(JsonSerializer.Serialize(new { removed = true, moduleId, filesPreserved = true }, ModulePackageJson.Options));
-            return 0;
-        }
+
         var installing = command == "install-package";
         var accepting = command == "accept-catalog";
         var refreshing = command == "refresh-catalog";
@@ -121,6 +125,7 @@ internal static class ModulePackageMaintenanceCommand
         if ((accepting || refreshing) && values.TryGetValue("--service-id", out var requestedServiceId)
             && requestedServiceId != identity.ServiceId)
             throw new ModulePackageException("module-package-service-mismatch");
+
         var sourceId = values["--source-id"];
         if (!ModulePackageHostConfiguration.Identifier(sourceId))
             throw new ModulePackageException("module-package-source-invalid");

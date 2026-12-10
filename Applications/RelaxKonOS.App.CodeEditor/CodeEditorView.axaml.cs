@@ -103,20 +103,20 @@ public partial class CodeEditorView : UserControl
     private async void ProjectTree_KeyDown(object? sender, KeyEventArgs e)
     {
         if (_viewModel?.SelectedFolderNode is not { IsPlaceholder: false } node) return;
-        if (e.Key == Key.Enter && !node.IsDirectory)
+        switch (e.Key)
         {
-            await _viewModel.OpenPathAsync(node.Path);
-            e.Handled = true;
-        }
-        else if (e.Key == Key.F2 && !node.IsWorkspaceRoot)
-        {
-            await _viewModel.PerformTreeActionAsync(node, EditorTreeAction.Rename);
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Delete && !node.IsWorkspaceRoot)
-        {
-            await _viewModel.PerformTreeActionAsync(node, EditorTreeAction.Delete);
-            e.Handled = true;
+            case Key.Enter when !node.IsDirectory:
+                await _viewModel.OpenPathAsync(node.Path);
+                e.Handled = true;
+                break;
+            case Key.F2 when !node.IsWorkspaceRoot:
+                await _viewModel.PerformTreeActionAsync(node, EditorTreeAction.Rename);
+                e.Handled = true;
+                break;
+            case Key.Delete when !node.IsWorkspaceRoot:
+                await _viewModel.PerformTreeActionAsync(node, EditorTreeAction.Delete);
+                e.Handled = true;
+                break;
         }
     }
 
@@ -160,18 +160,24 @@ public partial class CodeEditorView : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs eventArgs)
     {
-        if (eventArgs.PropertyName is nameof(CodeEditorViewModel.Text) or nameof(CodeEditorViewModel.ActiveDocument))
-            SyncTextDocument();
-        else if ((eventArgs.PropertyName == nameof(CodeEditorViewModel.IsReadOnly)
-            || eventArgs.PropertyName == nameof(CodeEditorViewModel.IsTextDocument)) && _viewModel is not null)
+        switch (eventArgs.PropertyName)
         {
-            Editor.IsReadOnly = _viewModel.IsReadOnly || !_viewModel.IsTextDocument;
-            if (!_viewModel.IsTextDocument) _searchPanel.Close();
+            case nameof(CodeEditorViewModel.Text) or nameof(CodeEditorViewModel.ActiveDocument):
+                SyncTextDocument();
+                break;
+            case nameof(CodeEditorViewModel.IsReadOnly) or nameof(CodeEditorViewModel.IsTextDocument) when _viewModel is not null:
+            {
+                Editor.IsReadOnly = _viewModel.IsReadOnly || !_viewModel.IsTextDocument;
+                if (!_viewModel.IsTextDocument) _searchPanel.Close();
+                break;
+            }
+            case nameof(CodeEditorViewModel.CurrentPath):
+                UpdateSyntaxHighlighting(_viewModel?.CurrentPath);
+                break;
+            case nameof(CodeEditorViewModel.IsSidebarVisible) when _viewModel is not null:
+                UpdateSidebarLayout(_viewModel.IsSidebarVisible);
+                break;
         }
-        else if (eventArgs.PropertyName == nameof(CodeEditorViewModel.CurrentPath))
-            UpdateSyntaxHighlighting(_viewModel?.CurrentPath);
-        else if (eventArgs.PropertyName == nameof(CodeEditorViewModel.IsSidebarVisible) && _viewModel is not null)
-            UpdateSidebarLayout(_viewModel.IsSidebarVisible);
     }
 
     private void OnEditorTextChanged(object? sender, EventArgs eventArgs)

@@ -78,19 +78,49 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
         try
         {
             if (IsActive) return;
-            // Retain the key after an uncertain response; retry can never start a duplicate installer.
-            if (options is ManagedRuntimeInstallationRequest { Plan: { } runtimePlan }) pendingKey = runtimePlan.Request.IdempotencyKey;
-            else if (options is ManagedRuntimeInstallationRequest { FrozenPackage: { } runtimePackage }) pendingKey = runtimePackage.Request.IdempotencyKey;
-            else if (options is MihomoInstallationRequest { FrozenPackage: { } mihomoPackage }) pendingKey = mihomoPackage.Request.IdempotencyKey;
-            if (options is MihomoInstallationRequest { Plan: { } mihomoPlan }) pendingKey = mihomoPlan.Request.IdempotencyKey;
-            else if (options is NginxInstallationRequest { FrozenPackage: { } package }) pendingKey = package.Request.IdempotencyKey;
-            else if (options is FrpInstallationRequest { FrozenArchive: { } bundle }) pendingKey = bundle.Request.IdempotencyKey;
-            else if (options is RelaxKonOS.Protocol.Databases.PostgreSqlInstallationRequest { FrozenPackage: { } postgresql }) pendingKey = postgresql.Request.IdempotencyKey;
-            else if (options is SquidInstallationRequest { FrozenPackage: { } squid }) pendingKey = squid.Request.IdempotencyKey;
-            else if (options is SmbInstallationRequest { FrozenPackage: { } samba }) pendingKey = samba.Request.IdempotencyKey;
-            else if (options is DockerInstallationRequest { FrozenPackage: { } docker }) pendingKey = docker.Request.IdempotencyKey;
-            else if (options is TailscaleInstallationRequest { FrozenPackage: { } tailscale }) pendingKey = tailscale.Request.IdempotencyKey;
-            else pendingKey ??= Guid.NewGuid().ToString("N");
+            switch (options)
+            {
+                // Retain the key after an uncertain response; retry can never start a duplicate installer.
+                case ManagedRuntimeInstallationRequest { Plan: { } runtimePlan }:
+                    pendingKey = runtimePlan.Request.IdempotencyKey;
+                    break;
+                case ManagedRuntimeInstallationRequest { FrozenPackage: { } runtimePackage }:
+                    pendingKey = runtimePackage.Request.IdempotencyKey;
+                    break;
+                case MihomoInstallationRequest { FrozenPackage: { } mihomoPackage }:
+                    pendingKey = mihomoPackage.Request.IdempotencyKey;
+                    break;
+            }
+            switch (options)
+            {
+                case MihomoInstallationRequest { Plan: { } mihomoPlan }:
+                    pendingKey = mihomoPlan.Request.IdempotencyKey;
+                    break;
+                case NginxInstallationRequest { FrozenPackage: { } package }:
+                    pendingKey = package.Request.IdempotencyKey;
+                    break;
+                case FrpInstallationRequest { FrozenArchive: { } bundle }:
+                    pendingKey = bundle.Request.IdempotencyKey;
+                    break;
+                case RelaxKonOS.Protocol.Databases.PostgreSqlInstallationRequest { FrozenPackage: { } postgresql }:
+                    pendingKey = postgresql.Request.IdempotencyKey;
+                    break;
+                case SquidInstallationRequest { FrozenPackage: { } squid }:
+                    pendingKey = squid.Request.IdempotencyKey;
+                    break;
+                case SmbInstallationRequest { FrozenPackage: { } samba }:
+                    pendingKey = samba.Request.IdempotencyKey;
+                    break;
+                case DockerInstallationRequest { FrozenPackage: { } docker }:
+                    pendingKey = docker.Request.IdempotencyKey;
+                    break;
+                case TailscaleInstallationRequest { FrozenPackage: { } tailscale }:
+                    pendingKey = tailscale.Request.IdempotencyKey;
+                    break;
+                default:
+                    pendingKey ??= Guid.NewGuid().ToString("N");
+                    break;
+            }
             InstallationOperationDto? submitted;
             try { submitted = await client.StartAsync(service, kind, options, pendingKey, lifetime.Token); }
             catch (InstallationApiException error) when (error.ProblemCode == "elevation-required")

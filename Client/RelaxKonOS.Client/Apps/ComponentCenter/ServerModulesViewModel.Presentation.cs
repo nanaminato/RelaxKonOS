@@ -227,9 +227,16 @@ public sealed partial class ServerModulesViewModel
     internal static (LocalizedStatus Text, string Tone) DescribeModule(ServerModuleDto module)
     {
         if (module.RecoveryState == "host-recovery") return (LocalizedStatus.Key("server_modules.state.recovery"), "warn");
-        if (!module.DesiredEnabled && !module.EffectiveEnabled) return (LocalizedStatus.Key("server_modules.state.disabled"), "idle");
-        if (module.DesiredEnabled && !module.EffectiveEnabled) return (LocalizedStatus.Key("server_modules.state.pending_enable"), "warn");
-        if (!module.DesiredEnabled && module.EffectiveEnabled) return (LocalizedStatus.Key("server_modules.state.pending_disable"), "warn");
+        switch (module.DesiredEnabled)
+        {
+            case false when !module.EffectiveEnabled:
+                return (LocalizedStatus.Key("server_modules.state.disabled"), "idle");
+            case true when !module.EffectiveEnabled:
+                return (LocalizedStatus.Key("server_modules.state.pending_enable"), "warn");
+            case false when module.EffectiveEnabled:
+                return (LocalizedStatus.Key("server_modules.state.pending_disable"), "warn");
+        }
+
         if (module.RestartRequired) return (LocalizedStatus.Key("server_modules.state.pending_restart"), "warn");
         return module.Residency?.State switch
         {

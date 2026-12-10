@@ -13,8 +13,13 @@ internal static class FileOperationRename
         {
             if (MoveFileEx(source, destination, replace ? 1u : 0u)) return true;
             error = Marshal.GetLastPInvokeError();
-            if (error == 17) return false; // ERROR_NOT_SAME_DEVICE: use the cancellable stream path.
-            if (error == 5) throw new UnauthorizedAccessException(new Win32Exception(error).Message);
+            switch (error)
+            {
+                case 17:
+                    return false; // ERROR_NOT_SAME_DEVICE: use the cancellable stream path.
+                case 5:
+                    throw new UnauthorizedAccessException(new Win32Exception(error).Message);
+            }
         }
         else if (OperatingSystem.IsLinux())
         {
@@ -27,8 +32,13 @@ internal static class FileOperationRename
                     return true;
                 }
                 error = Marshal.GetLastPInvokeError();
-                if (error is 18 or 22 or 38 or 95) return false; // Cross-device or unavailable rename flags.
-                if (error is 1 or 13) throw new UnauthorizedAccessException(new Win32Exception(error).Message);
+                switch (error)
+                {
+                    case 18 or 22 or 38 or 95:
+                        return false; // Cross-device or unavailable rename flags.
+                    case 1 or 13:
+                        throw new UnauthorizedAccessException(new Win32Exception(error).Message);
+                }
             }
             catch (EntryPointNotFoundException) { return false; }
         }

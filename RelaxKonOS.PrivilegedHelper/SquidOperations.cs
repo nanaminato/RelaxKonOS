@@ -54,9 +54,14 @@ internal static partial class SquidOperations
                 : Failure("squid.platform.unsupported", PrivilegedProblemCode.UnsupportedOperation);
         try
         {
-            if (request.Operation == PrivilegedOperationKind.SquidStatus) return Json(await StatusAsync());
-            if (request.Operation == PrivilegedOperationKind.SquidAccountsRead)
-                return Json((await ReadAccountsAsync()).Select(account => new SquidAccount(account.Username, account.Enabled)).ToArray());
+            switch (request.Operation)
+            {
+                case PrivilegedOperationKind.SquidStatus:
+                    return Json(await StatusAsync());
+                case PrivilegedOperationKind.SquidAccountsRead:
+                    return Json((await ReadAccountsAsync()).Select(account => new SquidAccount(account.Username, account.Enabled)).ToArray());
+            }
+
             if (!File.Exists(Binary) || !File.Exists(Systemctl)) return Failure("squid.runtime.unavailable", PrivilegedProblemCode.UnsupportedOperation);
             EnsurePlainProtectedPath(DirectoryPath);
             if (!System.IO.Directory.Exists(DirectoryPath)) return Failure("squid.configuration_directory.missing");

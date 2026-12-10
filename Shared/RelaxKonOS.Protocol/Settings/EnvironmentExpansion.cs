@@ -29,25 +29,32 @@ public static class EnvironmentExpansion
                 if (++work > 65536) { warnings.Add("settings.environment.expansion_work_limit"); break; }
                 var start = i;
                 string? name = null;
-                if (windows && source[i] == '%')
+                switch (windows)
                 {
-                    var end = source.IndexOf('%', i + 1);
-                    if (end > i + 1) { name = source[(i + 1)..end]; i = end + 1; }
-                }
-                else if (!windows && source[i] == '$')
-                {
-                    if (i + 1 < source.Length && source[i + 1] == '{')
+                    case true when source[i] == '%':
                     {
-                        var end = source.IndexOf('}', i + 2);
-                        if (end > i + 2 && EnvironmentValidation.IsValidName(source[(i + 2)..end], false))
-                        { name = source[(i + 2)..end]; i = end + 1; }
+                        var end = source.IndexOf('%', i + 1);
+                        if (end > i + 1) { name = source[(i + 1)..end]; i = end + 1; }
+
+                        break;
                     }
-                    else
+                    case false when source[i] == '$':
                     {
-                        var end = i + 1;
-                        while (end < source.Length && (char.IsAsciiLetterOrDigit(source[end]) || source[end] == '_')) end++;
-                        if (end > i + 1 && EnvironmentValidation.IsValidName(source[(i + 1)..end], false))
-                        { name = source[(i + 1)..end]; i = end; }
+                        if (i + 1 < source.Length && source[i + 1] == '{')
+                        {
+                            var end = source.IndexOf('}', i + 2);
+                            if (end > i + 2 && EnvironmentValidation.IsValidName(source[(i + 2)..end], false))
+                            { name = source[(i + 2)..end]; i = end + 1; }
+                        }
+                        else
+                        {
+                            var end = i + 1;
+                            while (end < source.Length && (char.IsAsciiLetterOrDigit(source[end]) || source[end] == '_')) end++;
+                            if (end > i + 1 && EnvironmentValidation.IsValidName(source[(i + 1)..end], false))
+                            { name = source[(i + 1)..end]; i = end; }
+                        }
+
+                        break;
                     }
                 }
                 if (name is not null) referenced.Add(name);

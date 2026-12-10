@@ -568,23 +568,23 @@ public sealed class WindowManager : IWindowManager
             ? previousState
             : WindowState.Normal;
         SetState(window, restoredState);
-        if (restoredState == WindowState.FullScreen)
+        switch (restoredState)
         {
-            MoveToHost(window, GetFullScreenHost());
-            window.Info.Bounds = GetFullScreenBounds();
-            window.View.ApplyBounds(window.Info.Bounds);
-        }
-        else if (restoredState == WindowState.Maximized)
-        {
-            MoveToHost(window, GetRegularHost());
-            window.Info.Bounds = _hostBounds;
-            window.View.ApplyBounds(_hostBounds);
-        }
-        else
-        {
-            MoveToHost(window, GetRegularHost());
-            window.Info.Bounds = window.Info.RestoreBounds;
-            window.View.ApplyBounds(window.Info.RestoreBounds);
+            case WindowState.FullScreen:
+                MoveToHost(window, GetFullScreenHost());
+                window.Info.Bounds = GetFullScreenBounds();
+                window.View.ApplyBounds(window.Info.Bounds);
+                break;
+            case WindowState.Maximized:
+                MoveToHost(window, GetRegularHost());
+                window.Info.Bounds = _hostBounds;
+                window.View.ApplyBounds(_hostBounds);
+                break;
+            default:
+                MoveToHost(window, GetRegularHost());
+                window.Info.Bounds = window.Info.RestoreBounds;
+                window.View.ApplyBounds(window.Info.RestoreBounds);
+                break;
         }
         Focus(window);
         UpdateFullScreenHostInteractivity();
@@ -730,27 +730,25 @@ public sealed class WindowManager : IWindowManager
 
     private void HandleWindowKeyDown(ManagedWindow window, RemoteKeyEventArgs e)
     {
-        // Keep the conventional desktop close gesture available to every managed application.
-        // Dialogs retain their existing Escape-to-cancel behavior below; Alt+F4 closes the
-        // focused managed surface in the same way as its title-bar close button.
-        if (!e.IsRepeat
-            && e.Key == new RemoteKey("F4")
-            && e.Modifiers == RemoteKeyModifiers.Alt)
+        switch (e.IsRepeat)
         {
-            Close(window);
-            e.Handled = true;
-            return;
-        }
-
-        // The window menu is a host gesture, so the platform's keyboard route to it stays open even
-        // when the application's own content has taken the pointer and every other key.
-        if (!e.IsRepeat
-            && e.Key == RemoteKey.Space
-            && e.Modifiers == RemoteKeyModifiers.Alt)
-        {
-            window.View.OpenWindowMenu();
-            e.Handled = true;
-            return;
+            // Keep the conventional desktop close gesture available to every managed application.
+            // Dialogs retain their existing Escape-to-cancel behavior below; Alt+F4 closes the
+            // focused managed surface in the same way as its title-bar close button.
+            case false
+                when e.Key == new RemoteKey("F4")
+                     && e.Modifiers == RemoteKeyModifiers.Alt:
+                Close(window);
+                e.Handled = true;
+                return;
+            // The window menu is a host gesture, so the platform's keyboard route to it stays open even
+            // when the application's own content has taken the pointer and every other key.
+            case false
+                when e.Key == RemoteKey.Space
+                     && e.Modifiers == RemoteKeyModifiers.Alt:
+                window.View.OpenWindowMenu();
+                e.Handled = true;
+                return;
         }
 
         if (e.Key != RemoteKey.Escape)

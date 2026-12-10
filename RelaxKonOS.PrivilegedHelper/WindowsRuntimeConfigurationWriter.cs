@@ -149,9 +149,16 @@ internal static class WindowsRuntimeConfigurationWriter
             if (escape) { token.Append(value); escape = false; continue; }
             if (value == '\\') { escape = true; continue; }
             if (quote != '\0') { if (value == quote) quote = '\0'; else token.Append(value); continue; }
-            if (value is '\'' or '"') { quote = value; continue; }
-            if (value == '#') { Flush(); comment = true; continue; }
-            if (value is ';' or '{' or '}') { Check(); continue; }
+            switch (value)
+            {
+                case '\'' or '"':
+                    quote = value; continue;
+                case '#':
+                    Flush(); comment = true; continue;
+                case ';' or '{' or '}':
+                    Check(); continue;
+            }
+
             if (char.IsWhiteSpace(value)) Flush(); else token.Append(value);
         }
         if (escape || quote != '\0' || token.Length > 0 || directive.Count > 0) throw new UnauthorizedAccessException();

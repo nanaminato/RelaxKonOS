@@ -49,26 +49,31 @@ public sealed class MihomoDirectSettingsCompensationService(IProxyPlatformPaths 
                 || await controller.GetTunEnabledAsync(ct) is not { Succeeded: true, Value: false })
                 throw new RuntimeLifecycleException("runtime.direct_compensation_unavailable");
 
-            if (direct.Compensation is null)
+            switch (direct.Compensation)
             {
-                await VerifyYamlAsync(direct.CandidateIdentity, ct);
-                ct.ThrowIfCancellationRequested();
-                state = await store.AdvanceDirectCompensationUnderGateAsync(state, MihomoDirectCompensationStage.ReloadDispatched);
-                direct = state.DirectReload!;
-                await store.RestoreDirectCompensationConfigurationUnderGateAsync(direct);
-                if (await controller.ReloadAsync(CancellationToken.None) is not null)
-                    return Pending(direct.Compensation!.Id);
-                state = await store.AdvanceDirectCompensationUnderGateAsync(state, MihomoDirectCompensationStage.ReloadConfirmed);
-                direct = state.DirectReload!;
-            }
-            else if (direct.Compensation is { Stage: MihomoDirectCompensationStage.ReloadDispatched } uncertain)
-            {
-                if (!observableDelta || !await MatchesYamlAsync(previousIdentity, ct) || !await VerifyEffectAsync(ct))
-                    return Pending(uncertain.Id);
-                await VerifyYamlAsync(previousIdentity, ct);
-                ct.ThrowIfCancellationRequested();
-                state = await store.AdvanceDirectCompensationUnderGateAsync(state, MihomoDirectCompensationStage.ReloadConfirmed);
-                direct = state.DirectReload!;
+                case null:
+                {
+                    await VerifyYamlAsync(direct.CandidateIdentity, ct);
+                    ct.ThrowIfCancellationRequested();
+                    state = await store.AdvanceDirectCompensationUnderGateAsync(state, MihomoDirectCompensationStage.ReloadDispatched);
+                    direct = state.DirectReload!;
+                    await store.RestoreDirectCompensationConfigurationUnderGateAsync(direct);
+                    if (await controller.ReloadAsync(CancellationToken.None) is not null)
+                        return Pending(direct.Compensation!.Id);
+                    state = await store.AdvanceDirectCompensationUnderGateAsync(state, MihomoDirectCompensationStage.ReloadConfirmed);
+                    direct = state.DirectReload!;
+                    break;
+                }
+                case { Stage: MihomoDirectCompensationStage.ReloadDispatched } uncertain:
+                {
+                    if (!observableDelta || !await MatchesYamlAsync(previousIdentity, ct) || !await VerifyEffectAsync(ct))
+                        return Pending(uncertain.Id);
+                    await VerifyYamlAsync(previousIdentity, ct);
+                    ct.ThrowIfCancellationRequested();
+                    state = await store.AdvanceDirectCompensationUnderGateAsync(state, MihomoDirectCompensationStage.ReloadConfirmed);
+                    direct = state.DirectReload!;
+                    break;
+                }
             }
 
             var id = direct.Compensation!.Id;

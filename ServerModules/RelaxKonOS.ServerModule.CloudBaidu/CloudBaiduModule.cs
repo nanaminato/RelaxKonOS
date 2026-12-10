@@ -46,25 +46,30 @@ public sealed class CloudBaiduModule : IModuleHostEntry, IModuleHostHttp
     private async Task<IResult> ExecuteAsync(CloudProviderRequest request, Uri endpoint, Stream? content, HttpContext http)
     {
         var ct = http.RequestAborted;
-        if (request.Action is CloudProviderAction.StartAuthorization or CloudProviderAction.PollAuthorization)
-            return await DeviceAuthorizationAsync(request, ct);
-        if (request.Action == CloudProviderAction.Refresh)
-            return Results.Ok(await BaiduDriveConnector.RefreshAsync(request.UserName, request.Secret, request.SessionToken!, _transport, ct));
-
-        var drive = new BaiduDriveConnector(request.AccessToken!, _transport);
-        return request.Action switch
+        switch (request.Action)
         {
-            CloudProviderAction.List => Results.Ok(await drive.ListAsync(request.Path, request.Cursor, ct)),
-            CloudProviderAction.Info => await drive.InfoAsync(request.Path, ct) is { } entry ? Results.Ok(entry) : Results.NotFound(),
-            CloudProviderAction.Download => await DownloadAsync(drive, request.Path, http),
-            CloudProviderAction.CreateFolder => await CloudProviderEndpoint.CompleteAsync(drive.CreateFolderAsync(request.Path, ct)),
-            CloudProviderAction.Delete => await CloudProviderEndpoint.CompleteAsync(
-                drive.DeleteAsync(await drive.ResolveMutationPathAsync(request.Path, ct), ct)),
-            CloudProviderAction.Move => await MoveAsync(drive, request, ct),
-            CloudProviderAction.ResolveMutationPath => Results.Ok(await drive.ResolveMutationPathAsync(request.Path, ct)),
-            CloudProviderAction.Upload => await CloudProviderEndpoint.CompleteAsync(UploadAsync(drive, request, content!, ct)),
-            _ => Results.BadRequest(),
-        };
+            case CloudProviderAction.StartAuthorization or CloudProviderAction.PollAuthorization:
+                return await DeviceAuthorizationAsync(request, ct);
+            case CloudProviderAction.Refresh:
+                return Results.Ok(await BaiduDriveConnector.RefreshAsync(request.UserName, request.Secret, request.SessionToken!, _transport, ct));
+            default:
+            {
+                var drive = new BaiduDriveConnector(request.AccessToken!, _transport);
+                return request.Action switch
+                {
+                    CloudProviderAction.List => Results.Ok(await drive.ListAsync(request.Path, request.Cursor, ct)),
+                    CloudProviderAction.Info => await drive.InfoAsync(request.Path, ct) is { } entry ? Results.Ok(entry) : Results.NotFound(),
+                    CloudProviderAction.Download => await DownloadAsync(drive, request.Path, http),
+                    CloudProviderAction.CreateFolder => await CloudProviderEndpoint.CompleteAsync(drive.CreateFolderAsync(request.Path, ct)),
+                    CloudProviderAction.Delete => await CloudProviderEndpoint.CompleteAsync(
+                        drive.DeleteAsync(await drive.ResolveMutationPathAsync(request.Path, ct), ct)),
+                    CloudProviderAction.Move => await MoveAsync(drive, request, ct),
+                    CloudProviderAction.ResolveMutationPath => Results.Ok(await drive.ResolveMutationPathAsync(request.Path, ct)),
+                    CloudProviderAction.Upload => await CloudProviderEndpoint.CompleteAsync(UploadAsync(drive, request, content!, ct)),
+                    _ => Results.BadRequest(),
+                };
+            }
+        }
     }
 
     private async Task<IResult> DeviceAuthorizationAsync(CloudProviderRequest request, CancellationToken ct)

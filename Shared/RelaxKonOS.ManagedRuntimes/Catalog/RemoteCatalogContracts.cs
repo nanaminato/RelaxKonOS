@@ -89,16 +89,22 @@ public static class RemoteCatalogRules
         var parts = declaring.Split('/').SkipLast(1).ToList();
         foreach (var part in reference.Split('/'))
         {
-            if (part == ".") continue;
-            if (part == "..")
+            switch (part)
             {
-                if (parts.Count == 0) throw Error("reference_invalid");
-                parts.RemoveAt(parts.Count - 1);
-            }
-            else
-            {
-                if (!Path(part)) throw Error("reference_invalid");
-                parts.Add(part);
+                case ".":
+                    continue;
+                case "..":
+                {
+                    if (parts.Count == 0) throw Error("reference_invalid");
+                    parts.RemoveAt(parts.Count - 1);
+                    break;
+                }
+                default:
+                {
+                    if (!Path(part)) throw Error("reference_invalid");
+                    parts.Add(part);
+                    break;
+                }
             }
         }
         var result = string.Join('/', parts);

@@ -64,10 +64,15 @@ public sealed class WindowLayoutStore : IWindowLayoutStore, IDisposable
 
     private void OnSessionStateChanged(object? sender, AuthSessionStateChangedEventArgs e)
     {
-        if (e.State == AuthSessionState.Authenticated)
-            _ = LoadIfAuthenticatedAsync();
-        else if (e.State == AuthSessionState.Unauthenticated)
-            _ = FlushAsync();
+        switch (e.State)
+        {
+            case AuthSessionState.Authenticated:
+                _ = LoadIfAuthenticatedAsync();
+                break;
+            case AuthSessionState.Unauthenticated:
+                _ = FlushAsync();
+                break;
+        }
     }
 
     private async Task LoadIfAuthenticatedAsync()

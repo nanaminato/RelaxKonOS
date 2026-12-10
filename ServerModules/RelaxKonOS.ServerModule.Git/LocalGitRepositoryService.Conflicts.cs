@@ -91,34 +91,39 @@ public sealed partial class LocalGitRepositoryService
                 var current = await ReadConflictAsync(git, repo.Path, request.Path, cancellationToken);
                 if (current.Revision != request.Revision) return new(false, "resolve", Message: "File changed. Reload before resolving.");
                 var target = ConflictTarget(repo.Path, request.Path);
-                if (request.Choice == "edited")
+                switch (request.Choice)
                 {
-                    if (!current.CanEdit || request.Content is null || Encoding.UTF8.GetByteCount(request.Content) > MaxDiffPatchSize)
-                        return new(false, "resolve", Message: "Only UTF-8 text up to 200 KiB can be edited.");
-                    if (request.Content.Split('\n').Any(line => line.StartsWith("<<<<<<<") || line.StartsWith("=======") || line.StartsWith(">>>>>>>") || line.StartsWith("|||||||")))
-                        return new(false, "resolve", Message: "Remove conflict markers before saving.");
-                    var snapshot = await ConflictFileCallAsync<GitConflictSnapshot>(UserExecutionOperationKind.GitConflictSnapshot,
-                        repo.Path, request.Path, null, null, cancellationToken);
-                    // Recheck the revision before an ordinary-identity, conditional file write.
-                    if ((await ReadConflictAsync(git, repo.Path, request.Path, cancellationToken)).Revision != current.Revision)
-                        return new(false, "resolve", Message: "File changed. Reload before resolving.");
-                    var bytes = new UTF8Encoding(false, true).GetBytes(request.Content);
-                    if (!await ConflictFileCallAsync<bool>(UserExecutionOperationKind.GitConflictWrite, repo.Path, request.Path,
-                            Convert.ToBase64String(bytes), snapshot.Hash, cancellationToken))
-                        return new(false, "resolve", Message: "File changed. Reload before resolving.");
-                }
-                else if (request.Choice == "delete")
-                {
-                    var delete = await RunGitAsync(git, repo.Path, ["--literal-pathspecs", "rm", "-f", "--", request.Path], cancellationToken);
-                    return new(delete.Success, "resolve", Message: delete.Success ? null : delete.Error);
-                }
-                else
-                {
-                    var stage = request.Choice == "ours" ? "2" : "3";
-                    var exists = await RunGitAsync(git, repo.Path, ["cat-file", "-e", $":{stage}:{request.Path}"], cancellationToken);
-                    if (!exists.Success) return new(false, "resolve", Message: "This side deleted the file. Choose Delete explicitly.");
-                    var checkout = await RunGitAsync(git, repo.Path, ["--literal-pathspecs", "checkout", "--" + request.Choice, "--", request.Path], cancellationToken);
-                    if (!checkout.Success) return new(false, "resolve", Message: checkout.Error);
+                    case "edited":
+                    {
+                        if (!current.CanEdit || request.Content is null || Encoding.UTF8.GetByteCount(request.Content) > MaxDiffPatchSize)
+                            return new(false, "resolve", Message: "Only UTF-8 text up to 200 KiB can be edited.");
+                        if (request.Content.Split('\n').Any(line => line.StartsWith("<<<<<<<") || line.StartsWith("=======") || line.StartsWith(">>>>>>>") || line.StartsWith("|||||||")))
+                            return new(false, "resolve", Message: "Remove conflict markers before saving.");
+                        var snapshot = await ConflictFileCallAsync<GitConflictSnapshot>(UserExecutionOperationKind.GitConflictSnapshot,
+                            repo.Path, request.Path, null, null, cancellationToken);
+                        // Recheck the revision before an ordinary-identity, conditional file write.
+                        if ((await ReadConflictAsync(git, repo.Path, request.Path, cancellationToken)).Revision != current.Revision)
+                            return new(false, "resolve", Message: "File changed. Reload before resolving.");
+                        var bytes = new UTF8Encoding(false, true).GetBytes(request.Content);
+                        if (!await ConflictFileCallAsync<bool>(UserExecutionOperationKind.GitConflictWrite, repo.Path, request.Path,
+                                Convert.ToBase64String(bytes), snapshot.Hash, cancellationToken))
+                            return new(false, "resolve", Message: "File changed. Reload before resolving.");
+                        break;
+                    }
+                    case "delete":
+                    {
+                        var delete = await RunGitAsync(git, repo.Path, ["--literal-pathspecs", "rm", "-f", "--", request.Path], cancellationToken);
+                        return new(delete.Success, "resolve", Message: delete.Success ? null : delete.Error);
+                    }
+                    default:
+                    {
+                        var stage = request.Choice == "ours" ? "2" : "3";
+                        var exists = await RunGitAsync(git, repo.Path, ["cat-file", "-e", $":{stage}:{request.Path}"], cancellationToken);
+                        if (!exists.Success) return new(false, "resolve", Message: "This side deleted the file. Choose Delete explicitly.");
+                        var checkout = await RunGitAsync(git, repo.Path, ["--literal-pathspecs", "checkout", "--" + request.Choice, "--", request.Path], cancellationToken);
+                        if (!checkout.Success) return new(false, "resolve", Message: checkout.Error);
+                        break;
+                    }
                 }
                 var add = await RunGitAsync(git, repo.Path, ["--literal-pathspecs", "add", "-A", "--", request.Path], cancellationToken);
                 return new(add.Success, "resolve", Message: add.Success ? null : add.Error);

@@ -230,9 +230,17 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
         var matches = await MatchesCandidateAsync(ct);
         if (!checkpoint.ProfileReloadConfirmed && checkpoint.ConfirmedSettings is null)
         {
-            // This is disk-only recovery. The live result and the original checkpoint remain unknown.
-            if (matches && checkpoint.PreviousYaml is { } previous) await SaveAtomicAsync(active, Encoding.UTF8.GetBytes(previous), ct);
-            else if (matches) File.Delete(active);
+            switch (matches)
+            {
+                // This is disk-only recovery. The live result and the original checkpoint remain unknown.
+                case true when checkpoint.PreviousYaml is { } previous:
+                    await SaveAtomicAsync(active, Encoding.UTF8.GetBytes(previous), ct);
+                    break;
+                case true:
+                    File.Delete(active);
+                    break;
+            }
+
             return new(checkpoint.OperationId, RuntimeSwitchOutcome.RecoveryRequired, DirectReloadUnverified);
         }
 
@@ -624,15 +632,23 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
                 profile.Validate();
                 if (pending.ConfigurationPlan is null) throw new RuntimePolicyException("runtime.publication_state_invalid");
             }
-            if (pending.ConfigurationPlan is { } plan && (state.Published is null || plan.RuntimeId != "mihomo"
-                || plan.InstallationId == Guid.Empty || plan.ActiveRevisionId == Guid.Empty || string.IsNullOrWhiteSpace(plan.HostId)
-                || plan.ExpectedStateRevision < 0 || plan.PreviousIdentity != state.Identity || plan.CandidateIdentity != pending.Identity
-                || (plan.PreviousIdentity == plan.CandidateIdentity && pending.Settings is null && pending.Profile is null) || string.IsNullOrWhiteSpace(plan.IdempotencyKey)
-                || plan.IdempotencyKey.Length > 128 || plan.IdempotencyKey.Any(c => c < 33 || c > 126)))
-                throw new RuntimePolicyException("runtime.publication_state_invalid");
-            if (pending.ConfigurationPlan is { } configuration)
-                MihomoRuntimeMaterial.RequireConfigurationTunIntent(pending.OperationId, configuration, pending.Candidate, pending.TunIntent);
-            else if (pending.TunIntent is not null) throw new RuntimePolicyException("runtime.publication_state_invalid");
+            switch (pending.ConfigurationPlan)
+            {
+                case { } plan when (state.Published is null || plan.RuntimeId != "mihomo"
+                                                            || plan.InstallationId == Guid.Empty || plan.ActiveRevisionId == Guid.Empty || string.IsNullOrWhiteSpace(plan.HostId)
+                                                            || plan.ExpectedStateRevision < 0 || plan.PreviousIdentity != state.Identity || plan.CandidateIdentity != pending.Identity
+                                                            || (plan.PreviousIdentity == plan.CandidateIdentity && pending.Settings is null && pending.Profile is null) || string.IsNullOrWhiteSpace(plan.IdempotencyKey)
+                                                            || plan.IdempotencyKey.Length > 128 || plan.IdempotencyKey.Any(c => c < 33 || c > 126)):
+                    throw new RuntimePolicyException("runtime.publication_state_invalid");
+                case { } configuration:
+                    MihomoRuntimeMaterial.RequireConfigurationTunIntent(pending.OperationId, configuration, pending.Candidate, pending.TunIntent);
+                    break;
+                default:
+                {
+                    if (pending.TunIntent is not null) throw new RuntimePolicyException("runtime.publication_state_invalid");
+                    break;
+                }
+            }
         }
     }
 }

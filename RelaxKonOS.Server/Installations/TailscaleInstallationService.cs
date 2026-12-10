@@ -33,9 +33,18 @@ public sealed class TailscaleInstallationService(RelaxKonOS.Server.Components.Co
             Check(frozen!.Request.IdempotencyKey == key, InstallationProblemCodes.IdempotencyConflict);
             return;
         }
-        if (request.Recovery is { } recovery && request.FrozenPackage is null) ComponentPackageInstallations.ValidateRecovery("tailscale", kind, recovery);
-        else if (request.Recovery is null && request.FrozenPackage is { } frozen) ComponentPackageInstallations.Validate("tailscale", kind, frozen, key);
-        else throw new InstallationException(InstallationProblemCodes.InvalidRequest, 400);
+
+        switch (request.Recovery)
+        {
+            case { } recovery when request.FrozenPackage is null:
+                ComponentPackageInstallations.ValidateRecovery("tailscale", kind, recovery);
+                break;
+            case null when request.FrozenPackage is { } frozen:
+                ComponentPackageInstallations.Validate("tailscale", kind, frozen, key);
+                break;
+            default:
+                throw new InstallationException(InstallationProblemCodes.InvalidRequest, 400);
+        }
     }
     protected override async Task ExecuteAsync(InstallationOperationKind kind, TailscaleInstallationRequest request, string actor, IInstallationProgress progress, CancellationToken ct)
     {

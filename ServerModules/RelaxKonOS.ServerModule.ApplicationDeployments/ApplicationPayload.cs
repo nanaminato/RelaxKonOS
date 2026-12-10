@@ -134,13 +134,16 @@ internal static class ApplicationPayload
             return (null, ApplicationDeploymentProblemCodes.ImagePlatformMismatch);
 
         var baseImage = ResolveBaseImage(requestedImage, selfContainedImage, webImage, workerImage, imageVersion, isWeb, selfContained);
-        if (selfContained && !File.Exists(Path.Combine(root, assemblyName)))
-            return (null, ApplicationDeploymentProblemCodes.ArchiveContentInvalid);
-        if (!selfContained && !File.Exists(Path.Combine(root, assemblyName + ".dll")))
-            return (null, ApplicationDeploymentProblemCodes.ArchiveContentInvalid);
-
-        await ApplicationArchiveExtractor.WriteDockerfileAsync(contextDirectory, ApplicationSourceKind.DotNetPublish, baseImage, port, assemblyName, selfContained, cancellationToken);
-        return (selfContained ? $"./{assemblyName}" : $"dotnet {assemblyName}.dll", null);
+        switch (selfContained)
+        {
+            case true when !File.Exists(Path.Combine(root, assemblyName)):
+                return (null, ApplicationDeploymentProblemCodes.ArchiveContentInvalid);
+            case false when !File.Exists(Path.Combine(root, assemblyName + ".dll")):
+                return (null, ApplicationDeploymentProblemCodes.ArchiveContentInvalid);
+            default:
+                await ApplicationArchiveExtractor.WriteDockerfileAsync(contextDirectory, ApplicationSourceKind.DotNetPublish, baseImage, port, assemblyName, selfContained, cancellationToken);
+                return (selfContained ? $"./{assemblyName}" : $"dotnet {assemblyName}.dll", null);
+        }
     }
 
     private static string ResolveBaseImage(string? requestedImage, string selfContainedImage, string webImage, string workerImage, string imageVersion, bool isWeb, bool selfContained)

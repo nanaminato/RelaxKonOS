@@ -123,8 +123,15 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
         {
             var result = await client.DeleteAsync(workload.Id);
             SetStatus(result.Success ? Message("guardian.delete.succeeded", workload.Name) : Message("guardian.delete.failed", ProblemText(result.ProblemCode)));
-            if (!result.Success) await ShowPrivilegedHelperUnavailableAsyncIfNeeded(result.ProblemCode);
-            if (result.Success) ClearDefinition();
+            switch (result.Success)
+            {
+                case false:
+                    await ShowPrivilegedHelperUnavailableAsyncIfNeeded(result.ProblemCode);
+                    break;
+                case true:
+                    ClearDefinition();
+                    break;
+            }
         }
         catch (Exception exception) { SetStatus(Message("guardian.delete.failed", exception.Message)); }
         finally { IsLoading = false; }

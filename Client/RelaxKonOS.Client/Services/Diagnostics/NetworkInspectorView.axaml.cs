@@ -438,26 +438,27 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
 
     private void OnPreviewKeyDown(object? sender, KeyEventArgs args)
     {
-        if (args.Key == Key.Escape)
+        switch (args.Key)
         {
-            if (_detailsVisible)
+            case Key.Escape:
             {
-                CloseDetails();
-                args.Handled = true;
-            }
-            else if (FilterBox.Text is { Length: > 0 })
-            {
-                FilterBox.Text = string.Empty;
-                args.Handled = true;
-            }
+                if (_detailsVisible)
+                {
+                    CloseDetails();
+                    args.Handled = true;
+                }
+                else if (FilterBox.Text is { Length: > 0 })
+                {
+                    FilterBox.Text = string.Empty;
+                    args.Handled = true;
+                }
 
-            return;
-        }
-
-        if (args.Key == Key.F && args.KeyModifiers.HasFlag(KeyModifiers.Control) && !FilterBox.IsFocused)
-        {
-            FilterBox.Focus();
-            args.Handled = true;
+                return;
+            }
+            case Key.F when args.KeyModifiers.HasFlag(KeyModifiers.Control) && !FilterBox.IsFocused:
+                FilterBox.Focus();
+                args.Handled = true;
+                break;
         }
     }
 

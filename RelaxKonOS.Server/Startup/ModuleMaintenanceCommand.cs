@@ -12,14 +12,18 @@ internal static class ModuleMaintenanceCommand
     {
         try
         {
-            if (args.Length >= 2 && args[0] == "modules" && args[1] == "pack-package")
-                return await ModulePackageBuildCommand.RunAsync(args);
-            if (args.Length >= 2 && args[0] == "modules" && args[1] == "sign-catalog")
-                return await ModulePackageBuildCommand.SignCatalogAsync(args);
-            if (args.Length >= 2 && args[0] == "modules" && args[1] is "verify-package" or "catalog-status" or "accept-catalog"
+            switch (args.Length)
+            {
+                case >= 2 when args[0] == "modules" && args[1] == "pack-package":
+                    return await ModulePackageBuildCommand.RunAsync(args);
+                case >= 2 when args[0] == "modules" && args[1] == "sign-catalog":
+                    return await ModulePackageBuildCommand.SignCatalogAsync(args);
+                case >= 2 when args[0] == "modules" && args[1] is "verify-package" or "catalog-status" or "accept-catalog"
                     or "install-package" or "list-installed" or "list-versions" or "list-package-operations"
-                    or "rollback-installed" or "remove-installed" or "host-probe")
-                return await ModulePackageMaintenanceCommand.RunAsync(args);
+                    or "rollback-installed" or "remove-installed" or "host-probe":
+                    return await ModulePackageMaintenanceCommand.RunAsync(args);
+            }
+
             if (args.Length < 2 || args[0] != "modules" || args[1] is not ("diagnose" or "recover-enable-all"))
                 throw new ModuleManagementException("module-maintenance-command-invalid", 400);
             var values = new Dictionary<string, string>(StringComparer.Ordinal);

@@ -144,8 +144,15 @@ internal sealed class WebDavConnector(CloudProviderRequest connection, HttpClien
                 ?.Element(Dav + "prop");
             if (prop is null) continue;
             var directory = prop.Element(Dav + "resourcetype")?.Element(Dav + "collection") is not null;
-            if (directory && relative.Length > 0 && !relative.EndsWith('/')) relative += "/";
-            if (!directory && (relative.Length == 0 || relative.EndsWith('/'))) continue;
+            switch (directory)
+            {
+                case true when relative.Length > 0 && !relative.EndsWith('/'):
+                    relative += "/";
+                    break;
+                case false when (relative.Length == 0 || relative.EndsWith('/')):
+                    continue;
+            }
+
             var name = relative.TrimEnd('/').Split('/')[^1];
             entries.Add((relative, new(CloudTransport.Reference(relative), name, directory,
                 directory ? null : CloudTransport.Size((string?)prop.Element(Dav + "getcontentlength")),

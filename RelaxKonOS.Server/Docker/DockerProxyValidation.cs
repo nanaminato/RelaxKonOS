@@ -39,8 +39,13 @@ internal static class DockerProxyValidation
     {
         var trimmed = raw?.Trim() ?? string.Empty;
         value = trimmed;
-        if (trimmed.Length > MaximumBypassLength) return false;
-        if (trimmed.Length == 0) return true;
+        switch (trimmed.Length)
+        {
+            case > MaximumBypassLength:
+                return false;
+            case 0:
+                return true;
+        }
 
         var tokens = trimmed.Split([';', ','], StringSplitOptions.TrimEntries);
         if (tokens.Any(string.IsNullOrEmpty)) return false;

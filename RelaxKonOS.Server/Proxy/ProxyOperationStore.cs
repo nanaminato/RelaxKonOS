@@ -276,33 +276,35 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
 
             if (!mihomoReadable) continue;
 
-            if (operation.Stage == MihomoManagedTunOperations.ActionQueueStage)
+            switch (operation.Stage)
             {
-                if (!await HasConfirmedTunActionAsync(operation, work, ct)) continue;
-                entries[index] = entry with { Operation = operation with
+                case MihomoManagedTunOperations.ActionQueueStage:
                 {
-                    State = ProxyOperationState.Succeeded,
-                    Stage = "completed",
-                    ProblemCode = "",
-                    CompletedAt = DateTimeOffset.UtcNow
-                } };
-                changed = true;
-                continue;
-            }
-
-            if (operation.Stage == MihomoManagedTunOperations.QueueStage)
-            {
-                if (state?.LastConfiguration is not { } complete || complete.OperationId != operation.OperationId)
+                    if (!await HasConfirmedTunActionAsync(operation, work, ct)) continue;
+                    entries[index] = entry with { Operation = operation with
+                    {
+                        State = ProxyOperationState.Succeeded,
+                        Stage = "completed",
+                        ProblemCode = "",
+                        CompletedAt = DateTimeOffset.UtcNow
+                    } };
+                    changed = true;
                     continue;
-                entries[index] = entry with { Operation = operation with
+                }
+                case MihomoManagedTunOperations.QueueStage:
                 {
-                    State = complete.Confirmed ? ProxyOperationState.Succeeded : ProxyOperationState.Failed,
-                    Stage = complete.Confirmed ? "completed" : "failed",
-                    ProblemCode = complete.Confirmed ? "" : ProxyProblemCodes.ConfigApplyFailed,
-                    CompletedAt = DateTimeOffset.UtcNow
-                } };
-                changed = true;
-                continue;
+                    if (state?.LastConfiguration is not { } complete || complete.OperationId != operation.OperationId)
+                        continue;
+                    entries[index] = entry with { Operation = operation with
+                    {
+                        State = complete.Confirmed ? ProxyOperationState.Succeeded : ProxyOperationState.Failed,
+                        Stage = complete.Confirmed ? "completed" : "failed",
+                        ProblemCode = complete.Confirmed ? "" : ProxyProblemCodes.ConfigApplyFailed,
+                        CompletedAt = DateTimeOffset.UtcNow
+                    } };
+                    changed = true;
+                    continue;
+                }
             }
 
             if (entry.Batch is not null)
@@ -587,17 +589,25 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
 
     private static void RejectDuplicates(JsonElement value)
     {
-        if (value.ValueKind == JsonValueKind.Object)
+        switch (value.ValueKind)
         {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in value.EnumerateObject())
+            case JsonValueKind.Object:
             {
-                if (!names.Add(property.Name)) throw new InvalidDataException("Duplicate Proxy operation ledger property.");
-                RejectDuplicates(property.Value);
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var property in value.EnumerateObject())
+                {
+                    if (!names.Add(property.Name)) throw new InvalidDataException("Duplicate Proxy operation ledger property.");
+                    RejectDuplicates(property.Value);
+                }
+
+                break;
+            }
+            case JsonValueKind.Array:
+            {
+                foreach (var item in value.EnumerateArray()) RejectDuplicates(item);
+                break;
             }
         }
-        else if (value.ValueKind == JsonValueKind.Array)
-            foreach (var item in value.EnumerateArray()) RejectDuplicates(item);
     }
 
     private async Task SaveAsync(Entry[] entries, CancellationToken cancellationToken)

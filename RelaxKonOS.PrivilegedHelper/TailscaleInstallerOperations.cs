@@ -45,15 +45,19 @@ internal static class TailscaleInstallerOperations
             if (current is not null && pending is not null && current.OperationId == pending.OperationId && current.Request == pending.Request
                 && (await ObserveAsync(current, pending, current.OperationId, lifetime.Token)).VerifiedOperationId == current.OperationId)
             { Delete("pending.json"); pending = null; }
-            if (request.Operation == PrivilegedOperationKind.TailscaleInstallerQuery)
+            switch (request.Operation)
             {
-                var snapshot = await ObserveAsync(current, pending, id, lifetime.Token);
-                if (Read<Maintenance>("maintenance-" + id.ToString("N") + ".json") is { OperationId: var maintained } && maintained == id)
-                    snapshot = snapshot with { VerifiedOperationId = id };
-                return new(true, TailscaleInstallerSnapshot: snapshot);
+                case PrivilegedOperationKind.TailscaleInstallerQuery:
+                {
+                    var snapshot = await ObserveAsync(current, pending, id, lifetime.Token);
+                    if (Read<Maintenance>("maintenance-" + id.ToString("N") + ".json") is { OperationId: var maintained } && maintained == id)
+                        snapshot = snapshot with { VerifiedOperationId = id };
+                    return new(true, TailscaleInstallerSnapshot: snapshot);
+                }
+                case PrivilegedOperationKind.TailscaleInstallerRecover:
+                    return await RecoverAsync(request, current, pending, lifetime.Token);
             }
-            if (request.Operation == PrivilegedOperationKind.TailscaleInstallerRecover)
-                return await RecoverAsync(request, current, pending, lifetime.Token);
+
             if (request.Operation != PrivilegedOperationKind.TailscaleInstallerExecute || request.TailscaleInstaller is not { } frozen)
                 return new(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest);
             var before = await ObserveAsync(current, pending, id, lifetime.Token);

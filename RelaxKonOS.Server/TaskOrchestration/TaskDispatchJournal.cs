@@ -166,31 +166,42 @@ public sealed partial class TaskPlanStore
                     foreach (var pending in states.Where(item => item.Value == TaskStepRunState.Pending).Select(item => item.Key).ToArray())
                         states[pending] = TaskStepRunState.Skipped;
             }
-            else if (audit.Event == "operation_bound" && state == TaskStepRunState.Dispatching)
-                states[audit.StepId] = TaskStepRunState.Running;
-            else if (audit.Event == "dispatch_cancelled" && state == TaskStepRunState.Dispatching && cancellationRequested)
-                states[audit.StepId] = TaskStepRunState.Cancelled;
-            else if (audit.Event == "recovery_checked" && state == TaskStepRunState.NeedsRecovery && recoveryIndex < stored.RecoveryResults.Length)
+            else switch (audit.Event)
             {
-                var recovery = stored.RecoveryResults[recoveryIndex++];
-                var original = stored.Results.Single(item => item.StepId == audit.StepId);
-                if (recovery.StepId != audit.StepId || recovery.Operation.OperationId != original.Operation.OperationId
-                    || recovery.Operation.Service != original.Operation.Service || recovery.Operation.Kind != original.Operation.Kind
-                    || InstallationOperationStoreActive(recovery.Operation)) throw new InvalidDataException();
-                states[audit.StepId] = ClassifyRecoveryResult(plan.Semantics.Steps.Single(item => item.StepId == audit.StepId), recovery,
-                    states.Values.Any(value => value == TaskStepRunState.Skipped));
+                case "operation_bound" when state == TaskStepRunState.Dispatching:
+                    states[audit.StepId] = TaskStepRunState.Running;
+                    break;
+                case "dispatch_cancelled" when state == TaskStepRunState.Dispatching && cancellationRequested:
+                    states[audit.StepId] = TaskStepRunState.Cancelled;
+                    break;
+                case "recovery_checked" when state == TaskStepRunState.NeedsRecovery && recoveryIndex < stored.RecoveryResults.Length:
+                {
+                    var recovery = stored.RecoveryResults[recoveryIndex++];
+                    var original = stored.Results.Single(item => item.StepId == audit.StepId);
+                    if (recovery.StepId != audit.StepId || recovery.Operation.OperationId != original.Operation.OperationId
+                                                        || recovery.Operation.Service != original.Operation.Service || recovery.Operation.Kind != original.Operation.Kind
+                                                        || InstallationOperationStoreActive(recovery.Operation)) throw new InvalidDataException();
+                    states[audit.StepId] = ClassifyRecoveryResult(plan.Semantics.Steps.Single(item => item.StepId == audit.StepId), recovery,
+                        states.Values.Any(value => value == TaskStepRunState.Skipped));
+                    break;
+                }
+                default:
+                {
+                    if (state == TaskStepRunState.Running && stored.Results.SingleOrDefault(item => item.StepId == audit.StepId) is { } result
+                                                          && !InstallationOperationStoreActive(result.Operation))
+                    {
+                        var outcome = ClassifyResult(plan.Semantics.Steps.Single(item => item.StepId == audit.StepId), result);
+                        if (audit.Event != "step_" + outcome.ToString().ToLowerInvariant()) throw new InvalidDataException();
+                        states[audit.StepId] = outcome;
+                        if (outcome != TaskStepRunState.Succeeded)
+                            foreach (var pending in states.Where(item => item.Value == TaskStepRunState.Pending).Select(item => item.Key).ToArray())
+                                states[pending] = TaskStepRunState.Skipped;
+                    }
+                    else throw new InvalidDataException();
+
+                    break;
+                }
             }
-            else if (state == TaskStepRunState.Running && stored.Results.SingleOrDefault(item => item.StepId == audit.StepId) is { } result
-                && !InstallationOperationStoreActive(result.Operation))
-            {
-                var outcome = ClassifyResult(plan.Semantics.Steps.Single(item => item.StepId == audit.StepId), result);
-                if (audit.Event != "step_" + outcome.ToString().ToLowerInvariant()) throw new InvalidDataException();
-                states[audit.StepId] = outcome;
-                if (outcome != TaskStepRunState.Succeeded)
-                    foreach (var pending in states.Where(item => item.Value == TaskStepRunState.Pending).Select(item => item.Key).ToArray())
-                        states[pending] = TaskStepRunState.Skipped;
-            }
-            else throw new InvalidDataException();
         }
         var problem = run.Steps.FirstOrDefault(item => item.State is TaskStepRunState.Failed or TaskStepRunState.Cancelled or TaskStepRunState.NeedsRecovery);
         if (recoveryIndex != stored.RecoveryResults.Length || run.CancellationRequested != cancellationRequested || run.State != ResultRunState(run.Steps, cancellationRequested) || run.ProblemCode != problem?.ProblemCode)

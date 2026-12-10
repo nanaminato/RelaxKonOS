@@ -208,12 +208,12 @@ internal static class CloudProviderPackageAcceptance
                     }
                     finally { configuration[prefix + "Purpose"] = "official"; }
 
-                    var update = await InstallAsync(runtime.Client, compiled[2]);
+                    var update = await InstallWhileProbingAsync(compiled[2]);
                     await RequireReceiptAsync(runtime.Client, update.OperationId, "Succeeded", null);
                     await RunningAsync(runtime, providerId, "1.1.0");
                     await RequireActiveInventoryAsync(runtime.Client, compiled[2]);
                     await VerifyProviderAsync(runtime, route, payload);
-                    var broken = await InstallAsync(runtime.Client, compiled[3]);
+                    var broken = await InstallWhileProbingAsync(compiled[3]);
                     await RequireReceiptAsync(runtime.Client, broken.OperationId, "Failed", "module-host-update-rolled-back");
                     await RunningAsync(runtime, providerId, "1.1.0");
                     await RequireActiveInventoryAsync(runtime.Client, compiled[2]);
@@ -223,6 +223,25 @@ internal static class CloudProviderPackageAcceptance
                     Report(liveService
                         ? "online update and startup health-check rollback; the previous provider serves the same connection and bytes"
                         : "online update and startup health-check rollback; the previous provider serves the same connection");
+
+                    async Task<ServerModulePackageInstallResultDto> InstallWhileProbingAsync(ModulePackageRelease candidate)
+                    {
+                        var operation = InstallAsync(runtime.Client, candidate);
+                        var probes = 0;
+                        do
+                        {
+                            Check(await runtime.Client.GetStringAsync("/acceptance-core", ct) == "ready",
+                                "Core responds during the online package operation");
+                            using var sibling = await runtime.Client.GetAsync(entries, ct);
+                            sibling.EnsureSuccessStatusCode();
+                            Check(Generation(runtime, Cloud) == siblingGeneration && runtime.Store.ProcessGeneration == coreGeneration,
+                                "the sibling module serves requests without restarting during the online package operation");
+                            probes++;
+                            if (!operation.IsCompleted) await Task.WhenAny(operation, Task.Delay(50, ct));
+                        } while (!operation.IsCompleted);
+                        Report($"completed {probes} Core and sibling HTTP probes while applying {candidate.Manifest.Version}");
+                        return await operation;
+                    }
 
                     var pending = await StageUploadAsync(runtime.Client, route, [4, 5, 6], "provider-pending");
                     if (liveService)

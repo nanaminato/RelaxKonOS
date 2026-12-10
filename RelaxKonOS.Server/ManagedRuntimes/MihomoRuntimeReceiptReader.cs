@@ -62,20 +62,24 @@ internal static class MihomoRuntimeHelperProtocol
             using var document = JsonDocument.Parse(Convert.FromBase64String(result.OutputBase64 ?? ""));
             if (typeof(T) == typeof(RuntimeInstallationSnapshot)) RuntimeCommitWitnessRules.RequireWireMember(document.RootElement, nameof(RuntimeInstallationSnapshot.CommitWitness));
             var value = document.RootElement.Deserialize<T>(typeof(T) == typeof(MihomoRuntimeResponsibility) ? ResponsibilityJson : null);
-            if (value is RuntimeInstallationSnapshot witnessed && witnessed.CommitWitness is { } witness
-                && !RuntimeCommitWitnessRules.BoundToSnapshot(witness, witnessed))
-                throw new RuntimeLifecycleException("runtime.helper_response_invalid");
-            if (value is RuntimeSwitchResult receipt && !ValidReceipt(receipt)
-                || value is RuntimeInstallationSnapshot snapshot && (snapshot.Installation is null
-                    || snapshot.Receipt is { } observed && (!ValidReceipt(observed) || observed.OperationId != request.OperationId)
-                    || snapshot.MihomoTunAction is { } action && !ValidTunAction(action, snapshot.Receipt))
-                || value is RuntimeRecoverySnapshot recovery && !ValidRecovery(recovery)
-                || value is MihomoRuntimeResponsibility responsibility
-                    && (responsibility.PendingOperationId == Guid.Empty || responsibility.TunPublicationId == Guid.Empty)
-                || value is RuntimeResourceReport resources && !ValidResources(resources)
-                || value is RuntimeResourceSnapshot resourceSnapshot && !ValidResourceSnapshot(resourceSnapshot))
-                throw new RuntimeLifecycleException("runtime.helper_response_invalid");
-            return value is not null || allowNull ? value! : throw new RuntimeLifecycleException("runtime.helper_response_invalid");
+            switch (value)
+            {
+                case RuntimeInstallationSnapshot witnessed when witnessed.CommitWitness is { } witness
+                                                                && !RuntimeCommitWitnessRules.BoundToSnapshot(witness, witnessed):
+                    throw new RuntimeLifecycleException("runtime.helper_response_invalid");
+                case RuntimeSwitchResult receipt when !ValidReceipt(receipt):
+                case RuntimeInstallationSnapshot snapshot when (snapshot.Installation is null
+                                                                || snapshot.Receipt is { } observed && (!ValidReceipt(observed) || observed.OperationId != request.OperationId)
+                                                                || snapshot.MihomoTunAction is { } action && !ValidTunAction(action, snapshot.Receipt)):
+                case RuntimeRecoverySnapshot recovery when !ValidRecovery(recovery):
+                case MihomoRuntimeResponsibility responsibility
+                    when (responsibility.PendingOperationId == Guid.Empty || responsibility.TunPublicationId == Guid.Empty):
+                case RuntimeResourceReport resources when !ValidResources(resources):
+                case RuntimeResourceSnapshot resourceSnapshot when !ValidResourceSnapshot(resourceSnapshot):
+                    throw new RuntimeLifecycleException("runtime.helper_response_invalid");
+                default:
+                    return value is not null || allowNull ? value! : throw new RuntimeLifecycleException("runtime.helper_response_invalid");
+            }
         }
         catch (Exception ex) when (ex is JsonException or FormatException)
         { throw new RuntimeLifecycleException("runtime.helper_response_invalid"); }

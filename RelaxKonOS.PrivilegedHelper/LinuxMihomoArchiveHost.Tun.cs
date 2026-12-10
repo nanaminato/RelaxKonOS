@@ -152,13 +152,16 @@ internal sealed partial class LinuxMihomoArchiveHost
 
     private static async Task<Verified?> VerifyCommittedTunStateAsync(Registration registration, MihomoTunEffect effect, CancellationToken ct)
     {
-        if (effect.Phase == MihomoTunPhase.Restored)
+        switch (effect.Phase)
         {
-            await VerifyStoppedTunAsync(effect, ct);
-            return null;
+            case MihomoTunPhase.Restored:
+                await VerifyStoppedTunAsync(effect, ct);
+                return null;
+            case MihomoTunPhase.StopDispatched or MihomoTunPhase.RuleRemovalDispatched:
+                Fail("network_stop_unconfirmed");
+                break;
         }
-        if (effect.Phase is MihomoTunPhase.StopDispatched or MihomoTunPhase.RuleRemovalDispatched)
-            Fail("network_stop_unconfirmed");
+
         return await VerifyActiveTunAsync(registration, effect, ct);
     }
 

@@ -431,13 +431,18 @@ public static class LinuxUserFileOperations
         using var handle = AllowedRoots.Value is null && !recursive
             ? OpenPathHandleAtFollowing(parent, name)
             : OpenPathWithinRoot(parent, name);
-        if (recursive && IsSymbolicLink(StatHandle(handle)))
-            throw new UnauthorizedAccessException("A symbolic link cannot be changed recursively.");
-        if (recursive && IsDirectory(StatHandle(handle)))
+        switch (recursive)
         {
-            using var directory = OpenDirectoryHandleUnrestricted(DescriptorPath(handle));
-            ChangeDescendantModes(directory, mode);
+            case true when IsSymbolicLink(StatHandle(handle)):
+                throw new UnauthorizedAccessException("A symbolic link cannot be changed recursively.");
+            case true when IsDirectory(StatHandle(handle)):
+            {
+                using var directory = OpenDirectoryHandleUnrestricted(DescriptorPath(handle));
+                ChangeDescendantModes(directory, mode);
+                break;
+            }
         }
+
         ChangeMode(DescriptorPath(handle), mode);
         return Metadata(path, StatHandle(handle), reparsePoint);
     }
@@ -1339,9 +1344,15 @@ public static class LinuxUserFileOperations
         }
         var error = Marshal.GetLastPInvokeError();
         handle = null!;
-        if (error == 2) return false;
-        if (error is 20 or 40) throw new UnauthorizedAccessException("A privileged path component is not a real directory.");
-        throw NativeException("Could not open a privileged directory", error);
+        switch (error)
+        {
+            case 2:
+                return false;
+            case 20 or 40:
+                throw new UnauthorizedAccessException("A privileged path component is not a real directory.");
+            default:
+                throw NativeException("Could not open a privileged directory", error);
+        }
     }
 
     private sealed class PathReference(SafeFileHandle parentHandle, string name, StatxBuffer stat)

@@ -82,37 +82,43 @@ public static class UserExecutionEligibilityRules
 {
     public static UserExecutionEligibility Evaluate(PlatformUserInfo identity, ServerMode mode)
     {
-        if (identity.Platform == HostPlatformKind.Linux)
+        switch (identity.Platform)
         {
-            if (!uint.TryParse(identity.Uid, out var uid) || uid is 0 or 65534)
-                return new UserExecutionEligibility(UserExecutionIneligibleReason.ReservedIdentity);
-            if (mode == ServerMode.System && !UserExecutionProtocol.IsEligibleLinuxUserId(uid))
-                return new UserExecutionEligibility(UserExecutionIneligibleReason.SystemAccount);
-            if (!UserExecutionProtocol.IsEligibleHomeDirectory(HostPlatformKind.Linux, identity.HomeDirectory))
-                return new UserExecutionEligibility(UserExecutionIneligibleReason.UnverifiedHomeDirectory);
-            if (mode == ServerMode.User && !IsServerEffectiveUnixUser(uid))
-                return new UserExecutionEligibility(UserExecutionIneligibleReason.ServerAccountRequired);
-            return UserExecutionEligibility.Eligible;
-        }
-
-        if (identity.Platform == HostPlatformKind.Windows)
-        {
-            var account = identity.Username.Split('\\', 2);
-            if (mode == ServerMode.User && (!OperatingSystem.IsWindows() ||
-                !string.Equals(identity.Uid, ServerProcessIdentity.CurrentStableIdentity(), StringComparison.OrdinalIgnoreCase)))
-                return new UserExecutionEligibility(UserExecutionIneligibleReason.ServerAccountRequired);
-            if (mode == ServerMode.User && OperatingSystem.IsWindows()
-                && UserExecutionProtocol.IsEligibleHomeDirectory(HostPlatformKind.Windows, identity.HomeDirectory))
+            case HostPlatformKind.Linux:
+            {
+                if (!uint.TryParse(identity.Uid, out var uid) || uid is 0 or 65534)
+                    return new UserExecutionEligibility(UserExecutionIneligibleReason.ReservedIdentity);
+                if (mode == ServerMode.System && !UserExecutionProtocol.IsEligibleLinuxUserId(uid))
+                    return new UserExecutionEligibility(UserExecutionIneligibleReason.SystemAccount);
+                if (!UserExecutionProtocol.IsEligibleHomeDirectory(HostPlatformKind.Linux, identity.HomeDirectory))
+                    return new UserExecutionEligibility(UserExecutionIneligibleReason.UnverifiedHomeDirectory);
+                if (mode == ServerMode.User && !IsServerEffectiveUnixUser(uid))
+                    return new UserExecutionEligibility(UserExecutionIneligibleReason.ServerAccountRequired);
                 return UserExecutionEligibility.Eligible;
-            if (account.Length != 2
-                || !account[0].Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)
-                || string.IsNullOrWhiteSpace(identity.Uid) || !identity.Uid.StartsWith("S-1-5-", StringComparison.Ordinal)
-                || !UserExecutionProtocol.IsEligibleHomeDirectory(HostPlatformKind.Windows, identity.HomeDirectory))
-                return new UserExecutionEligibility(UserExecutionIneligibleReason.WindowsProfileRequired);
-            return UserExecutionEligibility.Eligible;
-        }
+            }
+            case HostPlatformKind.Windows:
+            {
+                var account = identity.Username.Split('\\', 2);
+                switch (mode)
+                {
+                    case ServerMode.User when (!OperatingSystem.IsWindows() ||
+                                               !string.Equals(identity.Uid, ServerProcessIdentity.CurrentStableIdentity(), StringComparison.OrdinalIgnoreCase)):
+                        return new UserExecutionEligibility(UserExecutionIneligibleReason.ServerAccountRequired);
+                    case ServerMode.User when OperatingSystem.IsWindows()
+                                              && UserExecutionProtocol.IsEligibleHomeDirectory(HostPlatformKind.Windows, identity.HomeDirectory):
+                        return UserExecutionEligibility.Eligible;
+                }
 
-        return new UserExecutionEligibility(UserExecutionIneligibleReason.UnsupportedPlatform);
+                if (account.Length != 2
+                    || !account[0].Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)
+                    || string.IsNullOrWhiteSpace(identity.Uid) || !identity.Uid.StartsWith("S-1-5-", StringComparison.Ordinal)
+                    || !UserExecutionProtocol.IsEligibleHomeDirectory(HostPlatformKind.Windows, identity.HomeDirectory))
+                    return new UserExecutionEligibility(UserExecutionIneligibleReason.WindowsProfileRequired);
+                return UserExecutionEligibility.Eligible;
+            }
+            default:
+                return new UserExecutionEligibility(UserExecutionIneligibleReason.UnsupportedPlatform);
+        }
     }
 
     /// <summary>

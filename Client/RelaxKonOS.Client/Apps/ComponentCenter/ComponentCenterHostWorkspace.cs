@@ -403,23 +403,31 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
             preparedDomain = model.SelectedDefinition?.ComponentId;
             try
             {
-                if (model.SelectedDefinition?.ComponentId == "nginx" && model.NginxSelection is { } nginx)
+                switch (model.SelectedDefinition?.ComponentId)
                 {
-                    if (await PermissionAsync(AppPermissions.ServerWebServersRead))
+                    case "nginx" when model.NginxSelection is { } nginx:
                     {
-                        await PermissionAsync(AppPermissions.ServerWebServersManage);
-                        await nginx.RefreshCommand.ExecuteAsync(null);
+                        if (await PermissionAsync(AppPermissions.ServerWebServersRead))
+                        {
+                            await PermissionAsync(AppPermissions.ServerWebServersManage);
+                            await nginx.RefreshCommand.ExecuteAsync(null);
+                        }
+
+                        break;
+                    }
+                    case "git" when model.GitEngine is { } gitEngine:
+                    {
+                        if (await PermissionAsync(AppPermissions.ServerGitRead))
+                        {
+                            model.GitCanManage = await PermissionAsync(AppPermissions.ServerGitManage);
+                            await gitEngine.RefreshEngineStatusCommand.ExecuteAsync(null);
+                            model.NotifyGit();
+                        }
+
+                        break;
                     }
                 }
-                if (model.SelectedDefinition?.ComponentId == "git" && model.GitEngine is { } gitEngine)
-                {
-                    if (await PermissionAsync(AppPermissions.ServerGitRead))
-                    {
-                        model.GitCanManage = await PermissionAsync(AppPermissions.ServerGitManage);
-                        await gitEngine.RefreshEngineStatusCommand.ExecuteAsync(null);
-                        model.NotifyGit();
-                    }
-                }
+
                 if (model.CanResolvePackage)
                     await model.ResolvePackageCommand.ExecuteAsync(null);
                 if (model.ShowOfficialDownloads)

@@ -76,8 +76,14 @@ public static class WorkspaceEndpoints
                     extensions: new Dictionary<string, object?> { ["invalidField"] = invalidField });
             }
 
-            if (request.Revision is null) return Results.Problem(statusCode: 428, title: "settings.revision_required");
-            if (request.Revision <= 0) return Results.Problem(statusCode: 400, title: "settings.invalid_revision");
+            switch (request.Revision)
+            {
+                case null:
+                    return Results.Problem(statusCode: 428, title: "settings.revision_required");
+                case <= 0:
+                    return Results.Problem(statusCode: 400, title: "settings.invalid_revision");
+            }
+
             normalized.Revision = request.Revision;
             var previousKey = preferencesService.Read(workspace).WallpaperKey;
             var saved = preferencesService.Save(workspace, normalized, workspace.UserId.ToString("D"));

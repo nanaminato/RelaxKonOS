@@ -184,31 +184,33 @@ public sealed class MihomoConfigurationPublicationService(MihomoPublicationStore
             || result is { Outcome: not RuntimeSwitchOutcome.RecoveryRequired } && receipt != result))
             throw new RuntimePolicyException("runtime.operation_id_conflict");
         var files = new MihomoPublicationFiles(paths);
-        if (receipt is { Outcome: RuntimeSwitchOutcome.Succeeded } && observed.ConfigurationIdentity == pending.Identity
-            && observed.Installation.StateRevision > plan.ExpectedStateRevision)
+        switch (receipt)
         {
-            if (pending.TunIntent is not null) RequireTunCommit(plan, pending.OperationId, observed);
-            await files.ReplaceAsync(state, pending.Candidate.Yaml, ct);
-            if (pending.Settings is not null || pending.Profile is not null)
+            case { Outcome: RuntimeSwitchOutcome.Succeeded } when observed.ConfigurationIdentity == pending.Identity
+                                                                  && observed.Installation.StateRevision > plan.ExpectedStateRevision:
             {
-                await CommitApplicationAsync(pending, ct);
-                var after = await runtime.QueryHelperAsync(ct, pending.OperationId);
-                RequireInstance(plan, after);
-                if (after.PendingOperationId is not null || after.Installation.RecoveryRequired
-                    || after.Installation.StateRevision != observed.Installation.StateRevision
-                    || after.ConfigurationIdentity != pending.Identity || after.Receipt != receipt)
-                    throw new RuntimePolicyException("runtime.publication_unconfirmed");
+                if (pending.TunIntent is not null) RequireTunCommit(plan, pending.OperationId, observed);
+                await files.ReplaceAsync(state, pending.Candidate.Yaml, ct);
+                if (pending.Settings is not null || pending.Profile is not null)
+                {
+                    await CommitApplicationAsync(pending, ct);
+                    var after = await runtime.QueryHelperAsync(ct, pending.OperationId);
+                    RequireInstance(plan, after);
+                    if (after.PendingOperationId is not null || after.Installation.RecoveryRequired
+                                                             || after.Installation.StateRevision != observed.Installation.StateRevision
+                                                             || after.ConfigurationIdentity != pending.Identity || after.Receipt != receipt)
+                        throw new RuntimePolicyException("runtime.publication_unconfirmed");
+                }
+                await store.ConfirmAsync(pending.OperationId, observed.ConfigurationIdentity, ct);
+                return new(pending.OperationId, MihomoPublicationOutcome.Confirmed, receipt);
             }
-            await store.ConfirmAsync(pending.OperationId, observed.ConfigurationIdentity, ct);
-            return new(pending.OperationId, MihomoPublicationOutcome.Confirmed, receipt);
+            case { Outcome: RuntimeSwitchOutcome.Failed or RuntimeSwitchOutcome.Cancelled or RuntimeSwitchOutcome.Interrupted }
+                when observed.ConfigurationIdentity == state.Identity && observed.Installation.StateRevision > plan.ExpectedStateRevision:
+                await files.ReplaceAsync(state, state.Published!.Yaml, ct);
+                await store.AbortAsync(pending.OperationId, observed.ConfigurationIdentity, false, ct);
+                return new(pending.OperationId, MihomoPublicationOutcome.Compensated, receipt);
         }
-        if (receipt is { Outcome: RuntimeSwitchOutcome.Failed or RuntimeSwitchOutcome.Cancelled or RuntimeSwitchOutcome.Interrupted }
-            && observed.ConfigurationIdentity == state.Identity && observed.Installation.StateRevision > plan.ExpectedStateRevision)
-        {
-            await files.ReplaceAsync(state, state.Published!.Yaml, ct);
-            await store.AbortAsync(pending.OperationId, observed.ConfigurationIdentity, false, ct);
-            return new(pending.OperationId, MihomoPublicationOutcome.Compensated, receipt);
-        }
+
         if (noHelperTransaction && receipt is null && observed.ConfigurationIdentity == state.Identity
             && observed.Installation.StateRevision == plan.ExpectedStateRevision)
         {

@@ -61,13 +61,21 @@ public partial class GitClientWorkspace
         {
             tab.CanClose = !_viewModel.IsBusy;
             if (tab.View is GitConsoleView console) console.RefreshLocalization();
-            if (tab.Kind == "history") tab.Title = _viewModel.FormatLabel("git.dock.history_title", tab.Path?.Replace('\\', '/').Split('/').Last() ?? "");
-            else if (tab.Kind == "log")
+            switch (tab.Kind)
             {
-                var reference = tab.Session?.SelectedLogBranch?.Value;
-                tab.Title = string.IsNullOrEmpty(reference) ? _viewModel.Labels("git.page.log") : _viewModel.FormatLabel("git.editor.log_tab", reference);
+                case "history":
+                    tab.Title = _viewModel.FormatLabel("git.dock.history_title", tab.Path?.Replace('\\', '/').Split('/').Last() ?? "");
+                    break;
+                case "log":
+                {
+                    var reference = tab.Session?.SelectedLogBranch?.Value;
+                    tab.Title = string.IsNullOrEmpty(reference) ? _viewModel.Labels("git.page.log") : _viewModel.FormatLabel("git.editor.log_tab", reference);
+                    break;
+                }
+                default:
+                    tab.Title = _viewModel.Labels(tab.Kind switch { "console" => "git.dock.console", "branches" => "git.editor.branches", "remotes" => "git.page.remotes", "worktrees" => "git.workspace.worktrees", "stashes" => "git.workspace.stashes", _ => "git.page.overview" });
+                    break;
             }
-            else tab.Title = _viewModel.Labels(tab.Kind switch { "console" => "git.dock.console", "branches" => "git.editor.branches", "remotes" => "git.page.remotes", "worktrees" => "git.workspace.worktrees", "stashes" => "git.workspace.stashes", _ => "git.page.overview" });
         }
     }
     private GitToolTab AddGitTab(string kind, Control control, GitClientViewModel? session = null, string? path = null)
@@ -86,9 +94,18 @@ public partial class GitClientWorkspace
         _selectingGitTab = true;
         try
         {
-            if (tab.Kind is "log" or "history") _viewModel.ActivePage = GitClientPage.Log;
-            else if (tab.Kind == "remotes") _viewModel.ActivePage = GitClientPage.Remotes;
-            else if (tab.Kind == "overview") _viewModel.ActivePage = GitClientPage.Overview;
+            switch (tab.Kind)
+            {
+                case "log" or "history":
+                    _viewModel.ActivePage = GitClientPage.Log;
+                    break;
+                case "remotes":
+                    _viewModel.ActivePage = GitClientPage.Remotes;
+                    break;
+                case "overview":
+                    _viewModel.ActivePage = GitClientPage.Overview;
+                    break;
+            }
         }
         finally { _selectingGitTab = false; }
         _project.IsGitVisible = true; UpdateLayoutState();
@@ -139,14 +156,22 @@ public partial class GitClientWorkspace
     }
     private void SyncGitDock(PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(GitClientViewModel.SelectedRepository) && _dockRepository != _viewModel.SelectedRepository?.Id) ResetGitDock();
-        if (e.PropertyName == nameof(GitClientViewModel.IsBusy) && !_syncingBusy)
+        switch (e.PropertyName)
         {
-            _syncingBusy = true;
-            try { foreach (var tab in GitTabs) if (tab.Session is { } session && session != _viewModel) session.IsBusy = _viewModel.IsBusy; }
-            finally { _syncingBusy = false; }
-            if (!_viewModel.IsBusy) { _ = RefreshGitConsoleAsync(); foreach (var tab in GitTabs.Where(tab => tab.Session is not null && tab.Session != _viewModel).ToArray()) _ = tab.Session!.RefreshCommand.ExecuteAsync(null); }
+            case nameof(GitClientViewModel.SelectedRepository) when (_dockRepository != _viewModel.SelectedRepository?.Id):
+                ResetGitDock();
+                break;
+            case nameof(GitClientViewModel.IsBusy) when !_syncingBusy:
+            {
+                _syncingBusy = true;
+                try { foreach (var tab in GitTabs) if (tab.Session is { } session && session != _viewModel) session.IsBusy = _viewModel.IsBusy; }
+                finally { _syncingBusy = false; }
+                if (!_viewModel.IsBusy) { _ = RefreshGitConsoleAsync(); foreach (var tab in GitTabs.Where(tab => tab.Session is not null && tab.Session != _viewModel).ToArray()) _ = tab.Session!.RefreshCommand.ExecuteAsync(null); }
+
+                break;
+            }
         }
+
         UpdateGitTabTitles();
     }
     public async Task RefreshGitConsoleAsync()

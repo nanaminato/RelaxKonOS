@@ -134,11 +134,15 @@ internal sealed class ModuleDeploymentExecutor(ServerModuleManagementClient clie
 
         cancellationToken.ThrowIfCancellationRequested();
         var operation = await client.ApplyAsync(preview.PlanId, cancellationToken);
-        if (operation.State == ServerModuleOperationState.RecoveryRequired)
-            throw new ModuleDeploymentRecoveryException(module.Id, operation.OperationId, operation.ProblemCode);
-        if (operation.State is ServerModuleOperationState.AwaitingRestart or ServerModuleOperationState.Succeeded
-            && !operation.EnabledModuleIds.ToHashSet(StringComparer.Ordinal).SetEquals(desired))
-            throw new InvalidOperationException("deployment-module-receipt-unavailable");
+        switch (operation.State)
+        {
+            case ServerModuleOperationState.RecoveryRequired:
+                throw new ModuleDeploymentRecoveryException(module.Id, operation.OperationId, operation.ProblemCode);
+            case ServerModuleOperationState.AwaitingRestart or ServerModuleOperationState.Succeeded
+                when !operation.EnabledModuleIds.ToHashSet(StringComparer.Ordinal).SetEquals(desired):
+                throw new InvalidOperationException("deployment-module-receipt-unavailable");
+        }
+
         if (operation.State != ServerModuleOperationState.Succeeded)
             throw new InvalidOperationException(operation.ProblemCode ?? "deployment-module-" + operation.State);
     }

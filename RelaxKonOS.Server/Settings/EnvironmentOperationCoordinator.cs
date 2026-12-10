@@ -61,10 +61,15 @@ public sealed class EnvironmentOperationCoordinator(SettingsOperationJournal jou
         using var lease = await journal.AcquireAsync(ct);
         if (journal.ReadEnvironment(id) is null) return null;
         var stored = Owned(principal, id);
-        if (stored.Operation.State == SettingsOperationState.Applying) return Interrupted(stored).Operation;
-        if (stored.Operation.State == SettingsOperationState.Prepared && stored.Plan.ExpiresAt <= DateTimeOffset.UtcNow)
-            return Save(stored, SettingsOperationState.Failed, "settings.plan_expired").Operation;
-        return stored.Operation;
+        switch (stored.Operation.State)
+        {
+            case SettingsOperationState.Applying:
+                return Interrupted(stored).Operation;
+            case SettingsOperationState.Prepared when stored.Plan.ExpiresAt <= DateTimeOffset.UtcNow:
+                return Save(stored, SettingsOperationState.Failed, "settings.plan_expired").Operation;
+            default:
+                return stored.Operation;
+        }
     }
 
     public async Task<SettingsOperation?> RollbackIfExistsAsync(ClaimsPrincipal principal, Guid id, SettingsRollbackRequest request, CancellationToken ct)

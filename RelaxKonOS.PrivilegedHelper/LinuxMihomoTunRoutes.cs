@@ -127,10 +127,15 @@ internal sealed class LinuxMihomoTunRoutes
     {
         var all = rules.EnumerateArray().ToArray();
         var scoped = all.Where(rule => HasPriority(rule) || HasString(rule, "table", table)).ToArray();
-        if (!present && scoped.Length == 0) return all;
-        if (present && scoped.Length == 1 && IsOwnedRule(scoped[0]))
-            return all.Where(rule => !IsOwnedRule(rule)).ToArray();
-        throw new RuntimePolicyException("runtime.network_rule_conflict");
+        switch (present)
+        {
+            case false when scoped.Length == 0:
+                return all;
+            case true when scoped.Length == 1 && IsOwnedRule(scoped[0]):
+                return all.Where(rule => !IsOwnedRule(rule)).ToArray();
+            default:
+                throw new RuntimePolicyException("runtime.network_rule_conflict");
+        }
     }
 
     private bool IsOwnedRule(JsonElement rule) => HasPriority(rule) && HasString(rule, "src", "all")

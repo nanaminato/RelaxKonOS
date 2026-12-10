@@ -215,31 +215,37 @@ public sealed class MihomoRuntimeManager(
     {
         Directory.CreateDirectory(destination);
         var target = Path.Combine(destination, BinaryName());
-        if (release.ArchiveFormat == "zip")
+        switch (release.ArchiveFormat)
         {
-            using var archive = ZipFile.OpenRead(archivePath);
-            ZipArchiveEntry? binary = null;
-            foreach (var entry in archive.Entries)
+            case "zip":
             {
-                EnsureSafeArchiveEntry(entry.FullName, entry.Length);
-                if (!entry.FullName.EndsWith("/", StringComparison.Ordinal) && IsExpectedArchiveBinary(Path.GetFileName(entry.FullName.Replace('\\', '/'))))
+                using var archive = ZipFile.OpenRead(archivePath);
+                ZipArchiveEntry? binary = null;
+                foreach (var entry in archive.Entries)
                 {
-                    if (binary is not null) throw new RuntimeInstallException(ProxyProblemCodes.RuntimeIntegrityFailed);
-                    binary = entry;
+                    EnsureSafeArchiveEntry(entry.FullName, entry.Length);
+                    if (!entry.FullName.EndsWith("/", StringComparison.Ordinal) && IsExpectedArchiveBinary(Path.GetFileName(entry.FullName.Replace('\\', '/'))))
+                    {
+                        if (binary is not null) throw new RuntimeInstallException(ProxyProblemCodes.RuntimeIntegrityFailed);
+                        binary = entry;
+                    }
                 }
+                if (binary is null) throw new RuntimeInstallException(ProxyProblemCodes.RuntimeIntegrityFailed);
+                await using var input = binary.Open(); await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                await CopyLimitedAsync(input, output, cancellationToken);
+                break;
             }
-            if (binary is null) throw new RuntimeInstallException(ProxyProblemCodes.RuntimeIntegrityFailed);
-            await using var input = binary.Open(); await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            await CopyLimitedAsync(input, output, cancellationToken);
+            case "gz":
+            {
+                await using var compressed = File.OpenRead(archivePath);
+                await using var input = new GZipStream(compressed, CompressionMode.Decompress);
+                await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                await CopyLimitedAsync(input, output, cancellationToken);
+                break;
+            }
+            default:
+                throw new RuntimeInstallException(ProxyProblemCodes.RuntimeIntegrityFailed);
         }
-        else if (release.ArchiveFormat == "gz")
-        {
-            await using var compressed = File.OpenRead(archivePath);
-            await using var input = new GZipStream(compressed, CompressionMode.Decompress);
-            await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            await CopyLimitedAsync(input, output, cancellationToken);
-        }
-        else throw new RuntimeInstallException(ProxyProblemCodes.RuntimeIntegrityFailed);
         MakePrivateExecutable(target);
     }
 

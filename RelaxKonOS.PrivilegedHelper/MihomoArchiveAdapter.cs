@@ -63,10 +63,15 @@ internal sealed class MihomoArchiveAdapter(string protectedRoot, RuntimeArchiveS
         Authorize(plan);
         foreach (var directory in new[] { root, Operations, Versions, Staging, DataRoot, SeedData }) Protect(directory);
         var service = await host.ObserveAsync(ct);
-        if (service.Exists && (!service.Owned || current.Active is null || !SamePath(service.Executable, Binary(current.Active))
-            || !SamePath(service.DataDirectory, Data(current.Active.RevisionId))))
-            throw new RuntimePolicyException("runtime.external_installation");
-        if (service.Exists && service.BootEnabled is null) throw new RuntimePolicyException("runtime.state_unknown");
+        switch (service.Exists)
+        {
+            case true when (!service.Owned || current.Active is null || !SamePath(service.Executable, Binary(current.Active))
+                            || !SamePath(service.DataDirectory, Data(current.Active.RevisionId))):
+                throw new RuntimePolicyException("runtime.external_installation");
+            case true when service.BootEnabled is null:
+                throw new RuntimePolicyException("runtime.state_unknown");
+        }
+
         if (current.Active is not null)
         {
             await VerifyFilesAsync(current.Active, ct);

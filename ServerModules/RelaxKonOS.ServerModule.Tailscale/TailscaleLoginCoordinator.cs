@@ -173,11 +173,15 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
 
     private StoredTailscaleLoginOperation Normalize(StoredTailscaleLoginOperation stored)
     {
-        if (stored.Operation.State == TailscaleLoginState.Applying)
-            return SaveState(stored, TailscaleLoginState.Unknown, "tailscale.operation.interrupted");
-        if (stored.Operation.State == TailscaleLoginState.Prepared && stored.Operation.ExpiresAt <= Now)
-            return SaveState(stored, TailscaleLoginState.Rejected, "tailscale.plan_expired");
-        return stored;
+        switch (stored.Operation.State)
+        {
+            case TailscaleLoginState.Applying:
+                return SaveState(stored, TailscaleLoginState.Unknown, "tailscale.operation.interrupted");
+            case TailscaleLoginState.Prepared when stored.Operation.ExpiresAt <= Now:
+                return SaveState(stored, TailscaleLoginState.Rejected, "tailscale.plan_expired");
+            default:
+                return stored;
+        }
     }
 
     private StoredTailscaleLoginOperation SaveState(StoredTailscaleLoginOperation stored, TailscaleLoginState state, string? problem = null)

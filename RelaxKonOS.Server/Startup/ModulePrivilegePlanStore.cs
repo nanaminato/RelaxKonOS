@@ -86,17 +86,18 @@ internal sealed class ModulePrivilegePlanStore
             var changed = false;
             for (var i = 0; i < _plans.Count; i++)
             {
-                if (_plans[i].State == "Executing")
+                switch (_plans[i].State)
                 {
-                    _plans[i] = _plans[i] with { State = "RecoveryRequired", Problem = "module.privilege_recovery_required", TokenHash = null, Updated = Now };
-                    changed = true;
-                }
-                // File content is deliberately not persisted. A pending publication from a previous process
-                // cannot be completed from a digest alone, so it expires instead of executing different bytes.
-                else if (_plans[i].State == "AwaitingConfirmation" && _plans[i].File?.Action == ModuleFileAction.Write)
-                {
-                    _plans[i] = _plans[i] with { State = "Expired", Problem = "module.privilege_plan_changed", TokenHash = null, Updated = Now };
-                    changed = true;
+                    case "Executing":
+                        _plans[i] = _plans[i] with { State = "RecoveryRequired", Problem = "module.privilege_recovery_required", TokenHash = null, Updated = Now };
+                        changed = true;
+                        break;
+                    // File content is deliberately not persisted. A pending publication from a previous process
+                    // cannot be completed from a digest alone, so it expires instead of executing different bytes.
+                    case "AwaitingConfirmation" when (_plans[i].File?.Action == ModuleFileAction.Write):
+                        _plans[i] = _plans[i] with { State = "Expired", Problem = "module.privilege_plan_changed", TokenHash = null, Updated = Now };
+                        changed = true;
+                        break;
                 }
             }
             if (changed) Save();
@@ -568,25 +569,34 @@ internal sealed class ModulePrivilegePlanStore
         if (request.Target is not { Length: > 0 and <= 512 } || request.Target.Any(char.IsControl))
             throw Error("target_invalid", 400);
         if (!ModuleCapabilityPolicy.IsExecutable(request.Kind)) throw Error("unsupported", 400);
-        // Delivered file/data/application actions are deliberately narrower than the declarable catalog.
-        // set-mode/set-owner/restore/configure/recover-credential need adapters of their own.
-        if (request.Kind == ModuleCapabilityPolicy.FileManage && request.Action is not ("write" or "delete"))
-            throw Error("unsupported", 400);
-        if (request.Kind == ModuleCapabilityPolicy.DataManage && request.Action is not ("preserve" or "backup" or "delete"))
-            throw Error("unsupported", 400);
-        if (request.Kind == ModuleCapabilityPolicy.ApplicationManage && request.Action is not ("query" or "rotate-credential"))
-            throw Error("unsupported", 400);
-        if (request.Kind is ModuleCapabilityPolicy.FileManage or ModuleCapabilityPolicy.DataManage
-            && !ModuleResourceIdentity.CanonicalPath(request.Target))
-            throw Error("target_invalid", 400);
-        if (request.Kind == ModuleCapabilityPolicy.ApplicationManage)
+        switch (request.Kind)
         {
-            if (!ModuleApplicationIdentity.Identifier(request.Target) || !SecretShape(request))
+            // Delivered file/data/application actions are deliberately narrower than the declarable catalog.
+            // set-mode/set-owner/restore/configure/recover-credential need adapters of their own.
+            case ModuleCapabilityPolicy.FileManage when request.Action is not ("write" or "delete"):
+                throw Error("unsupported", 400);
+            case ModuleCapabilityPolicy.DataManage when request.Action is not ("preserve" or "backup" or "delete"):
+                throw Error("unsupported", 400);
+            case ModuleCapabilityPolicy.ApplicationManage when request.Action is not ("query" or "rotate-credential"):
+                throw Error("unsupported", 400);
+            case ModuleCapabilityPolicy.FileManage or ModuleCapabilityPolicy.DataManage
+                when !ModuleResourceIdentity.CanonicalPath(request.Target):
                 throw Error("target_invalid", 400);
+            case ModuleCapabilityPolicy.ApplicationManage:
+            {
+                if (!ModuleApplicationIdentity.Identifier(request.Target) || !SecretShape(request))
+                    throw Error("target_invalid", 400);
+                break;
+            }
+            default:
+            {
+                if (request.Secrets is { Length: > 0 }) throw Error("unsupported", 400);
+                break;
+            }
         }
-        else if (request.Secrets is { Length: > 0 }) throw Error("unsupported", 400);
+
         if (request.Kind == ModuleCapabilityPolicy.FileManage && request.Action == "write" ? request.ContentBase64 is null
-            : request.ContentBase64 is not null)
+                : request.ContentBase64 is not null)
             throw Error("target_invalid", 400);
         if (request.Kind == ModuleCapabilityPolicy.DataManage && request.Action == "backup" ? request.BackupRef is null
             : request.BackupRef is not null)

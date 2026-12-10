@@ -38,22 +38,22 @@ public static class ServerDeploymentRecordReader
         {
             if (record.Phase != ServerDeploymentPhase.Completed)
                 throw InvalidRecord("successful operation has no completed phase");
-            if (record.Kind is ServerDeploymentKind.Install or ServerDeploymentKind.Upgrade
-                or ServerDeploymentKind.Repair or ServerDeploymentKind.Configure or ServerDeploymentKind.Rollback)
+            switch (record.Kind)
             {
-                if (record.Result is not { Healthy: true } result
+                case ServerDeploymentKind.Install or ServerDeploymentKind.Upgrade
+                    or ServerDeploymentKind.Repair or ServerDeploymentKind.Configure or ServerDeploymentKind.Rollback when record.Result is not { Healthy: true } result
                     || !ServerInstallationId.IsValid(result.InstallationId)
-                    || !ServerDeploymentInputRules.IsVersion(result.Version))
+                    || !ServerDeploymentInputRules.IsVersion(result.Version):
                     throw InvalidRecord("successful deployment lacks verified installation evidence");
+                case ServerDeploymentKind.Firewall when (record.Result?.FirewallStatus is null):
+                    throw InvalidRecord("firewall action lacks its result");
+                case ServerDeploymentKind.Uninstall when (record.Result?.DataRetained is null):
+                    throw InvalidRecord("successful uninstall lacks a data retention receipt");
+                case ServerDeploymentKind.Probe when record.Probe is null:
+                    throw InvalidRecord("successful probe lacks host facts");
+                case ServerDeploymentKind.Status when record.Snapshot is null:
+                    throw InvalidRecord("successful status lacks a verified snapshot");
             }
-            if (record.Kind == ServerDeploymentKind.Firewall && record.Result?.FirewallStatus is null)
-                throw InvalidRecord("firewall action lacks its result");
-            if (record.Kind == ServerDeploymentKind.Uninstall && record.Result?.DataRetained is null)
-                throw InvalidRecord("successful uninstall lacks a data retention receipt");
-            if (record.Kind == ServerDeploymentKind.Probe && record.Probe is null)
-                throw InvalidRecord("successful probe lacks host facts");
-            if (record.Kind == ServerDeploymentKind.Status && record.Snapshot is null)
-                throw InvalidRecord("successful status lacks a verified snapshot");
         }
 
         return record;

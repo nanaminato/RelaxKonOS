@@ -87,9 +87,17 @@ internal static class LinuxTerminalWorker
                 try { frame = await UserTerminalStreamProtocol.ReadAsync(controls, inputCancellation.Token); }
                 catch (OperationCanceledException) { break; }
                 if (frame is null || frame.Kind == UserTerminalFrameKind.Close) break;
-                if (frame.Kind == UserTerminalFrameKind.Input && frame.Input is { } bytes) pty.Write(bytes, 0, bytes.Length);
-                else if (frame.Kind == UserTerminalFrameKind.Resize) pty.Resize(frame.Columns, frame.Rows, frame.WidthPixels, frame.HeightPixels);
-                else throw new InvalidDataException("terminal.worker_frame_invalid");
+                switch (frame.Kind)
+                {
+                    case UserTerminalFrameKind.Input when frame.Input is { } bytes:
+                        pty.Write(bytes, 0, bytes.Length);
+                        break;
+                    case UserTerminalFrameKind.Resize:
+                        pty.Resize(frame.Columns, frame.Rows, frame.WidthPixels, frame.HeightPixels);
+                        break;
+                    default:
+                        throw new InvalidDataException("terminal.worker_frame_invalid");
+                }
             }
             await CleanAsync();
             if (outputFailure is not null) throw new IOException("terminal.output_failed", outputFailure);

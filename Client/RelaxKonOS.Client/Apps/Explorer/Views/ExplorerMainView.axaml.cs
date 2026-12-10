@@ -414,9 +414,15 @@ public partial class ExplorerMainView : UserControl
                 }
             }, DispatcherPriority.Loaded);
         if (e.PropertyName is nameof(ExplorerViewModel.AddressbarPath) or nameof(ExplorerViewModel.IsBusy)) UpdateComputerOverview();
-        if (e.PropertyName == nameof(ExplorerViewModel.AddressbarPath)) ScrollBreadcrumbsToLocation();
-        if (e.PropertyName == nameof(ExplorerViewModel.ViewMode) && ViewModel is { } vm)
-            _presentation.SetMode(vm.ViewMode);
+        switch (e.PropertyName)
+        {
+            case nameof(ExplorerViewModel.AddressbarPath):
+                ScrollBreadcrumbsToLocation();
+                break;
+            case nameof(ExplorerViewModel.ViewMode) when ViewModel is { } vm:
+                _presentation.SetMode(vm.ViewMode);
+                break;
+        }
     }
 
     private void ViewModeBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -483,25 +489,24 @@ public partial class ExplorerMainView : UserControl
     private void EntriesGrid_KeyDown(object? sender, KeyEventArgs e)
     {
         if (ViewModel is not { IsBusy: false } vm) return;
-        if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && vm.OpenCommand.CanExecute(null))
+        switch (e.Key)
         {
-            vm.OpenCommand.Execute(null);
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Alt && vm.PropertiesCommand.CanExecute(null))
-        {
-            vm.PropertiesCommand.Execute(null);
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None && vm.GoBackCommand.CanExecute(null))
-        {
-            vm.GoBackCommand.Execute(null);
-            e.Handled = true;
-        }
-        else if (e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control && vm.EntrySelectionMode == DataGridSelectionMode.Extended)
-        {
-            EntriesGrid.SelectAll();
-            e.Handled = true;
+            case Key.Enter when e.KeyModifiers == KeyModifiers.None && vm.OpenCommand.CanExecute(null):
+                vm.OpenCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.Enter when e.KeyModifiers == KeyModifiers.Alt && vm.PropertiesCommand.CanExecute(null):
+                vm.PropertiesCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.Back when e.KeyModifiers == KeyModifiers.None && vm.GoBackCommand.CanExecute(null):
+                vm.GoBackCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.A when e.KeyModifiers == KeyModifiers.Control && vm.EntrySelectionMode == DataGridSelectionMode.Extended:
+                EntriesGrid.SelectAll();
+                e.Handled = true;
+                break;
         }
     }
 
@@ -510,16 +515,17 @@ public partial class ExplorerMainView : UserControl
     /// <summary>地址栏回车跳转。</summary>
     private void AddressBox_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
+        switch (e.Key)
         {
-            ViewModel?.CancelAddressEdit();
-            _presentation.Focus();
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Enter && sender is TextBox tb)
-        {
-            _ = ViewModel?.AddressbarGoAsync(tb.Text);
-            e.Handled = true;
+            case Key.Escape:
+                ViewModel?.CancelAddressEdit();
+                _presentation.Focus();
+                e.Handled = true;
+                break;
+            case Key.Enter when sender is TextBox tb:
+                _ = ViewModel?.AddressbarGoAsync(tb.Text);
+                e.Handled = true;
+                break;
         }
     }
 
@@ -674,20 +680,22 @@ public partial class ExplorerMainView : UserControl
     {
         for (var control = source as Control; control is not null; control = control.GetVisualParent() as Control)
         {
-            if (control.DataContext is FileSystemEntryDto
+            switch (control.DataContext)
+            {
+                case FileSystemEntryDto
                 {
                     Type: FileSystemEntryType.Directory or FileSystemEntryType.Drive
-                } entry)
-                return entry.Path;
-
-            if (control.DataContext is TreeNodeModel
+                } entry:
+                    return entry.Path;
+                case TreeNodeModel
                 {
                     IsPlaceholder: false,
                     IsComputer: false,
                     IsNetwork: false,
                     Path: { Length: > 0 } path
-                })
-                return path;
+                }:
+                    return path;
+            }
 
             // Empty space in the file list represents the directory currently being viewed.
             if (ReferenceEquals(control, EntriesGrid) || ReferenceEquals(control, _presentation.Items) || ReferenceEquals(control, EntriesScrollViewer))
@@ -725,8 +733,13 @@ public partial class ExplorerMainView : UserControl
     {
         for (var control = source as Control; control is not null; control = control.GetVisualParent() as Control)
         {
-            if (control is TextBox) return true;
-            if (control is DataGrid) return false;
+            switch (control)
+            {
+                case TextBox:
+                    return true;
+                case DataGrid:
+                    return false;
+            }
         }
         return false;
     }
@@ -755,16 +768,17 @@ public partial class ExplorerMainView : UserControl
     private async void RenameBox_KeyDown(object? sender, KeyEventArgs e)
     {
         if (sender is not TextBox { DataContext: FileSystemEntryDto entry } editor || ViewModel is not { } vm) return;
-        if (e.Key == Key.Escape)
+        switch (e.Key)
         {
-            vm.CancelRename();
-            _presentation.Focus();
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None)
-        {
-            e.Handled = true;
-            await CommitRenameFromEditorAsync(vm, entry, editor);
+            case Key.Escape:
+                vm.CancelRename();
+                _presentation.Focus();
+                e.Handled = true;
+                break;
+            case Key.Enter when e.KeyModifiers == KeyModifiers.None:
+                e.Handled = true;
+                await CommitRenameFromEditorAsync(vm, entry, editor);
+                break;
         }
     }
 

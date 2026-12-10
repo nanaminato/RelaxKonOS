@@ -5,12 +5,23 @@ using RelaxKonOS.Server.Secrets;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Storage;
 
-if (args is ["terminal-worker"]) { Environment.ExitCode = await RelaxKonOS.Server.Terminal.LinuxTerminalWorker.RunLocalAsync(RelaxKonOS.Server.Terminal.TerminalUserEnvironment.Linux); return; }
-if (args is ["mihomo-version-worker"]) { Environment.ExitCode = await RelaxKonOS.Server.Proxy.Mihomo.MihomoVersionWorker.RunAsync(); return; }
+switch (args)
+{
+    case ["terminal-worker"]:
+        Environment.ExitCode = await RelaxKonOS.Server.Terminal.LinuxTerminalWorker.RunLocalAsync(RelaxKonOS.Server.Terminal.TerminalUserEnvironment.Linux); return;
+    case ["mihomo-version-worker"]:
+        Environment.ExitCode = await RelaxKonOS.Server.Proxy.Mihomo.MihomoVersionWorker.RunAsync(); return;
+}
 
-if (args.FirstOrDefault() == "auth") { Environment.ExitCode = await AuthMaintenanceCommand.RunAsync(args); return; }
-if (args.FirstOrDefault() == "modules") { Environment.ExitCode = await ModuleMaintenanceCommand.RunAsync(args); return; }
-if (args.FirstOrDefault() == "guardian-health") { Environment.ExitCode = await RelaxKonOS.Server.ProcessGuardian.GuardianHealthCommand.RunAsync(args); return; }
+switch (args.FirstOrDefault())
+{
+    case "auth":
+        Environment.ExitCode = await AuthMaintenanceCommand.RunAsync(args); return;
+    case "modules":
+        Environment.ExitCode = await ModuleMaintenanceCommand.RunAsync(args); return;
+    case "guardian-health":
+        Environment.ExitCode = await RelaxKonOS.Server.ProcessGuardian.GuardianHealthCommand.RunAsync(args); return;
+}
 
 // `dotnet run` normally treats the project directory as ContentRoot, which would put every
 // ContentRoot-relative runtime artifact under the checkout's data directory. Keep development

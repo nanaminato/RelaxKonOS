@@ -153,20 +153,25 @@ public static partial class PrivilegedOperationExecutor
             }
         }
         var resultIdentity = change.Change == RuntimeChange.Update ? await VerifyInstalledPackageAsync(definition) : null;
-        if (change.Change == RuntimeChange.Update && resultIdentity is null)
-            return Fail(65, PrivilegedProblemCode.Conflict, "updated package verification failed");
-        if (change.Change == RuntimeChange.Update && state.Managed)
+        switch (change.Change)
         {
-            var registration = ReadPackageRegistration(definition);
-            if (registration is not null)
+            case RuntimeChange.Update when resultIdentity is null:
+                return Fail(65, PrivilegedProblemCode.Conflict, "updated package verification failed");
+            case RuntimeChange.Update when state.Managed:
             {
-                if (!PackageIdentityPolicy.SamePackage(registration.Identity, resultIdentity!))
-                    return Fail(65, PrivilegedProblemCode.Conflict, "updated package identity changed");
-                WritePackageRegistration(definition, registration.Acknowledge(resultIdentity!));
+                var registration = ReadPackageRegistration(definition);
+                if (registration is not null)
+                {
+                    if (!PackageIdentityPolicy.SamePackage(registration.Identity, resultIdentity!))
+                        return Fail(65, PrivilegedProblemCode.Conflict, "updated package identity changed");
+                    WritePackageRegistration(definition, registration.Acknowledge(resultIdentity!));
+                }
+                // The receipt proves this operation's exact identity, never the externally observed one.
+                WritePackageReceipt(definition, new(definition.ComponentId, operationId.Value, expected!, true, resultIdentity!.ExecutableSha256));
+                break;
             }
-            // The receipt proves this operation's exact identity, never the externally observed one.
-            WritePackageReceipt(definition, new(definition.ComponentId, operationId.Value, expected!, true, resultIdentity!.ExecutableSha256));
         }
+
         WritePackageChange(definition, pending with { Committed = true, ResultIdentity = resultIdentity });
         return await QueryComponentPackageAsync(componentId);
     }

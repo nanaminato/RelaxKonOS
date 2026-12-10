@@ -28,10 +28,13 @@ internal sealed class SingBoxRemovalAdapter(string protectedRoot, ISingBoxArchiv
         foreach (var directory in new[] { root, Operations, Versions, Staging }) Protect(directory);
         await VerifyFilesAsync(active, ct);
         var service = await host.ObserveAsync(ct);
-        if (service.Exists && (!service.Owned || service.BootEnabled is null || !SamePath(service.Executable, Binary(active))))
-            throw new RuntimePolicyException("runtime.external_installation");
-        if (service.Exists && service.Running && service.AppliedConfigurationIdentity != current.ConfigurationIdentity)
-            throw new RuntimePolicyException("runtime.configuration_drift");
+        switch (service.Exists)
+        {
+            case true when (!service.Owned || service.BootEnabled is null || !SamePath(service.Executable, Binary(active))):
+                throw new RuntimePolicyException("runtime.external_installation");
+            case true when service.Running && service.AppliedConfigurationIdentity != current.ConfigurationIdentity:
+                throw new RuntimePolicyException("runtime.configuration_drift");
+        }
     }
 
     public async Task<RuntimeServiceSnapshot> CaptureAsync(Guid operationId, RuntimeArchiveState current, CancellationToken ct)

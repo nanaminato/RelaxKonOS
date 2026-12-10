@@ -40,23 +40,25 @@ public static class UserExecutionGitPolicy
                 return false;
         }
 
-        // Clone has command-specific execution switches (-u, -c, --template). The domain only
-        // permits the literal URL/destination shape emitted by the clone service.
-        if (command == "clone")
-            return arguments.Count == commandIndex + 4 && arguments[commandIndex + 1] == "--"
-                && !arguments[commandIndex + 2].StartsWith("-", StringComparison.Ordinal)
-                && !arguments[commandIndex + 3].StartsWith("-", StringComparison.Ordinal);
-
-        // This is URL resolution only, including insteadOf rewrites; it must never contact a remote.
-        if (command == "ls-remote")
-            return arguments.Count == commandIndex + 3 && arguments[commandIndex + 1] == "--get-url"
-                && !string.IsNullOrWhiteSpace(arguments[commandIndex + 2]) && !arguments[commandIndex + 2].StartsWith('-');
-
-        // The domain reads branch settings and hashes the full effective configuration. It never writes Git configuration.
-        return command != "config"
-            || arguments.Count == commandIndex + 3 && arguments[commandIndex + 1] == "--list" && arguments[commandIndex + 2] == "--null"
-            || arguments.Count == commandIndex + 3 && arguments[commandIndex + 1] == "--get"
-            && !arguments[commandIndex + 2].StartsWith("-", StringComparison.Ordinal);
+        switch (command)
+        {
+            // Clone has command-specific execution switches (-u, -c, --template). The domain only
+            // permits the literal URL/destination shape emitted by the clone service.
+            case "clone":
+                return arguments.Count == commandIndex + 4 && arguments[commandIndex + 1] == "--"
+                                                           && !arguments[commandIndex + 2].StartsWith("-", StringComparison.Ordinal)
+                                                           && !arguments[commandIndex + 3].StartsWith("-", StringComparison.Ordinal);
+            // This is URL resolution only, including insteadOf rewrites; it must never contact a remote.
+            case "ls-remote":
+                return arguments.Count == commandIndex + 3 && arguments[commandIndex + 1] == "--get-url"
+                                                           && !string.IsNullOrWhiteSpace(arguments[commandIndex + 2]) && !arguments[commandIndex + 2].StartsWith('-');
+            default:
+                // The domain reads branch settings and hashes the full effective configuration. It never writes Git configuration.
+                return command != "config"
+                       || arguments.Count == commandIndex + 3 && arguments[commandIndex + 1] == "--list" && arguments[commandIndex + 2] == "--null"
+                       || arguments.Count == commandIndex + 3 && arguments[commandIndex + 1] == "--get"
+                                                              && !arguments[commandIndex + 2].StartsWith("-", StringComparison.Ordinal);
+        }
     }
 
     public static void ApplySafeEnvironment(ProcessStartInfo startInfo)

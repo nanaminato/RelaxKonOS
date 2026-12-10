@@ -91,10 +91,17 @@ public sealed class ServerCertificateTrust
 
     public HttpMessageHandler Configure(HttpMessageHandler handler)
     {
-        if (handler is DelegatingHandler delegating && delegating.InnerHandler is { } inner) Configure(inner);
-        if (handler is HttpClientHandler http)
-            http.ServerCertificateCustomValidationCallback = (request, certificate, chain, errors) =>
-                request.RequestUri is { } uri && Validate(uri, certificate, chain, errors);
+        switch (handler)
+        {
+            case DelegatingHandler delegating when delegating.InnerHandler is { } inner:
+                Configure(inner);
+                break;
+            case HttpClientHandler http:
+                http.ServerCertificateCustomValidationCallback = (request, certificate, chain, errors) =>
+                    request.RequestUri is { } uri && Validate(uri, certificate, chain, errors);
+                break;
+        }
+
         return handler;
     }
 

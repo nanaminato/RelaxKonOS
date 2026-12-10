@@ -51,11 +51,15 @@ public sealed class MihomoRuntimeRecoveryService(MihomoPublicationStore store, M
                 : pending.InstallationPlan is not null ? await installation.RecoverUnderGateAsync(state, CancellationToken.None)
                 : pending.ConfigurationPlan is not null ? await configuration.RecoverUnderGateAsync(state, CancellationToken.None)
                 : throw new RuntimeLifecycleException("runtime.installation_publication_required");
-            // This is the combined recovery result, not a fabricated Helper receipt.
-            if (result.Outcome == MihomoPublicationOutcome.Confirmed)
-                return new(operationId, RuntimeSwitchOutcome.Succeeded, null);
-            if (result.Outcome == MihomoPublicationOutcome.RecoveryRequired)
-                return new(operationId, RuntimeSwitchOutcome.RecoveryRequired, result.Receipt?.ProblemCode ?? "runtime.publication_unconfirmed");
+            switch (result.Outcome)
+            {
+                // This is the combined recovery result, not a fabricated Helper receipt.
+                case MihomoPublicationOutcome.Confirmed:
+                    return new(operationId, RuntimeSwitchOutcome.Succeeded, null);
+                case MihomoPublicationOutcome.RecoveryRequired:
+                    return new(operationId, RuntimeSwitchOutcome.RecoveryRequired, result.Receipt?.ProblemCode ?? "runtime.publication_unconfirmed");
+            }
+
             if (pending.Profile?.ActivationSubscriptionId is not null)
                 return new(operationId, RuntimeSwitchOutcome.Failed, ProxyProblemCodes.ConfigApplyFailed);
             return result.Receipt ?? new(operationId, RuntimeSwitchOutcome.Failed, "runtime.operation_not_started");

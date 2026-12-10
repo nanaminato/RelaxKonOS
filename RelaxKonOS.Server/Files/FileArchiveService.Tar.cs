@@ -68,8 +68,15 @@ public static partial class FileArchiveService
                 throw new InvalidDataException("TAR links, sparse files and special entries are not supported.");
             var name = entry.Name;
             while (name.StartsWith("./", StringComparison.Ordinal)) name = name[2..];
-            if (directory && name is "" or ".") continue; // Conventional archive root directory.
-            if (directory && name.EndsWith('/')) name = name[..^1];
+            switch (directory)
+            {
+                case true when name is "" or ".":
+                    continue; // Conventional archive root directory.
+                case true when name.EndsWith('/'):
+                    name = name[..^1];
+                    break;
+            }
+
             ValidateName(name);
             var key = name.Normalize(System.Text.NormalizationForm.FormC);
             if (++count > MaximumEntries || !entries.TryAdd(key, directory)) throw new InvalidDataException("Duplicate or excessive TAR entries.");

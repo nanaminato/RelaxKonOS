@@ -177,25 +177,28 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
         try
         {
             var state = await store.ReadAsync(cancellationToken);
-            if (!recoverConfiguration && state.DirectReload is { } direct)
-                // Core must still start its disk reconciliation, guard and TUN safety workers.
-                return [new(Id, $"Mihomo direct reload {direct.OperationId} requires verification before deactivation.")];
-            // A disabled-startup admission check cannot start a pending managed network transaction.
-            if (recoverConfiguration && state.Pending is { ConfigurationPlan: not null, TunIntent: null } accepted)
+            switch (recoverConfiguration)
             {
-                try
-                {
-                    await using var scope = services.CreateAsyncScope();
-                    await scope.ServiceProvider.GetRequiredService<IMihomoConfigurationPublicationRecovery>()
-                        .RecoverAsync(accepted.OperationId, cancellationToken);
-                }
-                catch (Exception error) when (error is RelaxKonOS.ManagedRuntimes.RuntimePolicyException
-                    or RelaxKonOS.Server.ManagedRuntimes.RuntimeLifecycleException or IOException or UnauthorizedAccessException)
-                {
-                    return [new(Id, $"the mihomo runtime publication for operation {accepted.OperationId} could not be reconciled ({error.Message.TrimEnd('.')}).")];
-                }
-                state = await store.ReadAsync(cancellationToken);
+                // Core must still start its disk reconciliation, guard and TUN safety workers.
+                case false when state.DirectReload is { } direct:
+                    return [new(Id, $"Mihomo direct reload {direct.OperationId} requires verification before deactivation.")];
+                // A disabled-startup admission check cannot start a pending managed network transaction.
+                case true when state.Pending is { ConfigurationPlan: not null, TunIntent: null } accepted:
+                    try
+                    {
+                        await using var scope = services.CreateAsyncScope();
+                        await scope.ServiceProvider.GetRequiredService<IMihomoConfigurationPublicationRecovery>()
+                            .RecoverAsync(accepted.OperationId, cancellationToken);
+                    }
+                    catch (Exception error) when (error is RelaxKonOS.ManagedRuntimes.RuntimePolicyException
+                                                      or RelaxKonOS.Server.ManagedRuntimes.RuntimeLifecycleException or IOException or UnauthorizedAccessException)
+                    {
+                        return [new(Id, $"the mihomo runtime publication for operation {accepted.OperationId} could not be reconciled ({error.Message.TrimEnd('.')}).")];
+                    }
+                    state = await store.ReadAsync(cancellationToken);
+                    break;
             }
+
             if (state.Pending is { } pending)
                 return [
                     new(Id, $"the mihomo runtime publication for operation {pending.OperationId} is unresolved; "
@@ -266,20 +269,24 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
                 || observed.ConfigurationIdentity != state.Identity
                 || await new MihomoPublicationFiles(services.GetRequiredService<IProxyPlatformPaths>()).IdentityAsync(ct) != state.Identity)
                 return [unverified];
-            if (observed.Installation.Ownership == RuntimeOwnership.Managed
-                && observed.MihomoTunPublicationId == publication && observed.MihomoTunRunning.HasValue
-                && observed.ActiveRevisionId is not null && observed.CommitWitness is { } proof
-                && proof.OperationId == publication && proof.ActiveRevisionId == observed.ActiveRevisionId
-                && proof.ConfigurationIdentity == state.Identity)
-                return [];
-
-            // A keep-data removal retains the descriptor YAML and the original publication ID.
-            if (observed.Installation.Ownership == RuntimeOwnership.Absent && state.LastRemoval is { Confirmed: true } removal)
+            switch (observed.Installation.Ownership)
             {
-                var removed = await runtime.QueryHelperAsync(ct, removal.OperationId);
-                if (MihomoManagedPublicationVerification.MatchesRetainedRemoval(state, removal.OperationId, removed))
+                case RuntimeOwnership.Managed
+                    when observed.MihomoTunPublicationId == publication && observed.MihomoTunRunning.HasValue
+                                                                        && observed.ActiveRevisionId is not null && observed.CommitWitness is { } proof
+                                                                        && proof.OperationId == publication && proof.ActiveRevisionId == observed.ActiveRevisionId
+                                                                        && proof.ConfigurationIdentity == state.Identity:
                     return [];
+                // A keep-data removal retains the descriptor YAML and the original publication ID.
+                case RuntimeOwnership.Absent when state.LastRemoval is { Confirmed: true } removal:
+                {
+                    var removed = await runtime.QueryHelperAsync(ct, removal.OperationId);
+                    if (MihomoManagedPublicationVerification.MatchesRetainedRemoval(state, removal.OperationId, removed))
+                        return [];
+                    break;
+                }
             }
+
             return [unverified];
         }
         catch (Exception error) when (error is RuntimeLifecycleException or RelaxKonOS.ManagedRuntimes.RuntimePolicyException

@@ -61,16 +61,24 @@ public sealed class ProxySettingsReader(IProxyPlatformPaths paths) : IProxySetti
     private static InvalidDataException Invalid() => new("Saved proxy settings are unavailable or invalid.");
     private static void Unique(JsonElement element)
     {
-        if (element.ValueKind == JsonValueKind.Object)
+        switch (element.ValueKind)
         {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in element.EnumerateObject())
+            case JsonValueKind.Object:
             {
-                if (!names.Add(property.Name)) throw Invalid();
-                Unique(property.Value);
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var property in element.EnumerateObject())
+                {
+                    if (!names.Add(property.Name)) throw Invalid();
+                    Unique(property.Value);
+                }
+
+                break;
+            }
+            case JsonValueKind.Array:
+            {
+                foreach (var item in element.EnumerateArray()) Unique(item);
+                break;
             }
         }
-        else if (element.ValueKind == JsonValueKind.Array)
-            foreach (var item in element.EnumerateArray()) Unique(item);
     }
 }

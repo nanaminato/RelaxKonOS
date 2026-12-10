@@ -130,8 +130,16 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
             return new DockerOperationResult(false, "docker.confirmation_required");
 
         var arguments = new List<string> { command };
-        if (action == "delete" && request.Force) arguments.Add("--force");
-        if (action == "stop" && request.Force) arguments.Add("--time=0");
+        switch (action)
+        {
+            case "delete" when request.Force:
+                arguments.Add("--force");
+                break;
+            case "stop" when request.Force:
+                arguments.Add("--time=0");
+                break;
+        }
+
         arguments.Add(containerId);
         return ToOperationResult(await RunAsync(arguments, cancellationToken));
     }

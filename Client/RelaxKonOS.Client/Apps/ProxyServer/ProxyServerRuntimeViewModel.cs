@@ -498,17 +498,19 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
                 OperationText = OperationSummary(current);
                 _operationCancellable = current.Cancellable;
                 NotifyDerived();
-                // A cancellation the Host performed is an outcome, not a failure: say so and stop quietly.
-                if (current.State == InstallationOperationState.Cancelled)
+                switch (current.State)
                 {
-                    await ReloadStateAsync();
-                    PlanText = LocalizedStatus.Literal("");
-                    OutcomeText = LocalizedStatus.Key("proxy_server.runtime.operation_cancelled");
-                    return false;
+                    // A cancellation the Host performed is an outcome, not a failure: say so and stop quietly.
+                    case InstallationOperationState.Cancelled:
+                        await ReloadStateAsync();
+                        PlanText = LocalizedStatus.Literal("");
+                        OutcomeText = LocalizedStatus.Key("proxy_server.runtime.operation_cancelled");
+                        return false;
+                    case InstallationOperationState.Failed or InstallationOperationState.Interrupted:
+                        throw new InvalidOperationException(string.IsNullOrEmpty(current.ProblemCode)
+                            ? "runtime.operation_failed" : current.ProblemCode);
                 }
-                if (current.State is InstallationOperationState.Failed or InstallationOperationState.Interrupted)
-                    throw new InvalidOperationException(string.IsNullOrEmpty(current.ProblemCode)
-                        ? "runtime.operation_failed" : current.ProblemCode);
+
                 if (current.State is InstallationOperationState.Succeeded) break;
                 if (attempt >= 300) throw new InvalidOperationException("runtime.operation_pending");
                 await Task.Delay(1000, _lifetime.Token);
@@ -625,21 +627,27 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
         {
             Sources.Clear(); foreach (var source in sources.Where(s => s.RuntimeId == client.RuntimeId)) Sources.Add(source);
             selection = Sources.FirstOrDefault(s => s.Identity.SourceId == previous);
-            if (selection is null && _installation?.Installation is { Ownership: RuntimeOwnership.Managed, ActiveReleaseId: { } active })
+            switch (selection)
             {
-                // A missing active release must never silently move an installed component to the first source.
-                foreach (var source in Sources)
+                case null when (_installation?.Installation is { Ownership: RuntimeOwnership.Managed, ActiveReleaseId: { } active }):
                 {
-                    var catalog = await client.CatalogAsync(source.Identity.SourceId, IncludePrerelease, _lifetime.Token);
-                    if (catalog.Catalog?.Releases.Any(r => r.ReleaseId == active && r.SourceId == source.Identity.SourceId) == true)
+                    // A missing active release must never silently move an installed component to the first source.
+                    foreach (var source in Sources)
                     {
-                        if (selection is not null) throw new InvalidOperationException("component_center.source_ambiguous");
-                        selection = source;
+                        var catalog = await client.CatalogAsync(source.Identity.SourceId, IncludePrerelease, _lifetime.Token);
+                        if (catalog.Catalog?.Releases.Any(r => r.ReleaseId == active && r.SourceId == source.Identity.SourceId) == true)
+                        {
+                            if (selection is not null) throw new InvalidOperationException("component_center.source_ambiguous");
+                            selection = source;
+                        }
                     }
+
+                    break;
                 }
+                case null when (_installation?.Installation.Ownership == RuntimeOwnership.Absent):
+                    selection = Sources.FirstOrDefault();
+                    break;
             }
-            else if (selection is null && _installation?.Installation.Ownership == RuntimeOwnership.Absent)
-                selection = Sources.FirstOrDefault();
             SelectedSource = selection;
         }
         finally { _loading = false; }
@@ -734,9 +742,15 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
     private RuntimeChange? ChangeFor(RuntimeRelease release)
     {
         if (_installation is null) return null;
-        if (_installation.Installation.Ownership == RuntimeOwnership.Managed
-            && release.ReleaseId == _installation.Installation.ActiveReleaseId) return RuntimeChange.Repair;
-        if (_installation.Installation.Ownership == RuntimeOwnership.Absent) return RuntimeChange.Install;
+        switch (_installation.Installation.Ownership)
+        {
+            case RuntimeOwnership.Managed
+                when release.ReleaseId == _installation.Installation.ActiveReleaseId:
+                return RuntimeChange.Repair;
+            case RuntimeOwnership.Absent:
+                return RuntimeChange.Install;
+        }
+
         if (_installation.Installation.Ownership != RuntimeOwnership.Managed) return null;
         return _installation.InstalledReleases?.Any(r => r.ReleaseId == release.ReleaseId) == true
             ? RuntimeChange.Rollback : IsNewer(release) ? RuntimeChange.Update : null;

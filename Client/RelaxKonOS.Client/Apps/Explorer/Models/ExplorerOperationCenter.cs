@@ -382,9 +382,15 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
             if (!HasRemaining)
                 return LocalizedText.Get("explorer.operations.calculating");
             var seconds = Math.Max(0, Snapshot.CurrentTotalBytes - Snapshot.CurrentBytes) / _metrics.BytesPerSecond;
-            if (seconds >= 3600) return LocalizedText.Format("explorer.operations.remaining_hours", Math.Ceiling(seconds / 3600));
-            if (seconds >= 60) return LocalizedText.Format("explorer.operations.remaining_minutes", Math.Ceiling(seconds / 60));
-            return LocalizedText.Format("explorer.operations.remaining_seconds", Math.Ceiling(seconds));
+            switch (seconds)
+            {
+                case >= 3600:
+                    return LocalizedText.Format("explorer.operations.remaining_hours", Math.Ceiling(seconds / 3600));
+                case >= 60:
+                    return LocalizedText.Format("explorer.operations.remaining_minutes", Math.Ceiling(seconds / 60));
+                default:
+                    return LocalizedText.Format("explorer.operations.remaining_seconds", Math.Ceiling(seconds));
+            }
         }
     }
     public string DetailsToggleLabel => LocalizedText.Get(DetailsExpanded ? "explorer.operations.fewer_details" : "explorer.operations.more_details");

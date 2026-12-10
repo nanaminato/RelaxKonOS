@@ -40,17 +40,23 @@ public static partial class PrivilegedOperationExecutor
         }
         await MyVerifyUnit(plan);
         await MyVerifyPackages(ledger.Version, command.Action != MySqlMaintenanceAction.Repair);
-        if (command.Action == MySqlMaintenanceAction.Restore)
-            MyReadBackup(ledger, plan, command.BackupId!.Value);
-        if (command.Action is MySqlMaintenanceAction.UninstallKeepData or MySqlMaintenanceAction.UninstallDeleteData)
+        switch (command.Action)
         {
-            await PgRun("/usr/bin/dpkg", ["--no-act", "--remove", .. MySqlBootstrapPolicy.Artifacts.Select(x => x.Name)]);
-            var backupRoot = MyBackupRoot(plan.Id);
-            PgNoLinks(backupRoot);
-            var known = (ledger.Backups ?? []).Select(x => MyBackupPath(plan.Id, x.Backup.Id)).ToHashSet(StringComparer.Ordinal);
-            if (Directory.Exists(backupRoot) && Directory.EnumerateFileSystemEntries(backupRoot).Any(path => !known.Contains(path)))
-                throw new PgFailure("database.external_installation");
+            case MySqlMaintenanceAction.Restore:
+                MyReadBackup(ledger, plan, command.BackupId!.Value);
+                break;
+            case MySqlMaintenanceAction.UninstallKeepData or MySqlMaintenanceAction.UninstallDeleteData:
+            {
+                await PgRun("/usr/bin/dpkg", ["--no-act", "--remove", .. MySqlBootstrapPolicy.Artifacts.Select(x => x.Name)]);
+                var backupRoot = MyBackupRoot(plan.Id);
+                PgNoLinks(backupRoot);
+                var known = (ledger.Backups ?? []).Select(x => MyBackupPath(plan.Id, x.Backup.Id)).ToHashSet(StringComparer.Ordinal);
+                if (Directory.Exists(backupRoot) && Directory.EnumerateFileSystemEntries(backupRoot).Any(path => !known.Contains(path)))
+                    throw new PgFailure("database.external_installation");
+                break;
+            }
         }
+
         if (await MyRunning(plan))
         {
             if (command.Action == MySqlMaintenanceAction.Repair) throw new PgFailure("database.maintenance_invalid");

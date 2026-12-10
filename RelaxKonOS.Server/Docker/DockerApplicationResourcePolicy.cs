@@ -49,8 +49,14 @@ internal static class DockerApplicationResourcePolicy
             // A single absolute path requests an anonymous volume. Any explicit source must
             // be a Docker volume name. Host paths can reach the Docker socket or daemon data.
             var separator = mount.IndexOf(':');
-            if (separator < 0 && mount.StartsWith('/')) continue;
-            if (separator <= 0) return new(false, "docker.validation_failed");
+            switch (separator)
+            {
+                case < 0 when mount.StartsWith('/'):
+                    continue;
+                case <= 0:
+                    return new(false, "docker.validation_failed");
+            }
+
             var source = mount[..separator];
             if (IsReservedName(source)) return new(false, ManagedResource);
             if (source.Length < 2 || !char.IsAsciiLetterOrDigit(source[0])

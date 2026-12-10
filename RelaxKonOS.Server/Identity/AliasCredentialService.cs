@@ -102,9 +102,17 @@ public sealed class AliasCredentialService(IUserRepository users, IAliasCredenti
 
     private void Verify(User user, AliasCredential policy, AliasReauthentication? reauth)
     {
-        if (reauth?.Method == "alias") VerifyAlias(policy, reauth.Password);
-        else if (reauth?.Method == "system" && policy.SystemLoginEnabled) VerifySystem(user, reauth.Password);
-        else throw ReauthFailed();
+        switch (reauth?.Method)
+        {
+            case "alias":
+                VerifyAlias(policy, reauth.Password);
+                break;
+            case "system" when policy.SystemLoginEnabled:
+                VerifySystem(user, reauth.Password);
+                break;
+            default:
+                throw ReauthFailed();
+        }
     }
     private void VerifySystem(User user, string password)
     {

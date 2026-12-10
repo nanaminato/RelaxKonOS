@@ -211,10 +211,17 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
             _operation = result; if (result.State != TailscaleLoginState.Prepared) _pending = null;
             RememberRead(id);
             _message = "tailscale.operation_received"; Notify();
-            // The confirmation already explained that the official page opens on this device;
-            // delivering the challenge now is the same explicit action, not a second implicit one.
-            if (result.State == TailscaleLoginState.Issued) await OpenBrowserCoreAsync(generation, connection, ct);
-            else if (result.State is TailscaleLoginState.Completed or TailscaleLoginState.ApprovalRequired) _completionDetected = true;
+            switch (result.State)
+            {
+                // The confirmation already explained that the official page opens on this device;
+                // delivering the challenge now is the same explicit action, not a second implicit one.
+                case TailscaleLoginState.Issued:
+                    await OpenBrowserCoreAsync(generation, connection, ct);
+                    break;
+                case TailscaleLoginState.Completed or TailscaleLoginState.ApprovalRequired:
+                    _completionDetected = true;
+                    break;
+            }
             StartPollingIfNeeded();
             Notify();
         });

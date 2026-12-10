@@ -57,8 +57,16 @@ public partial class DockerManagerWorkspace : UserControl
 
         _selectedButton = button;
         button.Classes.Add("nav-selected");
-        if (section == "proxy") _ = _proxyViewModel.LoadAsync();
-        if (section == "mirrors") _ = _imageMirrorsViewModel.LoadAsync();
+        switch (section)
+        {
+            case "proxy":
+                _ = _proxyViewModel.LoadAsync();
+                break;
+            case "mirrors":
+                _ = _imageMirrorsViewModel.LoadAsync();
+                break;
+        }
+
         Control page = section switch
         {
             "containers" => new DockerContainersView(_showCreateContainer),

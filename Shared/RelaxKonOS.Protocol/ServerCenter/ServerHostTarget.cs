@@ -188,8 +188,14 @@ public static class ServerHostTargetRules
     public static ServerHostTargetStatus Status(ServerHostTarget target, ServerHostKeyTrust trust)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (trust == ServerHostKeyTrust.Changed) return ServerHostTargetStatus.HostKeyChanged;
-        if (trust == ServerHostKeyTrust.Unknown) return ServerHostTargetStatus.HostKeyUnknown;
+        switch (trust)
+        {
+            case ServerHostKeyTrust.Changed:
+                return ServerHostTargetStatus.HostKeyChanged;
+            case ServerHostKeyTrust.Unknown:
+                return ServerHostTargetStatus.HostKeyUnknown;
+        }
+
         var verified = target.LastVerified;
         if (verified is null) return ServerHostTargetStatus.Unverified;
         if (!verified.Installed) return ServerHostTargetStatus.ReachableNotInstalled;

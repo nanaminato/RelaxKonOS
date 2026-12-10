@@ -33,8 +33,13 @@ public static class ExplorerFileIconKindResolver
 {
     public static ExplorerFileIconKind ForEntry(FileSystemEntryType type, string? name)
     {
-        if (type == FileSystemEntryType.Drive) return ExplorerFileIconKind.Drive;
-        if (type == FileSystemEntryType.Directory) return ExplorerFileIconKind.Folder;
+        switch (type)
+        {
+            case FileSystemEntryType.Drive:
+                return ExplorerFileIconKind.Drive;
+            case FileSystemEntryType.Directory:
+                return ExplorerFileIconKind.Folder;
+        }
 
         var dot = name?.LastIndexOf('.') ?? -1;
         var extension = dot < 0 ? string.Empty : name![dot..].ToLowerInvariant();

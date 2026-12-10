@@ -113,15 +113,19 @@ internal sealed partial class ServerHttpsViewModel(IServerCertificates client, I
                 operation = updated;
             }
 
-            if (operation.State == CertificateOperationState.Succeeded)
+            switch (operation.State)
             {
-                await LoadCertificatesAsync(operation.CertificateId ?? certificate.Id);
-                Report(LocalizedText.Format("certificates.operation.succeeded", label));
+                case CertificateOperationState.Succeeded:
+                    await LoadCertificatesAsync(operation.CertificateId ?? certificate.Id);
+                    Report(LocalizedText.Format("certificates.operation.succeeded", label));
+                    break;
+                case CertificateOperationState.Cancelled:
+                    Report(LocalizedText.Get("certificates.operation.cancelled"));
+                    break;
+                default:
+                    Report(LocalizedText.Format("certificates.operation.failed", label, Problem(operation.ProblemCode)));
+                    break;
             }
-            else if (operation.State == CertificateOperationState.Cancelled)
-                Report(LocalizedText.Get("certificates.operation.cancelled"));
-            else
-                Report(LocalizedText.Format("certificates.operation.failed", label, Problem(operation.ProblemCode)));
         }
         catch (OperationCanceledException)
         {

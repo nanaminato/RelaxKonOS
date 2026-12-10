@@ -76,9 +76,16 @@ public static class RuntimeChangePlanningActions
             if (observed.PendingOperationId is not null) problems.Add("runtime.operation_pending");
             if (change == RuntimeChange.Install && state.Ownership == RuntimeOwnership.Managed) problems.Add("runtime.already_installed");
             if (change != RuntimeChange.Install && state.Ownership == RuntimeOwnership.Absent) problems.Add("runtime.not_managed");
-            if (change == RuntimeChange.Repair && input.ReleaseId != state.ActiveReleaseId) problems.Add("runtime.repair_target_mismatch");
-            if (change == RuntimeChange.Rollback && !((observed.InstalledReleases ?? []).Any(item => item.ReleaseId == input.ReleaseId)))
-                problems.Add("runtime.rollback_unavailable");
+            switch (change)
+            {
+                case RuntimeChange.Repair when input.ReleaseId != state.ActiveReleaseId:
+                    problems.Add("runtime.repair_target_mismatch");
+                    break;
+                case RuntimeChange.Rollback when !((observed.InstalledReleases ?? []).Any(item => item.ReleaseId == input.ReleaseId)):
+                    problems.Add("runtime.rollback_unavailable");
+                    break;
+            }
+
             RuntimePlanResult? result = null;
             if (problems.Count == 0)
             {

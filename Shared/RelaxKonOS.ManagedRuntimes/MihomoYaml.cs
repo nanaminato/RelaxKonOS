@@ -35,14 +35,22 @@ public static class MihomoYaml
                         || node is SequenceStart && !node.Tag.IsEmpty && node.Tag.Value != "tag:yaml.org,2002:seq") Fail();
                     if (!node.Anchor.IsEmpty && !anchors.Add(node.Anchor.Value)) Fail();
                 }
-                if (parser.Current is MappingStart or SequenceStart)
+                switch (parser.Current)
                 {
-                    var start = (NodeEvent)parser.Current;
-                    open.Push(start.Anchor.IsEmpty ? null : start.Anchor.Value);
-                    if (open.Count > 64) Fail();
+                    case MappingStart or SequenceStart:
+                    {
+                        var start = (NodeEvent)parser.Current;
+                        open.Push(start.Anchor.IsEmpty ? null : start.Anchor.Value);
+                        if (open.Count > 64) Fail();
+                        break;
+                    }
+                    case MappingEnd or SequenceEnd:
+                        open.Pop();
+                        break;
+                    case AnchorAlias alias when (!anchors.Contains(alias.Value.Value) || open.Contains(alias.Value.Value)):
+                        Fail();
+                        break;
                 }
-                else if (parser.Current is MappingEnd or SequenceEnd) open.Pop();
-                else if (parser.Current is AnchorAlias alias && (!anchors.Contains(alias.Value.Value) || open.Contains(alias.Value.Value))) Fail();
             }
             var stream = new YamlStream(); stream.Load(new StringReader(yaml));
             if (stream.Documents.Count == 0 && documents == 0) return new();
@@ -102,17 +110,21 @@ public static class MihomoYaml
         if (--budget < 0 || depth > 64 || !active.Add(node)) Fail();
         try
         {
-            if (node is YamlScalarNode scalar)
+            switch (node)
             {
-                if ((bytes -= Encoding.UTF8.GetByteCount(scalar.Value ?? "")) < 0) Fail();
-                return new YamlScalarNode(scalar.Value) { Style = scalar.Style, Tag = scalar.Tag };
+                case YamlScalarNode scalar:
+                {
+                    if ((bytes -= Encoding.UTF8.GetByteCount(scalar.Value ?? "")) < 0) Fail();
+                    return new YamlScalarNode(scalar.Value) { Style = scalar.Style, Tag = scalar.Tag };
+                }
+                case YamlSequenceNode sequence:
+                {
+                    var result = new YamlSequenceNode { Style = sequence.Style };
+                    foreach (var child in sequence.Children) result.Add(Clone(child, active, depth + 1, ref budget, ref bytes));
+                    return result;
+                }
             }
-            if (node is YamlSequenceNode sequence)
-            {
-                var result = new YamlSequenceNode { Style = sequence.Style };
-                foreach (var child in sequence.Children) result.Add(Clone(child, active, depth + 1, ref budget, ref bytes));
-                return result;
-            }
+
             if (node is not YamlMappingNode mapping) { Fail(); return null!; }
             var output = new YamlMappingNode { Style = mapping.Style };
             var names = new HashSet<string>(StringComparer.Ordinal);

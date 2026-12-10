@@ -131,22 +131,25 @@ internal sealed partial class CertificateOperationStore
             if (current is null || !MatchesBaseline(await ReadRenewalBaselineAsync(current, execution), plan.Baseline)
                 || await IsRevocationBlockedAsync(operationId, operation.CertificateId))
                 return new(receipt, checkpoint is null ? "active-version-changed" : "recovery-required");
-            if (checkpoint is null && await IsKestrelRecoveryBlockedAsync(operation.CertificateId))
-                return new(receipt, "recovery-required");
-
-            if (checkpoint is null)
+            switch (checkpoint)
             {
-                var fetched = await ReadVerifiedOrderMaterialAsync(operation, resolveAcme, execution);
-                if (fetched.Proof is not { Status: "verified", FingerprintSha256: { } fingerprint }
-                    || fetched.Pem is null || fetched.Key is null) return new(receipt, fetched.Proof.Status);
-                if (fingerprint != plan.IssuedFingerprint) return new(receipt, "identity-mismatch");
-                current = await _certificates.GetAsync(operation.CertificateId, execution);
-                if (current is null || !MatchesBaseline(await ReadRenewalBaselineAsync(current, execution), plan.Baseline))
-                    return new(receipt, "active-version-changed");
-                execution.ThrowIfCancellationRequested();
-                await material.StageKestrelRecoveryAsync(operation.CertificateId, operationId, fetched.Pem, fetched.Key, CancellationToken.None);
-                checkpoint = new(plan, FileCertificateStore.PemHash(fetched.Pem));
-                operation = await SaveKestrelRecoveryAsync(operation, checkpoint, completed: false);
+                case null when await IsKestrelRecoveryBlockedAsync(operation.CertificateId):
+                    return new(receipt, "recovery-required");
+                case null:
+                {
+                    var fetched = await ReadVerifiedOrderMaterialAsync(operation, resolveAcme, execution);
+                    if (fetched.Proof is not { Status: "verified", FingerprintSha256: { } fingerprint }
+                        || fetched.Pem is null || fetched.Key is null) return new(receipt, fetched.Proof.Status);
+                    if (fingerprint != plan.IssuedFingerprint) return new(receipt, "identity-mismatch");
+                    current = await _certificates.GetAsync(operation.CertificateId, execution);
+                    if (current is null || !MatchesBaseline(await ReadRenewalBaselineAsync(current, execution), plan.Baseline))
+                        return new(receipt, "active-version-changed");
+                    execution.ThrowIfCancellationRequested();
+                    await material.StageKestrelRecoveryAsync(operation.CertificateId, operationId, fetched.Pem, fetched.Key, CancellationToken.None);
+                    checkpoint = new(plan, FileCertificateStore.PemHash(fetched.Pem));
+                    operation = await SaveKestrelRecoveryAsync(operation, checkpoint, completed: false);
+                    break;
+                }
             }
 
             var version = operationId.ToString("N");

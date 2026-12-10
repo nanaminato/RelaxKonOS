@@ -66,14 +66,19 @@ internal sealed partial class NginxWebServerManager
                 return await ReloadTrackedWebsiteBindingAsync(instance, tracked, cancellationToken);
             var completionToken = preserveUnverifiedReload ? CancellationToken.None : cancellationToken;
             var reloadProblem = await ReloadAfterTestAsync(instance, completionToken, preserveUnverifiedReload);
-            if (reloadProblem is null)
+            switch (reloadProblem)
             {
-                if (File.Exists(backup) && !await DeleteNginxFileAsync(backup, completionToken) && preserveUnverifiedReload)
-                    throw new NginxWebRootCleanupException();
-                return null;
+                case null:
+                {
+                    if (File.Exists(backup) && !await DeleteNginxFileAsync(backup, completionToken) && preserveUnverifiedReload)
+                        throw new NginxWebRootCleanupException();
+                    return null;
+                }
+                // A lost terminal frame is not a rejection. Preserve both files for the original operation.
+                case UnverifiedSiteReload:
+                    return reloadProblem;
             }
-            // A lost terminal frame is not a rejection. Preserve both files for the original operation.
-            if (reloadProblem == UnverifiedSiteReload) return reloadProblem;
+
             if (!await DeleteNginxFileAsync(config, completionToken) && preserveUnverifiedReload)
                 throw new NginxWebRootCleanupException();
             if (preserveUnverifiedReload)

@@ -167,17 +167,23 @@ public partial class TerminalWorkspaceView : UserControl
 
     private async void OnWorkspaceKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) && e.Key == Key.T)
-        { RequestNewTab?.Invoke(); e.Handled = true; }
-        else if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) && e.Key == Key.W
-            && TabStrip.SelectedItem is TerminalTabViewModel selected && RequestCloseTabAsync is { } close)
-        { e.Handled = true; await close(selected); }
-        else if ((e.KeyModifiers == KeyModifiers.Control || e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
-            && e.Key == Key.Tab && Tabs.Count > 0)
+        switch (e.KeyModifiers)
         {
-            var direction = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1;
-            TabStrip.SelectedIndex = (TabStrip.SelectedIndex + direction + Tabs.Count) % Tabs.Count;
-            e.Handled = true;
+            case KeyModifiers.Control | KeyModifiers.Shift when e.Key == Key.T:
+                RequestNewTab?.Invoke(); e.Handled = true;
+                break;
+            case KeyModifiers.Control | KeyModifiers.Shift when e.Key == Key.W
+                                                                && TabStrip.SelectedItem is TerminalTabViewModel selected && RequestCloseTabAsync is { } close:
+                e.Handled = true; await close(selected);
+                break;
+            case KeyModifiers.Control or (KeyModifiers.Control | KeyModifiers.Shift)
+                when e.Key == Key.Tab && Tabs.Count > 0:
+            {
+                var direction = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1;
+                TabStrip.SelectedIndex = (TabStrip.SelectedIndex + direction + Tabs.Count) % Tabs.Count;
+                e.Handled = true;
+                break;
+            }
         }
     }
 }

@@ -835,18 +835,22 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
             }
             _currentOperationId = operation.OperationId;
             operation = await PollOperationAsync(operation, token);
-            if (operation.State == WebServerOperationState.Succeeded)
+            switch (operation.State)
             {
-                OperationText = Status("webservers.operation.succeeded", OperationName(kindKey));
-                if (kindKey == "integrate") await RefreshAsync();
-                else await RefreshStatusAsync();
-            }
-            else if (operation.State == WebServerOperationState.Cancelled)
-                OperationText = Status("webservers.operation.cancelled");
-            else
-            {
-                OperationText = Status("webservers.operation.failed", OperationName(kindKey), ProblemText(operation.ProblemCode));
-                await ShowPrivilegedHelperUnavailableAsyncIfNeeded(operation.ProblemCode);
+                case WebServerOperationState.Succeeded:
+                {
+                    OperationText = Status("webservers.operation.succeeded", OperationName(kindKey));
+                    if (kindKey == "integrate") await RefreshAsync();
+                    else await RefreshStatusAsync();
+                    break;
+                }
+                case WebServerOperationState.Cancelled:
+                    OperationText = Status("webservers.operation.cancelled");
+                    break;
+                default:
+                    OperationText = Status("webservers.operation.failed", OperationName(kindKey), ProblemText(operation.ProblemCode));
+                    await ShowPrivilegedHelperUnavailableAsyncIfNeeded(operation.ProblemCode);
+                    break;
             }
         }
         catch (OperationCanceledException)

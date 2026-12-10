@@ -26,12 +26,16 @@ public static class DesktopInstallationText
         // component center's own table instead of falling back to "installation failed".
         if (ComponentProblemText.IsComponentCode(problemCode)) return LocalizedText.Get(ComponentProblemText.Key(problemCode));
 
-        if (problemCode == "elevation-password-required")
-            return LocalizedText.Get("settings.host_time.password_required");
-        if (problemCode == "elevation-password-invalid")
-            return LocalizedText.Get("settings.host_time.password_invalid");
-        if (problemCode == "elevation-account-not-administrator")
-            return LocalizedText.Get("settings.host_time.administrator_required");
+        switch (problemCode)
+        {
+            case "elevation-password-required":
+                return LocalizedText.Get("settings.host_time.password_required");
+            case "elevation-password-invalid":
+                return LocalizedText.Get("settings.host_time.password_invalid");
+            case "elevation-account-not-administrator":
+                return LocalizedText.Get("settings.host_time.administrator_required");
+        }
+
         if (problemCode.StartsWith("elevation-", StringComparison.Ordinal) || problemCode.StartsWith("host-administrator-authentication-", StringComparison.Ordinal))
             return LocalizedText.Get("settings.host_time.password_check_failed");
 

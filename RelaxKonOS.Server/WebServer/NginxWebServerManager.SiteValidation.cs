@@ -45,9 +45,16 @@ internal sealed partial class NginxWebServerManager
         string? privateKeyPath = null;
         if (request.HttpsEnabled && !hasManagedCertificate && !hasLocalCertificate) return false;
         problem = "webserver.site_certificate_file_invalid";
-        if (hasLocalCertificate && (!TryNormalizeCertificateFile(request.CertificatePath, CertificateFileKind.Certificate, required: true, out certificatePath)
-            || !TryNormalizeCertificateFile(request.PrivateKeyPath, CertificateFileKind.PrivateKey, required: false, out privateKeyPath))) return false;
-        if (hasLocalCertificate && privateKeyPath is null) privateKeyPath = certificatePath;
+        switch (hasLocalCertificate)
+        {
+            case true when (!TryNormalizeCertificateFile(request.CertificatePath, CertificateFileKind.Certificate, required: true, out certificatePath)
+                            || !TryNormalizeCertificateFile(request.PrivateKeyPath, CertificateFileKind.PrivateKey, required: false, out privateKeyPath)):
+                return false;
+            case true when privateKeyPath is null:
+                privateKeyPath = certificatePath;
+                break;
+        }
+
         if (hasManagedCertificate && hasLocalCertificate) return false;
         problem = "webserver.site_root_invalid";
         if (!TryNormalizeRootPath(request.RootPath, out var root, requireAccessibleDirectory: !request.GrantNginxReadAccess)) return false;

@@ -178,14 +178,18 @@ public static partial class PrivilegedOperationExecutor
         }
         if (HasForeignServiceOverride(definition))
             return Fail(65, PrivilegedProblemCode.Conflict, "external service overrides require review");
-        if (definition.ComponentId == ComponentIds.Tailscale && TailscaleControlOperations.HasPendingOperations())
-            return Fail(65, PrivilegedProblemCode.Conflict, "Tailscale operation requires recovery");
-        if (definition.ComponentId == ComponentIds.Docker && !DockerPackagePolicyReady())
-            return Fail(65, PrivilegedProblemCode.AccessDenied, "Docker trusted repository and access policy require setup");
-        if (definition.ComponentId == ComponentIds.Tailscale && !TailscalePackagePolicyReady())
-            return Fail(65, PrivilegedProblemCode.AccessDenied, "Tailscale official repository requires setup");
-        if (definition.ComponentId == ComponentIds.SingBox && !SingBoxPackagePolicyReady())
-            return Fail(65, PrivilegedProblemCode.AccessDenied, "sing-box official repository requires setup");
+        switch (definition.ComponentId)
+        {
+            case ComponentIds.Tailscale when TailscaleControlOperations.HasPendingOperations():
+                return Fail(65, PrivilegedProblemCode.Conflict, "Tailscale operation requires recovery");
+            case ComponentIds.Docker when !DockerPackagePolicyReady():
+                return Fail(65, PrivilegedProblemCode.AccessDenied, "Docker trusted repository and access policy require setup");
+            case ComponentIds.Tailscale when !TailscalePackagePolicyReady():
+                return Fail(65, PrivilegedProblemCode.AccessDenied, "Tailscale official repository requires setup");
+            case ComponentIds.SingBox when !SingBoxPackagePolicyReady():
+                return Fail(65, PrivilegedProblemCode.AccessDenied, "sing-box official repository requires setup");
+        }
+
         if (!HostPackageDefinitions.SupportsVersion(definition.ComponentId, expected!.Version))
             return Fail(65, PrivilegedProblemCode.Conflict, "package version is outside the supported native configuration range");
         var update = await RunAptAsync(["update"], TimeSpan.FromMinutes(10), "component package index refresh failed");
@@ -347,25 +351,29 @@ public static partial class PrivilegedOperationExecutor
             return await RegisterComponentPackageAsync(request, operationId.Value);
         if (request.ExpectedInstalledPackage is not null)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "unexpected registration expectation");
-        if (request.Action == ComponentRecoveryAction.ConfigureOfficialSource)
+        switch (request.Action)
         {
-            if (request.OperationId != Guid.Empty) return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid official source request");
-            if (request.ComponentId == ComponentIds.SingBox)
+            case ComponentRecoveryAction.ConfigureOfficialSource:
             {
-                await ConfigureSingBoxPackageSourceAsync();
+                if (request.OperationId != Guid.Empty) return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid official source request");
+                if (request.ComponentId == ComponentIds.SingBox)
+                {
+                    await ConfigureSingBoxPackageSourceAsync();
+                    return await RunAptAsync(["update"], TimeSpan.FromMinutes(10), "official package source refresh failed");
+                }
+                if (request.ComponentId != ComponentIds.Tailscale)
+                    return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid official source request");
+                await ConfigureTailscalePackageSourceAsync();
                 return await RunAptAsync(["update"], TimeSpan.FromMinutes(10), "official package source refresh failed");
             }
-            if (request.ComponentId != ComponentIds.Tailscale)
-                return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid official source request");
-            await ConfigureTailscalePackageSourceAsync();
-            return await RunAptAsync(["update"], TimeSpan.FromMinutes(10), "official package source refresh failed");
+            case ComponentRecoveryAction.RefreshSources:
+            {
+                if (request.OperationId != Guid.Empty || definition is null && request.ComponentId != ComponentIds.Nginx)
+                    return Fail(64, PrivilegedProblemCode.InvalidRequest, "component source request invalid");
+                return await RunAptAsync(["update"], TimeSpan.FromMinutes(10), "component package index refresh failed");
+            }
         }
-        if (request.Action == ComponentRecoveryAction.RefreshSources)
-        {
-            if (request.OperationId != Guid.Empty || definition is null && request.ComponentId != ComponentIds.Nginx)
-                return Fail(64, PrivilegedProblemCode.InvalidRequest, "component source request invalid");
-            return await RunAptAsync(["update"], TimeSpan.FromMinutes(10), "component package index refresh failed");
-        }
+
         if (request.OperationId == Guid.Empty || definition is null)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "component recovery request invalid");
         using var nativeGate = definition.ComponentId == ComponentIds.Tailscale

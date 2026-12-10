@@ -165,19 +165,23 @@ internal sealed class AcmeExecution
             if (name.Name is "RelaxKonOS.Server" || name.Name?.StartsWith("RelaxKonOS.ServerModule.", StringComparison.Ordinal) == true
                 && name.Name != "RelaxKonOS.ServerModule.Certificates.Contracts")
                 throw new InvalidDataException("ACME execution cannot depend on Host or another implementation.");
-            // Json.NET queries TypeDescriptor for SDK resource types. Its framework caches must
-            // share the SDK lifetime or they retain those types in the default context.
-            if (name.Name == "System.ComponentModel.TypeConverter")
-                return LoadFromAssemblyPath(typeof(System.ComponentModel.TypeDescriptor).Assembly.Location);
-            if (name.Name is { } dependencyName && Dependencies.Contains(dependencyName, StringComparer.Ordinal))
+            switch (name.Name)
             {
-                var dependency = Path.Combine(directory, name.Name + ".dll");
-                if (!File.Exists(dependency) || (File.GetAttributes(dependency) & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException("Bundled ACME dependency is missing or linked.");
-                using var stream = File.OpenRead(dependency);
-                return LoadFromStream(stream);
+                // Json.NET queries TypeDescriptor for SDK resource types. Its framework caches must
+                // share the SDK lifetime or they retain those types in the default context.
+                case "System.ComponentModel.TypeConverter":
+                    return LoadFromAssemblyPath(typeof(System.ComponentModel.TypeDescriptor).Assembly.Location);
+                case { } dependencyName when Dependencies.Contains(dependencyName, StringComparer.Ordinal):
+                {
+                    var dependency = Path.Combine(directory, name.Name + ".dll");
+                    if (!File.Exists(dependency) || (File.GetAttributes(dependency) & FileAttributes.ReparsePoint) != 0)
+                        throw new InvalidDataException("Bundled ACME dependency is missing or linked.");
+                    using var stream = File.OpenRead(dependency);
+                    return LoadFromStream(stream);
+                }
+                default:
+                    return null;
             }
-            return null;
         }
     }
 }

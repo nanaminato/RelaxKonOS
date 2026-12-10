@@ -12,9 +12,20 @@ public sealed class DockerInstallationService(IDockerRuntimeInstaller installer,
     protected override bool Confirmed(DockerInstallationRequest request) => request.Confirmed;
     protected override void ValidateRequest(InstallationOperationKind kind, DockerInstallationRequest request, string key)
     {
-        if (request.Recovery is { } recovery && request.FrozenPackage is null) ComponentPackageInstallations.ValidateRecovery("docker", kind, recovery);
-        else if (request.Recovery is null && request.FrozenPackage is { } frozen) ComponentPackageInstallations.Validate("docker", kind, frozen, key);
-        else if (request.Recovery is not null || kind != InstallationOperationKind.Install) throw new InstallationException(InstallationProblemCodes.InvalidRequest, 400);
+        switch (request.Recovery)
+        {
+            case { } recovery when request.FrozenPackage is null:
+                ComponentPackageInstallations.ValidateRecovery("docker", kind, recovery);
+                break;
+            case null when request.FrozenPackage is { } frozen:
+                ComponentPackageInstallations.Validate("docker", kind, frozen, key);
+                break;
+            default:
+            {
+                if (request.Recovery is not null || kind != InstallationOperationKind.Install) throw new InstallationException(InstallationProblemCodes.InvalidRequest, 400);
+                break;
+            }
+        }
     }
     protected override async Task ExecuteAsync(InstallationOperationKind kind, DockerInstallationRequest options, string actor, IInstallationProgress progress, CancellationToken ct)
     {

@@ -167,11 +167,15 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
 
     private StoredTailscaleOperation Normalize(StoredTailscaleOperation stored)
     {
-        if (stored.Operation.State == TailscaleOperationState.Applying)
-            return stored with { Operation = Save(stored, TailscaleOperationState.Unknown, "tailscale.operation.interrupted") };
-        if (stored.Operation.State == TailscaleOperationState.Prepared && stored.Operation.ExpiresAt <= Now)
-            return stored with { Operation = Save(stored, TailscaleOperationState.Rejected, "tailscale.plan_expired") };
-        return stored;
+        switch (stored.Operation.State)
+        {
+            case TailscaleOperationState.Applying:
+                return stored with { Operation = Save(stored, TailscaleOperationState.Unknown, "tailscale.operation.interrupted") };
+            case TailscaleOperationState.Prepared when stored.Operation.ExpiresAt <= Now:
+                return stored with { Operation = Save(stored, TailscaleOperationState.Rejected, "tailscale.plan_expired") };
+            default:
+                return stored;
+        }
     }
 
     private StoredTailscaleOperation Owned(string actor, Guid id)
@@ -191,11 +195,15 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
     {
         if (!snapshot.CanControl || !Revision(snapshot.Revision)) throw new TailscaleControlException(409, "tailscale.control_unavailable");
         if (snapshot.Revision != request.ExpectedRevision) throw new TailscaleControlException(409, "tailscale.revision_conflict");
-        if (request.Action == TailscaleAction.Connect && !snapshot.Authenticated) throw new TailscaleControlException(409, "tailscale.login_required");
-        if (request.Action == TailscaleAction.ConfigurePreferences && snapshot.Preferences is null)
-            throw new TailscaleControlException(409, "tailscale.control_unavailable");
-        if (request.Action == TailscaleAction.Logout && !snapshot.Authenticated)
-            throw new TailscaleControlException(409, "tailscale.control_unavailable");
+        switch (request.Action)
+        {
+            case TailscaleAction.Connect when !snapshot.Authenticated:
+                throw new TailscaleControlException(409, "tailscale.login_required");
+            case TailscaleAction.ConfigurePreferences when snapshot.Preferences is null:
+                throw new TailscaleControlException(409, "tailscale.control_unavailable");
+            case TailscaleAction.Logout when !snapshot.Authenticated:
+                throw new TailscaleControlException(409, "tailscale.control_unavailable");
+        }
     }
 
     private static bool Matches(TailscalePrepareRequest request, TailscaleControlSnapshot baseline, TailscaleControlSnapshot snapshot) => request.Action switch

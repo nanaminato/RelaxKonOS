@@ -470,15 +470,18 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         {
             var targetId = applicationId;
             var expectedUpdatedAt = existing?.UpdatedAt;
-            if (Intent == DeploymentWizardIntent.Create)
+            switch (Intent)
             {
-                var created = await client.CreateApplicationAsync(BuildCreateRequest(), definitionIdempotencyKey);
-                targetId = created.Id;
-                expectedUpdatedAt = created.UpdatedAt;
-            }
-            else if (Intent == DeploymentWizardIntent.EditDefinition)
-            {
-                await client.UpdateApplicationAsync(applicationId!.Value, BuildUpdateRequest(), definitionIdempotencyKey);
+                case DeploymentWizardIntent.Create:
+                {
+                    var created = await client.CreateApplicationAsync(BuildCreateRequest(), definitionIdempotencyKey);
+                    targetId = created.Id;
+                    expectedUpdatedAt = created.UpdatedAt;
+                    break;
+                }
+                case DeploymentWizardIntent.EditDefinition:
+                    await client.UpdateApplicationAsync(applicationId!.Value, BuildUpdateRequest(), definitionIdempotencyKey);
+                    break;
             }
 
             StepIndex = (int)DeploymentWizardStep.Progress;

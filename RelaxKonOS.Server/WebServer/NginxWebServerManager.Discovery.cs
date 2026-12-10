@@ -51,27 +51,31 @@ internal sealed partial class NginxWebServerManager
             foreach (var rawLine in config.Split('\n'))
             {
                 var line = rawLine.TrimEnd('\r');
-                if (httpDepth < 0 && HttpBlockPattern().IsMatch(line))
+                switch (httpDepth)
                 {
-                    depth += line.Count(character => character == '{') - line.Count(character => character == '}');
-                    httpDepth = depth;
-                    continue;
-                }
-                if (httpDepth >= 0 && depth == httpDepth)
-                {
-                    var match = IncludePattern().Match(line);
-                    if (match.Success)
+                    case < 0 when HttpBlockPattern().IsMatch(line):
+                        depth += line.Count(character => character == '{') - line.Count(character => character == '}');
+                        httpDepth = depth;
+                        continue;
+                    case >= 0 when depth == httpDepth:
                     {
-                        var value = match.Groups["path"].Value.Trim().Trim('"', '\'');
-                        var directory = Path.GetDirectoryName(value);
-                        if (!string.IsNullOrWhiteSpace(directory))
+                        var match = IncludePattern().Match(line);
+                        if (match.Success)
                         {
-                            if (!Path.IsPathFullyQualified(directory)) directory = Path.Combine(Path.GetDirectoryName(configPath)!, directory);
-                            directory = Path.GetFullPath(directory);
-                            if (Path.GetFileName(directory).Equals("conf.d", StringComparison.OrdinalIgnoreCase) && Directory.Exists(directory)) return directory;
+                            var value = match.Groups["path"].Value.Trim().Trim('"', '\'');
+                            var directory = Path.GetDirectoryName(value);
+                            if (!string.IsNullOrWhiteSpace(directory))
+                            {
+                                if (!Path.IsPathFullyQualified(directory)) directory = Path.Combine(Path.GetDirectoryName(configPath)!, directory);
+                                directory = Path.GetFullPath(directory);
+                                if (Path.GetFileName(directory).Equals("conf.d", StringComparison.OrdinalIgnoreCase) && Directory.Exists(directory)) return directory;
+                            }
                         }
+
+                        break;
                     }
                 }
+
                 depth += line.Count(character => character == '{') - line.Count(character => character == '}');
                 if (httpDepth >= 0 && depth < httpDepth) httpDepth = -1;
             }

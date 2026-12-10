@@ -189,11 +189,17 @@ public static partial class PrivilegedOperationExecutor
     /// <summary>A bypass list is a comma-separated set of host, domain, or CIDR tokens.</summary>
     private static bool IsValidProxyBypassList(string value)
     {
-        if (value.Length > MaximumProxyBypassLength) return false;
-        if (value.Length == 0) return true;
-        return value.Split(',').All(token => token.Length is > 0 and <= 255
-            && token.All(character => char.IsAsciiLetterOrDigit(character)
-                || character is '.' or '-' or '_' or ':' or '*' or '/' or '[' or ']'));
+        switch (value.Length)
+        {
+            case > MaximumProxyBypassLength:
+                return false;
+            case 0:
+                return true;
+            default:
+                return value.Split(',').All(token => token.Length is > 0 and <= 255
+                                                     && token.All(character => char.IsAsciiLetterOrDigit(character)
+                                                                               || character is '.' or '-' or '_' or ':' or '*' or '/' or '[' or ']'));
+        }
     }
 
     /// <summary>Rejects quotes, backslashes, control characters, and non-ASCII, so a value cannot

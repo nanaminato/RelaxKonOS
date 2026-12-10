@@ -65,8 +65,16 @@ public sealed class FrpComponentAdapter(string componentId, IRuntimeManager runt
         if (request.ExpectedRevision != state.Revision || request.ExpectedSourceRevision != view.PinRevision)
             problems.Add(ComponentProblemCodes.StateRevisionConflict);
         if (state.RecoveryRequired) problems.Add(ComponentProblemCodes.RecoveryRequired);
-        if (request.Change == RuntimeChange.Install && state.Ownership != RuntimeOwnership.Absent) problems.Add(ComponentProblemCodes.PackageAlreadyInstalled);
-        if (request.Change is RuntimeChange.Update or RuntimeChange.Uninstall && state.Ownership != RuntimeOwnership.Managed) problems.Add(ComponentProblemCodes.PackageOwnershipRequired);
+        switch (request.Change)
+        {
+            case RuntimeChange.Install when state.Ownership != RuntimeOwnership.Absent:
+                problems.Add(ComponentProblemCodes.PackageAlreadyInstalled);
+                break;
+            case RuntimeChange.Update or RuntimeChange.Uninstall when state.Ownership != RuntimeOwnership.Managed:
+                problems.Add(ComponentProblemCodes.PackageOwnershipRequired);
+                break;
+        }
+
         if (request.Change is not (RuntimeChange.Install or RuntimeChange.Update or RuntimeChange.Uninstall)) problems.Add(ComponentProblemCodes.ExecutionUnavailable);
         if (request.Change == RuntimeChange.Uninstall)
         {

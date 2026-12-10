@@ -89,24 +89,26 @@ internal sealed class WindowsPrivilegedPipeServer(WindowsHelperPipeConfiguration
         }
         PruneRecentOperationIds();
         var durableReceipt = PrivilegedOperationReplayPolicy.UsesDurableReceipt(request.Operation);
-        if (!durableReceipt && _recentOperationIds.Count >= MaximumRecentOperationIds)
+        switch (durableReceipt)
         {
-            await WriteResultAsync(pipe, secret, new(false, 69, Error: "operation replay cache is full", ProblemCode: PrivilegedProblemCode.HelperUnavailable), cancellationToken);
-            return;
+            case false when _recentOperationIds.Count >= MaximumRecentOperationIds:
+                await WriteResultAsync(pipe, secret, new(false, 69, Error: "operation replay cache is full", ProblemCode: PrivilegedProblemCode.HelperUnavailable), cancellationToken);
+                return;
+            case false when !_recentOperationIds.TryAdd(operationId, DateTimeOffset.UtcNow.AddMinutes(10)):
+                await WriteResultAsync(pipe, secret, new(false, 17, Error: "operation id was already processed", ProblemCode: PrivilegedProblemCode.Conflict), cancellationToken);
+                return;
+            default:
+            {
+                // The executable was integrity-checked before the production service starts. Keeping
+                // the executor in-process also avoids a second, debugger-hostile worker process.
+                var result = await PrivilegedOperationExecutor.ExecuteAsync(request,
+                    new PrivilegedOperationPolicy(configuration.FileAllowedRoots, configuration.FileAllowedRoots,
+                        configuration.FileAllowedRoots, configuration.AllowedServiceIds, configuration.WindowsRuntimes),
+                    progress => WriteProtocolFrameAsync(pipe, secret, progress, CancellationToken.None));
+                await WriteResultAsync(pipe, secret, result, cancellationToken);
+                break;
+            }
         }
-        if (!durableReceipt && !_recentOperationIds.TryAdd(operationId, DateTimeOffset.UtcNow.AddMinutes(10)))
-        {
-            await WriteResultAsync(pipe, secret, new(false, 17, Error: "operation id was already processed", ProblemCode: PrivilegedProblemCode.Conflict), cancellationToken);
-            return;
-        }
-
-        // The executable was integrity-checked before the production service starts. Keeping
-        // the executor in-process also avoids a second, debugger-hostile worker process.
-        var result = await PrivilegedOperationExecutor.ExecuteAsync(request,
-            new PrivilegedOperationPolicy(configuration.FileAllowedRoots, configuration.FileAllowedRoots,
-                configuration.FileAllowedRoots, configuration.AllowedServiceIds, configuration.WindowsRuntimes),
-            progress => WriteProtocolFrameAsync(pipe, secret, progress, CancellationToken.None));
-        await WriteResultAsync(pipe, secret, result, cancellationToken);
     }
 
     private void PruneRecentOperationIds()

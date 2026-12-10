@@ -20,17 +20,21 @@ public static partial class PrivilegedOperationExecutor
         if(!PostgreSqlMaintenanceValidation.Valid(c)||l.Instance!=c.InstanceId||l.Package is null
             ||c.Action!=PostgreSqlMaintenanceAction.ScheduledBackup&&l.Revision!=c.ExpectedRevision)
             throw new PgFailure("database.maintenance_invalid");
-        if(c.Action==PostgreSqlMaintenanceAction.ScheduledBackup)
+        switch (c.Action)
         {
-            if(l.BackupSchedule is not {Enabled:true} policy || policy.Id!=c.ScheduleId || policy.NextDueAt!=c.DueAt || policy.NextDueAt>DateTimeOffset.UtcNow)
-                throw new PgFailure("database.backup_schedule_changed");
-            return;
+            case PostgreSqlMaintenanceAction.ScheduledBackup:
+            {
+                if(l.BackupSchedule is not {Enabled:true} policy || policy.Id!=c.ScheduleId || policy.NextDueAt!=c.DueAt || policy.NextDueAt>DateTimeOffset.UtcNow)
+                    throw new PgFailure("database.backup_schedule_changed");
+                return;
+            }
+            case PostgreSqlMaintenanceAction.DeleteBackup:
+            {
+                if(l.Backups?.Any(x=>x.Id==c.BackupId)!=true)throw new PgFailure("database.backup_unverified");
+                PgNoLinks(PgBackupPath(l,c.BackupId!.Value));return;
+            }
         }
-        if(c.Action==PostgreSqlMaintenanceAction.DeleteBackup)
-        {
-            if(l.Backups?.Any(x=>x.Id==c.BackupId)!=true)throw new PgFailure("database.backup_unverified");
-            PgNoLinks(PgBackupPath(l,c.BackupId!.Value));return;
-        }
+
         if(c.Schedule!.Enabled)
         {
             if(l.PackageRemoved||l.DataDeleted)throw new PgFailure("database.maintenance_invalid");
@@ -48,23 +52,27 @@ public static partial class PrivilegedOperationExecutor
     private static async Task<PgLedger> PgContinueBackupPolicy(PgLedger l)
     {
         var command=l.Pending!.Request.Maintenance!;
-        if(command.Action==PostgreSqlMaintenanceAction.ConfigureBackupSchedule)
+        switch (command.Action)
         {
-            if(l.Pending!.Phase=="Verified")return l;
-            var requested=command.Schedule!;
-            l=l with {BackupSchedule=new(l.Pending!.Id,requested.Enabled,requested.IntervalHours,requested.KeepLast,requested.AllowDowntime,l.Package!.Version,DateTimeOffset.UtcNow,l.BackupSchedule?.LastOperationId,l.BackupSchedule?.LastAttemptAt,l.BackupSchedule?.LastOutcome)};
-            return PgPhase(l,"Verified");
-        }
-        if(command.Action==PostgreSqlMaintenanceAction.DeleteBackup)
-        {
-            if(l.Pending!.Phase=="Prepared")
+            case PostgreSqlMaintenanceAction.ConfigureBackupSchedule:
             {
-                if((l.BackupDeletions?.Count??0)==0)l=PgMarkBackupDeletion(l,[l.Backups!.Single(x=>x.Id==command.BackupId)]);
-                l=PgPhase(l,"DeletingBackup");
+                if(l.Pending!.Phase=="Verified")return l;
+                var requested=command.Schedule!;
+                l=l with {BackupSchedule=new(l.Pending!.Id,requested.Enabled,requested.IntervalHours,requested.KeepLast,requested.AllowDowntime,l.Package!.Version,DateTimeOffset.UtcNow,l.BackupSchedule?.LastOperationId,l.BackupSchedule?.LastAttemptAt,l.BackupSchedule?.LastOutcome)};
+                return PgPhase(l,"Verified");
             }
-            l=PgDrainBackupDeletions(l);
-            return PgPhase(l,"Verified");
+            case PostgreSqlMaintenanceAction.DeleteBackup:
+            {
+                if(l.Pending!.Phase=="Prepared")
+                {
+                    if((l.BackupDeletions?.Count??0)==0)l=PgMarkBackupDeletion(l,[l.Backups!.Single(x=>x.Id==command.BackupId)]);
+                    l=PgPhase(l,"DeletingBackup");
+                }
+                l=PgDrainBackupDeletions(l);
+                return PgPhase(l,"Verified");
+            }
         }
+
         if(l.BackupSchedule?.LastOperationId==l.Pending!.Id)return PgPhase(l,"Verified");
         var plan=PostgreSqlInitializationPlanner.Create(command.InstanceId, l.Port, PgMajor(l));
         if(l.Pending!.Phase=="Prepared")

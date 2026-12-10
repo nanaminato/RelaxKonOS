@@ -26,9 +26,15 @@ public sealed class HostFileAuthorizationService(IHostAccountPrivilegeService pr
             return null;
         if (!mode.Supports(ServerHostFeature.PrivilegedOperations)) return null;
         var privilege = privileges.Classify(principal);
-        if (privilege == HostAccountPrivilege.HostRoot) return PrivilegedFileAuthorizationSource.HostRoot;
-        if (privilege == HostAccountPrivilege.HostAdministrator) return PrivilegedFileAuthorizationSource.HostAdministrator;
-        return grants.IsElevated(principal, capability, paths)
-            ? PrivilegedFileAuthorizationSource.ManualGrant : null;
+        switch (privilege)
+        {
+            case HostAccountPrivilege.HostRoot:
+                return PrivilegedFileAuthorizationSource.HostRoot;
+            case HostAccountPrivilege.HostAdministrator:
+                return PrivilegedFileAuthorizationSource.HostAdministrator;
+            default:
+                return grants.IsElevated(principal, capability, paths)
+                    ? PrivilegedFileAuthorizationSource.ManualGrant : null;
+        }
     }
 }

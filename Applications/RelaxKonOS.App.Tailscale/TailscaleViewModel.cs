@@ -240,8 +240,15 @@ public sealed partial class TailscaleViewModel : ObservableObject
     public void SetVisiblePage(string page)
     {
         _visiblePage = page;
-        if (page == "control") _ = EnsureControlAsync();
-        else if (page == "operations") _ = AutoReadOperationAsync();
+        switch (page)
+        {
+            case "control":
+                _ = EnsureControlAsync();
+                break;
+            case "operations":
+                _ = AutoReadOperationAsync();
+                break;
+        }
     }
 
     private void StartAutoRefresh()
@@ -549,8 +556,13 @@ public sealed partial class TailscaleViewModel : ObservableObject
         await RunAsync(async (generation, connection, ct) =>
         {
             if (connection != targetConnection || !Current(generation, connection, ct)) return;
-            if (action == TailscaleAction.Configure && configuration is null) return;
-            if (action == TailscaleAction.ConfigurePreferences && preferences is null) return;
+            switch (action)
+            {
+                case TailscaleAction.Configure when configuration is null:
+                case TailscaleAction.ConfigurePreferences when preferences is null:
+                    return;
+            }
+
             var request = new TailscalePrepareRequest(Guid.NewGuid(), baseline.Revision, action, configuration, preferences);
             var plan = await _client.PrepareAsync(connection, request, ct);
             if (!Current(generation, connection, ct)) return;

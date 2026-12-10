@@ -141,26 +141,33 @@ internal sealed partial class LinuxSystemProxyTransaction(string journalPath, IL
         var http = new UriBuilder("http", configuration.Host, configuration.Port).Uri.GetLeftPart(UriPartial.Authority);
         var socks = new UriBuilder("socks5", configuration.Host, configuration.Port).Uri.GetLeftPart(UriPartial.Authority);
         var bypass = Tokens(configuration);
-        if (provider == "environment") return new(StringComparer.Ordinal)
+        switch (provider)
         {
-            ["HTTP_PROXY"] = http, ["http_proxy"] = http, ["HTTPS_PROXY"] = http, ["https_proxy"] = http,
-            ["ALL_PROXY"] = socks, ["all_proxy"] = socks, ["NO_PROXY"] = string.Join(',', bypass), ["no_proxy"] = string.Join(',', bypass)
-        };
-        if (provider == "gnome") return new(StringComparer.Ordinal)
-        {
-            ["http/host"] = Variant(configuration.Host), ["http/port"] = configuration.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["http/use-authentication"] = "false", ["https/host"] = Variant(configuration.Host), ["https/port"] = configuration.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["socks/host"] = Variant(configuration.Host), ["socks/port"] = configuration.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["ftp/host"] = "''", ["ftp/port"] = "0",
-            ["use-same-proxy"] = "false",
-            ["ignore-hosts"] = "[" + string.Join(", ", bypass.Select(Variant)) + "]", ["mode"] = "'manual'"
-        };
-        if (provider == "kde") return new(StringComparer.Ordinal)
-        {
-            ["httpProxy"] = http, ["httpsProxy"] = http, ["socksProxy"] = socks.Replace("socks5://", "socks://", StringComparison.Ordinal),
-            ["ftpProxy"] = "", ["NoProxyFor"] = string.Join(',', bypass), ["ReversedException"] = "false", ["ProxyType"] = "1"
-        };
-        throw new InvalidDataException("Unsupported proxy provider.");
+            case "environment":
+                return new(StringComparer.Ordinal)
+                {
+                    ["HTTP_PROXY"] = http, ["http_proxy"] = http, ["HTTPS_PROXY"] = http, ["https_proxy"] = http,
+                    ["ALL_PROXY"] = socks, ["all_proxy"] = socks, ["NO_PROXY"] = string.Join(',', bypass), ["no_proxy"] = string.Join(',', bypass)
+                };
+            case "gnome":
+                return new(StringComparer.Ordinal)
+                {
+                    ["http/host"] = Variant(configuration.Host), ["http/port"] = configuration.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["http/use-authentication"] = "false", ["https/host"] = Variant(configuration.Host), ["https/port"] = configuration.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["socks/host"] = Variant(configuration.Host), ["socks/port"] = configuration.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["ftp/host"] = "''", ["ftp/port"] = "0",
+                    ["use-same-proxy"] = "false",
+                    ["ignore-hosts"] = "[" + string.Join(", ", bypass.Select(Variant)) + "]", ["mode"] = "'manual'"
+                };
+            case "kde":
+                return new(StringComparer.Ordinal)
+                {
+                    ["httpProxy"] = http, ["httpsProxy"] = http, ["socksProxy"] = socks.Replace("socks5://", "socks://", StringComparison.Ordinal),
+                    ["ftpProxy"] = "", ["NoProxyFor"] = string.Join(',', bypass), ["ReversedException"] = "false", ["ProxyType"] = "1"
+                };
+            default:
+                throw new InvalidDataException("Unsupported proxy provider.");
+        }
     }
     private static string Variant(string value) => "'" + value.Replace("\\", "\\\\").Replace("'", "\\'") + "'";
 

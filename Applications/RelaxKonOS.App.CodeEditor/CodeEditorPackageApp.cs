@@ -78,24 +78,25 @@ public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternal
             && !IsBusy());
         owner.Window.KeyDown += (_, e) =>
         {
-            if (!e.Handled && !e.IsRepeat && e.Key == new RemoteKey("Tab")
-                && (e.Modifiers == RemoteKeyModifiers.Control || e.Modifiers == (RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift)))
+            switch (e.Handled)
             {
-                view.CycleDocument(e.Modifiers.HasFlag(RemoteKeyModifiers.Shift) ? -1 : 1);
-                e.Handled = true;
-                return;
+                case false when !e.IsRepeat && e.Key == new RemoteKey("Tab")
+                                            && (e.Modifiers == RemoteKeyModifiers.Control || e.Modifiers == (RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift)):
+                    view.CycleDocument(e.Modifiers.HasFlag(RemoteKeyModifiers.Shift) ? -1 : 1);
+                    e.Handled = true;
+                    return;
+                case false when !e.IsRepeat && e.Key == RemoteKey.Letter('F') && e.Modifiers == RemoteKeyModifiers.Control:
+                    view.FocusFind();
+                    e.Handled = true;
+                    return;
+                default:
+                    _ = WindowShortcut.TryExecute(e, RemoteKey.Letter('N'), RemoteKeyModifiers.Control, model.NewDocumentCommand)
+                        || WindowShortcut.TryExecute(e, RemoteKey.Letter('O'), RemoteKeyModifiers.Control, model.OpenDocumentCommand)
+                        || WindowShortcut.TryExecute(e, RemoteKey.Letter('S'), RemoteKeyModifiers.Control, model.SaveCommand)
+                        || WindowShortcut.TryExecute(e, RemoteKey.Letter('S'), RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift, model.SaveAsCommand)
+                        || WindowShortcut.TryExecute(e, RemoteKey.Letter('W'), RemoteKeyModifiers.Control, model.CloseDocumentCommand);
+                    break;
             }
-            if (!e.Handled && !e.IsRepeat && e.Key == RemoteKey.Letter('F') && e.Modifiers == RemoteKeyModifiers.Control)
-            {
-                view.FocusFind();
-                e.Handled = true;
-                return;
-            }
-            _ = WindowShortcut.TryExecute(e, RemoteKey.Letter('N'), RemoteKeyModifiers.Control, model.NewDocumentCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('O'), RemoteKeyModifiers.Control, model.OpenDocumentCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('S'), RemoteKeyModifiers.Control, model.SaveCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('S'), RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift, model.SaveAsCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('W'), RemoteKeyModifiers.Control, model.CloseDocumentCommand);
         };
 
         ConfigureEditorDialogs(context, owner, model, files, Label);

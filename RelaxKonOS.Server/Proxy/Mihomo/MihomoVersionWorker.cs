@@ -165,14 +165,21 @@ internal static class MihomoVersionWorker
             using var input = File.OpenRead(path); var header = new byte[512]; var count = input.Read(header, 0, header.Length);
             if (count < 64) return false;
             ushort machine;
-            if (header[0] == 0x7f && header[1] == (byte)'E' && header[2] == (byte)'L' && header[3] == (byte)'F') machine = BitConverter.ToUInt16(header, 18);
-            else if (header[0] == (byte)'M' && header[1] == (byte)'Z')
+            switch (header[0])
             {
-                var offset = BitConverter.ToInt32(header, 0x3c);
-                if (offset < 0 || offset + 6 > count || header[offset] != (byte)'P' || header[offset + 1] != (byte)'E') return false;
-                machine = BitConverter.ToUInt16(header, offset + 4);
+                case 0x7f when header[1] == (byte)'E' && header[2] == (byte)'L' && header[3] == (byte)'F':
+                    machine = BitConverter.ToUInt16(header, 18);
+                    break;
+                case (byte)'M' when header[1] == (byte)'Z':
+                {
+                    var offset = BitConverter.ToInt32(header, 0x3c);
+                    if (offset < 0 || offset + 6 > count || header[offset] != (byte)'P' || header[offset + 1] != (byte)'E') return false;
+                    machine = BitConverter.ToUInt16(header, offset + 4);
+                    break;
+                }
+                default:
+                    return false;
             }
-            else return false;
             return System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
             {
                 System.Runtime.InteropServices.Architecture.X64 => machine == 0x8664 || machine == 62,

@@ -103,12 +103,22 @@ public sealed record SystemStyleManifestDto
             result[definition.Key] = definition.Default;
         foreach (var (key, value) in Tokens)
             if (SystemStyleTokenContract.IsKnown(key)) result[key] = value;
-        if (!dark && LightTokens is not null)
-            foreach (var (key, value) in LightTokens)
-                if (SystemStyleTokenContract.IsKnown(key)) result[key] = value;
-        if (dark && DarkTokens is not null)
-            foreach (var (key, value) in DarkTokens)
-                if (SystemStyleTokenContract.IsKnown(key)) result[key] = value;
+        switch (dark)
+        {
+            case false when LightTokens is not null:
+            {
+                foreach (var (key, value) in LightTokens)
+                    if (SystemStyleTokenContract.IsKnown(key)) result[key] = value;
+                break;
+            }
+            case true when DarkTokens is not null:
+            {
+                foreach (var (key, value) in DarkTokens)
+                    if (SystemStyleTokenContract.IsKnown(key)) result[key] = value;
+                break;
+            }
+        }
+
         return result;
     }
 }

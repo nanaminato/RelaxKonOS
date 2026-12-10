@@ -53,9 +53,15 @@ public static partial class FileArchiveService
         if ((await fs.Info(parent, ct))?.Type != FileSystemEntryType.Directory) throw new DirectoryNotFoundException(parent);
         var format = FileArchiveFormats.Detect(kind == FileOperationKind.Compress ? destination : sources[0])
             ?? throw new NotSupportedException("Unsupported archive format.");
-        if (kind == FileOperationKind.Compress && !FileArchiveFormats.CanCreate(format))
-            throw new NotSupportedException("This archive format is read-only.");
-        if (kind == FileOperationKind.Compress) credentials?.ValidateForCreation(format);
+        switch (kind)
+        {
+            case FileOperationKind.Compress when !FileArchiveFormats.CanCreate(format):
+                throw new NotSupportedException("This archive format is read-only.");
+            case FileOperationKind.Compress:
+                credentials?.ValidateForCreation(format);
+                break;
+        }
+
         if (credentials is not null && !FileArchiveFormats.CanEncrypt(format) && format != FileArchiveFormat.Rar)
             throw new ArgumentException("This archive format does not support passwords.");
         var staging = Path.Combine(parent, kind == FileOperationKind.Compress ? $".archive.{Guid.NewGuid():N}.rkup" : $".relaxkonos-archive-{Guid.NewGuid():N}");

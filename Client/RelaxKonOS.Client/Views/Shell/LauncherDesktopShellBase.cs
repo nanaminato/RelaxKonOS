@@ -270,22 +270,26 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                     (e.Key == Key.C ? vm.CopyDesktopEntryCommand : vm.CutDesktopEntryCommand).Execute(file);
                 e.Handled = true;
             }
-            else if (e.Key == Key.Delete)
+            else switch (e.Key)
             {
-                vm.DeleteDesktopItemsCommand.Execute(null);
-                e.Handled = true;
-            }
-            else if (e.Key == Key.F2)
-            {
-                var selected = vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).ToArray();
-                if (selected.Length == 1 && selected[0] is DesktopFileEntryViewModel file)
-                    vm.RenameDesktopEntryCommand.Execute(file);
-                e.Handled = true;
-            }
-            else if (e.Key == Key.A && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
-            {
-                if (vm.AreDesktopIconsVisible) vm.SetDesktopSelection(vm.DesktopItems);
-                e.Handled = true;
+                case Key.Delete:
+                    vm.DeleteDesktopItemsCommand.Execute(null);
+                    e.Handled = true;
+                    break;
+                case Key.F2:
+                {
+                    var selected = vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).ToArray();
+                    if (selected.Length == 1 && selected[0] is DesktopFileEntryViewModel file)
+                        vm.RenameDesktopEntryCommand.Execute(file);
+                    e.Handled = true;
+                    break;
+                }
+                case Key.A when (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0:
+                {
+                    if (vm.AreDesktopIconsVisible) vm.SetDesktopSelection(vm.DesktopItems);
+                    e.Handled = true;
+                    break;
+                }
             }
         };
     }
@@ -555,27 +559,29 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             Header = LocalizedText.Get(vm.IsTaskbarPinned(id) ? "shell.taskbar.unpin" : "shell.taskbar.pin", vm.IsTaskbarPinned(id) ? "Unpin from taskbar" : "Pin to taskbar"),
             Command = vm.ToggleTaskbarPinCommand, CommandParameter = id,
         };
-        if (item is AppEntryViewModel app)
-            return new ContextMenu
-            {
-                ItemsSource = new object[]
+        switch (item)
+        {
+            case AppEntryViewModel app:
+                return new ContextMenu
                 {
-                    new MenuItem { Header = LocalizedText.Get("common.open", "Open"), Command = vm.OpenDesktopAppCommand, CommandParameter = app },
-                    new Separator(),
-                    new MenuItem { Header = LocalizedText.Get("shell.desktop.context.app_details", "App details"), Command = vm.ShowDesktopAppDetailsCommand, CommandParameter = app },
-                    Pin(app.Id), Delete(),
-                },
-            };
-
-        if (item is ShortcutEntryViewModel shortcut)
-            return new ContextMenu
-            {
-                ItemsSource = new object[]
+                    ItemsSource = new object[]
+                    {
+                        new MenuItem { Header = LocalizedText.Get("common.open", "Open"), Command = vm.OpenDesktopAppCommand, CommandParameter = app },
+                        new Separator(),
+                        new MenuItem { Header = LocalizedText.Get("shell.desktop.context.app_details", "App details"), Command = vm.ShowDesktopAppDetailsCommand, CommandParameter = app },
+                        Pin(app.Id), Delete(),
+                    },
+                };
+            case ShortcutEntryViewModel shortcut:
+                return new ContextMenu
                 {
-                    new MenuItem { Header = LocalizedText.Get("common.open", "Open"), Command = shortcut.ActivateCommand },
-                    new Separator(), Delete(),
-                },
-            };
+                    ItemsSource = new object[]
+                    {
+                        new MenuItem { Header = LocalizedText.Get("common.open", "Open"), Command = shortcut.ActivateCommand },
+                        new Separator(), Delete(),
+                    },
+                };
+        }
 
         if (item is not DesktopFileEntryViewModel file) return new ContextMenu();
         var items = new List<object>

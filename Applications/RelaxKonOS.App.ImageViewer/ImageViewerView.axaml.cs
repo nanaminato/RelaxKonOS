@@ -27,14 +27,23 @@ public partial class ImageViewerView : UserControl
         };
         window.KeyDown += (_, e) =>
         {
-            if (e.Modifiers == RemoteKeyModifiers.Control && e.Key.Value is "Add" or "OemPlus")
-                WindowShortcut.TryExecute(e, e.Key, RemoteKeyModifiers.Control, viewModel.ZoomInCommand);
-            else if (e.Modifiers == RemoteKeyModifiers.Control && e.Key.Value is "Subtract" or "OemMinus")
-                WindowShortcut.TryExecute(e, e.Key, RemoteKeyModifiers.Control, viewModel.ZoomOutCommand);
-            else if (e.Key == RemoteKey.Letter('F'))
-                WindowShortcut.TryExecute(e, RemoteKey.Letter('F'), RemoteKeyModifiers.None, viewModel.FitToViewCommand);
-            else
-                WindowShortcut.TryExecute(e, RemoteKey.Digit(0), RemoteKeyModifiers.Control, viewModel.ResetZoomCommand);
+            switch (e.Modifiers)
+            {
+                case RemoteKeyModifiers.Control when e.Key.Value is "Add" or "OemPlus":
+                    WindowShortcut.TryExecute(e, e.Key, RemoteKeyModifiers.Control, viewModel.ZoomInCommand);
+                    break;
+                case RemoteKeyModifiers.Control when e.Key.Value is "Subtract" or "OemMinus":
+                    WindowShortcut.TryExecute(e, e.Key, RemoteKeyModifiers.Control, viewModel.ZoomOutCommand);
+                    break;
+                default:
+                {
+                    if (e.Key == RemoteKey.Letter('F'))
+                        WindowShortcut.TryExecute(e, RemoteKey.Letter('F'), RemoteKeyModifiers.None, viewModel.FitToViewCommand);
+                    else
+                        WindowShortcut.TryExecute(e, RemoteKey.Digit(0), RemoteKeyModifiers.Control, viewModel.ResetZoomCommand);
+                    break;
+                }
+            }
         };
     }
 

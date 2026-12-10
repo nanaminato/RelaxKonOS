@@ -57,9 +57,15 @@ internal sealed class LinuxTerminalProcessExit : IDisposable
             if (WaitId(3, descriptor, out var status, 4 | 0x1000000) == 0)
                 return status.Code switch { 1 => status.Status, 2 or 3 => 128 + status.Status, _ => throw new IOException("terminal.process_status_unverified") };
             var error = Marshal.GetLastPInvokeError();
-            if (error == 4) continue;
-            if (error == 10) return null;
-            throw new IOException("terminal.process_status_unverified", new Win32Exception(error));
+            switch (error)
+            {
+                case 4:
+                    continue;
+                case 10:
+                    return null;
+                default:
+                    throw new IOException("terminal.process_status_unverified", new Win32Exception(error));
+            }
         }
     }
 

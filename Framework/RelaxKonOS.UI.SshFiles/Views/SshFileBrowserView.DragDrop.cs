@@ -75,10 +75,16 @@ internal partial class SshFileBrowserView
     {
         for (var control = source as Control; control is not null; control = control.GetVisualParent() as Control)
         {
-            if (control.DataContext is SshFileEntry entry) return entry.IsDirectory && !entry.IsLink ? entry.Path : null;
-            if (control.DataContext is TreeNodeModel { IsPlaceholder: false, Path: { } path }) return path;
+            switch (control.DataContext)
+            {
+                case SshFileEntry entry:
+                    return entry.IsDirectory && !entry.IsLink ? entry.Path : null;
+                case TreeNodeModel { IsPlaceholder: false, Path: { } path }:
+                    return path;
+            }
+
             if (ReferenceEquals(control, EntriesGrid) || ReferenceEquals(control, _presentation.Items)
-                || ReferenceEquals(control, EntriesHost)) return _path;
+                                                      || ReferenceEquals(control, EntriesHost)) return _path;
         }
         return null;
     }

@@ -57,14 +57,30 @@ public static class RegistryConfigurationFields
         void Add(params string[] values) => choices.AddRange(values.Select(item => new RegistryValueChoiceDto(item, JsonSerializer.SerializeToElement(item))));
         if (managed)
         {
-            if (value.Path == ClientPresentationPaths.Synchronization && value.Name == "mode") Add("event", "polling", "manual");
-            if (value.Path == WorkspaceConfigurationRegistry.DesktopPath)
+            switch (value.Path)
             {
-                if (value.Name == "timeFormat") Add("24h", "12h");
-                if (value.Name == "language") Add("follow-system", "zh-CN", "en-US", "ja-JP");
+                case ClientPresentationPaths.Synchronization when value.Name == "mode":
+                    Add("event", "polling", "manual");
+                    break;
+                case WorkspaceConfigurationRegistry.DesktopPath:
+                {
+                    switch (value.Name)
+                    {
+                        case "timeFormat":
+                            Add("24h", "12h");
+                            break;
+                        case "language":
+                            Add("follow-system", "zh-CN", "en-US", "ja-JP");
+                            break;
+                    }
+
+                    break;
+                }
+                case WorkspaceConfigurationRegistry.ExplorerPath when value.Name is "SortField" or "ViewMode":
+                    choices.AddRange(Enumerable.Range(0, 4).Select(index => new RegistryValueChoiceDto(index.ToString(), JsonSerializer.SerializeToElement(index))));
+                    break;
             }
-            if (value.Path == WorkspaceConfigurationRegistry.ExplorerPath && value.Name is "SortField" or "ViewMode")
-                choices.AddRange(Enumerable.Range(0, 4).Select(index => new RegistryValueChoiceDto(index.ToString(), JsonSerializer.SerializeToElement(index))));
+
             if (value.Path.EndsWith("\\appearance", StringComparison.Ordinal) && value.Name == "mode") Add("light", "dark");
             if (value.Path == WorkspaceConfigurationRegistry.TerminalPath && value.Name == "cursorStyle") Add("block", "underline", "bar");
             if (value.Path == WorkspaceConfigurationRegistry.TerminalPath && value.Name == "backend") Add(TerminalBackends.All.ToArray());
@@ -143,29 +159,32 @@ public static class RegistryConfigurationFields
         var root = JsonNode.Parse(json) as JsonObject;
         try
         {
-            if (path == ClientPresentationPaths.Synchronization)
-                return JsonSerializer.Deserialize<ClientSynchronizationSettings>(json, RelaxKonOSJsonOptions.Default) is { IsValid: true } sync ? json : null;
-            if (path == ClientPresentationPaths.Terminal)
-                return JsonSerializer.Deserialize<TerminalPaddingSettings>(json, RelaxKonOSJsonOptions.Default) is { IsValid: true } padding ? json : null;
-            if (path == ClientPresentationPaths.Registry)
-                return JsonSerializer.Deserialize<RegistryAppearanceSettings>(json, RelaxKonOSJsonOptions.Default) is { IsValid: true } appearance ? json : null;
-            if (path == WorkspaceConfigurationRegistry.ExplorerPath)
-                return ValidExplorerDocument(root) ? json : null;
-            if (path == WorkspaceConfigurationRegistry.DesktopPath)
-                return JsonSerializer.Deserialize<WorkspacePreferencesDto>(json, RelaxKonOSJsonOptions.Default) is { } desktop
-                    && WorkspacePreferencesValidator.TryNormalize(desktop, out var desktopNormalized, out _)
-                    ? JsonSerializer.Serialize(desktopNormalized with { Revision = null }, RelaxKonOSJsonOptions.Default) : null;
-            if (path == WorkspaceConfigurationRegistry.TerminalPath)
-                return JsonSerializer.Deserialize<TerminalSettingsDto>(json, RelaxKonOSJsonOptions.Default) is { } terminal
-                    && WorkspaceEndpoints.TryNormalize(terminal, out var terminalNormalized)
-                    ? JsonSerializer.Serialize(terminalNormalized, RelaxKonOSJsonOptions.Default) : null;
-            if (path == WorkspaceConfigurationRegistry.WindowManagerPath)
-                return JsonSerializer.Deserialize<WorkspaceWindowLayoutDto>(json, RelaxKonOSJsonOptions.Default) is { } layout
-                    && WorkspaceEndpoints.TryNormalize(layout, out var layoutNormalized)
-                    ? JsonSerializer.Serialize(layoutNormalized, RelaxKonOSJsonOptions.Default) : null;
-            if (path == WorkspaceConfigurationRegistry.BrowserPath)
-                return JsonSerializer.Deserialize<BrowserSettingsDto>(json, RelaxKonOSJsonOptions.Default) is { } browser
-                    ? JsonSerializer.Serialize(browser.Normalize(), RelaxKonOSJsonOptions.Default) : null;
+            switch (path)
+            {
+                case ClientPresentationPaths.Synchronization:
+                    return JsonSerializer.Deserialize<ClientSynchronizationSettings>(json, RelaxKonOSJsonOptions.Default) is { IsValid: true } sync ? json : null;
+                case ClientPresentationPaths.Terminal:
+                    return JsonSerializer.Deserialize<TerminalPaddingSettings>(json, RelaxKonOSJsonOptions.Default) is { IsValid: true } padding ? json : null;
+                case ClientPresentationPaths.Registry:
+                    return JsonSerializer.Deserialize<RegistryAppearanceSettings>(json, RelaxKonOSJsonOptions.Default) is { IsValid: true } appearance ? json : null;
+                case WorkspaceConfigurationRegistry.ExplorerPath:
+                    return ValidExplorerDocument(root) ? json : null;
+                case WorkspaceConfigurationRegistry.DesktopPath:
+                    return JsonSerializer.Deserialize<WorkspacePreferencesDto>(json, RelaxKonOSJsonOptions.Default) is { } desktop
+                           && WorkspacePreferencesValidator.TryNormalize(desktop, out var desktopNormalized, out _)
+                        ? JsonSerializer.Serialize(desktopNormalized with { Revision = null }, RelaxKonOSJsonOptions.Default) : null;
+                case WorkspaceConfigurationRegistry.TerminalPath:
+                    return JsonSerializer.Deserialize<TerminalSettingsDto>(json, RelaxKonOSJsonOptions.Default) is { } terminal
+                           && WorkspaceEndpoints.TryNormalize(terminal, out var terminalNormalized)
+                        ? JsonSerializer.Serialize(terminalNormalized, RelaxKonOSJsonOptions.Default) : null;
+                case WorkspaceConfigurationRegistry.WindowManagerPath:
+                    return JsonSerializer.Deserialize<WorkspaceWindowLayoutDto>(json, RelaxKonOSJsonOptions.Default) is { } layout
+                           && WorkspaceEndpoints.TryNormalize(layout, out var layoutNormalized)
+                        ? JsonSerializer.Serialize(layoutNormalized, RelaxKonOSJsonOptions.Default) : null;
+                case WorkspaceConfigurationRegistry.BrowserPath:
+                    return JsonSerializer.Deserialize<BrowserSettingsDto>(json, RelaxKonOSJsonOptions.Default) is { } browser
+                        ? JsonSerializer.Serialize(browser.Normalize(), RelaxKonOSJsonOptions.Default) : null;
+            }
         }
         catch (JsonException) { }
         return null;

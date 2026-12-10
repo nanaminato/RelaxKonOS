@@ -51,9 +51,17 @@ public sealed class GitInstallationService(RelaxKonOS.Server.Components.Componen
     protected override bool Supports(InstallationOperationKind kind) => kind is InstallationOperationKind.Install or InstallationOperationKind.Upgrade or InstallationOperationKind.Uninstall or InstallationOperationKind.Repair;
     protected override void ValidateRequest(InstallationOperationKind kind, GitInstallationRequest request, string key)
     {
-        if (request.Recovery is { } recovery && request.FrozenPackage is null) ComponentPackageInstallations.ValidateRecovery("git", kind, recovery);
-        else if (request.Recovery is null && request.FrozenPackage is { } frozen) ComponentPackageInstallations.Validate("git", kind, frozen, key);
-        else throw new InstallationException(InstallationProblemCodes.InvalidRequest, 400);
+        switch (request.Recovery)
+        {
+            case { } recovery when request.FrozenPackage is null:
+                ComponentPackageInstallations.ValidateRecovery("git", kind, recovery);
+                break;
+            case null when request.FrozenPackage is { } frozen:
+                ComponentPackageInstallations.Validate("git", kind, frozen, key);
+                break;
+            default:
+                throw new InstallationException(InstallationProblemCodes.InvalidRequest, 400);
+        }
     }
     protected override Task ExecuteAsync(InstallationOperationKind kind, GitInstallationRequest request, string actor, IInstallationProgress progress, CancellationToken ct)
         => request.Recovery is { } recovery ? ComponentPackageInstallations.ExecuteRecoveryAsync(recovery, progress, helper, ct)
@@ -72,9 +80,20 @@ public sealed class SmbInstallationService(IFileServiceManager manager,
     protected override bool Confirmed(SmbInstallationRequest request) => request.Confirmed;
     protected override void ValidateRequest(InstallationOperationKind kind, SmbInstallationRequest request, string key)
     {
-        if (request.Recovery is { } recovery && request.FrozenPackage is null) ComponentPackageInstallations.ValidateRecovery("samba", kind, recovery);
-        else if (request.Recovery is null && request.FrozenPackage is { } frozen) ComponentPackageInstallations.Validate("samba", kind, frozen, key);
-        else if (request.Recovery is not null || kind != InstallationOperationKind.Install) throw new InstallationException(InstallationProblemCodes.InvalidRequest, 400);
+        switch (request.Recovery)
+        {
+            case { } recovery when request.FrozenPackage is null:
+                ComponentPackageInstallations.ValidateRecovery("samba", kind, recovery);
+                break;
+            case null when request.FrozenPackage is { } frozen:
+                ComponentPackageInstallations.Validate("samba", kind, frozen, key);
+                break;
+            default:
+            {
+                if (request.Recovery is not null || kind != InstallationOperationKind.Install) throw new InstallationException(InstallationProblemCodes.InvalidRequest, 400);
+                break;
+            }
+        }
     }
     protected override async Task ExecuteAsync(InstallationOperationKind kind, SmbInstallationRequest options, string actor, IInstallationProgress progress, CancellationToken ct)
     {

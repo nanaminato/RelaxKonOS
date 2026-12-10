@@ -40,27 +40,31 @@ public static partial class PrivilegedOperationExecutor
         if (request.Operation != PrivilegedOperationKind.FileSetUnixOwnership
             && (request.UnixOwner is not null || request.UnixGroup is not null))
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "ownership fields require an ownership operation");
-        if (request.Operation == PrivilegedOperationKind.FileSetUnixOwnership
-            && (request.DestinationPath is not null || request.NewName is not null || request.FileName is not null
-                || request.ContentBase64 is not null || request.UnixMode is not null || request.Overwrite
-                || request.Offset is not null || request.ReadCount is not null))
-            return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid ownership operation shape");
-        if (request.Operation is PrivilegedOperationKind.SingBoxRuntimeQuery or PrivilegedOperationKind.SingBoxRuntimePlan
-            or PrivilegedOperationKind.SingBoxRuntimeExecute or PrivilegedOperationKind.SingBoxRuntimeRecover
-            or PrivilegedOperationKind.SingBoxRuntimeCancel
-            or PrivilegedOperationKind.SingBoxRuntimeRecoveryQuery or PrivilegedOperationKind.SingBoxRuntimeRecoveryStop
-            or PrivilegedOperationKind.SingBoxRuntimeRecoveryClose)
-            return await SingBoxRuntimeOperations.ExecuteAsync(request, report: progress);
-        if (request.Operation is PrivilegedOperationKind.MihomoRuntimeQuery or PrivilegedOperationKind.MihomoRuntimeInventoryQuery
-            or PrivilegedOperationKind.MihomoRuntimeResponsibilityQuery
-            or PrivilegedOperationKind.MihomoRuntimePlan
-            or PrivilegedOperationKind.MihomoRuntimeExecute or PrivilegedOperationKind.MihomoRuntimeRecover
-            or PrivilegedOperationKind.MihomoRuntimeCancel or PrivilegedOperationKind.MihomoRuntimeRecoveryQuery
-            or PrivilegedOperationKind.MihomoRuntimeRecoveryStop or PrivilegedOperationKind.MihomoRuntimeRecoveryClose
-            or PrivilegedOperationKind.MihomoRuntimeConfigure or PrivilegedOperationKind.MihomoRuntimeResources
-            or PrivilegedOperationKind.MihomoRuntimeResourceQuery or PrivilegedOperationKind.MihomoRuntimeTunStop
-            or PrivilegedOperationKind.MihomoRuntimeTunStart or PrivilegedOperationKind.MihomoRuntimeTunRestart)
-            return await MihomoRuntimeOperations.ExecuteAsync(request, report: progress);
+        switch (request.Operation)
+        {
+            case PrivilegedOperationKind.FileSetUnixOwnership
+                when (request.DestinationPath is not null || request.NewName is not null || request.FileName is not null
+                      || request.ContentBase64 is not null || request.UnixMode is not null || request.Overwrite
+                      || request.Offset is not null || request.ReadCount is not null):
+                return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid ownership operation shape");
+            case PrivilegedOperationKind.SingBoxRuntimeQuery or PrivilegedOperationKind.SingBoxRuntimePlan
+                or PrivilegedOperationKind.SingBoxRuntimeExecute or PrivilegedOperationKind.SingBoxRuntimeRecover
+                or PrivilegedOperationKind.SingBoxRuntimeCancel
+                or PrivilegedOperationKind.SingBoxRuntimeRecoveryQuery or PrivilegedOperationKind.SingBoxRuntimeRecoveryStop
+                or PrivilegedOperationKind.SingBoxRuntimeRecoveryClose:
+                return await SingBoxRuntimeOperations.ExecuteAsync(request, report: progress);
+            case PrivilegedOperationKind.MihomoRuntimeQuery or PrivilegedOperationKind.MihomoRuntimeInventoryQuery
+                or PrivilegedOperationKind.MihomoRuntimeResponsibilityQuery
+                or PrivilegedOperationKind.MihomoRuntimePlan
+                or PrivilegedOperationKind.MihomoRuntimeExecute or PrivilegedOperationKind.MihomoRuntimeRecover
+                or PrivilegedOperationKind.MihomoRuntimeCancel or PrivilegedOperationKind.MihomoRuntimeRecoveryQuery
+                or PrivilegedOperationKind.MihomoRuntimeRecoveryStop or PrivilegedOperationKind.MihomoRuntimeRecoveryClose
+                or PrivilegedOperationKind.MihomoRuntimeConfigure or PrivilegedOperationKind.MihomoRuntimeResources
+                or PrivilegedOperationKind.MihomoRuntimeResourceQuery or PrivilegedOperationKind.MihomoRuntimeTunStop
+                or PrivilegedOperationKind.MihomoRuntimeTunStart or PrivilegedOperationKind.MihomoRuntimeTunRestart:
+                return await MihomoRuntimeOperations.ExecuteAsync(request, report: progress);
+        }
+
         if (request.RuntimeLifecycle is not null)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "runtime lifecycle fields require a dedicated operation");
         if (request.Operation is PrivilegedOperationKind.RuntimeSources or PrivilegedOperationKind.RuntimeCatalogGet or PrivilegedOperationKind.RuntimeCatalogRefresh)
@@ -155,28 +159,32 @@ public static partial class PrivilegedOperationExecutor
         }
         if (request.ModuleApplicationApply is not null)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "module application transaction requires its dedicated operation");
-        if (request.Operation == PrivilegedOperationKind.FrpArchiveCatalog)
+        switch (request.Operation)
         {
-            var clean = new PrivilegedOperationRequest(request.Operation, OperationId: request.OperationId,
-                Correlation: request.Correlation, Version: request.Version);
-            if (request != clean) return Fail(64, PrivilegedProblemCode.InvalidRequest, "unexpected FRP catalog fields");
-            var architecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture;
-            if (architecture is not (System.Runtime.InteropServices.Architecture.X64 or System.Runtime.InteropServices.Architecture.Arm64))
-                return Fail(64, PrivilegedProblemCode.UnsupportedOperation, "FRP platform unsupported");
-            var releases = OperatingSystem.IsWindows() && policy.WindowsRuntimes is { } windows
-                ? windows.FrpReleases.Where(pin => pin.Rid == WindowsManagedRuntimePolicy.Rid).ToArray()
-                : OperatingSystem.IsLinux() ? [RelaxKonOS.ManagedRuntimes.ComponentPackages.PinnedArchives.LinuxFrp(architecture == System.Runtime.InteropServices.Architecture.Arm64)] : [];
-            return new(true, PinnedArchives: releases.Select(pin => RelaxKonOS.ManagedRuntimes.ComponentPackages.PinnedArchives.Frp(pin)).ToArray());
+            case PrivilegedOperationKind.FrpArchiveCatalog:
+            {
+                var clean = new PrivilegedOperationRequest(request.Operation, OperationId: request.OperationId,
+                    Correlation: request.Correlation, Version: request.Version);
+                if (request != clean) return Fail(64, PrivilegedProblemCode.InvalidRequest, "unexpected FRP catalog fields");
+                var architecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture;
+                if (architecture is not (System.Runtime.InteropServices.Architecture.X64 or System.Runtime.InteropServices.Architecture.Arm64))
+                    return Fail(64, PrivilegedProblemCode.UnsupportedOperation, "FRP platform unsupported");
+                var releases = OperatingSystem.IsWindows() && policy.WindowsRuntimes is { } windows
+                    ? windows.FrpReleases.Where(pin => pin.Rid == WindowsManagedRuntimePolicy.Rid).ToArray()
+                    : OperatingSystem.IsLinux() ? [RelaxKonOS.ManagedRuntimes.ComponentPackages.PinnedArchives.LinuxFrp(architecture == System.Runtime.InteropServices.Architecture.Arm64)] : [];
+                return new(true, PinnedArchives: releases.Select(pin => RelaxKonOS.ManagedRuntimes.ComponentPackages.PinnedArchives.Frp(pin)).ToArray());
+            }
+            case PrivilegedOperationKind.NginxArchiveQuery or PrivilegedOperationKind.NginxArchiveInstall:
+                return OperatingSystem.IsWindows()
+                    ? await WindowsManagedRuntimeHost.PinnedNginxAsync(request, policy.WindowsRuntimes)
+                    : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "nginx archive host unsupported");
+            case PrivilegedOperationKind.SquidStatus or PrivilegedOperationKind.SquidApplyConfiguration
+                or PrivilegedOperationKind.SquidConfigurationReceipt or PrivilegedOperationKind.SquidLifecycleReceipt or PrivilegedOperationKind.SquidTrackedLifecycle
+                or PrivilegedOperationKind.SquidAccountReceipt
+                or PrivilegedOperationKind.SquidValidateConfiguration or PrivilegedOperationKind.SquidAccountsRead or PrivilegedOperationKind.SquidAccountMutate:
+                return await SquidOperations.ExecuteAsync(request);
         }
-        if (request.Operation is PrivilegedOperationKind.NginxArchiveQuery or PrivilegedOperationKind.NginxArchiveInstall)
-            return OperatingSystem.IsWindows()
-                ? await WindowsManagedRuntimeHost.PinnedNginxAsync(request, policy.WindowsRuntimes)
-                : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "nginx archive host unsupported");
-        if (request.Operation is PrivilegedOperationKind.SquidStatus or PrivilegedOperationKind.SquidApplyConfiguration
-            or PrivilegedOperationKind.SquidConfigurationReceipt or PrivilegedOperationKind.SquidLifecycleReceipt or PrivilegedOperationKind.SquidTrackedLifecycle
-            or PrivilegedOperationKind.SquidAccountReceipt
-            or PrivilegedOperationKind.SquidValidateConfiguration or PrivilegedOperationKind.SquidAccountsRead or PrivilegedOperationKind.SquidAccountMutate)
-            return await SquidOperations.ExecuteAsync(request);
+
         if (request.SquidConfiguration is not null || request.SquidServiceAction is not null || request.SquidAccount is not null || request.SquidAccountRequestIdentity is not null)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "Squid fields require a dedicated operation");
         if (request.Operation is PrivilegedOperationKind.ProcessSnapshot or PrivilegedOperationKind.ProcessTerminate or PrivilegedOperationKind.ProcessIcon)
@@ -228,10 +236,14 @@ public static partial class PrivilegedOperationExecutor
         if (request.TailscaleChange is not null || request.TailscaleRecovery is not null
             || request.TailscaleLogin is not null || request.TailscaleLoginIdentity is not null || request.TailscaleLoginClose is not null)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "Tailscale fields require a dedicated operation");
-        if (request.Operation == PrivilegedOperationKind.TailscaleStatus)
-            return await TailscaleOperations.ExecuteAsync(request);
-        if (request.Operation is PrivilegedOperationKind.HostNetworkRead or PrivilegedOperationKind.HostNetworkApply or PrivilegedOperationKind.HostNetworkConfirm)
-            return await RelaxKonOS.PrivilegedHelper.HostNetworkOperations.ExecuteAsync(request);
+        switch (request.Operation)
+        {
+            case PrivilegedOperationKind.TailscaleStatus:
+                return await TailscaleOperations.ExecuteAsync(request);
+            case PrivilegedOperationKind.HostNetworkRead or PrivilegedOperationKind.HostNetworkApply or PrivilegedOperationKind.HostNetworkConfirm:
+                return await RelaxKonOS.PrivilegedHelper.HostNetworkOperations.ExecuteAsync(request);
+        }
+
         if (request.NetworkChange is not null || request.NetworkCheckpoint is not null)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "network fields require a dedicated operation");
         if (request.Operation == PrivilegedOperationKind.ManagedRuntime)

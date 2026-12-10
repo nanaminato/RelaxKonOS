@@ -43,8 +43,14 @@ internal static class LinuxFrpServiceManager
             var lockPath = Path.Combine(lockDirectory, "frp.lock"); EnsurePlain(lockPath);
             using var lifecycleGate = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             File.SetUnixFileMode(lockPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            if (request.Action == ManagedRuntimeAction.Install) { await InstallAsync(request); return new(true); }
-            if (request.Action == ManagedRuntimeAction.Uninstall) { await RemoveAsync(); return new(true); }
+            switch (request.Action)
+            {
+                case ManagedRuntimeAction.Install:
+                    await InstallAsync(request); return new(true);
+                case ManagedRuntimeAction.Uninstall:
+                    await RemoveAsync(); return new(true);
+            }
+
             var key = Key(request);
             var directory = DirectoryFor(key);
             var metadata = Path.Combine(directory, "instance.json");
@@ -53,13 +59,17 @@ internal static class LinuxFrpServiceManager
             if (previous is not null && (!File.Exists(unitPath) || await File.ReadAllTextAsync(unitPath) != UnitText(key, previous)))
                 return new(false, ProblemCode: PrivilegedProblemCode.Conflict);
             if (previous is null && File.Exists(unitPath)) return new(false, ProblemCode: PrivilegedProblemCode.Conflict);
-            if (request.Action == ManagedRuntimeAction.Status)
-                return new(true, ComponentProcess: previous is null ? new(false, false, false, null, []) : await SnapshotAsync(key, previous));
-            if (request.Action == ManagedRuntimeAction.Stop)
+            switch (request.Action)
             {
-                if (previous is not null) await RunAsync("/usr/bin/systemctl", ["stop", Unit(key)]);
-                return new(true, ComponentProcess: new(false, false, false, null, []));
+                case ManagedRuntimeAction.Status:
+                    return new(true, ComponentProcess: previous is null ? new(false, false, false, null, []) : await SnapshotAsync(key, previous));
+                case ManagedRuntimeAction.Stop:
+                {
+                    if (previous is not null) await RunAsync("/usr/bin/systemctl", ["stop", Unit(key)]);
+                    return new(true, ComponentProcess: new(false, false, false, null, []));
+                }
             }
+
             if (request.Action is not (ManagedRuntimeAction.Start or ManagedRuntimeAction.Test) || request.Version != Version)
                 return new(false, ProblemCode: PrivilegedProblemCode.InvalidRequest);
             var configuration = request.Runtime == ManagedRuntime.Frpc

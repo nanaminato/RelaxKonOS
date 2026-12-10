@@ -104,21 +104,26 @@ public partial class GitClientWorkspace : UserControl
                 if (e.Key == RemoteKey.Digit(0)) { ToggleCommitTool(); e.Handled = true; return; }
                 if (e.Key == RemoteKey.Digit(9)) { ToggleGitTool(); e.Handled = true; return; }
             }
-            if (!e.Handled && !e.IsRepeat && e.Modifiers == RemoteKeyModifiers.Control && e.Key == RemoteKey.Letter('K'))
-            { ShowCommitTool(); e.Handled = true; return; }
-            if (!e.Handled && !e.IsRepeat && e.Key == RemoteKey.Letter('F') && e.Modifiers == RemoteKeyModifiers.Control)
-            { EditorView.FocusFind(); e.Handled = true; return; }
-            if (!e.Handled && !e.IsRepeat && e.Key == new RemoteKey("Tab")
-                && (e.Modifiers == RemoteKeyModifiers.Control || e.Modifiers == (RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift)))
-            { EditorView.CycleDocument(e.Modifiers.HasFlag(RemoteKeyModifiers.Shift) ? -1 : 1); e.Handled = true; return; }
-            _ = WindowShortcut.TryExecute(e, RemoteKey.Letter('N'), RemoteKeyModifiers.Control | RemoteKeyModifiers.Alt, _viewModel.CreateBranchCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('S'), RemoteKeyModifiers.Control, _project.Editor.SaveCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('O'), RemoteKeyModifiers.Control, _project.Editor.OpenDocumentCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('T'), RemoteKeyModifiers.Control, _viewModel.PullCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('K'), RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift, _viewModel.PushCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('S'), RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift, _project.Editor.SaveAllCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('N'), RemoteKeyModifiers.Control, _project.Editor.NewDocumentCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('W'), RemoteKeyModifiers.Control, _project.Editor.CloseDocumentCommand);
+            switch (e.Handled)
+            {
+                case false when !e.IsRepeat && e.Modifiers == RemoteKeyModifiers.Control && e.Key == RemoteKey.Letter('K'):
+                    ShowCommitTool(); e.Handled = true; return;
+                case false when !e.IsRepeat && e.Key == RemoteKey.Letter('F') && e.Modifiers == RemoteKeyModifiers.Control:
+                    EditorView.FocusFind(); e.Handled = true; return;
+                case false when !e.IsRepeat && e.Key == new RemoteKey("Tab")
+                                            && (e.Modifiers == RemoteKeyModifiers.Control || e.Modifiers == (RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift)):
+                    EditorView.CycleDocument(e.Modifiers.HasFlag(RemoteKeyModifiers.Shift) ? -1 : 1); e.Handled = true; return;
+                default:
+                    _ = WindowShortcut.TryExecute(e, RemoteKey.Letter('N'), RemoteKeyModifiers.Control | RemoteKeyModifiers.Alt, _viewModel.CreateBranchCommand)
+                        || WindowShortcut.TryExecute(e, RemoteKey.Letter('S'), RemoteKeyModifiers.Control, _project.Editor.SaveCommand)
+                        || WindowShortcut.TryExecute(e, RemoteKey.Letter('O'), RemoteKeyModifiers.Control, _project.Editor.OpenDocumentCommand)
+                        || WindowShortcut.TryExecute(e, RemoteKey.Letter('T'), RemoteKeyModifiers.Control, _viewModel.PullCommand)
+                        || WindowShortcut.TryExecute(e, RemoteKey.Letter('K'), RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift, _viewModel.PushCommand)
+                        || WindowShortcut.TryExecute(e, RemoteKey.Letter('S'), RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift, _project.Editor.SaveAllCommand)
+                        || WindowShortcut.TryExecute(e, RemoteKey.Letter('N'), RemoteKeyModifiers.Control, _project.Editor.NewDocumentCommand)
+                        || WindowShortcut.TryExecute(e, RemoteKey.Letter('W'), RemoteKeyModifiers.Control, _project.Editor.CloseDocumentCommand);
+                    break;
+            }
         };
     }
 
@@ -136,58 +141,84 @@ public partial class GitClientWorkspace : UserControl
     private void GitChanged(object? sender, PropertyChangedEventArgs e)
     {
         SyncGitDock(e);
-        if (e.PropertyName == nameof(GitClientViewModel.IsPickerMode) && _headerWindow is not null)
+        switch (e.PropertyName)
         {
-            if (_viewModel.IsPickerMode) Header.Detach();
-            else AttachWindowHeader(_headerWindow);
-        }
-        if (e.PropertyName == nameof(GitClientViewModel.ActivePage) && !_selectingGitTab)
-        {
-            if (_viewModel.ActivePage == GitClientPage.Workspace) ShowCommitTool();
-            else if (_viewModel.ActivePage is GitClientPage.Log or GitClientPage.Remotes)
+            case nameof(GitClientViewModel.IsPickerMode) when _headerWindow is not null:
             {
-                _tool = _viewModel.ActivePage == GitClientPage.Log ? "log" : "remotes";
-                _project.IsGitVisible = true; ShowTool(ownerLog: _tool == "log");
+                if (_viewModel.IsPickerMode) Header.Detach();
+                else AttachWindowHeader(_headerWindow);
+                break;
             }
+            case nameof(GitClientViewModel.ActivePage) when !_selectingGitTab:
+            {
+                switch (_viewModel.ActivePage)
+                {
+                    case GitClientPage.Workspace:
+                        ShowCommitTool();
+                        break;
+                    case GitClientPage.Log or GitClientPage.Remotes:
+                        _tool = _viewModel.ActivePage == GitClientPage.Log ? "log" : "remotes";
+                        _project.IsGitVisible = true; ShowTool(ownerLog: _tool == "log");
+                        break;
+                }
+
+                break;
+            }
+            case nameof(GitClientViewModel.Status) or nameof(GitClientViewModel.SelectedRepository):
+                BranchPopup.RecordCurrentBranch();
+                ProjectPopup.RecordCurrentProject();
+                break;
+            case nameof(GitClientViewModel.StatusText):
+                StatusLine.Text = _viewModel.StatusText;
+                break;
         }
-        if (e.PropertyName is nameof(GitClientViewModel.Status) or nameof(GitClientViewModel.SelectedRepository))
-        {
-            BranchPopup.RecordCurrentBranch();
-            ProjectPopup.RecordCurrentProject();
-        }
-        if (e.PropertyName == nameof(GitClientViewModel.StatusText)) StatusLine.Text = _viewModel.StatusText;
+
         UpdateLayoutState();
     }
 
     private void ProjectChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ProjectEditorViewModel.ProjectPath))
+        switch (e.PropertyName)
         {
-            _navigationHistory.Clear(); _navigationIndex = -1;
-            ProjectPopup.RecordCurrentProject();
+            case nameof(ProjectEditorViewModel.ProjectPath):
+                _navigationHistory.Clear(); _navigationIndex = -1;
+                ProjectPopup.RecordCurrentProject();
+                break;
+            case nameof(ProjectEditorViewModel.ProjectName):
+                Header.Title = _project.ProjectName ?? _viewModel.Labels("git.title");
+                break;
+            case nameof(ProjectEditorViewModel.IsGitVisible) when _project.IsGitVisible:
+                ShowTool();
+                break;
         }
-        if (e.PropertyName == nameof(ProjectEditorViewModel.ProjectName))
-            Header.Title = _project.ProjectName ?? _viewModel.Labels("git.title");
-        if (e.PropertyName == nameof(ProjectEditorViewModel.IsGitVisible) && _project.IsGitVisible) ShowTool();
+
         UpdateLayoutState();
     }
 
     private void EditorChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(CodeEditorViewModel.ActiveDocument))
+        switch (e.PropertyName)
         {
-            if (_project.Editor.ActiveDocument is not null) _gitMaximized = false;
-            if (!_navigating && _project.Editor.ActiveDocument is { } document)
+            case nameof(CodeEditorViewModel.ActiveDocument):
             {
-                if (_navigationIndex + 1 < _navigationHistory.Count) _navigationHistory.RemoveRange(_navigationIndex + 1, _navigationHistory.Count - _navigationIndex - 1);
-                if (_navigationHistory.LastOrDefault() != document) _navigationHistory.Add(document);
-                _navigationIndex = _navigationHistory.Count - 1;
+                if (_project.Editor.ActiveDocument is not null) _gitMaximized = false;
+                if (!_navigating && _project.Editor.ActiveDocument is { } document)
+                {
+                    if (_navigationIndex + 1 < _navigationHistory.Count) _navigationHistory.RemoveRange(_navigationIndex + 1, _navigationHistory.Count - _navigationIndex - 1);
+                    if (_navigationHistory.LastOrDefault() != document) _navigationHistory.Add(document);
+                    _navigationIndex = _navigationHistory.Count - 1;
+                }
+                UpdateLayoutState();
+                break;
             }
-            UpdateLayoutState();
+            case nameof(CodeEditorViewModel.SelectedFolderNode):
+            case nameof(CodeEditorViewModel.IsSidebarVisible):
+                UpdateLayoutState();
+                break;
+            case nameof(CodeEditorViewModel.StatusText):
+                StatusLine.Text = _project.Editor.StatusText;
+                break;
         }
-        if (e.PropertyName == nameof(CodeEditorViewModel.SelectedFolderNode)) UpdateLayoutState();
-        if (e.PropertyName == nameof(CodeEditorViewModel.IsSidebarVisible)) UpdateLayoutState();
-        if (e.PropertyName == nameof(CodeEditorViewModel.StatusText)) StatusLine.Text = _project.Editor.StatusText;
     }
 
     private void UpdateLayoutState()

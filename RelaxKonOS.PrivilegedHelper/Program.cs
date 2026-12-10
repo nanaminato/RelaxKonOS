@@ -89,11 +89,13 @@ if (OperatingSystem.IsWindows() && args.Contains("--console", StringComparer.Ord
     }
 }
 
-if (args is ["--user-execution"])
-    return await UserExecutionExecutor.RunOneShotAsync();
-
-if (args is ["--user-terminal"])
-    return await UserExecutionExecutor.RunTerminalAsync();
+switch (args)
+{
+    case ["--user-execution"]:
+        return await UserExecutionExecutor.RunOneShotAsync();
+    case ["--user-terminal"]:
+        return await UserExecutionExecutor.RunTerminalAsync();
+}
 
 if (args.Length != 0)
 {

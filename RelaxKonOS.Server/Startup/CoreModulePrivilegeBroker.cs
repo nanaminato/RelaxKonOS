@@ -223,18 +223,22 @@ internal sealed class CoreModulePrivilegeBroker(IHostEnvironment environment, IC
         var outcome = await helper.ExecuteAsync(privilege, CancellationToken.None);
         if (outcome.ProblemCode is PrivilegedProblemCode.HelperUnavailable or PrivilegedProblemCode.TimedOut or PrivilegedProblemCode.InvalidProtocol)
             throw new IOException("module.privilege_helper_response_unknown");
-        // The Helper refused after re-resolving: the frozen identity, source, root or path moved and
-        // nothing ran. The plan is known to be stale, so it must not become an unknown retry.
-        if (request.Kind is ModuleCapabilityPolicy.PackageManage or ModuleCapabilityPolicy.FileManage
-            or ModuleCapabilityPolicy.DataManage or ModuleCapabilityPolicy.ApplicationManage
-            && outcome.ProblemCode == PrivilegedProblemCode.PlanChanged)
-            throw new ModulePrivilegeException("module.privilege_plan_changed");
-        // A rotation may have changed the database before its final evidence failed. That is unknown,
-        // not a known failure, and the plan must become RecoveryRequired.
-        if (request.Kind == ModuleCapabilityPolicy.ApplicationManage
-            && outcome.ProblemCode == PrivilegedProblemCode.RecoveryRequired)
-            throw new IOException("module.privilege_application_recovery_required");
-        return outcome.Success;
+        switch (request.Kind)
+        {
+            // The Helper refused after re-resolving: the frozen identity, source, root or path moved and
+            // nothing ran. The plan is known to be stale, so it must not become an unknown retry.
+            case ModuleCapabilityPolicy.PackageManage or ModuleCapabilityPolicy.FileManage
+                or ModuleCapabilityPolicy.DataManage or ModuleCapabilityPolicy.ApplicationManage
+                when outcome.ProblemCode == PrivilegedProblemCode.PlanChanged:
+                throw new ModulePrivilegeException("module.privilege_plan_changed");
+            // A rotation may have changed the database before its final evidence failed. That is unknown,
+            // not a known failure, and the plan must become RecoveryRequired.
+            case ModuleCapabilityPolicy.ApplicationManage
+                when outcome.ProblemCode == PrivilegedProblemCode.RecoveryRequired:
+                throw new IOException("module.privilege_application_recovery_required");
+            default:
+                return outcome.Success;
+        }
     }
     private static ModuleApplicationTransaction ApplicationTransaction(ModulePrivilegeApplication? application)
     {

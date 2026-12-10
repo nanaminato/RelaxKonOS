@@ -77,31 +77,42 @@ public static class ComponentReleaseRules
                 || source.Type != "github-releases")) throw Invalid();
         if (source.Type == "github-releases" && source.Repository is null) throw Invalid();
         if (rule.Sha256 is not null && !Regex.IsMatch(rule.Sha256, @"\A[0-9a-f]{64}\z")) throw Invalid();
-        if (rule.Selector == "pattern")
+        switch (rule.Selector)
         {
-            if (source.Type is not ("github-releases" or "nginx-official") || target.Installer.Type != "archive"
-                || rule.Reference is not null || rule.Version is not null || rule.FileName is null
-                || rule.Format is not ("zip" or "gz" or "tar.gz")) throw Invalid();
-            var stripped = rule.FileName.Replace("{version}", "1.2.3").Replace("{versionNumber}", "1.2.3")
-                .Replace("{os}", "linux").Replace("{arch}", "amd64");
-            if (!Regex.IsMatch(stripped, @"\A[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}\z")) throw Invalid();
+            case "pattern":
+            {
+                if (source.Type is not ("github-releases" or "nginx-official") || target.Installer.Type != "archive"
+                                                                               || rule.Reference is not null || rule.Version is not null || rule.FileName is null
+                                                                               || rule.Format is not ("zip" or "gz" or "tar.gz")) throw Invalid();
+                var stripped = rule.FileName.Replace("{version}", "1.2.3").Replace("{versionNumber}", "1.2.3")
+                    .Replace("{os}", "linux").Replace("{arch}", "amd64");
+                if (!Regex.IsMatch(stripped, @"\A[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}\z")) throw Invalid();
+                break;
+            }
+            case "catalog-artifact":
+            {
+                if (source.Type is not ("catalog" or "static") || target.Installer.Type != "roapp" || rule.Format != "roapp"
+                    || rule.Reference is null || rule.Sha256 is null || string.IsNullOrWhiteSpace(rule.Version) || rule.FileName is not null)
+                    throw Invalid();
+                break;
+            }
+            case "package":
+            {
+                if (source.Type != "apt" || target.Installer.Type != "apt" || rule != new ComponentArtifactRule("package")) throw Invalid();
+                break;
+            }
+            case "native":
+            {
+                if (source.Type != "tailscale-official" || target.Installer.Type != "download" || rule != new ComponentArtifactRule("native", Format: "msi")) throw Invalid();
+                break;
+            }
+            default:
+            {
+                if (rule.Selector != "unavailable" || target.Installer.Available || source.Type != "unavailable"
+                    || rule != new ComponentArtifactRule("unavailable")) throw Invalid();
+                break;
+            }
         }
-        else if (rule.Selector == "catalog-artifact")
-        {
-            if (source.Type is not ("catalog" or "static") || target.Installer.Type != "roapp" || rule.Format != "roapp"
-                || rule.Reference is null || rule.Sha256 is null || string.IsNullOrWhiteSpace(rule.Version) || rule.FileName is not null)
-                throw Invalid();
-        }
-        else if (rule.Selector == "package")
-        {
-            if (source.Type != "apt" || target.Installer.Type != "apt" || rule != new ComponentArtifactRule("package")) throw Invalid();
-        }
-        else if (rule.Selector == "native")
-        {
-            if (source.Type != "tailscale-official" || target.Installer.Type != "download" || rule != new ComponentArtifactRule("native", Format: "msi")) throw Invalid();
-        }
-        else if (rule.Selector != "unavailable" || target.Installer.Available || source.Type != "unavailable"
-            || rule != new ComponentArtifactRule("unavailable")) throw Invalid();
     }
     private static InvalidDataException Invalid() => new("component.catalog_invalid");
 }

@@ -86,9 +86,15 @@ internal sealed class DirectHttp01ChallengeStore : IHttp01ChallengeStore, IDispo
         {
             try { listener.Close(); }
             catch (Exception cleanup) { _failure = cleanup; _failedListener = listener; }
-            if (error is HttpListenerException) throw new CertificateOperationException("certificate.port80_unavailable");
-            if (error is PlatformNotSupportedException) throw new CertificateOperationException("certificate.direct_http01_unsupported");
-            throw;
+            switch (error)
+            {
+                case HttpListenerException:
+                    throw new CertificateOperationException("certificate.port80_unavailable");
+                case PlatformNotSupportedException:
+                    throw new CertificateOperationException("certificate.direct_http01_unsupported");
+                default:
+                    throw;
+            }
         }
     }
 

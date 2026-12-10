@@ -61,33 +61,33 @@ public sealed partial class PersonalizationPageViewModel : SettingsPageViewModel
     protected override void OnSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         base.OnSettingsChanged(sender, e);
-        if (e.PropertyName == nameof(ShellSettings.Appearance))
+        switch (e.PropertyName)
         {
-            OnPropertyChanged(nameof(Theme));
-            OnPropertyChanged(nameof(IsLightTheme));
-            OnPropertyChanged(nameof(IsDarkTheme));
-            OnPropertyChanged(nameof(IsSystemTheme));
-            OnPropertyChanged(nameof(PalettePreview));
-            OnPropertyChanged(nameof(PaletteId));
-            AccentInput = Settings.Appearance.AccentOverride ?? string.Empty;
-            OnPropertyChanged(nameof(PaletteChoices));
-            OnPropertyChanged(nameof(SelectedCustomPalette));
-            OnPropertyChanged(nameof(HasSelectedCustomPalette));
-            OnPropertyChanged(nameof(HasAccentOverride));
-        }
-        else if (e.PropertyName == nameof(ShellSettings.SystemStyleId))
-        {
-            OnPropertyChanged(nameof(SelectedSystemStyleId));
-            OnPropertyChanged(nameof(SystemStyleProblem));
-            OnPropertyChanged(nameof(HasSystemStyleProblem));
-            OnPropertyChanged(nameof(IsUsingRecommendedStyle));
-        }
-        else if (e.PropertyName == nameof(ShellSettings.SelectedShellId))
-        {
-            // Preferences may arrive after Settings is already open. Keep the ComboBox in
-            // sync without treating that inbound update as another user selection.
-            OnPropertyChanged(nameof(SelectedShellId));
-            OnPropertyChanged(nameof(IsUsingRecommendedStyle));
+            case nameof(ShellSettings.Appearance):
+                OnPropertyChanged(nameof(Theme));
+                OnPropertyChanged(nameof(IsLightTheme));
+                OnPropertyChanged(nameof(IsDarkTheme));
+                OnPropertyChanged(nameof(IsSystemTheme));
+                OnPropertyChanged(nameof(PalettePreview));
+                OnPropertyChanged(nameof(PaletteId));
+                AccentInput = Settings.Appearance.AccentOverride ?? string.Empty;
+                OnPropertyChanged(nameof(PaletteChoices));
+                OnPropertyChanged(nameof(SelectedCustomPalette));
+                OnPropertyChanged(nameof(HasSelectedCustomPalette));
+                OnPropertyChanged(nameof(HasAccentOverride));
+                break;
+            case nameof(ShellSettings.SystemStyleId):
+                OnPropertyChanged(nameof(SelectedSystemStyleId));
+                OnPropertyChanged(nameof(SystemStyleProblem));
+                OnPropertyChanged(nameof(HasSystemStyleProblem));
+                OnPropertyChanged(nameof(IsUsingRecommendedStyle));
+                break;
+            case nameof(ShellSettings.SelectedShellId):
+                // Preferences may arrive after Settings is already open. Keep the ComboBox in
+                // sync without treating that inbound update as another user selection.
+                OnPropertyChanged(nameof(SelectedShellId));
+                OnPropertyChanged(nameof(IsUsingRecommendedStyle));
+                break;
         }
     }
 

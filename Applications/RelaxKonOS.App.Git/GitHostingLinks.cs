@@ -26,9 +26,18 @@ public static class GitHostingLinks
             if (!string.Equals(provider, actualProvider, StringComparison.OrdinalIgnoreCase)) continue;
             var path = source.AbsolutePath.TrimEnd('/');
             if (path.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) path = path[..^4];
-            if (provider == "azure") path += page == "pulls" ? "/pullrequests" : page == "issues" ? "/commits" : "";
-            else if (provider == "gitlab") path += page == "pulls" ? "/-/merge_requests" : page == "issues" ? "/-/issues" : "";
-            else path += page == "pulls" ? "/pulls" : page == "issues" ? "/issues" : "";
+            switch (provider)
+            {
+                case "azure":
+                    path += page == "pulls" ? "/pullrequests" : page == "issues" ? "/commits" : "";
+                    break;
+                case "gitlab":
+                    path += page == "pulls" ? "/-/merge_requests" : page == "issues" ? "/-/issues" : "";
+                    break;
+                default:
+                    path += page == "pulls" ? "/pulls" : page == "issues" ? "/issues" : "";
+                    break;
+            }
             return new UriBuilder(Uri.UriSchemeHttps, host) { Port = source.Scheme == "https" ? source.Port : -1, Path = path, UserName = "", Password = "", Query = "", Fragment = "" }.Uri;
         }
         return null;

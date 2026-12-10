@@ -108,21 +108,29 @@ public static class RuntimeAuthorizationClient
             if (content.ProblemCode is not null) throw new RuntimePolicyException(RuntimeAuthorizationWire.PublicProblem(content.ProblemCode));
             if (content.Grant is not { } grant || grant.ValidUntil <= DateTimeOffset.UtcNow || grant.ValidUntil > DateTimeOffset.UtcNow.AddMinutes(5))
                 throw new RuntimePolicyException("runtime.authorization_unavailable");
-            if (grant is MihomoCurrentAuthorization { Published: { } published }) MihomoRuntimeMaterial.Validate(published);
-            if (grant is MihomoConfigurationAuthorization configuration)
+            switch (grant)
             {
-                // Recovery has a fresh channel operation but names the original publication in the grant.
-                // The runtime adapter compares that named transaction with its durable pending record.
-                if (configuration.OperationId == Guid.Empty) throw new RuntimePolicyException("runtime.authorization_unavailable");
-                if (configuration.Previous is { } previous) MihomoRuntimeMaterial.Validate(previous);
-                if (configuration.Candidate is { } candidate) MihomoRuntimeMaterial.Validate(candidate);
+                case MihomoCurrentAuthorization { Published: { } published }:
+                    MihomoRuntimeMaterial.Validate(published);
+                    break;
+                case MihomoConfigurationAuthorization configuration:
+                {
+                    // Recovery has a fresh channel operation but names the original publication in the grant.
+                    // The runtime adapter compares that named transaction with its durable pending record.
+                    if (configuration.OperationId == Guid.Empty) throw new RuntimePolicyException("runtime.authorization_unavailable");
+                    if (configuration.Previous is { } previous) MihomoRuntimeMaterial.Validate(previous);
+                    if (configuration.Candidate is { } candidate) MihomoRuntimeMaterial.Validate(candidate);
+                    break;
+                }
+                case MihomoInstallationAuthorization installation:
+                {
+                    if (installation.OperationId == Guid.Empty || installation.PlanIdentity is not { Length: 64 }
+                                                               || !installation.PlanIdentity.All(Uri.IsHexDigit)) throw new RuntimePolicyException("runtime.authorization_unavailable");
+                    if (installation.Candidate is { } candidate) MihomoRuntimeMaterial.Validate(candidate);
+                    break;
+                }
             }
-            if (grant is MihomoInstallationAuthorization installation)
-            {
-                if (installation.OperationId == Guid.Empty || installation.PlanIdentity is not { Length: 64 }
-                    || !installation.PlanIdentity.All(Uri.IsHexDigit)) throw new RuntimePolicyException("runtime.authorization_unavailable");
-                if (installation.Candidate is { } candidate) MihomoRuntimeMaterial.Validate(candidate);
-            }
+
             return grant;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or FormatException

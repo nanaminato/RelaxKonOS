@@ -49,15 +49,21 @@ public sealed partial class RegistryValueDialogViewModel : RegistryLocalizedObje
     {
         try
         {
-            if (value && JsonRoots.Count > 0)
-                ValueText = JsonSerializer.Serialize(JsonRoots[0].BuildValue(), new JsonSerializerOptions { WriteIndented = true });
-            else if (!value && IsJson)
+            switch (value)
             {
-                var root = new RegistryJsonNode(Name, System.Text.Json.Nodes.JsonNode.Parse(ValueText)) { IsExpanded = true };
-                JsonRoots.Clear();
-                JsonRoots.Add(root);
-                SelectedJsonNode = root;
+                case true when JsonRoots.Count > 0:
+                    ValueText = JsonSerializer.Serialize(JsonRoots[0].BuildValue(), new JsonSerializerOptions { WriteIndented = true });
+                    break;
+                case false when IsJson:
+                {
+                    var root = new RegistryJsonNode(Name, System.Text.Json.Nodes.JsonNode.Parse(ValueText)) { IsExpanded = true };
+                    JsonRoots.Clear();
+                    JsonRoots.Add(root);
+                    SelectedJsonNode = root;
+                    break;
+                }
             }
+
             Error = null;
         }
         catch (Exception ex)

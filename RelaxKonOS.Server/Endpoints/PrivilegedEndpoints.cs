@@ -25,14 +25,18 @@ public static class PrivilegedEndpoints
                 return Problem(400, "file-elevation-capability-invalid", "File operations must use the file authorization entry point.");
             if (string.IsNullOrWhiteSpace(request.Target) || request.Target.Length > 256 || request.IncludeDescendants)
                 return Problem(400, "elevation-target-invalid", "The target resource is not valid.");
-            if (request.Capability == HostElevationCapability.ProcessManage && request.Target != "host/processes")
-                return Problem(400, "elevation-target-invalid", "Process-management authorization must target host/processes.");
-            if (request.Capability == HostElevationCapability.RegistryManage && request.Target != "registry/users"
-                && (!request.Target.StartsWith("registry/users/", StringComparison.Ordinal)
-                    || !Guid.TryParseExact(request.Target["registry/users/".Length..], "D", out _)))
-                return Problem(400, "elevation-target-invalid", "Registry authorization must name a user.");
-            if (request.Capability == HostElevationCapability.ServerRuntimeConfigure && request.Target != RelaxKonOS.Protocol.Registry.ServerRuntimeRoutes.ElevationTarget)
-                return Problem(400, "elevation-target-invalid", "Invalid server runtime target.");
+            switch (request.Capability)
+            {
+                case HostElevationCapability.ProcessManage when request.Target != "host/processes":
+                    return Problem(400, "elevation-target-invalid", "Process-management authorization must target host/processes.");
+                case HostElevationCapability.RegistryManage when request.Target != "registry/users"
+                                                                 && (!request.Target.StartsWith("registry/users/", StringComparison.Ordinal)
+                                                                     || !Guid.TryParseExact(request.Target["registry/users/".Length..], "D", out _)):
+                    return Problem(400, "elevation-target-invalid", "Registry authorization must name a user.");
+                case HostElevationCapability.ServerRuntimeConfigure when request.Target != RelaxKonOS.Protocol.Registry.ServerRuntimeRoutes.ElevationTarget:
+                    return Problem(400, "elevation-target-invalid", "Invalid server runtime target.");
+            }
+
             var isEnvironmentCapability = request.Capability is HostElevationCapability.HostEnvironmentRead or HostElevationCapability.HostEnvironmentChange;
             if (isEnvironmentCapability)
             {

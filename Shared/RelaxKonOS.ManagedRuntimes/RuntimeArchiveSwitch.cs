@@ -199,8 +199,14 @@ public sealed class RuntimeArchiveSwitch(RuntimeArchiveStateStore store, IRuntim
         if (request.InstallationId != installation.InstallationId || request.HostId != installation.HostId || plan.RuntimeId != installation.RuntimeId)
             throw new RuntimePolicyException("runtime.installation_mismatch");
         if (request.ExpectedStateRevision != installation.StateRevision) throw new RuntimePolicyException("runtime.state_revision_conflict");
-        if (installation.Ownership == RuntimeOwnership.Unknown) throw new RuntimePolicyException("runtime.state_unknown");
-        if (installation.Ownership == RuntimeOwnership.External) throw new RuntimePolicyException("runtime.external_installation");
+        switch (installation.Ownership)
+        {
+            case RuntimeOwnership.Unknown:
+                throw new RuntimePolicyException("runtime.state_unknown");
+            case RuntimeOwnership.External:
+                throw new RuntimePolicyException("runtime.external_installation");
+        }
+
         if (request.Change == RuntimeChange.Install && installation.Ownership != RuntimeOwnership.Absent)
             throw new RuntimePolicyException("runtime.already_installed");
         if (request.Change != RuntimeChange.Install && installation.Ownership != RuntimeOwnership.Managed)
@@ -213,15 +219,18 @@ public sealed class RuntimeArchiveSwitch(RuntimeArchiveStateStore store, IRuntim
             throw new RuntimePolicyException("runtime.release_untrusted");
         if (release.Channel == RuntimeChannel.Prerelease && !request.AllowPrerelease)
             throw new RuntimePolicyException("runtime.channel_not_allowed");
-        if (request.Change == RuntimeChange.Repair && release.ReleaseId != state.Active?.Release.ReleaseId)
-            throw new RuntimePolicyException("runtime.repair_target_mismatch");
-        if (request.Change is RuntimeChange.Update or RuntimeChange.Rollback && release.ReleaseId == state.Active?.Release.ReleaseId)
-            throw new RuntimePolicyException("runtime.target_unchanged");
-        if (request.Change == RuntimeChange.Update && release.OriginalVersion == state.Active?.Release.OriginalVersion)
-            throw new RuntimePolicyException("runtime.version_unchanged");
-        if (request.Change == RuntimeChange.Rollback && !state.Revisions.Any(r => r.Release.ReleaseId == release.ReleaseId
-            && r.Release.Artifact.Sha256.Equals(release.Artifact.Sha256, StringComparison.OrdinalIgnoreCase)))
-            throw new RuntimePolicyException("runtime.rollback_unavailable");
+        switch (request.Change)
+        {
+            case RuntimeChange.Repair when (release.ReleaseId != state.Active?.Release.ReleaseId):
+                throw new RuntimePolicyException("runtime.repair_target_mismatch");
+            case RuntimeChange.Update or RuntimeChange.Rollback when (release.ReleaseId == state.Active?.Release.ReleaseId):
+                throw new RuntimePolicyException("runtime.target_unchanged");
+            case RuntimeChange.Update when (release.OriginalVersion == state.Active?.Release.OriginalVersion):
+                throw new RuntimePolicyException("runtime.version_unchanged");
+            case RuntimeChange.Rollback when !state.Revisions.Any(r => r.Release.ReleaseId == release.ReleaseId
+                                                                       && r.Release.Artifact.Sha256.Equals(release.Artifact.Sha256, StringComparison.OrdinalIgnoreCase)):
+                throw new RuntimePolicyException("runtime.rollback_unavailable");
+        }
     }
 
     private static void ValidatePrepared(RuntimeChangePlan plan, RuntimeServiceSnapshot snapshot, RuntimePreparedSwitch prepared, RuntimeArchiveState state)

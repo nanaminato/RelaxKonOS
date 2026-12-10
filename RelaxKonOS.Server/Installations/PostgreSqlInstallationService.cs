@@ -45,10 +45,15 @@ public sealed class PostgreSqlInstallationService(IPrivilegedOperationTransport 
         if (state.PendingOperationId is not null || state.CommittedOperationId != operation)
         {
             if (state.PendingOperationId is not null) throw new InstallationInterruptedException("database.recovery_required");
-            if (!result.Success && result.Error is { } code && code.StartsWith("database.", StringComparison.Ordinal))
-                throw new InstallationException(code);
-            if (!result.Success) throw new InstallationInterruptedException("database.recovery_required");
-            throw new InstallationException("database.operation_unverified");
+            switch (result.Success)
+            {
+                case false when result.Error is { } code && code.StartsWith("database.", StringComparison.Ordinal):
+                    throw new InstallationException(code);
+                case false:
+                    throw new InstallationInterruptedException("database.recovery_required");
+                default:
+                    throw new InstallationException("database.operation_unverified");
+            }
         }
         await progress.ReportAsync(new(InstallationStage.HealthChecking, Cancellable: false), CancellationToken.None);
     }

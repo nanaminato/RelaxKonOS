@@ -308,7 +308,10 @@ internal static class MihomoInstallationPublicationChecks
                 .AddTransient(_ => Service)
                 .AddTransient(_ => new MihomoRemovalPublicationService(Store, runtime, this, MihomoRemovalHostFixture.Files(this)))
                 .BuildServiceProvider();
-            return new(Store, runtime, ledgerServices.GetRequiredService<IServiceScopeFactory>(), null!, null!);
+            return new(Store, runtime, ledgerServices.GetRequiredService<IServiceScopeFactory>(),
+                new MihomoOfficialRuntimeState(this),
+                new InstallationFileReferenceStore(new ManagedRuntimeLedgerFixture.Environment(root),
+                    NullLogger<InstallationFileReferenceStore>.Instance));
         }
 
         internal int SettingsReads, SecretCreations;

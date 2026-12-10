@@ -30,11 +30,18 @@ public static class CompactWorkspaceNavigation
             foreach (var source in sidebar.GetLogicalDescendants().OfType<Button>().Where(button => button.Tag is string))
             {
                 var item = new MenuItem();
-                if (source.Content is string) item.Bind(MenuItem.HeaderProperty, new Binding(nameof(Button.Content)) { Source = source });
-                else if (source.Content is Control visualContent
-                    && (visualContent as TextBlock ?? visualContent.GetLogicalDescendants().OfType<TextBlock>().LastOrDefault()) is { } buttonLabel)
-                    item.Bind(MenuItem.HeaderProperty, new Binding(nameof(TextBlock.Text)) { Source = buttonLabel });
-                else continue;
+                switch (source.Content)
+                {
+                    case string:
+                        item.Bind(MenuItem.HeaderProperty, new Binding(nameof(Button.Content)) { Source = source });
+                        break;
+                    case Control visualContent
+                        when (visualContent as TextBlock ?? visualContent.GetLogicalDescendants().OfType<TextBlock>().LastOrDefault()) is { } buttonLabel:
+                        item.Bind(MenuItem.HeaderProperty, new Binding(nameof(TextBlock.Text)) { Source = buttonLabel });
+                        break;
+                    default:
+                        continue;
+                }
                 item.Bind(MenuItem.IsEnabledProperty, new Binding(nameof(Button.IsEffectivelyEnabled)) { Source = source });
                 item.Bind(MenuItem.IsVisibleProperty, new Binding(nameof(Button.IsVisible)) { Source = source });
                 item.Click += (_, _) => { source.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); menu.Hide(); };

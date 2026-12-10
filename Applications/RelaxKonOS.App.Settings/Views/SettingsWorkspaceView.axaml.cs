@@ -33,22 +33,33 @@ public partial class SettingsWorkspaceView : UserControl
         };
         KeyDown += (_, args) =>
         {
-            if (args.Key == Key.Escape && NavigationDrawer.IsVisible)
-            { CloseNavigationDrawer(); args.Handled = true; }
-            else if (args.Key == Key.F && args.KeyModifiers.HasFlag(KeyModifiers.Control))
-            { SettingsSearchBar.FocusSearch(); args.Handled = true; }
-            else if (args.Key == Key.Escape && DataContext is ISettingsNavigationPresentation { HasSearch: true } model)
-            { model.SearchQuery = ""; args.Handled = true; }
+            switch (args.Key)
+            {
+                case Key.Escape when NavigationDrawer.IsVisible:
+                    CloseNavigationDrawer(); args.Handled = true;
+                    break;
+                case Key.F when args.KeyModifiers.HasFlag(KeyModifiers.Control):
+                    SettingsSearchBar.FocusSearch(); args.Handled = true;
+                    break;
+                case Key.Escape when DataContext is ISettingsNavigationPresentation { HasSearch: true } model:
+                    model.SearchQuery = ""; args.Handled = true;
+                    break;
+            }
         };
     }
 
     private void OnTitleBarKeyDown(object? sender, KeyEventArgs args)
     {
         if (args.Handled) return;
-        if (args.Key == Key.F && args.KeyModifiers.HasFlag(KeyModifiers.Control))
-        { SettingsSearchBar.FocusSearch(); args.Handled = true; }
-        else if (args.Key == Key.Escape && DataContext is ISettingsNavigationPresentation { HasSearch: true } model)
-        { model.SearchQuery = ""; args.Handled = true; }
+        switch (args.Key)
+        {
+            case Key.F when args.KeyModifiers.HasFlag(KeyModifiers.Control):
+                SettingsSearchBar.FocusSearch(); args.Handled = true;
+                break;
+            case Key.Escape when DataContext is ISettingsNavigationPresentation { HasSearch: true } model:
+                model.SearchQuery = ""; args.Handled = true;
+                break;
+        }
     }
 
     /// <summary>The leading title-bar block: the back action and this window's own name.</summary>

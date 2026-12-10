@@ -60,14 +60,31 @@ public partial class RegistryView : UserControl
     private void Registry_KeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not RegistryViewModel vm) return;
-        if (e.Key == Key.L && e.KeyModifiers == KeyModifiers.Control) { AddressBox.Focus(); AddressBox.SelectAll(); }
-        else if (e.Key == Key.F5) vm.RefreshCommand.Execute(null);
-        else if (e.Key == Key.F2 && vm.CanRenameValue) vm.RenameSelectedCommand.Execute(null);
-        else if (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt) vm.MoveHistory(-1);
-        else if (e.Key == Key.Right && e.KeyModifiers == KeyModifiers.Alt) vm.MoveHistory(1);
-        else if (e.Source is not TextBox && e.Key == Key.Enter && vm.CanEditValue) vm.EditSelectedCommand.Execute(null);
-        else if (e.Source is not TextBox && e.Key == Key.Delete && vm.CanDeleteValue) vm.DeleteCommand.Execute(null);
-        else return;
+        switch (e.Key)
+        {
+            case Key.L when e.KeyModifiers == KeyModifiers.Control:
+                AddressBox.Focus(); AddressBox.SelectAll();
+                break;
+            case Key.F5:
+                vm.RefreshCommand.Execute(null);
+                break;
+            case Key.F2 when vm.CanRenameValue:
+                vm.RenameSelectedCommand.Execute(null);
+                break;
+            case Key.Left when e.KeyModifiers == KeyModifiers.Alt:
+                vm.MoveHistory(-1);
+                break;
+            case Key.Right when e.KeyModifiers == KeyModifiers.Alt:
+                vm.MoveHistory(1);
+                break;
+            default:
+            {
+                if (e.Source is not TextBox && e.Key == Key.Enter && vm.CanEditValue) vm.EditSelectedCommand.Execute(null);
+                else if (e.Source is not TextBox && e.Key == Key.Delete && vm.CanDeleteValue) vm.DeleteCommand.Execute(null);
+                else return;
+                break;
+            }
+        }
         e.Handled = true;
     }
     private void EntriesGrid_DoubleTapped(object? sender, RoutedEventArgs e) =>

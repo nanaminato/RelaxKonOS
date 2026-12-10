@@ -84,49 +84,65 @@ internal sealed class CloudUploadSessions(string dataPath)
                 Remove(session);
                 return Problem(410, FileUploadProblemCodes.SessionExpired);
             }
-            if (action == "get") return Results.Ok(Describe(session));
-            if (action == "abort")
+            switch (action)
             {
-                if (_publishing.TryGetValue(id, out var publication))
+                case "get":
+                    return Results.Ok(Describe(session));
+                case "abort":
                 {
-                    publication.Cancellation.Cancel();
-                    return Results.Accepted();
+                    if (_publishing.TryGetValue(id, out var publication))
+                    {
+                        publication.Cancellation.Cancel();
+                        return Results.Accepted();
+                    }
+                    Remove(session);
+                    return Results.NoContent();
                 }
-                Remove(session);
-                return Results.NoContent();
-            }
-            if (action == "append")
-            {
-                http.Response.Headers[FileUploadProtocol.OffsetHeader] = session.Offset.ToString(CultureInfo.InvariantCulture);
-                if (session.State != "receiving") return Problem(409, "cloud-upload-not-receiving");
-                if (length is null or <= 0) return Problem(411, FileUploadProblemCodes.LengthRequired);
-                if (length > FileUploadProtocol.DefaultChunkSize) return Problem(413, FileUploadProblemCodes.ChunkTooLarge);
-                if (offset != session.Offset) return Problem(409, FileUploadProblemCodes.OffsetMismatch);
-                if (length > session.Length - session.Offset) return Problem(409, FileUploadProblemCodes.LengthExceeded);
-                long confirmed;
-                try
+                case "append":
                 {
-                    using var chunkDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    chunkDeadline.CancelAfter(TimeSpan.FromSeconds(90));
-                    confirmed = await ResumableUploadStaging.AppendAsync(Data(id), session.Offset, length.Value,
-                        http.Request.Body, chunkDeadline.Token, requireEndOfBody: true);
+                    http.Response.Headers[FileUploadProtocol.OffsetHeader] = session.Offset.ToString(CultureInfo.InvariantCulture);
+                    if (session.State != "receiving") return Problem(409, "cloud-upload-not-receiving");
+                    switch (length)
+                    {
+                        case null or <= 0:
+                            return Problem(411, FileUploadProblemCodes.LengthRequired);
+                        case > FileUploadProtocol.DefaultChunkSize:
+                            return Problem(413, FileUploadProblemCodes.ChunkTooLarge);
+                    }
+
+                    if (offset != session.Offset) return Problem(409, FileUploadProblemCodes.OffsetMismatch);
+                    if (length > session.Length - session.Offset) return Problem(409, FileUploadProblemCodes.LengthExceeded);
+                    long confirmed;
+                    try
+                    {
+                        using var chunkDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        chunkDeadline.CancelAfter(TimeSpan.FromSeconds(90));
+                        confirmed = await ResumableUploadStaging.AppendAsync(Data(id), session.Offset, length.Value,
+                            http.Request.Body, chunkDeadline.Token, requireEndOfBody: true);
+                    }
+                    catch (Exception error) when (error is EndOfStreamException or InvalidDataException)
+                    {
+                        return Problem(400, "cloud-upload-chunk-length-mismatch");
+                    }
+                    await SaveAsync(session with { Offset = confirmed, ExpiresAt = DateTimeOffset.UtcNow + Lifetime }, ct);
+                    http.Response.Headers[FileUploadProtocol.OffsetHeader] = confirmed.ToString(CultureInfo.InvariantCulture);
+                    return Results.NoContent();
                 }
-                catch (Exception error) when (error is EndOfStreamException or InvalidDataException)
-                {
-                    return Problem(400, "cloud-upload-chunk-length-mismatch");
-                }
-                await SaveAsync(session with { Offset = confirmed, ExpiresAt = DateTimeOffset.UtcNow + Lifetime }, ct);
-                http.Response.Headers[FileUploadProtocol.OffsetHeader] = confirmed.ToString(CultureInfo.InvariantCulture);
-                return Results.NoContent();
             }
 
-            if (session.State == "complete") return Results.Ok(Entry(session));
-            if (session.State == "failed") return session.CredentialsRejected
-                ? CloudStorageModule.CredentialProblem()
-                : Problem(session.FailureStatus, session.FailureStatus == 409 && !session.Replace
-                    ? CloudStorageApi.UploadReplaceAvailable : "cloud-upload-publish-failed");
-            if (session.State == "publishing")
-                return _publishing.ContainsKey(id) ? Results.Accepted() : Problem(409, "cloud-upload-publish-unconfirmed");
+            switch (session.State)
+            {
+                case "complete":
+                    return Results.Ok(Entry(session));
+                case "failed":
+                    return session.CredentialsRejected
+                        ? CloudStorageModule.CredentialProblem()
+                        : Problem(session.FailureStatus, session.FailureStatus == 409 && !session.Replace
+                            ? CloudStorageApi.UploadReplaceAvailable : "cloud-upload-publish-failed");
+                case "publishing":
+                    return _publishing.ContainsKey(id) ? Results.Accepted() : Problem(409, "cloud-upload-publish-unconfirmed");
+            }
+
             if (session.Offset != session.Length) return Problem(409, FileUploadProblemCodes.Incomplete);
             if (contentHash is not null && (contentHash.Length != 64 || !contentHash.All(char.IsAsciiHexDigit)))
                 return Problem(400, "cloud-upload-invalid-hash");

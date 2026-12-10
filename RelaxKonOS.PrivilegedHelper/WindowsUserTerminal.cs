@@ -115,10 +115,17 @@ internal static class WindowsUserTerminal
                 var frame = await UserTerminalStreamProtocol.ReadAsync(pipe, lifetime.Token);
                 if (frame is null) { outputAbort.Cancel(); break; }
                 if (frame.Kind == UserTerminalFrameKind.Close) break;
-                if (frame.Kind == UserTerminalFrameKind.Input)
-                    pty.Write(frame.Input!, 0, frame.Input!.Length);
-                else if (frame.Kind == UserTerminalFrameKind.Resize) pty.Resize(frame.Columns, frame.Rows, frame.WidthPixels, frame.HeightPixels);
-                else throw new InvalidDataException("Unexpected terminal control frame.");
+                switch (frame.Kind)
+                {
+                    case UserTerminalFrameKind.Input:
+                        pty.Write(frame.Input!, 0, frame.Input!.Length);
+                        break;
+                    case UserTerminalFrameKind.Resize:
+                        pty.Resize(frame.Columns, frame.Rows, frame.WidthPixels, frame.HeightPixels);
+                        break;
+                    default:
+                        throw new InvalidDataException("Unexpected terminal control frame.");
+                }
             }
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }

@@ -68,13 +68,17 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
                 return new(true, TailscaleControl: HasUnresolved() ? snapshot with { CanControl = false, ProblemCode = "tailscale.recovery_required" } : snapshot);
             }
             var intent = Read<TailscalePrepareRequest>(id, "intent");
-            if (request.Operation == PrivilegedOperationKind.TailscaleRecoveryReceipt)
-                return new(true, TailscaleClosure: Read<TailscaleRecoveryClosure>(id, "closed"));
-            if (request.Operation is PrivilegedOperationKind.TailscaleRecoveryRead or PrivilegedOperationKind.TailscaleRecoveryClose)
-                return await RecoverAsync(request, intent, lifetime.Token);
-            if (request.Operation == PrivilegedOperationKind.TailscaleControlReceipt)
-                return new(true, TailscaleResult: intent is null ? null : Read<TailscaleControlResult>(id, "result")
-                    ?? new(id, false, ProblemCode: "tailscale.operation.interrupted"));
+            switch (request.Operation)
+            {
+                case PrivilegedOperationKind.TailscaleRecoveryReceipt:
+                    return new(true, TailscaleClosure: Read<TailscaleRecoveryClosure>(id, "closed"));
+                case PrivilegedOperationKind.TailscaleRecoveryRead or PrivilegedOperationKind.TailscaleRecoveryClose:
+                    return await RecoverAsync(request, intent, lifetime.Token);
+                case PrivilegedOperationKind.TailscaleControlReceipt:
+                    return new(true, TailscaleResult: intent is null ? null : Read<TailscaleControlResult>(id, "result")
+                                                                              ?? new(id, false, ProblemCode: "tailscale.operation.interrupted"));
+            }
+
             var target = request.TailscaleChange!;
             if (intent is not null)
             {

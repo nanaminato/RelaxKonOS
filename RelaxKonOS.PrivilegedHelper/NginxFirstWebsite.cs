@@ -36,29 +36,37 @@ public static partial class PrivilegedOperationExecutor
             offset += match.Length;
             var token = match.Value;
             if (char.IsWhiteSpace(token[0]) || token[0] == '#') continue;
-            if (token == "{")
+            switch (token)
             {
-                if (words.Count == 0) return false;
-                blocks.Push((words[0] == "server", false));
-                words.Clear();
-            }
-            else if (token == "}")
-            {
-                if (words.Count != 0 || !blocks.TryPop(out var block) || block is (true, false)) return false;
-            }
-            else if (token == ";")
-            {
-                if (words.Count == 0) return false;
-                if (words[0] == "listen")
+                case "{":
                 {
-                    if (words.Count < 2 || !blocks.TryPop(out var block) || !block.Server
-                        || !int.TryParse(words[1].AsSpan(words[1].LastIndexOf(':') + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var port)
-                        || port is < 1 or > 65535 or 80 or 443) return false;
-                    blocks.Push((true, true));
+                    if (words.Count == 0) return false;
+                    blocks.Push((words[0] == "server", false));
+                    words.Clear();
+                    break;
                 }
-                words.Clear();
+                case "}":
+                {
+                    if (words.Count != 0 || !blocks.TryPop(out var block) || block is (true, false)) return false;
+                    break;
+                }
+                case ";":
+                {
+                    if (words.Count == 0) return false;
+                    if (words[0] == "listen")
+                    {
+                        if (words.Count < 2 || !blocks.TryPop(out var block) || !block.Server
+                            || !int.TryParse(words[1].AsSpan(words[1].LastIndexOf(':') + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+                            || port is < 1 or > 65535 or 80 or 443) return false;
+                        blocks.Push((true, true));
+                    }
+                    words.Clear();
+                    break;
+                }
+                default:
+                    words.Add(token.Trim('"', '\''));
+                    break;
             }
-            else words.Add(token.Trim('"', '\''));
         }
         return offset == configuration.Length && blocks.Count == 0 && words.Count == 0;
     }

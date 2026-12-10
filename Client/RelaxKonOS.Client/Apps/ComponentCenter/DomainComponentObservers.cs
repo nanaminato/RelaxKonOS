@@ -39,9 +39,15 @@ public sealed class TunnelComponentObserver(IServerTunnels client) : IComponentH
     public bool CanObserve(string componentId) => componentId is "frpc" or "frps";
     public async Task<ComponentHostObservation?> ObserveAsync(string componentId, string? hostOs, CancellationToken cancellationToken)
     {
-        if (componentId == "frpc") return FromClient(await client.GetRuntimeAsync(cancellationToken), hostOs);
-        if (componentId == "frps") return FromServer(await client.GetManagedFrpsAsync(cancellationToken), hostOs);
-        return null;
+        switch (componentId)
+        {
+            case "frpc":
+                return FromClient(await client.GetRuntimeAsync(cancellationToken), hostOs);
+            case "frps":
+                return FromServer(await client.GetManagedFrpsAsync(cancellationToken), hostOs);
+            default:
+                return null;
+        }
     }
     public static ComponentHostObservation FromClient(TunnelRuntimeDto runtime, string? os)
     {

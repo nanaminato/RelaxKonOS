@@ -79,23 +79,25 @@ public sealed class MihomoTunRuntimeController(
                         : await ObserveInterruptedReloadAsync(cancellationToken);
                     if (!applied.Succeeded || applied.Value != enabled)
                         return ProxyProblemCodes.RecoveryRequired;
-                    // Mihomo's reload endpoint acknowledges the configuration before the TUN
-                    // adapter is necessarily created.  On Windows, accepting that acknowledgement
-                    // alone used to report a successful activation even after Wintun logged
-                    // "Access is denied".  Require the configured adapter to become active.
-                    if (!enabled && !await devices.WaitForInactiveAsync(deviceName, cancellationToken))
-                        return ProxyProblemCodes.RecoveryRequired;
-                    if (enabled && !await devices.WaitForActiveAsync(deviceName, cancellationToken))
+                    switch (enabled)
                     {
-                        await File.WriteAllTextAsync(active, original, cancellationToken);
-                        SetPrivateFile(active);
-                        await controller.ReloadAsync(CancellationToken.None);
-                        logger?.LogWarning("Mihomo TUN configuration transition was rolled back because the Windows TUN adapter did not become active. DeviceName={DeviceName}", deviceName);
-                        return ProxyProblemCodes.TunActivationFailed;
+                        // Mihomo's reload endpoint acknowledges the configuration before the TUN
+                        // adapter is necessarily created.  On Windows, accepting that acknowledgement
+                        // alone used to report a successful activation even after Wintun logged
+                        // "Access is denied".  Require the configured adapter to become active.
+                        case false when !await devices.WaitForInactiveAsync(deviceName, cancellationToken):
+                            return ProxyProblemCodes.RecoveryRequired;
+                        case true when !await devices.WaitForActiveAsync(deviceName, cancellationToken):
+                            await File.WriteAllTextAsync(active, original, cancellationToken);
+                            SetPrivateFile(active);
+                            await controller.ReloadAsync(CancellationToken.None);
+                            logger?.LogWarning("Mihomo TUN configuration transition was rolled back because the Windows TUN adapter did not become active. DeviceName={DeviceName}", deviceName);
+                            return ProxyProblemCodes.TunActivationFailed;
+                        default:
+                            logger?.LogInformation("Mihomo TUN configuration transition completed. OperationId={OperationId} Enabled={Enabled} EgressInterface={EgressInterface} ExclusionCount={ExclusionCount}",
+                                operationId, enabled, snapshot.EgressInterface, exclusions.Count);
+                            return null;
                     }
-                    logger?.LogInformation("Mihomo TUN configuration transition completed. OperationId={OperationId} Enabled={Enabled} EgressInterface={EgressInterface} ExclusionCount={ExclusionCount}",
-                        operationId, enabled, snapshot.EgressInterface, exclusions.Count);
-                    return null;
                 }
 
                 // A lost response is not evidence that the candidate failed. Preserve it and

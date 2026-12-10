@@ -127,23 +127,37 @@ public partial class GitLogView : UserControl
 
     private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(GitClientViewModel.BranchSearchText)
-            or nameof(GitClientViewModel.Status))
-            RebuildBranchTree();
-        if (e.PropertyName is nameof(GitClientViewModel.IsBusy) or nameof(GitClientViewModel.SelectedBranch) or nameof(GitClientViewModel.SelectedCommit)) UpdateActionButtons();
-        if (e.PropertyName == nameof(GitClientViewModel.Labels))
+        switch (e.PropertyName)
         {
-            QueueFilterBarLayout();
-            RebuildLogRows();
+            case nameof(GitClientViewModel.BranchSearchText)
+                or nameof(GitClientViewModel.Status):
+                RebuildBranchTree();
+                break;
+            case nameof(GitClientViewModel.IsBusy) or nameof(GitClientViewModel.SelectedBranch) or nameof(GitClientViewModel.SelectedCommit):
+                UpdateActionButtons();
+                break;
+            case nameof(GitClientViewModel.Labels):
+                QueueFilterBarLayout();
+                RebuildLogRows();
+                break;
         }
+
         if (IsFilterProperty(e.PropertyName)) UpdateFilterOverflowIndicator();
-        if (e.PropertyName == nameof(GitClientViewModel.SelectedLogBranch)) { _selectedBranchName = _vm?.SelectedLogBranch?.Value; RestoreBranchSelection(); }
-        if (e.PropertyName == nameof(GitClientViewModel.SelectedCommit))
-            CommitList.SelectedItem = LogRows.FirstOrDefault(row => row.Commit.Sha == _vm?.SelectedCommit?.Sha);
-        if (e.PropertyName is nameof(GitClientViewModel.IsInlineDiffOpen))
-            ApplyDiffPaneLayout();
-        if (e.PropertyName is nameof(GitClientViewModel.Status) or nameof(GitClientViewModel.CommitChangedFiles))
-            QueueCommitFileTreeRebuild();
+        switch (e.PropertyName)
+        {
+            case nameof(GitClientViewModel.SelectedLogBranch):
+                _selectedBranchName = _vm?.SelectedLogBranch?.Value; RestoreBranchSelection();
+                break;
+            case nameof(GitClientViewModel.SelectedCommit):
+                CommitList.SelectedItem = LogRows.FirstOrDefault(row => row.Commit.Sha == _vm?.SelectedCommit?.Sha);
+                break;
+            case nameof(GitClientViewModel.IsInlineDiffOpen):
+                ApplyDiffPaneLayout();
+                break;
+            case nameof(GitClientViewModel.Status) or nameof(GitClientViewModel.CommitChangedFiles):
+                QueueCommitFileTreeRebuild();
+                break;
+        }
     }
 
     /// <summary>

@@ -111,33 +111,42 @@ public static partial class PrivilegedOperationExecutor
         var name = MyAccountName(account);
         var current = MyOwnedAccount(ledger, account);
         if (current is not null) await MyVerifyAccountOwner(plan, account, current.OwnershipId);
-        if (action == MySqlAction.ChangePassword)
+        switch (action)
         {
-            await MyVerifyGrant(plan, account, current!.Grant);
-            if (!await MyLogin(plan, account, secrets!.Password))
+            case MySqlAction.ChangePassword:
             {
-                if (!await MyLogin(plan, account, secrets.PreviousPassword!))
-                    throw new PgFailure("database.credential_invalid");
-                await MySqlQuery(plan, $"ALTER USER {name} IDENTIFIED WITH caching_sha2_password BY '{secrets.Password}';");
+                await MyVerifyGrant(plan, account, current!.Grant);
+                if (!await MyLogin(plan, account, secrets!.Password))
+                {
+                    if (!await MyLogin(plan, account, secrets.PreviousPassword!))
+                        throw new PgFailure("database.credential_invalid");
+                    await MySqlQuery(plan, $"ALTER USER {name} IDENTIFIED WITH caching_sha2_password BY '{secrets.Password}';");
+                }
+                if (!await MyLogin(plan, account, secrets.Password) || await MyLogin(plan, account, secrets.PreviousPassword!))
+                    throw new PgFailure("database.connection_unverified");
+                return ledger with { Accounts = ledger.Accounts!.Select(item => item == current ? item with
+                    { CredentialReference = account.CredentialReference!.Value, CredentialRevision = item.CredentialRevision + 1 } : item).ToArray() };
             }
-            if (!await MyLogin(plan, account, secrets.Password) || await MyLogin(plan, account, secrets.PreviousPassword!))
-                throw new PgFailure("database.connection_unverified");
-            return ledger with { Accounts = ledger.Accounts!.Select(item => item == current ? item with
-                { CredentialReference = account.CredentialReference!.Value, CredentialRevision = item.CredentialRevision + 1 } : item).ToArray() };
+            case MySqlAction.CreateAccount:
+            {
+                var witness = pending.Id.ToString("N");
+                if (!await MyHasAccount(plan, account))
+                    await MySqlQuery(plan, $"CREATE USER {name} IDENTIFIED WITH caching_sha2_password BY '{secrets!.Password}' ATTRIBUTE '{{\"rk_operation\":\"{witness}\"}}';");
+                await MyVerifyAccountOwner(plan, account, pending.Id);
+                break;
+            }
+            default:
+            {
+                if (pending.Phase != "GrantDispatched")
+                {
+                    await MyVerifyGrant(plan, account, current!.Grant);
+                    ledger = MyPhase(ledger, "GrantDispatched");
+                }
+
+                break;
+            }
         }
 
-        if (action == MySqlAction.CreateAccount)
-        {
-            var witness = pending.Id.ToString("N");
-            if (!await MyHasAccount(plan, account))
-                await MySqlQuery(plan, $"CREATE USER {name} IDENTIFIED WITH caching_sha2_password BY '{secrets!.Password}' ATTRIBUTE '{{\"rk_operation\":\"{witness}\"}}';");
-            await MyVerifyAccountOwner(plan, account, pending.Id);
-        }
-        else if (pending.Phase != "GrantDispatched")
-        {
-            await MyVerifyGrant(plan, account, current!.Grant);
-            ledger = MyPhase(ledger, "GrantDispatched");
-        }
         await MySqlQuery(plan, $"REVOKE ALL PRIVILEGES, GRANT OPTION FROM {name}; GRANT {MyPermissions(account.Grant!.Value)} ON `{account.Database}`.* TO {name};");
         await MyVerifyGrant(plan, account, account.Grant.Value);
         if (action == MySqlAction.CreateAccount && !await MyLogin(plan, account, secrets!.Password))

@@ -82,10 +82,15 @@ internal partial class SshFileBrowserView
 
     private async void RenameBox_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
-        { e.Handled = true; CancelRename(); _presentation.Focus(); }
-        else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None)
-        { e.Handled = true; await CommitRenameAsync(); }
+        switch (e.Key)
+        {
+            case Key.Escape:
+                e.Handled = true; CancelRename(); _presentation.Focus();
+                break;
+            case Key.Enter when e.KeyModifiers == KeyModifiers.None:
+                e.Handled = true; await CommitRenameAsync();
+                break;
+        }
     }
 
     private async void RenameBox_LostFocus(object? sender, RoutedEventArgs e)

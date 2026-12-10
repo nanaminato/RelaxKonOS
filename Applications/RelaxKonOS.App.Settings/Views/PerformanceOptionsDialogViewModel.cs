@@ -43,17 +43,18 @@ public sealed partial class PerformanceOptionsDialogViewModel : ObservableObject
         _applyingPreset = true;
         try
         {
-            if (value == PerformancePreset.BestAppearance)
+            switch (value)
             {
-                ShowShadows = true;
-                ShowWindowContents = true;
-                ShowThumbnails = true;
-            }
-            else if (value == PerformancePreset.BestPerformance)
-            {
-                ShowShadows = false;
-                ShowWindowContents = false;
-                ShowThumbnails = false;
+                case PerformancePreset.BestAppearance:
+                    ShowShadows = true;
+                    ShowWindowContents = true;
+                    ShowThumbnails = true;
+                    break;
+                case PerformancePreset.BestPerformance:
+                    ShowShadows = false;
+                    ShowWindowContents = false;
+                    ShowThumbnails = false;
+                    break;
             }
         }
         finally { _applyingPreset = false; }

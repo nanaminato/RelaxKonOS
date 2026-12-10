@@ -108,36 +108,44 @@ public sealed partial class CodeEditorViewModel
             // Prevent edits and saves while the remote path mutation is in flight.
             IsTreeBusy = true;
             _openRevision++;
-            if (action == EditorTreeAction.Delete)
+            switch (action)
             {
-                await _files.DeleteAsync(node.Path, _lifetime.Token);
-                foreach (var doc in OpenDocuments.Where(doc => doc.Path is not null && AtOrBelow(doc.Path, node.Path)).ToArray())
+                case EditorTreeAction.Delete:
                 {
-                    var wasActive = ActiveDocument == doc;
-                    OpenDocuments.Remove(doc);
-                    doc.Dispose();
-                    if (wasActive) ActiveDocument = OpenDocuments.FirstOrDefault();
+                    await _files.DeleteAsync(node.Path, _lifetime.Token);
+                    foreach (var doc in OpenDocuments.Where(doc => doc.Path is not null && AtOrBelow(doc.Path, node.Path)).ToArray())
+                    {
+                        var wasActive = ActiveDocument == doc;
+                        OpenDocuments.Remove(doc);
+                        doc.Dispose();
+                        if (wasActive) ActiveDocument = OpenDocuments.FirstOrDefault();
+                    }
+
+                    break;
                 }
-            }
-            else if (action == EditorTreeAction.Rename)
-            {
-                var renamedPath = await _files.RenameAsync(node.Path, name!, _lifetime.Token);
-                if (_disposed) return;
-                foreach (var doc in OpenDocuments.Where(doc => doc.Path is not null && AtOrBelow(doc.Path, node.Path)).ToArray())
-                    doc.Path = NormalizeTreePath(renamedPath) + NormalizeTreePath(doc.Path!)[NormalizeTreePath(node.Path).Length..];
-                if (ActiveDocument is { } active) CurrentPath = active.Path;
-            }
-            else
-            {
-                var path = NormalizeTreePath(folder.Path) + "/" + name;
-                if (action == EditorTreeAction.NewFolder) await _files.CreateDirectoryAsync(path, _lifetime.Token);
-                else
+                case EditorTreeAction.Rename:
                 {
-                    // Exclusive creation uses the same conditional writer as project saves.
-                    var writer = _conditionalWriter ?? _files as IEditorFileWriter;
-                    if (writer is null) throw new InvalidOperationException(_localize("code_editor.context.creation_unavailable"));
-                    await writer.WriteEditorFileAsync(path, [], null, _lifetime.Token);
-                    createdPath = path;
+                    var renamedPath = await _files.RenameAsync(node.Path, name!, _lifetime.Token);
+                    if (_disposed) return;
+                    foreach (var doc in OpenDocuments.Where(doc => doc.Path is not null && AtOrBelow(doc.Path, node.Path)).ToArray())
+                        doc.Path = NormalizeTreePath(renamedPath) + NormalizeTreePath(doc.Path!)[NormalizeTreePath(node.Path).Length..];
+                    if (ActiveDocument is { } active) CurrentPath = active.Path;
+                    break;
+                }
+                default:
+                {
+                    var path = NormalizeTreePath(folder.Path) + "/" + name;
+                    if (action == EditorTreeAction.NewFolder) await _files.CreateDirectoryAsync(path, _lifetime.Token);
+                    else
+                    {
+                        // Exclusive creation uses the same conditional writer as project saves.
+                        var writer = _conditionalWriter ?? _files as IEditorFileWriter;
+                        if (writer is null) throw new InvalidOperationException(_localize("code_editor.context.creation_unavailable"));
+                        await writer.WriteEditorFileAsync(path, [], null, _lifetime.Token);
+                        createdPath = path;
+                    }
+
+                    break;
                 }
             }
             if (_disposed) return;

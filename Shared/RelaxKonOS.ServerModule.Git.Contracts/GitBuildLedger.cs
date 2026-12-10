@@ -57,14 +57,22 @@ public static class GitBuildLedger
         using var document = JsonDocument.Parse(bytes);
         static void UniqueProperties(JsonElement element)
         {
-            if (element.ValueKind == JsonValueKind.Object)
+            switch (element.ValueKind)
             {
-                var names = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var property in element.EnumerateObject())
-                { if (!names.Add(property.Name)) throw new JsonException("Duplicate ledger property."); UniqueProperties(property.Value); }
+                case JsonValueKind.Object:
+                {
+                    var names = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var property in element.EnumerateObject())
+                    { if (!names.Add(property.Name)) throw new JsonException("Duplicate ledger property."); UniqueProperties(property.Value); }
+
+                    break;
+                }
+                case JsonValueKind.Array:
+                {
+                    foreach (var item in element.EnumerateArray()) UniqueProperties(item);
+                    break;
+                }
             }
-            else if (element.ValueKind == JsonValueKind.Array)
-                foreach (var item in element.EnumerateArray()) UniqueProperties(item);
         }
         UniqueProperties(document.RootElement);
         var value = JsonSerializer.Deserialize<Ledger>(bytes, Json) ?? throw new JsonException();

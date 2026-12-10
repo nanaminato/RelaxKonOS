@@ -67,8 +67,15 @@ public sealed partial class WelcomeView : UserControl
         foreach (var control in this.GetLogicalDescendants().OfType<Control>())
         {
             if (control.Tag is not string key || !text.TryGetValue(key, out var value)) continue;
-            if (control is TextBlock label) label.Text = value;
-            else if (control is Button button) button.Content = value;
+            switch (control)
+            {
+                case TextBlock label:
+                    label.Text = value;
+                    break;
+                case Button button:
+                    button.Content = value;
+                    break;
+            }
         }
         return text["welcome.window_title"];
     }

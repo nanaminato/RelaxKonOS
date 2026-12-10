@@ -381,17 +381,22 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
                 OperationText = Status("certificates.operation.recovery_pending", operation.OperationId, ProblemText(operation.ProblemCode));
                 return false;
             }
-            if (operation.State == CertificateOperationState.Succeeded)
+            switch (operation.State)
             {
-                OperationText = Status("certificates.operation.succeeded", label);
-                if (onSuccess is not null) await onSuccess(operation);
-                await RefreshAsync();
-                return true;
+                case CertificateOperationState.Succeeded:
+                {
+                    OperationText = Status("certificates.operation.succeeded", label);
+                    if (onSuccess is not null) await onSuccess(operation);
+                    await RefreshAsync();
+                    return true;
+                }
+                case CertificateOperationState.Cancelled:
+                    OperationText = Status("certificates.operation.cancelled");
+                    break;
+                default:
+                    OperationText = Status("certificates.operation.failed", label, ProblemText(operation.ProblemCode));
+                    break;
             }
-            else if (operation.State == CertificateOperationState.Cancelled)
-                OperationText = Status("certificates.operation.cancelled");
-            else
-                OperationText = Status("certificates.operation.failed", label, ProblemText(operation.ProblemCode));
             return false;
         }
         catch (OperationCanceledException)

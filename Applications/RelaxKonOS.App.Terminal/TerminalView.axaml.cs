@@ -181,8 +181,15 @@ public partial class TerminalView : UserControl, ITerminalTabContent
             ApplyPadding(model);
             HostBackground(model.Appearance);
         }
-        else if (e.PropertyName == nameof(TerminalTabViewModel.Padding)) ApplyPadding(model);
-        else if (e.PropertyName == nameof(TerminalTabViewModel.Appearance)) HostBackground(model.Appearance);
+        else switch (e.PropertyName)
+        {
+            case nameof(TerminalTabViewModel.Padding):
+                ApplyPadding(model);
+                break;
+            case nameof(TerminalTabViewModel.Appearance):
+                HostBackground(model.Appearance);
+                break;
+        }
     }
 
     /// <summary>Matches the area around the session rows to the palette the engine is drawing with.</summary>

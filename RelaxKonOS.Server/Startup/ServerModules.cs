@@ -200,17 +200,23 @@ internal sealed partial class ServerModules
         var installedIds = InstalledModuleStore.Read(contentRoot).Select(module => module.ModuleId).ToHashSet(StringComparer.Ordinal);
         foreach (var module in _enabled.Concat(_disabled).OrderBy(module => module.Id, StringComparer.Ordinal))
         {
-            if (module is IInstalledModuleInfo && !installedIds.Contains(module.Id)) continue;
-            if (module is IServerModuleHealthProbe probe && !QuarantinedDependencies.Contains(module.Id))
-                modules.Add(await probe.CheckHealthAsync(enabled.Contains(module.Id), cancellationToken));
-            else
+            switch (module)
             {
-                var installed = module as IInstalledModuleInfo;
-                var quarantined = installed?.TrustState == "quarantined";
-                var blocked = QuarantinedDependencies.Contains(module.Id);
-                modules.Add(new(module.Id, enabled.Contains(module.Id), installed is not null, installed?.InstalledVersion,
-                    installed?.SourceId, quarantined ? "quarantined" : blocked ? "blocked" : "host",
-                    quarantined ? "module-package-quarantined" : blocked ? "module-package-dependency-quarantined" : null));
+                case IInstalledModuleInfo when !installedIds.Contains(module.Id):
+                    continue;
+                case IServerModuleHealthProbe probe when !QuarantinedDependencies.Contains(module.Id):
+                    modules.Add(await probe.CheckHealthAsync(enabled.Contains(module.Id), cancellationToken));
+                    break;
+                default:
+                {
+                    var installed = module as IInstalledModuleInfo;
+                    var quarantined = installed?.TrustState == "quarantined";
+                    var blocked = QuarantinedDependencies.Contains(module.Id);
+                    modules.Add(new(module.Id, enabled.Contains(module.Id), installed is not null, installed?.InstalledVersion,
+                        installed?.SourceId, quarantined ? "quarantined" : blocked ? "blocked" : "host",
+                        quarantined ? "module-package-quarantined" : blocked ? "module-package-dependency-quarantined" : null));
+                    break;
+                }
             }
         }
         return new(modules.All(module => module.Status is "host" or "loaded" or "healthy"), DateTimeOffset.UtcNow, modules);

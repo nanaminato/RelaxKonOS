@@ -92,12 +92,20 @@ public sealed class TextFileSniffer(IExplorerClient files) : ITextFileSniffer
 
     private static bool IsTextContent(byte[] buffer, int length)
     {
-        // BOM 判定。
-        if (length >= 3 && buffer[0] == 0xEF && buffer[1] == 0xBB && buffer[2] == 0xBF) return true;       // UTF-8
-        if (length >= 2 && buffer[0] == 0xFF && buffer[1] == 0xFE) return true;                              // UTF-16 LE
-        if (length >= 2 && buffer[0] == 0xFE && buffer[1] == 0xFF) return true;                              // UTF-16 BE
-        if (length >= 4 && buffer[0] == 0x00 && buffer[1] == 0x00 && buffer[2] == 0xFE && buffer[3] == 0xFF) return true; // UTF-32 BE
-        if (length >= 4 && buffer[0] == 0xFF && buffer[1] == 0xFE && buffer[2] == 0x00 && buffer[3] == 0x00) return true; // UTF-32 LE
+        switch (length)
+        {
+            // BOM 判定。
+            case >= 3 when buffer[0] == 0xEF && buffer[1] == 0xBB && buffer[2] == 0xBF:
+            // UTF-16 LE
+            case >= 2 when buffer[0] == 0xFF && buffer[1] == 0xFE:
+            // UTF-16 BE
+            case >= 2 when buffer[0] == 0xFE && buffer[1] == 0xFF:
+            // UTF-32 BE
+            case >= 4 when buffer[0] == 0x00 && buffer[1] == 0x00 && buffer[2] == 0xFE && buffer[3] == 0xFF:
+            // UTF-32 LE
+            case >= 4 when buffer[0] == 0xFF && buffer[1] == 0xFE && buffer[2] == 0x00 && buffer[3] == 0x00:
+                return true;       // UTF-8
+        }
 
         int printable = 0;
         bool hasNull = false;

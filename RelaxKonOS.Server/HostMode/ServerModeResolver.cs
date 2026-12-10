@@ -98,12 +98,18 @@ public sealed class ServerModeResolver : IServerModeResolver
             Docker: Supports(ServerHostFeature.Docker), Firewall: privileged, FileServices: privileged, WebServer: privileged, Certificates: privileged,
             Tunnels: Supports(ServerHostFeature.Tunnels), Proxy: privileged, PrivilegedOperations: privileged, ApplicationDeployments: Supports(ServerHostFeature.ApplicationDeployments));
         var limitations = new List<string>();
-        if (user)
-            limitations.AddRange(OperatingSystem.IsWindows()
-                ? ["guardian.cross_user_unavailable"]
-                : ["privileged-feature-unavailable", "root-equivalent-docker-access", "guardian.cross_user_unavailable"]);
-        if (!user && _userExecutionBackend == UserExecutionBackend.LocalIdentity)
-            limitations.Add("user-execution-local-identity");
+        switch (user)
+        {
+            case true:
+                limitations.AddRange(OperatingSystem.IsWindows()
+                    ? ["guardian.cross_user_unavailable"]
+                    : ["privileged-feature-unavailable", "root-equivalent-docker-access", "guardian.cross_user_unavailable"]);
+                break;
+            case false when _userExecutionBackend == UserExecutionBackend.LocalIdentity:
+                limitations.Add("user-execution-local-identity");
+                break;
+        }
+
         return new ServerCapabilitiesDto(Mode, _identity, new ServerListenerDto(_listenerScope),
             new ServerAuthenticationDto(user ? OperatingSystem.IsWindows() ? "currentWindowsUser" : "currentUnixUser" : "hostAccount", _pamTransport), capabilities, limitations);
     }

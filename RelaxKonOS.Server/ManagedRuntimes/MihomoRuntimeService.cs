@@ -37,10 +37,14 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
     {
         if (operationId == Guid.Empty || plan is null || plan.Request is null || plan.RuntimeId != "mihomo")
             throw new RuntimeLifecycleException("runtime.request_invalid");
-        if (plan.Request.Change == RuntimeChange.Install)
-            throw new RuntimeLifecycleException("runtime.installation_publication_required");
-        if (plan.Request.Change == RuntimeChange.Uninstall)
-            throw new RuntimeLifecycleException("runtime.removal_publication_required");
+        switch (plan.Request.Change)
+        {
+            case RuntimeChange.Install:
+                throw new RuntimeLifecycleException("runtime.installation_publication_required");
+            case RuntimeChange.Uninstall:
+                throw new RuntimeLifecycleException("runtime.removal_publication_required");
+        }
+
         // Install/removal have separate publication coordinators; program changes name an exact artifact.
         if (plan.Release is null)
             throw new RuntimeLifecycleException("runtime.request_invalid");

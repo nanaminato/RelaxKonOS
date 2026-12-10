@@ -310,10 +310,14 @@ internal sealed class ApplicationDeploymentManager(
         var path = readinessLevel == ApplicationReadinessLevel.Http ? healthCheckPath?.Trim() : null;
         if (!ApplicationDeploymentValidation.IsValidHealthPath(path))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
-        if (readinessLevel == ApplicationReadinessLevel.Http && (hostPort is null || string.IsNullOrWhiteSpace(path)))
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
-        if (readinessLevel == ApplicationReadinessLevel.Http && workloadKind != ApplicationWorkloadKind.Web)
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
+        switch (readinessLevel)
+        {
+            case ApplicationReadinessLevel.Http when (hostPort is null || string.IsNullOrWhiteSpace(path)):
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
+            case ApplicationReadinessLevel.Http when workloadKind != ApplicationWorkloadKind.Web:
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
+        }
+
         if (siteId is not null && (siteId.Length > 128 || !siteId.All(char.IsAsciiLetterOrDigit) || hostPort is null))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
         if (hostPort is { } published && catalog.ReadApplications()

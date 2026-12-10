@@ -51,17 +51,25 @@ public static class ComponentCatalogFormat
 
     private static void RejectDuplicates(JsonElement element)
     {
-        if (element.ValueKind == JsonValueKind.Object)
+        switch (element.ValueKind)
         {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in element.EnumerateObject())
+            case JsonValueKind.Object:
             {
-                if (!names.Add(property.Name)) throw Invalid();
-                RejectDuplicates(property.Value);
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var property in element.EnumerateObject())
+                {
+                    if (!names.Add(property.Name)) throw Invalid();
+                    RejectDuplicates(property.Value);
+                }
+
+                break;
+            }
+            case JsonValueKind.Array:
+            {
+                foreach (var child in element.EnumerateArray()) RejectDuplicates(child);
+                break;
             }
         }
-        else if (element.ValueKind == JsonValueKind.Array)
-            foreach (var child in element.EnumerateArray()) RejectDuplicates(child);
     }
 
     private static bool Id(string? value) => value is not null && Regex.IsMatch(value, "\\A[a-z0-9][a-z0-9.-]{0,127}\\z");

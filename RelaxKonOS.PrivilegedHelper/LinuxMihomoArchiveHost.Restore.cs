@@ -110,10 +110,15 @@ internal sealed partial class LinuxMihomoArchiveHost
         }
         RuntimeSourceStore.RequireNoLinks(RestoredStartPath(operation));
         if (Path.Exists(RestoredStartPath(operation))) Fail("network_restored_start_unconfirmed");
-        if (!existing && resumeOnly) return false;
+        switch (existing)
+        {
+            case false when resumeOnly:
+                return false;
+            case false:
+                await WriteRestoreFileAsync(operation, path, expected, UnixFileMode.UserRead | UnixFileMode.UserWrite, ct);
+                break;
+        }
 
-        if (!existing)
-            await WriteRestoreFileAsync(operation, path, expected, UnixFileMode.UserRead | UnixFileMode.UserWrite, ct);
         // Reverse the pre-network transition through the same recoverable pair: candidate registration and old unit.
         if (!beforeNetwork) await RestoreRegistrationAsync();
         if (previousUnit)
@@ -339,12 +344,18 @@ internal sealed partial class LinuxMihomoArchiveHost
                 "--output-fields=_PID,_UID,_BOOT_ID,UNIT,JOB_ID,JOB_TYPE,JOB_RESULT,INVOCATION_ID", "--lines=2",
                 "_PID=1", "_UID=0", $"_BOOT_ID={bootId}", $"UNIT={Unit}", $"JOB_ID={jobId}", "JOB_TYPE=start", "JOB_RESULT=done"]);
             var entries = journal.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (entries.Length > 1) Fail("network_restored_start_unconfirmed");
-            if (entries.Length == 1)
+            switch (entries.Length)
             {
-                var invocation = ValidateRestoredJobResult(entries[0], dispatch, bootId, jobId);
-                return new(dispatch.OperationId, dispatch.BootId, dispatch.JobId, invocation);
+                case > 1:
+                    Fail("network_restored_start_unconfirmed");
+                    break;
+                case 1:
+                {
+                    var invocation = ValidateRestoredJobResult(entries[0], dispatch, bootId, jobId);
+                    return new(dispatch.OperationId, dispatch.BootId, dispatch.JobId, invocation);
+                }
             }
+
             await Task.Delay(100, ct);
         }
         throw new RuntimePolicyException("runtime.network_restored_start_unconfirmed");

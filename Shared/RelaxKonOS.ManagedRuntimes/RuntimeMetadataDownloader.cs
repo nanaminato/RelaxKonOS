@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using RelaxKonOS.Protocol.ManagedRuntimes;
 
 namespace RelaxKonOS.ManagedRuntimes;
@@ -129,11 +130,15 @@ internal static class RuntimeHttpsTransfer
         {
             for (Exception? inner = ex; inner is not null; inner = inner.InnerException)
             {
-                if (inner is RuntimePolicyException policy) throw new RuntimePolicyException(policy.ProblemCode);
-                // A rejected certificate is a trust decision, not a transient network condition: retrying
-                // would only repeat the same handshake against the same untrusted endpoint.
-                if (inner is System.Security.Authentication.AuthenticationException)
-                    throw new RuntimePolicyException("runtime.source_tls_invalid");
+                switch (inner)
+                {
+                    case RuntimePolicyException policy:
+                        throw new RuntimePolicyException(policy.ProblemCode);
+                    // A rejected certificate is a trust decision, not a transient network condition: retrying
+                    // would only repeat the same handshake against the same untrusted endpoint.
+                    case AuthenticationException:
+                        throw new RuntimePolicyException("runtime.source_tls_invalid");
+                }
             }
             throw new RuntimePolicyException("runtime.network_unavailable");
         }

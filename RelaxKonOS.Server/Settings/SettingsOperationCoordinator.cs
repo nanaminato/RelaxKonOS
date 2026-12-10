@@ -75,10 +75,15 @@ public sealed class SettingsOperationCoordinator(SettingsOperationJournal journa
     {
         using var lease = await journal.AcquireAsync(ct);
         var stored = Owned(principal, id);
-        if (stored.Operation.State == SettingsOperationState.Applying)
-            stored = SaveState(stored, stored.RollingBack ? SettingsOperationState.RecoveryRequired : SettingsOperationState.Unknown, "settings.operation.interrupted");
-        else if (stored.Operation.State == SettingsOperationState.Prepared && stored.Plan.ExpiresAt <= DateTimeOffset.UtcNow)
-            stored = SaveState(stored, SettingsOperationState.Failed, "settings.plan_expired");
+        switch (stored.Operation.State)
+        {
+            case SettingsOperationState.Applying:
+                stored = SaveState(stored, stored.RollingBack ? SettingsOperationState.RecoveryRequired : SettingsOperationState.Unknown, "settings.operation.interrupted");
+                break;
+            case SettingsOperationState.Prepared when stored.Plan.ExpiresAt <= DateTimeOffset.UtcNow:
+                stored = SaveState(stored, SettingsOperationState.Failed, "settings.plan_expired");
+                break;
+        }
         return stored.Operation;
     }
 

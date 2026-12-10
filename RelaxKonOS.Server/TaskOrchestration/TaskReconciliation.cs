@@ -78,11 +78,15 @@ public sealed partial class TaskPlanStore
         var restored = state.ActiveReleaseId == frozen.PreviousReleaseId && snapshot.MeasuredVersion == frozen.CurrentVersion
             && snapshot.ConfigurationIdentity == frozen.ConfigurationIdentity
             && state.Ownership == (frozen.PreviousReleaseId is null ? RuntimeOwnership.Absent : RuntimeOwnership.Managed);
-        if (restored && operation.State == InstallationOperationState.Failed && receipt.Outcome == RuntimeSwitchOutcome.Failed)
-            return TaskStepRunState.Failed;
-        if (restored && operation.State == InstallationOperationState.Cancelled && receipt.Outcome == RuntimeSwitchOutcome.Cancelled)
-            return TaskStepRunState.Cancelled;
-        return TaskStepRunState.NeedsRecovery;
+        switch (restored)
+        {
+            case true when operation.State == InstallationOperationState.Failed && receipt.Outcome == RuntimeSwitchOutcome.Failed:
+                return TaskStepRunState.Failed;
+            case true when operation.State == InstallationOperationState.Cancelled && receipt.Outcome == RuntimeSwitchOutcome.Cancelled:
+                return TaskStepRunState.Cancelled;
+            default:
+                return TaskStepRunState.NeedsRecovery;
+        }
     }
     private static string? ResultProblem(TaskStepRunState state) => state switch
     {

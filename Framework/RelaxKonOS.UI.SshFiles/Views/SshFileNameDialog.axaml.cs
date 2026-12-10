@@ -23,7 +23,14 @@ internal partial class SshFileNameDialog : Window
 
     private void NameEditor_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter) { e.Handled = true; Close(NameEditor.Text); }
-        else if (e.Key == Key.Escape) { e.Handled = true; Close(null); }
+        switch (e.Key)
+        {
+            case Key.Enter:
+                e.Handled = true; Close(NameEditor.Text);
+                break;
+            case Key.Escape:
+                e.Handled = true; Close(null);
+                break;
+        }
     }
 }

@@ -102,8 +102,14 @@ public static partial class RegistryEndpoints
             var now = DateTimeOffset.UtcNow;
             if (!VerifyWorkspaceOwner(request.Scope, userId, scopeId, workspaces, out var ownershipError))
                 return Results.BadRequest(new { message = ownershipError });
-            if (request.ExpectedRevision is null) return Results.Problem(statusCode: 428, title: "settings.revision_required");
-            if (request.ExpectedRevision < 0) return Results.BadRequest();
+            switch (request.ExpectedRevision)
+            {
+                case null:
+                    return Results.Problem(statusCode: 428, title: "settings.revision_required");
+                case < 0:
+                    return Results.BadRequest();
+            }
+
             var root = RegistryConfigurationFields.Root(request.Scope, request.Path);
             if (root is not null && (request.Path != root || request.Name != WorkspaceConfigurationRegistry.DefaultValueName))
             {
@@ -263,9 +269,15 @@ public static partial class RegistryEndpoints
 
     private static void EnsureWorkspaceDefaults(RegistryScope scope, Guid userId, Guid scopeId, IWorkspaceRepository workspaces, IRegistryRepository registry)
     {
-        if (scope == RegistryScope.Device) DeviceConfigurationRegistry.EnsureDefaults(registry, userId, scopeId);
-        if (scope == RegistryScope.Workspace && workspaces.FindById(scopeId) is { UserId: var owner } workspace && owner == userId)
-            WorkspaceConfigurationRegistry.EnsureDefaults(registry, workspace, userId.ToString("D"));
+        switch (scope)
+        {
+            case RegistryScope.Device:
+                DeviceConfigurationRegistry.EnsureDefaults(registry, userId, scopeId);
+                break;
+            case RegistryScope.Workspace when workspaces.FindById(scopeId) is { UserId: var owner } workspace && owner == userId:
+                WorkspaceConfigurationRegistry.EnsureDefaults(registry, workspace, userId.ToString("D"));
+                break;
+        }
     }
 
     private static RegistryEntryDto ToDto(RelaxKonOS.Server.Domain.RegistryEntry entry)

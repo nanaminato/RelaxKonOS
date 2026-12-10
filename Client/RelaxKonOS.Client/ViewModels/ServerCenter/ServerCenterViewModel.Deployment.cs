@@ -130,24 +130,28 @@ public partial class ServerCenterViewModel
 
             StatusMessage = T("server_center.progress.preparing", "Preparing and uploading installation files…");
             ServerCenterReleaseAssets? release = null;
-            if (installation.Source == ServerPackageSourceKind.LocalBundle)
+            switch (installation.Source)
             {
-                if (!string.IsNullOrWhiteSpace(installation.LocalBundlePath))
-                    release = await _releaseSource.ResolveLocalBundleAsync(platform.Platform,
-                        runtime, mode.Value, installation.LocalBundlePath, cancellationToken).ConfigureAwait(true);
-                if (release is null)
+                case ServerPackageSourceKind.LocalBundle:
                 {
-                    ErrorMessage = T("server_center.local_bundle_unavailable", "Choose an available ZIP release bundle.");
-                    return false;
+                    if (!string.IsNullOrWhiteSpace(installation.LocalBundlePath))
+                        release = await _releaseSource.ResolveLocalBundleAsync(platform.Platform,
+                            runtime, mode.Value, installation.LocalBundlePath, cancellationToken).ConfigureAwait(true);
+                    if (release is null)
+                    {
+                        ErrorMessage = T("server_center.local_bundle_unavailable", "Choose an available ZIP release bundle.");
+                        return false;
+                    }
+
+                    break;
                 }
+                case ServerPackageSourceKind.RemoteBundle when
+                    (string.IsNullOrWhiteSpace(installation.RemoteBundlePath) ||
+                     !installation.RemoteBundlePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)):
+                    ErrorMessage = T("server_center.remote_bundle_unavailable", "Choose a ZIP release bundle from this SSH server.");
+                    return false;
             }
-            if (installation.Source == ServerPackageSourceKind.RemoteBundle &&
-                (string.IsNullOrWhiteSpace(installation.RemoteBundlePath) ||
-                 !installation.RemoteBundlePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
-            {
-                ErrorMessage = T("server_center.remote_bundle_unavailable", "Choose a ZIP release bundle from this SSH server.");
-                return false;
-            }
+
             if (!HasUsableCertificate(installation))
             {
                 ErrorMessage = T("server_center.certificate_unavailable", "The selected certificate files are unavailable.");
@@ -250,10 +254,15 @@ public partial class ServerCenterViewModel
             StatusMessage = kind == ServerDeploymentKind.Install
                 ? T("server_center.install_succeeded", "RelaxKonOS was installed and verified through SSH. Return to the login window to sign in.")
                 : T("server_center.update_succeeded", "RelaxKonOS was updated and verified through SSH. Sign in again if the existing session was interrupted.");
-            if (receipt.Result?.FirewallStatus == "disabled")
-                StatusMessage += " " + T("server_center.firewall_disabled", "The host firewall is disabled; no firewall rule was added.");
-            else if (receipt.Result?.FirewallStatus == "ruleAdded")
-                StatusMessage += " " + T("server_center.firewall_added", "The server TCP port was allowed through the firewall.");
+            switch (receipt.Result?.FirewallStatus)
+            {
+                case "disabled":
+                    StatusMessage += " " + T("server_center.firewall_disabled", "The host firewall is disabled; no firewall rule was added.");
+                    break;
+                case "ruleAdded":
+                    StatusMessage += " " + T("server_center.firewall_added", "The server TCP port was allowed through the firewall.");
+                    break;
+            }
             return true;
         }
         catch (ServerCenterHostKeyRejectedException rejected)

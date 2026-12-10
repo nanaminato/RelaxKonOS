@@ -24,9 +24,16 @@ public static class TailscaleInstallerPlan
             catch (RuntimePolicyException) { problems.Add(ComponentProblemCodes.PackageUnresolved); }
             if (candidate.Rid != "win-" + state.Target.Architecture) problems.Add(ComponentProblemCodes.PackageVersionMismatch);
             if (request.RequestedVersion is { } selected && selected != candidate.Version) problems.Add(ComponentProblemCodes.PackageVersionMismatch);
-            if (request.Change == RuntimeChange.Update && (!Version.TryParse(candidate.Version, out var next)
-                || !Version.TryParse(state.ActiveVersion, out var current) || next <= current)) problems.Add(ComponentProblemCodes.PackageNoUpdate);
-            if (request.Change == RuntimeChange.Uninstall && candidate.Version != state.ActiveVersion) problems.Add(ComponentProblemCodes.PackageVersionMismatch);
+            switch (request.Change)
+            {
+                case RuntimeChange.Update when (!Version.TryParse(candidate.Version, out var next)
+                                                || !Version.TryParse(state.ActiveVersion, out var current) || next <= current):
+                    problems.Add(ComponentProblemCodes.PackageNoUpdate);
+                    break;
+                case RuntimeChange.Uninstall when candidate.Version != state.ActiveVersion:
+                    problems.Add(ComponentProblemCodes.PackageVersionMismatch);
+                    break;
+            }
         }
         return new(request, state, candidate is null ? null : new(ComponentSourceMode.NativeInstaller, null, null, Installer: candidate),
             problems.Distinct().ToArray(), [ComponentProblemCodes.RollbackUnsupported]);

@@ -261,22 +261,26 @@ internal sealed partial class NginxWebServerManager(
         if (original is not null) return original;
         var instance = (await DiscoverAsync(cancellationToken)).FirstOrDefault(candidate => candidate.Id == instanceId);
         if (instance is null) return null;
-        // System-package lifecycle and configuration operations use the closed privileged
-        // Nginx Helper boundary; the Server never invokes the system daemon as its own user.
-        if (action == WebServerLifecycleAction.Reload)
+        switch (action)
         {
-            if (instance.ManagementMode is not (WebServerManagementMode.Integrated or WebServerManagementMode.Managed))
-                return Rejected(instanceId, "reload", "webserver.reload_not_permitted");
-            return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, "reload", actor, scopes,
-                (execution, progress, ct) => execution.ReloadAsync(instance, progress, ct), lifetime.ApplicationStopping);
+            // System-package lifecycle and configuration operations use the closed privileged
+            // Nginx Helper boundary; the Server never invokes the system daemon as its own user.
+            case WebServerLifecycleAction.Reload:
+            {
+                if (instance.ManagementMode is not (WebServerManagementMode.Integrated or WebServerManagementMode.Managed))
+                    return Rejected(instanceId, "reload", "webserver.reload_not_permitted");
+                return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, "reload", actor, scopes,
+                    (execution, progress, ct) => execution.ReloadAsync(instance, progress, ct), lifetime.ApplicationStopping);
+            }
+            case WebServerLifecycleAction.EnableAcmeHttp01:
+            {
+                if (instance.ManagementMode is not (WebServerManagementMode.Integrated or WebServerManagementMode.Managed))
+                    return Rejected(instanceId, "enable-acme-http01", "webserver.acme_integration_required");
+                return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, "enable-acme-http01", actor, scopes,
+                    (execution, progress, ct) => execution.EnableAcmeHttp01Async(instance, progress, ct), lifetime.ApplicationStopping);
+            }
         }
-        if (action == WebServerLifecycleAction.EnableAcmeHttp01)
-        {
-            if (instance.ManagementMode is not (WebServerManagementMode.Integrated or WebServerManagementMode.Managed))
-                return Rejected(instanceId, "enable-acme-http01", "webserver.acme_integration_required");
-            return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, "enable-acme-http01", actor, scopes,
-                (execution, progress, ct) => execution.EnableAcmeHttp01Async(instance, progress, ct), lifetime.ApplicationStopping);
-        }
+
         if (instance.ManagementMode != WebServerManagementMode.Managed)
             return Rejected(instanceId, kind, "webserver.managed_required");
 

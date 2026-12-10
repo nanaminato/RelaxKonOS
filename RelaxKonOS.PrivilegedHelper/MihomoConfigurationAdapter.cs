@@ -222,12 +222,15 @@ internal sealed class MihomoConfigurationAdapter(string root, RuntimeArchiveStat
         {
             if (pending.Plan.NetworkIntentIdentity is null || !IsFixedLinuxHost)
                 throw new RuntimePolicyException("runtime.network_transaction_required");
-            if (effect.Phase == MihomoTunPhase.Restored) return true;
-            if (effect.Phase == MihomoTunPhase.Intent)
+            switch (effect.Phase)
             {
-                await VerifyRestoredNetworkAsync(pending, effect, ct);
-                return true;
+                case MihomoTunPhase.Restored:
+                    return true;
+                case MihomoTunPhase.Intent:
+                    await VerifyRestoredNetworkAsync(pending, effect, ct);
+                    return true;
             }
+
             if (LinuxMihomoArchiveHost.SupportsUndeliveredRecovery(effect.Phase)
                 && (effect.Process is null || !Directory.Exists($"/proc/{effect.Process.Pid}")))
             {

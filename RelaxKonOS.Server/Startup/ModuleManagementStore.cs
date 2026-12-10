@@ -78,13 +78,17 @@ internal sealed partial class ModuleManagementStore : IDisposable
         RecoveryMode = mode == "recovery";
         if (RecoveryMode && (!Writable || !File.Exists(Path.Combine(contentRoot, "data", "module-management", "state.json"))))
             throw new InvalidOperationException("Module recovery requires an initialized managed state store.");
-        if (Writable && configuration.GetSection("Modules").GetChildren().Any())
-            throw new InvalidOperationException("Managed module authority cannot coexist with Modules deployment settings.");
-        if (Writable && (configuration.GetSection("ModuleResidency:Strategy").Exists()
-            || configuration.GetSection("ModuleResidency:IdleGraceSeconds").Exists()
-            || configuration.GetSection("ModuleResidency:Modules").GetChildren().Any(module => module.GetChildren().Any(setting =>
-                setting.Key.Equals("Strategy", StringComparison.OrdinalIgnoreCase) || setting.Key.Equals("IdleGraceSeconds", StringComparison.OrdinalIgnoreCase)))))
-            throw new InvalidOperationException("Managed policy authority cannot coexist with deployment residency strategy/grace settings.");
+        switch (Writable)
+        {
+            case true when configuration.GetSection("Modules").GetChildren().Any():
+                throw new InvalidOperationException("Managed module authority cannot coexist with Modules deployment settings.");
+            case true when (configuration.GetSection("ModuleResidency:Strategy").Exists()
+                            || configuration.GetSection("ModuleResidency:IdleGraceSeconds").Exists()
+                            || configuration.GetSection("ModuleResidency:Modules").GetChildren().Any(module => module.GetChildren().Any(setting =>
+                                setting.Key.Equals("Strategy", StringComparison.OrdinalIgnoreCase) || setting.Key.Equals("IdleGraceSeconds", StringComparison.OrdinalIgnoreCase)))):
+                throw new InvalidOperationException("Managed policy authority cannot coexist with deployment residency strategy/grace settings.");
+        }
+
         var directory = Path.Combine(contentRoot, "data", "module-management");
         if (OperatingSystem.IsWindows())
         {
@@ -252,16 +256,22 @@ internal sealed partial class ModuleManagementStore : IDisposable
                 if (!_document.Policies.ContainsKey(id)) blockers.Add(new("module-action-unsupported", id));
         }
         var desired = request.EnabledModuleIds.ToHashSet(StringComparer.Ordinal);
-        if (request.Action == ServerModuleAction.Enable)
-            blockers.AddRange(inventory.Where(module => desired.Contains(module.Id) && !HasExecutionPackage(module))
-                .Select(module => new ServerModuleBlocker("module-package-install-required", module.Id)));
-        if (request.Action is ServerModuleAction.Disable or ServerModuleAction.Remove)
+        switch (request.Action)
         {
-            var affected = request.ModuleIds.ToHashSet(StringComparer.Ordinal);
-            foreach (var id in (_document.DesktopDependencies ?? []).SelectMany(claim => claim.RequiredModules)
-                .Where(affected.Contains).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
-                blockers.Add(new("module-desktop-dependency-blocked", id));
+            case ServerModuleAction.Enable:
+                blockers.AddRange(inventory.Where(module => desired.Contains(module.Id) && !HasExecutionPackage(module))
+                    .Select(module => new ServerModuleBlocker("module-package-install-required", module.Id)));
+                break;
+            case ServerModuleAction.Disable or ServerModuleAction.Remove:
+            {
+                var affected = request.ModuleIds.ToHashSet(StringComparer.Ordinal);
+                foreach (var id in (_document.DesktopDependencies ?? []).SelectMany(claim => claim.RequiredModules)
+                         .Where(affected.Contains).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+                    blockers.Add(new("module-desktop-dependency-blocked", id));
+                break;
+            }
         }
+
         if (request.Action == ServerModuleAction.Remove)
         {
             if (request.ModuleIds.Count != 1) blockers.Add(new("module-request-invalid"));
@@ -300,10 +310,15 @@ internal sealed partial class ModuleManagementStore : IDisposable
                 else if (IsProcessAction(request.Action) && module.RequiredBy.Count > 0)
                     blockers.Add(new("module-dependency-blocked", id));
                 else if (module.RecoveryState == "required") blockers.Add(new("module-recovery-blocked", id));
-                else if (request.Action == ServerModuleAction.TrySleep && module.Residency?.Releasable != true)
-                    blockers.Add(new(module.Residency?.BlockedBy ?? "module-policy-keeps-loaded", id));
-                else if (request.Action == ServerModuleAction.TrySleep && module.Residency?.ActiveLeases > 0)
-                    blockers.Add(new("module-active-work", id));
+                else switch (request.Action)
+                {
+                    case ServerModuleAction.TrySleep when (module.Residency?.Releasable != true):
+                        blockers.Add(new(module.Residency?.BlockedBy ?? "module-policy-keeps-loaded", id));
+                        break;
+                    case ServerModuleAction.TrySleep when (module.Residency?.ActiveLeases > 0):
+                        blockers.Add(new("module-active-work", id));
+                        break;
+                }
             }
         }
         foreach (var module in inventory)

@@ -404,14 +404,18 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
             try
             {
                 await using var stream = await file.OpenReadAsync();
-                if (stream.CanSeek
-                    && (stream.Length < WorkspaceWallpaperUploadLimits.MinFileBytes
-                        || stream.Length > WorkspaceWallpaperUploadLimits.MaxFileBytes))
+                switch (stream.CanSeek)
                 {
-                    throw new InvalidOperationException(LocalizedText.Format(
-                        "settings.wallpaper.size_limit", WorkspaceWallpaperUploadLimits.MaxFileMegabytes));
+                    case true
+                        when (stream.Length < WorkspaceWallpaperUploadLimits.MinFileBytes
+                              || stream.Length > WorkspaceWallpaperUploadLimits.MaxFileBytes):
+                        throw new InvalidOperationException(LocalizedText.Format(
+                            "settings.wallpaper.size_limit", WorkspaceWallpaperUploadLimits.MaxFileMegabytes));
+                    case true:
+                        stream.Position = 0;
+                        break;
                 }
-                if (stream.CanSeek) stream.Position = 0;
+
                 await wallpapers.UploadAndApplyAsync(stream, file.Name);
             }
             catch (OperationCanceledException)

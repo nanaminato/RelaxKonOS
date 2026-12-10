@@ -47,21 +47,25 @@ public static partial class PrivilegedOperationExecutor
             var instances = PgReadAdditional();
             var id = request.OperationId!.Value;
             var ledger = PgSelectLedger(primary, instances, request, id);
-            if(request.Operation==PrivilegedOperationKind.PostgreSqlBackupScheduleQuery)
-                return PgReply(new(true,ledger.Package is not null&&!ledger.PackageRemoved,ledger.Package is not null,ledger.Package?.Version,ledger.Revision,ledger.Instance,ledger.Port,false,false,
-                    ledger.Pending?.Id,null,null,PendingMaintenance:ledger.Pending?.Request.Maintenance,BackupSchedule:ledger.BackupSchedule));
-            if (request.Operation is PrivilegedOperationKind.PostgreSqlMaintenancePlan or PrivilegedOperationKind.PostgreSqlMigrationPlan
-                && instances.Any(instance => !instance.DataDeleted))
-                throw new PgFailure("database.maintenance_invalid");
-            if (request.Operation == PrivilegedOperationKind.PostgreSqlMigrationPlan && ledger.Package?.PackageName != PostgreSqlPlatform.Noble.Package)
-                throw new PgFailure("database.migration_version_unsupported");
-            if (request.Operation == PrivilegedOperationKind.PostgreSqlMigrationPlan)
-                return PgReply((await PgObserve(ledger,id)) with { Candidate = await PgResolveMajor() });
-            if (request.Operation == PrivilegedOperationKind.PostgreSqlMaintenancePlan)
-                return PgReply((await PgObserve(ledger,id)) with { Candidate = await PgResolveMaintenance(ledger) });
-            if (request.Operation is PrivilegedOperationKind.PostgreSqlQuery or PrivilegedOperationKind.PostgreSqlInstallPlan)
-                return PgReply((await PgObserve(ledger, id, resolveInstallCandidate: request.Operation == PrivilegedOperationKind.PostgreSqlInstallPlan))
-                    with { Instances = PgInstanceSummaries(primary, instances) });
+            switch (request.Operation)
+            {
+                case PrivilegedOperationKind.PostgreSqlBackupScheduleQuery:
+                    return PgReply(new(true,ledger.Package is not null&&!ledger.PackageRemoved,ledger.Package is not null,ledger.Package?.Version,ledger.Revision,ledger.Instance,ledger.Port,false,false,
+                        ledger.Pending?.Id,null,null,PendingMaintenance:ledger.Pending?.Request.Maintenance,BackupSchedule:ledger.BackupSchedule));
+                case PrivilegedOperationKind.PostgreSqlMaintenancePlan or PrivilegedOperationKind.PostgreSqlMigrationPlan
+                    when instances.Any(instance => !instance.DataDeleted):
+                    throw new PgFailure("database.maintenance_invalid");
+                case PrivilegedOperationKind.PostgreSqlMigrationPlan when (ledger.Package?.PackageName != PostgreSqlPlatform.Noble.Package):
+                    throw new PgFailure("database.migration_version_unsupported");
+                case PrivilegedOperationKind.PostgreSqlMigrationPlan:
+                    return PgReply((await PgObserve(ledger,id)) with { Candidate = await PgResolveMajor() });
+                case PrivilegedOperationKind.PostgreSqlMaintenancePlan:
+                    return PgReply((await PgObserve(ledger,id)) with { Candidate = await PgResolveMaintenance(ledger) });
+                case PrivilegedOperationKind.PostgreSqlQuery or PrivilegedOperationKind.PostgreSqlInstallPlan:
+                    return PgReply((await PgObserve(ledger, id, resolveInstallCandidate: request.Operation == PrivilegedOperationKind.PostgreSqlInstallPlan))
+                        with { Instances = PgInstanceSummaries(primary, instances) });
+            }
+
             if (request.PostgreSql is not { Confirmed: true } options) throw new PgFailure("database.confirmation_required");
             if (request.Operation == PrivilegedOperationKind.PostgreSqlRecover)
             {

@@ -322,10 +322,15 @@ internal static class ServerModuleManagementEndpoints
             }
             var groups = candidates.GroupBy(candidate => (candidate.Manifest.ModuleId, candidate.Manifest.Version,
                 candidate.ArchiveSha256)).ToArray();
-            if (groups.Length == 0)
-                return missingDatabaseRuntimeFiles ? Problem(InstalledModuleInstaller.MissingDatabaseRuntimeFiles, 409)
-                    : Problem("module-package-upload-not-authorized", 404);
-            if (groups.Length > 1) return Problem("module-package-upload-ambiguous", 409);
+            switch (groups.Length)
+            {
+                case 0:
+                    return missingDatabaseRuntimeFiles ? Problem(InstalledModuleInstaller.MissingDatabaseRuntimeFiles, 409)
+                        : Problem("module-package-upload-not-authorized", 404);
+                case > 1:
+                    return Problem("module-package-upload-ambiguous", 409);
+            }
+
             var selected = groups[0].OrderBy(candidate => candidate.SourceId == "official" ? 0 : 1).First();
             var plan = ModulePackagePlanStore.Create(context.ContentRootPath, Actor(http.User), request.UploadId,
                 selected, DateTimeOffset.UtcNow);
@@ -373,49 +378,53 @@ internal static class ServerModuleManagementEndpoints
                 && ModuleTrustStore.Read(context.ContentRootPath, previous) is null;
             var live = !awaitingFirstConsent && previous is { Runtime: "module-host" }
                 && modules?.IsEnabled(plan.ModuleId) == true;
-            if (live && (hosts?.Exists(plan.ModuleId) != true || previous!.Quarantined))
-                return Problem("module-host-not-available-for-update", 409);
-            if (live && previous!.ArtifactSha256 != candidate.ArchiveSha256)
+            switch (live)
             {
-                var inventory = await modules!.DescribeAsync(http.RequestServices, context, cancellationToken);
-                var target = inventory.Single(module => module.Id == plan.ModuleId);
-                if (!target.DesiredEnabled || target.RecoveryState != "none")
+                case true when (hosts?.Exists(plan.ModuleId) != true || previous!.Quarantined):
                     return Problem("module-host-not-available-for-update", 409);
-                if (target.RequiredBy.Count > 0 || !previous.Requires.ToHashSet(StringComparer.Ordinal)
-                    .SetEquals(candidate.Manifest.Dependencies.Select(dependency => dependency.ModuleId)))
-                    return Problem("module-dependency-blocked", 409);
-                var staged = await InstalledModuleInstaller.InstallFromAcceptedCatalogAsync(context.ContentRootPath,
-                    context.Configuration, context.Environment, plan.SourceId, path, plan.ReleaseId, now, cancellationToken,
-                    activate: false);
-                if (staged.ArtifactSha256 != plan.ArtifactSha256 || staged.ManifestSha256 != plan.ManifestSha256)
-                    return Problem("module-package-plan-target-changed", 409);
-                var update = ModulePackageOperationStore.Record(context.ContentRootPath, "update", staged, previous.Version, now, online: true);
-                string? problem;
-                try
+                case true when previous!.ArtifactSha256 != candidate.ArchiveSha256:
                 {
-                    ModulePackagePlanStore.MarkApplied(context.ContentRootPath, plan.PlanId, update.OperationId, now);
-                    ModuleTrustStore.Set(context.ContentRootPath, staged, actor, trusted: true, preserve: previous);
-                    problem = await hosts!.ReplaceAsync(previous, staged,
-                        () =>
-                        {
-                            var serviceId = ModuleManagementStore.ReadRecoveryReport(context.ContentRootPath).ServiceId;
-                            var catalogs = ModulePackageCatalogStore.Read(context.ContentRootPath, serviceId);
-                            ModulePackageCatalogStore.EnsureNotRevoked(catalogs, staged.ReleaseId, staged.ArtifactSha256);
-                            InstalledModuleInstaller.Activate(context.ContentRootPath, staged);
-                        }, CancellationToken.None);
+                    var inventory = await modules!.DescribeAsync(http.RequestServices, context, cancellationToken);
+                    var target = inventory.Single(module => module.Id == plan.ModuleId);
+                    if (!target.DesiredEnabled || target.RecoveryState != "none")
+                        return Problem("module-host-not-available-for-update", 409);
+                    if (target.RequiredBy.Count > 0 || !previous.Requires.ToHashSet(StringComparer.Ordinal)
+                            .SetEquals(candidate.Manifest.Dependencies.Select(dependency => dependency.ModuleId)))
+                        return Problem("module-dependency-blocked", 409);
+                    var staged = await InstalledModuleInstaller.InstallFromAcceptedCatalogAsync(context.ContentRootPath,
+                        context.Configuration, context.Environment, plan.SourceId, path, plan.ReleaseId, now, cancellationToken,
+                        activate: false);
+                    if (staged.ArtifactSha256 != plan.ArtifactSha256 || staged.ManifestSha256 != plan.ManifestSha256)
+                        return Problem("module-package-plan-target-changed", 409);
+                    var update = ModulePackageOperationStore.Record(context.ContentRootPath, "update", staged, previous.Version, now, online: true);
+                    string? problem;
+                    try
+                    {
+                        ModulePackagePlanStore.MarkApplied(context.ContentRootPath, plan.PlanId, update.OperationId, now);
+                        ModuleTrustStore.Set(context.ContentRootPath, staged, actor, trusted: true, preserve: previous);
+                        problem = await hosts!.ReplaceAsync(previous, staged,
+                            () =>
+                            {
+                                var serviceId = ModuleManagementStore.ReadRecoveryReport(context.ContentRootPath).ServiceId;
+                                var catalogs = ModulePackageCatalogStore.Read(context.ContentRootPath, serviceId);
+                                ModulePackageCatalogStore.EnsureNotRevoked(catalogs, staged.ReleaseId, staged.ArtifactSha256);
+                                InstalledModuleInstaller.Activate(context.ContentRootPath, staged);
+                            }, CancellationToken.None);
+                    }
+                    catch (Exception error) when (error is ModulePackageException or IOException or UnauthorizedAccessException)
+                    {
+                        problem = error is ModulePackageException package ? package.ProblemCode : "module-host-update-failed";
+                    }
+                    var management = http.RequestServices.GetService<ModuleManagementStore>();
+                    ModulePackageOperationStore.Update(context.ContentRootPath, update.OperationId,
+                        problem is null ? ModulePackageOperationState.Succeeded : ModulePackageOperationState.Failed,
+                        problem, management?.ProcessGeneration, DateTimeOffset.UtcNow);
+                    try { File.Delete(path); } catch (IOException) { }
+                    var current = InstalledModuleStore.Read(context.ContentRootPath).SingleOrDefault(module => module.ModuleId == staged.ModuleId);
+                    return Results.Ok(new ServerModulePackageInstallResultDto(update.OperationId, InstalledDto(context.ContentRootPath, staged, current)));
                 }
-                catch (Exception error) when (error is ModulePackageException or IOException or UnauthorizedAccessException)
-                {
-                    problem = error is ModulePackageException package ? package.ProblemCode : "module-host-update-failed";
-                }
-                var management = http.RequestServices.GetService<ModuleManagementStore>();
-                ModulePackageOperationStore.Update(context.ContentRootPath, update.OperationId,
-                    problem is null ? ModulePackageOperationState.Succeeded : ModulePackageOperationState.Failed,
-                    problem, management?.ProcessGeneration, DateTimeOffset.UtcNow);
-                try { File.Delete(path); } catch (IOException) { }
-                var current = InstalledModuleStore.Read(context.ContentRootPath).SingleOrDefault(module => module.ModuleId == staged.ModuleId);
-                return Results.Ok(new ServerModulePackageInstallResultDto(update.OperationId, InstalledDto(context.ContentRootPath, staged, current)));
             }
+
             var record = await InstalledModuleInstaller.InstallFromAcceptedCatalogAsync(context.ContentRootPath,
                 context.Configuration, context.Environment, plan.SourceId, path, plan.ReleaseId, now, cancellationToken);
             if (record.Runtime == "module-host" && (!live || ModuleTrustStore.Read(context.ContentRootPath, record)?.Trusted != true))

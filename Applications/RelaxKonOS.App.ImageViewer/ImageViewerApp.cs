@@ -55,9 +55,15 @@ public class ImageViewerApp : IExternalRemoteApplication, IExternalFileOpenAppli
         var result = await files.OpenReadAsync(path, cancellationToken);
         if (result.Content is not { } content)
         {
-            if (result.Status == AppCapabilityResult.PermissionDenied) throw new UnauthorizedAccessException();
-            if (result.Status == AppCapabilityResult.InvalidArgument) return null;
-            throw new IOException($"Server files are unavailable ({result.Status}).");
+            switch (result.Status)
+            {
+                case AppCapabilityResult.PermissionDenied:
+                    throw new UnauthorizedAccessException();
+                case AppCapabilityResult.InvalidArgument:
+                    return null;
+                default:
+                    throw new IOException($"Server files are unavailable ({result.Status}).");
+            }
         }
 
         await using (content)

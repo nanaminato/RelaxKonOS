@@ -75,8 +75,14 @@ internal sealed class LocalWindowsDeploymentSession(NamedPipeServerStream pipe, 
         while (true)
         {
             var message = await LocalDeploymentWire.ReadJsonAsync<LocalDeploymentMessage>(pipe, ct).ConfigureAwait(false);
-            if (message.Kind == "transfer") { transfer?.Report(message.Transfer); continue; }
-            if (message.Kind == "error") throw new IOException("The local deployment broker failed (" + message.Error + ").");
+            switch (message.Kind)
+            {
+                case "transfer":
+                    transfer?.Report(message.Transfer); continue;
+                case "error":
+                    throw new IOException("The local deployment broker failed (" + message.Error + ").");
+            }
+
             if (message.Kind != "receipt" || message.Receipt is null) throw new InvalidDataException("Invalid broker response.");
             var receipt = ServerDeploymentRecordReader.ReadRecord(message.Receipt, request.OperationId);
             if (receipt.Kind != request.Kind) throw new InvalidDataException("Unexpected deployment receipt kind.");
@@ -147,13 +153,16 @@ public static class LocalWindowsDeploymentBroker
                 options.Source == ServerPackageSourceKind.RemoteBundle || options.RemotePackagePath is not null ||
                 options.Retention == ServerDataRetention.Delete && request.Kind != ServerDeploymentKind.Uninstall))
             throw new InvalidDataException("Invalid local deployment request.");
-        if (request.Kind is ServerDeploymentKind.Install or ServerDeploymentKind.Upgrade &&
-            request.Options is not { Confirmed: true, Mode: ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser })
-            throw new InvalidDataException("An explicitly reviewed Windows installation is required.");
-        if (request.Kind is ServerDeploymentKind.Upgrade or ServerDeploymentKind.Repair or ServerDeploymentKind.Configure or ServerDeploymentKind.Firewall or ServerDeploymentKind.Rollback or ServerDeploymentKind.Uninstall &&
-            (request.Options is not { Confirmed: true, Mode: ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser } ||
-             !ServerInstallationId.IsValid(request.Options.ExpectedInstallationId)))
-            throw new InvalidDataException("A reviewed lifecycle action bound to the installed identity is required.");
+        switch (request.Kind)
+        {
+            case ServerDeploymentKind.Install or ServerDeploymentKind.Upgrade when
+                request.Options is not { Confirmed: true, Mode: ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser }:
+                throw new InvalidDataException("An explicitly reviewed Windows installation is required.");
+            case ServerDeploymentKind.Upgrade or ServerDeploymentKind.Repair or ServerDeploymentKind.Configure or ServerDeploymentKind.Firewall or ServerDeploymentKind.Rollback or ServerDeploymentKind.Uninstall when
+                (request.Options is not { Confirmed: true, Mode: ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser } ||
+                 !ServerInstallationId.IsValid(request.Options.ExpectedInstallationId)):
+                throw new InvalidDataException("A reviewed lifecycle action bound to the installed identity is required.");
+        }
     }
 
     [SupportedOSPlatform("windows")]

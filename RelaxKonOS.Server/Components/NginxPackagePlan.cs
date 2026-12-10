@@ -40,16 +40,18 @@ public static class NginxPackagePlan
             problems.Add(ComponentProblemCodes.PackageAbsent);
         if (request.Change is RuntimeChange.Update or RuntimeChange.Uninstall && !PackageIdentityPolicy.Valid(resolution.InstalledPackage))
             problems.Add(ComponentProblemCodes.PackageIdentityUnverified);
-        if (request.Change == RuntimeChange.Uninstall)
+        switch (request.Change)
         {
-            if (!executionAvailable) problems.Add(ComponentProblemCodes.ExecutionUnavailable);
-            return new(request, state, new(ComponentSourceMode.SystemPackage, null, null, InstalledPackage: resolution.InstalledPackage), problems, []);
+            case RuntimeChange.Uninstall:
+            {
+                if (!executionAvailable) problems.Add(ComponentProblemCodes.ExecutionUnavailable);
+                return new(request, state, new(ComponentSourceMode.SystemPackage, null, null, InstalledPackage: resolution.InstalledPackage), problems, []);
+            }
+            case RuntimeChange.Update when !resolution.UpdateAvailable:
+                problems.Add(resolution.CandidateVersion is null ? ComponentProblemCodes.PackageUnresolved : ComponentProblemCodes.PackageNoUpdate);
+                return new(request, state, null, problems, []);
         }
-        if (request.Change == RuntimeChange.Update && !resolution.UpdateAvailable)
-        {
-            problems.Add(resolution.CandidateVersion is null ? ComponentProblemCodes.PackageUnresolved : ComponentProblemCodes.PackageNoUpdate);
-            return new(request, state, null, problems, []);
-        }
+
         var candidate = resolution.Candidate;
         if (candidate is null)
         {

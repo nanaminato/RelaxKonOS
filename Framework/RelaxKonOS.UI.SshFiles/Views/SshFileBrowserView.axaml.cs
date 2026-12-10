@@ -249,43 +249,70 @@ internal partial class SshFileBrowserView : UserControl
     {
         if (!e.Handled && !IsPackagePicker && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
-            if (e.Key == Key.T) { e.Handled = true; NewTab(); return; }
-            if (e.Key == Key.W) { e.Handled = true; CloseTab(_activeTab); return; }
-            if (e.Key == Key.Tab)
+            switch (e.Key)
             {
-                e.Handled = true;
-                var direction = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1;
-                SwitchTab(_tabs[(_tabs.IndexOf(_activeTab) + direction + _tabs.Count) % _tabs.Count]);
-                return;
+                case Key.T:
+                    e.Handled = true; NewTab(); return;
+                case Key.W:
+                    e.Handled = true; CloseTab(_activeTab); return;
+                case Key.Tab:
+                {
+                    e.Handled = true;
+                    var direction = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1;
+                    SwitchTab(_tabs[(_tabs.IndexOf(_activeTab) + direction + _tabs.Count) % _tabs.Count]);
+                    return;
+                }
             }
         }
         if (e.Handled && e.Key == Key.Escape) return;
         if (FindVisualAncestor<TextBox>(e.Source) is not null && e.Key is not (Key.F5 or Key.L)) return;
         if (_busy) return;
-        if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && Selection() is [var entry])
-        { e.Handled = true; await OpenEntryAsync(entry); }
-        else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Alt)
-        { e.Handled = true; await ShowPropertiesAsync(); }
-        else if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None)
-        { e.Handled = true; await BackAsync(); }
-        else if (e.Key == Key.F5) { e.Handled = true; await RefreshAsync(); }
-        else if (e.Key == Key.F2) { e.Handled = true; await RenameAsync(); }
-        else if (e.Key == Key.Delete) { e.Handled = true; await DeleteAsync(); }
-        else if (e.Key == Key.Up && e.KeyModifiers.HasFlag(KeyModifiers.Alt))
-        { e.Handled = true; await NavigateAsync(ParentPath(_path)); }
-        else if (e.Key == Key.Left && e.KeyModifiers.HasFlag(KeyModifiers.Alt)) { e.Handled = true; await BackAsync(); }
-        else if (e.Key == Key.Right && e.KeyModifiers.HasFlag(KeyModifiers.Alt)) { e.Handled = true; await ForwardAsync(); }
-        else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.C) { e.Handled = true; CopySelection(false); }
-        else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.X) { e.Handled = true; CopySelection(true); }
-        else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.V) { e.Handled = true; await PasteAsync(); }
-        else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.A)
+        switch (e.Key)
         {
-            e.Handled = true;
-            if (!IsPackagePicker) EntriesGrid.SelectAll();
+            case Key.Enter when e.KeyModifiers == KeyModifiers.None && Selection() is [var entry]:
+                e.Handled = true; await OpenEntryAsync(entry);
+                break;
+            case Key.Enter when e.KeyModifiers == KeyModifiers.Alt:
+                e.Handled = true; await ShowPropertiesAsync();
+                break;
+            case Key.Back when e.KeyModifiers == KeyModifiers.None:
+                e.Handled = true; await BackAsync();
+                break;
+            case Key.F5:
+                e.Handled = true; await RefreshAsync();
+                break;
+            case Key.F2:
+                e.Handled = true; await RenameAsync();
+                break;
+            case Key.Delete:
+                e.Handled = true; await DeleteAsync();
+                break;
+            case Key.Up when e.KeyModifiers.HasFlag(KeyModifiers.Alt):
+                e.Handled = true; await NavigateAsync(ParentPath(_path));
+                break;
+            case Key.Left when e.KeyModifiers.HasFlag(KeyModifiers.Alt):
+                e.Handled = true; await BackAsync();
+                break;
+            case Key.Right when e.KeyModifiers.HasFlag(KeyModifiers.Alt):
+                e.Handled = true; await ForwardAsync();
+                break;
+            default:
+            {
+                if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.C) { e.Handled = true; CopySelection(false); }
+                else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.X) { e.Handled = true; CopySelection(true); }
+                else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.V) { e.Handled = true; await PasteAsync(); }
+                else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.A)
+                {
+                    e.Handled = true;
+                    if (!IsPackagePicker) EntriesGrid.SelectAll();
+                }
+                else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.F) { e.Handled = true; FocusSearchBox(); }
+                else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.L) { e.Handled = true; SetAddressEditing(true); }
+                else if (e.Key == Key.Escape) { e.Handled = true; _presentation.ClearSelection(); }
+
+                break;
+            }
         }
-        else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.F) { e.Handled = true; FocusSearchBox(); }
-        else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.L) { e.Handled = true; SetAddressEditing(true); }
-        else if (e.Key == Key.Escape) { e.Handled = true; _presentation.ClearSelection(); }
     }
 
     private async Task OpenEntryAsync(SshFileEntry entry)

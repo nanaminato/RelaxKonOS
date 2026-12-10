@@ -174,14 +174,18 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
             if (state.Active is null)
             {
                 if (service.Exists) return (state.Installation with { Ownership = RuntimeOwnership.External }, "runtime.external_installation", null);
-                if (state.ConfigurationIdentity is { } retained && Convert.ToHexString(SHA256.HashData(
-                    await MihomoArchiveAdapter.ReadConfigurationAsync(Path.Combine(root, "active.yaml"), ct))) != retained)
-                    throw new RuntimePolicyException("runtime.configuration_drift");
-                // Retained published configuration is owned data, not an unknown flat installation.
-                if (state.ConfigurationIdentity is null && (File.Exists(Path.Combine(root, "active.yaml"))
-                    || File.Exists(Path.Combine(root, "mihomo")) || File.Exists(Path.Combine(root, "installed.json"))))
-                    return (state.Installation with { Ownership = RuntimeOwnership.Unknown }, "runtime.state_unknown", null);
-                return (state.Installation with { Ownership = RuntimeOwnership.Absent }, null, null);
+                switch (state.ConfigurationIdentity)
+                {
+                    case { } retained when Convert.ToHexString(SHA256.HashData(
+                        await MihomoArchiveAdapter.ReadConfigurationAsync(Path.Combine(root, "active.yaml"), ct))) != retained:
+                        throw new RuntimePolicyException("runtime.configuration_drift");
+                    // Retained published configuration is owned data, not an unknown flat installation.
+                    case null when (File.Exists(Path.Combine(root, "active.yaml"))
+                                    || File.Exists(Path.Combine(root, "mihomo")) || File.Exists(Path.Combine(root, "installed.json"))):
+                        return (state.Installation with { Ownership = RuntimeOwnership.Unknown }, "runtime.state_unknown", null);
+                    default:
+                        return (state.Installation with { Ownership = RuntimeOwnership.Absent }, null, null);
+                }
             }
             var active = state.Active;
             var binary = Path.Combine(root, "versions", active.RevisionId.ToString("N"), active.Release.Artifact.EntryPoint);

@@ -80,9 +80,17 @@ public sealed class SquidInstallationService(ComponentLifecycleRegistry registry
     protected override bool Supports(InstallationOperationKind kind) => kind is InstallationOperationKind.Install or InstallationOperationKind.Upgrade or InstallationOperationKind.Uninstall or InstallationOperationKind.Repair;
     protected override void ValidateRequest(InstallationOperationKind kind, SquidInstallationRequest request, string key)
     {
-        if (request.Recovery is { } recovery && request.FrozenPackage is null) ComponentPackageInstallations.ValidateRecovery(ComponentIds.Squid, kind, recovery);
-        else if (request.Recovery is null && request.FrozenPackage is { } frozen) ComponentPackageInstallations.Validate(ComponentIds.Squid, kind, frozen, key);
-        else throw new InstallationException(InstallationProblemCodes.InvalidRequest, 400);
+        switch (request.Recovery)
+        {
+            case { } recovery when request.FrozenPackage is null:
+                ComponentPackageInstallations.ValidateRecovery(ComponentIds.Squid, kind, recovery);
+                break;
+            case null when request.FrozenPackage is { } frozen:
+                ComponentPackageInstallations.Validate(ComponentIds.Squid, kind, frozen, key);
+                break;
+            default:
+                throw new InstallationException(InstallationProblemCodes.InvalidRequest, 400);
+        }
     }
     protected override Task ExecuteAsync(InstallationOperationKind kind, SquidInstallationRequest request, string actor,
         IInstallationProgress progress, CancellationToken ct) => request.Recovery is { } recovery
