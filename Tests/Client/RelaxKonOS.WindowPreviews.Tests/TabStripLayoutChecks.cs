@@ -1,3 +1,4 @@
+using RelaxKonOS.App.Explorer;
 using IBrowserData = RelaxKonOS.AppSDK.IBrowserData;
 using System.Reflection;
 using Avalonia;

@@ -1,3 +1,4 @@
+using RelaxKonOS.App.Explorer;
 using RelaxKonOS.App.CodeEditor;
 using System.Reflection;
 using Avalonia;
@@ -279,9 +280,9 @@ internal static class FusedApplicationChecks
             Check(host.FocusManager?.GetFocusedElement() is Control focused && focused.GetVisualAncestors().Contains(explorerView),
                 $"Completing navigation did not restore file-view focus: {host.FocusManager?.GetFocusedElement()?.GetType().Name}, active={explorerWindow.IsActive}.");
             using var picker = new ExplorerViewModel(files, new ExplorerPickerOptions(ExplorerPickerMode.OpenFile), _ => { });
-            var pickerView = new ExplorerMainView { DataContext = picker };
+            var pickerView = new ServerFilePickerView { DataContext = picker };
             var pickerWindow = manager.Create(new WindowCreateOptions(new AppId("test.picker"), "Choose file", pickerView, new CoreRect(0, 0, 640, 480)));
-            pickerView.AttachWindowHeader(pickerWindow); Pump();
+            Pump();
             Check(!pickerWindow.View.HasTitleBarContent && picker.Tabs.Count == 0, "File picker acquired application tabs/chrome.");
             Console.WriteLine("PASS: Fused editor/explorer across 2 styles, 2 themes, 3 languages, 3 widths; independent tab history, failed/pending reads, close bindings, dirty guards and picker isolation.");
         }

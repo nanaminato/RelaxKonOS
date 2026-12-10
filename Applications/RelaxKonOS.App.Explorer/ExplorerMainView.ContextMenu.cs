@@ -2,10 +2,9 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
-using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Protocol.Files;
 
-namespace RelaxKonOS.Client.Apps.Explorer.Views;
+namespace RelaxKonOS.App.Explorer;
 
 public partial class ExplorerMainView
 {
@@ -21,7 +20,7 @@ public partial class ExplorerMainView
 
         _saveToHostMenuItem = new MenuItem
         {
-            Header = LocalizedText.Get("explorer.operations.download"),
+            Header = Localize("explorer.operations.download"),
         };
 
         // Keep transfer actions together: Copy/Cut/Paste, then the explicit local-save escape hatch.
@@ -30,17 +29,17 @@ public partial class ExplorerMainView
             .FirstOrDefault(pair => ReferenceEquals(pair.item.Command, ViewModel?.RenameCommand)).index;
         if (insertAt <= 0) insertAt = Math.Max(0, items.Count - 2);
         items.Insert(insertAt, _saveToHostMenuItem);
-        _compressMenuItem = new MenuItem { Header = LocalizedText.Get("explorer.archive.compress_as") };
+        _compressMenuItem = new MenuItem { Header = Localize("explorer.archive.compress_as") };
         _compressMenuItem.Items.Add(new MenuItem { Header = "ZIP" });
         _compressMenuItem.Items.Add(new MenuItem { Header = "TAR" });
         _compressMenuItem.Items.Add(new MenuItem { Header = "TAR.GZ" });
         _compressMenuItem.Items.Add(new MenuItem { Header = "7z" });
-        _compressMenuItem.Items.Add(new MenuItem { Header = LocalizedText.Get("explorer.archive.encrypted_zip") });
-        _compressMenuItem.Items.Add(new MenuItem { Header = LocalizedText.Get("explorer.archive.encrypted_7z") });
-        _extractMenuItem = new MenuItem { Header = LocalizedText.Get("explorer.archive.extract") };
+        _compressMenuItem.Items.Add(new MenuItem { Header = Localize("explorer.archive.encrypted_zip") });
+        _compressMenuItem.Items.Add(new MenuItem { Header = Localize("explorer.archive.encrypted_7z") });
+        _extractMenuItem = new MenuItem { Header = Localize("explorer.archive.extract") };
         items.Insert(insertAt + 1, _compressMenuItem);
         items.Insert(insertAt + 2, _extractMenuItem);
-        _extractToMenuItem = new MenuItem { Header = LocalizedText.Get("explorer.archive.extract_to") };
+        _extractToMenuItem = new MenuItem { Header = Localize("explorer.archive.extract_to") };
         items.Insert(insertAt + 3, _extractToMenuItem);
         _entryContextMenu.Opening += EntryContextMenu_Opening;
     }
@@ -56,7 +55,7 @@ public partial class ExplorerMainView
 
         // Set visibility before the popup measures. Command bindings may attach when it opens.
         EntryOpenItem.IsVisible = single;
-        EntryOpenInTabItem.IsVisible = singleFolder && !vm.IsPickerMode;
+        EntryOpenInTabItem.IsVisible = singleFolder;
         EntryOpenWithItem.IsVisible = singleFile;
         EntryOpenTerminalItem.IsVisible = singleFolder;
         EntryRenameItem.IsVisible = single && vm.CanRenameSelection;
@@ -70,11 +69,11 @@ public partial class ExplorerMainView
             ((MenuItem)_compressMenuItem.Items[3]!).Command = vm.CompressSevenZipCommand;
             ((MenuItem)_compressMenuItem.Items[4]!).Command = vm.CompressEncryptedZipCommand;
             ((MenuItem)_compressMenuItem.Items[5]!).Command = vm.CompressEncryptedSevenZipCommand;
-            _compressMenuItem.IsVisible = !vm.IsPickerMode && vm.QueueOperationAsync is not null && selected > 0;
+            _compressMenuItem.IsVisible = vm.CanQueueOperations && selected > 0;
             _compressMenuItem.IsEnabled = vm.CanCompress;
             _extractMenuItem.Command = vm.ExtractCommand;
             _extractMenuItem.IsVisible = singleFile && FileArchiveFormats.Detect(vm.SelectedEntry!.Name) is not null
-                && !vm.IsPickerMode && vm.QueueOperationAsync is not null;
+                && vm.CanQueueOperations;
             _extractMenuItem.IsEnabled = vm.CanExtract;
             if (_extractToMenuItem is not null)
             {
@@ -84,7 +83,7 @@ public partial class ExplorerMainView
             }
         }
         _saveToHostMenuItem.Command = vm.SaveToHostCommand;
-        _saveToHostMenuItem.IsVisible = !vm.IsPickerMode && selected > 0;
+        _saveToHostMenuItem.IsVisible = selected > 0;
         _saveToHostMenuItem.IsEnabled = vm.CanSaveToHost;
     }
 }

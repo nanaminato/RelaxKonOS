@@ -39,4 +39,7 @@
     <PackageReference Include="Avalonia.Headless" />
     <PackageReference Include="Avalonia.Desktop" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../Applications/RelaxKonOS.App.Explorer/RelaxKonOS.App.Explorer.csproj" />
+  </ItemGroup>
 </Project>

@@ -9,33 +9,6 @@ using RelaxKonOS.Protocol.Files;
 
 namespace RelaxKonOS.Client.Apps.Explorer.Converters;
 
-/// <summary>Matches a row entry with the view model's active inline-rename entry.</summary>
-public sealed class EntryIsEditingConverter : IMultiValueConverter
-{
-    public object Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture)
-    {
-        var matches = values.Count >= 2
-            && values[0] is FileSystemEntryDto entry
-            && values[1] is FileSystemEntryDto editing
-            && ExplorerPath.Equal(entry.Path, editing.Path);
-        return string.Equals(parameter as string, "inverse", StringComparison.Ordinal) ? !matches : matches;
-    }
-}
-
-/// <summary>Dims entries that are currently pending a cut operation in the shared clipboard.</summary>
-public sealed class CutEntryOpacityConverter : IMultiValueConverter
-{
-    public object Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture)
-    {
-        var normal = string.Equals(parameter as string, "secondary", StringComparison.Ordinal) ? 0.8d : 1d;
-        return values.Count >= 2 && values[0] is FileSystemEntryDto entry
-            && values[1] is IReadOnlyList<string> paths
-            && paths.Any(path => ExplorerPath.Equal(path, entry.Path))
-                ? normal * 0.5d
-                : normal;
-    }
-}
-
 /// <summary>条目类型 → 中文类型名（用于"类型"列）。</summary>
 public sealed class EntryTypeToStringConverter : IValueConverter
 {

@@ -21,7 +21,6 @@ using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.UserExecution;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
-using RelaxKonOS.Core.Input;
 using RelaxKonOS.Core.Primitives;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Files;
@@ -50,7 +49,7 @@ internal sealed partial class ExplorerHostWorkspace
     }
 
     internal ManagedWindow? Open(AppContext context, string? initialPath,
-        Func<string, Control, ManagedWindow> showWindow)
+        Func<IExplorerBrowserModel, IExplorerBrowserView> createBrowser, Func<string, IExplorerWindowPresentation, ManagedWindow> showWindow)
     {
         var session = context.Services.GetService(typeof(IAuthSession)) as IAuthSession;
         var client = context.Services.GetService(typeof(IExplorerClient)) as IExplorerClient;
@@ -85,12 +84,34 @@ internal sealed partial class ExplorerHostWorkspace
                 kind == FileOperationKind.Copy ? FileElevationCapability.Copy : kind == FileOperationKind.Move ? FileElevationCapability.Move : FileElevationCapability.Delete);
             _ = operations.RestoreAsync();
         }
-        var view = new ExplorerMainView { DataContext = viewModel };
+        var view = createBrowser(viewModel);
+        var window = showWindow(LocalizedText.Get("application.relaxkonos.explorer.display_name"),
+            new ExplorerWindowPresentation(view, viewModel));
+        var cloudBrowser = new CloudBrowserView();
+        var cloudConfigurations = new Dictionary<Guid, (ManagedWindow Window, CloudConnectionView Form)>();
         var cloudDiscovery = new CancellationTokenSource();
-        void DiscoverCloudStorage()
+        var cloudClient = client as ExplorerClient;
+        if (cloudClient is not null)
         {
-            if (client is ExplorerClient explorerClient && session.State == AuthSessionState.Authenticated)
-                _ = view.DiscoverCloudStorageAsync(explorerClient, cloudDiscovery.Token);
+            view.SetCloudBrowser(cloudBrowser, connection => cloudBrowser.OpenAsync(cloudClient, connection));
+            cloudBrowser.CloseRequested += (_, _) => view.CloseCloudStorage();
+            cloudBrowser.ConnectionsChanged += view.SetCloudAccounts;
+            cloudBrowser.ConfirmRevokeAsync = (title, message, label) =>
+                viewModel.RequestConfirmAsync?.Invoke(title, message, label) ?? Task.FromResult(false);
+        }
+        async Task DiscoverCloudStorageAsync(CancellationToken ct)
+        {
+            if (cloudClient is null || session.State != AuthSessionState.Authenticated) return;
+            try
+            {
+                var sources = await cloudClient.CloudConnectionsAsync(ct);
+                if (!ct.IsCancellationRequested) view.SetCloudAccounts(sources);
+            }
+            catch (Exception error) when (error is HttpRequestException or IOException or InvalidOperationException
+                or RelaxKonOsAuthException or JsonException or OperationCanceledException)
+            {
+                if (!ct.IsCancellationRequested) view.SetCloudAccounts(null);
+            }
         }
         void RefreshCloudSession(object? sender, AuthSessionStateChangedEventArgs change) =>
             Dispatcher.UIThread.Post(() =>
@@ -99,21 +120,22 @@ internal sealed partial class ExplorerHostWorkspace
                 cloudDiscovery.Cancel();
                 cloudDiscovery.Dispose();
                 cloudDiscovery = new CancellationTokenSource();
-                view.ResetCloudStorage();
-                DiscoverCloudStorage();
+                CloseCloudConfigurations();
+                cloudBrowser.Reset();
+                view.SetCloudAccounts(null);
+                view.CloseCloudStorage();
+                _ = DiscoverCloudStorageAsync(cloudDiscovery.Token);
             });
         session.StateChanged += RefreshCloudSession;
-        DiscoverCloudStorage();
-        var window = showWindow(LocalizedText.Get("application.relaxkonos.explorer.display_name"), view);
-        var cloudConfigurations = new Dictionary<Guid, (ManagedWindow Window, CloudConnectionView Form)>();
+        _ = DiscoverCloudStorageAsync(cloudDiscovery.Token);
         void CloseCloudConfigurations()
         {
             foreach (var configuration in cloudConfigurations.Values.ToArray())
                 context.WindowManager.ForceClose(configuration.Window);
         }
-        view.CloudSessionReset += CloseCloudConfigurations;
-        view.CloudConfigurationRequested += (cloudClient, source, rejected) =>
+        cloudBrowser.ConfigurationRequested += (source, rejected) =>
         {
+            if (cloudClient is null) return;
             var key = source?.Id ?? Guid.Empty;
             if (cloudConfigurations.TryGetValue(key, out var existing))
             {
@@ -132,7 +154,12 @@ internal sealed partial class ExplorerHostWorkspace
             form.Saved += id =>
             {
                 context.WindowManager.Close(configuration);
-                view.CloudConnectionSaved(id, cloudDiscovery.Token);
+                if (view.IsCloudStorageOpen) _ = cloudBrowser.ConnectionSavedAsync(id);
+                else
+                {
+                    cloudBrowser.InvalidateConnection(id);
+                    _ = DiscoverCloudStorageAsync(cloudDiscovery.Token);
+                }
             };
             void ConfigurationClosed(object? sender, ManagedWindow closedWindow)
             {
@@ -144,7 +171,9 @@ internal sealed partial class ExplorerHostWorkspace
             context.WindowManager.WindowClosed += ConfigurationClosed;
         };
         if (operations is not null)
-            view.ConfigureCloudTransfers(options => context.ShowDialogAsync<string[]>(window,
+        {
+            cloudBrowser.SubmitTransfer = operations.SubmitAsync;
+            cloudBrowser.PickHostFiles = options => context.ShowDialogAsync<string[]>(window,
                 LocalizedText.Get(options.Mode == ExplorerPickerMode.SaveFile
                     ? "explorer.cloud.save_on_server" : "explorer.cloud.select_server_files"), dialog =>
                 {
@@ -154,9 +183,9 @@ internal sealed partial class ExplorerHostWorkspace
                         CancelAction = dialog.Cancel,
                     };
                     _ = picker.LoadRootAsync();
-                    return new ExplorerMainView { DataContext = picker };
-                }, new Size(740, 490)), operations.SubmitAsync);
-        view.AttachWindowHeader(window);
+                    return new ServerFilePickerView { DataContext = picker };
+                }, new Size(740, 490));
+        }
         _windows[window] = viewModel;
         void RefreshAfterOperation(FileOperationDto result)
         {
@@ -172,6 +201,7 @@ internal sealed partial class ExplorerHostWorkspace
             session.StateChanged -= InvalidateSessionCache;
             session.StateChanged -= RefreshCloudSession;
             CloseCloudConfigurations();
+            cloudBrowser.Reset();
             cloudDiscovery.Cancel();
             cloudDiscovery.Dispose();
             viewModel.Dispose();
@@ -180,49 +210,6 @@ internal sealed partial class ExplorerHostWorkspace
         };
         context.WindowManager.WindowClosed += closed;
         viewModel.CloseAction = () => Dispatcher.UIThread.Post(() => context.WindowManager.Close(window));
-        window.KeyDown += (_, e) =>
-        {
-            if (view.IsCloudStorageOpen) return;
-            if (!e.Handled && !e.IsRepeat)
-            {
-                if (WindowShortcut.TryExecute(e, RemoteKey.Letter('T'), RemoteKeyModifiers.Control, viewModel.NewTabCommand)
-                    || WindowShortcut.TryExecute(e, RemoteKey.Letter('W'), RemoteKeyModifiers.Control, viewModel.CloseTabCommand)) return;
-                if (e.Key == new RemoteKey("Tab") && (e.Modifiers == RemoteKeyModifiers.Control
-                    || e.Modifiers == (RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift)))
-                {
-                    _ = viewModel.CycleTabAsync(e.Modifiers.HasFlag(RemoteKeyModifiers.Shift) ? -1 : 1);
-                    e.Handled = true;
-                    return;
-                }
-            }
-            if ((e.Key == RemoteKey.Letter('L') && e.Modifiers == RemoteKeyModifiers.Control)
-                || (e.Key == RemoteKey.Letter('D') && e.Modifiers == RemoteKeyModifiers.Alt))
-            {
-                view.FocusAddressBox();
-                e.Handled = true;
-                return;
-            }
-
-            if (e.Key == RemoteKey.Letter('F') && e.Modifiers == RemoteKeyModifiers.Control)
-            {
-                view.FocusSearchBox();
-                e.Handled = true;
-                return;
-            }
-            // Text editing owns Delete / clipboard shortcuts; never mutate remote files here.
-            if (view.IsTextEditing || viewModel.IsBusy) return;
-
-            _ = WindowShortcut.TryExecute(e, RemoteKey.Left, RemoteKeyModifiers.Alt, viewModel.GoBackCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Right, RemoteKeyModifiers.Alt, viewModel.GoForwardCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Up, RemoteKeyModifiers.Alt, viewModel.GoUpCommand)
-                || WindowShortcut.TryExecute(e, new RemoteKey("F5"), RemoteKeyModifiers.None, viewModel.RefreshCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('N'), RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift, viewModel.NewFolderCommand)
-                || WindowShortcut.TryExecute(e, new RemoteKey("F2"), RemoteKeyModifiers.None, viewModel.RenameCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Delete, RemoteKeyModifiers.None, viewModel.DeleteCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('C'), RemoteKeyModifiers.Control, viewModel.CopyCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('X'), RemoteKeyModifiers.Control, viewModel.CutCommand)
-                || WindowShortcut.TryExecute(e, RemoteKey.Letter('V'), RemoteKeyModifiers.Control, viewModel.PasteCommand);
-        };
 
         // 窗口打开后异步加载根；内部路由指定位置时直接导航到该目录。
         var settings = context.Services.GetService(typeof(IAppSettingsClient)) as IAppSettingsClient;
@@ -401,19 +388,19 @@ internal sealed partial class ExplorerHostWorkspace
     }
 
     /// <summary>将对话框回调注入 VM：文本输入 / 确认 / 本地文件选择（上传/下载） / 消息 / 关闭。</summary>
-    private static void WireDialogs(AppContext context, ExplorerViewModel vm, IExplorerClient client)
+    private void WireDialogs(AppContext context, ExplorerViewModel vm, IExplorerClient client)
     {
         vm.RequestArchivePasswordAsync = (format, invalid, ct) => RequestArchivePasswordAsync(context, format, invalid, ct);
         vm.RequestExtractionFolderAsync = async initialPath =>
         {
-            var owner = FindOwnerWindow(context, vm);
+            var owner = FindOwnerWindow(vm);
             if (owner is null) return null;
             return await context.ShowDialogAsync<string>(owner, LocalizedText.Get("explorer.archive.extract_to"), dialog =>
             {
                 var picker = new ExplorerViewModel(client, new ExplorerPickerOptions(ExplorerPickerMode.SelectFolder),
                     paths => dialog.Close(paths[0])) { CancelAction = dialog.Cancel };
                 _ = OpenInitialLocationAsync(picker, initialPath, null);
-                return new ExplorerMainView { DataContext = picker };
+                return new ServerFilePickerView { DataContext = picker };
             });
         };
         vm.RequestTextInputAsync = async (title, prompt, defaultValue, confirmLabel) =>
@@ -422,7 +409,7 @@ internal sealed partial class ExplorerHostWorkspace
             var tcs = new TaskCompletionSource<string?>();
             await Dispatcher.UIThread.InvokeAsync(async () =>
             {
-                var owner = FindOwnerWindow(context, vm);
+                var owner = FindOwnerWindow(vm);
                 if (owner is null) { tcs.TrySetResult(null); return; }
                 await context.ShowDialogAsync<string?>(owner, title, dialog =>
                 {
@@ -443,7 +430,7 @@ internal sealed partial class ExplorerHostWorkspace
             var result = false;
             await Dispatcher.UIThread.InvokeAsync(async () =>
             {
-                var owner = FindOwnerWindow(context, vm);
+                var owner = FindOwnerWindow(vm);
                 if (owner is null) return;
                 await context.ShowDialogAsync<bool?>(owner, title, dialog =>
                 {
@@ -462,7 +449,7 @@ internal sealed partial class ExplorerHostWorkspace
         {
             await Dispatcher.UIThread.InvokeAsync(async () =>
             {
-                var owner = FindOwnerWindow(context, vm);
+                var owner = FindOwnerWindow(vm);
                 if (owner is null) return;
                 await context.ShowDialogAsync<bool?>(owner, title, dialog =>
                 {
@@ -577,7 +564,7 @@ internal sealed partial class ExplorerHostWorkspace
 
         vm.RequestOpenWithAsync = async entry =>
         {
-            var owner = FindOwnerWindow(context, vm);
+            var owner = FindOwnerWindow(vm);
             var extension = FileName.Extension(entry.Name);
             var openers = applications?.FileOpenersForPath(entry.Path) ?? Array.Empty<ApplicationInfo>();
             // 候选为空 + 文件条目 + 有文本编辑器 → 先 MIME 快速判断；不确定再退化嗅探字节
@@ -620,7 +607,7 @@ internal sealed partial class ExplorerHostWorkspace
 
         vm.ShowPropertiesAsync = async properties =>
         {
-            var owner = FindOwnerWindow(context, vm);
+            var owner = FindOwnerWindow(vm);
             if (owner is null) return;
             var ownershipAvailable = (context.Services.GetService(typeof(IAuthSession)) as IAuthSession)
                 ?.CurrentServer?.Host?.Mode == ServerMode.System;
@@ -652,19 +639,8 @@ internal sealed partial class ExplorerHostWorkspace
         await settingsClient.SaveAsync(url, tokens.AccessToken, workspace.Id, settings.ToPreferences(mappings));
     }
 
-    /// <summary>查找 VM 对应的 ManagedWindow（遍历 WindowManager 已创建窗口，匹配 DataContext）。</summary>
-    private static ManagedWindow? FindOwnerWindow(AppContext context, ExplorerViewModel vm)
-    {
-        // ExplorerMainView 的 DataContext == vm；ManagedWindow.View 是 RemoteWindow，其 Content 即此 view
-        var wm = context.WindowManager as RelaxKonOS.WindowManager.WindowManager;
-        if (wm is null) return null;
-        foreach (var w in wm.Windows)
-        {
-            if (w.View.Content is ExplorerMainView v && ReferenceEquals(v.DataContext, vm))
-                return w;
-        }
-        return null;
-    }
+    private ManagedWindow? FindOwnerWindow(ExplorerViewModel vm) =>
+        _windows.FirstOrDefault(pair => ReferenceEquals(pair.Value, vm)).Key;
 
     /// <summary>获取宿主 Avalonia TopLevel（MainWindow）用于 StorageProvider 文件选择器。
     /// ManagedWindow/RemoteWindow 不是 TopLevel（它们是桌面外壳 Canvas 内的 TemplatedControl），

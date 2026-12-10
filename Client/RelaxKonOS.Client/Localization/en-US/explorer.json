@@ -107,7 +107,7 @@
         "explorer.delete_confirmation": "Delete folder \"{0}\"?\nAll of its contents will be deleted recursively.",
         "explorer.delete_file_confirmation": "Delete \"{0}\"?",
         "explorer.about_title": "About File Explorer",
-        "explorer.about_message": "Remote Explorer v1.0.0\nUI adapted from Jaya File Manager (BSD-3).\nAll file operations are performed through the Server REST API using the host OS user and permissions.",
+        "explorer.about_message": "Remote Explorer v1.0.1\nUI adapted from Jaya File Manager (BSD-3).\nAll file operations are performed through the Server REST API using the host OS user and permissions.",
         "explorer.properties.general": "General",
         "explorer.properties.created": "Created",
         "explorer.properties.accessed": "Accessed",

@@ -32,6 +32,10 @@
 
 ## 桌面应用矩阵
 
+Explorer 主文件窗口和文件浏览主体 `ExplorerMainView` 由已安装包创建。文件授权与独立的共享选择器继续由宿主提供。各应用的保留项与理由统一见[桌面宿主保留职责](RelaxKonOS.DesktopHostResponsibilities.md)。
+
+Windows 无头专项使用实际 Explorer 1.0.1 归档和空的隔离安装目录，验证未装 Explorer 时 App Installer 能审查并安装本地归档。装包后核对登录提示、窗口外层以及内层 ExplorerMainView 均来自包的可回收程序集加载上下文，并验证登录后的目录深链接。测试替换原生选择器返回的路径，远端文件服务使用夹具。另通过 467 项 Explorer 回归和 105 个桌面布局用例。
+
 内置行的目录以 `Client/RelaxKonOS.Client/Apps/` 为起点。独立行的项目位于 `Applications/`。应用 ID 均具有 `relaxkonos.` 前缀。
 
 | ID 后缀 | 目录或项目 | 独立项目 / .roapp 安装 | 桌面宿主内置 | 服务端 API / 模块归属 | 目标层 | 本轮验收 |

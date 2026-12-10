@@ -11,7 +11,7 @@ public sealed class ExplorerPackageApp : IExternalRemoteApplication, IExternalAp
     private WeakReference<ManagedWindow>? _activationWindow;
     private bool _activationNeedsLogin;
 
-    public ApplicationManifest Manifest { get; } = new(Id, "RemoteExplorer", "1.0.0", "📁", "Remote file manager",
+    public ApplicationManifest Manifest { get; } = new(Id, "RemoteExplorer", "1.0.1", "📁", "Remote file manager",
         [AppPermissions.ServerFilesRead, AppPermissions.ServerFilesWrite]);
 
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)
@@ -44,8 +44,14 @@ public sealed class ExplorerPackageApp : IExternalRemoteApplication, IExternalAp
     }
 
     private ManagedWindow? OpenWorkspace(IExternalAppContext context, IExplorerPackageWorkspace workspace, string? path) =>
-        workspace.Open(path, (title, content) => context.Windows.ShowWindow(title, content,
-            new Rect(80, 60, 960, 640), Manifest.IconGlyph).Window);
+        workspace.Open(path, model => new ExplorerMainView { DataContext = model }, (title, presentation) =>
+        {
+            var view = new ExplorerWorkspaceView(presentation);
+            var window = context.Windows.ShowWindow(title, view,
+                new Rect(80, 60, 960, 640), Manifest.IconGlyph).Window;
+            view.Attach(window);
+            return window;
+        });
 
     private ManagedWindow ShowLoginPrompt(IExternalAppContext context, IExplorerPackageWorkspace workspace) =>
         context.Windows.ShowWindow(

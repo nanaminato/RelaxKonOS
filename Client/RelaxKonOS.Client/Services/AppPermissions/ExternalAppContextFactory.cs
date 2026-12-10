@@ -364,10 +364,11 @@ public sealed class ExternalAppContextFactory
     private sealed class ExplorerPackageWorkspace(IExplorerPackageWorkspace workspace, CancellationToken lifetime)
         : IExplorerPackageWorkspace
     {
-        public ManagedWindow? Open(string? initialPath, Func<string, Control, ManagedWindow> showWindow)
+        public ManagedWindow? Open(string? initialPath, Func<IExplorerBrowserModel, IExplorerBrowserView> createBrowser,
+            Func<string, IExplorerWindowPresentation, ManagedWindow> showWindow)
         {
             lifetime.ThrowIfCancellationRequested();
-            return workspace.Open(initialPath, showWindow);
+            return workspace.Open(initialPath, createBrowser, showWindow);
         }
 
         public bool TryNavigate(ManagedWindow window, string path) =>
@@ -1135,7 +1136,7 @@ public sealed class ExternalAppContextFactory
                     CancelAction = dialog.Cancel,
                 };
                 _ = picker.LoadRootAsync();
-                return new ExplorerMainView { DataContext = picker };
+                return new ServerFilePickerView { DataContext = picker };
             }, new Size(760, 520));
 
             if (!HasGrants()) return new ServerFilePickResult(AppCapabilityResult.PermissionDenied);

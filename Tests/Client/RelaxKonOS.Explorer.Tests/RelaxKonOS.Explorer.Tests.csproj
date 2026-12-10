@@ -10,7 +10,6 @@
     <Compile Include="../../../Client/RelaxKonOS.Client/Services/ClientDataPaths.cs" Link="ClientDataPaths.cs" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Services/Developer/DeveloperProfile.cs" Link="DeveloperProfile.cs" />
     <ProjectReference Include="../../../Framework/RelaxKonOS.UI/RelaxKonOS.UI.csproj" />
-    <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/Views/ComputerOverviewView.cs" Link="ComputerOverviewView.cs" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/CloudAuthorizationNavigation.cs" Link="CloudAuthorizationNavigation.cs" />
     <PackageReference Include="Avalonia.Controls.DataGrid" />
     <PackageReference Include="Avalonia.Headless" />
@@ -46,5 +45,8 @@
     <Compile Include="../../../Client/RelaxKonOS.Client/Services/Privileged/PrivilegedHelperProblemText.cs" Link="PrivilegedHelperProblemText.cs" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Services/UserExecution/UserExecutionProblemText.cs" Link="UserExecutionProblemText.cs" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Services/IUsageMemoryScope.cs" Link="IUsageMemoryScope.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../Applications/RelaxKonOS.App.Explorer/RelaxKonOS.App.Explorer.csproj" />
   </ItemGroup>
 </Project>

@@ -182,7 +182,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
                         Filters: [new ExplorerFileFilter(LocalizedText.Get("component_center.download.archive"), ["*.zip", "*.tar.gz", "*.gz"])]),
                         paths => dialog.Close(paths), usageMemory: UsageMemoryStore.Capture(context), memoryPurpose: "ComponentCenter.package") { CancelAction = dialog.Cancel };
                     _ = picker.LoadRootAsync();
-                    return new ExplorerMainView { DataContext = picker };
+                    return new ServerFilePickerView { DataContext = picker };
                 }, new Size(800, 560));
             if (selected?.FirstOrDefault() is not { } path) return null;
             return await task.CreateFileReferenceAsync(path) is { } reference ? new ComponentPackageSelection(reference, path) : null;

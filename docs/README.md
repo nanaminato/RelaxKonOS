@@ -32,7 +32,7 @@ RelaxKonOS 在客户端本地渲染界面，通过共享协议与服务端同步
 
 | 领域 | 主要入口 |
 | --- | --- |
-| [架构与协议](architecture/) | [REST 与 SignalR 契约](architecture/RelaxKonOS.Protocol.md) · [Workspace](architecture/RelaxKonOS.Workspace.md) · [应用激活](architecture/RelaxKonOS.ApplicationActivation.md) · [虚拟系统盘契约](architecture/RelaxKonOS.VirtualSystemDrive.Contracts.md) |
+| [架构与协议](architecture/) | [REST 与 SignalR 契约](architecture/RelaxKonOS.Protocol.md) · [Workspace](architecture/RelaxKonOS.Workspace.md) · [应用激活](architecture/RelaxKonOS.ApplicationActivation.md) · [虚拟系统盘契约](architecture/RelaxKonOS.VirtualSystemDrive.Contracts.md) · [桌面宿主保留职责](architecture/RelaxKonOS.DesktopHostResponsibilities.md) |
 | 服务端模块 | [模块边界设计](architecture/RelaxKonOS.ServerModuleBoundaries.Design.md) · [进度与实机证据](architecture/RelaxKonOS.ServerModuleBoundaries.Progress.md) · [模块分发](architecture/RelaxKonOS.ServerModuleDistribution.Design.md) |
 | [平台能力](platform/) | [认证](platform/RelaxKonOS.Authentication.md) · [登录](platform/RelaxKonOS.Login.md) · [登录别名设计](platform/RelaxKonOS.AliasLogin.Goal.md) · [安全](platform/RelaxKonOS.Security.md) · [存储](platform/RelaxKonOS.Storage.md) |
 | 组件与安装 | [组件中心进度](platform/RelaxKonOS.ComponentCenter.Progress.md) · [受管运行时设计与补齐清单](platform/RelaxKonOS.ManagedRuntimes.Design.md) · [任务编排](platform/RelaxKonOS.TaskOrchestration.Design.md) · [容器应用进度](platform/RelaxKonOS.ContainerApplications.Progress.md) |

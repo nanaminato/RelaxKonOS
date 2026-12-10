@@ -341,7 +341,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
                                                 CancelAction = pickerDialog.Cancel,
                                             };
                                             _ = picker.LoadRootAsync();
-                                            return new ExplorerMainView { DataContext = picker };
+                                            return new ServerFilePickerView { DataContext = picker };
                                         });
                                     },
                                     dialog.Cancel,

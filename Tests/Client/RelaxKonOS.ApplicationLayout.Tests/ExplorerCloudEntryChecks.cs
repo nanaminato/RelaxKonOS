@@ -1,3 +1,4 @@
+using RelaxKonOS.App.Explorer;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
@@ -31,19 +32,14 @@ internal static class ExplorerCloudEntryChecks
         host.Content = view;
         Pump(host);
 
-        var accounts = new[]
+        var accounts = new CloudConnectionDto[]
         {
-            new CloudAccountRow(new(Guid.Parse("11111111-1111-1111-1111-111111111111"), "Personal", "baidu-netdisk", true)),
-            new CloudAccountRow(new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "Team archive", "s3", false)),
+            new(Guid.Parse("11111111-1111-1111-1111-111111111111"), "Personal", "baidu-netdisk", true),
+            new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "Team archive", "s3", false),
         };
+        view.SetCloudAccounts(accounts);
         var entry = view.FindControl<Button>("CloudStorageButton")!;
-        var roots = view.FindControl<ItemsControl>("CloudRoots")!;
         var scroll = view.FindControl<ScrollViewer>("CloudRootScroll")!;
-        var count = view.FindControl<TextBlock>("CloudRootCount")!;
-        roots.ItemsSource = accounts;
-        count.Text = accounts.Length.ToString();
-        entry.IsVisible = true;
-        scroll.IsVisible = true;
         Pump(host);
 
         Check(entry.IsVisible && entry.Bounds.Height >= 28, "The cloud group keeps a full-height row");

@@ -1,0 +1,112 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:RelaxKonOS.Client.Localization"
+             xmlns:vm="clr-namespace:RelaxKonOS.Client.Apps.Explorer.ViewModels"
+             xmlns:c="clr-namespace:RelaxKonOS.Client.Apps.Explorer.Converters"
+             xmlns:icons="clr-namespace:RelaxKonOS.UI.Imaging;assembly=RelaxKonOS.UI"
+             xmlns:d="clr-namespace:RelaxKonOS.Protocol.Files;assembly=RelaxKonOS.Protocol"
+             x:Class="RelaxKonOS.Client.Apps.Explorer.Views.ServerFilePickerView"
+             x:DataType="vm:ExplorerViewModel" x:CompileBindings="False" Classes="builtin-app">
+    <UserControl.Resources>
+        <c:EntrySizeToStringConverter x:Key="SizeConverter" />
+        <c:EntryDescriptionConverter x:Key="TypeConverter" />
+    </UserControl.Resources>
+    <DockPanel Margin="12">
+        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
+            <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="4" IsEnabled="{Binding !IsBusy}">
+                <Button Content="←" ToolTip.Tip="{loc:Loc common.back}" AutomationProperties.Name="{loc:Loc common.back}" Command="{Binding GoBackCommand}" />
+                <Button Grid.Column="1" Content="→" ToolTip.Tip="{loc:Loc common.forward}" AutomationProperties.Name="{loc:Loc common.forward}" Command="{Binding GoForwardCommand}" />
+                <Button Grid.Column="2" Content="↑" ToolTip.Tip="{loc:Loc explorer.up}" AutomationProperties.Name="{loc:Loc explorer.up}" Command="{Binding GoUpCommand}" />
+                <TextBox Grid.Column="3" Text="{Binding AddressInput, Mode=TwoWay}" KeyDown="Address_KeyDown"
+                         AutomationProperties.Name="{loc:Loc explorer.edit_address}" />
+                <Button Grid.Column="4" Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                <TextBox Text="{Binding SearchText, Mode=TwoWay}" PlaceholderText="{loc:Loc explorer.filter_folder}" />
+                <Button Grid.Column="1" Content="{loc:Loc explorer.sort}">
+                    <Button.Flyout><Flyout><StackPanel Spacing="8">
+                        <ComboBox SelectedIndex="{Binding SortIndex, Mode=TwoWay}">
+                            <ComboBoxItem Content="{loc:Loc common.name}" />
+                            <ComboBoxItem Content="{loc:Loc explorer.modified}" />
+                            <ComboBoxItem Content="{loc:Loc common.type}" />
+                            <ComboBoxItem Content="{loc:Loc explorer.size}" />
+                        </ComboBox>
+                        <CheckBox Content="{loc:Loc explorer.descending}" IsChecked="{Binding SortDescending}" />
+                    </StackPanel></Flyout></Button.Flyout>
+                </Button>
+                <Button Grid.Column="2" Content="{loc:Loc common.view}">
+                    <Button.Flyout><Flyout><StackPanel Spacing="8">
+                        <ComboBox SelectedIndex="{Binding ViewModeIndex, Mode=TwoWay}">
+                            <ComboBoxItem Content="{loc:Loc explorer.view.details}" />
+                            <ComboBoxItem Content="{loc:Loc explorer.view.list}" />
+                            <ComboBoxItem Content="{loc:Loc explorer.view.small_icons}" />
+                            <ComboBoxItem Content="{loc:Loc explorer.view.large_icons}" />
+                        </ComboBox>
+                        <CheckBox Content="{loc:Loc explorer.show_hidden}" IsChecked="{Binding ShowHiddenFiles}" />
+                    </StackPanel></Flyout></Button.Flyout>
+                </Button>
+            </Grid>
+        </StackPanel>
+        <Border DockPanel.Dock="Bottom" Classes="app-statusbar">
+            <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                    <TextBlock Text="{Binding PickerEntryLabel}" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" Text="{Binding PickerEntryName, Mode=TwoWay}" />
+                    <ComboBox Grid.Column="2" IsVisible="{Binding IsFilePickerMode}"
+                              ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter, Mode=TwoWay}" Width="180">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Label}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </Grid>
+                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                    <Button Content="{loc:Loc common.cancel}" Command="{Binding CancelPickerCommand}" />
+                    <Button Classes="primary" Content="{Binding PickerConfirmLabel}" Command="{Binding ConfirmPickerCommand}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding StatusText}" Margin="0,6" />
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+            <TreeView ItemsSource="{Binding Nodes}" SelectedItem="{Binding SelectedNode, Mode=TwoWay}"
+                      Width="160">
+                <TreeView.Styles>
+                    <Style Selector="TreeViewItem">
+                        <Setter Property="IsExpanded" Value="{ReflectionBinding IsExpanded, Mode=TwoWay}" />
+                    </Style>
+                </TreeView.Styles>
+                <TreeView.ItemTemplate>
+                    <TreeDataTemplate ItemsSource="{Binding Children}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <icons:ExplorerIcon TreeIconKind="{Binding IconKind}" Width="16" Height="16" />
+                            <TextBlock Text="{Binding Label}" />
+                        </StackPanel>
+                    </TreeDataTemplate>
+                </TreeView.ItemTemplate>
+            </TreeView>
+            <Grid Grid.Column="1" x:Name="FileList">
+            <DataGrid x:Name="EntriesTable" CanUserSortColumns="False" ItemsSource="{Binding Entries}" SelectedItem="{Binding SelectedEntry, Mode=TwoWay}"
+                      SelectionMode="{Binding EntrySelectionMode}" IsReadOnly="True" AutoGenerateColumns="False"
+                      SelectionChanged="Entries_SelectionChanged" DoubleTapped="Entries_DoubleTapped" KeyDown="Entries_KeyDown">
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Header="{loc:Loc common.name}" Width="2*" SortMemberPath="Name">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate x:DataType="d:FileSystemEntryDto">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <icons:ExplorerIcon EntryType="{Binding Type}" FileName="{Binding Name}" Width="18" Height="18" />
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="{loc:Loc explorer.modified}" Binding="{Binding Modified, StringFormat='{}{0:yyyy/MM/dd HH:mm}'}" Width="*" />
+                    <DataGridTextColumn Header="{loc:Loc common.type}" Binding="{Binding Converter={StaticResource TypeConverter}}" Width="*" />
+                    <DataGridTextColumn Header="{loc:Loc explorer.size}" Binding="{Binding Converter={StaticResource SizeConverter}}" Width="*" />
+                </DataGrid.Columns>
+            </DataGrid>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</UserControl>

@@ -1,6 +1,6 @@
 # RelaxKonOS Explorer 模块设计
 
-> 内置文件管理器：UI 移植自 [Jaya File Manager](https://github.com/waliarubal/Jaya)（BSD-3-Clause），所有文件操作经 Server 端 REST API 执行，复用宿主 OS 用户/权限体系。
+> 桌面文件管理器：UI 移植自 [Jaya File Manager](https://github.com/waliarubal/Jaya)（BSD-3-Clause），所有文件操作经 Server 端 REST API 执行，复用宿主 OS 用户/权限体系。
 >
 > - Windows 11 体验优化的当前完成项、验证与后续 API 计划见 [`RelaxKonOS.Explorer.Progress.md`](./RelaxKonOS.Explorer.Progress.md)（2026-09-06）
 > - 架构原则见 [`RelaxKonOS.Architecture.md`](../architecture/RelaxKonOS.Architecture.md)
@@ -15,7 +15,7 @@
 
 受保护位置的读取提权有效期为 5 分钟，并绑定当前登录令牌与读取能力。文件夹的读取授权覆盖其子目录和文件，因此进入受保护文件夹后打开其中的图片无需重复输入管理员凭据；单个文件的授权仍只覆盖该文件。写入、删除等操作另行授权，退出登录会撤销读取授权。授权对话框明确说明文件夹范围与有效期。
 
-RemoteExplorer 是 RelaxKonOS 的内置文件管理器，用于浏览与操作**服务端宿主 OS** 的文件系统。
+RemoteExplorer 是 RelaxKonOS 的官方桌面文件管理器，用于浏览与操作**服务端宿主 OS** 的文件系统。
 
 - **架构归属**：§6.2 Remote Service Application —— UI 在 Client 本地渲染，文件 IO 在 Server 端执行。
 - **复用宿主 OS 权限**（project_memory 硬约束）：Server 以宿主 OS 进程身份执行 `System.IO`，复用宿主用户/权限，**不另建** RelaxKonOS ACL 系统。权限提升（sudo/UAC）后续接入（见 §7 后续）。
@@ -41,18 +41,16 @@ Explorer 的「云存储」复用服务端 `cloud-storage` 的连接、文件和
 - **DataGrid**：实际使用独立的 `Avalonia.Controls.DataGrid` 包；当前为可调整列宽的详细信息列表，并由 DataGrid 自身管理滚动。
 - **不引入** Jaya 原依赖：`AvaloniaUIRibbon`（不兼容 12.1）、`RestSharp`（去 UpdateService）、`Avalonia.ReactiveUI`、`Avalonia.Xaml.Behaviors`（旧 0.10 线，已弃用）。
 
-### 2.2 嵌入而非替换 Shell
+### 2.2 应用包与桌面宿主的分工
 
-`ExplorerMainView` 作为 `UserControl` 塞进 `RemoteWindow`，与 Notepad / Terminal 同构：
+安装后的 `RelaxKonOS.App.Explorer` 创建登录提示、主文件窗口和 `ExplorerMainView`。地址栏、标签、目录树、文件列表和图标视图、此电脑概览以及主窗口快捷键随包分发。应用通过 `IExplorerPackageWorkspace` 请求宿主建立工作区，并通过 SDK 的浏览模型契约绑定目录状态及文件命令。窗口仍由桌面 WindowManager 管理。当前窗口契约随 Explorer 1.0.1 分发，Standard 与 Developer 预装使用该版本作为最低要求。
+
+文件访问、独立选择器、云工作区及 App Installer 的宿主归属，统一见[桌面宿主保留职责](../architecture/RelaxKonOS.DesktopHostResponsibilities.md#各应用当前的宿主接入)。
 
 ```text
-ExplorerApp (RemoteApplicationBase)
-    |
-    AppContext.ShowWindow("RemoteExplorer", view)
-    |
-    WindowManager.Create → RemoteWindow
-    |
-    ExplorerMainView (UserControl)
+ExplorerPackageApp → SDK WindowService → RemoteWindow
+    └── ExplorerWorkspaceView（包内窗口编排和快捷键）
+        └── ExplorerMainView（包内文件浏览界面）
     ├── NavigationBar（后退/前进/向上/刷新 + 面包屑/可编辑地址 + 当前目录筛选）
     ├── CommandBar（新建/剪切/复制/粘贴/重命名/删除 + 排序 + 查看 + 更多操作）
     ├── StatusbarView（底部：状态文本 + 加载指示）
@@ -76,7 +74,7 @@ Jaya 原架构通过 `ServiceLocator` 反射扫描 `Jaya.Provider.*.dll` 加载�
 - `ServiceLocator` 反射加载 + `AppDomain.GetAssemblies` 扫描 → **删除**。
 - `IProviderService` 接口边界 → **替换为** `IExplorerClient`（typed HttpClient，直接调 Server REST API）。
 - 多账户模型（`AccountModelBase`）→ **删除**（单 provider 单宿主机，无需账户配置）。
-- `ViewModelLocator.AutoWireViewModel` 反射装配 → **替换为** `ExplorerApp.Activate` 中显式 `new ExplorerViewModel(client)` + DI。
+- `ViewModelLocator.AutoWireViewModel` 反射装配 → **替换为** 宿主 `ExplorerHostWorkspace.Open` 中显式构造 ViewModel 并注入文件客户端。
 
 ---
 
@@ -117,7 +115,7 @@ Jaya 原架构通过 `ServiceLocator` 反射扫描 `Jaya.Provider.*.dll` 加载�
 `IExplorerClient` 从 `IAuthSession` 取 `ServerUrl` + `Tokens.AccessToken`：
 
 - 不 mutate `HttpClient.BaseAddress`（每个请求用 `serverUrl` 构造绝对 URI，避免共享实例并发竞态——与 `IRelaxKonOsClient` 同模式）。
-- 未登录（`State != Authenticated`）调用抛 `InvalidOperationException`；`ExplorerApp.Activate` 在未登录时弹提示窗。
+- 未登录（`State != Authenticated`）调用抛 `InvalidOperationException`；`ExplorerPackageApp` 在未登录时显示提示窗。
 - 所有端点 `[Authorize]`，错误统一 RFC 7807 `ProblemDetails`（错误码在 `type` URI，无 `Errors` 字典——见 Protocol.md）。
 
 ---
@@ -189,16 +187,22 @@ app.MapFileEndpoints();   // 紧随 app.MapAuthEndpoints();
 ### 5.1 文件清单
 
 ```
+Applications/RelaxKonOS.App.Explorer/
+├── ExplorerPackageApp.cs          包入口与深链接
+├── ExplorerWorkspaceView.cs       主窗口编排与快捷键
+└── ExplorerMainView.axaml(.cs)     文件浏览主体、导航、标签和菜单
+
 Client/RelaxKonOS.Client/Apps/Explorer/
 ├── ExplorerPickerOptions.cs       可复用远端文件选择器配置（打开文件 / 选择文件夹、多选、通配符过滤）
-├── ExplorerApp.cs                 RemoteApplicationBase，Activate 创建 VM+View+Window，注入对话框回调
+├── ExplorerHostWorkspace.cs        组装认证后的共享浏览器及操作服务
+├── ExplorerPackageHostWorkspace.cs  授权后的 SDK 工作区入口
+├── ExplorerWindowPresentation.cs   已授权的窗口动作和包创建的浏览界面
 ├── IExplorerClient.cs             typed HttpClient 抽象
 ├── ExplorerClient.cs              实现：JWT from IAuthSession，绝对 URI，ProblemDetails → RelaxKonOsAuthException
 ├── ViewModels/
 │   └── ExplorerViewModel.cs       主 VM：合并 Jaya Explorer/Navigation/Addressbar/Toolbar/Statusbar VM；多根树 + 选中同步
 ├── Views/
-│   ├── ExplorerMainView.axaml     布局：Menu/Toolbar/Addressbar/Statusbar + Navigation Tree + Explorer Grid
-│   └── ExplorerMainView.axaml.cs  code-behind：地址栏回车/转到/双击进入
+│   └── ServerFilePickerView.axaml(.cs)  独立的服务器文件选择器
 ├── Dialogs/
 │   ├── TextInputDialogView.axaml(.cs)   通用文本输入对话框（新建文件夹/重命名/复制/移动目标）
 │   ├── TextInputDialogViewModel.cs
@@ -263,7 +267,7 @@ Nodes
 
 ### 5.3 对话框回调注入
 
-`ExplorerApp.WireDialogs` 将宿主能力注入 VM（仿 `NotepadApp` 的 `RequestTextAsync` 模式）：
+`ExplorerHostWorkspace.WireDialogs` 将宿主能力注入 VM（仿 `NotepadApp` 的 `RequestTextAsync` 模式）：
 
 | VM 属性 | 用途 | 实现 |
 |---------|------|------|
@@ -282,12 +286,7 @@ Nodes
 
 ### 5.4 Bootstrapper 注册
 
-```csharp
-services.AddHttpClient<RelaxKonOS.Client.Apps.Explorer.IExplorerClient, RelaxKonOS.Client.Apps.Explorer.ExplorerClient>();
-services.AddSingleton<IRemoteApplication, RelaxKonOS.Client.Apps.Explorer.ExplorerApp>();
-```
-
-`DesktopShellViewModel.PopulateDesktop()` 自动遍历所有 `IRemoteApplication`，Explorer 图标（📁）出现在桌面与开始菜单。
+桌面 Bootstrapper 注册文件客户端和 `IExplorerPackageWorkspace` 实现。外部应用上下文只向官方 Explorer 提供该工作区。安装器注册已安装的包，桌面与开始菜单从应用目录读取其入口。
 
 ---
 
@@ -333,7 +332,7 @@ services.AddSingleton<IRemoteApplication, RelaxKonOS.Client.Apps.Explorer.Explor
 
 1. **所有文件 IO 必须经 `IExplorerClient` → REST API**。客户端不得直接访问本地文件系统（上传/下载的本地源/目标除外，走 `StorageProvider`）。Server 端 IO 只在 `LocalFileService` 内。
 2. **复用宿主 OS 权限，不另建 ACL**（project_memory 硬约束）。Server 以进程身份执行 `System.IO`，权限不足返回 `access-denied`（403）。当前不做 sudo/UAC 提升。
-3. **JWT 复用 `IAuthSession`**：`IExplorerClient` 不持有独立凭据；未登录调 `ExplorerApp.Activate` 弹提示窗，不崩溃。
+3. **JWT 复用 `IAuthSession`**：`IExplorerClient` 不持有独立凭据；未登录时由应用包显示提示窗。
 4. **错误统一 RFC 7807**：Server `Results.Problem(..., type: "https://relaxkonos.app/problems/" + suffix)`；Client `ExplorerClient` 解析 `ProblemDetails` 抛 `RelaxKonOsAuthException`，VM catch 后写 `StatusText`。
 5. **路由常量共用 `FileApiRoutes`**：Server 注册与 Client 拼接 URL 必须用同一常量，禁止硬编码字符串。
 6. **DTO 用 `sealed record` + `[property: JsonPropertyName]`**（Protocol 约定），线协议用 `System.Text.Json`（`RelaxKonOsJsonOptions.Default`）。Jaya 配置模型（如未来引入 `PaneConfigModel`）保留 Newtonsoft，但不进入线协议。

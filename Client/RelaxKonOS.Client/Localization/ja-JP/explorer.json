@@ -107,7 +107,7 @@
         "explorer.delete_confirmation": "フォルダー「{0}」を削除しますか？\n中にあるすべての内容も再帰的に削除されます。",
         "explorer.delete_file_confirmation": "「{0}」を削除しますか？",
         "explorer.about_title": "ファイル エクスプローラーについて",
-        "explorer.about_message": "Remote Explorer v1.0.0\nUI は Jaya File Manager (BSD-3) をベースにしています。\nすべてのファイル操作は、ホスト OS のユーザーと権限を使用して Server REST API 経由で実行されます。",
+        "explorer.about_message": "Remote Explorer v1.0.1\nUI は Jaya File Manager (BSD-3) をベースにしています。\nすべてのファイル操作は、ホスト OS のユーザーと権限を使用して Server REST API 経由で実行されます。",
         "explorer.properties.general": "全般",
         "explorer.properties.created": "作成日時",
         "explorer.properties.accessed": "アクセス日時",

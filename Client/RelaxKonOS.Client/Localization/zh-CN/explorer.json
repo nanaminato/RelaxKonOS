@@ -107,7 +107,7 @@
         "explorer.delete_confirmation": "删除文件夹“{0}”？\n其中的所有内容都将被递归删除。",
         "explorer.delete_file_confirmation": "删除“{0}”？",
         "explorer.about_title": "关于文件资源管理器",
-        "explorer.about_message": "Remote Explorer v1.0.0\n界面改编自 Jaya File Manager (BSD-3)。\n所有文件操作均通过 Server REST API 执行，并使用主机操作系统用户的身份和权限。",
+        "explorer.about_message": "Remote Explorer v1.0.1\n界面改编自 Jaya File Manager (BSD-3)。\n所有文件操作均通过 Server REST API 执行，并使用主机操作系统用户的身份和权限。",
         "explorer.properties.general": "常规",
         "explorer.properties.created": "创建时间",
         "explorer.properties.accessed": "访问时间",

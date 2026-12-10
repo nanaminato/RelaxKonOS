@@ -2,7 +2,7 @@
   "id": "relaxkonos.explorer",
   "displayName": "RemoteExplorer",
   "description": "Remote file manager",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.Explorer.dll",
   "entryType": "RelaxKonOS.App.Explorer.ExplorerPackageApp",

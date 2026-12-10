@@ -4,30 +4,29 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
-using RelaxKonOS.Client.Apps.Explorer.Models;
-using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Protocol.Files;
 
-namespace RelaxKonOS.Client.Apps.Explorer.Views;
+namespace RelaxKonOS.App.Explorer;
 
 /// <summary>Responsive This PC overview. Capacity is never inferred from file listings.</summary>
-internal sealed class ComputerOverviewView : ScrollViewer
+public sealed class ComputerOverviewView : ScrollViewer
 {
-    public event Action<ComputerDriveCard>? OpenRequested;
+    internal event Action<ComputerDriveCard>? OpenRequested;
     public ComputerOverviewView() { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled; }
 
-    public void Update(IEnumerable<FileSystemEntryDto> drives, IEnumerable<CloudConnectionDto> accounts)
+    public void Update(IEnumerable<FileSystemEntryDto> drives, IEnumerable<CloudConnectionDto> accounts,
+        Func<string, string> localize, Func<FileSystemEntryDto, string> formatCapacity)
     {
         var sections = new StackPanel { Margin = new Thickness(20), Spacing = 18 };
-        AddSection(sections, "explorer.devices_drives", drives.Where(d => d.Type == FileSystemEntryType.Drive).Select(ComputerDriveCard.Local).ToArray());
-        AddSection(sections, "explorer.cloud.title", accounts.Select(ComputerDriveCard.Cloud).ToArray());
+        AddSection(sections, "explorer.devices_drives", drives.Where(d => d.Type == FileSystemEntryType.Drive).Select(drive => ComputerDriveCard.Local(drive, localize, formatCapacity)).ToArray(), localize);
+        AddSection(sections, "explorer.cloud.title", accounts.Select(account => ComputerDriveCard.Cloud(account, localize)).ToArray(), localize);
         Content = sections;
     }
 
-    private void AddSection(StackPanel parent, string title, IReadOnlyList<ComputerDriveCard> cards)
+    private void AddSection(StackPanel parent, string title, IReadOnlyList<ComputerDriveCard> cards, Func<string, string> localize)
     {
         if (cards.Count == 0) return;
-        parent.Children.Add(new TextBlock { Text = LocalizedText.Get(title), FontSize = 17, FontWeight = FontWeight.SemiBold });
+        parent.Children.Add(new TextBlock { Text = localize(title), FontSize = 17, FontWeight = FontWeight.SemiBold });
         var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
         foreach (var card in cards)
         {

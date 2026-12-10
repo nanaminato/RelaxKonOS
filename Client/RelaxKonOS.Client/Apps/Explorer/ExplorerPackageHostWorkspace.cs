@@ -1,4 +1,3 @@
-using Avalonia.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Localization;
@@ -12,9 +11,10 @@ internal sealed class ExplorerPackageHostWorkspace(IServiceProvider services) : 
 {
     private readonly ExplorerHostWorkspace _workspace = new();
 
-    public ManagedWindow? Open(string? initialPath, Func<string, Control, ManagedWindow> showWindow) =>
+    public ManagedWindow? Open(string? initialPath, Func<IExplorerBrowserModel, IExplorerBrowserView> createBrowser,
+            Func<string, IExplorerWindowPresentation, ManagedWindow> showWindow) =>
         _workspace.Open(new AppContext(new AppId("relaxkonos.explorer"), services.GetRequiredService<IWindowManager>(), services),
-            initialPath, showWindow);
+            initialPath, createBrowser, showWindow);
 
     public bool TryNavigate(ManagedWindow window, string path) => _workspace.TryNavigate(window, path);
 

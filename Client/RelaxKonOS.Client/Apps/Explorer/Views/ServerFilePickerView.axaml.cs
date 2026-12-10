@@ -1,0 +1,88 @@
+using Avalonia.Controls;
+using System.ComponentModel;
+using RelaxKonOS.Client.Apps.Explorer.Converters;
+using RelaxKonOS.UI.FileBrowser;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using RelaxKonOS.Client.Apps.Explorer.ViewModels;
+using RelaxKonOS.Protocol.Files;
+
+namespace RelaxKonOS.Client.Apps.Explorer.Views;
+
+/// <summary>Host file selection UI. Its model owns selection, filtering and navigation policy.</summary>
+public sealed partial class ServerFilePickerView : UserControl
+{
+    private readonly FileBrowserPresentation _presentation;
+    private ExplorerViewModel? _model;
+
+    public ServerFilePickerView()
+    {
+        InitializeComponent();
+        _presentation = new FileBrowserPresentation(FileList, EntriesTable, () => _model is { IsBusy: false },
+            entry => entry is FileSystemEntryDto { Type: FileSystemEntryType.Drive } drive
+                ? EntrySizeToStringConverter.FormatDriveCapacity(drive) : null);
+        _presentation.Items.DoubleTapped += Entries_DoubleTapped;
+        _presentation.Items.KeyDown += Entries_KeyDown;
+        AttachedToVisualTree += (_, _) => AttachModel(DataContext as ExplorerViewModel);
+        DetachedFromVisualTree += (_, _) => AttachModel(null);
+        DataContextChanged += (_, _) =>
+        {
+            if (this.IsAttachedToVisualTree()) AttachModel(DataContext as ExplorerViewModel);
+        };
+    }
+
+    private void AttachModel(ExplorerViewModel? model)
+    {
+        if (ReferenceEquals(_model, model)) return;
+        if (_model is not null) _model.PropertyChanged -= ModelChanged;
+        _model = model;
+        if (model is null) return;
+        model.PropertyChanged += ModelChanged;
+        _presentation.SetMode(model.ViewMode);
+    }
+
+    private void ModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ExplorerViewModel.ViewMode) && _model is { } model)
+            _presentation.SetMode(model.ViewMode);
+    }
+
+    private void Address_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not ExplorerViewModel model || sender is not TextBox address) return;
+        if (e.Key == Key.Enter)
+        {
+            _ = model.AddressbarGoAsync(address.Text);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            model.CancelAddressEdit();
+            e.Handled = true;
+        }
+    }
+
+    private void Entries_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is ExplorerViewModel model && sender is DataGrid grid)
+            model.UpdatePickerSelection(grid.SelectedItems?.Cast<object>() ?? []);
+    }
+
+    private void Entries_DoubleTapped(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is ExplorerViewModel { IsBusy: false } model && e.Source is Control origin
+            && origin.GetSelfAndVisualAncestors().OfType<Control>()
+                .FirstOrDefault(control => control is DataGridRow or ListBoxItem)?.DataContext is FileSystemEntryDto entry)
+            _ = model.InvokeEntryAsync(entry);
+    }
+
+    private void Entries_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && DataContext is ExplorerViewModel { IsBusy: false, SelectedEntry: { } entry } model)
+        {
+            _ = model.InvokeEntryAsync(entry);
+            e.Handled = true;
+        }
+    }
+}

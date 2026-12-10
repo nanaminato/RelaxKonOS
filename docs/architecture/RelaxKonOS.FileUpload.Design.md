@@ -524,7 +524,7 @@ CommitAsync() → POST .../commit（带 sha256 时先本地算）
 | `Apps/Explorer/Uploads/ExplorerUploadChannel.cs`（新） | 实现：固定长度流式分片、`Upload-Offset` 头、问题码与权威偏移的解析 |
 | `Apps/Explorer/Uploads/LargeFileUploader.cs`（新） | 编排器（§5.2）；分片停滞看门狗、重试预算、`Reconciling` 上报都在这里 |
 | `Apps/Explorer/Uploads/UploadResumeJournal.cs`（新） | 续传日志（§5.3） |
-| `Apps/Explorer/ExplorerApp.cs` | 把 `ILargeFileUploader` 注入 `ExplorerViewModel`；解析不到时全部退回单发路由（仍可传，只是传不了大文件） |
+| `Apps/Explorer/ExplorerHostWorkspace.cs` | 把 `ILargeFileUploader` 注入 `ExplorerViewModel`；解析不到时全部退回单发路由（仍可传，只是传不了大文件） |
 | `Apps/Explorer/ViewModels/ExplorerViewModel.cs` | `UploadSourcesAsync` 的两条分支（有/无操作中心）都改为"按阈值分派到单发或编排器"；进度合成改为 §5.4 口径 |
 | `Localization/{zh-CN,en-US,ja-JP}/explorer.json` | 新增 `explorer.status.upload_reconciling`；三语键集保持一致 |
 | **未改动** | `Apps/Explorer/IExplorerClient.cs` / `ExplorerClient.cs` 的单发路由契约不变（它本来就接收 `fileName`）；`AuthenticatedHttpHandler` 行为不变——`UploadAuthenticationHandler` 的注释写明"上传通道禁止缓冲正文"的原因 |

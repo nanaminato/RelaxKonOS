@@ -1,4 +1,4 @@
-using RelaxKonOS.Client.Apps.Explorer.Converters;
+using RelaxKonOS.AppSDK;
 using RelaxKonOS.UI.FileBrowser;
 using System.ComponentModel;
 using RelaxKonOS.WindowManager;
@@ -8,13 +8,11 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using RelaxKonOS.Client.Apps.Explorer.Models;
-using RelaxKonOS.Client.Apps.Explorer.ViewModels;
 using RelaxKonOS.Protocol.Files;
 
-namespace RelaxKonOS.Client.Apps.Explorer.Views;
+namespace RelaxKonOS.App.Explorer;
 
-public partial class ExplorerMainView : UserControl
+public partial class ExplorerMainView : UserControl, IExplorerBrowserView
 {
     public static readonly StyledProperty<double> EntriesTableWidthProperty =
         AvaloniaProperty.Register<ExplorerMainView, double>(nameof(EntriesTableWidth));
@@ -29,7 +27,7 @@ public partial class ExplorerMainView : UserControl
         private set => SetValue(TabContentWidthProperty, value);
     }
 
-    private sealed record ExplorerDragPayload(ExplorerViewModel Source, IReadOnlyList<FileSystemEntryDto> Entries);
+    private sealed record ExplorerDragPayload(IExplorerBrowserModel Source, IReadOnlyList<FileSystemEntryDto> Entries);
     private static readonly DataFormat<ExplorerDragPayload> ExplorerEntriesFormat =
         DataFormat.CreateInProcessFormat<ExplorerDragPayload>("relaxkonos/explorer-entries");
     private const double MinimumDragDistance = 5;
@@ -52,7 +50,7 @@ public partial class ExplorerMainView : UserControl
     private bool _toggleSelectionOnRelease;
     private Point _dragStart;
     private readonly ContextMenu? _entryContextMenu;
-    private ExplorerViewModel? _attachedViewModel;
+    private IExplorerBrowserModel? _attachedViewModel;
     private DataGridColumnHeader? _pressedSortHeader;
     private double _pressedSortHeaderWidth;
     private readonly Flyout _searchFlyout;
@@ -70,10 +68,10 @@ public partial class ExplorerMainView : UserControl
 
     private void UpdateComputerOverview()
     {
-        var show = ViewModel is { AddressbarPath: null, IsPickerMode: false } && !CloudBrowser.IsVisible;
+        var show = ViewModel is { AddressbarPath: null } && !CloudBrowser.IsVisible;
         _computerOverview.IsVisible = show;
         EntriesScrollViewer.IsVisible = !show && !CloudBrowser.IsVisible;
-        if (show) _computerOverview.Update(ViewModel!.Entries, _cloudAccounts);
+        if (show) _computerOverview.Update(ViewModel!.Entries, _cloudAccounts, Localize, ViewModel.FormatDriveCapacity);
     }
 
     private void ComputerEntriesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
@@ -83,30 +81,17 @@ public partial class ExplorerMainView : UserControl
         if (ViewModel is { IsBusy: false }) UpdateComputerOverview();
     }
 
-    private ExplorerClient? _cloudClient;
+    private Func<Guid?, Task>? _openCloud;
     private bool _hasCloudStorage;
-    internal void ConfigureCloudTransfers(Func<ExplorerPickerOptions, Task<string[]?>> pickHostFiles,
-        Func<StartFileOperationRequest, Action<FileOperationDto>, Action?, Task> submit)
+
+    public Control ContentControl => this;
+    public bool IsCloudStorageOpen => CloudBrowser.IsVisible;
+
+    public void SetCloudBrowser(Control browser, Func<Guid?, Task> open)
     {
-        CloudBrowser.PickHostFiles = pickHostFiles;
-        CloudBrowser.SubmitTransfer = submit;
+        CloudBrowser.Content = browser;
+        _openCloud = open;
     }
-
-    internal event Action<ExplorerClient, CloudConnectionDto?, bool>? CloudConfigurationRequested;
-    internal event Action? CloudSessionReset;
-
-    internal void CloudConnectionSaved(Guid id, CancellationToken ct)
-    {
-        if (_cloudClient is not { } client) return;
-        if (CloudBrowser.IsVisible) _ = CloudBrowser.ConnectionSavedAsync(id);
-        else
-        {
-            CloudBrowser.InvalidateConnection(id);
-            _ = DiscoverCloudStorageAsync(client, ct);
-        }
-    }
-
-    internal bool IsCloudStorageOpen => CloudBrowser.IsVisible;
 
     private void UpdateCloudStorageEntry()
     {
@@ -120,64 +105,41 @@ public partial class ExplorerMainView : UserControl
     /// One projection for every surface that lists cloud accounts: the rail, the overview cards
     /// and the group header's count all read the same rebuilt rows.
     /// </summary>
-    private void ApplyCloudAccounts(IReadOnlyList<CloudConnectionDto>? sources)
+    public void SetCloudAccounts(IReadOnlyList<CloudConnectionDto>? sources)
     {
-        CloudRoots.ItemsSource = sources?.Select(item => new CloudAccountRow(item)).ToArray();
+        _hasCloudStorage = sources is not null;
+        CloudRoots.ItemsSource = sources?.Select(item => new CloudAccountPresentation(item.Id, item.Name, item.Protocol,
+            ViewModel?.CloudProviderName(item.Protocol) ?? item.Protocol,
+            Localize(item.CanWrite ? "explorer.cloud.access_readwrite" : "explorer.cloud.access_readonly"))).ToArray();
         CloudRootCount.Text = sources is { Count: > 0 } ? sources.Count.ToString() : "";
         _cloudAccounts = sources?.ToArray() ?? [];
         UpdateComputerOverview();
         UpdateCloudStorageEntry();
     }
 
-    internal async Task DiscoverCloudStorageAsync(ExplorerClient client, CancellationToken ct)
-    {
-        _cloudClient = client;
-        try
-        {
-            var sources = await client.CloudConnectionsAsync(ct);
-            if (ct.IsCancellationRequested) return;
-            _hasCloudStorage = sources is not null;
-            ApplyCloudAccounts(sources);
-        }
-        catch (Exception error) when (error is HttpRequestException or IOException or InvalidOperationException
-            or Services.Auth.RelaxKonOsAuthException or System.Text.Json.JsonException or OperationCanceledException)
-        {
-            if (ct.IsCancellationRequested) return;
-            _hasCloudStorage = false;
-            ApplyCloudAccounts(null);
-        }
-    }
-
-    internal void ResetCloudStorage()
-    {
-        CloudSessionReset?.Invoke();
-        CloudBrowser.Reset();
-        _cloudClient = null;
-        _hasCloudStorage = false;
-        ApplyCloudAccounts(null);
-        CloseCloudStorage();
-    }
+    private sealed record CloudAccountPresentation(Guid Id, string Name, string Protocol, string KindText, string AccessText);
+    private string Localize(string key) => ViewModel?.Localize(key) ?? key;
 
     private async void CloudStorage_Click(object? sender, RoutedEventArgs e) => await OpenCloudStorageAsync(null);
 
     private async void CloudRoot_Click(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: CloudAccountRow account }) await OpenCloudStorageAsync(account.Id);
+        if (sender is Button { Tag: CloudAccountPresentation account }) await OpenCloudStorageAsync(account.Id);
     }
 
     private async Task OpenCloudStorageAsync(Guid? connection)
     {
-        if (_cloudClient is not { } client) return;
+        if (_openCloud is null) return;
         CloudBrowser.IsVisible = true;
         EntriesScrollViewer.IsVisible = false;
         _computerOverview.IsVisible = false;
         NavigationTree.IsHitTestVisible = false;
         HeaderHost.IsEnabled = false;
         NavigationToolbar.IsVisible = CommandToolbar.IsVisible = HostStatusBar.IsVisible = false;
-        await CloudBrowser.OpenAsync(client, connection);
+        await _openCloud(connection);
     }
 
-    private void CloseCloudStorage()
+    public void CloseCloudStorage()
     {
         CloudBrowser.IsVisible = false;
         UpdateComputerOverview();
@@ -197,14 +159,6 @@ public partial class ExplorerMainView : UserControl
             if (card.ConnectionId is { } id) await OpenCloudStorageAsync(id);
             else if (card.Path is { } path) await vm.NavigateToAsync(path);
         };
-        CloudBrowser.ConfigurationRequested += (source, rejected) =>
-        {
-            if (_cloudClient is { } client) CloudConfigurationRequested?.Invoke(client, source, rejected);
-        };
-        CloudBrowser.CloseRequested += (_, _) => CloseCloudStorage();
-        CloudBrowser.ConnectionsChanged += ApplyCloudAccounts;
-        CloudBrowser.ConfirmRevokeAsync = (title, message, label) =>
-            ViewModel?.RequestConfirmAsync?.Invoke(title, message, label) ?? Task.FromResult(false);
         FileContentGrid.SizeChanged += (_, _) => UpdateCloudStorageEntry();
         TabScroller.ScrollChanged += (_, _) => UpdateTabScrollMarks();
         BreadcrumbScroll.SizeChanged += (_, _) => ScrollBreadcrumbsToLocation();
@@ -218,7 +172,7 @@ public partial class ExplorerMainView : UserControl
         _entryContextMenu = EntriesGrid.ContextMenu;
         _presentation = new FileBrowserPresentation(EntriesScrollViewer, EntriesGrid, () => ViewModel is { IsBusy: false },
             entry => entry is FileSystemEntryDto { Type: FileSystemEntryType.Drive } drive
-                ? EntrySizeToStringConverter.FormatDriveCapacity(drive) : null);
+                ? ViewModel?.FormatDriveCapacity(drive) : null);
         _presentation.Items.AddHandler(PointerPressedEvent, EntriesGrid_PointerPressed, RoutingStrategies.Tunnel);
         _presentation.Items.PointerMoved += EntriesGrid_PointerMoved;
         _presentation.Items.PointerReleased += EntriesGrid_PointerReleased;
@@ -246,7 +200,7 @@ public partial class ExplorerMainView : UserControl
     {
         // The view model's tab list is the authority: a ListBox applies items a beat behind a
         // collection change, and dividing the row by a stale count would leave the last tab short.
-        var count = ViewModel?.Tabs.Count ?? FolderTabs.ItemCount;
+        var count = ViewModel?.HistoryTabs.Cast<object>().Count() ?? FolderTabs.ItemCount;
         // The share is floored: item measurement rounds every tab up to whole pixels, so a share
         // taken from an unrounded division would push the last tab past the edge of the row.
         TabContentWidth = count > 0 && available > 0
@@ -274,7 +228,7 @@ public partial class ExplorerMainView : UserControl
         var viewport = TabScroller.Viewport.Width;
         if (extent <= viewport || container.TranslatePoint(default, TabScroller) is not { } origin) return;
         var offset = TabScroller.Offset.X;
-        if (ReferenceEquals(tab, ViewModel?.Tabs.LastOrDefault())) offset = extent - viewport;
+        if (ReferenceEquals(tab, ViewModel?.HistoryTabs.Cast<object>().LastOrDefault())) offset = extent - viewport;
         else if (origin.X < 0) offset += origin.X;
         else if (origin.X + container.Bounds.Width > viewport) offset += origin.X + container.Bounds.Width - viewport;
         TabScroller.Offset = TabScroller.Offset.WithX(Math.Clamp(offset, 0, extent - viewport));
@@ -285,7 +239,7 @@ public partial class ExplorerMainView : UserControl
     private void TabScrollRight_Click(object? sender, RoutedEventArgs e) => ScrollTabsBy(1);
 
     /// <summary>Scrolls the strip by whole tabs; reports whether it actually moved.</summary>
-    internal bool ScrollTabsBy(int direction)
+    public bool ScrollTabsBy(int direction)
     {
         var range = TabScroller.Extent.Width - TabScroller.Viewport.Width;
         if (range <= 0) return false;
@@ -311,7 +265,7 @@ public partial class ExplorerMainView : UserControl
 
     public void AttachWindowHeader(ManagedWindow window)
     {
-        if (ViewModel?.IsPickerMode != false) return;
+        if (ViewModel is null) return;
         HeaderTabs.DataContext = DataContext;
         NavigationToolbar.DataContext = DataContext;
         HeaderHost.Children.Clear();
@@ -337,7 +291,7 @@ public partial class ExplorerMainView : UserControl
         RenameAction.IsVisible = DeleteAction.IsVisible = width >= 760;
         CutAction.IsVisible = CopyAction.IsVisible = PasteAction.IsVisible = width >= 620;
         EditingDivider.IsVisible = width >= 620;
-        ViewDivider.IsVisible = ViewModel?.IsPickerMode != true && width >= 480;
+        ViewDivider.IsVisible = width >= 480;
         var labels = width >= 480;
         NewFolderLabel.IsVisible = SortLabel.IsVisible = ViewLabel.IsVisible = labels;
         SortChevron.IsVisible = ViewChevron.IsVisible = labels;
@@ -348,10 +302,10 @@ public partial class ExplorerMainView : UserControl
         // However the active location changed — the user, a shortcut, or the view model itself —
         // the tab that names it has to end up visible.
         Dispatcher.UIThread.Post(ScrollActiveTabIntoView, DispatcherPriority.Background);
-        if (ViewModel is not { } vm || FolderTabs.SelectedItem is not ExplorerTab tab
-            || ReferenceEquals(tab, vm.ActiveTab)) return;
-        await vm.SwitchTabAsync(tab);
-        FolderTabs.SetCurrentValue(ListBox.SelectedItemProperty, vm.ActiveTab);
+        if (ViewModel is not { } vm || FolderTabs.SelectedItem is not { } tab
+            || ReferenceEquals(tab, vm.SelectedTab)) return;
+        await vm.SelectTabAsync(tab);
+        FolderTabs.SetCurrentValue(ListBox.SelectedItemProperty, vm.SelectedTab);
         Dispatcher.UIThread.Post(ScrollActiveTabIntoView, DispatcherPriority.Background);
     }
 
@@ -368,10 +322,14 @@ public partial class ExplorerMainView : UserControl
         {
             _attachedViewModel.RequestRenameFocus = null;
             _attachedViewModel.PropertyChanged -= ViewModel_PropertyChanged;
-            _attachedViewModel.Tabs.CollectionChanged -= TabsChanged;
+            _attachedViewModel.TabChanges.CollectionChanged -= TabsChanged;
             _attachedViewModel.Entries.CollectionChanged -= ComputerEntriesChanged;
         }
         _attachedViewModel = ViewModel;
+        ((EntryTextConverter)Resources["SizeConverter"]!).Model = ViewModel;
+        ((EntryTextConverter)Resources["TypeTextConverter"]!).Model = ViewModel;
+        ((EntryIsEditingConverter)Resources["EntryIsEditingConverter"]!).Model = ViewModel;
+        ((CutEntryOpacityConverter)Resources["CutEntryOpacityConverter"]!).Model = ViewModel;
         CompactSearchBox.DataContext = DataContext;
         if (_attachedViewModel is not null)
         {
@@ -379,7 +337,7 @@ public partial class ExplorerMainView : UserControl
             _attachedViewModel.PropertyChanged += ViewModel_PropertyChanged;
             // Every tab that arrives or leaves re-divides the row, so the share is recomputed from
             // the tab count rather than from the strip's own size.
-            _attachedViewModel.Tabs.CollectionChanged += TabsChanged;
+            _attachedViewModel.TabChanges.CollectionChanged += TabsChanged;
             _attachedViewModel.Entries.CollectionChanged += ComputerEntriesChanged;
             UpdateComputerOverview();
             _presentation.SetMode(_attachedViewModel.ViewMode);
@@ -399,7 +357,7 @@ public partial class ExplorerMainView : UserControl
 
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ExplorerViewModel.IsBusy) && ViewModel is { IsBusy: false })
+        if (e.PropertyName == nameof(IExplorerBrowserModel.IsBusy) && ViewModel is { IsBusy: false })
             Dispatcher.UIThread.Post(() =>
             {
                 if (ViewModel is not { IsBusy: false }
@@ -413,13 +371,13 @@ public partial class ExplorerMainView : UserControl
                     else _presentation.Focus();
                 }
             }, DispatcherPriority.Loaded);
-        if (e.PropertyName is nameof(ExplorerViewModel.AddressbarPath) or nameof(ExplorerViewModel.IsBusy)) UpdateComputerOverview();
+        if (e.PropertyName is nameof(IExplorerBrowserModel.AddressbarPath) or nameof(IExplorerBrowserModel.IsBusy)) UpdateComputerOverview();
         switch (e.PropertyName)
         {
-            case nameof(ExplorerViewModel.AddressbarPath):
+            case nameof(IExplorerBrowserModel.AddressbarPath):
                 ScrollBreadcrumbsToLocation();
                 break;
-            case nameof(ExplorerViewModel.ViewMode) when ViewModel is { } vm:
+            case nameof(IExplorerBrowserModel.ViewMode) when ViewModel is { } vm:
                 _presentation.SetMode(vm.ViewMode);
                 break;
         }
@@ -503,14 +461,14 @@ public partial class ExplorerMainView : UserControl
                 vm.GoBackCommand.Execute(null);
                 e.Handled = true;
                 break;
-            case Key.A when e.KeyModifiers == KeyModifiers.Control && vm.EntrySelectionMode == DataGridSelectionMode.Extended:
+            case Key.A when e.KeyModifiers == KeyModifiers.Control && vm.AllowsMultipleSelection:
                 EntriesGrid.SelectAll();
                 e.Handled = true;
                 break;
         }
     }
 
-    private ExplorerViewModel? ViewModel => DataContext as ExplorerViewModel;
+    private IExplorerBrowserModel? ViewModel => DataContext as IExplorerBrowserModel;
 
     /// <summary>地址栏回车跳转。</summary>
     private void AddressBox_KeyDown(object? sender, KeyEventArgs e)
@@ -548,7 +506,7 @@ public partial class ExplorerMainView : UserControl
         _pressedSortHeader = null;
         if (!e.GetCurrentPoint(EntriesGrid).Properties.IsLeftButtonPressed) return;
         var header = FindVisualAncestor<DataGridColumnHeader>(e.Source);
-        if (header is not null && SortFieldForHeader(header).HasValue)
+        if (header is not null && SortFieldForHeader(header) is not null)
         {
             _pressedSortHeader = header;
             _pressedSortHeaderWidth = header.Bounds.Width;
@@ -563,7 +521,7 @@ public partial class ExplorerMainView : UserControl
         // A drag on the column divider changes the column width; it must not also sort.
         if (Math.Abs(pressedHeader.Bounds.Width - _pressedSortHeaderWidth) >= 0.1) return;
         if (SortFieldForHeader(pressedHeader) is { } field && ViewModel is { IsBusy: false } vm)
-            vm.SortBy(field);
+            vm.SortByColumn(field);
     }
 
     private void EntriesGrid_PointerPressed(object? sender, PointerPressedEventArgs e)
@@ -661,9 +619,9 @@ public partial class ExplorerMainView : UserControl
         e.DragEffects = DropEffect(e);
         e.Handled = true;
         if (ViewModel is not { } vm) return;
-        var result = await vm.TransferEntriesToDirectoryAsync(payload.Entries, targetDirectory, copy);
-        if (!copy && result?.Completed.Count > 0 && !ReferenceEquals(payload.Source, vm) && !payload.Source.IsBusy)
-            await payload.Source.RefreshCommand.ExecuteAsync(null);
+        var result = await vm.TransferAsync(payload.Entries, targetDirectory, copy);
+        if (!copy && result && !ReferenceEquals(payload.Source, vm) && !payload.Source.IsBusy)
+            await payload.Source.RefreshAfterDropAsync();
     }
 
     private bool TryGetDrop(DragEventArgs e, out ExplorerDragPayload payload, out string targetDirectory)
@@ -720,13 +678,13 @@ public partial class ExplorerMainView : UserControl
         return null;
     }
 
-    private ExplorerSortField? SortFieldForHeader(DataGridColumnHeader header)
+    private string? SortFieldForHeader(DataGridColumnHeader header)
     {
         if (ViewModel is not { } vm || header.Content is not string text) return null;
-        if (text == vm.NameColumnHeader) return ExplorerSortField.Name;
-        if (text == vm.ModifiedColumnHeader) return ExplorerSortField.Modified;
-        if (text == vm.TypeColumnHeader) return ExplorerSortField.Type;
-        return text == vm.SizeColumnHeader ? ExplorerSortField.Size : null;
+        if (text == vm.NameColumnHeader) return "Name";
+        if (text == vm.ModifiedColumnHeader) return "Modified";
+        if (text == vm.TypeColumnHeader) return "Type";
+        return text == vm.SizeColumnHeader ? "Size" : null;
     }
 
     private static bool IsWithinTextBox(object? source)
@@ -790,7 +748,7 @@ public partial class ExplorerMainView : UserControl
             await CommitRenameFromEditorAsync(vm, entry, editor);
     }
 
-    private async Task CommitRenameFromEditorAsync(ExplorerViewModel vm, FileSystemEntryDto entry, TextBox editor)
+    private async Task CommitRenameFromEditorAsync(IExplorerBrowserModel vm, FileSystemEntryDto entry, TextBox editor)
     {
         if (!ReferenceEquals(vm.EditingEntry, entry)) return;
         if (await vm.CommitRenameAsync())

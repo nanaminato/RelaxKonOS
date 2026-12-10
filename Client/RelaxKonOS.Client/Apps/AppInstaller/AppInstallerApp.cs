@@ -75,7 +75,7 @@ public sealed class AppInstallerApp : RemoteApplicationBase, IFileOpenApplicatio
                     CancelAction = dialog.Cancel,
                 };
                 _ = picker.LoadRootAsync();
-                return new ExplorerMainView { DataContext = picker };
+                return new ServerFilePickerView { DataContext = picker };
             }, GetPickerBounds(window));
             return result ?? [];
         };

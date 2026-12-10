@@ -1,4 +1,8 @@
 using RelaxKonOS.Settings.Contracts;
+using RelaxKonOS.Client.Apps.AppInstaller;
+using RelaxKonOS.Client.Apps.AppInstaller.ViewModels;
+using RelaxKonOS.Client.Services.Installation;
+using RelaxKonOS.ManagedRuntimes.Catalog;
 using RelaxKonOS.UI.ServerInstallation;
 using RelaxKonOS.Protocol.TaskOrchestration;
 using RelaxKonOS.App.ComponentCenter;
@@ -871,15 +875,46 @@ internal static class SettingsWindowChecks
     private static void CheckExplorerPackage(string source, RelaxKonOS.WindowManager.WindowManager windows,
         ApplicationManager applications, ExternalAppContextFactory factory, SettingsWindowSession auth)
     {
-        var drive = new RelaxKonOS.Client.Services.VirtualSystemDrive.VirtualSystemDrive(
-            Path.Combine(Path.GetTempPath(), "rk-explorer-package-" + Guid.NewGuid().ToString("N")));
+        var tempRoot = Path.Combine(Path.GetTempPath(), "rk-explorer-package-" + Guid.NewGuid().ToString("N"));
+        var drive = new RelaxKonOS.Client.Services.VirtualSystemDrive.VirtualSystemDrive(Path.Combine(tempRoot, "drive"));
+        using var offline = new HttpClient(new NoSettingsNetwork());
         var packages = new DeveloperPackageManager(applications, factory, windows, new RoappCatalogChecks.Permissions(),
-            new RoappCatalogChecks.Diagnostics(), drive, source);
+            new RoappCatalogChecks.Diagnostics(), drive, source, offline);
         const string id = "relaxkonos.explorer";
         var path = Path.Combine(source, id + ".roapp");
-        var install = InstallAsync();
+        Check(!applications.IsRegistered(new AppId(id)) && packages.FindInstalled(id) is null,
+            "The local install regression must start without Explorer.");
+        var hostAssembly = typeof(AppInstallerApp).Assembly;
+        Check(!hostAssembly.GetReferencedAssemblies().Any(reference => reference.Name == "RelaxKonOS.App.Explorer")
+            && typeof(RelaxKonOS.Client.Apps.Explorer.Views.ServerFilePickerView).Assembly == hostAssembly,
+            "The shared file picker must ship in the host independently of Explorer.");
+        using var catalog = new ComponentCatalogSourceStore(Path.Combine(tempRoot, "trust"), "explorer-test");
+        using var installerServices = new ServiceCollection()
+            .AddSingleton(new AppPackageInstallerService(packages,
+                DispatchProxy.Create<IExplorerClient, UnusedPreviewServices>(), catalog))
+            .BuildServiceProvider();
+        var installer = new AppInstallerApp();
+        applications.RegisterBuiltIn(installer);
+        installer.Activate(new RelaxKonOS.AppSDK.AppContext(installer.Manifest.Id, windows, installerServices));
+        var installerWindow = windows.Windows.Single();
+        var review = (AppInstallerViewModel)((Control)installerWindow.View.Content!).DataContext!;
+        Check(review.RequestLocalPackagesAsync is not null, "App Installer did not wire a local file picker.");
+        // Headless input substitutes only the path returned by the desktop storage picker.
+        review.RequestLocalPackagesAsync = () => Task.FromResult<IReadOnlyList<string>>([path]);
+        review.ShowMessageAsync = (title, message) => throw new InvalidOperationException($"{title} {message}");
+        PumpUntil(() => !review.IsBusy);
+        var choose = review.ChooseLocalCommand.ExecuteAsync(null);
+        PumpUntil(() => choose.IsCompleted);
+        choose.GetAwaiter().GetResult();
+        Check(review.CurrentPackage?.Manifest.Id == id && !applications.IsRegistered(new AppId(id)),
+            "Local selection should review the archive before installation.");
+        var install = review.InstallCommand.ExecuteAsync(null);
         PumpUntil(() => install.IsCompleted);
         install.GetAwaiter().GetResult();
+        Check(packages.InstalledRecords.Any(record => record.Id == id && record.Origin == PackageOrigin.OfficialDistribution)
+            && applications.IsRegistered(new AppId(id)), "App Installer did not install the selected local archive.");
+        windows.ForceClose(installerWindow);
+        Console.WriteLine("PASS: built-in App Installer reviews and installs a local archive with Explorer absent.");
         try
         {
             var result = applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.ExplorerPath("/documents")));
@@ -893,16 +928,26 @@ internal static class SettingsWindowChecks
                 "The installed Explorer must open one package-owned sign-in window.");
             Check(applications.Activate(new AppActivationRequest(new Uri("relaxkonos://explorer/open?path=%2Fa&path=%2Fb"))).Status
                 == AppActivationStatus.RouteNotFound, "Explorer accepted an ambiguous directory route.");
+            var packageAssembly = window.View.Content!.GetType().Assembly;
             windows.ForceClose(window);
             auth.State = AuthSessionState.Authenticated;
             const string directoryPath = "/documents/project files";
             Check(applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.ExplorerPath(directoryPath))).IsAccepted,
                 "Installed Explorer did not accept an authenticated directory route.");
-            PumpUntil(() => windows.Windows.Any(item => item.View.Content is Control { DataContext: ExplorerViewModel }));
-            var explorer = (ExplorerViewModel)((Control)windows.Windows.Single().View.Content!).DataContext!;
+            PumpUntil(() => windows.Windows.Count > 0);
+            var workspace = windows.Windows.Single();
+            Check(workspace.Info.OwnerAppId.Value == id && workspace.View.Content is UserControl
+                { Content: Control { DataContext: ExplorerViewModel } browser } packageView
+                && packageView.GetType().Name == "ExplorerWorkspaceView"
+                && browser.GetType().Name == "ExplorerMainView"
+                && ReferenceEquals(browser.GetType().Assembly, packageAssembly)
+                && ReferenceEquals(packageView.GetType().Assembly, packageAssembly)
+                && !packageAssembly.GetReferencedAssemblies().Any(reference => reference.Name == "RelaxKonOS.Client")
+                && workspace.View.HeaderTabs is not null && workspace.View.HeaderToolbar is not null
+                && System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(packageView.GetType().Assembly)?.IsCollectible == true,
+                "The authenticated Explorer route did not compose its workspace in the installed package.");
+            var explorer = (ExplorerViewModel)((Control)((UserControl)workspace.View.Content!).Content!).DataContext!;
             PumpUntil(() => !explorer.IsBusy && explorer.AddressbarPath == directoryPath);
-            Check(windows.Windows.Single().Info.OwnerAppId.Value == id,
-                "The authenticated Explorer route did not open one package-owned workspace.");
             Console.WriteLine("PASS: installed Explorer opens the sign-in prompt and navigates authenticated directory routes.");
         }
         finally
@@ -912,12 +957,6 @@ internal static class SettingsWindowChecks
             remove.GetAwaiter().GetResult();
         }
 
-        async Task InstallAsync()
-        {
-            var (_, digest) = await packages.InspectAsync(path, CancellationToken.None);
-            await using var stream = File.OpenRead(path);
-            await packages.InstallOfficialAsync(stream, path, id, digest!, null, CancellationToken.None);
-        }
     }
 
     private static void CheckCenterPackage(string source, RelaxKonOS.WindowManager.WindowManager windows,
