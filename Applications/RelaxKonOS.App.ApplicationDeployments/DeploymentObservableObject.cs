@@ -24,7 +24,7 @@ public readonly struct DeploymentMessage(Func<string>? resolve)
     public bool IsEmpty => resolve is null;
 
     public static DeploymentMessage Literal(string? value) =>
-        string.IsNullOrEmpty(value) ? default : new(() => value);
+        string.IsNullOrEmpty(value) ? default : new DeploymentMessage(() => value);
 
     public static DeploymentMessage Join(string separator, DeploymentMessage[] parts) =>
         new(() => string.Join(separator, parts.Select(part => part.Resolve())));

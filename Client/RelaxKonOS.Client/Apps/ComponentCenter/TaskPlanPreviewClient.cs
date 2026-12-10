@@ -33,7 +33,7 @@ public sealed class TaskPlanPreviewClient(HttpClient http, IAuthSession session)
         using var request = new HttpRequestMessage(HttpMethod.Post,
             new Uri(new Uri(session.EffectiveBaseUrl!), (change ? TaskPlanningRoutes.Create : TaskPlanningRoutes.Preview).TrimStart('/')))
         { Content = new ByteArrayContent(body) };
-        request.Content.Headers.ContentType = new("application/json");
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         Verify();

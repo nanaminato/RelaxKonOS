@@ -24,22 +24,22 @@ public sealed class PostgreSqlAdminRecoveryInstallationService(IPrivilegedOperat
         var before = await component.ReadAsync(ct, request.RecoverOperationId, request.AdminRecovery?.InstanceId);
         if (request.RecoverOperationId is not null && before.PendingOperationId is not null && before.PendingAdminRecovery is null)
             throw new InstallationException("database.admin_recovery_authorization", 403);
-        await progress.ReportAsync(new(InstallationStage.Configuring, Cancellable: false), ct);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.Configuring, Cancellable: false), ct);
         var original = request.RecoverOperationId ?? progress.OperationId;
-        await helper.ExecuteAsync(new(request.RecoverOperationId is null ? PrivilegedOperationKind.PostgreSqlExecute : PrivilegedOperationKind.PostgreSqlRecover,
+        await helper.ExecuteAsync(new PrivilegedOperationRequest(request.RecoverOperationId is null ? PrivilegedOperationKind.PostgreSqlExecute : PrivilegedOperationKind.PostgreSqlRecover,
             OperationId: progress.OperationId, PostgreSql: request), CancellationToken.None);
         var state = await component.ReadAsync(CancellationToken.None, original);
         if (state.CommittedOperationId != original || state.PendingOperationId is not null) throw new InstallationInterruptedException("database.admin_recovery_pending");
-        await progress.ReportAsync(new(InstallationStage.HealthChecking, Cancellable: false), CancellationToken.None);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.HealthChecking, Cancellable: false), CancellationToken.None);
     }
     public override async Task<InstallationRecovery> RecoverAsync(InstallationOperationDto operation, CancellationToken ct)
     {
         try
         {
             var state = await component.ReadAsync(ct, operation.OperationId);
-            return state.CommittedOperationId == operation.OperationId && state.PendingOperationId is null ? new(InstallationOperationState.Succeeded)
-                : new(InstallationOperationState.Interrupted, "database.admin_recovery_pending");
+            return state.CommittedOperationId == operation.OperationId && state.PendingOperationId is null ? new InstallationRecovery(InstallationOperationState.Succeeded)
+                : new InstallationRecovery(InstallationOperationState.Interrupted, "database.admin_recovery_pending");
         }
-        catch (ComponentLifecycleException) { return new(InstallationOperationState.Interrupted, "database.admin_recovery_pending"); }
+        catch (ComponentLifecycleException) { return new InstallationRecovery(InstallationOperationState.Interrupted, "database.admin_recovery_pending"); }
     }
 }

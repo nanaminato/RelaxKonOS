@@ -38,7 +38,7 @@ public sealed partial class TaskPlanStore
         {
             Record = run with { Revision = run.Revision + 1, Steps = steps, State = ResultRunState(steps, run.CancellationRequested), ProblemCode = problem },
             Results = [.. stored.Results, evidence],
-            Audit = [.. stored.Audit, new("step_" + outcome.ToString().ToLowerInvariant(), step.StepId, _clock.GetUtcNow())]
+            Audit = [.. stored.Audit, new ExecutionAudit("step_" + outcome.ToString().ToLowerInvariant(), step.StepId, _clock.GetUtcNow())]
         };
         UpdateRun(connection, transaction, changed);
         _beforeCommit?.Invoke(TaskPlanCommitPoint.ResultWritten);

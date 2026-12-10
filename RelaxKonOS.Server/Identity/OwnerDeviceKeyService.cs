@@ -40,8 +40,8 @@ public sealed class OwnerDeviceKeyService
         var id = Guid.NewGuid();
         var nonce = RandomNumberGenerator.GetBytes(32);
         var expiresAt = DateTimeOffset.UtcNow.Add(ChallengeLifetime);
-        if (!_challenges.TryAdd(id, new(deviceId, nonce, expiresAt))) throw new InvalidOperationException("Could not create owner-device challenge.");
-        return new(id, Base64Url(nonce), expiresAt);
+        if (!_challenges.TryAdd(id, new PendingChallenge(deviceId, nonce, expiresAt))) throw new InvalidOperationException("Could not create owner-device challenge.");
+        return new OwnerDeviceChallenge(id, Base64Url(nonce), expiresAt);
     }
 
     public OwnerDeviceKey VerifyChallenge(Guid challengeId, Guid deviceId, string signature)
@@ -139,8 +139,8 @@ public sealed class OwnerDeviceKeyService
         Prune();
         var token = Base64Url(RandomNumberGenerator.GetBytes(32));
         var expiresAt = DateTimeOffset.UtcNow.AddMinutes(10);
-        _invitations[token] = new(owner.UserId, expiresAt);
-        return new(token, expiresAt);
+        _invitations[token] = new PendingInvitation(owner.UserId, expiresAt);
+        return new OwnerDeviceInvitation(token, expiresAt);
     }
 
     public OwnerDeviceKey AcceptInvitation(OwnerDeviceAcceptInvitationRequest request, Guid deviceId)

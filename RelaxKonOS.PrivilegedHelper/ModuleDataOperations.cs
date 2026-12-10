@@ -169,10 +169,10 @@ public static partial class PrivilegedOperationExecutor
     private static ModuleDataState ReadModuleDataState(ModuleResourceRoot entry, string root)
     {
         var metadata = LinuxUserFileOperations.GetMetadata(root);
-        if (metadata is null) return new(false, false, 0, 0, "");
+        if (metadata is null) return new ModuleDataState(false, false, 0, 0, "");
         if (!metadata.IsDirectory || metadata.Attributes.HasFlag(FileAttributes.ReparsePoint)
             || metadata.Attributes.HasFlag(FileAttributes.Device))
-            return new(true, false, 0, 0, "");
+            return new ModuleDataState(true, false, 0, 0, "");
         var entries = new List<(string Relative, long Bytes, string Sha256)>();
         long total = 0;
         void Walk(string directory, string prefix)
@@ -209,7 +209,7 @@ public static partial class PrivilegedOperationExecutor
             hash.AppendData(length);
             hash.AppendData(Convert.FromHexString(item.Sha256));
         }
-        return new(true, true, entries.Count, total, Convert.ToHexStringLower(hash.GetHashAndReset()));
+        return new ModuleDataState(true, true, entries.Count, total, Convert.ToHexStringLower(hash.GetHashAndReset()));
     }
 
     private static bool SameDataState(ModuleDataState left, ModuleDataState right) =>

@@ -172,7 +172,7 @@ internal sealed class ModulePrivilegeConsentStore
             Current(consent);
             // Hold the gate until dispatch completes: revocation is linearized with execution.
             // Existing durable operation IDs still prevent replay after a crash or lost response.
-            return await execute(new(consent.Id, consent.Actor, consent.Administrator!, consent.Request.ExpiresAt));
+            return await execute(new Authority(consent.Id, consent.Actor, consent.Administrator!, consent.Request.ExpiresAt));
         }
         finally { _gate.Release(); }
     }

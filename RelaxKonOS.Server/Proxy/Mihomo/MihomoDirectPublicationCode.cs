@@ -17,7 +17,7 @@ internal sealed class MihomoDirectPublicationCode(ProxyExecutionCodeGate.Lease c
         var code = gate.Acquire();
         try
         {
-            return new(code, code.Create<IMihomoDirectPublicationExecutor>(EntryType));
+            return new MihomoDirectPublicationCode(code, code.Create<IMihomoDirectPublicationExecutor>(EntryType));
         }
         catch
         {

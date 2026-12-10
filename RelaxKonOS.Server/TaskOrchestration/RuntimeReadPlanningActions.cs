@@ -50,8 +50,8 @@ public static class RuntimeReadPlanningActions
             if (state.Ownership != RuntimeOwnership.Managed) problems.Add("runtime.not_managed");
             if (state.RecoveryRequired) problems.Add("runtime.recovery_required");
             if (observed.PendingOperationId is not null) problems.Add("runtime.operation_pending");
-            return new(problems.Count == 0 ? TaskStepDisposition.NoOp : TaskStepDisposition.Conflict,
-                problems, ["runtime:sing-box"], [new("runtime:sing-box", state.InstallationId.ToString("D"), state.StateRevision)]);
+            return new TaskActionObservation(problems.Count == 0 ? TaskStepDisposition.NoOp : TaskStepDisposition.Conflict,
+                problems, ["runtime:sing-box"], [new TaskResourceBaseline("runtime:sing-box", state.InstallationId.ToString("D"), state.StateRevision)]);
         }
     }
 
@@ -92,9 +92,9 @@ public static class RuntimeReadPlanningActions
                 if (catalog.ExpiresAt <= clock.GetUtcNow()) problems.Add("runtime.catalog_expired");
             }
             var key = "catalog:sing-box:" + source.SourceId;
-            return new(problems.Count == 0 ? TaskStepDisposition.NoOp : TaskStepDisposition.Conflict,
-                problems, [key], [new(key, source.SourceId, catalog?.Revision ?? 0),
-                    new("trust:sing-box:" + source.SourceId, source.SourceId, source.TrustRevision)]);
+            return new TaskActionObservation(problems.Count == 0 ? TaskStepDisposition.NoOp : TaskStepDisposition.Conflict,
+                problems, [key], [new TaskResourceBaseline(key, source.SourceId, catalog?.Revision ?? 0),
+                    new TaskResourceBaseline("trust:sing-box:" + source.SourceId, source.SourceId, source.TrustRevision)]);
         }
     }
 }

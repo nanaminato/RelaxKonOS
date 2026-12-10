@@ -1,6 +1,7 @@
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.Server.Startup.Modules;
 
 namespace RelaxKonOS.Server.Startup;
 
@@ -8,7 +9,7 @@ namespace RelaxKonOS.Server.Startup;
 internal sealed class InstalledIsolatedModule(InstalledModuleRecord record, string contentRoot)
     : IServerModule, IInstalledModuleInfo, IServerModuleHealthProbe, IServerModuleWorkResidency, IServerModuleDeactivationGuard
 {
-    private readonly Modules.DatabaseModule? _database = record.ModuleId == ServerModules.DatabaseId ? new() : null;
+    private readonly Modules.DatabaseModule? _database = record.ModuleId == ServerModules.DatabaseId ? new DatabaseModule() : null;
     private ModuleHostSupervisor? _supervisor;
     public IServerModuleRuntimeFactory RuntimeFactory { get; } = new ResidentModuleWorkRuntimeFactory(record.ModuleId);
     public string Id => record.ModuleId;

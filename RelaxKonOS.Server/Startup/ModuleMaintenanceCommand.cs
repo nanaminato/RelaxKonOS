@@ -80,7 +80,7 @@ internal static class ModuleMaintenanceCommand
         var target = catalogIds.Order(StringComparer.Ordinal).ToArray();
         if (!catalogIds.SetEquals(offlineFacts.Where(ModuleManagementStore.HasExecutionPackage).Select(x => x.Id)))
             throw new ModuleManagementException("module-recovery-catalog-mismatch");
-        var plan = store.Preview(actor, new(serviceId, ServerModuleAction.Enable, target, target, revision,
+        var plan = store.Preview(actor, new ServerModulePlanRequest(serviceId, ServerModuleAction.Enable, target, target, revision,
             "local-recovery-" + revision), offlineFacts);
         return store.Apply(actor, plan.PlanId, offlineFacts);
     }

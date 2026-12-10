@@ -13,7 +13,7 @@ internal sealed class BaiduDeviceAuthorization(Func<Uri, bool, HttpClient> trans
     internal async Task<CloudBaiduDeviceGrant> StartAsync(string clientId, CancellationToken cancellationToken)
     {
         ValidateCredential(clientId);
-        using var response = await GetAsync("/oauth/2.0/device/code", new()
+        using var response = await GetAsync("/oauth/2.0/device/code", new Dictionary<string, string>
         {
             ["response_type"] = "device_code", ["client_id"] = clientId, ["scope"] = "basic,netdisk"
         }, cancellationToken);
@@ -40,7 +40,7 @@ internal sealed class BaiduDeviceAuthorization(Func<Uri, bool, HttpClient> trans
         ValidateCredential(deviceCode);
         // Baidu's official SDK specifies GET, grant_type=device_token and parameter "code".
         // Never log the URI or return upstream exceptions: the query contains the client secret.
-        using var response = await GetAsync("/oauth/2.0/token", new()
+        using var response = await GetAsync("/oauth/2.0/token", new Dictionary<string, string>
         {
             ["grant_type"] = "device_token", ["code"] = deviceCode,
             ["client_id"] = clientId, ["client_secret"] = clientSecret

@@ -48,7 +48,7 @@ public sealed class TailscaleOfficialReleases(Func<Uri, int, CancellationToken, 
             if (requestedVersion is not null && version != requestedVersion) throw Invalid();
             var expected = $"tailscale-setup-{version}-{architecture}.msi";
             if (root.GetProperty("MSIs").GetProperty(architecture).GetString() != expected) throw Invalid();
-            return new(version!,rid,Root + expected,expected,"msi");
+            return new ComponentDownloadRelease(version!,rid,Root + expected,expected,"msi");
         }
         catch (RuntimePolicyException ex) when (ex.ProblemCode == "runtime.metadata_invalid") { throw Invalid(); }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException) { throw Invalid(); }

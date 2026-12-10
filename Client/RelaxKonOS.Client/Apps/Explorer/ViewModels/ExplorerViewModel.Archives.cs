@@ -73,7 +73,7 @@ public sealed partial class ExplorerViewModel
             {
                 var password = await (RequestArchivePasswordAsync?.Invoke(format, false, _archiveLifetime.Token) ?? Task.FromResult<string?>(null));
                 if (password is null || _disposed || scope != FileListCacheScope?.Invoke()) return;
-                credentials = new(password); credentials.ValidateForCreation(format);
+                credentials = new ArchiveCredentials(password); credentials.ValidateForCreation(format);
             }
             await SubmitOperationAsync(FileOperationKind.Compress,
                 selection.Select(entry => new FileOperationItem(entry.Path, destination)).ToArray(), credentials);

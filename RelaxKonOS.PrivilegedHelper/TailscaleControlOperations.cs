@@ -65,26 +65,26 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
             if (request.Operation == PrivilegedOperationKind.TailscaleControlRead)
             {
                 var snapshot = await native.ReadAsync(lifetime.Token);
-                return new(true, TailscaleControl: HasUnresolved() ? snapshot with { CanControl = false, ProblemCode = "tailscale.recovery_required" } : snapshot);
+                return new PrivilegedOperationResult(true, TailscaleControl: HasUnresolved() ? snapshot with { CanControl = false, ProblemCode = "tailscale.recovery_required" } : snapshot);
             }
             var intent = Read<TailscalePrepareRequest>(id, "intent");
             switch (request.Operation)
             {
                 case PrivilegedOperationKind.TailscaleRecoveryReceipt:
-                    return new(true, TailscaleClosure: Read<TailscaleRecoveryClosure>(id, "closed"));
+                    return new PrivilegedOperationResult(true, TailscaleClosure: Read<TailscaleRecoveryClosure>(id, "closed"));
                 case PrivilegedOperationKind.TailscaleRecoveryRead or PrivilegedOperationKind.TailscaleRecoveryClose:
                     return await RecoverAsync(request, intent, lifetime.Token);
                 case PrivilegedOperationKind.TailscaleControlReceipt:
-                    return new(true, TailscaleResult: intent is null ? null : Read<TailscaleControlResult>(id, "result")
-                                                                              ?? new(id, false, ProblemCode: "tailscale.operation.interrupted"));
+                    return new PrivilegedOperationResult(true, TailscaleResult: intent is null ? null : Read<TailscaleControlResult>(id, "result")
+                                                                                                        ?? new TailscaleControlResult(id, false, ProblemCode: "tailscale.operation.interrupted"));
             }
 
             var target = request.TailscaleChange!;
             if (intent is not null)
             {
                 if (intent != target) return Fail(PrivilegedProblemCode.Conflict);
-                return new(true, TailscaleResult: Read<TailscaleControlResult>(id, "result")
-                    ?? new(id, false, ProblemCode: "tailscale.operation.interrupted"));
+                return new PrivilegedOperationResult(true, TailscaleResult: Read<TailscaleControlResult>(id, "result")
+                                                                            ?? new TailscaleControlResult(id, false, ProblemCode: "tailscale.operation.interrupted"));
             }
             // An interrupted old helper may have left a native command in flight. No new mutation may pass it.
             if (HasUnresolved()) return Fail(PrivilegedProblemCode.Conflict);
@@ -110,13 +110,13 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
                     TailscaleAction.Logout => !observed.Authenticated && !observed.Connected,
                     _ => false
                 };
-                result = completed && matches ? new(id, true, observed) : new(id, false, ProblemCode: "tailscale.operation.outcome_unknown");
+                result = completed && matches ? new TailscaleControlResult(id, true, observed) : new TailscaleControlResult(id, false, ProblemCode: "tailscale.operation.outcome_unknown");
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException or JsonException or OperationCanceledException
                 or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-            { result = new(id, false, ProblemCode: "tailscale.operation.outcome_unknown"); }
+            { result = new TailscaleControlResult(id, false, ProblemCode: "tailscale.operation.outcome_unknown"); }
             Write(id, "result", result);
-            return new(true, TailscaleResult: result);
+            return new PrivilegedOperationResult(true, TailscaleResult: result);
         }
         catch (UnauthorizedAccessException) { return Fail(PrivilegedProblemCode.AccessDenied); }
         catch (PlatformNotSupportedException) { return Fail(PrivilegedProblemCode.UnsupportedOperation); }
@@ -136,35 +136,35 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
                 using var gate = await AcquireAsync(ct);
                 protect(root);
                 var observation = Observation(await Login.ReadAsync(ct));
-                return new(true, TailscaleLoginObservation: HasUnresolved() ? observation with { CanStart = false } : observation);
+                return new PrivilegedOperationResult(true, TailscaleLoginObservation: HasUnresolved() ? observation with { CanStart = false } : observation);
             }
             case PrivilegedOperationKind.TailscaleLoginBegin:
             {
                 var command = request.TailscaleLogin!;
-                return new(true, TailscaleLoginReceipt: await BeginLoginAsync(command.Intent, command.Confirmed, ct));
+                return new PrivilegedOperationResult(true, TailscaleLoginReceipt: await BeginLoginAsync(command.Intent, command.Confirmed, ct));
             }
             case PrivilegedOperationKind.TailscaleLoginReceipt:
-                return new(true, TailscaleLoginReceipt: await ReadLoginReceiptAsync(request.TailscaleLoginIdentity!, ct));
+                return new PrivilegedOperationResult(true, TailscaleLoginReceipt: await ReadLoginReceiptAsync(request.TailscaleLoginIdentity!, ct));
             case PrivilegedOperationKind.TailscaleLoginChallenge:
             {
                 using var challenge = await ReadLoginChallengeAsync(request.TailscaleLoginIdentity!, ct);
                 var url = challenge.TakeAuthenticationUrl() ?? throw LoginConflict();
                 var observation = challenge.Observation is { } baseline ? Observation(baseline) : throw LoginConflict();
-                return new(true, TailscaleLoginChallenge: new(id, url, observation));
+                return new PrivilegedOperationResult(true, TailscaleLoginChallenge: new TailscaleLoginChallenge(id, url, observation));
             }
             case PrivilegedOperationKind.TailscaleLoginRecoveryRead:
             {
                 var observation = await ReadLoginRecoveryAsync(request.TailscaleLoginIdentity!, ct);
-                return new(true, TailscaleLoginRecovery: new(id, observation, true));
+                return new PrivilegedOperationResult(true, TailscaleLoginRecovery: new TailscaleLoginRecoverySnapshot(id, observation, true));
             }
             case PrivilegedOperationKind.TailscaleLoginClose:
             {
                 var command = request.TailscaleLoginClose!;
                 var closure = await CloseLoginAsync(request.TailscaleLoginIdentity!, command.ExpectedRevision, command.Confirmed, ct);
-                return new(true, TailscaleLoginClosure: closure);
+                return new PrivilegedOperationResult(true, TailscaleLoginClosure: closure);
             }
             case PrivilegedOperationKind.TailscaleLoginRecoveryReceipt:
-                return new(true, TailscaleLoginClosure: await ReadLoginClosureAsync(request.TailscaleLoginIdentity!, ct));
+                return new PrivilegedOperationResult(true, TailscaleLoginClosure: await ReadLoginClosureAsync(request.TailscaleLoginIdentity!, ct));
             default: throw LoginConflict();
         }
     }
@@ -178,7 +178,7 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
         {
             if (request.TailscaleRecovery is { } repeated && (repeated.Actor != closure.Actor || repeated.Request.ExpectedRevision != closure.Observation.Revision))
                 return Fail(PrivilegedProblemCode.Conflict);
-            return new(true, TailscaleRecovery: new(id, closure.Observation, false, closure), TailscaleClosure: closure);
+            return new PrivilegedOperationResult(true, TailscaleRecovery: new TailscaleRecoverySnapshot(id, closure.Observation, false, closure), TailscaleClosure: closure);
         }
         // Never close while an orphaned CLI may still be writing. Reads themselves are bounded and finish before rechecking.
         if (!await native.IsQuiescentAsync(ct)) return RecoveryBlocked(id, "tailscale.recovery.cli_active");
@@ -190,16 +190,16 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
         if (before != after || (!logout && !after.CanControl) || after.Revision is not { Length: 64 } || !after.Revision.All(Uri.IsHexDigit) || !await native.IsQuiescentAsync(ct))
             return RecoveryBlocked(id, "tailscale.recovery.observation_changed");
         if (request.Operation == PrivilegedOperationKind.TailscaleRecoveryRead)
-            return new(true, TailscaleRecovery: new(id, after, true));
+            return new PrivilegedOperationResult(true, TailscaleRecovery: new TailscaleRecoverySnapshot(id, after, true));
         var command = request.TailscaleRecovery!;
         if (command.Request.ExpectedRevision != after.Revision) return Fail(PrivilegedProblemCode.Conflict);
-        closure = new(id, after, DateTimeOffset.UtcNow, command.Actor);
+        closure = new TailscaleRecoveryClosure(id, after, DateTimeOffset.UtcNow, command.Actor);
         // A separate immutable acknowledgement. Intent/result evidence is never overwritten or manufactured.
         Write(id, "closed", closure);
-        return new(true, TailscaleClosure: closure);
+        return new PrivilegedOperationResult(true, TailscaleClosure: closure);
     }
     private static PrivilegedOperationResult RecoveryBlocked(Guid id, string problem) =>
-        new(true, TailscaleRecovery: new(id, null, false, ProblemCode: problem));
+        new(true, TailscaleRecovery: new TailscaleRecoverySnapshot(id, null, false, ProblemCode: problem));
 
     private bool HasUnresolved()
     {

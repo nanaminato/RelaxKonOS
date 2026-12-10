@@ -113,39 +113,39 @@ public static class ServerReleaseArchiveVerifier
             if (expectedArchiveSha256 is not null &&
                 (!ServerDeploymentInputRules.IsSha256(expectedArchiveSha256) ||
                  !string.Equals(archiveDigest, expectedArchiveSha256, StringComparison.OrdinalIgnoreCase)))
-                return new(ServerDeploymentProblemCodes.PackageDigestMismatch, null, archiveDigest);
+                return new ServerReleaseArchiveVerification(ServerDeploymentProblemCodes.PackageDigestMismatch, null, archiveDigest);
 
             archiveStream.Position = 0;
             using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: true);
             if (archive.Entries.Count > MaximumEntries)
-                return new(ServerDeploymentProblemCodes.PackageLayoutUnsafe, null, archiveDigest);
+                return new ServerReleaseArchiveVerification(ServerDeploymentProblemCodes.PackageLayoutUnsafe, null, archiveDigest);
             var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
             foreach (var entry in archive.Entries)
             {
                 if (entry.FullName.EndsWith("/", StringComparison.Ordinal))
                 {
                     if (!ServerReleaseValidation.IsSafeManifestPath(entry.FullName.TrimEnd('/')))
-                        return new(ServerDeploymentProblemCodes.PackageLayoutUnsafe, null, archiveDigest);
+                        return new ServerReleaseArchiveVerification(ServerDeploymentProblemCodes.PackageLayoutUnsafe, null, archiveDigest);
                     continue;
                 }
                 if (!ServerReleaseValidation.IsSafeManifestPath(entry.FullName) ||
                     !entries.TryAdd(entry.FullName, entry) ||
                     ((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000)
-                    return new(ServerDeploymentProblemCodes.PackageLayoutUnsafe, null, archiveDigest);
+                    return new ServerReleaseArchiveVerification(ServerDeploymentProblemCodes.PackageLayoutUnsafe, null, archiveDigest);
             }
 
             if (!entries.TryGetValue("manifest.json", out var manifestEntry) ||
                 manifestEntry.Length > MaximumManifestBytes)
-                return new(ServerDeploymentProblemCodes.PackageManifestInvalid, null, archiveDigest);
+                return new ServerReleaseArchiveVerification(ServerDeploymentProblemCodes.PackageManifestInvalid, null, archiveDigest);
 
             var manifestBytes = ReadBounded(manifestEntry, MaximumManifestBytes);
             var manifest = JsonSerializer.Deserialize<ServerReleaseManifestDto>(manifestBytes, RelaxKonOSJsonOptions.Default);
             if (manifest is null)
-                return new(ServerDeploymentProblemCodes.PackageManifestInvalid, null, archiveDigest);
+                return new ServerReleaseArchiveVerification(ServerDeploymentProblemCodes.PackageManifestInvalid, null, archiveDigest);
             if (manifest.PackageKind != expectedKind)
-                return new(ServerDeploymentProblemCodes.PackageManifestInvalid, null, archiveDigest);
+                return new ServerReleaseArchiveVerification(ServerDeploymentProblemCodes.PackageManifestInvalid, null, archiveDigest);
             var problem = ServerReleaseValidation.ValidateManifest(manifest, expectedRuntime);
-            if (problem is not null) return new(problem, null, archiveDigest);
+            if (problem is not null) return new ServerReleaseArchiveVerification(problem, null, archiveDigest);
 
             var listedFiles = manifest.Files.ToDictionary(item => item.Path, StringComparer.Ordinal);
             long totalLength = 0;
@@ -153,23 +153,23 @@ public static class ServerReleaseArchiveVerifier
             {
                 if (!entries.TryGetValue(file.Path, out var entry) || entry.Length != file.Length ||
                     file.Length > MaximumPayloadBytes - totalLength)
-                    return new(ServerDeploymentProblemCodes.PackageManifestInvalid, null, archiveDigest);
+                    return new ServerReleaseArchiveVerification(ServerDeploymentProblemCodes.PackageManifestInvalid, null, archiveDigest);
                 totalLength += file.Length;
                 using var content = entry.Open();
                 var digest = HashEntry(content, file.Length);
                 if (!string.Equals(digest, file.Sha256, StringComparison.OrdinalIgnoreCase))
-                    return new(ServerDeploymentProblemCodes.PackageDigestMismatch, null, archiveDigest);
+                    return new ServerReleaseArchiveVerification(ServerDeploymentProblemCodes.PackageDigestMismatch, null, archiveDigest);
             }
 
             foreach (var path in entries.Keys)
                 if (path != "manifest.json" && !listedFiles.ContainsKey(path))
-                    return new(ServerDeploymentProblemCodes.PackageLayoutUnsafe, null, archiveDigest);
+                    return new ServerReleaseArchiveVerification(ServerDeploymentProblemCodes.PackageLayoutUnsafe, null, archiveDigest);
 
-            return new(null, manifest, archiveDigest);
+            return new ServerReleaseArchiveVerification(null, manifest, archiveDigest);
         }
         catch (Exception error) when (error is InvalidDataException or JsonException or OverflowException)
         {
-            return new(ServerDeploymentProblemCodes.PackageManifestInvalid, null, null);
+            return new ServerReleaseArchiveVerification(ServerDeploymentProblemCodes.PackageManifestInvalid, null, null);
         }
         finally
         {

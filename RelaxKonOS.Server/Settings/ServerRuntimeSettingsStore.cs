@@ -25,7 +25,7 @@ public sealed class ServerRuntimeSettingsStore
         }
         else
         {
-            _document = new(new(Guid.NewGuid(), 1, ServerRuntimeSettings.Default, null, DateTimeOffset.UtcNow), []);
+            _document = new StoredDocument(new ServerRuntimeSnapshot(Guid.NewGuid(), 1, ServerRuntimeSettings.Default, null, DateTimeOffset.UtcNow), []);
             Persist(_document);
         }
     }
@@ -44,7 +44,7 @@ public sealed class ServerRuntimeSettingsStore
             json[request.Name] = JsonNode.Parse(request.Value.GetRawText());
             var settings = json.Deserialize<ServerRuntimeSettings>(RelaxKonOSJsonOptions.Default)!;
             if (!settings.IsValid) throw new ArgumentException("Invalid server runtime setting range.");
-            saved = new(_document.Current.InstanceId, _document.Current.Revision + 1, settings, actor, DateTimeOffset.UtcNow);
+            saved = new ServerRuntimeSnapshot(_document.Current.InstanceId, _document.Current.Revision + 1, settings, actor, DateTimeOffset.UtcNow);
             var audit = new Audit(actor, saved.UpdatedAt, _document.Current.Settings, settings, saved.Revision);
             var next = new StoredDocument(saved, [.. _document.History.TakeLast(63), audit]);
             Persist(next);

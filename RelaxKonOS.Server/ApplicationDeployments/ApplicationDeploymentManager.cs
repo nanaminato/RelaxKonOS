@@ -89,12 +89,12 @@ internal sealed class ApplicationDeploymentManager(
         var application = Require(applicationId);
         var view = await observation.ObserveAsync(application, cancellationToken);
         if (view.Container is null || application.ManagedCompose)
-            return new(applicationId, null, application.CurrentRevisionId, [], false);
+            return new DeploymentLogDto(applicationId, null, application.CurrentRevisionId, [], false);
 
         var logs = await runtime.LogsAsync(view.Container.Id, tail, cancellationToken);
         return logs is null
-            ? new(applicationId, view.Container.Id, application.CurrentRevisionId, [], false)
-            : new(applicationId, view.Container.Id, application.CurrentRevisionId,
+            ? new DeploymentLogDto(applicationId, view.Container.Id, application.CurrentRevisionId, [], false)
+            : new DeploymentLogDto(applicationId, view.Container.Id, application.CurrentRevisionId,
                 [.. logs.Lines.Select(ApplicationDeploymentLogSanitizer.Sanitize)], logs.Truncated);
     }
 
@@ -108,7 +108,7 @@ internal sealed class ApplicationDeploymentManager(
         var entry = operations.Get(operationId);
         if (entry?.Diagnostics is not { Length: > 0 } lines) return null;
         var operation = entry.Operation;
-        return new(operation.OperationId, operation.ApplicationId, operation.Kind, operation.Stage,
+        return new DeploymentOperationDiagnosticsDto(operation.OperationId, operation.ApplicationId, operation.Kind, operation.Stage,
             operation.ProblemCode, lines, entry.DiagnosticsTruncated);
     }
 
@@ -255,7 +255,7 @@ internal sealed class ApplicationDeploymentManager(
                 // list, so it is rejected instead of being escaped.
                 if (entry.Value is null || entry.Value.Length > 4096 || entry.Value.Any(char.IsControl))
                     throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
-                records[index] = new(name, false, 0, entry.Value);
+                records[index] = new ApplicationConfigRecord(name, false, 0, entry.Value);
                 continue;
             }
 
@@ -267,13 +267,13 @@ internal sealed class ApplicationDeploymentManager(
                     && secrets.Has(applicationId, name, existingVersion)
                     && secrets.Reveal(applicationId, name, existingVersion) == entry.Value
                         ? existingVersion : secrets.Set(applicationId, name, entry.Value);
-                records[index] = new(name, true, savedVersion, null);
+                records[index] = new ApplicationConfigRecord(name, true, savedVersion, null);
                 continue;
             }
 
             if (allowExistingVersions && entry.SecretVersion is { } version && secrets.Has(applicationId, name, version))
             {
-                records[index] = new(name, true, version, null);
+                records[index] = new ApplicationConfigRecord(name, true, version, null);
                 continue;
             }
 
@@ -324,7 +324,7 @@ internal sealed class ApplicationDeploymentManager(
             .Any(application => application.Id != applicationId && application.HostPort == published))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.PortConflict);
 
-        return new(name!, workloadKind, readinessLevel, path, containerPort, hostPort, bindAddress!,
+        return new Definition(name!, workloadKind, readinessLevel, path, containerPort, hostPort, bindAddress!,
             limits ?? new ApplicationResourceLimitsDto(), siteId);
     }
 

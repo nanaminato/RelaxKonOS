@@ -1,3 +1,4 @@
+using RelaxKonOS.Server.EventAlerts;
 using RelaxKonOS.Server.Observability;
 
 namespace RelaxKonOS.Server.Startup;
@@ -28,7 +29,7 @@ internal static class ObservabilityServiceRegistration
         builder.Services.AddSingleton<IEventLogger, EventLogger>();
         builder.Services.AddSingleton<ISecurityAuditWriter, SecurityAuditWriter>();
         builder.Services.AddHostedService<ObservabilityStartupValidationService>();
-        if (!includeEventAlerts) return new() { Enabled = false };
+        if (!includeEventAlerts) return new EventAlertsOptions { Enabled = false };
         var eventAlertsOptions = builder.Configuration.GetSection(RelaxKonOS.Server.EventAlerts.EventAlertsOptions.SectionName)
             .Get<RelaxKonOS.Server.EventAlerts.EventAlertsOptions>() ?? new RelaxKonOS.Server.EventAlerts.EventAlertsOptions();
         eventAlertsOptions.Validate();

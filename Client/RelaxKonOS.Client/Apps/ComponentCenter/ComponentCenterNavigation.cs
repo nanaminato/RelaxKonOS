@@ -43,7 +43,7 @@ public static class ComponentCenterNavigation
             if (!moduleFields.TryGetValue("hostId", out var hostId) || string.IsNullOrWhiteSpace(hostId) || hostId.Length > 2048 || hostId.Any(char.IsControl)) return false;
             moduleFields.TryGetValue("moduleId", out var moduleId);
             if (moduleId is not null && (moduleId.Length is 0 or > 128 || moduleId.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '.' and not '-'))) return false;
-            target = new(hostId, "", "", null, ComponentCenterPage.ServerModules, moduleId);
+            target = new ComponentCenterTarget(hostId, "", "", null, ComponentCenterPage.ServerModules, moduleId);
             return true;
         }
         if (!uri.IsAbsoluteUri || uri.Scheme != "relaxkonos" || uri.Host != "components" || uri.Port != -1
@@ -68,7 +68,7 @@ public static class ComponentCenterNavigation
         var page = workload is null ? ComponentCenterPage.All : ComponentCenterPage.Workloads;
         if (fields.TryGetValue("page", out var pageText) && (!Enum.TryParse(pageText, out page) || !Enum.IsDefined(page) || pageText != page.ToString())) return false;
         if (page == ComponentCenterPage.ServerModules) return false;
-        target = new(host, app, component.ComponentId, workload, page);
+        target = new ComponentCenterTarget(host, app, component.ComponentId, workload, page);
         return true;
     }
 }

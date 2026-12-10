@@ -1,3 +1,5 @@
+using RelaxKonOS.Server.WebServer;
+
 namespace RelaxKonOS.Server.Startup;
 
 internal static class HostServiceRegistration
@@ -91,9 +93,9 @@ internal static class HostServiceRegistration
         // Web Server V1: host-global Nginx discovery/read state plus an explicitly confirmed,
         // marker-owned conf.d integration. It never accepts shell text or elevation credentials from HTTP.
         builder.Services.AddSingleton<RelaxKonOS.Server.WebServer.IHostPrivilegeService, RelaxKonOS.Server.WebServer.HostPrivilegeService>();
-        var nginxManagedOptions = builder.Configuration.GetSection("NginxManaged").Get<RelaxKonOS.Server.WebServer.NginxManagedOptions>() ?? new();
+        var nginxManagedOptions = builder.Configuration.GetSection("NginxManaged").Get<RelaxKonOS.Server.WebServer.NginxManagedOptions>() ?? new NginxManagedOptions();
         if (OperatingSystem.IsLinux() && builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(nginxManagedOptions.InstallationRoot))
-            nginxManagedOptions = new() { InstallationRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "RelaxKonOS", "debug", "webserver", "nginx") };
+            nginxManagedOptions = new NginxManagedOptions { InstallationRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "RelaxKonOS", "debug", "webserver", "nginx") };
         builder.Services.AddSingleton(nginxManagedOptions);
         builder.Services.AddSingleton<RelaxKonOS.Server.WebServer.NginxInstallPackageStore>();
         builder.Services.AddSingleton<RelaxKonOS.Server.Certificate.HostOperationJournal>();

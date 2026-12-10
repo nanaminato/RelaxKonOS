@@ -20,17 +20,17 @@ internal static class WindowsRuntimeConfigurationWriter
         ManagedRuntimeRequest? expected = request.Runtime switch
         {
             ManagedRuntime.Nginx => request.Action == ManagedRuntimeAction.Install
-                ? new(request.Runtime, request.Action, Version: request.Version, ArchivePath: request.ArchivePath)
-                : new(request.Runtime, request.Action),
+                ? new ManagedRuntimeRequest(request.Runtime, request.Action, Version: request.Version, ArchivePath: request.ArchivePath)
+                : new ManagedRuntimeRequest(request.Runtime, request.Action),
             ManagedRuntime.Frpc or ManagedRuntime.Frps => request.Action switch
             {
                 ManagedRuntimeAction.Install when request.Runtime == ManagedRuntime.Frpc
-                    => new(request.Runtime, request.Action, Version: request.Version, ArchivePath: request.ArchivePath),
-                ManagedRuntimeAction.Uninstall when request.Runtime == ManagedRuntime.Frpc => new(request.Runtime, request.Action),
+                    => new ManagedRuntimeRequest(request.Runtime, request.Action, Version: request.Version, ArchivePath: request.ArchivePath),
+                ManagedRuntimeAction.Uninstall when request.Runtime == ManagedRuntime.Frpc => new ManagedRuntimeRequest(request.Runtime, request.Action),
                 ManagedRuntimeAction.Status or ManagedRuntimeAction.Stop
-                    => new(request.Runtime, request.Action, ProfileId: request.Runtime == ManagedRuntime.Frpc ? request.ProfileId : null),
+                    => new ManagedRuntimeRequest(request.Runtime, request.Action, ProfileId: request.Runtime == ManagedRuntime.Frpc ? request.ProfileId : null),
                 ManagedRuntimeAction.Start or ManagedRuntimeAction.Test
-                    => new(request.Runtime, request.Action, Version: request.Version,
+                    => new ManagedRuntimeRequest(request.Runtime, request.Action, Version: request.Version,
                         ProfileId: request.Runtime == ManagedRuntime.Frpc ? request.ProfileId : null,
                         Client: request.Runtime == ManagedRuntime.Frpc ? request.Client : null,
                         Server: request.Runtime == ManagedRuntime.Frps ? request.Server : null,

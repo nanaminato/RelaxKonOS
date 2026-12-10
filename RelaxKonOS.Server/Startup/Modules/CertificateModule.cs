@@ -45,13 +45,13 @@ internal class CertificateModule : IServerModule, IServerModuleDeactivationGuard
     public ValueTask<IReadOnlyList<ServerModuleOrphanedWork>> InspectOrphanedWorkAsync(IServiceProvider services, ServerModuleContext context, CancellationToken ct)
     {
         if (services.GetService<RelaxKonOS.Server.Residency.ModuleResidencyCoordinator>()?.HasBackgroundWork(Id) == true)
-            return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new(Id, "Certificate execution or cleanup remains owned in this process.")]);
+            return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new ServerModuleOrphanedWork(Id, "Certificate execution or cleanup remains owned in this process.")]);
         try
         {
             return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>(CertificateOperationStore.ReadPending(context.Environment)
                 .Select(id => new ServerModuleOrphanedWork(Id, $"Certificate operation {id} still requires startup recovery.")).ToArray());
         }
         catch (Exception error)
-        { return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new(Id, $"Certificate operation ledger cannot be read ({error.GetType().Name}).")]); }
+        { return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new ServerModuleOrphanedWork(Id, $"Certificate operation ledger cannot be read ({error.GetType().Name}).")]); }
     }
 }

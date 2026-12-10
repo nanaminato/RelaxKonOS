@@ -24,7 +24,7 @@ public partial class LoginViewModel : ObservableObject
     {
         _windowLifetime.Cancel();
         _windowLifetime.Dispose();
-        _windowLifetime = new();
+        _windowLifetime = new CancellationTokenSource();
         StatusMessage = string.Empty;
     }
 

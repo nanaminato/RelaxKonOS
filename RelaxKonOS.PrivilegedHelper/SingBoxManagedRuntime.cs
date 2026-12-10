@@ -103,7 +103,7 @@ internal static class SingBoxManagedRuntime
         if (!result.Success && session.State?.ProxyPublication?.OperationId != id)
         {
             var candidate = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(SingBoxConfiguration.Render(material, false))));
-            session.RecordProxyPublication(new(id, candidate, state.ConfigurationIdentity!, ProxyServerPublicationOutcome.Rejected));
+            session.RecordProxyPublication(new ProxyServerPublicationReceipt(id, candidate, state.ConfigurationIdentity!, ProxyServerPublicationOutcome.Rejected));
         }
         return result;
     }
@@ -139,7 +139,7 @@ internal static class SingBoxManagedRuntime
         catch (RuntimePolicyException)
         {
             // An unreadable or foreign service registration never proves a missing installation.
-            return new(true, active is not null, false, pending, active?.MeasuredVersion, state.ConfigurationIdentity,
+            return new ProxyServerStatus(true, active is not null, false, pending, active?.MeasuredVersion, state.ConfigurationIdentity,
                 false, pending ? Recovery : RuntimeFailed, false, null);
         }
         var running = observed.Exists && observed.Owned && observed.Running;
@@ -151,7 +151,7 @@ internal static class SingBoxManagedRuntime
             || running && !recorded.Equals(observed.AppliedConfigurationIdentity, StringComparison.OrdinalIgnoreCase));
         var applied = running && ours && !drift && !pending && recorded is not null && hash is not null
             && hash.Equals(recorded, StringComparison.OrdinalIgnoreCase);
-        return new(true, active is not null, running, pending, active?.MeasuredVersion, recorded ?? hash, applied,
+        return new ProxyServerStatus(true, active is not null, running, pending, active?.MeasuredVersion, recorded ?? hash, applied,
             pending ? Recovery : drift ? Drift : ours ? null : RuntimeFailed, StatisticsSupported: false,
             BootEnabled: observed.Exists && observed.Owned ? observed.BootEnabled : null);
     }
@@ -199,7 +199,7 @@ internal static class SingBoxManagedRuntime
                 state.ConfigurationIdentity!, ProxyServerPublicationOutcome.InFlight);
             var wasRunning = observed.Exists && observed.Running;
             var bootEnabled = observed.Exists && observed.BootEnabled == true;
-            session.RecordProxyPublication(publication, new(observed.Exists, wasRunning));
+            session.RecordProxyPublication(publication, new ProxyPublicationServiceBaseline(observed.Exists, wasRunning));
             await BackupAsync(root, ct);
             try
             {

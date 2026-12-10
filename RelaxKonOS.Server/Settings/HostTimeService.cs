@@ -14,14 +14,14 @@ public sealed class HostTimeService(IPrivilegedOperationTransport transport) : I
 {
     public async Task<HostTimeState> ReadAsync(CancellationToken cancellationToken)
     {
-        var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.HostTimeRead, OperationId: Guid.NewGuid()), cancellationToken);
+        var result = await transport.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.HostTimeRead, OperationId: Guid.NewGuid()), cancellationToken);
         if (!result.Success || result.HostTime is null)
             throw new SettingsException(503, "settings.time." + result.ProblemCode.ToString().ToLowerInvariant());
         return result.HostTime;
     }
 
     public Task<PrivilegedOperationResult> ApplyAsync(TimeZoneChange change, string expectedRevision, Guid operationId, CancellationToken cancellationToken)
-        => transport.ExecuteAsync(new(PrivilegedOperationKind.HostTimeApply, TimeZoneId: change.TimeZoneId,
+        => transport.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.HostTimeApply, TimeZoneId: change.TimeZoneId,
             ExpectedRevision: expectedRevision, OperationId: operationId), cancellationToken);
 }
 

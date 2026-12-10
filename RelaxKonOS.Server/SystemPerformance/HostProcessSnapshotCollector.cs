@@ -39,7 +39,7 @@ internal static class HostProcessSnapshotCollector
                     }
                     int? parent = OperatingSystem.IsLinux() ? ProcessTreeMetadata.ReadParentId(process)
                         : parentIds.TryGetValue(process.Id, out var parentId) ? parentId : null;
-                    items.Add(new(new ProcessInfoDto(process.Id, Read(() => process.ProcessName, $"pid:{process.Id}"),
+                    items.Add(new HostProcessSampleDto(new ProcessInfoDto(process.Id, Read(() => process.ProcessName, $"pid:{process.Id}"),
                         0, Read(() => process.WorkingSet64, 0L), owner,
                         Read<DateTimeOffset?>(() => new DateTimeOffset(process.StartTime.ToUniversalTime()), null),
                         OperatingSystem.IsLinux() ? linux.ThreadCount : Read(() => process.Threads.Count, 0), parent),
@@ -52,7 +52,7 @@ internal static class HostProcessSnapshotCollector
         if (items.Count == 0 && (visibleCount > 0 || firstFailure is not null || OperatingSystem.IsWindows()))
             throw new InvalidOperationException($"Process enumeration produced no readable entries ({processes.Length} enumerated, {visibleCount} visible).",
                 firstFailure);
-        return new(items, sampledAt);
+        return new HostProcessSnapshotDto(items, sampledAt);
     }
 
     private static T Read<T>(Func<T> read, T unavailable)

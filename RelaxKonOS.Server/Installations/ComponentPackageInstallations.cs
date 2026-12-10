@@ -38,13 +38,13 @@ internal static class ComponentPackageInstallations
     public static async Task ExecuteRecoveryAsync(ComponentRecoveryRequest request, IInstallationProgress progress,
         IPrivilegedOperationTransport helper, CancellationToken ct)
     {
-        await progress.ReportAsync(new(request.Action == ComponentRecoveryAction.RefreshSources ? InstallationStage.UpdatingPackageLists
+        await progress.ReportAsync(new InstallationProgress(request.Action == ComponentRecoveryAction.RefreshSources ? InstallationStage.UpdatingPackageLists
             : InstallationStage.Preflight, Cancellable: false), ct);
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.ComponentPackageRecover,
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ComponentPackageRecover,
             PackageRecovery: request, OperationId: progress.OperationId), CancellationToken.None);
         if (!result.Success) throw new InstallationException(ComponentProblemCodes.RecoveryRequired);
         if (request.Action is ComponentRecoveryAction.RefreshSources or ComponentRecoveryAction.ConfigureOfficialSource) return; // An uncertain refresh is Interrupted; never inferred from cached metadata.
-        var observed = await helper.ExecuteAsync(new(PrivilegedOperationKind.ComponentPackageQuery,
+        var observed = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ComponentPackageQuery,
             ComponentId: request.ComponentId, OperationId: progress.OperationId), CancellationToken.None);
         if (observed.ComponentPackage?.RecoveryReceipt is not { } receipt || receipt.OperationId != progress.OperationId
             || receipt.TargetOperationId != request.OperationId || receipt.Action != request.Action)
@@ -53,22 +53,22 @@ internal static class ComponentPackageInstallations
     public static async Task ExecuteAsync(ComponentLifecycleRegistry registry, ComponentExecuteRequest frozen,
         IInstallationProgress progress, CancellationToken ct)
     {
-        await progress.ReportAsync(new(InstallationStage.Preflight, Cancellable: false), ct);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.Preflight, Cancellable: false), ct);
         var result = await registry.ExecuteAsync(frozen, CancellationToken.None);
         if (result.Outcome != ComponentExecutionOutcome.Succeeded)
             throw new InstallationException(result.Detail ?? result.Problems.FirstOrDefault() ?? ComponentProblemCodes.InstallFailed);
-        await progress.ReportAsync(new(InstallationStage.HealthChecking, Cancellable: false), CancellationToken.None);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.HealthChecking, Cancellable: false), CancellationToken.None);
     }
     public static async Task<InstallationRecovery> RecoverAsync(string componentId, Guid operationId,
         IPrivilegedOperationTransport helper, CancellationToken ct, InstallationOperationKind kind)
     {
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.ComponentPackageQuery, ComponentId: componentId, OperationId: operationId), ct);
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ComponentPackageQuery, ComponentId: componentId, OperationId: operationId), ct);
         if (kind == InstallationOperationKind.Repair && result.Success && result.ComponentPackage?.RecoveryReceipt is { } recovery && recovery.OperationId == operationId)
-            return new(InstallationOperationState.Succeeded);
+            return new InstallationRecovery(InstallationOperationState.Succeeded);
         return kind is InstallationOperationKind.Install or InstallationOperationKind.Upgrade or InstallationOperationKind.Uninstall && result.Success && result.ComponentPackage is { RecoveryRequired: false } state
             && (kind == InstallationOperationKind.Uninstall ? state.InstalledVersion is null : state.InstalledPackage is not null) && state.CommittedOperationId == operationId
-            ? new(InstallationOperationState.Succeeded)
-            : new(InstallationOperationState.Interrupted, InstallationProblemCodes.Interrupted);
+            ? new InstallationRecovery(InstallationOperationState.Succeeded)
+            : new InstallationRecovery(InstallationOperationState.Interrupted, InstallationProblemCodes.Interrupted);
     }
 }
 

@@ -157,7 +157,7 @@ internal sealed class WindowsUserExecutionPipeServer(WindowsHelperPipeConfigurat
             ? 600 : configuration.UserExecutionTimeoutSeconds));
         var result = await WindowsUserExecutionExecutor.ExecuteAsync(request, executionDeadline.Token,
             request.Operation == UserExecutionOperationKind.FileExtractArchive
-                ? snapshot => WriteResultAsync(pipe, secret, new(true, ArchiveProgress: snapshot), executionDeadline.Token).GetAwaiter().GetResult()
+                ? snapshot => WriteResultAsync(pipe, secret, new UserExecutionResult(true, ArchiveProgress: snapshot), executionDeadline.Token).GetAwaiter().GetResult()
                 : null);
         if (!cancellationToken.IsCancellationRequested && executionDeadline.IsCancellationRequested
             && result.ProblemCode == UserExecutionProblemCode.Cancelled)

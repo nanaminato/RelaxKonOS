@@ -22,7 +22,7 @@ internal sealed class TailscaleWindowsInstallation(
             || RuntimeInformation.OSArchitecture is not (Architecture.X64 or Architecture.Arm64))
             throw new RuntimePolicyException(ComponentProblemCodes.PlatformUnsupported);
         var inventory = TailscaleWindowsInventory.Create();
-        return new(inventory.Read,
+        return new TailscaleWindowsInstallation(inventory.Read,
             () => Combine(DirectoryPresence(Environment.SpecialFolder.ProgramFiles),DirectoryPresence(Environment.SpecialFolder.ProgramFilesX86)),
             () => DirectoryPresence(Environment.SpecialFolder.CommonApplicationData),ServicePresence);
     }
@@ -47,7 +47,7 @@ internal sealed class TailscaleWindowsInstallation(
         var files = Probe(programs); var retained = Probe(data); var scm = Probe(service);
         var unknown = items is null || files == Presence.Unavailable || retained == Presence.Unavailable || scm == Presence.Unavailable;
         var exists = items?.Count > 0 || files == Presence.Present || retained == Presence.Present || scm == Presence.Present;
-        return new(unknown ? Kind.Unavailable : exists ? Kind.ExistingUnowned : Kind.NoKnownArtifacts,
+        return new Observation(unknown ? Kind.Unavailable : exists ? Kind.ExistingUnowned : Kind.NoKnownArtifacts,
             files,retained,scm,items,unknown ? problem ?? "component.tailscale_installation_unavailable" : null);
     }
     private static Presence Combine(Presence first,Presence second) => first == Presence.Unavailable || second == Presence.Unavailable

@@ -54,7 +54,7 @@ public sealed class SevenZipArchiveProvider : IArchiveReader
                 // length either. Measure a bounded decode rather than inventing a trusted size.
                 var size = await result.RunAsync(["x", "-so", "-bd", "-bb0"], Stream.Null,
                     Math.Min(FileArchiveService.MaximumEntryBytes, Math.Max(1, input.Length) * 1000), false, ct);
-                result.Entries = [new(Path.GetFileNameWithoutExtension(fileName), false, size)];
+                result.Entries = [new ArchiveEntryDto(Path.GetFileNameWithoutExtension(fileName), false, size)];
                 ArchiveEntryValidation.Validate(result.Entries);
             }
             else
@@ -104,7 +104,7 @@ public sealed class SevenZipArchiveProvider : IArchiveReader
             // conversion; never use CLI paths directly as filesystem destinations.
             name = name.Replace('\\', '/');
             if (directory) name = name.TrimEnd('/');
-            entries.Add(new(name, directory, size));
+            entries.Add(new ArchiveEntryDto(name, directory, size));
             if (entries.Count > FileArchiveService.MaximumEntries) throw new InvalidDataException("Too many archive entries.");
             fields.Clear();
         }

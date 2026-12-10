@@ -150,7 +150,7 @@ public sealed partial class GitClientViewModel
     {
         commit ??= SelectedCommit;
         if (commit is null) return;
-        await ExportPatchAsync(new(Reference: commit.Sha));
+        await ExportPatchAsync(new GitPatchRequest(Reference: commit.Sha));
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]
@@ -159,7 +159,7 @@ public sealed partial class GitClientViewModel
         commit ??= SelectedCommit;
         if (commit is null) return;
         if (ShowConfirmAsync is null || !await ShowConfirmAsync(FormatLabel("git.workspace.cherry_pick_confirm", commit.ShortSha))) return;
-        await ExecuteWorkspaceOperationAsync(SelectedRepository, id => client.CherryPickAsync(id, new(commit.Sha)));
+        await ExecuteWorkspaceOperationAsync(SelectedRepository, id => client.CherryPickAsync(id, new GitReferenceRequest(commit.Sha)));
     }
 
     [RelayCommand]
@@ -201,7 +201,7 @@ public sealed partial class GitClientViewModel
         if (commit is null) return;
         var repo = SelectedRepository;
         var values = await InputAsync("git.workspace.new_tag", new GitInputField("git.workspace.name"), new GitInputField("git.workspace.reference", commit.Sha));
-        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => client.CreateTagAsync(id, new(values[0], values[1])), false);
+        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => client.CreateTagAsync(id, new GitTagCreateRequest(values[0], values[1])), false);
     }
 
     [RelayCommand]

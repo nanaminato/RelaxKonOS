@@ -22,10 +22,10 @@ public sealed class AliasCredentialService(IUserRepository users, IAliasCredenti
         if (!user.IdentityReviewRequired)
         {
             try { capability = identities.CheckAliasEligibility(resolver.RequireBinding(user, false)); }
-            catch (AliasAuthenticationException) { capability = new(false, "identity-unavailable"); }
+            catch (AliasAuthenticationException) { capability = new AliasEligibility(false, "identity-unavailable"); }
         }
-        if (!credentials.IsPersistent) capability = new(false, "persistent-storage-required");
-        return new(user.Id, user.Username, policy?.Alias, policy?.SystemLoginEnabled ?? true, policy?.Revision ?? 0,
+        if (!credentials.IsPersistent) capability = new AliasEligibility(false, "persistent-storage-required");
+        return new AliasConfigurationDto(user.Id, user.Username, policy?.Alias, policy?.SystemLoginEnabled ?? true, policy?.Revision ?? 0,
             policy?.UpdatedAt, policy?.PasswordChangedAt, capability.Available, capability.Reason);
     }
 

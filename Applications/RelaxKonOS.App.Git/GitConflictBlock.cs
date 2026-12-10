@@ -24,7 +24,7 @@ public sealed record GitConflictBlock(int Start, int Length, string Ours, string
             { if (oursEnd < 0) oursEnd = match.Index; theirs = match.Index + match.Length; }
             else if (Marker('>') == width && theirs >= 0)
             {
-                blocks.Add(new(start, match.Index + match.Length - start, text[ours..oursEnd], text[theirs..match.Index],
+                blocks.Add(new GitConflictBlock(start, match.Index + match.Length - start, text[ours..oursEnd], text[theirs..match.Index],
                     1 + text[..start].Count(c => c == '\n')));
                 start = -1;
             }

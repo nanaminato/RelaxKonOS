@@ -66,7 +66,7 @@ public sealed partial class GitClientViewModel
             LogBranchOptions.Add(new GitLogFilterOption(string.Empty, localize("git.log.all_values")));
             foreach (var branch in Branches.OrderBy(branch => branch.IsRemote).ThenBy(branch => branch.Name, StringComparer.OrdinalIgnoreCase))
                 LogBranchOptions.Add(new GitLogFilterOption(branch.Name, branch.Name));
-            foreach (var tag in Tags.OrderBy(tag => tag.Name, StringComparer.OrdinalIgnoreCase)) LogBranchOptions.Add(new("refs/tags/" + tag.Name, tag.Name));
+            foreach (var tag in Tags.OrderBy(tag => tag.Name, StringComparer.OrdinalIgnoreCase)) LogBranchOptions.Add(new GitLogFilterOption("refs/tags/" + tag.Name, tag.Name));
             SelectedLogBranch = LogBranchOptions.FirstOrDefault(option => option.Value == selectedValue)
                 ?? LogBranchOptions[0];
         }
@@ -123,7 +123,7 @@ public sealed partial class GitClientViewModel
         {
             LogDateOptions.Clear();
             foreach (var range in new[] { "all", "today", "week", "month" })
-                LogDateOptions.Add(new(range, localize($"git.editor.date_{range}")));
+                LogDateOptions.Add(new GitLogFilterOption(range, localize($"git.editor.date_{range}")));
             SelectedLogDate = LogDateOptions.First(item => item.Value == date);
         }
         finally { _updatingLogFilterOptions = false; }

@@ -10,8 +10,8 @@ internal static class WindowsFeatureInstallationState
     {
         0 => null,
         1 => restartRequired
-            ? new(false, 1, Error: "Windows File Server role installation requires restart", ProblemCode: PrivilegedProblemCode.RestartRequired)
-            : new(true),
-        _ => new(false, 1, Error: $"Windows File Server role installation failed (RequestState={state})", ProblemCode: PrivilegedProblemCode.InternalError),
+            ? new PrivilegedOperationResult(false, 1, Error: "Windows File Server role installation requires restart", ProblemCode: PrivilegedProblemCode.RestartRequired)
+            : new PrivilegedOperationResult(true),
+        _ => new PrivilegedOperationResult(false, 1, Error: $"Windows File Server role installation failed (RequestState={state})", ProblemCode: PrivilegedProblemCode.InternalError),
     };
 }

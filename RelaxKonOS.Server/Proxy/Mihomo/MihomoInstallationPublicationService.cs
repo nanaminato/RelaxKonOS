@@ -45,15 +45,15 @@ public sealed class MihomoInstallationPublicationService(MihomoPublicationStore 
                 throw new RuntimePolicyException("runtime.recovery_required");
             if (completed.NotStarted && observed.Receipt is null && IsAbsent(observed)
                 && observed.Installation.StateRevision == plan.Request.ExpectedStateRevision && observed.ConfigurationIdentity == state.Identity)
-                return new(operationId, MihomoPublicationOutcome.NotStarted, null);
+                return new MihomoPublicationResult(operationId, MihomoPublicationOutcome.NotStarted, null);
             switch (completed.Confirmed)
             {
                 case true when IsInstalled(plan, operationId, observed) && observed.Receipt is { Outcome: RuntimeSwitchOutcome.Succeeded }
                                                                         && observed.ConfigurationIdentity == MihomoPublicationStore.Identity(candidate.Yaml):
-                    return new(operationId, MihomoPublicationOutcome.Confirmed, observed.Receipt);
+                    return new MihomoPublicationResult(operationId, MihomoPublicationOutcome.Confirmed, observed.Receipt);
                 case false when IsAbsent(observed) && observed.ConfigurationIdentity == state.Identity
                                                    && observed.Receipt is { Outcome: RuntimeSwitchOutcome.Failed or RuntimeSwitchOutcome.Cancelled or RuntimeSwitchOutcome.Interrupted }:
-                    return new(operationId, MihomoPublicationOutcome.Compensated, observed.Receipt);
+                    return new MihomoPublicationResult(operationId, MihomoPublicationOutcome.Compensated, observed.Receipt);
                 default:
                     throw new RuntimePolicyException("runtime.publication_unconfirmed");
             }
@@ -116,7 +116,7 @@ public sealed class MihomoInstallationPublicationService(MihomoPublicationStore 
         {
             if (result is not { Outcome: RuntimeSwitchOutcome.RecoveryRequired } || !observed.Installation.RecoveryRequired)
                 throw new RuntimePolicyException("runtime.publication_unconfirmed");
-            return new(pending.OperationId, MihomoPublicationOutcome.RecoveryRequired, result);
+            return new MihomoPublicationResult(pending.OperationId, MihomoPublicationOutcome.RecoveryRequired, result);
         }
         if (observed.PendingOperationId is not null || observed.Installation.RecoveryRequired)
             throw new RuntimePolicyException("runtime.recovery_required");
@@ -130,7 +130,7 @@ public sealed class MihomoInstallationPublicationService(MihomoPublicationStore 
             if (state.Published is null) await files.InitializeAsync(state, ct);
             else await files.ReplaceAsync(state, pending.Candidate.Yaml, ct);
             await store.ConfirmAsync(pending.OperationId, pending.Identity, ct);
-            return new(pending.OperationId, MihomoPublicationOutcome.Confirmed, receipt);
+            return new MihomoPublicationResult(pending.OperationId, MihomoPublicationOutcome.Confirmed, receipt);
         }
         if (IsAbsent(observed) && observed.ConfigurationIdentity == state.Identity)
         {
@@ -145,7 +145,7 @@ public sealed class MihomoInstallationPublicationService(MihomoPublicationStore 
                 }
                 else await files.ReplaceAsync(state, state.Published.Yaml, ct);
                 await store.AbortAsync(pending.OperationId, observed.ConfigurationIdentity, notStarted, ct);
-                return new(pending.OperationId, notStarted ? MihomoPublicationOutcome.NotStarted : MihomoPublicationOutcome.Compensated, receipt);
+                return new MihomoPublicationResult(pending.OperationId, notStarted ? MihomoPublicationOutcome.NotStarted : MihomoPublicationOutcome.Compensated, receipt);
             }
         }
         throw new RuntimePolicyException("runtime.publication_unconfirmed");

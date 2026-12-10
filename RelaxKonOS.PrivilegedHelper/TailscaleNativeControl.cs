@@ -81,8 +81,8 @@ internal sealed class TailscaleNativeControl : ITailscaleNativeControl
         var authenticated = backendState is "Running" or "Stopped";
         var identityId = before.RootElement.TryGetProperty("Self", out var selfElement) && selfElement.ValueKind == JsonValueKind.Object
             && selfElement.TryGetProperty("ID", out var idElement) ? idElement.GetString() : "";
-        return new(revision, backendState == "Running", authenticated,
-            new(dns, routes), authenticated && !string.IsNullOrWhiteSpace(identityId), Preferences: preferences,
+        return new TailscaleControlSnapshot(revision, backendState == "Running", authenticated,
+            new TailscaleConfiguration(dns, routes), authenticated && !string.IsNullOrWhiteSpace(identityId), Preferences: preferences,
             Platform: OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : "unsupported");
     }
 

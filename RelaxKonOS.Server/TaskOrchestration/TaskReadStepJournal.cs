@@ -39,7 +39,7 @@ public sealed partial class TaskPlanStore
             Record = run with { Revision = run.Revision + 1, Steps = steps, State = ResultRunState(steps),
                 ProblemCode = outcome == TaskStepRunState.NoOp ? null : "task.read_check_failed" },
             ReadResults = [.. stored.ReadResults, evidence],
-            Audit = [.. stored.Audit, new(outcome == TaskStepRunState.NoOp ? "read_noop" : "read_failed", evidence.StepId, _clock.GetUtcNow())]
+            Audit = [.. stored.Audit, new ExecutionAudit(outcome == TaskStepRunState.NoOp ? "read_noop" : "read_failed", evidence.StepId, _clock.GetUtcNow())]
         };
         UpdateRun(connection, transaction, changed);
         _beforeCommit?.Invoke(TaskPlanCommitPoint.ReadResultWritten);

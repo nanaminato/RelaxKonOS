@@ -17,7 +17,7 @@ public sealed class PostgreSqlComponentAdapter(IPrivilegedOperationTransport hel
 
     public async Task<PostgreSqlState> ReadAsync(CancellationToken ct, Guid? operation = null, Guid? instance = null)
     {
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.PostgreSqlQuery, OperationId: operation, PostgreSqlInstance: instance), ct);
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.PostgreSqlQuery, OperationId: operation, PostgreSqlInstance: instance), ct);
         return Decode(result);
     }
     internal static PostgreSqlState Decode(PrivilegedOperationResult result)
@@ -30,7 +30,7 @@ public sealed class PostgreSqlComponentAdapter(IPrivilegedOperationTransport hel
     }
     private ComponentState Map(PostgreSqlState state) => new(ComponentId, Environment.MachineName, state.Revision,
         state.Managed ? RuntimeOwnership.Managed : state.Installed || state.ProblemCode == "database.external_installation" ? RuntimeOwnership.External : RuntimeOwnership.Absent,
-        ComponentSourceMode.SystemPackage, new("linux", "amd64", HostCodename(), null, RuntimeInstallMode.SystemPackage, "systemd"),
+        ComponentSourceMode.SystemPackage, new RuntimeTarget("linux", "amd64", HostCodename(), null, RuntimeInstallMode.SystemPackage, "systemd"),
         state.Version, state.PendingOperationId is not null || state.InstanceId is not null && state.ProblemCode is not null);
 
     private static string? HostCodename() => File.Exists("/etc/os-release")
@@ -39,14 +39,14 @@ public sealed class PostgreSqlComponentAdapter(IPrivilegedOperationTransport hel
     public async Task<ComponentStateView> StateAsync(CancellationToken ct)
     {
         var state = await ReadAsync(ct);
-        return new(ComponentId, state.Supported ? Map(state) : null,
-            [new(ComponentSourceMode.SystemPackage, "linux", state.Supported, state.Supported ? null : ComponentProblemCodes.PlatformUnsupported, "apt")],
+        return new ComponentStateView(ComponentId, state.Supported ? Map(state) : null,
+            [new ComponentModeSupport(ComponentSourceMode.SystemPackage, "linux", state.Supported, state.Supported ? null : ComponentProblemCodes.PlatformUnsupported, "apt")],
             !state.Supported ? [ComponentProblemCodes.PlatformUnsupported]
                 : state.ProblemCode is null ? [] : [state.ProblemCode], PendingOperationId: state.PendingOperationId);
     }
     public async Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct)
     {
-        var state = Decode(await helper.ExecuteAsync(new(PrivilegedOperationKind.PostgreSqlInstallPlan), ct));
+        var state = Decode(await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.PostgreSqlInstallPlan), ct));
         var problems = new List<string>();
         if (!state.Supported) problems.Add(ComponentProblemCodes.PlatformUnsupported);
         if (state.ProblemCode is { } problem) problems.Add(problem);
@@ -56,7 +56,7 @@ public sealed class PostgreSqlComponentAdapter(IPrivilegedOperationTransport hel
         if (state.Candidate is null) problems.Add(ComponentProblemCodes.PackageUnresolved);
         if (request.RequestedVersion is { Length: > 0 } version && version != state.Candidate?.Version)
             problems.Add(ComponentProblemCodes.PackageVersionMismatch);
-        return new(request, state.Supported ? Map(state) : null,
+        return new ComponentPlanResult(request, state.Supported ? Map(state) : null,
             state.Candidate is null ? null : ComponentFrozenTarget.FromPackage(state.Candidate), problems,
             ["database.package_install_only", "database.package_system_dependencies", "database.rollback_unsupported"]);
     }
@@ -67,10 +67,10 @@ public sealed class PostgreSqlComponentAdapter(IPrivilegedOperationTransport hel
     public async Task<ComponentExecutionResult> ExecuteAsync(ComponentExecuteRequest request, CancellationToken ct)
     {
         if (InstallationExecutionContext.Progress.Value is not { } progress) throw new ComponentLifecycleException(ComponentProblemCodes.ExecutionNotRequested);
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.PostgreSqlExecute, OperationId: progress.OperationId,
-            PostgreSql: new(true, request)), CancellationToken.None);
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.PostgreSqlExecute, OperationId: progress.OperationId,
+            PostgreSql: new PostgreSqlInstallationRequest(true, request)), CancellationToken.None);
         var state = Decode(result);
-        return new(ComponentId, state.CommittedOperationId == progress.OperationId ? ComponentExecutionOutcome.Succeeded : ComponentExecutionOutcome.Failed,
+        return new ComponentExecutionResult(ComponentId, state.CommittedOperationId == progress.OperationId ? ComponentExecutionOutcome.Succeeded : ComponentExecutionOutcome.Failed,
             state.CommittedOperationId == progress.OperationId ? [] : ["database.recovery_required"], [], Map(state), state.Version);
     }
 }

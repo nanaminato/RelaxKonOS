@@ -48,10 +48,10 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
             var snapshot = SelectedHost is { } host ? _installationSnapshots.GetValueOrDefault(host.HostId) : null;
             var installed = snapshot?.Installed ?? SelectedHost?.LastVerified?.Installed;
             var healthy = snapshot?.Healthy ?? SelectedHost?.LastVerified?.Healthy;
-            return installed is null ? new("", T("server_center.installation.unknown", "Not provided"), ServerInstallationStatus.Unknown)
-                : installed == false ? new("", T("server_center.installation.not_installed", "Not installed"), ServerInstallationStatus.Warning)
-                : healthy == true ? new("", T("server_center.installation.healthy", "Health check passed"), ServerInstallationStatus.Positive)
-                : new("", T("server_center.installation.unhealthy", "Health check did not pass"), ServerInstallationStatus.Negative);
+            return installed is null ? new ServerInstallationDetail("", T("server_center.installation.unknown", "Not provided"), ServerInstallationStatus.Unknown)
+                : installed == false ? new ServerInstallationDetail("", T("server_center.installation.not_installed", "Not installed"), ServerInstallationStatus.Warning)
+                : healthy == true ? new ServerInstallationDetail("", T("server_center.installation.healthy", "Health check passed"), ServerInstallationStatus.Positive)
+                : new ServerInstallationDetail("", T("server_center.installation.unhealthy", "Health check did not pass"), ServerInstallationStatus.Negative);
         }
     }
     partial void OnVerifiedStateTextChanged(string value) => OnPropertyChanged(nameof(HostStatus));

@@ -61,7 +61,7 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
             var plan = await coordinator.PlanAsync(LocalTarget, root, local, optional, cancellationToken);
             var localBinding = CreateBinding(Guid.Empty, "");
             RequireScope(localBinding, scope);
-            return new(plan with { ClientBinding = localBinding }, candidate);
+            return new Review(plan with { ClientBinding = localBinding }, candidate);
         }
 
         if (scope is null) throw new InvalidOperationException("deployment-account-changed");
@@ -84,7 +84,7 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
         resolution = resolution with { ClientBinding = binding };
         var prepared = await modules.PrepareAsync(resolution, snapshot, cancellationToken);
         RequireScope(binding, scope);
-        return new(prepared, candidate);
+        return new Review(prepared, candidate);
 
         DeploymentClientBinding CreateBinding(Guid account, string identity) => new(account, identity, candidate.ExpectedInstalledPath)
         {
@@ -100,7 +100,7 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
     {
         var (recovery, digest) = await FindRecoveryAsync(candidate, cancellationToken, localOnly, resumableOnly: true);
         if (recovery is not { Plan: { ClientBinding: { } binding } plan }) return null;
-        return new(plan, candidate with
+        return new Review(plan, candidate with
         {
             ExpectedSha256 = digest,
             InstalledVersion = plan.OrderedReleases[^1].CurrentVersion,
@@ -141,7 +141,7 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
 
     private static DeploymentComponentRelease? ComponentReleaseOf(AppPackageCandidate candidate) =>
         candidate is { CatalogAuthorization: { } authorization, CatalogComponentId: { } componentId }
-            ? new(authorization.SourceId, componentId, authorization.PublisherId, authorization.ReleaseIdentity) : null;
+            ? new DeploymentComponentRelease(authorization.SourceId, componentId, authorization.PublisherId, authorization.ReleaseIdentity) : null;
 
     private static bool MatchesComponentRelease(DeploymentClientBinding? binding, AppPackageCandidate candidate, string digest) =>
         binding?.ComponentRelease is not { } reviewed
@@ -212,7 +212,7 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
     private SessionScope? CaptureSessionScope() =>
         session is { State: AuthSessionState.Authenticated, CurrentSession: { } login }
         && session.CurrentUser is { } user && session.ServiceId is { } connection
-            ? new(login, user.Id, connection) : null;
+            ? new SessionScope(login, user.Id, connection) : null;
 
     private bool IsCurrent(SessionScope scope) =>
         session.CurrentUser?.Id == scope.AccountId && session.ServiceId == scope.ConnectionIdentity
@@ -383,8 +383,8 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
                         manifest.Dependencies?.Required ?? []) is { Length: > 0 } requiredModules)
                 {
                     var binding = plan.ClientBinding!;
-                    dependency = new(binding.AccountId, binding.ConnectionIdentity, plan.Target.ServerIdentity, requiredModules);
-                    await packages.QueueUncommittedDesktopDependencyAsync(manifest.Id, new(plan.Id, dependency), ct);
+                    dependency = new DesktopDependencyBinding(binding.AccountId, binding.ConnectionIdentity, plan.Target.ServerIdentity, requiredModules);
+                    await packages.QueueUncommittedDesktopDependencyAsync(manifest.Id, new AppDeploymentReceipt(plan.Id, dependency), ct);
                     await modules.RegisterDesktopDependenciesAsync(plan, requiredModules, ct);
                 }
                 return new AppDeploymentReceipt(plan.Id, dependency);

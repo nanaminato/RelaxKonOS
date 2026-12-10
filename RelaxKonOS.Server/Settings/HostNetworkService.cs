@@ -17,7 +17,7 @@ public sealed class HostNetworkService(IPrivilegedOperationTransport transport, 
     public const string Resource = "host/network";
     public async Task<HostNetworkSnapshot> ReadAsync(CancellationToken ct)
     {
-        var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.HostNetworkRead, OperationId: Guid.NewGuid()), ct);
+        var result = await transport.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.HostNetworkRead, OperationId: Guid.NewGuid()), ct);
         if (!result.Success || result.HostNetwork is null) throw new SettingsException(503, "settings.network.read_failed");
         return result.HostNetwork;
     }
@@ -35,7 +35,7 @@ public sealed class HostNetworkService(IPrivilegedOperationTransport transport, 
             throw new SettingsException(409, "settings.network.operation_exists");
         logger.LogInformation("Remote network change started. OperationId={OperationId}", request.OperationId);
         // A disconnected HTTP caller cannot cancel the Helper's independent recovery task.
-        var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.HostNetworkApply,
+        var result = await transport.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.HostNetworkApply,
             ExpectedRevision: request.ExpectedRevision, OperationId: request.OperationId, NetworkChange: request.Change), CancellationToken.None);
         store.Pending[request.OperationId] = (Identity(actor), deadline, result.NetworkCheckpoint, result.Success);
         if (!result.Success)
@@ -43,7 +43,7 @@ public sealed class HostNetworkService(IPrivilegedOperationTransport transport, 
             logger.LogWarning("Remote network change failed. OperationId={OperationId} Problem={Problem}", request.OperationId, result.ProblemCode);
             throw new SettingsException(result.ProblemCode == PrivilegedProblemCode.Conflict ? 409 : 503, "settings.network.apply_failed");
         }
-        return new(request.OperationId, deadline);
+        return new HostNetworkApplyResult(request.OperationId, deadline);
     }
 
     public async Task<HostNetworkConfirmed> ConfirmAsync(ClaimsPrincipal actor, Guid operationId, CancellationToken ct)
@@ -51,13 +51,13 @@ public sealed class HostNetworkService(IPrivilegedOperationTransport transport, 
         Authorize(actor);
         if (!store.Pending.TryGetValue(operationId, out var pending) || pending.Actor != Identity(actor)
             || !pending.Ready || pending.Deadline <= DateTimeOffset.UtcNow) throw new SettingsException(409, "settings.network.confirm_expired");
-        var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.HostNetworkConfirm, OperationId: operationId,
+        var result = await transport.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.HostNetworkConfirm, OperationId: operationId,
             NetworkCheckpoint: pending.Checkpoint), ct);
         if (!result.Success) throw new SettingsException(409, "settings.network.confirm_expired");
         // Keep the receipt until pruning; a repeated apply with this ID must never mutate the NIC again.
         store.Pending[operationId] = (pending.Actor, pending.Deadline, pending.Checkpoint, false);
         logger.LogInformation("Remote network change confirmed. OperationId={OperationId}", operationId);
-        return new(true);
+        return new HostNetworkConfirmed(true);
     }
     private void Authorize(ClaimsPrincipal actor)
     {

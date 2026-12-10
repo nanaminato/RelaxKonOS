@@ -101,14 +101,12 @@ internal sealed class ProtectedServerMonitor(GuardianAgentOptions options, ILogg
     {
         try
         {
-            using var process = new Process
+            using var process = new Process();
+            process.StartInfo = new ProcessStartInfo("systemctl")
             {
-                StartInfo = new ProcessStartInfo("systemctl")
-                {
-                    UseShellExecute = false,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true,
-                }
+                UseShellExecute = false,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
             };
             process.StartInfo.ArgumentList.Add("restart");
             process.StartInfo.ArgumentList.Add(_options.ServiceName!);

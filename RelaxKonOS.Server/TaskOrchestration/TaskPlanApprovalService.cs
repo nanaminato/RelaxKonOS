@@ -42,7 +42,7 @@ public sealed class RuntimeTaskPlanRevalidator(IRuntimeTaskChangePlanningService
                     && item.AvailableBytes >= item.RequiredBytes
                     ? item with { AvailableBytes = prior.AvailableBytes } : item;
             }).ToArray();
-            return step with { Inputs = TaskPlanJson.FreezeInputs(observed with { Dependencies = new(evidence) }) };
+            return step with { Inputs = TaskPlanJson.FreezeInputs(observed with { Dependencies = new RuntimeDependencyReport(evidence) }) };
         }).ToImmutableArray();
         if (TaskPlanCanonicalizer.Digest(current.Semantics with { Steps = steps }) != plan.PlanDigest)
             throw new TaskApprovalException("task.plan_changed", 409);
@@ -91,7 +91,7 @@ public sealed class TaskPlanApprovalService(TaskPlanStore store, ITaskApprovalPo
         var until = before.ValidUntil < after.ValidUntil ? before.ValidUntil : after.ValidUntil;
         if (until <= _clock.GetUtcNow()) throw new TaskApprovalException("task.session_unavailable");
         var identity = after.Identity;
-        return store.RecordApproval(planId, digest, new(identity.CanonicalSubject, identity.SessionIdentity,
+        return store.RecordApproval(planId, digest, new TaskApprovalIdentity(identity.CanonicalSubject, identity.SessionIdentity,
             identity.HostId, identity.PolicyRevision, approver, method, until), requestKey);
     }
 

@@ -293,7 +293,7 @@ internal sealed class DockerStackOperationCoordinator(
             using var policy = outcomeExecution.Acquire<IDockerStackOutcomePolicy>(DockerComposeExecution.StackOutcomeEntryType);
             var (state, problem, recovery) = policy.Executor.Classify(kind, result, desired, observed);
             if (state == DockerStackOperationState.PartialFailed) messages.Add("some services are not in their desired state; the project was left as observed");
-            return new(state, problem, recovery, messages);
+            return new Outcome(state, problem, recovery, messages);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -306,13 +306,13 @@ internal sealed class DockerStackOperationCoordinator(
                 ? await TryObserveAsync(compose, project, shutdown.Token)
                 : await SafeObserveAsync(compose, project);
             if (observed is null) return AwaitObservation(id, messages);
-            return new(DockerStackOperationState.Cancelled, DockerStackProblem.Cancelled, null, messages, observed);
+            return new Outcome(DockerStackOperationState.Cancelled, DockerStackProblem.Cancelled, null, messages, observed);
         }
         catch (DockerStackException failure)
         {
             var observed = await SafeObserveAsync(compose, project);
             var state = observed.Count > 0 ? DockerStackOperationState.PartialFailed : DockerStackOperationState.Failed;
-            return new(state, failure.ProblemCode, state == DockerStackOperationState.PartialFailed ? DockerStackProblem.PartialFailure : null, messages, observed);
+            return new Outcome(state, failure.ProblemCode, state == DockerStackOperationState.PartialFailed ? DockerStackProblem.PartialFailure : null, messages, observed);
         }
         catch (Exception exception) when (exception is not (ResidentWorkCompletionException or DockerComposeCleanupException))
         {
@@ -320,7 +320,7 @@ internal sealed class DockerStackOperationCoordinator(
                 id, project, exception.GetType().Name);
             var observed = await SafeObserveAsync(compose, project);
             var state = observed.Count > 0 ? DockerStackOperationState.PartialFailed : DockerStackOperationState.Failed;
-            return new(state, DockerStackProblem.ComposeFailed, state == DockerStackOperationState.PartialFailed ? DockerStackProblem.PartialFailure : null, messages, observed);
+            return new Outcome(state, DockerStackProblem.ComposeFailed, state == DockerStackOperationState.PartialFailed ? DockerStackProblem.PartialFailure : null, messages, observed);
         }
     }
 
@@ -332,7 +332,7 @@ internal sealed class DockerStackOperationCoordinator(
             Stage = DockerStackOperationStage.Observing,
             Cancellable = false,
         }, "observation-unavailable", messages);
-        return new(DockerStackOperationState.Interrupted, DockerStackProblem.Interrupted, null, messages, AwaitingObservation: true);
+        return new Outcome(DockerStackOperationState.Interrupted, DockerStackProblem.Interrupted, null, messages, AwaitingObservation: true);
     }
 
     private static async Task<IReadOnlyList<DockerStackServiceDto>> SafeObserveAsync(IDockerComposeService compose, string project)

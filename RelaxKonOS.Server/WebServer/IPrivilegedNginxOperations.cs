@@ -34,25 +34,25 @@ public interface IPrivilegedNginxOperations
 public sealed class PrivilegedNginxOperations(RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport transport) : IPrivilegedNginxOperations
 {
     public Task<PrivilegedOperationResult> ApplyWindowsRuntimeAsync(ManagedRuntimeAction action, string? version = null, string? archivePath = null, CancellationToken cancellationToken = default) =>
-        ExecuteAsync(new(PrivilegedOperationKind.ManagedRuntime,
-            ManagedRuntime: new(ManagedRuntime.Nginx, action, version, ArchivePath: archivePath)), cancellationToken);
+        ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ManagedRuntime,
+            ManagedRuntime: new ManagedRuntimeRequest(ManagedRuntime.Nginx, action, version, ArchivePath: archivePath)), cancellationToken);
     public Task<PrivilegedOperationResult> RunTrackedReloadAsync(Guid operationId, CancellationToken cancellationToken) =>
-        ExecuteAsync(new(PrivilegedOperationKind.NginxTrackedReload, OperationId: operationId), cancellationToken);
+        ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.NginxTrackedReload, OperationId: operationId), cancellationToken);
 
     public Task<PrivilegedOperationResult> RunTrackedLifecycleAsync(Guid operationId, NginxSystemServiceAction action, CancellationToken cancellationToken) =>
-        ExecuteAsync(new(PrivilegedOperationKind.NginxTrackedLifecycle, OperationId: operationId, NginxServiceAction: action), cancellationToken);
+        ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.NginxTrackedLifecycle, OperationId: operationId, NginxServiceAction: action), cancellationToken);
 
     public Task<PrivilegedOperationResult> RetireReloadReceiptAsync(Guid operationId, CancellationToken cancellationToken) =>
-        ExecuteAsync(new(PrivilegedOperationKind.NginxRetireReloadReceipt, OperationId: operationId), cancellationToken);
+        ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.NginxRetireReloadReceipt, OperationId: operationId), cancellationToken);
 
     public Task<PrivilegedOperationResult> QueryReloadReceiptAsync(Guid operationId, CancellationToken cancellationToken, NginxSystemServiceAction? action = null) =>
-        ExecuteAsync(new(PrivilegedOperationKind.NginxReloadReceipt, OperationId: operationId, NginxServiceAction: action), cancellationToken);
+        ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.NginxReloadReceipt, OperationId: operationId, NginxServiceAction: action), cancellationToken);
 
     public Task<PrivilegedOperationResult> ConfirmServiceIdleAsync(CancellationToken cancellationToken) =>
-        ExecuteAsync(new(PrivilegedOperationKind.NginxServiceIdle), cancellationToken);
+        ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.NginxServiceIdle), cancellationToken);
 
     public Task<PrivilegedOperationResult> CheckFirstWebsiteAsync(CancellationToken cancellationToken) =>
-        ExecuteAsync(new(PrivilegedOperationKind.NginxFirstWebsiteCheck), cancellationToken);
+        ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.NginxFirstWebsiteCheck), cancellationToken);
 
     public Task<PrivilegedOperationResult> ApplySystemServiceActionAsync(NginxSystemServiceAction action, CancellationToken cancellationToken = default) =>
         ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.NginxSystemServiceAction, NginxServiceAction: action), cancellationToken);

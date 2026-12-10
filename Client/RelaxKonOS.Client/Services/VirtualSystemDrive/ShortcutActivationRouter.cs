@@ -22,7 +22,7 @@ public sealed class ShortcutActivationRouter
     public async Task<ShortcutActivationResult> ActivateAsync(RelaxKonOSShortcut shortcut, CancellationToken cancellationToken = default)
     {
         if (!RelaxKonOSShortcutValidator.Validate(shortcut).IsValid)
-            return new(false, VirtualSystemDriveProblemCode.ShortcutInvalid);
+            return new ShortcutActivationResult(false, VirtualSystemDriveProblemCode.ShortcutInvalid);
         return shortcut.Kind switch
         {
             RelaxKonOSShortcutKind.Application => Result(_applications.Launch(new AppId(shortcut.Target)), "vsd.shortcut.app-unavailable"),

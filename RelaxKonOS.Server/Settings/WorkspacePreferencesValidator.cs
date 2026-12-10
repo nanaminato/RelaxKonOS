@@ -234,7 +234,7 @@ public static class WorkspacePreferencesValidator
 
     private static bool TryNormalizeThemeColors(Dictionary<string, string>? source, out Dictionary<string, string> colors)
     {
-        colors = new(StringComparer.OrdinalIgnoreCase);
+        colors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (source is null || source.Count == 0 || source.Count > ThemePaletteContract.ColorTokens.Count) return false;
         foreach (var (key, value) in source)
         {

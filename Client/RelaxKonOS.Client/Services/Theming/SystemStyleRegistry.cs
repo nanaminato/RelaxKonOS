@@ -102,7 +102,7 @@ public sealed class SystemStyleRegistry : ISystemStyleRegistry
         if (!accepted)
         {
             if (manifest is not null && !string.IsNullOrWhiteSpace(manifest.Id))
-                _styles[manifest.Id] = new SystemStyleDefinition(manifest.Id, manifest.DisplayName, isBuiltIn, new(), problem);
+                _styles[manifest.Id] = new SystemStyleDefinition(manifest.Id, manifest.DisplayName, isBuiltIn, new SystemStyleManifestDto(), problem);
             Changed?.Invoke(this, EventArgs.Empty);
             return false;
         }

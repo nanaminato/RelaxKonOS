@@ -9,14 +9,14 @@ internal sealed class WindowsFirewallService(IFirewallHostOperations transport) 
 {
     public async Task<FirewallStatusDto> GetStatusAsync(CancellationToken ct)
     {
-        var result = await transport.ExecuteAsync(new(FirewallHostOperation.WindowsStatus), ct);
+        var result = await transport.ExecuteAsync(new FirewallHostRequest(FirewallHostOperation.WindowsStatus), ct);
         return result.Success ? Read<FirewallStatusDto>(result)
-            : new(false, false, "windows-defender", null, null, null, Problem(result));
+            : new FirewallStatusDto(false, false, "windows-defender", null, null, null, Problem(result));
     }
 
     public async Task<IReadOnlyList<FirewallRuleDto>> ListRulesAsync(CancellationToken ct)
     {
-        var result = await transport.ExecuteAsync(new(FirewallHostOperation.WindowsRules), ct);
+        var result = await transport.ExecuteAsync(new FirewallHostRequest(FirewallHostOperation.WindowsRules), ct);
         if (!result.Success) throw new FirewallRulesUnavailableException(Problem(result));
         return Read<FirewallRuleDto[]>(result);
     }

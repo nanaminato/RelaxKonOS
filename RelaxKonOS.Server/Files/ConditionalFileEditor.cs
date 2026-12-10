@@ -33,6 +33,6 @@ public sealed class ConditionalFileEditor(IFileService files)
             }
             finally { files.DeleteStagingFile(staging); }
         }
-        return new(GitTextFileWrite.Version(request.Content));
+        return new ConditionalFileWriteResult(GitTextFileWrite.Version(request.Content));
     }
 }

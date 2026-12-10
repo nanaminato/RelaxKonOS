@@ -54,9 +54,9 @@ internal static class TailscaleLoginOutput
                 if (state == "Running") terminal = true;
             }
             if (count == 0) throw Invalid();
-            if (terminal) return exitCode == 0 ? new("completed") : throw Invalid();
-            if (state == "NeedsMachineAuth") return new("approval-required");
-            return url is not null ? new("awaiting-browser", url) : throw Invalid();
+            if (terminal) return exitCode == 0 ? new TailscaleLoginNativeResult("completed") : throw Invalid();
+            if (state == "NeedsMachineAuth") return new TailscaleLoginNativeResult("approval-required");
+            return url is not null ? new TailscaleLoginNativeResult("awaiting-browser", url) : throw Invalid();
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
         { throw Invalid(); }
@@ -116,7 +116,7 @@ internal sealed class TailscaleNativeLogin
             // Confirm the declared preference shape; no defaults or native-flag reconstruction.
             prefs.RootElement.GetProperty("accept-dns").GetBoolean(); prefs.RootElement.GetProperty("accept-routes").GetBoolean();
             var prefsHash = Hash(TailscaleNativeControl.Canonical(prefs.RootElement));
-            return new(Hash(initial.Fingerprint + "\n" + prefsHash), prefsHash, initial.State, initial.Ready);
+            return new TailscaleLoginBaseline(Hash(initial.Fingerprint + "\n" + prefsHash), prefsHash, initial.State, initial.Ready);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or IOException)
         { throw Invalid(); }
@@ -152,12 +152,12 @@ internal sealed class TailscaleNativeLogin
                     if (json.RootElement.GetProperty("BackendState").GetString() != "NeedsLogin"
                         || json.RootElement.GetProperty("AuthURL").GetString() != secret || !TailscaleLoginOutput.IsOfficialUrl(secret)) throw Invalid();
                     result.Dispose();
-                    return new("awaiting-browser", secret, observed);
+                    return new TailscaleLoginNativeResult("awaiting-browser", secret, observed);
                 }
             }
 
             var state = result.State; result.Dispose();
-            return new(state, observation: observed);
+            return new TailscaleLoginNativeResult(state, observation: observed);
         }
         catch (OperationCanceledException) { result.Dispose(); throw; }
         catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or InvalidOperationException
@@ -185,7 +185,7 @@ internal sealed class TailscaleNativeLogin
             var after = await ReadAsync(ct);
             if (before != after) throw Invalid();
             ct.ThrowIfCancellationRequested();
-            return new("awaiting-browser", url, after);
+            return new TailscaleLoginNativeResult("awaiting-browser", url, after);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         { throw Invalid(); }

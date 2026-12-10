@@ -28,9 +28,9 @@ public static partial class PrivilegedOperationExecutor
     {
         if (request != new PrivilegedOperationRequest(request.Operation, OperationId: request.OperationId,
             Correlation: request.Correlation, PostgreSql: request.PostgreSql, PostgreSqlSecrets: request.PostgreSqlSecrets, PostgreSqlTls: request.PostgreSqlTls, PostgreSqlInstance: request.PostgreSqlInstance))
-            return new(false, 64, Error: "database.request_invalid", ProblemCode: PrivilegedProblemCode.InvalidRequest);
+            return new PrivilegedOperationResult(false, 64, Error: "database.request_invalid", ProblemCode: PrivilegedProblemCode.InvalidRequest);
         if (request.Operation is (PrivilegedOperationKind.PostgreSqlQuery or PrivilegedOperationKind.PostgreSqlInstallPlan or PrivilegedOperationKind.PostgreSqlMaintenancePlan or PrivilegedOperationKind.PostgreSqlBackupScheduleQuery or PrivilegedOperationKind.PostgreSqlMigrationPlan) && (request.PostgreSql is not null || request.PostgreSqlSecrets is not null || request.PostgreSqlTls is not null))
-            return new(false, 64, Error: "database.request_invalid", ProblemCode: PrivilegedProblemCode.InvalidRequest);
+            return new PrivilegedOperationResult(false, 64, Error: "database.request_invalid", ProblemCode: PrivilegedProblemCode.InvalidRequest);
         if (!OperatingSystem.IsLinux() || PgHostPlatform() is null
             || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64
             || !Directory.Exists("/run/systemd/system")) return PgReply(PgUnsupported());
@@ -50,7 +50,7 @@ public static partial class PrivilegedOperationExecutor
             switch (request.Operation)
             {
                 case PrivilegedOperationKind.PostgreSqlBackupScheduleQuery:
-                    return PgReply(new(true,ledger.Package is not null&&!ledger.PackageRemoved,ledger.Package is not null,ledger.Package?.Version,ledger.Revision,ledger.Instance,ledger.Port,false,false,
+                    return PgReply(new PostgreSqlState(true,ledger.Package is not null&&!ledger.PackageRemoved,ledger.Package is not null,ledger.Package?.Version,ledger.Revision,ledger.Instance,ledger.Port,false,false,
                         ledger.Pending?.Id,null,null,PendingMaintenance:ledger.Pending?.Request.Maintenance,BackupSchedule:ledger.BackupSchedule));
                 case PrivilegedOperationKind.PostgreSqlMaintenancePlan or PrivilegedOperationKind.PostgreSqlMigrationPlan
                     when instances.Any(instance => !instance.DataDeleted):
@@ -109,7 +109,7 @@ public static partial class PrivilegedOperationExecutor
                     if (options.RemoteAccess is { } remote) await PgRemotePreflight(ledger, remote, request.PostgreSqlTls);
                     if (options.AdminRecovery is { } admin) await PgAdminPreflight(ledger, admin);
                     if (options.AccountCommand is { } accountCommand) await PgAccountPreflight(ledger, accountCommand, request.PostgreSqlSecrets);
-                    ledger = ledger with { Pending = new(id, identity, options, "Prepared") };
+                    ledger = ledger with { Pending = new PgPending(id, identity, options, "Prepared") };
                     PgWrite(ledger);
                 }
             }
@@ -125,7 +125,7 @@ public static partial class PrivilegedOperationExecutor
         catch (Exception ex) when (ex is PgFailure or IOException or UnauthorizedAccessException or JsonException
             or InvalidOperationException or System.ComponentModel.Win32Exception or OperationCanceledException or System.Net.Sockets.SocketException)
         {
-            return new(false, 65, Error: ex is PgFailure ? ex.Message : "database.operation_unavailable",
+            return new PrivilegedOperationResult(false, 65, Error: ex is PgFailure ? ex.Message : "database.operation_unavailable",
                 ProblemCode: PrivilegedProblemCode.RecoveryRequired);
         }
         finally { PgGate.Release(); }
@@ -140,7 +140,7 @@ public static partial class PrivilegedOperationExecutor
         var identity = PgHash(JsonSerializer.SerializeToUtf8Bytes(request, PgJson));
         if (ledger.Receipts.FirstOrDefault(x => x.Id == id) is { } prior)
         { if (prior.Identity != identity) throw new PgFailure("database.operation_conflict"); return ledger; }
-        var next = ledger with { Receipts = [.. ledger.Receipts, new(id, identity)] }; PgWrite(next); return next;
+        var next = ledger with { Receipts = [.. ledger.Receipts, new PgReceipt(id, identity)] }; PgWrite(next); return next;
     }
     private static string PgFileHash(string path) { PgNoLinks(path); return PgHash(File.ReadAllBytes(path)); }
     private static void PgNoLinks(string path)
@@ -154,7 +154,7 @@ public static partial class PrivilegedOperationExecutor
         var path = PgLedgerPath(instance);
         PgNoLinks(path);
         if (!File.Exists(path) && instance is not null) throw new PgFailure("database.state_invalid");
-        if (!File.Exists(path)) return new(1, null, null, null, null, 5432, null, null, [], [], []);
+        if (!File.Exists(path)) return new PgLedger(1, null, null, null, null, 5432, null, null, [], [], []);
         if (new FileInfo(path).Length > 2097152) throw new PgFailure("database.state_invalid");
         LinuxDirectorySync.Flush(PgRoot);
         var value = JsonSerializer.Deserialize<PgLedger>(File.ReadAllBytes(path), PgJson) ?? throw new PgFailure("database.state_invalid");
@@ -296,7 +296,7 @@ public static partial class PrivilegedOperationExecutor
                 var names = package.AlsoInstalls.Select(x => Uri.UnescapeDataString(x.FileName).Split('_'))
                     .Select(x => x[0] + "=" + x[1]).Prepend(package.PackageName + "=" + package.Version).ToArray();
                 await PgRun("/usr/bin/apt-get", [.. PgAptOptions(), "install", "--download-only", "--yes", "--no-remove", "--no-install-recommends", .. names], minutes: 15);
-                foreach (var file in package.AlsoInstalls.Prepend(new(Path.GetFileName(new Uri(package.PoolUri).AbsolutePath), package.PoolUri, package.Bytes, package.Sha256)))
+                foreach (var file in package.AlsoInstalls.Prepend(new ComponentPackageArtifact(Path.GetFileName(new Uri(package.PoolUri).AbsolutePath), package.PoolUri, package.Bytes, package.Sha256)))
                 {
                     var path = PgRoot + "/archives/" + Uri.UnescapeDataString(file.FileName).Replace(":", "%3a", StringComparison.Ordinal);
                     if (!File.Exists(path) || new FileInfo(path).Length != file.Bytes || !PgFileHash(path).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
@@ -400,7 +400,7 @@ public static partial class PrivilegedOperationExecutor
         if (ledger.Pending!.Phase != "Verified") throw new PgFailure("database.state_invalid");
         if(pending.Request.Maintenance?.Action is PostgreSqlMaintenanceAction.Update or PostgreSqlMaintenanceAction.UninstallKeepData or PostgreSqlMaintenanceAction.UninstallDeleteData)
             ledger=ledger with {BackupSchedule=pending.Request.Maintenance.Action==PostgreSqlMaintenanceAction.UninstallDeleteData?null:ledger.BackupSchedule is {} policy?policy with {Enabled=false,LastOutcome="database.backup_schedule_lifecycle"}:null};
-        var completed = ledger with { Revision = ledger.Revision + 1, Pending = null, Receipts = [.. ledger.Receipts, new(pending.Id, pending.Identity)] };
+        var completed = ledger with { Revision = ledger.Revision + 1, Pending = null, Receipts = [.. ledger.Receipts, new PgReceipt(pending.Id, pending.Identity)] };
         PgWrite(completed);
         return completed;
     }
@@ -504,13 +504,13 @@ public static partial class PrivilegedOperationExecutor
             }
         }
         catch (PgFailure ex) { problem = ex.Message; }
-        return new(true, ledger.Package is not null && !ledger.PackageRemoved, ledger.Package is not null, ledger.Package?.Version,
+        return new PostgreSqlState(true, ledger.Package is not null && !ledger.PackageRemoved, ledger.Package is not null, ledger.Package?.Version,
             ledger.Revision, ledger.Instance, ledger.Port, running, verified, ledger.Pending?.Id,
             ledger.Receipts.Any(x => x.Id == operation) ? operation : null, ledger.Pending is null ? problem : "database.recovery_required", candidate, ledger.Databases, ledger.Accounts, ledger.Pending?.Request.AccountCommand, ledger.Pending?.Request.AdminRecovery, ledger.RemoteAccess, ledger.Pending?.Request.RemoteAccess, ledger.Pending?.Request.Maintenance, ledger.Backups, ledger.PackageRemoved, ledger.DataDeleted, ledger.BackupSchedule);
     }
     private static async Task<PgCommandResult> PgRun(string executable, string[] arguments, bool allowFailure = false, int minutes = 1, string? input = null, string? passfile = null, string? workingDirectory = null, string? mysqlPassword = null)
     {
-        using var process = new Process { StartInfo = new(executable) { UseShellExecute = false, RedirectStandardInput = true,
+        using var process = new Process { StartInfo = new ProcessStartInfo(executable) { UseShellExecute = false, RedirectStandardInput = true,
             RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true } };
         if (workingDirectory is not null) process.StartInfo.WorkingDirectory = workingDirectory;
         process.StartInfo.Environment.Clear();
@@ -537,7 +537,7 @@ public static partial class PrivilegedOperationExecutor
             process.StandardInput.Close();
             await Task.WhenAll(stdout, stderr, process.WaitForExitAsync(deadline.Token));
             if (process.ExitCode != 0 && !allowFailure) throw new PgFailure("database.native_failed");
-            return new(process.ExitCode, await stdout, await stderr);
+            return new PgCommandResult(process.ExitCode, await stdout, await stderr);
         }
         catch { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } throw; }
     }

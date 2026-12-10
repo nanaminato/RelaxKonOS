@@ -41,13 +41,13 @@ public sealed class TaskRunAdvancementService(TaskPlanStore store, ITaskExecutio
         if (proposal.RequiredCapabilities.IsEmpty)
         {
             var intent = new TaskPlanIntent(plan.Plan.Semantics.SourceKind, plan.Plan.Semantics.SourceIdentity,
-                plan.Plan.Semantics.InputRevision, [new(proposal.StepId, proposal.ActionId, proposal.SchemaVersion,
+                plan.Plan.Semantics.InputRevision, [new TaskStepIntent(proposal.StepId, proposal.ActionId, proposal.SchemaVersion,
                     proposal.ImplementationRevision, proposal.Inputs, [])]);
             var observed = await observations.PreviewAsync(subject, intent, ct);
             var final = policies.Read(retained, run.HostId);
             if (final.Identity != live.Identity) throw new TaskApprovalException("task.policy_changed", 409);
             ct.ThrowIfCancellationRequested();
-            return store.RecordReadStep(runId, final.Identity, new(proposal.StepId, observed), run.Revision);
+            return store.RecordReadStep(runId, final.Identity, new TaskReadStepEvidence(proposal.StepId, observed), run.Revision);
         }
         await dispatcher.DispatchAsync(retained, runId, proposal.StepId, ct);
         return store.GetRun(runId, subject)!;

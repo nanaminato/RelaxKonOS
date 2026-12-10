@@ -135,7 +135,7 @@ public partial class CloudBrowserView : UserControl
         StopLoading();
         _lifetime.Cancel();
         _lifetime.Dispose();
-        _lifetime = new();
+        _lifetime = new CancellationTokenSource();
         _busy = false;
         _savedConnection = null;
         _available = false;
@@ -237,8 +237,8 @@ public partial class CloudBrowserView : UserControl
         }
         _hasDirectory = true;
         // Folders lead, as they do in every file browser this page sits beside.
-        foreach (var item in page.Entries.Where(entry => entry.IsDirectory)) _entries.Add(new(item));
-        foreach (var item in page.Entries.Where(entry => !entry.IsDirectory)) _entries.Add(new(item));
+        foreach (var item in page.Entries.Where(entry => entry.IsDirectory)) _entries.Add(new CloudEntryRow(item));
+        foreach (var item in page.Entries.Where(entry => !entry.IsDirectory)) _entries.Add(new CloudEntryRow(item));
         _navigation.Save(id, _folders);
         _cursor = page.NextCursor;
         PresentPath();
@@ -251,7 +251,7 @@ public partial class CloudBrowserView : UserControl
         var name = Current?.Name ?? "";
         var crumbs = new List<CloudBreadcrumb> { new(name, 0, _folders.Count == 0) };
         for (var depth = 0; depth < _folders.Count; depth++)
-            crumbs.Add(new(_folders[depth].Name, depth + 1, depth + 1 == _folders.Count));
+            crumbs.Add(new CloudBreadcrumb(_folders[depth].Name, depth + 1, depth + 1 == _folders.Count));
         Breadcrumbs.ItemsSource = crumbs;
         LocationBar.IsVisible = Current is not null;
         var count = _entries.Count;
@@ -502,8 +502,8 @@ public partial class CloudBrowserView : UserControl
                 : new ExplorerPickerOptions(ExplorerPickerMode.SaveFile, DefaultFileName: entry.Name));
             if (paths is not { Length: 1 }) return;
             ct.ThrowIfCancellationRequested();
-            await submit(new(Guid.NewGuid(), FileOperationKind.CloudDownload, [new(entry.Name, paths[0])],
-                Cloud: new(source.Id, entry.Reference, entry.IsDirectory)), _ => { }, () => ReportTransferCredentialError(source, lifetime));
+            await submit(new StartFileOperationRequest(Guid.NewGuid(), FileOperationKind.CloudDownload, [new FileOperationItem(entry.Name, paths[0])],
+                Cloud: new CloudFileTransfer(source.Id, entry.Reference, entry.IsDirectory)), _ => { }, () => ReportTransferCredentialError(source, lifetime));
         });
     }
 
@@ -524,8 +524,8 @@ public partial class CloudBrowserView : UserControl
             if (paths is not { Length: > 0 }) return;
             ct.ThrowIfCancellationRequested();
             var lifetime = _lifetime.Token;
-            await submit(new(Guid.NewGuid(), FileOperationKind.CloudUpload, paths.Select(path => new FileOperationItem(path)).ToArray(),
-                Cloud: new(source.Id, reference, directory)), result =>
+            await submit(new StartFileOperationRequest(Guid.NewGuid(), FileOperationKind.CloudUpload, paths.Select(path => new FileOperationItem(path)).ToArray(),
+                Cloud: new CloudFileTransfer(source.Id, reference, directory)), result =>
             {
                 if (directory || result.CompletedSources.Count > 0)
                     Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -569,7 +569,7 @@ public partial class CloudBrowserView : UserControl
         {
             InvalidateConnection(source.Id);
             await _client!.MoveCloudEntryAsync(source.Id, cut.Entry.Reference,
-                new(folders.LastOrDefault()?.Reference, cut.Entry.Name), ct);
+                new CloudMoveRequest(folders.LastOrDefault()?.Reference, cut.Entry.Name), ct);
             _cutEntry = null;
             await LoadAsync(source.Id, folders, null, ct, reload: true);
         });

@@ -16,7 +16,7 @@ public partial class SettingsWorkspaceView : UserControl
         // attached to both blocks instead of being handled by the content view alone.
         SettingsHeader.KeyDown += OnTitleBarKeyDown;
         SettingsSearchBar.KeyDown += OnTitleBarKeyDown;
-        _navigation = new(SettingsPageScroll, PageContent, () => SettingsSearchBar.FocusSearch(),
+        _navigation = new SettingsNavigationPresentation(SettingsPageScroll, PageContent, () => SettingsSearchBar.FocusSearch(),
             () => CloseNavigationDrawer(restoreFocus: false), key => (DataContext as ISettingsNavigationPresentation)?.Labels(key) ?? key);
         DataContextChanged += (_, _) => _navigation.Observe(DataContext as ISettingsNavigationPresentation);
         AttachedToVisualTree += (_, _) => _navigation.Observe(DataContext as ISettingsNavigationPresentation);

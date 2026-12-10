@@ -46,21 +46,21 @@ public partial class ComponentCenterViewModel
                 draft.Change == RuntimeChange.Uninstall ? 0 : catalog!.Catalog!.Revision,
                 draft.Change == RuntimeChange.Uninstall ? 0 : catalog!.Source.Identity.TrustRevision,
                 draft.SourceId, draft.ReleaseId, draft.AllowPrerelease, draft.KeepData);
-            steps.Add(new("change-" + draft.ComponentId, "runtime." + draft.Change.ToString().ToLowerInvariant(), 1,
+            steps.Add(new TaskStepIntent("change-" + draft.ComponentId, "runtime." + draft.Change.ToString().ToLowerInvariant(), 1,
                 "sing-box-change-1", TaskPlanJson.FreezeInputs(input), []));
         }
         IsInspecting = true;
         ChangePlanNotice = LocalizedStatus.Key("component_center.inspection_running");
         try
         {
-            var plan = await _previews!.PlanChangeAsync(new("app", "relaxkonos.component-center", revision, [.. steps]),
+            var plan = await _previews!.PlanChangeAsync(new TaskPlanIntent("app", "relaxkonos.component-center", revision, [.. steps]),
                 installation.Installation.HostId, _inspectionLifetime.Token);
             Runtime.SynchronizeAccess();
             if (generation != _inspectionGeneration || revision != _draftRevision || Runtime.IsInvalidated
                 || !Runtime.CanRead || !Runtime.CanManage || _inspectionLifetime.IsCancellationRequested) return;
             ChangePlanDigest = plan.PlanDigest;
             FrozenChangePlan = plan;
-            foreach (var step in plan.Semantics.Steps) ChangePlanSteps.Add(new(step));
+            foreach (var step in plan.Semantics.Steps) ChangePlanSteps.Add(new ComponentInspectionStep(step));
             ChangePlanNotice = LocalizedStatus.Key("component_center.change_plan_ready");
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or InvalidDataException or OperationCanceledException)

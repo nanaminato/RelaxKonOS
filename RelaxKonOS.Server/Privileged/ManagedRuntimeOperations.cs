@@ -6,7 +6,7 @@ namespace RelaxKonOS.Server.Privileged;
 public sealed class ManagedRuntimeOperations(IPrivilegedOperationTransport transport)
 {
     public Task<PrivilegedOperationResult> ExecuteAsync(ManagedRuntimeRequest request, CancellationToken ct = default)
-        => transport.ExecuteAsync(new(PrivilegedOperationKind.ManagedRuntime, ManagedRuntime: request), ct);
+        => transport.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ManagedRuntime, ManagedRuntime: request), ct);
 
     public static string Problem(PrivilegedOperationResult result) => result.ProblemCode switch
     {

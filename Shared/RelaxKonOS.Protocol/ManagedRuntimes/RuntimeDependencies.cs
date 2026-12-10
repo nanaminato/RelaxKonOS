@@ -65,11 +65,11 @@ public static class RuntimeArchiveDependencies
         var target = release.Target;
         return
         [
-            new(RuntimeDependencyKind.Platform, target.Os + "/" + target.Architecture),
-            new(RuntimeDependencyKind.ServiceHost, target.ServiceHost),
-            new(RuntimeDependencyKind.DiskSpace, "protected-root",
+            new RuntimeDependencyRequirement(RuntimeDependencyKind.Platform, target.Os + "/" + target.Architecture),
+            new RuntimeDependencyRequirement(RuntimeDependencyKind.ServiceHost, target.ServiceHost),
+            new RuntimeDependencyRequirement(RuntimeDependencyKind.DiskSpace, "protected-root",
                 release.Artifact.MaximumBytes + release.Artifact.Layout.MaximumExpandedBytes + ReservedBytes),
-            new(RuntimeDependencyKind.FileSystem, "protected-root")
+            new RuntimeDependencyRequirement(RuntimeDependencyKind.FileSystem, "protected-root")
         ];
     }
 
@@ -81,6 +81,6 @@ public static class RuntimeArchiveDependencies
         configuration is not null && configuration.Inbounds.Any(inbound => inbound is not null
             && IPAddress.TryParse(inbound.ListenAddress, out var address)
             && address.AddressFamily == AddressFamily.InterNetworkV6)
-            ? [new(RuntimeDependencyKind.KernelFeature, "ipv6")]
+            ? [new RuntimeDependencyRequirement(RuntimeDependencyKind.KernelFeature, "ipv6")]
             : [];
 }

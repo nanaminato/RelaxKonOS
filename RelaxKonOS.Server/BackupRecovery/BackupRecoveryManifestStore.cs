@@ -66,7 +66,7 @@ internal sealed class BackupRecoveryManifestStore
             var manifest = new BackupManifestDto(Guid.NewGuid(), Guid.NewGuid(), applicationId, revisionId,
                 BackupRecoveryOperationState.Queued, keyId, "AES-256-GCM", [], now);
             var entry = new BackupManifestEntry(manifest, idempotencyReference, []);
-            Commit(new([.. ledger.Entries, entry]));
+            Commit(new Ledger([.. ledger.Entries, entry]));
             created = true;
             return entry;
         }
@@ -83,7 +83,7 @@ internal sealed class BackupRecoveryManifestStore
             if (after.Manifest.BackupId != before.Manifest.BackupId || after.Manifest.OperationId != before.Manifest.OperationId || after.IdempotencyReference != before.IdempotencyReference
                 || after.Manifest.ApplicationId != before.Manifest.ApplicationId || !Valid(after))
                 throw new BackupRecoveryException(BackupRecoveryProblemCodes.BackupCorrupt);
-            Commit(new([.. ledger.Entries.Select(x => x.Manifest.BackupId == backupId ? after : x)]));
+            Commit(new Ledger([.. ledger.Entries.Select(x => x.Manifest.BackupId == backupId ? after : x)]));
             return after;
         }
     }
@@ -121,7 +121,7 @@ internal sealed class BackupRecoveryManifestStore
             var changed = ledger.Entries.Select(entry => entry.Manifest.State is BackupRecoveryOperationState.Queued or BackupRecoveryOperationState.Running
                 ? entry with { Manifest = entry.Manifest with { State = BackupRecoveryOperationState.Interrupted, ProblemCode = BackupRecoveryProblemCodes.BackupInterrupted } }
                 : entry).ToArray();
-            if (!changed.SequenceEqual(ledger.Entries)) Commit(new(changed));
+            if (!changed.SequenceEqual(ledger.Entries)) Commit(new Ledger(changed));
         }
     }
 
@@ -144,7 +144,7 @@ internal sealed class BackupRecoveryManifestStore
                 .Select(entry => entry.Manifest.BackupId)
                 .ToHashSet();
             if (retired.Count == 0) return [];
-            Commit(new([.. ledger.Entries.Where(entry => !retired.Contains(entry.Manifest.BackupId))]));
+            Commit(new Ledger([.. ledger.Entries.Where(entry => !retired.Contains(entry.Manifest.BackupId))]));
             return [.. retired];
         }
     }

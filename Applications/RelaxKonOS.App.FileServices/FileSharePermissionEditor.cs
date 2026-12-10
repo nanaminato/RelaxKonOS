@@ -20,8 +20,8 @@ public sealed partial class FileSharePermissionEditor : ObservableObject
         IsWindowsServer = isWindowsServer;
         _accessOptions = FileShareAccessOption.Create(localize);
         PrincipalOptions = isWindowsServer
-            ? [new("S-1-5-32-544", localize("file_services.principal.administrators")), new("S-1-5-32-545", localize("file_services.principal.users")),
-               new("S-1-5-11", localize("file_services.principal.authenticated_users")), new("S-1-1-0", localize("file_services.principal.everyone"))]
+            ? [new FileSharePrincipalOption("S-1-5-32-544", localize("file_services.principal.administrators")), new FileSharePrincipalOption("S-1-5-32-545", localize("file_services.principal.users")),
+               new FileSharePrincipalOption("S-1-5-11", localize("file_services.principal.authenticated_users")), new FileSharePrincipalOption("S-1-1-0", localize("file_services.principal.everyone"))]
             : (linuxUsers ?? []).Distinct(StringComparer.Ordinal).OrderBy(username => username, StringComparer.Ordinal).Select(username => new FileSharePrincipalOption(username, username)).ToArray();
         _principal = principal;
         _selectedPrincipal = PrincipalOptions.FirstOrDefault(option => string.Equals(option.Value, principal, StringComparison.OrdinalIgnoreCase));

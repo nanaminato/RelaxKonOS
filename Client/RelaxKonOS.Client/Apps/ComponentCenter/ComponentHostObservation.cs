@@ -40,7 +40,7 @@ public sealed class WebServerComponentObserver(IServerWebServers client) : IComp
         {
             var instance = instances[0];
             var status = await client.GetStatusAsync(instance.Id, cancellationToken);
-            return new(componentId, platform,
+            return new ComponentHostObservation(componentId, platform,
                 LocalizedStatus.Key("component_center.management." + instance.ManagementMode, instance.ManagementMode.ToString()),
                 LocalizedStatus.Literal(instance.Version ?? "—"),
                 LocalizedStatus.Key("component_center.web_server_state." + (status?.RuntimeState ?? WebServerRuntimeState.Unknown)),
@@ -49,10 +49,10 @@ public sealed class WebServerComponentObserver(IServerWebServers client) : IComp
         }
         var candidates = await client.ListIntegrationCandidatesAsync(cancellationToken);
         if (candidates.Count > 0)
-            return new(componentId, platform, LocalizedStatus.Key("component_center.management.Candidate"),
+            return new ComponentHostObservation(componentId, platform, LocalizedStatus.Key("component_center.management.Candidate"),
                 LocalizedStatus.Literal(candidates[0].Version ?? "—"), LocalizedStatus.Key("component_center.web_server_state.Unknown"),
                 LocalizedStatus.Key("component_center.observation.candidate_note"), Found: true);
-        return new(componentId, platform, LocalizedStatus.Literal("—"), LocalizedStatus.Literal("—"),
+        return new ComponentHostObservation(componentId, platform, LocalizedStatus.Literal("—"), LocalizedStatus.Literal("—"),
             LocalizedStatus.Key("component_center.web_server_state.Unknown"),
             LocalizedStatus.Key("component_center.observation.none"), Found: false);
     }

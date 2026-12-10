@@ -38,7 +38,7 @@ public sealed record ProxyServerState(
     public bool PendingRollback { get; init; }
     public bool PendingQueuedPublication { get; init; }
     public Dictionary<Guid, ProxyServerPublicationOutcome> QueuedPublicationCompletions { get; init; } = [];
-    public static ProxyServerState Empty => new(new(0, []), [], [], [], null, null, [], new(StringComparer.Ordinal));
+    public static ProxyServerState Empty => new(new ProxyServerConfiguration(0, []), [], [], [], null, null, [], new Dictionary<string, ProxyServerReceipt>(StringComparer.Ordinal));
 }
 
 internal readonly record struct ProxyServerExpirySchedule(bool PendingPublication, DateTimeOffset? DueAt)
@@ -93,7 +93,7 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
                 stream.Position = 0;
                 using var reader = new StreamReader(stream, Encoding.UTF8);
                 var schedule = BuildExpirySchedule(Decode(await reader.ReadToEndAsync(ct)));
-                await TryWriteIndexAsync(new(digest, schedule), ct);
+                await TryWriteIndexAsync(new ExpiryIndex(digest, schedule), ct);
                 return schedule;
             }
         }
@@ -121,17 +121,17 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
 
     private static ProxyServerExpirySchedule BuildExpirySchedule(ProxyServerState state)
     {
-        if (state.PendingPublication is not null) return new(true, null);
+        if (state.PendingPublication is not null) return new ProxyServerExpirySchedule(true, null);
         DateTimeOffset? earliest = null;
         if (state.Published is not { } published) return default;
         foreach (var grant in published.Credentials)
         {
             var credential = FindEnabledCredential(state, grant);
-            if (credential is null) return new(false, DateTimeOffset.MinValue);
+            if (credential is null) return new ProxyServerExpirySchedule(false, DateTimeOffset.MinValue);
             if (credential.ExpiresAt is { } expiry && (earliest is null || expiry < earliest))
                 earliest = expiry;
         }
-        return new(false, earliest);
+        return new ProxyServerExpirySchedule(false, earliest);
     }
 
     internal static StoredCredential? FindEnabledCredential(ProxyServerState state, ProxyServerSecret grant) =>
@@ -146,7 +146,7 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
         Directory.CreateDirectory(Path.GetDirectoryName(PathName)!);
         // Publish the derived index first. An interrupted commit can leave a mismatched index,
         // which never overrides the digest of the authoritative file.
-        await TryWriteIndexAsync(new(Digest(protectedState), BuildExpirySchedule(state)), ct);
+        await TryWriteIndexAsync(new ExpiryIndex(Digest(protectedState), BuildExpirySchedule(state)), ct);
         await WriteAtomicAsync(PathName, protectedState, ct);
     }
 

@@ -288,7 +288,7 @@ internal sealed partial class LinuxMihomoArchiveHost
         FileStream? gate = null;
         try
         {
-            gate = new(path, new FileStreamOptions
+            gate = new FileStream(path, new FileStreamOptions
             {
                 Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite,
                 Share = inheritable ? FileShare.Inheritable : FileShare.None,
@@ -352,7 +352,7 @@ internal sealed partial class LinuxMihomoArchiveHost
                 case 1:
                 {
                     var invocation = ValidateRestoredJobResult(entries[0], dispatch, bootId, jobId);
-                    return new(dispatch.OperationId, dispatch.BootId, dispatch.JobId, invocation);
+                    return new RestoredStartJob(dispatch.OperationId, dispatch.BootId, dispatch.JobId, invocation);
                 }
             }
 
@@ -456,7 +456,7 @@ internal sealed partial class LinuxMihomoArchiveHost
             || await VerifyProcessAsync(registration, state, ct) is not { } verified || verified.Pid != process.Pid
             || await ReadTunProcessAsync(await StateAsync(ct), ct) != process)
             Fail("network_restored_start_unconfirmed");
-        return new(operation, registration.ConfigurationHash, process);
+        return new RestoredProcess(operation, registration.ConfigurationHash, process);
     }
 
     internal async Task VerifyRestoredTunProcessAsync(Guid operation, CancellationToken ct)

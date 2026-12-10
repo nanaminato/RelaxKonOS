@@ -253,8 +253,8 @@ public sealed partial class ShellSettings : ObservableObject
             {
                 ShowBuiltInApps = ShowBuiltInApps,
                 OnlyReadyApplications = OnlyReadyApplications,
-                VisibleAppIds = new(VisibleAppIds),
-                PinnedAppIds = new(PinnedAppIds),
+                VisibleAppIds = new List<string>(VisibleAppIds),
+                PinnedAppIds = new List<string>(PinnedAppIds),
                 ShowServerDesktopFiles = ShowServerDesktopFiles,
                 ShowServerDesktopShortcuts = ShowServerDesktopShortcuts,
                 HasCompletedFirstTimeSetup = HasCompletedFirstTimeSetup,

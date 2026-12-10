@@ -365,7 +365,7 @@ public partial class SquidViewModel : ObservableObject, IDisposable
             AllowedNetworks = Lines(AllowedNetworks),
             AllowedDomains = Lines(AllowedDomains),
             DeniedDomains = Lines(DeniedDomains),
-            Upstream = hasUpstream ? new(UpstreamHost.Trim(), upstreamPort) : null,
+            Upstream = hasUpstream ? new SquidHttpUpstream(UpstreamHost.Trim(), upstreamPort) : null,
         };
         var preview = SquidConfigurationRenderer.Preview(configuration);
         foreach (var code in preview.Errors)
@@ -469,7 +469,7 @@ public partial class SquidViewModel : ObservableObject, IDisposable
             AccessMode = (SquidAccessMode)AccessModeIndex,
             BindAddress = BindAddress.Trim(), Port = port, AllowRemoteClients = AllowRemoteClients,
             AllowedNetworks = Lines(AllowedNetworks), AllowedDomains = Lines(AllowedDomains), DeniedDomains = Lines(DeniedDomains),
-            Upstream = string.IsNullOrWhiteSpace(UpstreamHost) ? null : new(UpstreamHost.Trim(), int.Parse(UpstreamPort)),
+            Upstream = string.IsNullOrWhiteSpace(UpstreamHost) ? null : new SquidHttpUpstream(UpstreamHost.Trim(), int.Parse(UpstreamPort)),
         };
         var preview = SquidConfigurationRenderer.Preview(configuration);
         if (!preview.Valid) throw new InvalidOperationException(string.Join('\n', preview.Errors));
@@ -511,15 +511,15 @@ public partial class SquidViewModel : ObservableObject, IDisposable
 
     [RelayCommand(CanExecute = nameof(CanCreateAccount))]
     private Task CreateAccountAsync() => !CanCreateAccount ? Task.CompletedTask
-        : SubmitAccountAsync(new(SquidAccountAction.Create, NewAccountName, AccountPassword));
+        : SubmitAccountAsync(new SquidAccountMutation(SquidAccountAction.Create, NewAccountName, AccountPassword));
 
     [RelayCommand(CanExecute = nameof(CanResetAccountPassword))]
     private Task ResetAccountPasswordAsync() => !CanResetAccountPassword ? Task.CompletedTask
-        : SubmitAccountAsync(new(SquidAccountAction.SetPassword, SelectedAccount!.Username, AccountPassword));
+        : SubmitAccountAsync(new SquidAccountMutation(SquidAccountAction.SetPassword, SelectedAccount!.Username, AccountPassword));
 
     [RelayCommand(CanExecute = nameof(CanToggleAccount))]
     private Task ToggleAccountAsync() => !CanToggleAccount ? Task.CompletedTask
-        : SubmitAccountAsync(new(SquidAccountAction.SetEnabled, SelectedAccount!.Username, Enabled: !SelectedAccount.Enabled));
+        : SubmitAccountAsync(new SquidAccountMutation(SquidAccountAction.SetEnabled, SelectedAccount!.Username, Enabled: !SelectedAccount.Enabled));
 
     [RelayCommand(CanExecute = nameof(CanRemoveSelectedAccount))]
     private async Task DeleteAccountAsync()
@@ -531,7 +531,7 @@ public partial class SquidViewModel : ObservableObject, IDisposable
         try { accepted = ConfirmDeleteAccountAsync is not null && await ConfirmDeleteAccountAsync(username); }
         finally { IsBusy = false; }
         if (accepted && CanRemoveSelectedAccount && SelectedAccount?.Username == username)
-            await SubmitAccountAsync(new(SquidAccountAction.Delete, username));
+            await SubmitAccountAsync(new SquidAccountMutation(SquidAccountAction.Delete, username));
     }
 
     private Task SubmitAccountAsync(SquidAccountMutation request) => !CanManageAccounts ? Task.CompletedTask : WorkAsync(async () =>

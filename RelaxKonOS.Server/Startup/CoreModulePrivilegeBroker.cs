@@ -61,7 +61,7 @@ internal sealed class CoreModulePrivilegeBroker(IHostEnvironment environment, IC
                     query => QueryApplicationAsync(services, authority.Actor, query));
                 if (prepared.State != "AwaitingConfirmation") return await Plans.GetForModuleAsync(prepared.PlanId, moduleId);
                 var plan = await Plans.ReadForUserAsync(prepared.PlanId, session);
-                return await Plans.ApproveAsync(plan.PlanId, session, new(plan.PlanHash, plan.ConfirmationToken),
+                return await Plans.ApproveAsync(plan.PlanId, session, new ModulePrivilegeApproval(plan.PlanHash, plan.ConfirmationToken),
                     () => Task.FromResult<ModulePrivilegeAdministrator?>(authority.ExpiresAt > DateTimeOffset.UtcNow
                         ? authority.Administrator with { AuthenticationMethod = "standing-consent:" + authority.Administrator.AuthenticationMethod } : null),
                     async (operationId, execution) =>
@@ -243,7 +243,7 @@ internal sealed class CoreModulePrivilegeBroker(IHostEnvironment environment, IC
     private static ModuleApplicationTransaction ApplicationTransaction(ModulePrivilegeApplication? application)
     {
         if (application is null) throw new ModulePrivilegeException("module.privilege_unsupported", 400);
-        return new(application.Action, application.Instance, application.Expected);
+        return new ModuleApplicationTransaction(application.Action, application.Instance, application.Expected);
     }
     /// <summary>The exact confirmed file transaction, including the confirmed bytes and frozen observation.</summary>
     private static ModuleFileTransaction FileTransaction(ModulePrivilegeFile? file, byte[]? content)
@@ -251,13 +251,13 @@ internal sealed class CoreModulePrivilegeBroker(IHostEnvironment environment, IC
         if (file is null) throw new ModulePrivilegeException("module.privilege_unsupported", 400);
         if (file.Action == ModuleFileAction.Write && content is null)
             throw new ModulePrivilegeException("module.privilege_plan_changed");
-        return new(file.Action, file.Root, file.Path, file.Expected, file.ContentSha256, file.ContentBytes,
+        return new ModuleFileTransaction(file.Action, file.Root, file.Path, file.Expected, file.ContentSha256, file.ContentBytes,
             content is null ? null : Convert.ToBase64String(content), file.Mode);
     }
     private static ModuleDataTransaction DataTransaction(ModulePrivilegeData? data)
     {
         if (data is null) throw new ModulePrivilegeException("module.privilege_unsupported", 400);
-        return new(data.Action, data.Root, data.Expected, data.Scope, data.BackupRef);
+        return new ModuleDataTransaction(data.Action, data.Root, data.Expected, data.Scope, data.BackupRef);
     }
     /// <summary>The exact confirmed transaction: one verb, one Host source reference and the frozen artifact.</summary>
     private static ModulePackageTransaction PackageTransaction(ModulePrivilegeRequest request, ModulePrivilegePackage? package)
@@ -265,7 +265,7 @@ internal sealed class CoreModulePrivilegeBroker(IHostEnvironment environment, IC
         if (package is null) throw new ModulePrivilegeException("module.privilege_unsupported", 400);
         var action = ModulePrivilegePlanStore.PackageAction(request.Action)
             ?? throw new ModulePrivilegeException("module.privilege_unsupported", 400);
-        return new(action, package.SourceRef, package.Resolution);
+        return new ModulePackageTransaction(action, package.SourceRef, package.Resolution);
     }
     private ClaimsPrincipal? ResolveObservationUser(ModuleHostConnection caller, string key) =>
         _contexts.TryGetValue(key, out var context) && context.ModuleId == caller.ModuleId
@@ -278,7 +278,7 @@ internal sealed class CoreModulePrivilegeBroker(IHostEnvironment environment, IC
         if (_contexts.Count >= 4096) throw new ModulePrivilegeException("module.privilege_capacity", 503);
         _ = Session(principal);
         var key = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-        _contexts[key] = new(moduleId, generationId, new ClaimsPrincipal(principal), DateTimeOffset.UtcNow.AddMinutes(2));
+        _contexts[key] = new RequestContext(moduleId, generationId, new ClaimsPrincipal(principal), DateTimeOffset.UtcNow.AddMinutes(2));
         return key;
     }
     internal void ReleaseRequestContext(string key) => _contexts.TryRemove(key, out _);
@@ -311,7 +311,7 @@ internal sealed class CoreModulePrivilegeBroker(IHostEnvironment environment, IC
         if (release is null || release.ArchiveSha256 != installed.ArtifactSha256 || release.ManifestSha256 != installed.ManifestSha256)
             throw new ModulePrivilegeException("module.privilege_plan_changed");
         var allowed = configuration.GetSection("ModulePrivileges:Services").Get<string[]>() ?? [];
-        return new(moduleId, installed.Version, installed.PublisherId, installed.ArtifactSha256, installed.ManifestSha256,
+        return new ModulePrivilegeIdentity(moduleId, installed.Version, installed.PublisherId, installed.ArtifactSha256, installed.ManifestSha256,
             ModulePrivilegePlanStore.Hash(new { consentRevision = consent.Revision, policyRevision = policy.Revision, catalogRevision = catalogs.Revision, managementRevision = management.Revision }),
             release.Manifest.Privileges, allowed.Order(StringComparer.Ordinal).ToArray());
     }

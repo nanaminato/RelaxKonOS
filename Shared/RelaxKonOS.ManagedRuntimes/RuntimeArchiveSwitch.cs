@@ -30,7 +30,7 @@ public sealed class RuntimeArchiveSwitch(RuntimeArchiveStateStore store, IRuntim
         {
             if (receipt.RequestHash != requestHash || receipt.IdempotencyHash != keyHash)
                 throw new RuntimePolicyException("runtime.idempotency_conflict");
-            return new(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
+            return new RuntimeSwitchResult(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
         }
         if (current.Pending is { } pendingRequest && (pendingRequest.OperationId == operationId || pendingRequest.IdempotencyHash == keyHash)
             && (pendingRequest.RequestHash != requestHash || pendingRequest.IdempotencyHash != keyHash))
@@ -43,7 +43,7 @@ public sealed class RuntimeArchiveSwitch(RuntimeArchiveStateStore store, IRuntim
         ct.ThrowIfCancellationRequested();
         Save(session, current with
         {
-            Pending = new(operationId, requestHash, keyHash, plan, InstallationStage.Preflight,
+            Pending = new RuntimePendingSwitch(operationId, requestHash, keyHash, plan, InstallationStage.Preflight,
                 current.Active, null, null, false, null, null)
         });
         try
@@ -154,7 +154,7 @@ public sealed class RuntimeArchiveSwitch(RuntimeArchiveStateStore store, IRuntim
                 });
             }
             catch (Exception saveError) when (saveError is IOException or UnauthorizedAccessException or RuntimePolicyException) { }
-            return new(session.State!.Pending!.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
+            return new RuntimeSwitchResult(session.State!.Pending!.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
         }
     }
 
@@ -179,7 +179,7 @@ public sealed class RuntimeArchiveSwitch(RuntimeArchiveStateStore store, IRuntim
             Revisions = outcome == RuntimeSwitchOutcome.Succeeded ? state.Revisions
                 : state.Revisions.Where(r => r.RevisionId != pending.Prepared?.Revision.RevisionId).ToArray()
         });
-        return new(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
+        return new RuntimeSwitchResult(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
     }
 
     private static void UpdatePending(RuntimeArchiveStateStore.Session session, Func<RuntimePendingSwitch, RuntimePendingSwitch> update) =>

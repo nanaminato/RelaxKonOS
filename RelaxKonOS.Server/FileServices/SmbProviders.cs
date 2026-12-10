@@ -15,25 +15,25 @@ public sealed class LinuxSambaFileServiceProvider(ISambaPlatformAdapter platform
         // an invalid Samba configuration. Only an explicit unsupported-platform result removes
         // Linux Samba capabilities.
         var supported = status.HealthProblemCode != FileServiceProblemCodes.UnsupportedPlatform;
-        return new(supported, supported, supported, supported, false, status.HealthProblemCode);
+        return new FileServiceCapabilitiesDto(supported, supported, supported, supported, false, status.HealthProblemCode);
     }
     public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => platform.InstallAsync(id, ct);
     public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => platform.LifecycleAsync(action, id, ct);
     public Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct) => platform.ReadManagedSharesAsync(ct);
     public async Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, Guid id, CancellationToken ct)
     {
-        if (SmbValidators.ValidateShare(request, windows: false) is { } invalid) return new(id, false, invalid);
+        if (SmbValidators.ValidateShare(request, windows: false) is { } invalid) return new FileServiceOperationResultDto(id, false, invalid);
         var shares = (await ListSharesAsync(ct)).ToList();
-        if (shares.Any(s => string.Equals(s.Name, request.Name, StringComparison.OrdinalIgnoreCase))) return new(id, false, FileServiceProblemCodes.ShareConflict);
+        if (shares.Any(s => string.Equals(s.Name, request.Name, StringComparison.OrdinalIgnoreCase))) return new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.ShareConflict);
         shares.Add(ToDto(id.ToString("N"), request));
         return await platform.ApplySharesAsync(shares, id, ct);
     }
     public async Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, Guid operationId, CancellationToken ct)
     {
-        if (SmbValidators.ValidateShare(request, windows: false) is { } invalid) return new(operationId, false, invalid);
+        if (SmbValidators.ValidateShare(request, windows: false) is { } invalid) return new FileServiceOperationResultDto(operationId, false, invalid);
         var shares = (await ListSharesAsync(ct)).ToList();
         var index = shares.FindIndex(s => s.Id == id && s.Managed);
-        if (index < 0) return new(operationId, false, FileServiceProblemCodes.ConfigurationUnmanaged);
+        if (index < 0) return new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ConfigurationUnmanaged);
         shares[index] = ToDto(id, request);
         return await platform.ApplySharesAsync(shares, operationId, ct);
     }
@@ -41,7 +41,7 @@ public sealed class LinuxSambaFileServiceProvider(ISambaPlatformAdapter platform
     {
         var shares = (await ListSharesAsync(ct)).ToList();
         var removed = shares.RemoveAll(s => s.Id == id && s.Managed);
-        return removed == 0 ? new(operationId, false, FileServiceProblemCodes.ConfigurationUnmanaged) : await platform.ApplySharesAsync(shares, operationId, ct);
+        return removed == 0 ? new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ConfigurationUnmanaged) : await platform.ApplySharesAsync(shares, operationId, ct);
     }
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => platform.ReadUsersAsync(ct);
     public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => !SmbValidators.IsValidUsername(username)
@@ -60,7 +60,7 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
     public async Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct)
     {
         var status = await GetStatusAsync(ct);
-        return new(status.State != FileServiceRuntimeState.Unsupported, WindowsPlatformInfo.IsWindowsServer(), false, true, true, status.HealthProblemCode);
+        return new FileServiceCapabilitiesDto(status.State != FileServiceRuntimeState.Unsupported, WindowsPlatformInfo.IsWindowsServer(), false, true, true, status.HealthProblemCode);
     }
     public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => WindowsPlatformInfo.IsWindowsServer()
         ? platform.InstallAsync(id, ct)
@@ -81,40 +81,40 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
     }
     public async Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, Guid id, CancellationToken ct)
     {
-        if (SmbValidators.ValidateShare(request, windows: true) is { } invalid) return new(id, false, invalid);
+        if (SmbValidators.ValidateShare(request, windows: true) is { } invalid) return new FileServiceOperationResultDto(id, false, invalid);
         var actual = await platform.ReadManagedSharesAsync(ct);
-        if (actual.Any(s => string.Equals(s.Name, request.Name, StringComparison.OrdinalIgnoreCase))) return new(id, false, FileServiceProblemCodes.ShareConflict);
+        if (actual.Any(s => string.Equals(s.Name, request.Name, StringComparison.OrdinalIgnoreCase))) return new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.ShareConflict);
         if (await EnsureServerSecurityAsync(id, ct) is { } security) return security;
         // Windows NetShare APIs use the share name as their immutable system resource key.
         // The ledger may never synthesize a second identifier that cannot be re-read from API state.
         var share = ToDto(request.Name, request);
         var applied = await platform.ApplyShareAsync(share, null, id, ct);
         if (applied.Succeeded && (await platform.ReadManagedSharesAsync(ct)).FirstOrDefault(item => item.Id == share.Id) is { } createdShare)
-            await ledger.UpsertAsync(new(createdShare.Id, createdShare.Name, WindowsSmbOwnershipLedger.PathHash(createdShare.Path), SnapshotHash(createdShare), false), ct);
+            await ledger.UpsertAsync(new WindowsSmbOwnershipRecord(createdShare.Id, createdShare.Name, WindowsSmbOwnershipLedger.PathHash(createdShare.Path), SnapshotHash(createdShare), false), ct);
         return applied;
     }
     public async Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, Guid operationId, CancellationToken ct)
     {
-        if (SmbValidators.ValidateShare(request, windows: true) is { } invalid) return new(operationId, false, invalid);
+        if (SmbValidators.ValidateShare(request, windows: true) is { } invalid) return new FileServiceOperationResultDto(operationId, false, invalid);
         var record = await ledger.GetAsync(id, ct);
         var actual = (await platform.ReadManagedSharesAsync(ct)).FirstOrDefault(s => s.Id == id);
         if (record is null || actual is null || !string.Equals(record.PathHash, WindowsSmbOwnershipLedger.PathHash(actual.Path), StringComparison.Ordinal)
             || !string.Equals(record.SnapshotHash, SnapshotHash(actual), StringComparison.Ordinal))
-            return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
+            return new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
         if (await EnsureServerSecurityAsync(operationId, ct) is { } security) return security;
         var replacement = ToDto(id, request);
         var applied = await platform.ApplyShareAsync(replacement, record.SnapshotHash, operationId, ct);
         if (applied.Succeeded && (await platform.ReadManagedSharesAsync(ct)).FirstOrDefault(item => item.Id == replacement.Id) is { } updatedShare)
-            await ledger.UpsertAsync(new(updatedShare.Id, updatedShare.Name, WindowsSmbOwnershipLedger.PathHash(updatedShare.Path), SnapshotHash(updatedShare), false), ct);
+            await ledger.UpsertAsync(new WindowsSmbOwnershipRecord(updatedShare.Id, updatedShare.Name, WindowsSmbOwnershipLedger.PathHash(updatedShare.Path), SnapshotHash(updatedShare), false), ct);
         return applied;
     }
     public async Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct)
     {
         var record = await ledger.GetAsync(id, ct);
-        if (record is null) return new(operationId, false, FileServiceProblemCodes.ConfigurationUnmanaged);
+        if (record is null) return new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ConfigurationUnmanaged);
         var actual = (await platform.ReadManagedSharesAsync(ct)).FirstOrDefault(s => s.Id == id);
         if (actual is null || !string.Equals(record.PathHash, WindowsSmbOwnershipLedger.PathHash(actual.Path), StringComparison.Ordinal)
-            || !string.Equals(record.SnapshotHash, SnapshotHash(actual), StringComparison.Ordinal)) return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
+            || !string.Equals(record.SnapshotHash, SnapshotHash(actual), StringComparison.Ordinal)) return new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
         if (await EnsureServerSecurityAsync(operationId, ct) is { } security) return security;
         var deleted = await platform.RemoveShareAsync(id, record.SnapshotHash, operationId, ct);
         if (deleted.Succeeded) await ledger.RemoveAsync(id, ct);
@@ -126,11 +126,11 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
     private async Task<FileServiceOperationResultDto?> EnsureServerSecurityAsync(Guid operationId, CancellationToken ct)
     {
         var record = await ledger.GetServerSecurityAsync(ct);
-        if (record?.ReconciliationRequired == true) return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
+        if (record?.ReconciliationRequired == true) return new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
         var applied = await platform.ApplyServerSecurityAsync(record?.SnapshotHash, operationId, ct);
         if (applied.Operation.Succeeded && applied.SnapshotHash is { } snapshot)
         {
-            await ledger.UpsertServerSecurityAsync(new(snapshot, false), ct);
+            await ledger.UpsertServerSecurityAsync(new WindowsSmbServerSecurityRecord(snapshot, false), ct);
             return null;
         }
         if (record is not null && applied.Operation.ProblemCode == FileServiceProblemCodes.ReconciliationRequired)

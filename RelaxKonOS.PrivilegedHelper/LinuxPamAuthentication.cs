@@ -62,7 +62,7 @@ public static class LinuxPamAuthentication
 
     private static PrivilegedOperationResult ToResult(PamResult status) => status switch
     {
-        PamResult.Success => new(true, SystemAuthenticationResult: SystemAuthenticationResult.Success),
+        PamResult.Success => new PrivilegedOperationResult(true, SystemAuthenticationResult: SystemAuthenticationResult.Success),
         // Do not reveal which of these two conditions applied to an unauthenticated caller.
         PamResult.AuthError or PamResult.UserUnknown => Fail(SystemAuthenticationResult.InvalidCredentials, PrivilegedProblemCode.None, "system credentials were rejected"),
         PamResult.MaxTries => Fail(SystemAuthenticationResult.AccountLocked, PrivilegedProblemCode.None, "system account is locked"),

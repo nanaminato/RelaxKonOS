@@ -21,9 +21,9 @@ public static class MySqlBootstrapPolicy
 
     public static IReadOnlyList<MySqlBootstrapArtifact> Artifacts { get; } = Array.AsReadOnly<MySqlBootstrapArtifact>(
     [
-        new("mysql-community-server-core", 32029274, "66269aaf941bee02390df98c7b69ee01eb918298a18f10882202d113aa0f1e62"),
-        new("mysql-community-client-core", 1824254, "2bcb554edd33141ac5d54579fd8ab9dc5dbeca255a0a5e29cca7ece9afa7d21e"),
-        new("mysql-community-client-plugins", 1452468, "6812f8ab63482a3065da19a7cf807f0999073476ed6131561799e6ba9ec8bcc7")
+        new MySqlBootstrapArtifact("mysql-community-server-core", 32029274, "66269aaf941bee02390df98c7b69ee01eb918298a18f10882202d113aa0f1e62"),
+        new MySqlBootstrapArtifact("mysql-community-client-core", 1824254, "2bcb554edd33141ac5d54579fd8ab9dc5dbeca255a0a5e29cca7ece9afa7d21e"),
+        new MySqlBootstrapArtifact("mysql-community-client-plugins", 1452468, "6812f8ab63482a3065da19a7cf807f0999073476ed6131561799e6ba9ec8bcc7")
     ]);
 
     public static bool SupportsHost(string distribution, string release, string architecture, bool systemd) =>
@@ -48,6 +48,6 @@ public static class MySqlBootstrapPolicy
             UMask=0077
             ExecStart={Server} --no-defaults --datadir={data} --socket={socket}/mysql.sock --pid-file={socket}/mysqld.pid --skip-networking --mysqlx=OFF --skip-log-bin --secure-file-priv=NULL
             """;
-        return new(id, data, socket, $"{runtime}.service", Array.AsReadOnly(initialize), unit + "\n");
+        return new MySqlBootstrapInstance(id, data, socket, $"{runtime}.service", Array.AsReadOnly(initialize), unit + "\n");
     }
 }

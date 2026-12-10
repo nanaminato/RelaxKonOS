@@ -23,7 +23,7 @@ internal sealed class TailscaleModuleRuntime : IServerModuleRuntime
     public string ModuleId => "relaxkonos.tailscale";
     internal TailscaleModuleRuntime(IServiceProvider root, Func<CollectibleTailscaleExecution> loadExecution)
     {
-        _execution = new(loadExecution);
+        _execution = new Lazy<CollectibleTailscaleExecution>(loadExecution);
         _services = new ModuleServiceContainer(ModuleId, root);
         _services.AddSingleton<ITailscaleControlAuthorization>(services => services.Create<TailscaleControlAuthorization>());
         _services.AddSingleton<ITailscaleControlHost>(services => services.Create<HelperTailscaleControlHost>());

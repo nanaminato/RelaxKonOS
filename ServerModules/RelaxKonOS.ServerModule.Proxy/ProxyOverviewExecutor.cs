@@ -9,6 +9,6 @@ public sealed class ProxyOverviewExecutor : IProxyOverviewExecutor
         var reachable = await reads.ObserveRuntimeAsync(ct) ?? await reads.IsReachableAsync(ct);
         var tunEnabled = reachable && !recoveryRequired && await reads.ReadTunEnabledAsync(ct);
         var connections = reachable ? await reads.CountConnectionsAsync(ct) : 0;
-        return new(tunEnabled, connections);
+        return new ProxyOverviewReadout(tunEnabled, connections);
     }
 }

@@ -1,6 +1,7 @@
 using System.Security.Principal;
 using System.Text.Json;
 using RelaxKonOS.Protocol.FileServices;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.Protocol.Tunnels;
 using RelaxKonOS.Server.FileServices;
@@ -32,7 +33,7 @@ public static class ManagedComponentCleanup
             string? problem;
             try { problem = await step.Execute(ct); }
             catch (Exception) { problem = "deployment.component_cleanup_failed"; }
-            results.Add(new(step.Name, string.IsNullOrEmpty(problem), problem));
+            results.Add(new ComponentCleanupResult(step.Name, string.IsNullOrEmpty(problem), problem));
             var receipt = new ComponentCleanupReceipt(results.All(x => x.Succeeded), results.ToArray());
             var directory = Path.GetDirectoryName(Path.GetFullPath(receiptPath))!;
             Directory.CreateDirectory(directory);
@@ -43,7 +44,7 @@ public static class ManagedComponentCleanup
             File.Move(temporary, receiptPath, overwrite: true);
             if (!receipt.Succeeded) return receipt;
         }
-        return new(true, results);
+        return new ComponentCleanupReceipt(true, results);
     }
 
     public static Task<ComponentCleanupReceipt> RemoveAsync(IServiceProvider services, string receiptPath, string dataRoot, bool personal, CancellationToken ct, string components = "smb,nginx,frp,mihomo")
@@ -60,7 +61,7 @@ public static class ManagedComponentCleanup
                 // The independent service can outlive Server's runtime pointer. Always ask
                 // the constrained Helper to remove owned instances before clearing metadata.
                 var removed = await services.GetRequiredService<ManagedRuntimeOperations>().ExecuteAsync(
-                    new(Protocol.Privileged.ManagedRuntime.Frpc, Protocol.Privileged.ManagedRuntimeAction.Uninstall), token);
+                    new ManagedRuntimeRequest(Protocol.Privileged.ManagedRuntime.Frpc, Protocol.Privileged.ManagedRuntimeAction.Uninstall), token);
                 if (!removed.Success) return ManagedRuntimeOperations.Problem(removed);
                 if ((await runtime.GetManagedFrpcStatusAsync(token)).State == TunnelRuntimeState.NotInstalled) return null;
                 var result = await runtime.UninstallManagedFrpcAsync(token);

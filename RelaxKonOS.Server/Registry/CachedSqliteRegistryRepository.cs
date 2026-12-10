@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
+using RelaxKonOS.Protocol.Hubs;
 using RelaxKonOS.Protocol.Registry;
 using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Storage;
@@ -16,7 +17,7 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOSD
     public event Action<RelaxKonOS.Protocol.Hubs.RegistrySettingsChanged>? Changed;
     private readonly SemaphoreSlim _flushSignal = new(0, 1);
     private void SignalFlush() { if (_flushSignal.CurrentCount == 0) _flushSignal.Release(); }
-    private void Notify(RegistryEntry entry) => Changed?.Invoke(new(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Revision, entry.AppliedRevision));
+    private void Notify(RegistryEntry entry) => Changed?.Invoke(new RegistrySettingsChanged(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Revision, entry.AppliedRevision));
     private RelaxKonOS.Protocol.Registry.ServerRuntimeSettings Runtime => runtime?.Current.Settings ?? RelaxKonOS.Protocol.Registry.ServerRuntimeSettings.Default;
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<EntryKey, RegistryEntry> _entries = new();

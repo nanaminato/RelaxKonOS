@@ -42,25 +42,25 @@ public static class GitCommitGraph
             var first = true;
             foreach (var parent in ancestry)
             {
-                if (!visible.Contains(parent)) { edges.Add(new(lane, lane, false, false, true)); continue; }
+                if (!visible.Contains(parent)) { edges.Add(new GitGraphEdge(lane, lane, false, false, true)); continue; }
                 var target = lanes.IndexOf(parent);
                 if (target < 0)
                 {
                     target = first && lanes[lane] is null ? lane : lanes.IndexOf(null);
                     if (target < 0) { target = lanes.Count; lanes.Add(parent); } else lanes[target] = parent;
                 }
-                edges.Add(new(lane, target, false, false)); first = false;
+                edges.Add(new GitGraphEdge(lane, target, false, false)); first = false;
             }
             for (var index = 0; index < before.Length; index++)
             {
                 if (before[index] is null) continue;
-                if (index == lane) { if (expected) edges.Add(new(lane, lane, true, false)); }
-                else edges.Add(new(index, index, false, true));
+                if (index == lane) { if (expected) edges.Add(new GitGraphEdge(lane, lane, true, false)); }
+                else edges.Add(new GitGraphEdge(index, index, false, true));
             }
             var refs = branches.Where(branch => branch.Sha == commit.Sha).Select(branch => new GitLogReference(branch.Name,
                 new SolidColorBrush(Color.Parse(branch.IsCurrent ? "#B78924" : branch.IsRemote ? "#A275BE" : "#58A344"))))
                 .Concat(tags.Where(tag => tag.Sha == commit.Sha).Select(tag => new GitLogReference(tag.Name, new SolidColorBrush(Color.Parse("#D09B40"))))).ToArray();
-            rows.Add(new(commit, new(lane, edges, Math.Max(before.Length, lanes.Count), heads.Contains(commit.Sha)), refs)
+            rows.Add(new GitLogRow(commit, new GitGraphRow(lane, edges, Math.Max(before.Length, lanes.Count), heads.Contains(commit.Sha)), refs)
             {
                 IsMerge = ancestry.Count > 1,
                 AuthorDate = FormatAuthorDate(commit.AuthorDate, localize),

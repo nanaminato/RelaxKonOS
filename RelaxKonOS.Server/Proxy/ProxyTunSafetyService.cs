@@ -79,7 +79,7 @@ public sealed class ProxyTunSafetyService(
         {
             var marker = await ReadMarkerAsync(paths, cancellationToken);
             return marker is null || marker.ActivationCompleted && marker.OperationId == currentSession && !includeCurrentSession
-                ? null : new(marker.OperationId, marker.CreatedAt);
+                ? null : new ProxyTunRecoveryReference(marker.OperationId, marker.CreatedAt);
         }
         finally { _gate.Release(); }
     }
@@ -101,25 +101,25 @@ public sealed class ProxyTunSafetyService(
         var marker = await ReadMarkerAsync(paths, cancellationToken);
         if (marker is not null)
             return marker.ActivationCompleted
-                ? new(false, true, marker.CreatedAt)
-                : new(true, true, marker.CreatedAt, ProxyProblemCodes.RecoveryRequired);
-        if (publication is null) return new(false, false, null);
+                ? new ProxyRecoveryStatusDto(false, true, marker.CreatedAt)
+                : new ProxyRecoveryStatusDto(true, true, marker.CreatedAt, ProxyProblemCodes.RecoveryRequired);
+        if (publication is null) return new ProxyRecoveryStatusDto(false, false, null);
         try
         {
             var state = await publication.ReadAsync(cancellationToken);
-            if (state.Pending?.TunIntent is not null) return new(true, false, null, ProxyProblemCodes.RecoveryRequired);
-            if (state.Published?.NetworkTransitionRequired != true) return new(false, false, null);
+            if (state.Pending?.TunIntent is not null) return new ProxyRecoveryStatusDto(true, false, null, ProxyProblemCodes.RecoveryRequired);
+            if (state.Published?.NetworkTransitionRequired != true) return new ProxyRecoveryStatusDto(false, false, null);
             if (managedReceipts is null || state.LastOperationId is null || state.Identity is null)
-                return new(true, false, null, ProxyProblemCodes.RecoveryRequired);
+                return new ProxyRecoveryStatusDto(true, false, null, ProxyProblemCodes.RecoveryRequired);
             var observed = await managedReceipts.QueryHelperAsync(cancellationToken);
             if (observed.PendingOperationId is not null || observed.Installation.RecoveryRequired
                 || observed.MihomoTunPublicationId != state.LastOperationId || observed.ConfigurationIdentity != state.Identity
                 || observed.MihomoTunRunning is null || observed.ProblemCode is not null)
-                return new(true, false, null, ProxyProblemCodes.RecoveryRequired);
-            return new(false, false, null);
+                return new ProxyRecoveryStatusDto(true, false, null, ProxyProblemCodes.RecoveryRequired);
+            return new ProxyRecoveryStatusDto(false, false, null);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or RuntimePolicyException or RuntimeLifecycleException)
-        { return new(true, false, null, ProxyProblemCodes.RecoveryRequired); }
+        { return new ProxyRecoveryStatusDto(true, false, null, ProxyProblemCodes.RecoveryRequired); }
     }
     /// <summary>
     /// A completed marker asserts that a TUN session is live.  When the engine itself reports TUN
@@ -189,7 +189,7 @@ public sealed class ProxyTunSafetyService(
     }
     internal static async Task<bool> HasRecoveryMarkerAsync(IProxyPlatformPaths paths, CancellationToken ct) =>
         await ReadMarkerAsync(paths, ct) is not null;
-    private static RecoveryMarker UnknownMarker() => new(Guid.Empty, Guid.Empty, new("corrupt", default, false, "", "", [], []), default, false);
+    private static RecoveryMarker UnknownMarker() => new(Guid.Empty, Guid.Empty, new ProxyManagementRouteSnapshot("corrupt", default, false, "", "", [], []), default, false);
     private async Task WriteMarkerAsync(RecoveryMarker marker, CancellationToken cancellationToken)
     {
         var directory = paths.GetStateDirectory();

@@ -108,8 +108,8 @@ public sealed partial class DatabaseViewModel(IServerPostgreSql client) : Observ
         {
             if (ConfirmAdminRecoveryAsync is null || !await ConfirmAdminRecoveryAsync() || invalid) return;
             adminSubmission = before.PendingAdminRecovery is not null
-                ? new(true, RecoverOperationId: before.PendingOperationId)
-                : new(true, AdminRecovery: new(instance, before.Revision));
+                ? new PostgreSqlInstallationRequest(true, RecoverOperationId: before.PendingOperationId)
+                : new PostgreSqlInstallationRequest(true, AdminRecovery: new PostgreSqlAdminRecoveryCommand(instance, before.Revision));
             await SendAdminRecoveryAsync();
         }
         finally { Busy = false; }
@@ -164,7 +164,7 @@ public sealed partial class DatabaseViewModel(IServerPostgreSql client) : Observ
             if (port is null || invalid) return;
             if (ConfirmAsync is null || !await ConfirmAsync(action, before) || invalid) return;
             await SendAsync(InstallationOperationKind.Configure, new PostgreSqlInstallationRequest(true,
-                Command: new(action, action == PostgreSqlAction.Initialize ? Guid.NewGuid() : before.InstanceId!.Value, before.Revision, port.Value)));
+                Command: new PostgreSqlCommand(action, action == PostgreSqlAction.Initialize ? Guid.NewGuid() : before.InstanceId!.Value, before.Revision, port.Value)));
         }
         finally { Busy = false; }
     }

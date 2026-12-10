@@ -63,7 +63,7 @@ public static partial class PrivilegedOperationExecutor
         if (ledger.RemoteAccess is not { } policy) return;
         var plan = PostgreSqlInitializationPlanner.Create(ledger.Instance!.Value, ledger.Port, PgMajor(ledger));
         if(File.GetUnixFileMode(plan.ConfigurationDirectory+"/rk-server.key") != (UnixFileMode.UserRead|UnixFileMode.UserWrite)) throw new PgFailure("database.tls_invalid");
-        PgRemoteCertificate(policy, new(File.ReadAllText(plan.ConfigurationDirectory+"/rk-server.pem"), File.ReadAllText(plan.ConfigurationDirectory+"/rk-server.key")));
+        PgRemoteCertificate(policy, new PostgreSqlTlsMaterial(File.ReadAllText(plan.ConfigurationDirectory+"/rk-server.pem"), File.ReadAllText(plan.ConfigurationDirectory+"/rk-server.key")));
         if (!PgRemoteOwnDropIn(ledger)) throw new PgFailure("database.firewall_drift");
         var table = await PgRun("/usr/sbin/nft", ["-s", "list", "table", "inet", PgRemoteTable(ledger)]);
         if (File.ReadAllText(PgRemoteRoot(ledger)+"/firewall.hash") != PgHash(Encoding.UTF8.GetBytes(table.Output))) throw new PgFailure("database.firewall_drift");

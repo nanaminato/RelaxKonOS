@@ -72,7 +72,7 @@ public sealed partial class GitClientViewModel
         CredentialToken = "";
         try
         {
-            var account = await client.SaveCredentialAccountAsync(new(CredentialHost, CredentialUsername,
+            var account = await client.SaveCredentialAccountAsync(new GitCredentialAccountRequest(CredentialHost, CredentialUsername,
                 token.Length == 0 ? null : token, CredentialDefault));
             await LoadCredentialAccountsAsync(account.Id);
             CredentialAccountsMessage = localize("git.accounts.saved");
@@ -89,7 +89,7 @@ public sealed partial class GitClientViewModel
         CredentialAccountsBusy = true;
         try
         {
-            await client.SaveCredentialAccountAsync(new(account.Host, account.Username, IsDefault: true));
+            await client.SaveCredentialAccountAsync(new GitCredentialAccountRequest(account.Host, account.Username, IsDefault: true));
             await LoadCredentialAccountsAsync(account.Id);
             CredentialAccountsMessage = localize("git.accounts.saved");
         }
@@ -123,7 +123,7 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var result = await FetchWithCredentialsAsync(new(remote.Name));
+            var result = await FetchWithCredentialsAsync(new GitFetchRequest(remote.Name));
             if (result.Success) SetStatus("git.vm.fetched");
             else await NotifyAsync(FormatLabel("git.vm.failed_format", result.Message));
             await RefreshAllAsync();

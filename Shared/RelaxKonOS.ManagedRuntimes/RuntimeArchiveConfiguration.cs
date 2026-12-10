@@ -64,13 +64,13 @@ public sealed class RuntimeArchiveConfiguration(RuntimeArchiveStateStore store,
         {
             if (receipt.RequestHash != requestHash || receipt.IdempotencyHash != keyHash)
                 throw new RuntimePolicyException("runtime.idempotency_conflict");
-            return new(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
+            return new RuntimeSwitchResult(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
         }
         if (current.Configuration is { } pending && (pending.OperationId == operationId || pending.IdempotencyHash == keyHash))
         {
             if (pending.RequestHash != requestHash || pending.IdempotencyHash != keyHash)
                 throw new RuntimePolicyException("runtime.idempotency_conflict");
-            return new(pending.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
+            return new RuntimeSwitchResult(pending.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
         }
         if (current.Pending is not null || current.Removal is not null || current.Configuration is not null
             || current.ProxyPublicationUnresolved || current.Installation.RecoveryRequired) throw new RuntimePolicyException("runtime.recovery_required");
@@ -89,7 +89,7 @@ public sealed class RuntimeArchiveConfiguration(RuntimeArchiveStateStore store,
         if (plan.PreviousIdentity == plan.CandidateIdentity) throw new RuntimePolicyException("runtime.target_unchanged");
         if (current.Receipts.Length >= 4096) throw new RuntimePolicyException("runtime.transaction_state_limit");
         ct.ThrowIfCancellationRequested();
-        Save(session, current with { Configuration = new(operationId, requestHash, keyHash, plan,
+        Save(session, current with { Configuration = new RuntimePendingConfiguration(operationId, requestHash, keyHash, plan,
             InstallationStage.Preflight, null, false, false, null, null) { RecoveryStopDispatched = false } });
         try
         {
@@ -111,7 +111,7 @@ public sealed class RuntimeArchiveConfiguration(RuntimeArchiveStateStore store,
                 Configuration = session.State.Configuration! with { SwitchStarted = true, Stage = InstallationStage.Activating }
             });
             if (!TrySyncNetworkTransaction(session))
-                return new(operationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
+                return new RuntimeSwitchResult(operationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
             await NotifyAsync(InstallationStage.Activating, false);
             await adapter.ActivateAsync(session.State!.Configuration!, CancellationToken.None);
             Update(session, p => p with { Stage = InstallationStage.HealthChecking });
@@ -150,7 +150,7 @@ public sealed class RuntimeArchiveConfiguration(RuntimeArchiveStateStore store,
         // Recovery can run after activation's directory sync failed. Preserve the original journal
         // before an adapter observes, stops, or cleans up its native effects.
         if (!TrySyncNetworkTransaction(session))
-            return new(session.State!.Configuration!.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
+            return new RuntimeSwitchResult(session.State!.Configuration!.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
         try
         {
             Update(session, p => p with { Stage = InstallationStage.RollingBack, ProblemCode = problem });
@@ -178,7 +178,7 @@ public sealed class RuntimeArchiveConfiguration(RuntimeArchiveStateStore store,
                     Configuration = pending with { PreviousRestored = true, RestoredNetworkCheckpoint = restored.RestoredNetworkCheckpoint } });
                 // Cleanup may discard temporary restoration material. Persist the verified checkpoint first.
                 if (!TrySyncNetworkTransaction(session))
-                    return new(pending.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
+                    return new RuntimeSwitchResult(pending.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
             }
             else if (pending.PreviousRestored && pending.Plan.NetworkIntentIdentity is not null)
                 RequireRestored(session, pending, await adapter.VerifyRestoredAsync(pending, CancellationToken.None));
@@ -198,7 +198,7 @@ public sealed class RuntimeArchiveConfiguration(RuntimeArchiveStateStore store,
                 });
             }
             catch (Exception saveError) when (saveError is IOException or UnauthorizedAccessException or RuntimePolicyException) { }
-            return new(session.State!.Configuration!.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
+            return new RuntimeSwitchResult(session.State!.Configuration!.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
         }
     }
 
@@ -243,8 +243,8 @@ public sealed class RuntimeArchiveConfiguration(RuntimeArchiveStateStore store,
         Save(session, state with { Configuration = null, Installation = state.Installation with { RecoveryRequired = false },
             Receipts = [.. state.Receipts, receipt], ActiveMihomoTun = ownership });
         if (receipt.ConfigurationNetworkIntentIdentity is not null && !TrySyncDirectory(session))
-            return new(receipt.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
-        return new(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
+            return new RuntimeSwitchResult(receipt.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
+        return new RuntimeSwitchResult(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
     }
 
     private static void Update(RuntimeArchiveStateStore.Session session, Func<RuntimePendingConfiguration, RuntimePendingConfiguration> update) =>

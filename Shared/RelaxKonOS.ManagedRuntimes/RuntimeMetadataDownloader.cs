@@ -45,7 +45,7 @@ internal static class RuntimeHttpsTransfer
                 return;
             }
             catch (TransientFailure ex) { failure = ex; }
-            catch (RuntimePolicyException ex) { failure = new(ex.ProblemCode, null); }
+            catch (RuntimePolicyException ex) { failure = new TransientFailure(ex.ProblemCode, null); }
             if (attempt >= RuntimeDownloadPolicy.MaximumAttempts || !output.CanSeek
                 || !RuntimeDownloadPolicy.IsRetryable(failure.ProblemCode) || cancellationToken.IsCancellationRequested)
                 throw new RuntimePolicyException(failure.ProblemCode);

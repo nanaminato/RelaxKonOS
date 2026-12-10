@@ -167,7 +167,7 @@ public sealed partial class AccountSecurityPageViewModel : SettingsPageViewModel
     private void OnSessionChanged(object? sender, AuthSessionStateChangedEventArgs args) => Dispatcher.UIThread.Post(() =>
     {
         if (disposed) return;
-        lifetime.Cancel(); lifetime.Dispose(); lifetime = new(); Configuration = null; Status = ""; Busy = false;
+        lifetime.Cancel(); lifetime.Dispose(); lifetime = new CancellationTokenSource(); Configuration = null; Status = ""; Busy = false;
         OnPropertyChanged(nameof(Method));
         OnPropertyChanged(nameof(SystemUsername));
         OnPropertyChanged(nameof(Alias));

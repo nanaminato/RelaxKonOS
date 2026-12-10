@@ -35,7 +35,7 @@ public sealed class ProxyServerOperationQueue(ProxyServerStore store)
             else
             {
                 if (state.Receipts.Count >= 10000) throw new ProxyServerException("proxy_server.operation_limit");
-                state.Receipts.Add(scope, new(fingerprint, Guid.Empty, DateTimeOffset.UtcNow));
+                state.Receipts.Add(scope, new ProxyServerReceipt(fingerprint, Guid.Empty, DateTimeOffset.UtcNow));
                 await store.WriteAsync(state, CancellationToken.None);
             }
             ProxyOperationDto? item = null;
@@ -57,7 +57,7 @@ public sealed class ProxyServerOperationQueue(ProxyServerStore store)
             }, ct);
             // Re-read under the same gate: the queued action may already have committed a newer revision.
             var latest = await store.ReadAsync(ct);
-            latest.Receipts[scope] = new(fingerprint, item.OperationId, DateTimeOffset.UtcNow);
+            latest.Receipts[scope] = new ProxyServerReceipt(fingerprint, item.OperationId, DateTimeOffset.UtcNow);
             await store.WriteAsync(latest, CancellationToken.None);
             return item;
         }

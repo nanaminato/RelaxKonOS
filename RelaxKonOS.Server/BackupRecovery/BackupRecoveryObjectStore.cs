@@ -70,7 +70,7 @@ public sealed class BackupRecoveryObjectStore
                         output.Flush(flushToDisk: true);
                     }
                     File.Move(staging, destination, overwrite: false);
-                    return new(keys.Wrap(backupId, dataKey), buffer.Length, Convert.ToHexString(SHA256.HashData(buffer)));
+                    return new EncryptedBackupObject(keys.Wrap(backupId, dataKey), buffer.Length, Convert.ToHexString(SHA256.HashData(buffer)));
                 }
                 finally
                 {

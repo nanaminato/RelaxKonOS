@@ -25,6 +25,6 @@ public static class UserExecutionFileReads
             if (received == 0) throw new EndOfStreamException("File changed during download.");
             read += received;
         }
-        return new(Convert.ToBase64String(bytes), fileName, contentType, length);
+        return new UserExecutionFileRead(Convert.ToBase64String(bytes), fileName, contentType, length);
     }
 }

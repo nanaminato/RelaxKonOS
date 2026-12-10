@@ -29,7 +29,7 @@ internal static class RuntimeFormatSupport
                 break;
             // Unknown naming is shown as unsupported instead of being coerced into this runtime's scheme.
             default:
-                return new("", "", false);
+                return new RuntimeConfigurationSupport("", "", false);
         }
         // A prerelease in a stable channel (or the reverse) is a publisher error, not a version choice.
         if (version.IsPrerelease != (release.Channel == RuntimeChannel.Prerelease))
@@ -37,6 +37,6 @@ internal static class RuntimeFormatSupport
         var capability = release.RuntimeId == SingBox
             ? SingBoxRuntimeSupport.CapabilityFor(version.Normalized)
             : MihomoRuntimeSupport.CapabilityFor(version.Normalized);
-        return new(version.Normalized, capability ?? "", capability is not null);
+        return new RuntimeConfigurationSupport(version.Normalized, capability ?? "", capability is not null);
     }
 }

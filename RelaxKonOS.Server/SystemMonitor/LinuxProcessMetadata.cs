@@ -25,11 +25,11 @@ internal static class LinuxProcessMetadata
         try
         {
             var status = ReadStatus(pid);
-            if (status.Uid is null) return new(null, status.ThreadCount);
+            if (status.Uid is null) return new LinuxProcessDetails(null, status.ThreadCount);
             var userName = UserNames.Value.TryGetValue(status.Uid.Value, out var name) ? name : status.Uid.Value.ToString();
-            return new(userName, status.ThreadCount);
+            return new LinuxProcessDetails(userName, status.ThreadCount);
         }
-        catch { return new(null, 0); }
+        catch { return new LinuxProcessDetails(null, 0); }
     }
 
     public static uint? ReadUid(int pid)
@@ -55,7 +55,7 @@ internal static class LinuxProcessMetadata
             }
             if (uid is not null && threads > 0) break;
         }
-        return new(uid, threads);
+        return new LinuxProcessStatus(uid, threads);
     }
 
     private static uint? ParseFirstUInt(ReadOnlySpan<char> fields)

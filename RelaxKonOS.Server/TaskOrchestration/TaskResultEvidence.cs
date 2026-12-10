@@ -24,7 +24,7 @@ public sealed partial class TaskPlanStore
                 || snapshot.Receipt is { } receipt && receipt.OperationId != evidence.Operation.OperationId) snapshot = null;
             if (snapshot?.CommitWitness is { } witness && !RuntimeCommitWitnessRules.BoundToSnapshot(witness, snapshot))
                 snapshot = snapshot with { CommitWitness = null };
-            return new(evidence.StepId, evidence.Operation.OperationId, evidence.Operation.State, recovery, snapshot);
+            return new TaskStepResultEvidence(evidence.StepId, evidence.Operation.OperationId, evidence.Operation.State, recovery, snapshot);
         }
         var observations = stored.Results.Select(item => Project(item, false))
             .Concat(stored.RecoveryResults.Select(item => Project(item, true))).ToImmutableArray();

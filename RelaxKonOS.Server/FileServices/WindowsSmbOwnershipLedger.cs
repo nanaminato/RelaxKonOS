@@ -39,7 +39,7 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
         if (_memory) return _fallback.GetValueOrDefault(id);
         await using var connection = await OpenAsync(ct); await using var command = connection.CreateCommand();
         command.CommandText = "SELECT share_id, share_name, path_hash, snapshot_hash, reconciliation_required FROM smb_windows_ownership_ledger WHERE share_id = $id;"; command.Parameters.AddWithValue("$id", id);
-        await using var row = await command.ExecuteReaderAsync(ct); return await row.ReadAsync(ct) ? new(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetBoolean(4)) : null;
+        await using var row = await command.ExecuteReaderAsync(ct); return await row.ReadAsync(ct) ? new WindowsSmbOwnershipRecord(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetBoolean(4)) : null;
     }
     public async Task<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>> ListAsync(CancellationToken ct)
     {
@@ -62,7 +62,7 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
         if (_memory) return _securityFallback;
         await using var connection = await OpenAsync(ct); await using var command = connection.CreateCommand();
         command.CommandText = "SELECT snapshot_hash, reconciliation_required FROM smb_windows_server_security_ledger WHERE ledger_id=1;";
-        await using var row = await command.ExecuteReaderAsync(ct); return await row.ReadAsync(ct) ? new(row.GetString(0), row.GetBoolean(1)) : null;
+        await using var row = await command.ExecuteReaderAsync(ct); return await row.ReadAsync(ct) ? new WindowsSmbServerSecurityRecord(row.GetString(0), row.GetBoolean(1)) : null;
     }
     public async Task UpsertServerSecurityAsync(WindowsSmbServerSecurityRecord record, CancellationToken ct)
     {

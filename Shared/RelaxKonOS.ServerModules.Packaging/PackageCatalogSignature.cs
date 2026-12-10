@@ -42,7 +42,7 @@ public static class PackageCatalogSignature
             { throw new PackageCatalogVerificationException("key-invalid"); }
         }
         if (hashes.Count > 256 || retired.Count > 256) throw new PackageCatalogVerificationException("history-capacity");
-        return new(hashes, retired.Order(StringComparer.Ordinal).ToArray());
+        return new PackageCatalogKeys(hashes, retired.Order(StringComparer.Ordinal).ToArray());
     }
 
     public static VerifiedPackageCatalogSignature Verify(string keyId, string payloadBase64, string signatureBase64,
@@ -74,6 +74,6 @@ public static class PackageCatalogSignature
                 throw new PackageCatalogVerificationException("signature-invalid");
         }
         catch (CryptographicException) { throw new PackageCatalogVerificationException("signature-invalid"); }
-        return new(payload, keys);
+        return new VerifiedPackageCatalogSignature(payload, keys);
     }
 }

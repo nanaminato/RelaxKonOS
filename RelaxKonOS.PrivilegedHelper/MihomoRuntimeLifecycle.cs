@@ -19,8 +19,8 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
     internal static MihomoRuntimeLifecycle Create()
     {
         if (!OperatingSystem.IsLinux()) throw new RuntimePolicyException("runtime.platform_unsupported");
-        return new(LinuxMihomoArchiveHost.Root,
-            new(Path.Combine(LinuxMihomoArchiveHost.Root, "state"), RuntimeSourceProtection.Protect),
+        return new MihomoRuntimeLifecycle(LinuxMihomoArchiveHost.Root,
+            new RuntimeArchiveStateStore(Path.Combine(LinuxMihomoArchiveHost.Root, "state"), RuntimeSourceProtection.Protect),
             RuntimeSourceProtection.Store(), new LinuxMihomoArchiveHost(), RuntimeSourceProtection.Protect);
     }
 
@@ -58,7 +58,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
             var pending = state.Pending?.OperationId ?? state.Removal?.OperationId ?? state.Configuration?.OperationId
                 ?? state.PendingMihomoTunStart?.OperationId ?? state.PendingMihomoTunStop?.OperationId;
             if (pending is not null || state.ActiveMihomoTun is { })
-                return new(pending, state.ActiveMihomoTun?.OperationId);
+                return new MihomoRuntimeResponsibility(pending, state.ActiveMihomoTun?.OperationId);
             if (state.Installation.RecoveryRequired || state.Installation.Ownership == RuntimeOwnership.Unknown)
                 throw new RuntimePolicyException("runtime.state_unknown");
             if (state.Active is not null)
@@ -66,14 +66,14 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
                 var service = await host.ObserveAsync(ct);
                 if (!service.Exists || !service.Owned || service.TunOperation is not null)
                     throw new RuntimePolicyException("runtime.state_unknown");
-                return new(null, null);
+                return new MihomoRuntimeResponsibility(null, null);
             }
         }
         if (session.State?.ConfigurationIdentity is null && (Path.Exists(Path.Combine(root, "active.yaml"))
             || Path.Exists(Path.Combine(root, "mihomo")) || Path.Exists(Path.Combine(root, "installed.json"))))
             throw new RuntimePolicyException("runtime.state_unknown");
         await LinuxMihomoArchiveHost.VerifyDirectServiceAsync();
-        return new(null, null);
+        return new MihomoRuntimeResponsibility(null, null);
     }
 
     internal async Task<RuntimeInstallationSnapshot> QueryAsync(CancellationToken ct, Guid? receiptOperationId = null,
@@ -87,7 +87,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         var observation = HasPending(state) ? (state.Installation, (string?)null, (bool?)null)
             : await ObserveInstallationAsync(state, ct);
         var verified = observation.Item1.Ownership == RuntimeOwnership.Managed;
-        return new(observation.Item1, verified ? state.Active?.MeasuredVersion : null, verified ? state.Active?.RevisionId : null, state.ConfigurationIdentity,
+        return new RuntimeInstallationSnapshot(observation.Item1, verified ? state.Active?.MeasuredVersion : null, verified ? state.Active?.RevisionId : null, state.ConfigurationIdentity,
             state.Pending?.OperationId ?? state.Removal?.OperationId ?? state.Configuration?.OperationId
                 ?? state.PendingMihomoTunStart?.OperationId ?? state.PendingMihomoTunStop?.OperationId,
             state.Pending?.Stage ?? state.Removal?.Stage ?? state.Configuration?.Stage
@@ -95,8 +95,8 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
             state.Pending?.RecoveryProblemCode ?? state.Pending?.ProblemCode
                 ?? state.Removal?.RecoveryProblemCode ?? state.Removal?.ProblemCode
                 ?? state.Configuration?.RecoveryProblemCode ?? state.Configuration?.ProblemCode ?? observation.Item2,
-            receipt is not null ? new(receipt.OperationId, receipt.Outcome, receipt.ProblemCode)
-                : action is null ? null : new(action.OperationId, action.Outcome,
+            receipt is not null ? new RuntimeSwitchResult(receipt.OperationId, receipt.Outcome, receipt.ProblemCode)
+                : action is null ? null : new RuntimeSwitchResult(action.OperationId, action.Outcome,
                     action.Outcome == RuntimeSwitchOutcome.Succeeded ? null
                         : stop is null ? "runtime.network_start_unconfirmed" : "runtime.network_stop_unconfirmed"),
             state.Revisions.Select(r => new RuntimeInstalledRelease(r.RevisionId, r.Release.ReleaseId, r.MeasuredVersion)).ToArray(),
@@ -108,12 +108,12 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         RuntimeMihomoTunStop? stop)
     {
         if (stop is not null)
-            return new(stop.OperationId, stop.PublicationId, stop.TargetExecutionId, MihomoTunActionKind.Stop,
+            return new MihomoTunActionReceipt(stop.OperationId, stop.PublicationId, stop.TargetExecutionId, MihomoTunActionKind.Stop,
                 stop.Confirmed ? RuntimeSwitchOutcome.Succeeded : RuntimeSwitchOutcome.RecoveryRequired);
         if (launch is null) return null;
         var target = state.MihomoTunStarts.TakeWhile(item => item.OperationId != launch.OperationId)
             .LastOrDefault(item => item.PublicationId == launch.PublicationId)?.OperationId ?? launch.PublicationId;
-        return new(launch.OperationId, launch.PublicationId, target, launch.Restart ? MihomoTunActionKind.Restart : MihomoTunActionKind.Start,
+        return new MihomoTunActionReceipt(launch.OperationId, launch.PublicationId, target, launch.Restart ? MihomoTunActionKind.Restart : MihomoTunActionKind.Start,
             launch.Stage == RuntimeMihomoTunStartStage.Succeeded ? RuntimeSwitchOutcome.Succeeded : RuntimeSwitchOutcome.RecoveryRequired);
     }
 
@@ -122,16 +122,16 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         await EnsureStateAsync(ct);
         using var session = states.Acquire();
         var state = session.State!;
-        if (HasPending(state)) return new(null, ["runtime.recovery_required"]);
+        if (HasPending(state)) return new RuntimePlanResult(null, ["runtime.recovery_required"]);
         if (state.ActiveMihomoTun is { } tun)
         {
             if (state.PendingMihomoTunStart is not null || state.PendingMihomoTunStop is not null)
-                return new(null, ["runtime.recovery_required"]);
-            if (request.Change != RuntimeChange.Uninstall) return new(null, ["runtime.network_lifecycle_unverified"]);
+                return new RuntimePlanResult(null, ["runtime.recovery_required"]);
+            if (request.Change != RuntimeChange.Uninstall) return new RuntimePlanResult(null, ["runtime.network_lifecycle_unverified"]);
             if (!OperatingSystem.IsLinux() || host is not LinuxMihomoArchiveHost linux)
-                return new(null, ["runtime.network_platform_unsupported"]);
+                return new RuntimePlanResult(null, ["runtime.network_platform_unsupported"]);
             try { await linux.ReadCommittedTunIntentAsync(tun, state.Installation, state.CurrentMihomoTunExecution!.Value, stopped: true, ct); }
-            catch (RuntimePolicyException error) { return new(null, [error.ProblemCode]); }
+            catch (RuntimePolicyException error) { return new RuntimePlanResult(null, [error.ProblemCode]); }
         }
         var observation = await ObserveInstallationAsync(state, ct);
         // Non-managed ownership can change outside RelaxKonOS. Reconcile only proven service absence or
@@ -144,7 +144,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
                 { StateRevision = checked(state.Installation.StateRevision + 1) } });
             state = session.State!;
         }
-        if (observation.Problem is { } problem) return new(null, [problem]);
+        if (observation.Problem is { } problem) return new RuntimePlanResult(null, [problem]);
         return Plan(sourceId, request, state);
     }
 
@@ -225,8 +225,8 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         // Removal must stay possible when the source has expired or been revoked: it needs no release.
         if (request.Change == RuntimeChange.Uninstall)
             return RuntimePlanning.Create(request, state.Installation,
-                new(sourceId, string.Empty, false, RuntimeTrust.Unconfirmed, 0),
-                new(sourceId, 0, 0, DateTimeOffset.MaxValue, true, []), 0, DateTimeOffset.UtcNow, dependencies: null);
+                new RuntimeSourceIdentity(sourceId, string.Empty, false, RuntimeTrust.Unconfirmed, 0),
+                new RuntimeCatalog(sourceId, 0, 0, DateTimeOffset.MaxValue, true, []), 0, DateTimeOffset.UtcNow, dependencies: null);
         var source = sources.Read(sourceId) ?? throw new RuntimePolicyException("runtime.source_not_found");
         if (source.Source.RuntimeId != "mihomo") throw new RuntimePolicyException("runtime.source_invalid");
         var catalog = source.Cached?.Catalog ?? throw new RuntimePolicyException("runtime.catalog_missing");
@@ -235,11 +235,11 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         var dependencies = requested is null ? null
             : RuntimeDependencyProbe.For(MihomoArchiveAdapter.Requirements(requested), environment, root);
         var result = RuntimePlanning.Create(request, state.Installation,
-            new(source.Source.SourceId, source.Source.Publisher, source.Source.Enabled, RuntimeTrust.Confirmed, source.Source.TrustRevision),
+            new RuntimeSourceIdentity(source.Source.SourceId, source.Source.Publisher, source.Source.Enabled, RuntimeTrust.Confirmed, source.Source.TrustRevision),
             catalog, source.History.HighWater, DateTimeOffset.UtcNow, dependencies);
         if (result.Plan?.Release is { } release && request.Change == RuntimeChange.Update && state.Active is { } current
             && MihomoNativeValidation.UpdateProblem(current.MeasuredVersion, release.OriginalVersion) is { } problem)
-            return new(null, [problem], dependencies);
+            return new RuntimePlanResult(null, [problem], dependencies);
         return result;
     }
 
@@ -270,7 +270,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
     {
         if (operationId == Guid.Empty) throw new RuntimePolicyException("runtime.operation_id_invalid");
         RuntimeCancelChannel.Request(root, operationId);
-        return new(operationId, true);
+        return new RuntimeCancelRequestResult(operationId, true);
     }
 
     internal async Task<RuntimeSwitchResult> ConfigureAsync(Guid operationId, RuntimeConfigurationPlan plan,
@@ -293,7 +293,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         if (state.Receipts.Any(item => item.OperationId == operationId) || state.MihomoTunStarts.Any(item => item.OperationId == operationId)
             || stop is not null && stop.PublicationId != publicationId)
             throw new RuntimePolicyException("runtime.idempotency_conflict");
-        if (stop is { Confirmed: true }) return new(operationId, RuntimeSwitchOutcome.Succeeded, null);
+        if (stop is { Confirmed: true }) return new RuntimeSwitchResult(operationId, RuntimeSwitchOutcome.Succeeded, null);
         if (HasPending(state) || state.PendingMihomoTunStart is not null
             || state.PendingMihomoTunStop is { } pending && pending.OperationId != operationId)
             throw new RuntimePolicyException("runtime.recovery_required");
@@ -307,12 +307,12 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
             if (state.MihomoTunStops.Length == 256) throw new RuntimePolicyException("runtime.transaction_state_limit");
             var target = state.CurrentMihomoTunExecution!.Value;
             await linux.VerifyCommittedTunAsync(ownership, state.Installation, target, ct);
-            stop = new(operationId, publicationId, target, false);
+            stop = new RuntimeMihomoTunStop(operationId, publicationId, target, false);
             session.RecordMihomoTunStop(stop);
         }
         await linux.StopCommittedTunAsync(ownership, state.Installation, stop.TargetExecutionId, progress, ct, firstDispatch);
         session.RecordMihomoTunStop(stop with { Confirmed = true });
-        return new(operationId, RuntimeSwitchOutcome.Succeeded, null);
+        return new RuntimeSwitchResult(operationId, RuntimeSwitchOutcome.Succeeded, null);
     }
 
     internal async Task<RuntimeSwitchResult> StartCommittedTunAsync(Guid operationId, Guid publicationId, bool restart,
@@ -330,7 +330,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
             || state.MihomoTunStops.Any(item => item.OperationId == operationId))
             throw new RuntimePolicyException("runtime.idempotency_conflict");
         if (start?.Stage == RuntimeMihomoTunStartStage.Succeeded)
-            return new(operationId, RuntimeSwitchOutcome.Succeeded, null);
+            return new RuntimeSwitchResult(operationId, RuntimeSwitchOutcome.Succeeded, null);
         if (HasPending(state) || state.PendingMihomoTunStop is not null
             || state.PendingMihomoTunStart is { } pending && pending.OperationId != operationId)
             throw new RuntimePolicyException("runtime.recovery_required");
@@ -353,7 +353,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
                 throw new RuntimePolicyException("runtime.network_checkpoint_conflict");
             var prior = await linux.ReadCommittedTunIntentAsync(owner, state.Installation, previous, stopped: !restart, ct);
             RequireLaunchScope(prior, material, data);
-            start = new(operationId, publicationId, restart, restart ? RuntimeMihomoTunStartStage.Stopping : RuntimeMihomoTunStartStage.Launching);
+            start = new RuntimeMihomoTunStart(operationId, publicationId, restart, restart ? RuntimeMihomoTunStartStage.Stopping : RuntimeMihomoTunStartStage.Launching);
             session.RecordMihomoTunStart(start);
             if (!restart) launch = prior;
         }
@@ -395,7 +395,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
             || state.Active is not { } revision
             || state.PendingMihomoTunStart is not { Restart: false, Stage: RuntimeMihomoTunStartStage.Launching } start
             || start.OperationId != executionId || start.PublicationId != publicationId)
-            return new(executionId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_target_conflict");
+            return new RuntimeSwitchResult(executionId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_target_conflict");
 
         var authorization = new Authorization(channel);
         var tools = new MihomoArchiveAdapter(root, states, sources, new RuntimeArchiveTransport(), null, host, authorization, protect);
@@ -417,10 +417,10 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         }
         catch (RuntimePolicyException error)
         {
-            return new(operationId, RuntimeSwitchOutcome.RecoveryRequired, error.ProblemCode);
+            return new RuntimeSwitchResult(operationId, RuntimeSwitchOutcome.RecoveryRequired, error.ProblemCode);
         }
         session.RecordMihomoTunStart(start with { Stage = RuntimeMihomoTunStartStage.Succeeded });
-        return new(operationId, RuntimeSwitchOutcome.Succeeded, null);
+        return new RuntimeSwitchResult(operationId, RuntimeSwitchOutcome.Succeeded, null);
     }
 
     private static async Task ReportTunProgressAsync(RuntimeStageReporter? progress, InstallationStage stage)
@@ -456,7 +456,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         if (channel.RuntimeId != "mihomo") throw new RuntimePolicyException("runtime.authorization_unavailable");
         await EnsureStateAsync(ct);
         if (states.Read()?.Receipts.FirstOrDefault(item => item.OperationId == operationId && item.RemovedMihomoTun is not null) is { } removed)
-            return new(removed.OperationId, removed.Outcome, removed.ProblemCode);
+            return new RuntimeSwitchResult(removed.OperationId, removed.Outcome, removed.ProblemCode);
         if (states.Read()?.Configuration is not null)
             return await Configuration(channel, progress).RecoverAsync(operationId, ct);
         return states.Read()?.Removal is not null
@@ -476,7 +476,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         try
         {
             var observed = await host.ObserveAsync(ct);
-            return snapshot with { Service = new(observed.Exists, observed.Running, observed.BootEnabled) };
+            return snapshot with { Service = new RuntimeServiceObservation(observed.Exists, observed.Running, observed.BootEnabled) };
         }
         catch (RuntimePolicyException ex)
         {
@@ -528,12 +528,12 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         if (session.State?.Receipts.FirstOrDefault(receipt => receipt.OperationId == operationId
             && receipt.Outcome == RuntimeSwitchOutcome.Failed
             && receipt.ProblemCode == RuntimeArchiveRecovery.ClosedProblemCode) is { } closed)
-            return new(closed.OperationId, closed.Outcome, closed.ProblemCode);
+            return new RuntimeSwitchResult(closed.OperationId, closed.Outcome, closed.ProblemCode);
         using var sender = OperatingSystem.IsLinux() && host is LinuxMihomoArchiveHost
             ? LinuxMihomoArchiveHost.AcquireRestoredStartSenderGate() : null;
         var observed = await host.ObserveRegistrationAsync(ct);
         return RuntimeArchiveRecovery.Close(session, operationId, confirmed: true,
-            new(observed.Exists, observed.Running, observed.BootEnabled));
+            new RuntimeServiceObservation(observed.Exists, observed.Running, observed.BootEnabled));
     }
 
     internal async Task<RuntimeResourceSnapshot> QueryResourcesAsync(CancellationToken ct)
@@ -541,10 +541,10 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         await EnsureStateAsync(ct);
         using var session = states.Acquire();
         var state = session.State ?? throw new RuntimePolicyException("runtime.state_unknown");
-        if (HasPending(state)) return new(state.Active?.RevisionId, [], "runtime.recovery_required");
+        if (HasPending(state)) return new RuntimeResourceSnapshot(state.Active?.RevisionId, [], "runtime.recovery_required");
         var observation = await ObserveInstallationAsync(state, ct);
-        if (observation.Problem is { } problem) return new(null, [], problem);
-        if (state.Active is not { } active) return new(null, [], "runtime.installation_absent");
+        if (observation.Problem is { } problem) return new RuntimeResourceSnapshot(null, [], problem);
+        if (state.Active is not { } active) return new RuntimeResourceSnapshot(null, [], "runtime.installation_absent");
         var directory = Path.Combine(root, "data", active.RevisionId.ToString("N"));
         var files = new List<RuntimeResourceObservation>();
         foreach (var file in resourceFiles ?? MihomoGeoDataFiles.Bundled)
@@ -556,19 +556,19 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
                 if ((File.GetAttributes(path) & FileAttributes.Directory) != 0)
                     throw new RuntimePolicyException("runtime.resource_digest_mismatch");
                 var measured = await MeasureAsync(path, file, ct);
-                files.Add(new(file.Name, RuntimeResourceState.Verified, measured.Length, measured.Digest));
+                files.Add(new RuntimeResourceObservation(file.Name, RuntimeResourceState.Verified, measured.Length, measured.Digest));
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            { files.Add(new(file.Name, RuntimeResourceState.Missing)); }
+            { files.Add(new RuntimeResourceObservation(file.Name, RuntimeResourceState.Missing)); }
             catch (RuntimePolicyException ex)
             {
-                files.Add(new(file.Name, ex.ProblemCode == "runtime.resource_digest_mismatch"
+                files.Add(new RuntimeResourceObservation(file.Name, ex.ProblemCode == "runtime.resource_digest_mismatch"
                     ? RuntimeResourceState.Invalid : RuntimeResourceState.Unknown, ProblemCode: ex.ProblemCode));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            { files.Add(new(file.Name, RuntimeResourceState.Unknown, ProblemCode: "runtime.resource_observation_failed")); }
+            { files.Add(new RuntimeResourceObservation(file.Name, RuntimeResourceState.Unknown, ProblemCode: "runtime.resource_observation_failed")); }
         }
-        return new(active.RevisionId, files);
+        return new RuntimeResourceSnapshot(active.RevisionId, files);
     }
 
     /// <summary>
@@ -599,12 +599,12 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
             var (length, digest) = await MeasureAsync(from, file, ct);
             // The baseline feeds every later revision; the active revision feeds the running service.
             foreach (var target in new[] { seed, data }) await PlaceAsync(from, Path.Combine(target, file.Name), digest, ct);
-            placed.Add(new(file.Name, length, digest));
+            placed.Add(new RuntimeResourceFile(file.Name, length, digest));
         }
         // The baseline is fully Helper-owned. Live data may hold process-written cache files, so only the
         // files placed here are mode-restricted rather than re-verifying the whole directory.
         protect(seed);
-        return new(active.RevisionId, placed);
+        return new RuntimeResourceReport(active.RevisionId, placed);
     }
 
     // The installed Helper is an independent component, not a sibling of the Server directory.
@@ -697,7 +697,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         if (ownership == RuntimeOwnership.Absent && (File.Exists(Path.Combine(root, "active.yaml"))
             || File.Exists(Path.Combine(root, OperatingSystem.IsWindows() ? "mihomo.exe" : "mihomo"))
             || File.Exists(Path.Combine(root, "installed.json")))) ownership = RuntimeOwnership.Unknown;
-        return states.Initialize(new(Guid.NewGuid(), hostId, "mihomo", 0, ownership, target, null, false), null);
+        return states.Initialize(new RuntimeInstallation(Guid.NewGuid(), hostId, "mihomo", 0, ownership, target, null, false), null);
     }
 
     private static string HostIdentity()

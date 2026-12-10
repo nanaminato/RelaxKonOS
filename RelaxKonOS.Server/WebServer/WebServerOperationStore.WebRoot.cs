@@ -116,7 +116,7 @@ internal sealed partial class WebServerOperationStore
     {
         internal Task PlanWebRootAsync(WebServerDto instance, string[] sites, CancellationToken ct) =>
             owner.UpdateWebRootAsync(operationId, old => old is null && sites.Length != 0
-                ? new(instance, sites, 0, null, []) : throw new InvalidOperationException("WebRoot was already planned."), ct);
+                ? new NginxWebRootCheckpoint(instance, sites, 0, null, []) : throw new InvalidOperationException("WebRoot was already planned."), ct);
 
         internal Task BeginWebRootStepAsync(NginxWebRootStep step, CancellationToken ct) =>
             owner.UpdateWebRootAsync(operationId, plan => plan is { Current: null } && plan.Sites[plan.Applied] == step.SiteId

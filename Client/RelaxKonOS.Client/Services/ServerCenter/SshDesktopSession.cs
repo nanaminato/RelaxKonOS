@@ -20,7 +20,7 @@ public sealed partial class SshDesktopSession(IServerCenterConnectionResolver co
     public static SshDesktopSession ForFileBrowser(ServerCenterHostSession connection, string password)
     {
         var observation = connection.ObservedHostKey ?? throw new InvalidOperationException("SSH host key is unavailable.");
-        return new(null!, null!)
+        return new SshDesktopSession(null!, null!)
         {
             Endpoint = ServerCenterSshEndpoint.Create(connection.Target.SshHost, connection.Target.SshPort, connection.Target.SshUserName),
             Password = password,

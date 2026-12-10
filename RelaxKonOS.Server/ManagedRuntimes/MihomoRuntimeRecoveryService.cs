@@ -24,10 +24,10 @@ public sealed class MihomoRuntimeRecoveryService(MihomoPublicationStore store, M
             if (state.DirectCompensationReceipt(operationId) is { } compensated) return compensated;
             if (state.SubscriptionActivationCompletions?.GetValueOrDefault(operationId) is { } activation)
                 return activation.Confirmed
-                    ? new(operationId, RuntimeSwitchOutcome.Succeeded, null)
-                    : new(operationId, RuntimeSwitchOutcome.Failed, ProxyProblemCodes.ConfigApplyFailed);
+                    ? new RuntimeSwitchResult(operationId, RuntimeSwitchOutcome.Succeeded, null)
+                    : new RuntimeSwitchResult(operationId, RuntimeSwitchOutcome.Failed, ProxyProblemCodes.ConfigApplyFailed);
             if (state.HasDirectCompletion(operationId))
-                return new(operationId, RuntimeSwitchOutcome.Succeeded, null);
+                return new RuntimeSwitchResult(operationId, RuntimeSwitchOutcome.Succeeded, null);
             if (state.DirectReload is { } direct)
             {
                 if (direct.OperationId != operationId) throw new RuntimeLifecycleException("runtime.recovery_target_conflict");
@@ -55,14 +55,14 @@ public sealed class MihomoRuntimeRecoveryService(MihomoPublicationStore store, M
             {
                 // This is the combined recovery result, not a fabricated Helper receipt.
                 case MihomoPublicationOutcome.Confirmed:
-                    return new(operationId, RuntimeSwitchOutcome.Succeeded, null);
+                    return new RuntimeSwitchResult(operationId, RuntimeSwitchOutcome.Succeeded, null);
                 case MihomoPublicationOutcome.RecoveryRequired:
-                    return new(operationId, RuntimeSwitchOutcome.RecoveryRequired, result.Receipt?.ProblemCode ?? "runtime.publication_unconfirmed");
+                    return new RuntimeSwitchResult(operationId, RuntimeSwitchOutcome.RecoveryRequired, result.Receipt?.ProblemCode ?? "runtime.publication_unconfirmed");
             }
 
             if (pending.Profile?.ActivationSubscriptionId is not null)
-                return new(operationId, RuntimeSwitchOutcome.Failed, ProxyProblemCodes.ConfigApplyFailed);
-            return result.Receipt ?? new(operationId, RuntimeSwitchOutcome.Failed, "runtime.operation_not_started");
+                return new RuntimeSwitchResult(operationId, RuntimeSwitchOutcome.Failed, ProxyProblemCodes.ConfigApplyFailed);
+            return result.Receipt ?? new RuntimeSwitchResult(operationId, RuntimeSwitchOutcome.Failed, "runtime.operation_not_started");
         }
         catch (RuntimePolicyException ex) { throw new RuntimeLifecycleException(ex.ProblemCode); }
         finally

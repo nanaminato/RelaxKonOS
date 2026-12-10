@@ -32,20 +32,20 @@ internal static class LinuxSystemProxyOperations
             var backend = new LinuxSystemProxyBackend();
             var transaction = new LinuxSystemProxyTransaction(Journal, backend);
             if (request.Operation == PrivilegedOperationKind.LinuxSystemProxyReceipt)
-                return new(true, LinuxSystemProxyReceipt: transaction.ReadReceipt(request.OperationId!.Value, request.LinuxSystemProxy!));
+                return new PrivilegedOperationResult(true, LinuxSystemProxyReceipt: transaction.ReadReceipt(request.OperationId!.Value, request.LinuxSystemProxy!));
             if (read || request.LinuxSystemProxy!.Enabled)
             {
-                var environment = LinuxEnvironmentOperations.Execute(new(PrivilegedOperationKind.HostEnvironmentRead, EnvironmentTarget: EnvironmentTarget));
+                var environment = LinuxEnvironmentOperations.Execute(new PrivilegedOperationRequest(PrivilegedOperationKind.HostEnvironmentRead, EnvironmentTarget: EnvironmentTarget));
                 var desktops = backend.DesktopTargets();
                 var supported = environment.Success;
                 var capabilities = new ProxySystemProxyCapabilities(supported, false, environment.Success, desktops.Count > 0);
-                if (read) return new(true, SystemProxyCapabilities: capabilities);
+                if (read) return new PrivilegedOperationResult(true, SystemProxyCapabilities: capabilities);
                 if (!supported) return Failure(PrivilegedProblemCode.UnsupportedOperation);
             }
             if (tracked)
-                return new(true, LinuxSystemProxyReceipt: transaction.ApplyTracked(request.OperationId!.Value, request.LinuxSystemProxy!));
+                return new PrivilegedOperationResult(true, LinuxSystemProxyReceipt: transaction.ApplyTracked(request.OperationId!.Value, request.LinuxSystemProxy!));
             transaction.Apply(request.LinuxSystemProxy!);
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         catch (ArgumentException) { return Failure(PrivilegedProblemCode.InvalidRequest); }
         catch (UnauthorizedAccessException) { return Failure(PrivilegedProblemCode.AccessDenied); }
@@ -129,9 +129,9 @@ internal sealed class LinuxSystemProxyBackend : ILinuxSystemProxyBackend
             var state = EnvironmentRead();
             var changes = values.Select(pair => new EnvironmentMutation(pair.Key,
                 pair.Value is null ? EnvironmentMutationKind.Delete : EnvironmentMutationKind.Set, pair.Value)).ToArray();
-            var result = LinuxEnvironmentOperations.ExecuteForPath(new(PrivilegedOperationKind.HostEnvironmentApply,
+            var result = LinuxEnvironmentOperations.ExecuteForPath(new PrivilegedOperationRequest(PrivilegedOperationKind.HostEnvironmentApply,
                 EnvironmentTarget: LinuxSystemProxyOperations.EnvironmentTarget, ExpectedRevision: state.Revision,
-                EnvironmentChange: new(changes, ConfirmHighImpact: true)), LinuxEnvironmentOperations.EnvironmentPath, true);
+                EnvironmentChange: new EnvironmentChangeSet(changes, ConfirmHighImpact: true)), LinuxEnvironmentOperations.EnvironmentPath, true);
             if (!result.Success) throw new IOException("Conditional proxy environment write failed.");
             return;
         }
@@ -166,7 +166,7 @@ internal sealed class LinuxSystemProxyBackend : ILinuxSystemProxyBackend
     private static PrivilegedEnvironmentState EnvironmentRead()
     {
         // Restoring our own snapshot must remain possible after PAM readenv has been disabled.
-        var result = LinuxEnvironmentOperations.ExecuteForPath(new(PrivilegedOperationKind.HostEnvironmentRead,
+        var result = LinuxEnvironmentOperations.ExecuteForPath(new PrivilegedOperationRequest(PrivilegedOperationKind.HostEnvironmentRead,
             EnvironmentTarget: LinuxSystemProxyOperations.EnvironmentTarget), LinuxEnvironmentOperations.EnvironmentPath, true);
         return result.Success && result.HostEnvironment is { } state ? state : throw new IOException("Proxy environment read failed.");
     }
@@ -189,7 +189,7 @@ internal sealed class LinuxSystemProxyBackend : ILinuxSystemProxyBackend
         var fields = Run("/usr/bin/getent", ["passwd", uid.ToString()])!.Split(':');
         if (fields.Length != 7 || fields[2] != uid.ToString() || fields[0].Length == 0 || !Path.IsPathFullyQualified(fields[5]))
             throw new UnauthorizedAccessException();
-        return new(provider, uid, fields[0], fields[5]);
+        return new LinuxProxyTarget(provider, uid, fields[0], fields[5]);
     }
 
     private static void RequireTools(string provider)

@@ -22,7 +22,7 @@ public sealed class DirectoryListingCache<T>(Func<DateTimeOffset>? clock = null)
     public void Put(string path, T value, int weight)
     {
         if (weight > MaximumEntries) { _entries.Remove(path); return; }
-        _entries[path] = new(value, weight, _clock(), ++_access);
+        _entries[path] = new Snapshot(value, weight, _clock(), ++_access);
         while (_entries.Count > MaximumDirectories || _entries.Values.Sum(item => item.Weight) > MaximumEntries)
             _entries.Remove(_entries.MinBy(item => item.Value.Access).Key);
     }

@@ -140,7 +140,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         IsBusy = true;
         try
         {
-            var saved = await client.UpdateManagedFrpsAsync(new(true, FrpsBindAddress, FrpsBindPort, ParsePortRanges(FrpsAllowPorts), FrpsHttpPort, FrpsHttpsPort, FrpsForceTls,
+            var saved = await client.UpdateManagedFrpsAsync(new UpdateManagedFrpsConfigurationRequest(true, FrpsBindAddress, FrpsBindPort, ParsePortRanges(FrpsAllowPorts), FrpsHttpPort, FrpsHttpsPort, FrpsForceTls,
                 string.IsNullOrWhiteSpace(FrpsToken) ? null : FrpsToken, FrpsDashboardEnabled, FrpsDashboardAddress, FrpsDashboardPort,
                 string.IsNullOrWhiteSpace(FrpsDashboardUser) ? null : FrpsDashboardUser, string.IsNullOrWhiteSpace(FrpsDashboardPassword) ? null : FrpsDashboardPassword, _frpsEditingRevision ?? FrpsRevision), _lifetime.Token);
             ApplyFrps(saved); _frpsEditingRevision = saved.Revision; StatusText = Message("tunnels.status.frps_saved");

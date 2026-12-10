@@ -47,7 +47,7 @@ public sealed partial class ExplorerOperationCenter(IExplorerClient client) : Ob
         var current = CurrentSession;
         if (_session == current) return;
         _sessionCancellation.Cancel();
-        _sessionCancellation = new();
+        _sessionCancellation = new CancellationTokenSource();
         Jobs.Clear();
         _callbacks.Clear();
         _cloudCredentialCallbacks.Clear();
@@ -74,7 +74,7 @@ public sealed partial class ExplorerOperationCenter(IExplorerClient client) : Ob
         {
             try
             {
-                QueueDownload([new(path)], size, async (report, cancel) =>
+                QueueDownload([new FileOperationItem(path)], size, async (report, cancel) =>
                 {
                     progress = bytes => report(path, bytes, 0);
                     using var registration = cancel.Register(() => cancellation.Cancel());
@@ -84,7 +84,7 @@ public sealed partial class ExplorerOperationCenter(IExplorerClient client) : Ob
             }
             catch (Exception ex) { cancellation.Cancel(); completion.TrySetException(ex); }
         });
-        return new(bytes => dispatch(() => progress?.Invoke(bytes)), error =>
+        return new ClipboardFileTransfer(bytes => dispatch(() => progress?.Invoke(bytes)), error =>
         {
             if (error is OperationCanceledException) completion.TrySetCanceled();
             else if (error is not null) completion.TrySetException(error);
@@ -102,7 +102,7 @@ public sealed partial class ExplorerOperationCenter(IExplorerClient client) : Ob
         var dto = new FileOperationDto(Guid.NewGuid(), FileOperationKind.Copy, FileOperationState.Running,
             items, null, 0, totalBytes, 0, 0, [], null, [], false, DateTimeOffset.UtcNow);
         _localTransfers.Add(dto.Id, cancellation);
-        Jobs.Add(new(this, dto) { IsUpload = !downloading, IsDownload = downloading });
+        Jobs.Add(new ExplorerOperationCard(this, dto) { IsUpload = !downloading, IsDownload = downloading });
         ShowRequested?.Invoke();
         _ = RunUploadAsync();
 
@@ -216,7 +216,7 @@ public sealed partial class ExplorerOperationCenter(IExplorerClient client) : Ob
         if (card is not null && dto.Revision < card.Snapshot.Revision) return;
         var wasTerminal = card?.Snapshot.IsTerminal == true;
         var previousIssue = card?.Snapshot.Issue?.Id;
-        if (card is null) { card = new(this, dto); Jobs.Add(card); }
+        if (card is null) { card = new ExplorerOperationCard(this, dto); Jobs.Add(card); }
         else card.Snapshot = dto;
         card.Error = string.Empty;
         if (dto.Issue is { Code: CloudStorageApi.CredentialsRejected } issue && issue.Id != previousIssue
@@ -311,9 +311,9 @@ public sealed partial class ExplorerOperationCenter(IExplorerClient client) : Ob
                 {
                     var password = await (RequestArchivePasswordAsync?.Invoke(issue.Code == "archive-password-invalid", _sessionCancellation.Token) ?? Task.FromResult<string?>(null));
                     if (password is null || !IsCurrent(session)) return;
-                    credentials = new(password); credentials.Validate();
+                    credentials = new ArchiveCredentials(password); credentials.Validate();
                 }
-                dto = await client.DecideOperationAsync(snapshot.Id, new(snapshot.Issue.Id, action.Value,
+                dto = await client.DecideOperationAsync(snapshot.Id, new FileOperationDecisionRequest(snapshot.Issue.Id, action.Value,
                     passwordIssue ? false : card.ApplyToAll, credentials), _sessionCancellation.Token);
             }
             if (IsCurrent(session)) Update(dto);

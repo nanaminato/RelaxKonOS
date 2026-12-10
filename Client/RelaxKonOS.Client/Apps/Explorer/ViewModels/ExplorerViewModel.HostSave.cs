@@ -89,13 +89,13 @@ public sealed partial class ExplorerViewModel
         switch (entry.Type)
         {
             case FileSystemEntryType.File:
-                plan.Add(new(entry.Path, localPath, Math.Max(0, entry.Size ?? 0), false));
+                plan.Add(new HostSaveItem(entry.Path, localPath, Math.Max(0, entry.Size ?? 0), false));
                 return;
             case FileSystemEntryType.Drive:
                 throw new IOException("Saving an entire drive to the host is not supported.");
         }
 
-        plan.Add(new(entry.Path, localPath, 0, true));
+        plan.Add(new HostSaveItem(entry.Path, localPath, 0, true));
         var directory = await _client.GetDirectoryAsync(entry.Path);
         foreach (var child in directory.Directories)
             await BuildHostSavePlanAsync(child, localPath, plan, depth + 1);
@@ -103,7 +103,7 @@ public sealed partial class ExplorerViewModel
         {
             if (plan.Count >= HostSaveMaximumEntries)
                 throw new IOException($"Selection contains more than {HostSaveMaximumEntries:N0} entries.");
-            plan.Add(new(file.Path, Path.Combine(localPath, file.Name), Math.Max(0, file.Size), false));
+            plan.Add(new HostSaveItem(file.Path, Path.Combine(localPath, file.Name), Math.Max(0, file.Size), false));
         }
     }
 

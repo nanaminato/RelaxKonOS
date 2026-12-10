@@ -92,7 +92,7 @@ public static class RegistryConfigurationFields
         // empty object list, so the schema — not the payload — decides which control the field gets.
         if (Bounds(value.Path, value.Name) is not null && value.Name != "fontSize") editor = RegistryEditorKind.Integer;
         if (DeclaredEditor(value.Path, value.Name) is { } declared) editor = declared;
-        return new(value.Name, CanWrite: true, CanDelete: !managed,
+        return new RegistryValueSchemaDto(value.Name, CanWrite: true, CanDelete: !managed,
             CanRename: !managed && value.Name != WorkspaceConfigurationRegistry.DefaultValueName, defaultValue)
         {
             Editor = choices.Count > 0 ? RegistryEditorKind.Enum : editor, Choices = choices,

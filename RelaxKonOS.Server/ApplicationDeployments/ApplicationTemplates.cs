@@ -100,7 +100,7 @@ internal abstract class ApplicationTemplateBase : IApplicationTemplate
             ApplicationTemplateCatalog.RequirePinnedImage(requestedBaseImage);
         }
 
-        return new(Kind, TemplateVersion, image, requestedBaseImage, source.ArchiveReferenceId?.Trim(),
+        return new DeploymentPlan(Kind, TemplateVersion, image, requestedBaseImage, source.ArchiveReferenceId?.Trim(),
             source.RuntimeVersion?.Trim(), source.ProgramEntry?.Trim(), ApplicationTemplateCatalog.Arguments(source.Arguments), source.SelfContained);
     }
 }

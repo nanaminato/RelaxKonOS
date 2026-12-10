@@ -96,7 +96,7 @@ public sealed class ProxyConfigurationTransactionService(
                 if (draft is not null)
                 {
                     if (subscriptions is null) return ProxyProblemCodes.NotSupported;
-                    intent = new(draft.SubscriptionId, profileId, draft.OperationId,
+                    intent = new ProxyDraftRefreshIntent(draft.SubscriptionId, profileId, draft.OperationId,
                         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(validationYaml))), draft.RetrievedAt,
                         await ProxyDraftRefreshRecovery.ReadIdentityAsync(target, cancellationToken));
                     preparingDraft = true;
@@ -203,7 +203,7 @@ public sealed class ProxyConfigurationTransactionService(
                     refresh?.OperationId ?? activation?.OperationId);
                 File.Move(temporary, active, overwrite: true); SetPrivateFile(active);
                 // The published file must be resolved under this gate even when the caller leaves.
-                return await execution.PublishProfileAsync(new(
+                return await execution.PublishProfileAsync(new DirectProfileExecution(
                     () => engine.ReloadAsync(CancellationToken.None),
                     async () => (await engine.GetHealthAsync(CancellationToken.None)).State == ProxyHealthState.Healthy,
                     () => File.Exists(backup),
@@ -318,7 +318,7 @@ public sealed class ProxyConfigurationTransactionService(
         if (profile is null || profile.EngineId != MihomoEngine.Id)
             throw new RuntimePolicyException("runtime.profile_selection_invalid");
         var active = await profiles.GetActiveAsync(ct);
-        return new(profile.Id, profile.Revision, active?.Id, active?.Revision, profile.CreatedAt, active?.CreatedAt, refresh, activationSubscriptionId);
+        return new MihomoProfilePublication(profile.Id, profile.Revision, active?.Id, active?.Revision, profile.CreatedAt, active?.CreatedAt, refresh, activationSubscriptionId);
     }
 
     private string GetProfilesDirectory()

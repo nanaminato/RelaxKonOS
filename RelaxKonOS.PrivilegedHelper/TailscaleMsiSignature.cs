@@ -30,7 +30,7 @@ internal static class TailscaleMsiSignature
         var properties = TailscaleMsiProperties.Read(file.Name);
         TailscaleMsiProperties.Validate(properties,release);
         ct.ThrowIfCancellationRequested();
-        return new(Convert.ToHexStringLower(digest),"Tailscale Inc. / CA / 1131559-5",certificate.GetCertHashString(HashAlgorithmName.SHA256),properties);
+        return new Evidence(Convert.ToHexStringLower(digest),"Tailscale Inc. / CA / 1131559-5",certificate.GetCertHashString(HashAlgorithmName.SHA256),properties);
     }
     internal static bool PublisherMatches(ReadOnlyMemory<byte> subject)
     {

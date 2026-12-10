@@ -68,7 +68,7 @@ internal static class WebsitePublicationInspection
         }
 
         var metadata = registered is null ? null : new SiteMetadata(registered.DomainsDisplay, registered.CertificateId, registered.HttpsEnabled);
-        return new(receipt, site?.ConfigurationPath, site?.OwnershipMarkerMatches, metadata,
+        return new Report(receipt, site?.ConfigurationPath, site?.OwnershipMarkerMatches, metadata,
             application?.SiteInstanceId, application?.SiteId, application?.Domain, observation, findings.AsReadOnly());
     }
 }

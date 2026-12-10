@@ -32,10 +32,10 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
         _deploy = localDeploy ?? (options => serverCenter.DeployAsync(options));
         Sources =
         [
-            new(ServerPackageSourceKind.OfficialStable, Text("server_center.wizard.source_official", "Official release")),
-            new(ServerPackageSourceKind.LocalBundle, Text("server_center.wizard.source_local", "Local release bundle")),
-            new(ServerPackageSourceKind.RemoteBundle, Text("server_center.wizard.source_server", "Bundle on this SSH server")),
-            new(ServerPackageSourceKind.DirectUrl, Text("server_center.wizard.source_url", "Custom HTTPS download"))
+            new InstallationSourceOption(ServerPackageSourceKind.OfficialStable, Text("server_center.wizard.source_official", "Official release")),
+            new InstallationSourceOption(ServerPackageSourceKind.LocalBundle, Text("server_center.wizard.source_local", "Local release bundle")),
+            new InstallationSourceOption(ServerPackageSourceKind.RemoteBundle, Text("server_center.wizard.source_server", "Bundle on this SSH server")),
+            new InstallationSourceOption(ServerPackageSourceKind.DirectUrl, Text("server_center.wizard.source_url", "Custom HTTPS download"))
         ];
         if (IsLocalInstallation) Sources = Sources.Where(source => source.Source != ServerPackageSourceKind.RemoteBundle).ToArray();
         SelectedSource = Sources[0];
@@ -43,15 +43,15 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
         Modes = BuildModes(IsLocalInstallation ? HostPlatformKind.Windows : serverCenter.SelectedPlatformKind);
         Networks =
         [
-            new(ServerNetworkProfile.Loopback, Text("server_center.wizard.network_loopback", "Local only (recommended)")),
-            new(ServerNetworkProfile.Lan, Text("server_center.wizard.network_lan", "0.0.0.0 (all network interfaces)"))
+            new NetworkOption(ServerNetworkProfile.Loopback, Text("server_center.wizard.network_loopback", "Local only (recommended)")),
+            new NetworkOption(ServerNetworkProfile.Lan, Text("server_center.wizard.network_lan", "0.0.0.0 (all network interfaces)"))
         ];
         SelectedNetwork = Networks[0];
         CertificateModes =
         [
-            new(ServerCertificateMode.None, Text("server_center.wizard.certificate_none", "No TLS certificate")),
-            new(ServerCertificateMode.Custom, Text("server_center.wizard.certificate_custom", "Use a custom certificate")),
-            new(ServerCertificateMode.SelfSigned, Text("server_center.wizard.certificate_self_signed", "Generate a self-signed certificate"))
+            new CertificateModeOption(ServerCertificateMode.None, Text("server_center.wizard.certificate_none", "No TLS certificate")),
+            new CertificateModeOption(ServerCertificateMode.Custom, Text("server_center.wizard.certificate_custom", "Use a custom certificate")),
+            new CertificateModeOption(ServerCertificateMode.SelfSigned, Text("server_center.wizard.certificate_self_signed", "Generate a self-signed certificate"))
         ];
         var installedUrl = IsLocalInstallation ? null : serverCenter.SelectedHost?.LastVerified?.ListenUrl;
         SelectedCertificateMode = CertificateModes[installedUrl?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true ? 2 : 0];
@@ -437,16 +437,16 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
     {
         HostPlatformKind.Windows =>
         IsLocalInstallation
-            ? [new(ServerInstallMode.WindowsUser, Text("server_center.wizard.mode_windows_user", "Personal mode (current Windows account)")),
-               new(ServerInstallMode.WindowsSystem, Text("server_center.wizard.mode_windows_system", "Windows system service"))]
-            : [new(ServerInstallMode.WindowsSystem, Text("server_center.wizard.mode_windows_system", "Windows system service"))],
+            ? [new InstallationModeOption(ServerInstallMode.WindowsUser, Text("server_center.wizard.mode_windows_user", "Personal mode (current Windows account)")),
+               new InstallationModeOption(ServerInstallMode.WindowsSystem, Text("server_center.wizard.mode_windows_system", "Windows system service"))]
+            : [new InstallationModeOption(ServerInstallMode.WindowsSystem, Text("server_center.wizard.mode_windows_system", "Windows system service"))],
         HostPlatformKind.Linux =>
         [
-            new(null, Text("server_center.wizard.mode_automatic", "Automatic (recommended after preflight)")),
-            new(ServerInstallMode.LinuxUser, Text("server_center.wizard.mode_linux_user", "Linux user mode")),
-            new(ServerInstallMode.LinuxSystem, Text("server_center.wizard.mode_linux_system", "Linux system service"))
+            new InstallationModeOption(null, Text("server_center.wizard.mode_automatic", "Automatic (recommended after preflight)")),
+            new InstallationModeOption(ServerInstallMode.LinuxUser, Text("server_center.wizard.mode_linux_user", "Linux user mode")),
+            new InstallationModeOption(ServerInstallMode.LinuxSystem, Text("server_center.wizard.mode_linux_system", "Linux system service"))
         ],
-        _ => [new(null, Text("server_center.wizard.mode_automatic", "Automatic (recommended after preflight)"))]
+        _ => [new InstallationModeOption(null, Text("server_center.wizard.mode_automatic", "Automatic (recommended after preflight)"))]
     };
 
     private string Text(string key, string fallback) => _serverCenter.Text(key, fallback);

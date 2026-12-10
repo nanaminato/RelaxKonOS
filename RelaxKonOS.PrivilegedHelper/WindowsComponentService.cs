@@ -216,7 +216,7 @@ internal sealed class WindowsComponentService : ServiceBase
     internal static ManagedProcessSnapshot Snapshot(ComponentKind kind, string root, string? instance = null)
     {
         var name = Name(kind, root, instance);
-        if (!Exists(name)) return new(false, false, false, null, []);
+        if (!Exists(name)) return new ManagedProcessSnapshot(false, false, false, null, []);
         using var service = new ServiceController(name);
         var serviceRunning = service.Status == ServiceControllerStatus.Running;
         EnsureOwnedService(name, kind, root);
@@ -224,7 +224,7 @@ internal sealed class WindowsComponentService : ServiceBase
         var config = JsonSerializer.Deserialize<ComponentServiceConfiguration>(File.ReadAllText(path)) ?? throw new InvalidDataException();
         Validate(config);
         var statePath = Path.ChangeExtension(path, ".state.json");
-        if (!File.Exists(statePath)) return new(false, false, false, null, []);
+        if (!File.Exists(statePath)) return new ManagedProcessSnapshot(false, false, false, null, []);
         using var stateInput = new FileStream(statePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var state = ReadProcessState(stateInput);
         try
@@ -232,9 +232,9 @@ internal sealed class WindowsComponentService : ServiceBase
             using var process = Process.GetProcessById(state.ProcessId);
             var running = serviceRunning && !process.HasExited && process.StartTime.ToUniversalTime() == state.StartedAt
                 && string.Equals(process.MainModule?.FileName, config.Executable, StringComparison.OrdinalIgnoreCase);
-            return new(running, running && state.Connected, state.AuthenticationFailed, state.StartedAt, state.Logs, running ? state.AppliedIdentity : null);
+            return new ManagedProcessSnapshot(running, running && state.Connected, state.AuthenticationFailed, state.StartedAt, state.Logs, running ? state.AppliedIdentity : null);
         }
-        catch (ArgumentException) { return new(false, false, false, null, state.Logs); }
+        catch (ArgumentException) { return new ManagedProcessSnapshot(false, false, false, null, state.Logs); }
     }
     internal static ComponentServiceConfiguration? ReadOwnedRegistration(ComponentKind kind, string root)
     {
@@ -386,7 +386,7 @@ internal sealed class WindowsComponentService : ServiceBase
         {
             if (raw.Contains("login to server success", StringComparison.OrdinalIgnoreCase)) _connected = true;
             if (raw.Contains("login to server failed", StringComparison.OrdinalIgnoreCase) || raw.Contains("authentication failed", StringComparison.OrdinalIgnoreCase)) { _authenticationFailed = true; _connected = false; }
-            _logs.Enqueue(new(DateTimeOffset.UtcNow, "information", _authenticationFailed ? "Component authentication failed." : _connected ? "FRP connected." : "Component runtime activity."));
+            _logs.Enqueue(new TunnelLogEntryDto(DateTimeOffset.UtcNow, "information", _authenticationFailed ? "Component authentication failed." : _connected ? "FRP connected." : "Component runtime activity."));
             while (_logs.Count > 200) _logs.Dequeue();
             Persist();
         }

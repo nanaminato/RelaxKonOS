@@ -424,7 +424,7 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
         ComponentCatalog.Changed += CatalogChanged;
         BuildTrees();
         TaskWorkload = _workloadRoots.FirstOrDefault();
-        foreach (var draft in store.Read(server, actor)) Drafts.Add(new(draft));
+        foreach (var draft in store.Read(server, actor)) Drafts.Add(new ComponentDraftItem(draft));
         SelectedNavigation = Pages[0];
         RefreshTree();
         runtime.StageChange = Stage;
@@ -719,7 +719,7 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
             return existing.Draft == draft;
         }
         Notice = LocalizedStatus.Literal("");
-        Drafts.Add(new(draft));
+        Drafts.Add(new ComponentDraftItem(draft));
         Persist();
         _ = OpenTasksAsync();
         return true;

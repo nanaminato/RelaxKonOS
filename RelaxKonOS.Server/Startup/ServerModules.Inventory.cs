@@ -58,8 +58,8 @@ internal sealed partial class ServerModules
                 {
                     // A diagnostic route must not fail because one guard is unhappy, and it must not
                     // report "safe to disable" either. Reporting the failure is the fail-closed answer.
-                    work = [new(module.Id, $"the deactivation guard failed ({exception.GetType().Name}); "
-                        + "treat this module as not safe to disable until the cause is understood.")];
+                    work = [new ServerModuleOrphanedWork(module.Id, $"the deactivation guard failed ({exception.GetType().Name}); "
+                                                                    + "treat this module as not safe to disable until the cause is understood.")];
                 }
             }
             // Only an enabled dependent blocks a disable; a disabled one is already out of the process.
@@ -80,7 +80,7 @@ internal sealed partial class ServerModules
                 ? currentPackages.GetValueOrDefault(module.Id) : null;
             var awaitingExternalPackage = package is null && installed is null && !HasBundledExecution(module.Id);
             if (management?.RecoveryMode == true && !awaitingExternalPackage)
-                work = [new(module.Id, "module-recovery-host-work-unknown")];
+                work = [new ServerModuleOrphanedWork(module.Id, "module-recovery-host-work-unknown")];
             var moduleVersion = awaitingExternalPackage ? null : package?.Version ?? installed?.InstalledVersion ?? version;
             var databaseReplacement = module.Id == DatabaseId && module is not InstalledIsolatedModule && package?.Runtime == "module-host";
             var executionRestart = databaseReplacement || (fixedExecutionPackage && package is not null

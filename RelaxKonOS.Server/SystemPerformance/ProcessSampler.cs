@@ -28,8 +28,8 @@ public sealed class ProcessSampler : IProcessService, IDisposable, IHostedServic
     {
         this.legacyControl = legacyControl; this.mode = mode; this.privilegedOperations = privilegedOperations;
         this.workLeases = workLeases;
-        _iconWork = new(_icons.Dispose);
-        _requests = new(ClearSnapshots);
+        _iconWork = new ProcessIconWorkQueue(_icons.Dispose);
+        _requests = new SystemPerformanceRequestLifetime(ClearSnapshots);
     }
 
     public Task StartAsync(CancellationToken ct) => Task.CompletedTask;
@@ -43,8 +43,8 @@ public sealed class ProcessSampler : IProcessService, IDisposable, IHostedServic
 
     private void ClearSnapshots()
     {
-        lock (_ordinary.Gate) { _ordinary.Previous = []; _ordinary.Latest = new([], 0, DateTimeOffset.MinValue); }
-        lock (_elevated.Gate) { _elevated.Previous = []; _elevated.Latest = new([], 0, DateTimeOffset.MinValue); }
+        lock (_ordinary.Gate) { _ordinary.Previous = []; _ordinary.Latest = new ProcessPageDto([], 0, DateTimeOffset.MinValue); }
+        lock (_elevated.Gate) { _elevated.Previous = []; _elevated.Latest = new ProcessPageDto([], 0, DateTimeOffset.MinValue); }
     }
 
     internal (int Ordinary, int Elevated) CachedProcessCounts
@@ -77,27 +77,27 @@ public sealed class ProcessSampler : IProcessService, IDisposable, IHostedServic
         var all = query.ToArray();
         var safePage = Math.Max(1, page);
         var safePageSize = Math.Clamp(pageSize, 1, 500);
-        return new(all.Skip((int)Math.Min((long)(safePage - 1) * safePageSize, int.MaxValue)).Take(safePageSize).ToArray(),
+        return new ProcessPageDto(all.Skip((int)Math.Min((long)(safePage - 1) * safePageSize, int.MaxValue)).Take(safePageSize).ToArray(),
             all.Length, snapshot.SampledAt);
     }
 
     public async Task<KillProcessResultDto> KillAsync(int processId, DateTimeOffset expectedStartTime,
         bool elevated = false, CancellationToken cancellationToken = default)
     {
-        if (processId <= 0 || expectedStartTime == default) return new(false, false, "process.invalid_instance", null);
+        if (processId <= 0 || expectedStartTime == default) return new KillProcessResultDto(false, false, "process.invalid_instance", null);
         using var request = _requests.Enter(cancellationToken);
         using var work = await workLeases.AcquireAsync(cancellationToken);
         KillProcessResultDto result;
         if (elevated)
         {
-            var receipt = await privilegedOperations.ExecuteAsync(new(PrivilegedOperationKind.ProcessTerminate,
+            var receipt = await privilegedOperations.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ProcessTerminate,
                 ProcessId: processId, ProcessExpectedStartTime: expectedStartTime), cancellationToken);
-            result = receipt.ProcessTermination ?? new(false, false, "process.operation_failed",
+            result = receipt.ProcessTermination ?? new KillProcessResultDto(false, false, "process.operation_failed",
                 $"Process termination failed: {receipt.ProblemCode}.");
         }
         else
         {
-            if (!IsVisibleOrdinarily(processId)) return new(false, false, "process.user_mode_not_owned", null);
+            if (!IsVisibleOrdinarily(processId)) return new KillProcessResultDto(false, false, "process.user_mode_not_owned", null);
             result = await legacyControl.KillProcessAsync(processId, expectedStartTime, cancellationToken);
         }
         lock (_ordinary.Gate) _ordinary.Latest = _ordinary.Latest with { SampledAt = DateTimeOffset.MinValue };
@@ -112,7 +112,7 @@ public sealed class ProcessSampler : IProcessService, IDisposable, IHostedServic
     private async ValueTask<ProcessIconWorkProtection> AcquireIconProtectionAsync(CancellationToken ct)
     {
         var lease = await workLeases.AcquireAsync(ct);
-        return new(lease, lease.Stopping);
+        return new ProcessIconWorkProtection(lease, lease.Stopping);
     }
 
     private async Task<ProcessIconContent?> GetIconCoreAsync(int processId, DateTimeOffset expectedStartTime, bool elevated)
@@ -120,14 +120,14 @@ public sealed class ProcessSampler : IProcessService, IDisposable, IHostedServic
         if (processId <= 0 || expectedStartTime == default) return null;
         if (!elevated)
             return IsVisibleOrdinarily(processId) ? await _icons.GetIconAsync(processId, expectedStartTime, CancellationToken.None) : null;
-        var result = await privilegedOperations.ExecuteAsync(new(PrivilegedOperationKind.ProcessIcon,
+        var result = await privilegedOperations.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ProcessIcon,
             ProcessId: processId, ProcessExpectedStartTime: expectedStartTime), CancellationToken.None);
         if (!result.Success || result.OutputBase64 is not { Length: > 0 and <= MaximumPrivilegedIconBase64Chars } encoded
             || result.ProcessIconContentType is not ("image/png" or "image/svg+xml")) return null;
         try
         {
             var bytes = Convert.FromBase64String(encoded);
-            return bytes.Length is > 0 and <= MaximumPrivilegedIconBytes ? new(bytes, result.ProcessIconContentType) : null;
+            return bytes.Length is > 0 and <= MaximumPrivilegedIconBytes ? new ProcessIconContent(bytes, result.ProcessIconContentType) : null;
         }
         catch (FormatException) { return null; }
     }
@@ -142,7 +142,7 @@ public sealed class ProcessSampler : IProcessService, IDisposable, IHostedServic
             HostProcessSnapshotDto raw;
             if (elevated)
             {
-                var result = await privilegedOperations.ExecuteAsync(new(PrivilegedOperationKind.ProcessSnapshot), ct);
+                var result = await privilegedOperations.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ProcessSnapshot), ct);
                 ct.ThrowIfCancellationRequested();
                 if (!result.Success || result.ProcessSnapshot is not { Items: { Count: > 0 and <= 8192 } } snapshot
                     || snapshot.SampledAt == DateTimeOffset.MinValue
@@ -170,10 +170,10 @@ public sealed class ProcessSampler : IProcessService, IDisposable, IHostedServic
                     if (elapsed is > 0 and <= 10)
                         cpuPercent = Math.Clamp((cpu - priorCpu) / (double)TimeSpan.TicksPerSecond / (elapsed * Environment.ProcessorCount) * 100, 0, 100);
                 }
-                next[key] = new(item.CpuTicks, raw.SampledAt);
+                next[key] = new ProcessSample(item.CpuTicks, raw.SampledAt);
                 items.Add(item.Process with { CpuPercent = Math.Round(cpuPercent, 1) });
             }
-            lock (cache.Gate) { cache.Previous = next; cache.Latest = new(items, items.Count, raw.SampledAt); }
+            lock (cache.Gate) { cache.Previous = next; cache.Latest = new ProcessPageDto(items, items.Count, raw.SampledAt); }
         }
         finally { cache.CollectionGate.Release(); }
     }

@@ -53,7 +53,7 @@ public static partial class PrivilegedOperationExecutor
         if (additional.Any(l => !l.DataDeleted) || primary.PackageRemoved || primary.DataDeleted || primary.RemoteAccess is not null)
             throw new PgFailure("database.maintenance_invalid");
 
-        return new(primary.Revision, primary.Package, primary.BinaryHash, primary.ServiceHash,
+        return new PgLedger(primary.Revision, primary.Package, primary.BinaryHash, primary.ServiceHash,
             null, intent.Command.Port, null, null, [], [], [], LedgerInstance: target);
     }
 

@@ -68,10 +68,10 @@ public sealed class InstallationOperationStore
             var locks = resources.Select(Reference).Distinct().Order().ToArray();
             if (ledger.Entries.Any(x => Active(x.Operation) && x.Resources.Intersect(locks).Any()))
                 throw new InstallationException(InstallationProblemCodes.ResourceConflict);
-            var entry = new InstallationEntry(new(Guid.NewGuid(), service, kind, InstallationOperationState.Queued,
+            var entry = new InstallationEntry(new InstallationOperationDto(Guid.NewGuid(), service, kind, InstallationOperationState.Queued,
                 InstallationStage.Queued, null, null, DateTimeOffset.UtcNow, null, null, true), actorReference, keyReference, requestReference, locks, taskOwner);
             if (!Valid(entry)) throw new InstallationException(InstallationProblemCodes.InvalidRequest, 400);
-            Commit(new([.. ledger.Entries, entry], [.. ledger.Audit, Audit(entry, "created")]));
+            Commit(new Ledger([.. ledger.Entries, entry], [.. ledger.Audit, Audit(entry, "created")]));
             created = true;
             return entry;
         }
@@ -87,7 +87,7 @@ public sealed class InstallationOperationStore
             if (!Valid(after)) throw new InstallationException(InstallationProblemCodes.InvalidRequest, 500);
             if (after == before) return before.Operation;
             var audit = before.Operation.State != after.Operation.State || before.Operation.Stage != after.Operation.Stage || eventName is "cancel-requested" or "recovered";
-            Commit(new(ledger.Entries.Select(x => x.Operation.OperationId == id ? after : x).ToArray(),
+            Commit(new Ledger(ledger.Entries.Select(x => x.Operation.OperationId == id ? after : x).ToArray(),
                 audit ? [.. ledger.Audit, Audit(after, eventName)] : ledger.Audit));
             return after.Operation;
         }

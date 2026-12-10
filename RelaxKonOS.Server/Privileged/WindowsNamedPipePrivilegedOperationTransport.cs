@@ -29,7 +29,7 @@ public sealed class WindowsNamedPipePrivilegedOperationTransport(PrivilegedHelpe
             Version = PrivilegedOperationProtocol.Version
         };
         if (!WriteSecurityAudit(request, null, ObservabilityOutcome.Started))
-            return new(false, 69, Error: "security audit is unavailable", ProblemCode: PrivilegedProblemCode.HelperUnavailable);
+            return new PrivilegedOperationResult(false, 69, Error: "security audit is unavailable", ProblemCode: PrivilegedProblemCode.HelperUnavailable);
         if (!OperatingSystem.IsWindows())
             return Complete(request, Unavailable("the Windows privileged helper transport is unavailable on this platform"));
         if (string.IsNullOrWhiteSpace(options.PipeName) || !TryGetSecret(out var secret))
@@ -72,18 +72,18 @@ public sealed class WindowsNamedPipePrivilegedOperationTransport(PrivilegedHelpe
                     : isServiceAction ? serviceActionTimeout.Token : CancellationToken.None);
                 var response = JsonSerializer.Deserialize<PipeEnvelope>(responseBytes);
                 if (response is null || !TryDecodeAndVerify(secret, response, out var payload))
-                    return Complete(request, new(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol));
+                    return Complete(request, new PrivilegedOperationResult(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol));
                 var frame = JsonSerializer.Deserialize<PrivilegedOperationFrame>(payload);
                 if (frame is null || !frame.IsValid() || frame.Type == "progress" && payload.Length > PrivilegedOperationFrame.MaximumProgressFrameBytes)
-                    return Complete(request, new(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol));
+                    return Complete(request, new PrivilegedOperationResult(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol));
                 if (frame.Result is { } result) return Complete(request, result);
                 await PrivilegedFrameReader.ReportAsync(frame);
             }
-            return Complete(request, new(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol));
+            return Complete(request, new PrivilegedOperationResult(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol));
         }
         catch (OperationCanceledException)
         {
-            return Complete(request, new(false, 124, Error: "privileged helper service timed out", ProblemCode: PrivilegedProblemCode.TimedOut));
+            return Complete(request, new PrivilegedOperationResult(false, 124, Error: "privileged helper service timed out", ProblemCode: PrivilegedProblemCode.TimedOut));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {

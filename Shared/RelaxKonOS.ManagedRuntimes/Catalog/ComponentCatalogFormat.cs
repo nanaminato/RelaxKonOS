@@ -38,13 +38,13 @@ public static class ComponentCatalogFormat
                 || workload.RequiredComponents.Concat(workload.OptionalComponents).Any(id => !ids.Contains(id))) throw Invalid();
         foreach (var component in components)
             if (component.RequiredComponents.Concat(component.OptionalComponents).Concat(component.Conflicts).Any(id => !ids.Contains(id))) throw Invalid();
-        return new(components.AsReadOnly(), index.Workloads);
+        return new ResolvedComponentCatalog(components.AsReadOnly(), index.Workloads);
     }
 
     public static T Read<T>(ReadOnlyMemory<byte> bytes)
     {
         if (bytes.Length is 0 or > 262144) throw Invalid();
-        using var document = JsonDocument.Parse(bytes, new() { MaxDepth = 24 });
+        using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 24 });
         RejectDuplicates(document.RootElement);
         return document.RootElement.Deserialize<T>(Json) ?? throw Invalid();
     }

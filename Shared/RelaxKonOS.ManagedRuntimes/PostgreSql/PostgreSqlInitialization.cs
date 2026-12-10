@@ -58,7 +58,7 @@ public static class PostgreSqlInitializationPlanner
             + "host all all ::1/128 scram-sha-256\n"
             + "host all all 0.0.0.0/0 reject\n"
             + "host all all ::/0 reject\n";
-        return new(instanceId, port, major, name, $"postgresql@{major}-{name}.service", data, config, socket,
+        return new PostgreSqlInitialization(instanceId, port, major, name, $"postgresql@{major}-{name}.service", data, config, socket,
             Array.AsReadOnly(args), hba);
     }
 }

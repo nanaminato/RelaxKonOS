@@ -15,7 +15,7 @@ internal sealed class TailscaleMsiStaging(
     {
         if (!OperatingSystem.IsWindows()) throw new RuntimePolicyException(ComponentProblemCodes.PlatformUnsupported);
         var source = new TailscaleOfficialReleases(); var transfer = new TailscaleMsiArtifactTransfer();
-        return new(Path.Combine(TailscaleControlProtection.Root,"msi-staging"),
+        return new TailscaleMsiStaging(Path.Combine(TailscaleControlProtection.Root,"msi-staging"),
             path => { TailscaleControlProtection.PrepareRoot(TailscaleControlProtection.Root); TailscaleControlProtection.PrepareRoot(path); },
             TailscaleControlProtection.Require,(rid,version,ct,proxy) => source.ResolveAsync(rid,version,ct,proxy),
             transfer.CopyAsync,TailscaleMsiSignature.InspectAsync);
@@ -27,7 +27,7 @@ internal sealed class TailscaleMsiStaging(
         var architecture = rid switch { "win-x64" => "amd64", "win-arm64" => "arm64", _ => throw new RuntimePolicyException(ComponentProblemCodes.PlatformUnsupported) };
         var name = $"tailscale-setup-{version}-{architecture}.msi";
         // Validate selectors before creating anything; the actual digest is always independently resolved below.
-        TailscaleMsiArtifactTransfer.Validate(new(version,rid,TailscaleOfficialReleases.Root+name,name,"msi",new string('0',64)));
+        TailscaleMsiArtifactTransfer.Validate(new ComponentDownloadRelease(version,rid,TailscaleOfficialReleases.Root+name,name,"msi",new string('0',64)));
         if (proxy is not null) RuntimeDownloadPolicy.Validate(proxy);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromMinutes(5)); var token = deadline.Token;

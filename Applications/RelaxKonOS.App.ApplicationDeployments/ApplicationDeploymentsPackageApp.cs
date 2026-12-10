@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using RelaxKonOS.App.ApplicationDeployments.ViewModels;
 using RelaxKonOS.App.ApplicationDeployments.Views;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
@@ -100,7 +101,7 @@ public sealed class ApplicationDeploymentsPackageApp : IExternalRemoteApplicatio
                 FileTypeFilter = [new FilePickerFileType(Label("application_deployments.wizard.archive_file_type")) { Patterns = ArchivePatterns }],
             });
             var file = selected.FirstOrDefault();
-            return file is null || window.Closed.IsCancellationRequested ? null : new(file.Name, file.OpenReadAsync);
+            return file is null || window.Closed.IsCancellationRequested ? null : new LocalDeploymentArchive(file.Name, file.OpenReadAsync);
         };
 
         model.PickServerArchiveAsync = async () =>
@@ -109,7 +110,7 @@ public sealed class ApplicationDeploymentsPackageApp : IExternalRemoteApplicatio
                 await permissions.RequestAsync(AppPermissions.ServerFilesRead, window.Closed);
             if (!connection.IsCurrent || !permissions.IsGranted(AppPermissions.ServerFilesRead)) return null;
             var picked = await context.ServerFiles.PickAsync(window,
-                new(Label("application_deployments.wizard.choose_server_archive"), ServerFilePickerMode.OpenFile));
+                new ServerFilePickerOptions(Label("application_deployments.wizard.choose_server_archive"), ServerFilePickerMode.OpenFile));
             return picked.Status == AppCapabilityResult.Succeeded ? picked.Path : null;
         };
 

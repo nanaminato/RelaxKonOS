@@ -77,7 +77,7 @@ public sealed class MihomoSettingsPublicationFiles(IProxyPlatformPaths paths, IH
                 MihomoManagedConfiguration.WithRuntimeSettings(
                     MihomoManagedConfiguration.WithManagedTunSettings(previous.Yaml, settings,
                         activation.Enabled, activation.RouteExclusions), settings)),
-            new MihomoControllerOptions { Endpoint = new("http://127.0.0.1:" + previous.ControllerPort.ToString(CultureInfo.InvariantCulture) + "/") }, previous.ControllerSecret);
+            new MihomoControllerOptions { Endpoint = new Uri("http://127.0.0.1:" + previous.ControllerPort.ToString(CultureInfo.InvariantCulture) + "/") }, previous.ControllerSecret);
         return MihomoConfigurationPolicy.Describe(yaml).Material;
     }
 

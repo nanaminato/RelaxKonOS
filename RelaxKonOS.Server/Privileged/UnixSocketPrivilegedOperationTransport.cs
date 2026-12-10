@@ -31,7 +31,7 @@ public sealed class UnixSocketPrivilegedOperationTransport(PrivilegedHelperOptio
             Version = PrivilegedOperationProtocol.Version
         };
         if (!WriteSecurityAudit(request, null, ObservabilityOutcome.Started))
-            return new(false, 69, Error: "security audit is unavailable", ProblemCode: PrivilegedProblemCode.HelperUnavailable);
+            return new PrivilegedOperationResult(false, 69, Error: "security audit is unavailable", ProblemCode: PrivilegedProblemCode.HelperUnavailable);
         if (string.IsNullOrWhiteSpace(options.SocketPath) || options.SocketPath.Length > 100)
         {
             // The socket path is a fixed local runtime path, never a network endpoint. Log only
@@ -63,8 +63,8 @@ public sealed class UnixSocketPrivilegedOperationTransport(PrivilegedHelperOptio
                 || welcome.Type != PrivilegedHelperHandshake.WelcomeType)
             {
                 if (welcome is { Type: PrivilegedHelperHandshake.RejectedType, ProblemCode: { } rejection })
-                    return Complete(request, new(false, 69, Error: welcome.Error, ProblemCode: rejection));
-                return Complete(request, new(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol));
+                    return Complete(request, new PrivilegedOperationResult(false, 69, Error: welcome.Error, ProblemCode: rejection));
+                return Complete(request, new PrivilegedOperationResult(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol));
             }
 
             // Fixed native jobs and recovery commits can continue after caller cancellation.
@@ -84,19 +84,19 @@ public sealed class UnixSocketPrivilegedOperationTransport(PrivilegedHelperOptio
             {
                 var payload = await PrivilegedHelperSocketFraming.ReadAsync(stream,
                     PrivilegedHelperTransportProtocol.MaximumFrameBytes, responseTimeout.Token);
-                if (payload is null) return Complete(request, MissingResponse(new(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol)));
+                if (payload is null) return Complete(request, MissingResponse(new PrivilegedOperationResult(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol)));
                 var frame = JsonSerializer.Deserialize<PrivilegedOperationFrame>(payload);
                 if (frame is null || !frame.IsValid() || frame.Type == "progress" && payload.Length > PrivilegedOperationFrame.MaximumProgressFrameBytes)
-                    return Complete(request, MissingResponse(new(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol)));
+                    return Complete(request, MissingResponse(new PrivilegedOperationResult(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol)));
                 if (frame.Result is { } result)
                     return Complete(request, result.ProblemCode == PrivilegedProblemCode.TimedOut ? MissingResponse(result) : result);
                 await PrivilegedFrameReader.ReportAsync(frame);
             }
-            return Complete(request, MissingResponse(new(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol)));
+            return Complete(request, MissingResponse(new PrivilegedOperationResult(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol)));
         }
         catch (OperationCanceledException)
         {
-            return Complete(request, MissingResponse(new(false, 124, Error: "privileged helper service timed out",
+            return Complete(request, MissingResponse(new PrivilegedOperationResult(false, 124, Error: "privileged helper service timed out",
                 ProblemCode: PrivilegedProblemCode.TimedOut)));
         }
         catch (Exception exception) when (exception is IOException or SocketException or UnauthorizedAccessException
@@ -110,7 +110,7 @@ public sealed class UnixSocketPrivilegedOperationTransport(PrivilegedHelperOptio
         }
 
         PrivilegedOperationResult MissingResponse(PrivilegedOperationResult fallback) => nginxResultMayBeUnknown || packageResultMayBeUnknown
-            ? new(false, fallback.ExitCode, Error: packageResultMayBeUnknown
+            ? new PrivilegedOperationResult(false, fallback.ExitCode, Error: packageResultMayBeUnknown
                     ? "Package transaction completion could not be verified" : "Nginx service completion could not be verified",
                 ProblemCode: PrivilegedProblemCode.RecoveryRequired)
             : fallback;

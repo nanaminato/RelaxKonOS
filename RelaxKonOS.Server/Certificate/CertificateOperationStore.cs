@@ -45,7 +45,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
         _deployments = deployments;
         _protection = protection;
         _logger = logger;
-        _work = new(leases, ServerModules.CertificatesId);
+        _work = new ResidentBackgroundWorkOwner(leases, ServerModules.CertificatesId);
     }
 
     internal bool HasResponsibility => _work.HasResponsibility;
@@ -169,7 +169,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
     private static CertificateOperationDto ChallengeCleanupConflict(Guid certificateId, string kind, bool automaticRenewal)
     {
         if (automaticRenewal) throw RenewalCleanupBlocker();
-        return new(Guid.Empty, certificateId, kind, CertificateOperationState.Failed, "validation", ChallengeOwnershipProblem, null, null);
+        return new CertificateOperationDto(Guid.Empty, certificateId, kind, CertificateOperationState.Failed, "validation", ChallengeOwnershipProblem, null, null);
     }
 
     private static ModuleUnavailableException RenewalCleanupBlocker() =>
@@ -259,10 +259,10 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
         finally { _gate.Release(); }
         if (operation is null) return null;
         if (!RequiresOrderReconciliation(operation) || operation.Order is null)
-            return new(operation.ToDto(), "identity-unavailable");
+            return new CertificateOrderObservationDto(operation.ToDto(), "identity-unavailable");
 
         var status = await resolveAcme().ObserveOrderAsync(operation.Order, ct);
-        return new(operation.ToDto(), status);
+        return new CertificateOrderObservationDto(operation.ToDto(), status);
     }
 
     private async Task RecordOrderAsync(Guid id, AcmeOrderIdentity identity)
@@ -323,7 +323,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
             var retry = await _renewalAttempts.GetScheduleAsync(certificateId, cancellationToken);
             var attempts = _operations.Values.Where(operation => operation.CertificateId == certificateId && operation.Kind == "renew")
                 .Reverse().Take(5).Select(operation => new CertificateRenewalAttemptDto(operation.Actor == AutomaticRenewalActor, operation.ToDto())).ToArray();
-            return new(automaticEnabled, retry.ConsecutiveFailures, retry.RetryAfter, retry.Exhausted, attempts);
+            return new CertificateRenewalInfoDto(automaticEnabled, retry.ConsecutiveFailures, retry.RetryAfter, retry.Exhausted, attempts);
         }
         finally { _gate.Release(); }
     }

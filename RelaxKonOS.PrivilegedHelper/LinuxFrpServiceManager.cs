@@ -33,8 +33,8 @@ internal static class LinuxFrpServiceManager
     public static async Task<PrivilegedOperationResult> ExecuteAsync(ManagedRuntimeRequest? request)
     {
         if (!OperatingSystem.IsLinux() || request is null || request.Runtime == ManagedRuntime.Nginx)
-            return new(false, ProblemCode: PrivilegedProblemCode.UnsupportedOperation);
-        if (!WindowsRuntimeConfigurationWriter.IsValidRequest(request)) return new(false, ProblemCode: PrivilegedProblemCode.InvalidRequest);
+            return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.UnsupportedOperation);
+        if (!WindowsRuntimeConfigurationWriter.IsValidRequest(request)) return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.InvalidRequest);
         try
         {
             var lockDirectory = Path.GetDirectoryName(Root)!; EnsurePlain(lockDirectory);
@@ -46,9 +46,9 @@ internal static class LinuxFrpServiceManager
             switch (request.Action)
             {
                 case ManagedRuntimeAction.Install:
-                    await InstallAsync(request); return new(true);
+                    await InstallAsync(request); return new PrivilegedOperationResult(true);
                 case ManagedRuntimeAction.Uninstall:
-                    await RemoveAsync(); return new(true);
+                    await RemoveAsync(); return new PrivilegedOperationResult(true);
             }
 
             var key = Key(request);
@@ -57,32 +57,32 @@ internal static class LinuxFrpServiceManager
             var unitPath = Path.Combine("/etc/systemd/system", Unit(key));
             Instance? previous = File.Exists(metadata) ? JsonSerializer.Deserialize<Instance>(await File.ReadAllTextAsync(metadata)) : null;
             if (previous is not null && (!File.Exists(unitPath) || await File.ReadAllTextAsync(unitPath) != UnitText(key, previous)))
-                return new(false, ProblemCode: PrivilegedProblemCode.Conflict);
-            if (previous is null && File.Exists(unitPath)) return new(false, ProblemCode: PrivilegedProblemCode.Conflict);
+                return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.Conflict);
+            if (previous is null && File.Exists(unitPath)) return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.Conflict);
             switch (request.Action)
             {
                 case ManagedRuntimeAction.Status:
-                    return new(true, ComponentProcess: previous is null ? new(false, false, false, null, []) : await SnapshotAsync(key, previous));
+                    return new PrivilegedOperationResult(true, ComponentProcess: previous is null ? new ManagedProcessSnapshot(false, false, false, null, []) : await SnapshotAsync(key, previous));
                 case ManagedRuntimeAction.Stop:
                 {
                     if (previous is not null) await RunAsync("/usr/bin/systemctl", ["stop", Unit(key)]);
-                    return new(true, ComponentProcess: new(false, false, false, null, []));
+                    return new PrivilegedOperationResult(true, ComponentProcess: new ManagedProcessSnapshot(false, false, false, null, []));
                 }
             }
 
             if (request.Action is not (ManagedRuntimeAction.Start or ManagedRuntimeAction.Test) || request.Version != Version)
-                return new(false, ProblemCode: PrivilegedProblemCode.InvalidRequest);
+                return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.InvalidRequest);
             var configuration = request.Runtime == ManagedRuntime.Frpc
                 ? WindowsRuntimeConfigurationWriter.Client(request.Client, request.Server)
                 : WindowsRuntimeConfigurationWriter.Server(request.Server, request.Client);
-            if (!File.Exists(Executable(request.Version, request.Runtime == ManagedRuntime.Frps))) return new(false, ProblemCode: PrivilegedProblemCode.NotFound);
+            if (!File.Exists(Executable(request.Version, request.Runtime == ManagedRuntime.Frps))) return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.NotFound);
             EnsurePlain(directory); Directory.CreateDirectory(directory);
             await RunAsync("/usr/bin/chown", [$"root:{Account}", directory]);
             File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
             var candidate = Path.Combine(directory, "candidate.toml");
             await WritePrivateAsync(candidate, configuration);
             await RunAsync("/usr/sbin/runuser", ["-u", Account, "--", Executable(request.Version, request.Runtime == ManagedRuntime.Frps), "verify", "-c", candidate]);
-            if (request.Action == ManagedRuntimeAction.Test) { File.Delete(candidate); return new(true); }
+            if (request.Action == ManagedRuntimeAction.Test) { File.Delete(candidate); return new PrivilegedOperationResult(true); }
             var active = Path.Combine(directory, "active.toml");
             var old = File.Exists(active) ? await File.ReadAllTextAsync(active) : null;
             if (previous is not null) await RunAsync("/usr/bin/systemctl", ["stop", Unit(key)]);
@@ -98,7 +98,7 @@ internal static class LinuxFrpServiceManager
                 await Task.Delay(250);
                 var snapshot = await SnapshotAsync(key, instance);
                 if (!snapshot.Running) throw new IOException("FRP service failed its startup check.");
-                return new(true, ComponentProcess: snapshot);
+                return new PrivilegedOperationResult(true, ComponentProcess: snapshot);
             }
             catch
             {
@@ -126,9 +126,9 @@ internal static class LinuxFrpServiceManager
                 throw;
             }
         }
-        catch (UnauthorizedAccessException) { return new(false, ProblemCode: PrivilegedProblemCode.ResourceNotAllowed); }
+        catch (UnauthorizedAccessException) { return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.ResourceNotAllowed); }
         catch (Exception error) when (error is IOException or ArgumentException or JsonException or InvalidOperationException)
-        { return new(false, ProblemCode: PrivilegedProblemCode.Conflict); }
+        { return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.Conflict); }
     }
 
     private static async Task InstallAsync(ManagedRuntimeRequest request)
@@ -257,7 +257,7 @@ internal static class LinuxFrpServiceManager
         var log = await RunAsync("/usr/bin/journalctl", ["--unit", Unit(key), "--lines=200", "--output=cat", "--no-pager", "--since", started?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'") ?? "now"], requireSuccess: false);
         var connected = log.Contains("login to server success", StringComparison.OrdinalIgnoreCase);
         var failed = log.Contains("login to server failed", StringComparison.OrdinalIgnoreCase) || log.Contains("authentication failed", StringComparison.OrdinalIgnoreCase);
-        return new(running, running && connected && !failed, failed, started,
+        return new ManagedProcessSnapshot(running, running && connected && !failed, failed, started,
             log.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(_ => new TunnelLogEntryDto(DateTimeOffset.UtcNow, "information", failed ? "FRP authentication failed." : connected ? "FRP connected." : "FRP runtime activity.")).ToArray(), running ? instance.AppliedIdentity : null);
     }
     private static async Task RemoveAsync()

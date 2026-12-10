@@ -17,7 +17,7 @@ internal static class DatabaseInstallationText
                 DatabaseLocalization.Resolve(language, "installation.problem." + code.Replace("installation.", "", StringComparison.Ordinal),
                     Text("installation.problem.unknown")))
         };
-        return new(Text, Format, _ => false,
+        return new InstallationTaskText(Text, Format, _ => false,
             error => error is InstallationAuthorizationException authorization ? authorization.ProblemCode : null);
     }
 }

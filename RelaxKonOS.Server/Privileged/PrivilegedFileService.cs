@@ -10,27 +10,27 @@ namespace RelaxKonOS.Server.Privileged;
 public sealed class PrivilegedFileService(IPrivilegedOperationTransport runner) : IPrivilegedFileService
 {
     public Task<FilePropertiesDto> SetUnixOwnershipAsync(PrivilegedFileAuthorizationSource source, string path, string owner, string group, bool recursive, CancellationToken cancellationToken = default)
-        => SendAsync<FilePropertiesDto>(new(PrivilegedOperationKind.FileSetUnixOwnership, Path: path,
+        => SendAsync<FilePropertiesDto>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileSetUnixOwnership, Path: path,
             FileAuthorizationSource: source, UnixOwner: owner, UnixGroup: group, Recursive: recursive), path, cancellationToken);
     public async Task<IReadOnlyList<SpecialLocationDto>> GetSpecialLocationsAsync(PrivilegedFileAuthorizationSource source, string home, CancellationToken cancellationToken = default)
-        => await SendAsync<SpecialLocationDto[]>(new(PrivilegedOperationKind.FileGetSpecialLocations,
+        => await SendAsync<SpecialLocationDto[]>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileGetSpecialLocations,
             Path: home, FileAuthorizationSource: source), home, cancellationToken);
 
     public Task<FileSystemEntryDto?> GetInfoAsync(PrivilegedFileAuthorizationSource source, string path, CancellationToken cancellationToken = default)
-        => SendAsync<FileSystemEntryDto?>(new(PrivilegedOperationKind.FileGetInfo,
+        => SendAsync<FileSystemEntryDto?>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileGetInfo,
             Path: path, FileAuthorizationSource: source), path, cancellationToken);
 
     public Task<FilePropertiesDto?> GetPropertiesAsync(PrivilegedFileAuthorizationSource source, string path, CancellationToken cancellationToken = default)
-        => SendAsync<FilePropertiesDto?>(new(PrivilegedOperationKind.FileGetProperties,
+        => SendAsync<FilePropertiesDto?>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileGetProperties,
             Path: path, FileAuthorizationSource: source), path, cancellationToken);
 
     public Task<FilePropertiesDto> SetUnixPermissionsAsync(PrivilegedFileAuthorizationSource source, string path, int unixMode, bool recursive, CancellationToken cancellationToken = default)
-        => SendAsync<FilePropertiesDto>(new(PrivilegedOperationKind.FileSetUnixPermissions,
+        => SendAsync<FilePropertiesDto>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileSetUnixPermissions,
             Path: path, FileAuthorizationSource: source, UnixMode: unixMode, Recursive: recursive), path, cancellationToken);
 
     public async Task<DirectoryDto> ListDirectoryAsync(PrivilegedFileAuthorizationSource source, string path, CancellationToken cancellationToken = default)
     {
-        return await SendAsync<DirectoryDto>(new(PrivilegedOperationKind.FileListDirectory,
+        return await SendAsync<DirectoryDto>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileListDirectory,
             Path: path, FileAuthorizationSource: source), path, cancellationToken);
     }
 
@@ -40,14 +40,14 @@ public sealed class PrivilegedFileService(IPrivilegedOperationTransport runner) 
         return (new UserExecutionReadStream(metadata.Length, ReadChunkAsync), metadata.FileName);
 
         Task<UserExecutionFileRead> ReadChunkAsync(long offset, int count, CancellationToken ct)
-            => SendAsync<UserExecutionFileRead>(new(PrivilegedOperationKind.FileRead,
+            => SendAsync<UserExecutionFileRead>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileRead,
                 Path: path, FileAuthorizationSource: source, Offset: offset, ReadCount: count), path, ct);
     }
 
     public async Task<FileEntryDto> WriteAsync(PrivilegedFileAuthorizationSource source, string path, Stream content, CancellationToken cancellationToken = default)
     {
         using var bytes = await ReadContentAsync(content, cancellationToken);
-        return await SendAsync<FileEntryDto>(new(PrivilegedOperationKind.FileWrite, Path: path,
+        return await SendAsync<FileEntryDto>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileWrite, Path: path,
             ContentBase64: Convert.ToBase64String(bytes.ToArray()), FileAuthorizationSource: source), path, cancellationToken);
     }
 
@@ -57,19 +57,19 @@ public sealed class PrivilegedFileService(IPrivilegedOperationTransport runner) 
 
     public async Task<FileSystemEntryDto> RenameAsync(PrivilegedFileAuthorizationSource source, string sourcePath, string newName, CancellationToken cancellationToken = default)
     {
-        return await SendAsync<FileSystemEntryDto>(new(PrivilegedOperationKind.FileRename,
+        return await SendAsync<FileSystemEntryDto>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileRename,
             Path: sourcePath, NewName: newName, FileAuthorizationSource: source), sourcePath, cancellationToken);
     }
 
     public async Task<FileSystemEntryDto> MoveAsync(PrivilegedFileAuthorizationSource source, string sourcePath, string destinationPath, bool overwrite, CancellationToken cancellationToken = default)
     {
-        return await SendAsync<FileSystemEntryDto>(new(PrivilegedOperationKind.FileMove, Path: sourcePath,
+        return await SendAsync<FileSystemEntryDto>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileMove, Path: sourcePath,
             DestinationPath: destinationPath, Overwrite: overwrite, FileAuthorizationSource: source), sourcePath, cancellationToken);
     }
 
     public async Task<FileSystemEntryDto> CopyAsync(PrivilegedFileAuthorizationSource source, string sourcePath, string destinationPath, bool overwrite, CancellationToken cancellationToken = default)
     {
-        return await SendAsync<FileSystemEntryDto>(new(PrivilegedOperationKind.FileCopy, Path: sourcePath,
+        return await SendAsync<FileSystemEntryDto>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileCopy, Path: sourcePath,
             DestinationPath: destinationPath, Overwrite: overwrite, FileAuthorizationSource: source), sourcePath, cancellationToken);
     }
 
@@ -77,7 +77,7 @@ public sealed class PrivilegedFileService(IPrivilegedOperationTransport runner) 
     {
         using var bytes = await ReadContentAsync(content, cancellationToken);
         var path = Path.Combine(targetDirectoryPath, fileName);
-        return await SendAsync<FileEntryDto>(new(PrivilegedOperationKind.FileUpload, Path: targetDirectoryPath,
+        return await SendAsync<FileEntryDto>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileUpload, Path: targetDirectoryPath,
             FileName: fileName, ContentBase64: Convert.ToBase64String(bytes.ToArray()),
             FileAuthorizationSource: source), path, cancellationToken);
     }
@@ -107,16 +107,16 @@ public sealed class PrivilegedFileService(IPrivilegedOperationTransport runner) 
 
     public async Task<FileEntryDto> CommitAsync(PrivilegedFileAuthorizationSource source, string stagingPath, string destinationFileName, CancellationToken cancellationToken = default)
     {
-        return await SendAsync<FileEntryDto>(new(PrivilegedOperationKind.FileUploadCommit,
+        return await SendAsync<FileEntryDto>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileUploadCommit,
             Path: stagingPath, FileName: destinationFileName, FileAuthorizationSource: source), stagingPath, cancellationToken);
     }
 
     public Task<long> StagingLengthAsync(PrivilegedFileAuthorizationSource source, string stagingPath, CancellationToken cancellationToken = default)
-        => SendAsync<long>(new(PrivilegedOperationKind.FileGetStagingLength,
+        => SendAsync<long>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileGetStagingLength,
             Path: stagingPath, FileAuthorizationSource: source), stagingPath, cancellationToken);
 
     public Task<bool> DeleteStagingAsync(PrivilegedFileAuthorizationSource source, string stagingPath, CancellationToken cancellationToken = default)
-        => SendAsync<bool>(new(PrivilegedOperationKind.FileDeleteStaging,
+        => SendAsync<bool>(new PrivilegedOperationRequest(PrivilegedOperationKind.FileDeleteStaging,
             Path: stagingPath, FileAuthorizationSource: source), stagingPath, cancellationToken);
 
     private static void EnsureSuccess(RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult result, string path)

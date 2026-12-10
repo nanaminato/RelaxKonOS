@@ -115,7 +115,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         OnPropertyChanged(nameof(FactsAvailable)); OnPropertyChanged(nameof(CanManage));
     }
     public bool IsWindowsServer => Capabilities?.WindowsShareSecuritySupported == true;
-    public void AddSharePermission(string principal = "", FileShareAccess access = FileShareAccess.Read) => SharePermissions.Add(new(localize, principal, access, IsWindowsServer,
+    public void AddSharePermission(string principal = "", FileShareAccess access = FileShareAccess.Read) => SharePermissions.Add(new FileSharePermissionEditor(localize, principal, access, IsWindowsServer,
         SupportsSambaCredentials ? Users.Where(user => user.Eligible).Select(user => user.Username) : []));
     public bool SupportsSambaCredentials => Capabilities?.SambaCredentialsSupported == true;
     public string UserToggleText => localize(SelectedUser?.Enabled == true ? "file_services.user_disable" : "file_services.user_enable");
@@ -296,9 +296,9 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         {
             if (string.IsNullOrWhiteSpace(item.Principal)) { Status = Message("file_services.share_permission_invalid", "Each permission requires a principal."); return false; }
             if (IsWindowsServer && !System.Text.RegularExpressions.Regex.IsMatch(item.Principal.Trim(), @"^S-[0-9]+(-[0-9]+)+$")) { Status = Ref("windows_sid_required"); return false; }
-            rules.Add(new(item.Principal.Trim(), item.SelectedAccess.Value));
+            rules.Add(new FileSharePermissionDto(item.Principal.Trim(), item.SelectedAccess.Value));
         }
-        request = new(ShareName.Trim(), SharePath.Trim(), string.IsNullOrWhiteSpace(ShareDescription) ? null : ShareDescription.Trim(), ShareReadOnly, ShareEnabled, ShareGuestAllowed, rules); return true;
+        request = new UpsertFileShareRequest(ShareName.Trim(), SharePath.Trim(), string.IsNullOrWhiteSpace(ShareDescription) ? null : ShareDescription.Trim(), ShareReadOnly, ShareEnabled, ShareGuestAllowed, rules); return true;
     }
     private async Task<bool> Apply(Func<Task<FileServiceOperationResultDto>> action, Func<Task<bool>>? confirm = null, Func<bool>? targetCurrent = null, string targetFailure = "share_target_changed")
     {

@@ -34,7 +34,7 @@ public sealed class DockerEngineHostController(IPrivilegedOperationTransport tra
     {
         if (OperatingSystem.IsLinux()) return await ApplyLinuxAsync(action, cancellationToken);
         if (OperatingSystem.IsWindows()) return await ApplyDesktopAsync(action, cancellationToken);
-        return new(false, DockerEngineProblem.PlatformUnsupported);
+        return new DockerEngineHostCommandResult(false, DockerEngineProblem.PlatformUnsupported);
     }
 
     /// <summary>
@@ -52,9 +52,9 @@ public sealed class DockerEngineHostController(IPrivilegedOperationTransport tra
         var result = await transport.ExecuteAsync(
             new PrivilegedOperationRequest(PrivilegedOperationKind.DockerEngineServiceAction, DockerServiceAction: requested),
             cancellationToken);
-        if (result.Success) return new(true, string.Empty);
+        if (result.Success) return new DockerEngineHostCommandResult(true, string.Empty);
         logger.LogWarning("Docker engine service action failed. ProblemCode={ProblemCode}", result.ProblemCode);
-        return new(false, result.ProblemCode switch
+        return new DockerEngineHostCommandResult(false, result.ProblemCode switch
         {
             PrivilegedProblemCode.UnsupportedOperation => DockerEngineProblem.PlatformUnsupported,
             PrivilegedProblemCode.HelperUnavailable => DockerEngineProblem.HelperUnavailable,
@@ -71,7 +71,7 @@ public sealed class DockerEngineHostController(IPrivilegedOperationTransport tra
     {
         var timeout = action == DockerEngineAction.Stop ? TimeSpan.FromMinutes(2) : TimeSpan.FromMinutes(3);
         return await DockerDesktopCli.RunAsync(DockerEngineActionRoutes.Segment(action), timeout, cancellationToken)
-            ? new(true, string.Empty)
-            : new(false, DockerEngineProblem.DesktopCommandFailed);
+            ? new DockerEngineHostCommandResult(true, string.Empty)
+            : new DockerEngineHostCommandResult(false, DockerEngineProblem.DesktopCommandFailed);
     }
 }

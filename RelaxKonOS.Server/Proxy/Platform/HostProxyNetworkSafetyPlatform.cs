@@ -65,7 +65,7 @@ public sealed class HostProxyNetworkSafetyPlatform(ILogger<HostProxyNetworkSafet
             IReadOnlyList<string> bypass = ["loopback", "relaxkonos-listeners", "active-management-session", "default-gateway", "lan", "ssh", "rdp"];
             var addresses = ManagementAddresses(managementAddress);
             logger?.LogInformation("Captured Windows proxy management route. EgressInterface={EgressInterface} Gateway={Gateway} ManagementAddressCount={ManagementAddressCount}", candidate.Interface.Name, candidate.Gateway, addresses.Count);
-            return new(Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow, true, candidate.Interface.Name, candidate.Gateway!.ToString(), bypass, addresses);
+            return new ProxyManagementRouteSnapshot(Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow, true, candidate.Interface.Name, candidate.Gateway!.ToString(), bypass, addresses);
         }
         catch (NetworkInformationException exception) { logger?.LogWarning(exception, "Could not capture the Windows proxy management route."); return null; }
     }

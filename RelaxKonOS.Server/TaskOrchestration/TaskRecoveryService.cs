@@ -57,7 +57,7 @@ public sealed class TaskRecoveryService(TaskPlanStore store, ITaskApprovalPolicy
             : new RuntimeRecoverySnapshot(false, null, null, null, false, null, null, null, null);
         if (recovery.Required && !run.Steps.Any(step => step.State == TaskStepRunState.NeedsRecovery && step.DomainOperationId == recovery.OperationId))
             throw new TaskPlanStoreException("task.domain_operation_conflict", 409);
-        return new(run, recovery, attempts);
+        return new TaskRecoveryView(run, recovery, attempts);
     }
 
     public async Task<TaskRecoveryResponse> ExecuteAsync(ClaimsPrincipal principal, Guid runId, TaskRecoveryRequest request, string key, CancellationToken ct)
@@ -69,7 +69,7 @@ public sealed class TaskRecoveryService(TaskPlanStore store, ITaskApprovalPolicy
         if (string.IsNullOrWhiteSpace(subject)) throw new TaskApprovalException("task.permission_denied");
         // A response-lost retry only retrieves its durable identity. It cannot renew authority or call the host twice.
         if (store.FindRecoveryAttempt(runId, subject, request, key) is { } previous)
-            return new(store.GetRun(runId, subject)!, previous);
+            return new TaskRecoveryResponse(store.GetRun(runId, subject)!, previous);
         var before = await approvals.ReadAsync(principal, ct);
         var run = RequireRun(runId, request, before);
         var step = TaskPlanStore.RequireRecoveryStep(run, request.OperationId);
@@ -105,9 +105,9 @@ public sealed class TaskRecoveryService(TaskPlanStore store, ITaskApprovalPolicy
         RequireAction(await domain.ReadAsync(ct), request, frozen);
         ct.ThrowIfCancellationRequested();
         var until = before.ValidUntil < after.ValidUntil ? before.ValidUntil : after.ValidUntil;
-        var (attempt, created) = store.RecordRecoveryIntent(runId, request, new(after.Identity.CanonicalSubject, after.Identity.SessionIdentity,
+        var (attempt, created) = store.RecordRecoveryIntent(runId, request, new TaskApprovalIdentity(after.Identity.CanonicalSubject, after.Identity.SessionIdentity,
             after.Identity.HostId, after.Identity.PolicyRevision, approver, method, until), key);
-        if (!created) return new(store.GetRun(runId, subject)!, attempt);
+        if (!created) return new TaskRecoveryResponse(store.GetRun(runId, subject)!, attempt);
         var authority = Bind(principal, attempt);
         string? problem;
         try { problem = await domain.ExecuteAsync(authority, ct); }
@@ -117,7 +117,7 @@ public sealed class TaskRecoveryService(TaskPlanStore store, ITaskApprovalPolicy
             throw;
         }
         attempt = store.RecordRecoveryResponse(runId, subject, attempt.AttemptId, SafeProblem(problem));
-        return new(store.GetRun(runId, subject)!, attempt);
+        return new TaskRecoveryResponse(store.GetRun(runId, subject)!, attempt);
     }
 
     private TaskRun RequireRun(Guid runId, TaskRecoveryRequest request, TaskApprovalObservation live)
@@ -164,7 +164,7 @@ public sealed class TaskRecoveryService(TaskPlanStore store, ITaskApprovalPolicy
             if (until <= now) throw new TaskApprovalException("task.execution_authority_expired");
             return until;
         }
-        Check(default); return new(attempt, Check);
+        Check(default); return new TaskRecoveryAuthorization(attempt, Check);
     }
     private static string? SafeProblem(string? code) => code is null ? null : code.StartsWith("runtime.", StringComparison.Ordinal)
         && code.Length <= 128 && code.All(c => char.IsAsciiLetterLower(c) || c is '.' or '_') ? code : "runtime.helper_response_invalid";

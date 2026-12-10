@@ -48,7 +48,7 @@ internal static class LinuxProxyManagementRoutes
             if (string.IsNullOrWhiteSpace(network) || type is not ("unicast" or "local")) return null;
             // ip may include or omit the local table without changing delivery to this host.
             var table = type == "local" && network == "lo" ? null : Property(entry, "table");
-            return new(destination.ToString(), network, Property(entry, "gateway"),
+            return new ProxyLinuxRouteIdentity(destination.ToString(), network, Property(entry, "gateway"),
                 Property(entry, "prefsrc") ?? Property(entry, "src"), table, type);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return null; }
@@ -58,7 +58,7 @@ internal static class LinuxProxyManagementRoutes
     {
         var executable = Executable;
         if (executable is null) return null;
-        using var command = new Process { StartInfo = new(executable) { UseShellExecute = false,
+        using var command = new Process { StartInfo = new ProcessStartInfo(executable) { UseShellExecute = false,
             RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true } };
         TrustedProcessEnvironment.Apply(command.StartInfo);
         foreach (var argument in arguments)

@@ -17,9 +17,9 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
     public async Task<ProxyServerStatus> StatusAsync(CancellationToken ct)
     {
         if (!mode.Supports(ServerHostFeature.Proxy) || mode.Mode != RelaxKonOS.Protocol.Common.ServerMode.System)
-            return new(false, false, false, false, null, null, false, "proxy_server.platform_unsupported");
+            return new ProxyServerStatus(false, false, false, false, null, null, false, "proxy_server.platform_unsupported");
         try { return await CallAsync<ProxyServerStatus>(PrivilegedOperationKind.ProxyServerStatus, null, ct); }
-        catch (ProxyServerException ex) { return new(true, false, false, false, null, null, false, ex.Message); }
+        catch (ProxyServerException ex) { return new ProxyServerStatus(true, false, false, false, null, null, false, ex.Message); }
     }
 
     public async Task ReconcileExpiryAsync(CancellationToken ct)
@@ -66,7 +66,7 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
         ProxyServerStatus updated;
         try
         {
-            updated = await CallAsync<ProxyServerStatus>(PrivilegedOperationKind.ProxyServerApply, new(Material: material),
+            updated = await CallAsync<ProxyServerStatus>(PrivilegedOperationKind.ProxyServerApply, new ProxyServerHelperRequest(Material: material),
                 CancellationToken.None, operationId);
         }
         catch (ProxyServerException) when (queuedOperationId is not null) { return ProxyProblemCodes.OperationInterrupted; }
@@ -75,7 +75,7 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
         await store.WriteAsync(state with { PreviousPublished = rollback ? null : state.Published, Published = material,
             PendingPublication = null, PendingRollback = false, PendingPublicationOperationId = null, PendingPreviousHash = null,
             PendingQueuedPublication = false, QueuedPublicationCompletions = queuedOperationId is not null
-                ? new(state.QueuedPublicationCompletions) { [operationId] = ProxyServerPublicationOutcome.Committed }
+                ? new Dictionary<Guid, ProxyServerPublicationOutcome>(state.QueuedPublicationCompletions) { [operationId] = ProxyServerPublicationOutcome.Committed }
                 : state.QueuedPublicationCompletions }, CancellationToken.None);
         return null;
     }
@@ -115,7 +115,7 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
         var completed = state with { PendingPublication = null, PendingRollback = false,
             PendingPublicationOperationId = null, PendingPreviousHash = null, PendingQueuedPublication = false,
             QueuedPublicationCompletions = state.PendingQueuedPublication
-                ? new(state.QueuedPublicationCompletions) { [operationId] = receipt.Outcome } : state.QueuedPublicationCompletions };
+                ? new Dictionary<Guid, ProxyServerPublicationOutcome>(state.QueuedPublicationCompletions) { [operationId] = receipt.Outcome } : state.QueuedPublicationCompletions };
         await store.WriteAsync(completed, CancellationToken.None);
         return completed;
     }
@@ -124,7 +124,7 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
     {
         if (mode.Mode != RelaxKonOS.Protocol.Common.ServerMode.System || !mode.Supports(ServerHostFeature.Proxy))
             throw new ProxyServerException("proxy_server.platform_unsupported");
-        var result = await helper.ExecuteAsync(new(operation, ProxyServer: request, OperationId: operationId), ct);
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(operation, ProxyServer: request, OperationId: operationId), ct);
         if (!result.Success || result.OutputBase64 is null) throw new ProxyServerException(result.Error?.StartsWith("proxy_server.", StringComparison.Ordinal) == true
             ? result.Error : "proxy_server.helper_unavailable");
         try { return JsonSerializer.Deserialize<T>(Convert.FromBase64String(result.OutputBase64), RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)

@@ -14,7 +14,7 @@ public sealed class LinuxUserTerminalPty(UserExecutionContext context, Privilege
 {
     public RelaxKonOS.Protocol.Settings.TerminalEnvironmentOverrides? WorkspaceEnvironment { get; set; }
     private bool _localWorker;
-    internal static LinuxUserTerminalPty CreateLocal(UserExecutionContext context) => new(context, new()) { _localWorker = true };
+    internal static LinuxUserTerminalPty CreateLocal(UserExecutionContext context) => new(context, new PrivilegedHelperOptions()) { _localWorker = true };
     private readonly object _inputLock = new();
     private Process? _process;
     private Process? _ownedProcess;

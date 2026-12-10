@@ -36,7 +36,7 @@ internal static class WindowsOwnedListeners
             var port = BinaryPrimitives.ReadUInt16BigEndian(row[(ipv6 ? 20 : udp ? 4 : 8)..]);
             var address = ipv6 ? new IPAddress(row[..16], BinaryPrimitives.ReadUInt32BigEndian(row[16..]))
                 : new IPAddress(row.Slice(udp ? 0 : 4, 4));
-            result.Add(new((int)pid, udp, address, port));
+            result.Add(new WindowsOwnedListener((int)pid, udp, address, port));
         }
         return result;
     }

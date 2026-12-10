@@ -28,16 +28,16 @@ internal sealed class ApplicationContainerObservation(IDockerEngineService engin
     {
         IReadOnlyList<DockerContainerDto> containers;
         try { containers = await ListAsync(engine, cancellationToken); }
-        catch (ApplicationDeploymentException) { return new(null, false, true); }
+        catch (ApplicationDeploymentException) { return new RuntimeView(null, false, true); }
 
         var container = Match(containers, application);
-        if (container is null) return new(null, true, true);
+        if (container is null) return new RuntimeView(null, true, true);
         try
         {
             var details = await engine.GetContainerAsync(container.Id, cancellationToken);
-            return new(container, true, details is not null && ApplicationDeploymentValidation.IsOwnedBy(details.Labels, application.Id));
+            return new RuntimeView(container, true, details is not null && ApplicationDeploymentValidation.IsOwnedBy(details.Labels, application.Id));
         }
-        catch (ApplicationDeploymentException) { return new(container, true, true); }
+        catch (ApplicationDeploymentException) { return new RuntimeView(container, true, true); }
     }
 
     internal static DockerContainerDto? Match(IReadOnlyList<DockerContainerDto> containers, ApplicationRecord application)

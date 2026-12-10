@@ -41,12 +41,12 @@ public sealed class HostIdentityOperationCoordinator(SettingsOperationJournal jo
             throw new SettingsException(400, "settings.identity.unchanged");
         var effectiveState = EffectiveState();
         var plan = new SettingsPlan(id, IdentityTarget, snapshot.Revision, DateTimeOffset.UtcNow.AddMinutes(5),
-            [new("host.identity.hostname", snapshot.PendingHostName, request.Change.HostName)],
+            [new SettingsDifference("host.identity.hostname", snapshot.PendingHostName, request.Change.HostName)],
             HostElevationCapability.HostIdentityChange, IdentityResource, effectiveState,
             effectiveState == SettingsEffectiveState.HostRestart
                 ? "settings.identity.restart_required" : "settings.identity.applies_immediately");
         journal.Save(new StoredIdentityOperation(actor, requestHash, request.Change, snapshot.PendingHostName, plan,
-            new(id, "host.identity.hostname", IdentityTarget, SettingsOperationState.Prepared, DateTimeOffset.UtcNow,
+            new SettingsOperation(id, "host.identity.hostname", IdentityTarget, SettingsOperationState.Prepared, DateTimeOffset.UtcNow,
                 EffectiveState: effectiveState)));
         return plan;
     }
@@ -96,7 +96,7 @@ public sealed class HostIdentityOperationCoordinator(SettingsOperationJournal jo
         if (baseline.Revision != request.ExpectedRevision || baseline.Revision != stored.Operation.ObservedRevision)
             throw new SettingsException(409, "settings.revision_conflict");
         var rollbackId = new Guid(Convert.FromHexString(SettingsRevisions.Hash(id.ToString("D") + "rollback"))[..16]);
-        return await ExecuteAsync(stored with { RollingBack = true }, new(stored.OriginalHostName), baseline.Revision, rollbackId);
+        return await ExecuteAsync(stored with { RollingBack = true }, new HostnameChange(stored.OriginalHostName), baseline.Revision, rollbackId);
     }
 
     private async Task<SettingsOperation> ExecuteAsync(StoredIdentityOperation stored, HostnameChange change,

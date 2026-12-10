@@ -80,7 +80,7 @@ public partial class ComponentCenterViewModel
         if (TaskRecovery?.Run.RunId != value?.RunId || TaskRecovery?.Run.Revision != value?.Revision) TaskRecovery = null;
         TaskSteps.Clear();
         if (value is not null && SelectedTask is { } selected)
-            foreach (var step in value.Steps) TaskSteps.Add(new(selected.Reference.Plan.Semantics.Steps.Single(item => item.StepId == step.StepId), step));
+            foreach (var step in value.Steps) TaskSteps.Add(new ComponentTaskStepItem(selected.Reference.Plan.Semantics.Steps.Single(item => item.StepId == step.StepId), step));
         TaskProperties();
     }
     partial void OnSelectedTaskChanged(ComponentTaskHistoryItem? value)
@@ -97,7 +97,7 @@ public partial class ComponentCenterViewModel
         try
         {
             var entries = _references.Read(_server, _actor); TaskHistory.Clear();
-            foreach (var entry in entries) TaskHistory.Add(new(entry));
+            foreach (var entry in entries) TaskHistory.Add(new ComponentTaskHistoryItem(entry));
             SelectedTask = TaskHistory.FirstOrDefault(); _referenceReady = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -124,13 +124,13 @@ public partial class ComponentCenterViewModel
             Runtime.SynchronizeAccess();
             if (!confirmed || _taskDisposed || revision != _draftRevision || generation != _inspectionGeneration || Runtime.IsInvalidated || !Runtime.CanRead || !Runtime.CanManage) return;
             TaskPlanApproval approval;
-            try { approval = await _execution!.ApproveAsync(plan, new() { PlanDigest = plan.PlanDigest, Confirmed = true }, approvalKey, _inspectionLifetime.Token); }
+            try { approval = await _execution!.ApproveAsync(plan, new ApproveTaskPlanRequest { PlanDigest = plan.PlanDigest, Confirmed = true }, approvalKey, _inspectionLifetime.Token); }
             catch (HttpRequestException ex) when (ex.Message == "task.administrator_authentication_failed")
             {
                 var credentials = TaskCredentialsAsync is { } prompt ? await prompt() : null;
                 Runtime.SynchronizeAccess();
                 if (credentials is null || _taskDisposed || revision != _draftRevision || generation != _inspectionGeneration || Runtime.IsInvalidated || !Runtime.CanRead || !Runtime.CanManage) return;
-                approval = await _execution!.ApproveAsync(plan, new() { PlanDigest = plan.PlanDigest, Confirmed = true,
+                approval = await _execution!.ApproveAsync(plan, new ApproveTaskPlanRequest { PlanDigest = plan.PlanDigest, Confirmed = true,
                     AdministratorUsername = credentials.Username, Password = credentials.Password }, approvalKey, _inspectionLifetime.Token);
             }
             Runtime.SynchronizeAccess();

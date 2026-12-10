@@ -34,7 +34,7 @@ internal static class ApplicationCatalogUpdates
             || minimum.MemoryBytes is { } minMemory && application.Limits.MemoryBytes is { } memory && memory < minMemory
             || minimum.PidsLimit is { } minPids && application.Limits.PidsLimit is { } pids && pids < minPids)
             blockers.Add(ApplicationDeploymentProblemCodes.CatalogUpdateDefinitionIncompatible);
-        return new(application.Id, application.UpdatedAt, application.CurrentRevisionId, application.CatalogTemplateVersion ?? string.Empty,
+        return new CatalogApplicationUpdatePreviewDto(application.Id, application.UpdatedAt, application.CurrentRevisionId, application.CatalogTemplateVersion ?? string.Empty,
             target.Describe(), current?.ImageReference, target.ImageReference, target.UpdateNotes, blockers);
     }
 

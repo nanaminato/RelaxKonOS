@@ -50,7 +50,7 @@ internal class ApplicationDeploymentsModule : IServerModule, IServerModuleDeacti
         }
         catch (Exception exception) when (exception is ApplicationDeploymentException or BackupRecoveryException)
         {
-            return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new(Id, "The deployment or backup ledger cannot be read.", RecoveryRequired: true)]);
+            return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new ServerModuleOrphanedWork(Id, "The deployment or backup ledger cannot be read.", RecoveryRequired: true)]);
         }
     }
 }

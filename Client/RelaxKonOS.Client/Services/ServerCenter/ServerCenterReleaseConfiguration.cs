@@ -29,7 +29,7 @@ public sealed class FileServerCenterReleaseSource : IServerCenterReleaseSource
     {
         cancellationToken.ThrowIfCancellationRequested();
         var name = platform == HostPlatformKind.Windows ? "RelaxKonOS-Deploy.ps1" : "relaxkonos-deploy.sh";
-        return Task.FromResult<ServerCenterDeploymentTools?>(new(platform, name, () =>
+        return Task.FromResult<ServerCenterDeploymentTools?>(new ServerCenterDeploymentTools(platform, name, () =>
         {
             using var source = typeof(FileServerCenterReleaseSource).Assembly.GetManifestResourceStream(
                 "RelaxKonOS.Deployment." + name) ?? throw new InvalidOperationException("The embedded installation script is missing.");
@@ -47,6 +47,6 @@ public sealed class FileServerCenterReleaseSource : IServerCenterReleaseSource
     {
         if (!File.Exists(archivePath) || !archivePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return null;
         var tools = await ResolveToolsAsync(platform, cancellationToken).ConfigureAwait(false);
-        return tools is null ? null : new(tools, runtime, "server.zip", () => File.OpenRead(archivePath));
+        return tools is null ? null : new ServerCenterReleaseAssets(tools, runtime, "server.zip", () => File.OpenRead(archivePath));
     }
 }

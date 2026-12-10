@@ -127,7 +127,7 @@ public sealed class TunnelService(RelaxKonOSDbContext db, ISecretStore secrets, 
     private async Task<TunnelServerProfileDto> DescribeAsync(TunnelServerProfile x, CancellationToken ct)
     {
         var token = x.AuthKind == TunnelAuthKind.Token ? await secrets.GetProfileTokenAsync(x.Id, ct) : null;
-        return new(x.Id, x.Name, x.Host, x.Port, x.AuthKind, !string.IsNullOrEmpty(token), x.TlsMode, x.RuntimeMode, x.ExternalExecutablePath, x.Revision, x.CreatedAt, x.UpdatedAt, token);
+        return new TunnelServerProfileDto(x.Id, x.Name, x.Host, x.Port, x.AuthKind, !string.IsNullOrEmpty(token), x.TlsMode, x.RuntimeMode, x.ExternalExecutablePath, x.Revision, x.CreatedAt, x.UpdatedAt, token);
     }
     private static TunnelDefinitionDto ToDto(TunnelDefinition x) => new(x.Id, x.ServerProfileId, x.Name, x.ProviderId, x.Protocol, x.LocalHost, x.LocalPort, x.RemotePort, x.Domain, x.Enabled, x.Encryption, x.Compression, x.Revision, x.CreatedAt, x.UpdatedAt);
 }

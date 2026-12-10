@@ -26,7 +26,7 @@ internal sealed class CollectibleFirewallExecution : IAsyncDisposable
 
     internal CollectibleFirewallExecution(string entry, FirewallExecutionContext services, Action<WeakReference>? created = null)
     {
-        var context = new ExecutionLoadContext(); CodeReference = new(context);
+        var context = new ExecutionLoadContext(); CodeReference = new WeakReference(context);
         created?.Invoke(CodeReference);
         try
         {

@@ -167,7 +167,7 @@ public static partial class PrivilegedOperationExecutor
                     WritePackageRegistration(definition, registration.Acknowledge(resultIdentity!));
                 }
                 // The receipt proves this operation's exact identity, never the externally observed one.
-                WritePackageReceipt(definition, new(definition.ComponentId, operationId.Value, expected!, true, resultIdentity!.ExecutableSha256));
+                WritePackageReceipt(definition, new PackageReceipt(definition.ComponentId, operationId.Value, expected!, true, resultIdentity!.ExecutableSha256));
                 break;
             }
         }

@@ -176,5 +176,5 @@ public sealed class DiffDocument
     public bool IsIncomplete => Files.Any(file => file.IsIncomplete);
 
     public static DiffDocument Parse(string? patch)
-        => string.IsNullOrWhiteSpace(patch) ? EmptyDocument : new(GitPatchParser.Parse(patch));
+        => string.IsNullOrWhiteSpace(patch) ? EmptyDocument : new DiffDocument(GitPatchParser.Parse(patch));
 }

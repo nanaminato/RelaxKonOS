@@ -30,11 +30,11 @@ internal sealed class ApplicationDeploymentProxyIntegration(
 {
     public async Task<ApplicationDeploymentProxyResult> ApplyAsync(ApplicationRecord application, int hostPort, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(application.SiteId)) return new(true, null, null, null, null, null);
+        if (string.IsNullOrWhiteSpace(application.SiteId)) return new ApplicationDeploymentProxyResult(true, null, null, null, null, null);
 
         var located = await LocateAsync(application, cancellationToken);
         if (located is null)
-            return new(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ProxyUnavailable, null, null, null, null);
+            return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ProxyUnavailable, null, null, null, null);
 
         var (instanceId, site) = located.Value;
         var upstream = $"http://127.0.0.1:{hostPort}";
@@ -52,43 +52,43 @@ internal sealed class ApplicationDeploymentProxyIntegration(
         {
             var saved = await manager.UpsertSiteAsync(instanceId, request, cancellationToken);
             if (saved is null)
-                return new(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ActivationFailed, null, null, null, null);
+                return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ActivationFailed, null, null, null, null);
 
             var validation = await manager.TestConfigurationAsync(instanceId, cancellationToken);
             if (validation is { Valid: false })
             {
                 logger.LogWarning("Reverse-proxy validation rejected the application route. SiteId={SiteId}", site.Id);
-                return new(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ProxyValidationFailed,
+                return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ProxyValidationFailed,
                     instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt));
             }
 
-            return new(true, null, instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt));
+            return new ApplicationDeploymentProxyResult(true, null, instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt));
         }
         catch (Exception exception) when (exception is InvalidOperationException or IOException or NginxWebServerManager.WebServerSiteConflictException or NginxWebServerManager.WebServerSiteValidationException or NginxWebServerManager.WebServerSiteApplyException)
         {
             logger.LogWarning(exception, "Reverse-proxy activation failed for site {SiteId}.", site.Id);
-            return new(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ActivationFailed, null, null, null, null);
+            return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ActivationFailed, null, null, null, null);
         }
     }
 
     /// <summary>Re-applies the site definition captured before the failed change.</summary>
     public async Task<ApplicationDeploymentProxyResult> RevertAsync(ApplicationRecord application, ApplicationDeploymentProxyResult applied, CancellationToken cancellationToken)
     {
-        if (applied.PreviousDefinition is null || applied.SiteInstanceId is null || applied.SiteId is null) return new(true, null, null, null, null, null);
+        if (applied.PreviousDefinition is null || applied.SiteInstanceId is null || applied.SiteId is null) return new ApplicationDeploymentProxyResult(true, null, null, null, null, null);
         var previous = Deserialize(applied.PreviousDefinition);
-        if (previous is null) return new(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.RecoveryUnknown, null, null, null, null);
+        if (previous is null) return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.RecoveryUnknown, null, null, null, null);
         try
         {
             var restored = await manager.UpsertSiteAsync(applied.SiteInstanceId, previous, cancellationToken);
             return restored is null
-                ? new(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ProxyValidationFailed, null, null, null, null)
-                : new(true, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.PreviousInstanceRestored,
+                ? new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ProxyValidationFailed, null, null, null, null)
+                : new ApplicationDeploymentProxyResult(true, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.PreviousInstanceRestored,
                     applied.SiteInstanceId, applied.SiteId, restored.DomainsDisplay, applied.PreviousDefinition);
         }
         catch (Exception exception) when (exception is InvalidOperationException or IOException or NginxWebServerManager.WebServerSiteConflictException or NginxWebServerManager.WebServerSiteValidationException or NginxWebServerManager.WebServerSiteApplyException)
         {
             logger.LogWarning(exception, "Reverse-proxy restore failed for site {SiteId}.", applied.SiteId);
-            return new(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
+            return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
         }
     }
 
@@ -98,17 +98,17 @@ internal sealed class ApplicationDeploymentProxyIntegration(
     /// </summary>
     public async Task<ApplicationDeploymentProxyResult> RemoveAsync(ApplicationRecord application, int hostPort, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(application.SiteId)) return new(true, null, null, null, null, null);
+        if (string.IsNullOrWhiteSpace(application.SiteId)) return new ApplicationDeploymentProxyResult(true, null, null, null, null, null);
 
         var located = await LocateAsync(application, cancellationToken);
-        if (located is null) return new(true, null, null, null, null, null);
+        if (located is null) return new ApplicationDeploymentProxyResult(true, null, null, null, null, null);
 
         var (instanceId, site) = located.Value;
         var upstream = $"http://127.0.0.1:{hostPort}";
         var retained = site.Routes
             .Where(route => !(string.Equals(route.Path, "/", StringComparison.Ordinal) && string.Equals(route.Upstream, upstream, StringComparison.Ordinal)))
             .ToList();
-        if (retained.Count == site.Routes.Count) return new(true, null, instanceId, site.Id, site.DomainsDisplay, null);
+        if (retained.Count == site.Routes.Count) return new ApplicationDeploymentProxyResult(true, null, instanceId, site.Id, site.DomainsDisplay, null);
 
         var request = new UpsertWebServerSiteRequest(
             site.Id, site.Name, site.Bindings, site.RootPath, GrantNginxReadAccess: false, site.SpaFallback,
@@ -119,18 +119,18 @@ internal sealed class ApplicationDeploymentProxyIntegration(
         {
             var saved = await manager.UpsertSiteAsync(instanceId, request, cancellationToken);
             if (saved is null)
-                return new(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ActivationFailed, instanceId, site.Id, null, null);
+                return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ActivationFailed, instanceId, site.Id, null, null);
 
             var validation = await manager.TestConfigurationAsync(instanceId, cancellationToken);
             if (validation is { Valid: false })
-                return new(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ProxyValidationFailed, instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt));
+                return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ProxyValidationFailed, instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt));
 
-            return new(true, null, instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt));
+            return new ApplicationDeploymentProxyResult(true, null, instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt));
         }
         catch (Exception exception) when (exception is InvalidOperationException or IOException or NginxWebServerManager.WebServerSiteConflictException or NginxWebServerManager.WebServerSiteValidationException or NginxWebServerManager.WebServerSiteApplyException)
         {
             logger.LogWarning(exception, "Reverse-proxy detach failed for site {SiteId}.", site.Id);
-            return new(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ActivationFailed, null, null, null, null);
+            return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ActivationFailed, null, null, null, null);
         }
     }
 

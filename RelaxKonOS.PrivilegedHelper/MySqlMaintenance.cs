@@ -233,7 +233,7 @@ public static partial class PrivilegedOperationExecutor
         PgAtomic(manifestPath, JsonSerializer.SerializeToUtf8Bytes(manifest, PgJson));
         await PgRun("/usr/bin/sync", ["-f", root]);
         await MyVerifyMaintenanceCopy(ledger, plan, root + "/data", ledger.Version);
-        var backup = new MyBackupRecord(new(operation, ledger.Version, DateTimeOffset.UtcNow), PgFileHash(manifestPath));
+        var backup = new MyBackupRecord(new MySqlBackup(operation, ledger.Version, DateTimeOffset.UtcNow), PgFileHash(manifestPath));
         return MySave(ledger with { Backups = [.. (ledger.Backups ?? []), backup] });
     }
 

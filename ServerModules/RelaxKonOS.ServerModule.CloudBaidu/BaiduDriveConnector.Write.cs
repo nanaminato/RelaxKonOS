@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Files;
@@ -10,7 +11,7 @@ internal sealed partial class BaiduDriveConnector
 {
     internal async Task CreateFolderAsync(string path, CancellationToken ct)
     {
-        await BaiduFormAsync("create", new()
+        await BaiduFormAsync("create", new Dictionary<string, string>
         {
             ["path"] = "/" + path.TrimEnd('/'), ["isdir"] = "1", ["rtype"] = "0", ["size"] = "0",
         }, ct);
@@ -44,7 +45,7 @@ internal sealed partial class BaiduDriveConnector
         {
             ["async"] = "0", ["filelist"] = fileList, ["ondup"] = "fail",
         });
-        var result = await BaiduPostAsync(BaiduUri("file", new() { ["method"] = "filemanager", ["opera"] = operation }), form, ct);
+        var result = await BaiduPostAsync(BaiduUri("file", new Dictionary<string, string> { ["method"] = "filemanager", ["opera"] = operation }), form, ct);
         if (Number(result, "taskid") is > 0 || !result.TryGetProperty("info", out var items)
             || items.ValueKind != JsonValueKind.Array || items.GetArrayLength() != 1)
             throw new InvalidDataException("cloud-baidu-mutation-unconfirmed");
@@ -88,14 +89,14 @@ internal sealed partial class BaiduDriveConnector
             stream.Position = (long)index * blockSize;
             var length = (int)Math.Min(blockSize, total - stream.Position);
             await stream.ReadExactlyAsync(buffer.AsMemory(0, length), ct);
-            var uri = Query("https://d.pcs.baidu.com/rest/2.0/pcs/superfile2", new()
+            var uri = Query("https://d.pcs.baidu.com/rest/2.0/pcs/superfile2", new Dictionary<string, string>
             {
                 ["method"] = "upload", ["type"] = "tmpfile", ["path"] = destination, ["uploadid"] = uploadId,
                 ["partseq"] = index.ToString(CultureInfo.InvariantCulture), ["access_token"] = token,
             });
             using var body = new MultipartFormDataContent();
             var file = new ByteArrayContent(buffer, 0, length);
-            file.Headers.ContentType = new("application/octet-stream");
+            file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
             body.Add(file, "file", "file");
             var response = await PostJsonAsync(uri, body, ct);
             if (response.ValueKind != JsonValueKind.Object
@@ -129,7 +130,7 @@ internal sealed partial class BaiduDriveConnector
     private async Task<JsonElement> BaiduFormAsync(string method, Dictionary<string, string> fields, CancellationToken ct)
     {
         using var form = new FormUrlEncodedContent(fields);
-        return await BaiduPostAsync(BaiduUri("file", new() { ["method"] = method }), form, ct);
+        return await BaiduPostAsync(BaiduUri("file", new Dictionary<string, string> { ["method"] = method }), form, ct);
     }
 
     private async Task<JsonElement> BaiduPostAsync(Uri uri, HttpContent body, CancellationToken ct)

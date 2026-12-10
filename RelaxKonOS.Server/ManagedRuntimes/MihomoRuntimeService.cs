@@ -25,9 +25,9 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
         try
         {
             var state = await store.ReadAsync(ct);
-            if (state.Pending is not null || state.DirectReload is not null) return new(null, ["runtime.publication_unconfirmed"]);
-            return await CallAsync<RuntimePlanResult>(new(PrivilegedOperationKind.MihomoRuntimePlan,
-                RuntimeLifecycle: new(SourceId: id, Plan: request)), ct);
+            if (state.Pending is not null || state.DirectReload is not null) return new RuntimePlanResult(null, ["runtime.publication_unconfirmed"]);
+            return await CallAsync<RuntimePlanResult>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimePlan,
+                RuntimeLifecycle: new RuntimeLifecycleRequest(SourceId: id, Plan: request)), ct);
         }
         catch (RuntimePolicyException ex) { throw new RuntimeLifecycleException(ex.ProblemCode); }
         finally { store.Gate.Release(); }
@@ -53,8 +53,8 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
         {
             if ((await store.ReadAsync(ct)).DirectReload is not null) throw new RuntimeLifecycleException("runtime.publication_unconfirmed");
             await using var callback = new RuntimeAuthorizationServer<MihomoCurrentAuthorization>(operationId, authorization.ReadAsync);
-            var result = await CallAsync<RuntimeSwitchResult>(new(PrivilegedOperationKind.MihomoRuntimeExecute,
-                OperationId: operationId, RuntimeLifecycle: new(Authorization: callback.Channel, FrozenPlan: plan),
+            var result = await CallAsync<RuntimeSwitchResult>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeExecute,
+                OperationId: operationId, RuntimeLifecycle: new RuntimeLifecycleRequest(Authorization: callback.Channel, FrozenPlan: plan),
                 DownloadProxy: await downloadProxy.ResolveAsync(ct)), CancellationToken.None);
             if (result.OperationId != operationId) throw new RuntimeLifecycleException("runtime.operation_id_conflict");
             return result;
@@ -83,8 +83,8 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
     {
         await using var callback = new RuntimeAuthorizationServer<MihomoConfigurationAuthorization>(operationId,
             token => authorization.ReadConfigurationAsync(operationId, token));
-        var result = await CallAsync<RuntimeSwitchResult>(new(PrivilegedOperationKind.MihomoRuntimeConfigure,
-            OperationId: operationId, RuntimeLifecycle: new(Authorization: callback.Channel, ConfigurationPlan: plan)), ct);
+        var result = await CallAsync<RuntimeSwitchResult>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeConfigure,
+            OperationId: operationId, RuntimeLifecycle: new RuntimeLifecycleRequest(Authorization: callback.Channel, ConfigurationPlan: plan)), ct);
         if (result.OperationId != operationId) throw new RuntimeLifecycleException("runtime.operation_id_conflict");
         return result;
     }
@@ -96,9 +96,9 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
         if (executionId == Guid.Empty || publicationId == Guid.Empty || executionId == publicationId)
             throw new RuntimePolicyException("runtime.operation_id_invalid");
         await using var callback = new RuntimeAuthorizationServer<MihomoCurrentAuthorization>(executionId, authorization.ReadAsync);
-        var result = await CallAsync<RuntimeSwitchResult>(new(
+        var result = await CallAsync<RuntimeSwitchResult>(new PrivilegedOperationRequest(
             restart ? PrivilegedOperationKind.MihomoRuntimeTunRestart : PrivilegedOperationKind.MihomoRuntimeTunStart,
-            OperationId: executionId, RuntimeLifecycle: new(Authorization: callback.Channel, MihomoTunPublicationId: publicationId)), ct);
+            OperationId: executionId, RuntimeLifecycle: new RuntimeLifecycleRequest(Authorization: callback.Channel, MihomoTunPublicationId: publicationId)), ct);
         if (result.OperationId != executionId) throw new RuntimeLifecycleException("runtime.operation_id_conflict");
         return result;
     }
@@ -107,8 +107,8 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
     {
         if (operationId == Guid.Empty || publicationId == Guid.Empty || operationId == publicationId)
             throw new RuntimePolicyException("runtime.operation_id_invalid");
-        var result = await CallAsync<RuntimeSwitchResult>(new(PrivilegedOperationKind.MihomoRuntimeTunStop, OperationId: operationId,
-            RuntimeLifecycle: new(MihomoTunPublicationId: publicationId)), ct);
+        var result = await CallAsync<RuntimeSwitchResult>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeTunStop, OperationId: operationId,
+            RuntimeLifecycle: new RuntimeLifecycleRequest(MihomoTunPublicationId: publicationId)), ct);
         if (result.OperationId != operationId) throw new RuntimeLifecycleException("runtime.operation_id_conflict");
         return result;
     }
@@ -118,8 +118,8 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
         _ = MihomoRuntimeMaterial.InstallationPlanIdentity(plan);
         await using var callback = new RuntimeAuthorizationServer<MihomoInstallationAuthorization>(operationId,
             token => authorization.ReadInstallationAsync(operationId, token));
-        var result = await CallAsync<RuntimeSwitchResult>(new(PrivilegedOperationKind.MihomoRuntimeExecute,
-            OperationId: operationId, RuntimeLifecycle: new(Authorization: callback.Channel, FrozenPlan: plan),
+        var result = await CallAsync<RuntimeSwitchResult>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeExecute,
+            OperationId: operationId, RuntimeLifecycle: new RuntimeLifecycleRequest(Authorization: callback.Channel, FrozenPlan: plan),
             DownloadProxy: await downloadProxy.ResolveAsync(ct)), ct);
         if (result.OperationId != operationId) throw new RuntimeLifecycleException("runtime.operation_id_conflict");
         return result;
@@ -129,8 +129,8 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
     {
         await using var callback = new RuntimeAuthorizationServer<MihomoCurrentAuthorization>(operationId,
             token => authorization.ReadRemovalAsync(operationId, token));
-        var result = await CallAsync<RuntimeSwitchResult>(new(PrivilegedOperationKind.MihomoRuntimeExecute,
-            OperationId: operationId, RuntimeLifecycle: new(Authorization: callback.Channel, FrozenPlan: plan)), ct);
+        var result = await CallAsync<RuntimeSwitchResult>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeExecute,
+            OperationId: operationId, RuntimeLifecycle: new RuntimeLifecycleRequest(Authorization: callback.Channel, FrozenPlan: plan)), ct);
         if (result.OperationId != operationId) throw new RuntimeLifecycleException("runtime.operation_id_conflict");
         return result;
     }
@@ -140,8 +140,8 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
         var requestId = Guid.NewGuid();
         await using var callback = new RuntimeAuthorizationServer<MihomoCurrentAuthorization>(requestId,
             token => authorization.ReadRemovalAsync(operationId, token));
-        var result = await CallAsync<RuntimeSwitchResult?>(new(PrivilegedOperationKind.MihomoRuntimeRecover,
-            OperationId: requestId, RuntimeLifecycle: new(Authorization: callback.Channel, RecoveryOperationId: operationId)), ct, allowNull: true);
+        var result = await CallAsync<RuntimeSwitchResult?>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeRecover,
+            OperationId: requestId, RuntimeLifecycle: new RuntimeLifecycleRequest(Authorization: callback.Channel, RecoveryOperationId: operationId)), ct, allowNull: true);
         if (result is not null && result.OperationId != operationId) throw new RuntimeLifecycleException("runtime.operation_id_conflict");
         return result;
     }
@@ -151,8 +151,8 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
         var requestId = Guid.NewGuid();
         await using var callback = new RuntimeAuthorizationServer<MihomoInstallationAuthorization>(requestId,
             token => authorization.ReadInstallationAsync(operationId, token));
-        var result = await CallAsync<RuntimeSwitchResult?>(new(PrivilegedOperationKind.MihomoRuntimeRecover,
-            OperationId: requestId, RuntimeLifecycle: new(Authorization: callback.Channel, RecoveryOperationId: operationId)), ct, allowNull: true);
+        var result = await CallAsync<RuntimeSwitchResult?>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeRecover,
+            OperationId: requestId, RuntimeLifecycle: new RuntimeLifecycleRequest(Authorization: callback.Channel, RecoveryOperationId: operationId)), ct, allowNull: true);
         if (result is not null && result.OperationId != operationId) throw new RuntimeLifecycleException("runtime.operation_id_conflict");
         return result;
     }
@@ -162,8 +162,8 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
         var requestId = Guid.NewGuid();
         await using var callback = new RuntimeAuthorizationServer<MihomoConfigurationAuthorization>(requestId,
             token => authorization.ReadConfigurationAsync(operationId, token));
-        var result = await CallAsync<RuntimeSwitchResult?>(new(PrivilegedOperationKind.MihomoRuntimeRecover,
-            OperationId: requestId, RuntimeLifecycle: new(Authorization: callback.Channel, RecoveryOperationId: operationId)), ct, allowNull: true);
+        var result = await CallAsync<RuntimeSwitchResult?>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeRecover,
+            OperationId: requestId, RuntimeLifecycle: new RuntimeLifecycleRequest(Authorization: callback.Channel, RecoveryOperationId: operationId)), ct, allowNull: true);
         if (result is not null && result.OperationId != operationId) throw new RuntimeLifecycleException("runtime.operation_id_conflict");
         return result;
     }
@@ -176,8 +176,8 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
     public Task<RuntimeCancelRequestResult> RequestCancelAsync(Guid operationId, CancellationToken ct)
     {
         if (operationId == Guid.Empty) throw new RuntimeLifecycleException("runtime.operation_id_invalid");
-        return CallAsync<RuntimeCancelRequestResult>(new(PrivilegedOperationKind.MihomoRuntimeCancel,
-            RuntimeLifecycle: new(CancelOperationId: operationId)), ct);
+        return CallAsync<RuntimeCancelRequestResult>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeCancel,
+            RuntimeLifecycle: new RuntimeLifecycleRequest(CancelOperationId: operationId)), ct);
     }
 
     /// <summary>Emergency stop. It deliberately needs no published-credential authorization channel.</summary>
@@ -193,8 +193,8 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
                 // The Helper still verifies its own operation ID. An unreadable Server ledger
                 // must not prevent emergency stop of a real native transaction.
             }
-            return await CallAsync<RuntimeRecoverySnapshot>(new(PrivilegedOperationKind.MihomoRuntimeRecoveryStop,
-                RuntimeLifecycle: new(RecoveryOperationId: operationId)), ct);
+            return await CallAsync<RuntimeRecoverySnapshot>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeRecoveryStop,
+                RuntimeLifecycle: new RuntimeLifecycleRequest(RecoveryOperationId: operationId)), ct);
         }
         finally { store.Gate.Release(); }
     }
@@ -220,8 +220,8 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
                     throw new RuntimeLifecycleException("runtime.publication_unconfirmed");
             }
             catch (RuntimePolicyException ex) { throw new RuntimeLifecycleException(ex.ProblemCode); }
-            return await CallAsync<RuntimeSwitchResult>(new(PrivilegedOperationKind.MihomoRuntimeRecoveryClose,
-                RuntimeLifecycle: new(RecoveryOperationId: operationId, Confirmed: true)), ct);
+            return await CallAsync<RuntimeSwitchResult>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeRecoveryClose,
+                RuntimeLifecycle: new RuntimeLifecycleRequest(RecoveryOperationId: operationId, Confirmed: true)), ct);
         }
         finally { store.Gate.Release(); }
     }
@@ -248,7 +248,7 @@ public sealed class MihomoRuntimeService(IPrivilegedOperationTransport helper, M
                     throw new RuntimeLifecycleException("runtime.publication_unconfirmed");
             }
             catch (RuntimePolicyException ex) { throw new RuntimeLifecycleException(ex.ProblemCode); }
-            return await CallAsync<RuntimeResourceReport>(new(PrivilegedOperationKind.MihomoRuntimeResources), ct);
+            return await CallAsync<RuntimeResourceReport>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeResources), ct);
         }
         finally { store.Gate.Release(); }
     }

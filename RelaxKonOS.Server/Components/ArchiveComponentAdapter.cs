@@ -28,8 +28,8 @@ public abstract class ArchiveComponentAdapter : IComponentLifecycleAdapter
 
     public virtual async Task<ComponentStateView> StateAsync(CancellationToken ct)
     {
-        try { return new(ComponentId, Map(await query(ct)), Modes, []); }
-        catch (RuntimeLifecycleException) { return new(ComponentId, null, Modes, [ComponentProblemCodes.StateUnavailable]); }
+        try { return new ComponentStateView(ComponentId, Map(await query(ct)), Modes, []); }
+        catch (RuntimeLifecycleException) { return new ComponentStateView(ComponentId, null, Modes, [ComponentProblemCodes.StateUnavailable]); }
     }
 
     public virtual async Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct)
@@ -37,27 +37,27 @@ public abstract class ArchiveComponentAdapter : IComponentLifecycleAdapter
         if (!string.Equals(request.ComponentId, ComponentId, StringComparison.Ordinal))
             throw new ComponentLifecycleException(ComponentProblemCodes.UnknownComponent);
         if (request.Mode != ComponentSourceMode.ManagedArchive)
-            return new(null, null, null, [ComponentProblemCodes.SourceModeUnsupported], []);
+            return new ComponentPlanResult(null, null, null, [ComponentProblemCodes.SourceModeUnsupported], []);
         if (request.Change == RuntimeChange.Configure || string.IsNullOrWhiteSpace(request.IdempotencyKey)
             || request.IdempotencyKey.Length > 128)
-            return new(null, null, null, [ComponentProblemCodes.RequestInvalid], []);
+            return new ComponentPlanResult(null, null, null, [ComponentProblemCodes.RequestInvalid], []);
 
         var snapshot = await query(ct);
         var state = Map(snapshot);
         if (!string.IsNullOrWhiteSpace(request.HostId) && !string.Equals(request.HostId, state.HostId, StringComparison.Ordinal))
-            return new(null, state, null, [ComponentProblemCodes.RequestInvalid], []);
+            return new ComponentPlanResult(null, state, null, [ComponentProblemCodes.RequestInvalid], []);
         if (request.ExpectedRevision != state.Revision)
-            return new(null, state, null, [ComponentProblemCodes.StateRevisionConflict], []);
+            return new ComponentPlanResult(null, state, null, [ComponentProblemCodes.StateRevisionConflict], []);
         var removal = request.Change == RuntimeChange.Uninstall;
         if (removal ? request.ReleaseId is not null : string.IsNullOrWhiteSpace(request.ReleaseId))
-            return new(null, state, null, [ComponentProblemCodes.RequestInvalid], []);
+            return new ComponentPlanResult(null, state, null, [ComponentProblemCodes.RequestInvalid], []);
         if (!removal && !RuntimeValidation.Identifier(request.SourceId))
-            return new(null, state, null, [ComponentProblemCodes.RequestInvalid], []);
+            return new ComponentPlanResult(null, state, null, [ComponentProblemCodes.RequestInvalid], []);
 
         var result = await plan(request.SourceId, new RuntimePlanRequest(snapshot.Installation.InstallationId,
             snapshot.Installation.HostId, request.Change, request.ExpectedRevision, request.ExpectedSourceRevision,
             request.ExpectedTrustRevision, request.ReleaseId, request.IdempotencyKey, KeepData: request.KeepData), ct);
-        return new(request, state, result.Plan?.Release is { } release ? ComponentFrozenTarget.FromArchive(release) : null,
+        return new ComponentPlanResult(request, state, result.Plan?.Release is { } release ? ComponentFrozenTarget.FromArchive(release) : null,
             [.. result.Problems], []);
     }
 
@@ -73,7 +73,7 @@ public abstract class ArchiveComponentAdapter : IComponentLifecycleAdapter
     {
         if (!string.Equals(snapshot.Installation.RuntimeId, ComponentId, StringComparison.Ordinal))
             throw new RuntimeLifecycleException(ComponentProblemCodes.StateUnavailable);
-        return new(ComponentId, snapshot.Installation.HostId,
+        return new ComponentState(ComponentId, snapshot.Installation.HostId,
             snapshot.Installation.StateRevision, snapshot.Installation.Ownership, ComponentSourceMode.ManagedArchive,
             snapshot.Installation.Target, snapshot.MeasuredVersion, snapshot.Installation.RecoveryRequired);
     }

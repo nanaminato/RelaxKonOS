@@ -15,7 +15,7 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
     private readonly IRuntimeDependencyEnvironment environment = environment ?? new HostDependencyEnvironment();
 
     internal static SingBoxRuntimeLifecycle Create() => new(SingBoxOperations.Root,
-        new(Path.Combine(SingBoxOperations.Root, "state"), RuntimeSourceProtection.Protect),
+        new RuntimeArchiveStateStore(Path.Combine(SingBoxOperations.Root, "state"), RuntimeSourceProtection.Protect),
         RuntimeSourceProtection.Store(), SingBoxOperations.CreateArchiveHost(), RuntimeSourceProtection.Protect);
 
     internal async Task<RuntimeInstallationSnapshot> QueryAsync(CancellationToken ct, Guid? receiptOperationId = null)
@@ -35,13 +35,13 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
                     expectedService: receipt.Outcome is RuntimeSwitchOutcome.Failed or RuntimeSwitchOutcome.Cancelled
                         ? receipt.RetainedSnapshot : null);
         }
-        return new(state.Installation, state.Active?.MeasuredVersion, state.Active?.RevisionId, state.ConfigurationIdentity,
+        return new RuntimeInstallationSnapshot(state.Installation, state.Active?.MeasuredVersion, state.Active?.RevisionId, state.ConfigurationIdentity,
             state.Pending?.OperationId ?? state.Removal?.OperationId ?? state.Configuration?.OperationId,
             state.Pending?.Stage ?? state.Removal?.Stage ?? state.Configuration?.Stage,
             state.Pending?.RecoveryProblemCode ?? state.Pending?.ProblemCode
                 ?? state.Removal?.RecoveryProblemCode ?? state.Removal?.ProblemCode
                 ?? state.Configuration?.RecoveryProblemCode ?? state.Configuration?.ProblemCode ?? commitProblem,
-            receipt is null ? null : new(receipt.OperationId, receipt.Outcome, receipt.ProblemCode),
+            receipt is null ? null : new RuntimeSwitchResult(receipt.OperationId, receipt.Outcome, receipt.ProblemCode),
             state.Revisions.Select(r => new RuntimeInstalledRelease(r.RevisionId, r.Release.ReleaseId, r.MeasuredVersion)).ToArray(),
             // Read-only environment facts, so a refusal can be explained before anyone presses install.
             RuntimeDependencyProbe.Environment(environment, root), commit);
@@ -59,8 +59,8 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
         // Removal must stay possible when the source has expired or been revoked: it needs no release.
         if (request.Change == RuntimeChange.Uninstall)
             return RuntimePlanning.Create(request, state.Installation,
-                new(sourceId, string.Empty, false, RuntimeTrust.Unconfirmed, 0),
-                new(sourceId, 0, 0, DateTimeOffset.MaxValue, true, []), 0, DateTimeOffset.UtcNow, dependencies: null);
+                new RuntimeSourceIdentity(sourceId, string.Empty, false, RuntimeTrust.Unconfirmed, 0),
+                new RuntimeCatalog(sourceId, 0, 0, DateTimeOffset.MaxValue, true, []), 0, DateTimeOffset.UtcNow, dependencies: null);
         var source = sources.Read(sourceId) ?? throw new RuntimePolicyException("runtime.source_not_found");
         if (source.Source.RuntimeId != "sing-box") throw new RuntimePolicyException("runtime.source_invalid");
         var catalog = source.Cached?.Catalog ?? throw new RuntimePolicyException("runtime.catalog_missing");
@@ -69,11 +69,11 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
         var dependencies = requested is null ? null
             : RuntimeDependencyProbe.For(RuntimeArchiveDependencies.For(requested), environment, root);
         var result = RuntimePlanning.Create(request, state.Installation,
-            new(source.Source.SourceId, source.Source.Publisher, source.Source.Enabled, RuntimeTrust.Confirmed, source.Source.TrustRevision),
+            new RuntimeSourceIdentity(source.Source.SourceId, source.Source.Publisher, source.Source.Enabled, RuntimeTrust.Confirmed, source.Source.TrustRevision),
             catalog, source.History.HighWater, DateTimeOffset.UtcNow, dependencies);
         if (result.Plan?.Release is { } release && request.Change == RuntimeChange.Update && state.Active is { } current
             && SingBoxNativeValidation.UpdateProblem(current.MeasuredVersion, release.OriginalVersion) is { } problem)
-            return new(null, [problem], dependencies);
+            return new RuntimePlanResult(null, [problem], dependencies);
         return result;
     }
 
@@ -103,7 +103,7 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
     {
         if (operationId == Guid.Empty) throw new RuntimePolicyException("runtime.operation_id_invalid");
         RuntimeCancelChannel.Request(root, operationId);
-        return new(operationId, true);
+        return new RuntimeCancelRequestResult(operationId, true);
     }
 
     internal async Task<RuntimeSwitchResult?> RecoverAsync(RuntimeAuthorizationChannel channel, Guid operationId, CancellationToken ct,
@@ -128,7 +128,7 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
         try
         {
             var observed = await host.ObserveAsync(ct);
-            return snapshot with { Service = new(observed.Exists, observed.Running, observed.BootEnabled) };
+            return snapshot with { Service = new RuntimeServiceObservation(observed.Exists, observed.Running, observed.BootEnabled) };
         }
         catch (RuntimePolicyException ex) { return snapshot with { ServiceProblem = ex.ProblemCode }; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
@@ -153,7 +153,7 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
             observed = await host.ObserveAsync(ct);
         }
         if (observed.Running) throw new RuntimePolicyException("runtime.recovery_stop_failed");
-        return snapshot with { Service = new(observed.Exists, observed.Running, observed.BootEnabled) };
+        return snapshot with { Service = new RuntimeServiceObservation(observed.Exists, observed.Running, observed.BootEnabled) };
     }
 
     /// <summary>Closes an unrecoverable transaction. The stop is re-observed here instead of trusted from an earlier call.</summary>
@@ -163,7 +163,7 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
         var observed = await host.ObserveAsync(ct);
         using var session = states.Acquire();
         return RuntimeArchiveRecovery.Close(session, operationId, confirmed: true,
-            new(observed.Exists, observed.Running, observed.BootEnabled));
+            new RuntimeServiceObservation(observed.Exists, observed.Running, observed.BootEnabled));
     }
 
     private RuntimeArchiveRemoval Removal(RuntimeStageReporter? progress) =>
@@ -194,7 +194,7 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
         if (ownership == RuntimeOwnership.Absent && (File.Exists(Path.Combine(root, "config.json"))
             || File.Exists(Path.Combine(root, OperatingSystem.IsWindows() ? "sing-box.exe" : "sing-box"))
             || File.Exists(Path.Combine(root, "installed.json")))) ownership = RuntimeOwnership.Unknown;
-        return states.Initialize(new(Guid.NewGuid(), hostId, "sing-box", 0, ownership, target, null, false), null);
+        return states.Initialize(new RuntimeInstallation(Guid.NewGuid(), hostId, "sing-box", 0, ownership, target, null, false), null);
     }
 
     private static string HostIdentity()

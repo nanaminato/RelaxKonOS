@@ -121,7 +121,7 @@ internal sealed class BundledApplicationProvisioner(DeveloperPackageManager pack
                 var path = packages.OfficialSource.BundledPath(id);
                 var (manifest, digest) = await packages.InspectAsync(path, cancellationToken);
                 if (manifest.Id == id && digest is not null)
-                    archives[id] = new(manifest.DisplayName, manifest.Version, CanProvisionOffline(manifest, digest, path));
+                    archives[id] = new ProfileArchive(manifest.DisplayName, manifest.Version, CanProvisionOffline(manifest, digest, path));
             }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested && AppPackageInstallerService.IsStoreFailure(error))
             {
@@ -189,7 +189,7 @@ internal sealed class BundledApplicationProvisioner(DeveloperPackageManager pack
                 return saved;
         }
         if (saved is null || saved.Profile == profile)
-            return new(profile, exclusions, saved?.OtherProfileExclusions);
+            return new ProfileSelection(profile, exclusions, saved?.OtherProfileExclusions);
 
         var other = saved.OtherProfileExclusions is null
             ? new Dictionary<string, string[]>(StringComparer.Ordinal)
@@ -198,7 +198,7 @@ internal sealed class BundledApplicationProvisioner(DeveloperPackageManager pack
             other[saved.Profile] = saved.Excluded;
         if (other.Remove(profile, out var previous) && exclusions.Length == 0 && previous is not null)
             exclusions = previous;
-        return new(profile, exclusions, other);
+        return new ProfileSelection(profile, exclusions, other);
     }
 
     internal sealed record ProfileDocument(int SchemaVersion, string DefaultProfile, Dictionary<string, ProfileApplication[]> Profiles);

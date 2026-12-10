@@ -18,9 +18,17 @@
 
 已使用用户提供的新地址和既有 SSH 主机密钥登录 Ubuntu 26.04 x64。连接详情未写入仓库。实体 ARM64 和正式目录发布仍待验收，已有模拟及回环证据的范围以各自运行记录为准。
 
-继续实机验收需要实体 Windows ARM64 和 Linux ARM64 测试设备、允许执行模块最小升级及回滚的远端连接记录，以及正式目录发布权限。连接记录使用 Git 忽略的 `.codex-scratch/remote-acceptance/connections.local.md`。
+继续实机验收需要实体 Windows ARM64 和 Linux ARM64 测试设备、支持当前模块契约的远端验收宿主，以及正式目录发布权限。授权验收的连接记录路径见[仓库说明](../../AGENTS.md#on-device-server-module-testing)。
+
+2026-11-24 在授权 Ubuntu 26.04 x64 测试机上以既有主机密钥验证 SSH，在独立临时目录通过真实 SFTP 上传、重命名、列目录和逐字节下载，随后移除本轮文件。Core 在验收前后均返回 HTTP 200。该检查直接使用 SFTP 客户端，已安装桌面应用的远端流程仍待验。SFTP 检查时，系统服务运行 0.2.8 开发版 Core，Helper、Guardian 和 Mihomo 均运行，未观察到监管中的 ModuleHost。SFTP 检查期间未变更现有服务。
 
 最近复核使用当前校验器检查 Windows x64、Windows ARM64、Linux x64 和 Linux ARM64 四份实际桌面发行。每份的 29 个官方包均通过目标架构、三档配置和当前 Core 模块契约检查。Windows x64 的官方 Browser 包同时通过 WebView2 回环导航及包生命周期复验。
+
+系统实例的真实 R2 验收预检确认 Core `/healthz` 返回 HTTP 200，模块管理接口要求管理员认证，默认官方模块来源停用且未配置签名公钥。当前本地连接配置未指定验收桶，Cloudflare 桶列表和 S3 账户级桶列表均拒绝访问。未执行对象写入、来源变更或系统服务重启。
+
+2026-11-24 按测试机维护授权卸载旧版系统服务并保留数据，使用经过 SHA-256 和文件清单校验的 Linux x64 发行包安装 `0.3.0-dev.9feaa76fa`。保留的旧安装记录需要显式指定开机启动。旧测试用 systemd 覆盖文件引用了已卸载版本，已停用并保留副本。最终安装记录、Core 与 Guardian 开机启动、Helper 与 Mihomo 运行状态、ModuleHost 可执行文件和 Core `/healthz` HTTP 200 均已核对。
+
+在同一台 Ubuntu 26.04 x64 测试机上，使用独立回环验收实例和临时签名目录，经在线上传、冻结计划和应用首次安装 CloudStorage 与 S3 1.0.0。首次安装按当前契约在验收实例重启后核实成功。S3 在线升级至 1.1.0 的回执为 `Succeeded`，预设不健康的 1.2.0 的回执为 `Failed`，问题码为 `module-host-update-rolled-back`。回滚后活动清单和运行版本均为 1.1.0，同一 Explorer 连接再次成功创建上传会话。两次在线操作期间分别完成 5 次和 7 次验收 Core 与同级 CloudStorage 的 HTTP 探测，两者运行代次均未改变。系统服务的 Core PID 始终一致，12 次并行健康探测均成功。该轮使用隔离测试来源和本地上传暂存，未使用 R2 凭据，未对系统实例接纳来源、安装模块或重启。正式来源和系统实例的签名模块部署仍待验。
 
 ## 桌面应用矩阵
 

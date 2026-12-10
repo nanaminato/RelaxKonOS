@@ -9,14 +9,14 @@ public static class HostPackageDefinitions
 {
     public static HostPackageDefinition? Find(string? componentId) => componentId switch
     {
-        ComponentIds.SingBox => new(ComponentIds.SingBox, "sing-box", "/usr/bin/sing-box", "sing-box.service", []),
-        ComponentIds.Mihomo => new(ComponentIds.Mihomo, "mihomo", "/usr/bin/mihomo", "mihomo.service", []),
-        ComponentIds.Git => new(ComponentIds.Git, "git", "/usr/bin/git", "", []),
-        ComponentIds.Tailscale => new(ComponentIds.Tailscale, "tailscale", "/usr/bin/tailscale", "tailscaled.service", []),
-        ComponentIds.Nginx => new(ComponentIds.Nginx, "nginx", "/usr/sbin/nginx", "nginx.service", ["acl"]),
-        ComponentIds.Squid => new(ComponentIds.Squid, "squid", "/usr/sbin/squid", "squid.service", []),
-        ComponentIds.Samba => new(ComponentIds.Samba, "samba", "/usr/sbin/smbd", "smbd.service", ["acl"]),
-        ComponentIds.Docker => new(ComponentIds.Docker, "docker-ce", "/usr/bin/dockerd", "docker.service",
+        ComponentIds.SingBox => new HostPackageDefinition(ComponentIds.SingBox, "sing-box", "/usr/bin/sing-box", "sing-box.service", []),
+        ComponentIds.Mihomo => new HostPackageDefinition(ComponentIds.Mihomo, "mihomo", "/usr/bin/mihomo", "mihomo.service", []),
+        ComponentIds.Git => new HostPackageDefinition(ComponentIds.Git, "git", "/usr/bin/git", "", []),
+        ComponentIds.Tailscale => new HostPackageDefinition(ComponentIds.Tailscale, "tailscale", "/usr/bin/tailscale", "tailscaled.service", []),
+        ComponentIds.Nginx => new HostPackageDefinition(ComponentIds.Nginx, "nginx", "/usr/sbin/nginx", "nginx.service", ["acl"]),
+        ComponentIds.Squid => new HostPackageDefinition(ComponentIds.Squid, "squid", "/usr/sbin/squid", "squid.service", []),
+        ComponentIds.Samba => new HostPackageDefinition(ComponentIds.Samba, "samba", "/usr/sbin/smbd", "smbd.service", ["acl"]),
+        ComponentIds.Docker => new HostPackageDefinition(ComponentIds.Docker, "docker-ce", "/usr/bin/dockerd", "docker.service",
             ["docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"]),
         _ => null
     };

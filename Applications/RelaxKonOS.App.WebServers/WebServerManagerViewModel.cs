@@ -110,8 +110,8 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         _windowConnection = connection;
         SiteCertificateSources =
         [
-            new(SiteCertificateSource.Managed, Text("webservers.site.certificate_source.managed")),
-            new(SiteCertificateSource.ServerFiles, Text("webservers.site.certificate_source.files")),
+            new SiteCertificateSourceOption(SiteCertificateSource.Managed, Text("webservers.site.certificate_source.managed")),
+            new SiteCertificateSourceOption(SiteCertificateSource.ServerFiles, Text("webservers.site.certificate_source.files")),
         ];
         SelectedSiteCertificateSource = SiteCertificateSources[0];
         _connectionObservation = connection.ObserveInvalidation(OnConnectionInvalidated);

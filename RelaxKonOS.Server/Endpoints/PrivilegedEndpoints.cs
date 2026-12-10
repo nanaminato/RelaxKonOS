@@ -96,7 +96,7 @@ public static class PrivilegedEndpoints
     {
         var username = principal.FindFirstValue(JwtRegisteredClaimNames.Name);
         return string.IsNullOrWhiteSpace(username)
-            ? new(false, "elevation-session-unavailable", "none", null)
+            ? new HostAdministratorAuthenticationResult(false, "elevation-session-unavailable", "none", null)
             : administrators.Authenticate(username, request.AdministratorUsername, request.Password);
     }
 }

@@ -67,7 +67,7 @@ internal sealed partial class NginxWebServerManager(
         foreach (var instance in await DiscoverAsync(ct))
         {
             foreach (var site in await ReadSitesAsync(instance, ct))
-                if (await DeleteSiteAsync(instance.Id, site.Id, new(site.UpdatedAt), ct) != true)
+                if (await DeleteSiteAsync(instance.Id, site.Id, new DeleteWebServerSiteRequest(site.UpdatedAt), ct) != true)
                     return "webserver.configuration_changed";
             var directory = GetSitesDirectory(instance);
             if (directory is null || IsSymbolicLink(directory)) return "webserver.configuration_changed";
@@ -94,19 +94,19 @@ internal sealed partial class NginxWebServerManager(
 
     public async Task<WebServerInstallCatalogDto> GetManagedInstallCatalogAsync(CancellationToken cancellationToken)
     {
-        if (!OperatingSystem.IsWindows()) return new(null, null, []);
+        if (!OperatingSystem.IsWindows()) return new WebServerInstallCatalogDto(null, null, []);
         try
         {
             using var client = await outboundProxyClients.CreateAsync(OutboundProxyTarget.RuntimeDownloads, TimeSpan.FromSeconds(15), cancellationToken);
             var page = await client.GetStringAsync("https://nginx.org/en/download.html", cancellationToken);
             var versions = WindowsDownloadVersionPattern().Matches(page).Select(match => match.Groups["version"].Value)
                 .Distinct(StringComparer.Ordinal).OrderByDescending(version => Version.TryParse(version, out var parsed) ? parsed : new Version(0, 0)).ToArray();
-            return versions.Length == 0 ? new(null, null, [], "webserver.version_catalog_unavailable") : new(
+            return versions.Length == 0 ? new WebServerInstallCatalogDto(null, null, [], "webserver.version_catalog_unavailable") : new WebServerInstallCatalogDto(
                 FirstWindowsVersionInSection(page, "Mainline version", "Stable version"),
                 FirstWindowsVersionInSection(page, "Stable version", "Legacy versions"), versions);
         }
-        catch (HttpRequestException) { return new(null, null, [], "webserver.version_catalog_unavailable"); }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return new(null, null, [], "webserver.version_catalog_unavailable"); }
+        catch (HttpRequestException) { return new WebServerInstallCatalogDto(null, null, [], "webserver.version_catalog_unavailable"); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return new WebServerInstallCatalogDto(null, null, [], "webserver.version_catalog_unavailable"); }
     }
 
     public Task<WebServerInstallDownloadDto?> GetManagedInstallDownloadAsync(string? version, CancellationToken cancellationToken)
@@ -217,15 +217,15 @@ internal sealed partial class NginxWebServerManager(
         var layout = GetManagedLayout();
         if (kind == InstallationOperationKind.Uninstall)
         {
-            await progress.ReportAsync(new(InstallationStage.Installing, Cancellable: false), ct);
+            await progress.ReportAsync(new InstallationProgress(InstallationStage.Installing, Cancellable: false), ct);
             return (await UninstallManagedCoreAsync(layout, CancellationToken.None)).ProblemCode;
         }
         if (IsManagedInstallation(layout) && kind == InstallationOperationKind.Install) return "webserver.managed_already_installed";
         if (!IsManagedInstallation(layout) && UsesSystemPackageManagedExecutable() && File.Exists(layout.ExecutablePath))
             return "webserver.system_nginx_already_installed";
         if (!OperatingSystem.IsWindows() && !CanUseBuiltInInstaller()) return "webserver.install_unsupported_platform";
-        await progress.ReportAsync(new(InstallationStage.Installing, Cancellable: false), ct);
-        return (await InstallManagedCoreAsync(layout, new(request.Confirmed, request.Version, source),
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.Installing, Cancellable: false), ct);
+        return (await InstallManagedCoreAsync(layout, new NginxManagedInstallRequest(request.Confirmed, request.Version, source),
             new InstallationStageReporter(progress), OperatingSystem.IsWindows() ? ct : CancellationToken.None)).ProblemCode;
     }
 
@@ -242,7 +242,7 @@ internal sealed partial class NginxWebServerManager(
     private sealed class InstallationStageReporter(IInstallationProgress progress) : IWebServerOperationProgress
     {
         public Guid OperationId => progress.OperationId;
-        public Task ReportAsync(string stage, CancellationToken ct) => progress.ReportAsync(new(stage switch
+        public Task ReportAsync(string stage, CancellationToken ct) => progress.ReportAsync(new InstallationProgress(stage switch
         {
             "installing_package" => InstallationStage.Installing,
             "downloading" => InstallationStage.Downloading,

@@ -102,7 +102,7 @@ internal static class WindowsSmbServerSecurity
         var nullPipes = ReadString(configuration, "NullSessionPipes");
         var nullSessionsDisabled = string.IsNullOrWhiteSpace(nullShares) && string.IsNullOrWhiteSpace(nullPipes);
         var snapshot = Hash($"{smb1}\n{smb2}\n{authenticated}\n{nullShares}\n{nullPipes}");
-        return new(snapshot, smb1, smb2, authenticated, nullSessionsDisabled, !smb1 && smb2 && authenticated && nullSessionsDisabled);
+        return new SmbWindowsServerSecuritySnapshot(snapshot, smb1, smb2, authenticated, nullSessionsDisabled, !smb1 && smb2 && authenticated && nullSessionsDisabled);
     }
 
     private static bool ReadBoolean(ManagementBaseObject configuration, string property) => configuration[property] is bool value && value;

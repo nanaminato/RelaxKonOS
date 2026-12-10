@@ -55,7 +55,7 @@ internal sealed partial class S3Connector
         if (!path.EndsWith('/'))
         {
             var metadata = await _client.GetObjectMetadataAsync(_bucket, key, ct);
-            return [new(key, RequireETag(metadata.ETag), metadata.ContentLength)];
+            return [new MutationObject(key, RequireETag(metadata.ETag), metadata.ContentLength)];
         }
 
         string? cursor = null;
@@ -73,7 +73,7 @@ internal sealed partial class S3Connector
                 if (!entry.Key.StartsWith(key, StringComparison.Ordinal) || !keys.Add(entry.Key)
                     || !CloudTransport.ValidPath(entry.Key[_root.Length..]) || entry.Size is not long length || length < 0)
                     throw new InvalidDataException("cloud-storage-invalid-object-list");
-                objects.Add(new(entry.Key, RequireETag(entry.ETag), length));
+                objects.Add(new MutationObject(entry.Key, RequireETag(entry.ETag), length));
                 if (objects.Count > MaximumMutationObjects)
                     throw new InvalidDataException("cloud-storage-directory-too-large");
             }
@@ -133,7 +133,7 @@ internal sealed partial class S3Connector
                     request.LastByte = Math.Min(source.Length, offset + partSize) - 1;
                 }
                 var copied = await _client.CopyPartAsync(request, ct);
-                parts.Add(new(number, copied.ETag));
+                parts.Add(new PartETag(number, copied.ETag));
             }
             await _client.CompleteMultipartUploadAsync(new CompleteMultipartUploadRequest
             {
@@ -170,7 +170,7 @@ internal sealed partial class S3Connector
             BucketName = _bucket, Key = key, UploadId = uploadId, PartNumber = partNumber,
             PartSize = length, InputStream = content, UseChunkEncoding = false,
         }, ct);
-        return new(partNumber, uploaded.ETag);
+        return new PartETag(partNumber, uploaded.ETag);
     }
 
     private async Task DeleteObjectAsync(MutationObject source, CancellationToken ct)

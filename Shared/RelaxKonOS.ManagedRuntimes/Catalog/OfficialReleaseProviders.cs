@@ -50,11 +50,11 @@ public sealed class GitHubComponentReleaseProvider(Func<string, CancellationToke
                     continue;
                 }
                 var digest = asset.TryGetProperty("digest", out var hash) ? hash.GetString() : null;
-                artifacts.Add(new(name, environment.Os, environment.Architecture, target.Artifact.Format!, uri, null,
+                artifacts.Add(new ComponentArtifact(name, environment.Os, environment.Architecture, target.Artifact.Format!, uri, null,
                     digest is not null && Regex.IsMatch(digest, @"\Asha256:[0-9a-fA-F]{64}\z") ? digest[7..].ToLowerInvariant() : null));
             }
             if (artifacts.Any(artifact => artifact.Id == PatternArtifactSelector.FileName(target.Artifact, version, environment)))
-                releases.Add(new(version, version, "stable", artifacts.AsReadOnly()));
+                releases.Add(new ComponentRelease(version, version, "stable", artifacts.AsReadOnly()));
         }
         if (releases.Select(release => release.ReleaseId).Distinct(StringComparer.Ordinal).Count() != releases.Count)
             throw new RuntimePolicyException("component.artifact_ambiguous");
@@ -72,7 +72,7 @@ public sealed class NginxOfficialReleaseProvider(Func<string, CancellationToken,
         approve(component, target, environment);
         var html = await readMetadata("https://nginx.org/en/download.html", ct);
         return OfficialComponentReleases.ParseNginx(html, environment.Rid).Select(release => new ComponentRelease(
-            release.Version, release.Version, "stable", [new(release.FileName, environment.Os, environment.Architecture,
+            release.Version, release.Version, "stable", [new ComponentArtifact(release.FileName, environment.Os, environment.Architecture,
                 release.Format, release.DownloadUrl, null, release.Sha256)])).ToArray();
     }
 }
@@ -87,7 +87,7 @@ public sealed class TailscaleReleaseProvider(Func<string, CancellationToken, Tas
         if (component.Id != "tailscale" || target.Artifact.Selector != "native" || environment.Os != "windows")
             throw new RuntimePolicyException("component.artifact_source_invalid");
         var release = await resolve(environment.Rid, ct);
-        return [new(release.Version, release.Version, "stable", [new(release.FileName, environment.Os, environment.Architecture,
+        return [new ComponentRelease(release.Version, release.Version, "stable", [new ComponentArtifact(release.FileName, environment.Os, environment.Architecture,
             release.Format, release.DownloadUrl, null, release.Sha256)])];
     }
 }

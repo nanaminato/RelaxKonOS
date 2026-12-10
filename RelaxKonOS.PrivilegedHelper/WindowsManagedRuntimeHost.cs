@@ -75,7 +75,7 @@ internal static partial class WindowsManagedRuntimeHost
                     break;
                 default: return Failure(PrivilegedProblemCode.InvalidRequest);
             }
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         catch (UnauthorizedAccessException) { return Failure(PrivilegedProblemCode.ResourceNotAllowed); }
         catch (Exception error) when (error is IOException or ArgumentException or FormatException)
@@ -149,13 +149,13 @@ internal static partial class WindowsManagedRuntimeHost
                     stream.Flush(true);
                 }
                 Directory.Move(package, root);
-                return new(true);
+                return new PrivilegedOperationResult(true);
             }
             finally { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); }
         }
         if (request.Version is not null || request.ArchivePath is not null) return Failure(PrivilegedProblemCode.InvalidRequest);
         if (request.Action == ManagedRuntimeAction.Status)
-            return new(true, NginxRunning: NginxRunning(root));
+            return new PrivilegedOperationResult(true, NginxRunning: NginxRunning(root));
         if (!await VerifyIntegrityAsync(root, "nginx.exe")) return Failure(PrivilegedProblemCode.ResourceNotAllowed);
         if (request.Action == ManagedRuntimeAction.Uninstall)
         {
@@ -164,7 +164,7 @@ internal static partial class WindowsManagedRuntimeHost
             if (NginxRunning(root)) return Failure(PrivilegedProblemCode.Conflict);
             RequireTreeWithoutLinks(root);
             Directory.Delete(root, recursive: true);
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         foreach (var config in Directory.EnumerateFiles(Path.Combine(root, "conf"), "*.conf", SearchOption.AllDirectories))
         {
@@ -205,7 +205,7 @@ internal static partial class WindowsManagedRuntimeHost
             var destination = Path.Combine(releases, pin.Version);
             if (Directory.Exists(destination)) return await VerifyFrpArchiveIdentityAsync(destination, pin)
                 && await VerifyIntegrityAsync(destination, "frpc.exe") && await VerifyIntegrityAsync(destination, "frps.exe")
-                ? new(true) : Failure(PrivilegedProblemCode.ResourceNotAllowed);
+                ? new PrivilegedOperationResult(true) : Failure(PrivilegedProblemCode.ResourceNotAllowed);
             if (request.ArchivePath is null)
             {
                 official = await new RelaxKonOS.ManagedRuntimes.ComponentPackages.OfficialComponentReleases().ResolveAsync("frpc", WindowsManagedRuntimePolicy.Rid, official.Version, CancellationToken.None);
@@ -235,7 +235,7 @@ internal static partial class WindowsManagedRuntimeHost
                 await SaveIntegrityAsync(extracted, ["frpc.exe", "frps.exe"]);
                 await AtomicWriteAsync(Path.Combine(extracted, ".helper-archive.json"), JsonSerializer.SerializeToUtf8Bytes(pin));
                 Directory.Move(extracted, destination);
-                return new(true);
+                return new PrivilegedOperationResult(true);
             }
             finally { if (Directory.Exists(stage)) Directory.Delete(stage, recursive: true); }
         }
@@ -247,20 +247,20 @@ internal static partial class WindowsManagedRuntimeHost
                 if (request.Runtime != ManagedRuntime.Frpc || request.ProfileId is not null || request.Client is not null || request.Server is not null) return Failure(PrivilegedProblemCode.InvalidRequest);
                 await WindowsComponentService.RemoveFrpAsync(policy.PrivateRoot);
                 if (Directory.Exists(releases)) { RequireTreeWithoutLinks(releases); Directory.Delete(releases, recursive: true); }
-                return new(true);
+                return new PrivilegedOperationResult(true);
             }
             case ManagedRuntimeAction.Status:
-                return new(true, ComponentProcess: WindowsComponentService.Snapshot(request.Runtime == ManagedRuntime.Frpc ? ComponentKind.Frpc : ComponentKind.Frps, policy.PrivateRoot, request.ProfileId?.ToString("N")));
+                return new PrivilegedOperationResult(true, ComponentProcess: WindowsComponentService.Snapshot(request.Runtime == ManagedRuntime.Frpc ? ComponentKind.Frpc : ComponentKind.Frps, policy.PrivateRoot, request.ProfileId?.ToString("N")));
             case ManagedRuntimeAction.Stop:
                 await WindowsComponentService.StopAsync(request.Runtime == ManagedRuntime.Frpc ? ComponentKind.Frpc : ComponentKind.Frps, policy.PrivateRoot, request.ProfileId?.ToString("N"));
-                return new(true, ComponentProcess: WindowsComponentService.Snapshot(request.Runtime == ManagedRuntime.Frpc ? ComponentKind.Frpc : ComponentKind.Frps, policy.PrivateRoot, request.ProfileId?.ToString("N")));
+                return new PrivilegedOperationResult(true, ComponentProcess: WindowsComponentService.Snapshot(request.Runtime == ManagedRuntime.Frpc ? ComponentKind.Frpc : ComponentKind.Frps, policy.PrivateRoot, request.ProfileId?.ToString("N")));
         }
 
         if (request.Action is not (ManagedRuntimeAction.Start or ManagedRuntimeAction.Test)) return Failure(PrivilegedProblemCode.InvalidRequest);
         var expectedRelease = RelaxKonOS.ManagedRuntimes.ComponentPackages.OfficialComponentReleases.Describe("frpc", WindowsManagedRuntimePolicy.Rid, request.Version ?? "");
         var release = Path.Combine(releases, request.Version!);
         var binary = request.Runtime == ManagedRuntime.Frpc ? "frpc.exe" : "frps.exe";
-        if (!await VerifyFrpArchiveIdentityAsync(release, new(expectedRelease.Version, expectedRelease.Rid, expectedRelease.DownloadUrl, "", expectedRelease.Format)))
+        if (!await VerifyFrpArchiveIdentityAsync(release, new WindowsFrpRelease(expectedRelease.Version, expectedRelease.Rid, expectedRelease.DownloadUrl, "", expectedRelease.Format)))
             return Failure(PrivilegedProblemCode.ResourceNotAllowed);
         if (!await VerifyIntegrityAsync(release, binary)) return Failure(PrivilegedProblemCode.ResourceNotAllowed);
         var config = request.Runtime == ManagedRuntime.Frpc
@@ -279,7 +279,7 @@ internal static partial class WindowsManagedRuntimeHost
         var kind = request.Runtime == ManagedRuntime.Frpc ? ComponentKind.Frpc : ComponentKind.Frps;
         await WindowsComponentService.ApplyFrpAsync(kind, policy.PrivateRoot, executable, candidate, active,
             request.ProfileId?.ToString("N"), request.AppliedIdentity!);
-        return new(true, ComponentProcess: WindowsComponentService.Snapshot(kind, policy.PrivateRoot, request.ProfileId?.ToString("N")));
+        return new PrivilegedOperationResult(true, ComponentProcess: WindowsComponentService.Snapshot(kind, policy.PrivateRoot, request.ProfileId?.ToString("N")));
     }
 
     private static string AllowedArchive(string path, WindowsManagedRuntimePolicy policy)
@@ -483,12 +483,12 @@ internal static partial class WindowsManagedRuntimeHost
         => await RunAsync(Path.Combine(root, "nginx.exe"), root, new[] { "-p", root.Replace('\\', '/') + "/", "-c", "conf/nginx.conf" }.Concat(arguments).ToArray(), checkNginxBind: arguments is ["-t"]);
     private static async Task<PrivilegedOperationResult> StartNginxAsync(string root)
     {
-        if (NginxRunning(root)) return new(true);
+        if (NginxRunning(root)) return new PrivilegedOperationResult(true);
         var test = await NginxCommandAsync(root, ["-t"]);
         if (!test.Success) return test;
         await WindowsComponentService.InstallAsync(ComponentKind.Nginx, root, Path.Combine(root, "nginx.exe"), Path.Combine(root, "conf", "nginx.conf"), true);
         await WindowsComponentService.StartAsync(ComponentKind.Nginx, root);
-        return new(true);
+        return new PrivilegedOperationResult(true);
     }
     private static async Task<PrivilegedOperationResult> RestartNginxAsync(string root)
     {
@@ -514,8 +514,8 @@ internal static partial class WindowsManagedRuntimeHost
             await process.WaitForExitAsync(deadline.Token);
             await output;
             var bindPort = await error;
-            return process.ExitCode == 0 ? new(true)
-                : bindPort is int port ? new(false, process.ExitCode,
+            return process.ExitCode == 0 ? new PrivilegedOperationResult(true)
+                : bindPort is int port ? new PrivilegedOperationResult(false, process.ExitCode,
                     Error: port.ToString(System.Globalization.CultureInfo.InvariantCulture), ProblemCode: PrivilegedProblemCode.Conflict)
                 : Failure(PrivilegedProblemCode.InvalidRequest);
         }
@@ -542,7 +542,7 @@ internal static partial class WindowsManagedRuntimeHost
     private static async Task<PrivilegedOperationResult> StopNginxAsync(string root)
     {
         await WindowsComponentService.StopAsync(ComponentKind.Nginx, root);
-        return new(true);
+        return new PrivilegedOperationResult(true);
     }
     internal static void ValidateNginxText(string text, WindowsManagedRuntimePolicy policy)
         => WindowsRuntimeConfigurationWriter.ValidateNginx(text, policy.NginxRoot);

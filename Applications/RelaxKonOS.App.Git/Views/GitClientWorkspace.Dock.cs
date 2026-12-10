@@ -33,7 +33,7 @@ public partial class GitClientWorkspace
         };
         Loaded += (_, _) =>
         {
-            if (_dockCancellation.IsCancellationRequested) _dockCancellation = new();
+            if (_dockCancellation.IsCancellationRequested) _dockCancellation = new CancellationTokenSource();
             _consoleTimer.Start();
         };
         DetachedFromVisualTree += (_, _) =>

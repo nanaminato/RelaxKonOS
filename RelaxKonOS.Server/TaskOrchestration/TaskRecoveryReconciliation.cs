@@ -31,7 +31,7 @@ public sealed partial class TaskPlanStore
         {
             Record = run with { Revision = run.Revision + 1, Steps = steps, State = ResultRunState(steps, run.CancellationRequested), ProblemCode = problem },
             RecoveryResults = [.. stored.RecoveryResults, evidence],
-            Audit = [.. stored.Audit, new("recovery_checked", step.StepId, _clock.GetUtcNow())]
+            Audit = [.. stored.Audit, new ExecutionAudit("recovery_checked", step.StepId, _clock.GetUtcNow())]
         };
         UpdateRun(connection, transaction, changed);
         _beforeCommit?.Invoke(TaskPlanCommitPoint.RecoveryResultWritten);
@@ -82,6 +82,6 @@ public sealed class TaskRecoveryReconciliationService(TaskPlanStore store, ITask
             throw new TaskPlanStoreException("task.domain_operation_active", 409);
         var snapshot = await domain.ObserveAsync(operation.OperationId, ct);
         ct.ThrowIfCancellationRequested();
-        return store.RecordRecoveryReconciliation(runId, subject, new(step.StepId, operation, snapshot), expectedRevision);
+        return store.RecordRecoveryReconciliation(runId, subject, new TaskReconciliationEvidence(step.StepId, operation, snapshot), expectedRevision);
     }
 }

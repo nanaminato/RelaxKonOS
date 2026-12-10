@@ -42,9 +42,9 @@ public sealed partial class RuntimeArchiveStateStore(string directory, Action<st
         FileStream gate;
         var options = new FileStreamOptions { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None };
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        try { gate = new(path, options); }
+        try { gate = new FileStream(path, options); }
         catch (IOException) { throw new RuntimePolicyException("runtime.instance_busy"); }
-        try { return new(this, gate, ReadConfirmed()); }
+        try { return new Session(this, gate, ReadConfirmed()); }
         catch { gate.Dispose(); throw; }
     }
 

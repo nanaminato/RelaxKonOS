@@ -36,7 +36,7 @@ public sealed class LinuxEnvironmentDocument
             if (original.Contains('\r')) throw Syntax();
             var content = original.Trim(' ', '\t');
             if (content.Length == 0 || content.StartsWith('#'))
-            { lines.Add(new(original, ending, null, null, "")); continue; }
+            { lines.Add(new Line(original, ending, null, null, "")); continue; }
             var equals = original.IndexOf('=');
             if (equals < 1) throw Syntax();
             var name = original[..equals].TrimStart(' ', '\t');
@@ -53,9 +53,9 @@ public sealed class LinuxEnvironmentDocument
             // Backslash escaping, inline comments and multiline values have provider-dependent
             // interpretations. Refuse them rather than normalizing an existing file destructively.
             if (value.Contains('#') || value.Contains('\\') || value.Any(char.IsControl) || value.Length > EnvironmentValidation.MaximumValueLength) throw Syntax();
-            lines.Add(new(original, ending, name, value, original[..(equals + 1)]));
+            lines.Add(new Line(original, ending, name, value, original[..(equals + 1)]));
         }
-        return new(lines);
+        return new LinuxEnvironmentDocument(lines);
     }
 
     public string Apply(EnvironmentChangeSet change)

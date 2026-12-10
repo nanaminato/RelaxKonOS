@@ -21,7 +21,7 @@ internal sealed class AnvilAcmeService : IAcmeService, IAcmeRenewalInfoProvider
     {
         this.execution = execution;
         this.logger = logger;
-        ports = new(options.DirectoryUrl, options.StorageRoot, new(1, 1), metadata.UpsertAcmeAccountAsync, webRoot.RequireVacant,
+        ports = new AcmeExecutionPorts(options.DirectoryUrl, options.StorageRoot, new SemaphoreSlim(1, 1), metadata.UpsertAcmeAccountAsync, webRoot.RequireVacant,
             (isDirect, token, value, ct) => Store(isDirect).PutAsync(token, value, ct),
             (isDirect, token, owned, ct) => owned is null ? Store(isDirect).RemoveAsync(token, ct) : webRoot.RemoveOwnedAsync(owned, ct),
             AccountTransport, createHttpClient);

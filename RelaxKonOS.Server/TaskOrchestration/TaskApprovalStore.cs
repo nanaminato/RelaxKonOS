@@ -51,7 +51,7 @@ public sealed partial class TaskPlanStore
         var record = new TaskPlanApproval(Guid.NewGuid(), planId, digest, TaskApprovalState.Granted, 1,
             identity.CanonicalSubject, identity.SessionIdentity, identity.HostId, identity.ApproverIdentity,
             identity.AuthenticationMethod, identity.PolicyRevision, now, startBefore, authorizationExpires, null, capabilities, null);
-        var stored = new StoredApproval(record, keyReference, requestReference, [new("granted", null, now)]);
+        var stored = new StoredApproval(record, keyReference, requestReference, [new ExecutionAudit("granted", null, now)]);
         WriteApproval(connection, transaction, stored, insert: true);
         _beforeCommit?.Invoke(TaskPlanCommitPoint.ApprovalWritten);
         transaction.Commit();
@@ -81,7 +81,7 @@ public sealed partial class TaskPlanStore
         if (authority.State == TaskApprovalState.Consumed && authority.RunId is { } existingId)
         {
             var existing = ReadRun(connection, transaction, existingId, identity.CanonicalSubject) ?? throw new InvalidDataException();
-            AddRunRequest(connection, transaction, new(keyReference, requestReference, Reference(identity.CanonicalSubject), existingId));
+            AddRunRequest(connection, transaction, new RunRequest(keyReference, requestReference, Reference(identity.CanonicalSubject), existingId));
             transaction.Commit();
             return existing.Record;
         }
@@ -98,11 +98,11 @@ public sealed partial class TaskPlanStore
             plan.Plan.Semantics.Steps.Select(step => new TaskStepRun(step.StepId, TaskStepRunState.Pending,
                 Fingerprint(new { host = identity.HostId, runId, step.StepId, purpose = "execute" }), null, null, null)).ToImmutableArray(), null);
         var consumed = approval with { Record = authority with { State = TaskApprovalState.Consumed, RunId = runId, Revision = authority.Revision + 1 },
-            Audit = [.. approval.Audit, new("consumed", null, now)] };
+            Audit = [.. approval.Audit, new ExecutionAudit("consumed", null, now)] };
         WriteApproval(connection, transaction, consumed, insert: false);
         _beforeCommit?.Invoke(TaskPlanCommitPoint.ApprovalConsumed);
-        InsertRun(connection, transaction, new(record, keyReference, requestReference, [new("queued", null, now)], [], [], [], []));
-        AddRunRequest(connection, transaction, new(keyReference, requestReference, Reference(identity.CanonicalSubject), runId));
+        InsertRun(connection, transaction, new StoredRun(record, keyReference, requestReference, [new ExecutionAudit("queued", null, now)], [], [], [], []));
+        AddRunRequest(connection, transaction, new RunRequest(keyReference, requestReference, Reference(identity.CanonicalSubject), runId));
         _beforeCommit?.Invoke(TaskPlanCommitPoint.RunWritten);
         transaction.Commit();
         return record;
@@ -117,7 +117,7 @@ public sealed partial class TaskPlanStore
         if (stored.Record.State == TaskApprovalState.Granted && stored.Record.StartBefore <= _clock.GetUtcNow())
         {
             stored = stored with { Record = stored.Record with { State = TaskApprovalState.Expired, Revision = stored.Record.Revision + 1 },
-                Audit = [.. stored.Audit, new("expired", null, _clock.GetUtcNow())] };
+                Audit = [.. stored.Audit, new ExecutionAudit("expired", null, _clock.GetUtcNow())] };
             WriteApproval(connection, transaction, stored, insert: false);
         }
         transaction.Commit(); return stored.Record;
@@ -139,7 +139,7 @@ public sealed partial class TaskPlanStore
         {
             var now = _clock.GetUtcNow();
             stored = stored with { Record = stored.Record with { State = TaskApprovalState.Revoked,
-                RevokedAt = now, Revision = stored.Record.Revision + 1 }, Audit = [.. stored.Audit, new("revoked", null, now)] };
+                RevokedAt = now, Revision = stored.Record.Revision + 1 }, Audit = [.. stored.Audit, new ExecutionAudit("revoked", null, now)] };
             WriteApproval(connection, transaction, stored, insert: false);
         }
         _beforeCommit?.Invoke(TaskPlanCommitPoint.ApprovalWritten);
@@ -217,7 +217,7 @@ public sealed partial class TaskPlanStore
             WriteApproval(connection, transaction, stored with
             {
                 Record = stored.Record with { State = TaskApprovalState.Revoked, RevokedAt = now, Revision = stored.Record.Revision + 1 },
-                Audit = [.. stored.Audit, new("revoked", null, now)]
+                Audit = [.. stored.Audit, new ExecutionAudit("revoked", null, now)]
             }, insert: false);
             _beforeCommit?.Invoke(TaskPlanCommitPoint.ApprovalWritten);
         }

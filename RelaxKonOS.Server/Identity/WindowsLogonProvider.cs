@@ -73,50 +73,50 @@ public sealed class WindowsLogonProvider : IIdentityProvider
 
     public IdentityLookup Lookup(string identifier)
     {
-        if (string.IsNullOrWhiteSpace(identifier) || identifier.Contains('\0')) return new(IdentityLookupStatus.NotFound);
+        if (string.IsNullOrWhiteSpace(identifier) || identifier.Contains('\0')) return new IdentityLookup(IdentityLookupStatus.NotFound);
         var name = identifier.Contains('\\') || identifier.Contains('@') ? identifier : Environment.MachineName + "\\" + identifier;
         uint sidLength = 0, domainLength = 0;
         LookupAccountName(null, name, IntPtr.Zero, ref sidLength, null, ref domainLength, out _);
         var error = Marshal.GetLastWin32Error();
-        if (error == 1332) return new(IdentityLookupStatus.NotFound);
-        if (error != ERROR_INSUFFICIENT_BUFFER || sidLength == 0) return new(IdentityLookupStatus.Unavailable);
+        if (error == 1332) return new IdentityLookup(IdentityLookupStatus.NotFound);
+        if (error != ERROR_INSUFFICIENT_BUFFER || sidLength == 0) return new IdentityLookup(IdentityLookupStatus.Unavailable);
         var buffer = Marshal.AllocHGlobal((int)sidLength);
         try
         {
             var domain = new StringBuilder((int)domainLength);
             if (!LookupAccountName(null, name, buffer, ref sidLength, domain, ref domainLength, out var use))
-                return new(IdentityLookupStatus.Unavailable);
-            if (use != SidNameUse.User) return new(IdentityLookupStatus.NotFound);
+                return new IdentityLookup(IdentityLookupStatus.Unavailable);
+            if (use != SidNameUse.User) return new IdentityLookup(IdentityLookupStatus.NotFound);
             var sid = new SecurityIdentifier(buffer);
             var canonical = ((NTAccount)sid.Translate(typeof(NTAccount))).Value;
-        return new(IdentityLookupStatus.Found, new(sid.Value, canonical, HostPlatformKind.Windows, canonical, GetProfileDirectory(canonical)));
+        return new IdentityLookup(IdentityLookupStatus.Found, new PlatformUserInfo(sid.Value, canonical, HostPlatformKind.Windows, canonical, GetProfileDirectory(canonical)));
         }
-        catch { return new(IdentityLookupStatus.Unavailable); }
+        catch { return new IdentityLookup(IdentityLookupStatus.Unavailable); }
         finally { Marshal.FreeHGlobal(buffer); }
     }
 
     public IdentityLookup LookupIdentity(string identity)
     {
         try { return Lookup(((NTAccount)new SecurityIdentifier(identity).Translate(typeof(NTAccount))).Value); }
-        catch (IdentityNotMappedException) { return new(IdentityLookupStatus.NotFound); }
-        catch { return new(IdentityLookupStatus.Unavailable); }
+        catch (IdentityNotMappedException) { return new IdentityLookup(IdentityLookupStatus.NotFound); }
+        catch { return new IdentityLookup(IdentityLookupStatus.Unavailable); }
     }
 
     public AliasEligibility CheckAliasEligibility(PlatformUserInfo identity)
     {
         var parts = identity.Username.Split('\\', 2);
         if (parts.Length != 2 || !parts[0].Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase))
-            return new(false, "windows-domain-account-check-unverified");
+            return new AliasEligibility(false, "windows-domain-account-check-unverified");
         var status = NetUserGetInfo(null, parts[1], 4, out var buffer);
-        if (status != 0) return new(false, "account-state-unavailable");
+        if (status != 0) return new AliasEligibility(false, "account-state-unavailable");
         try
         {
             var info = Marshal.PtrToStructure<UserInfo4>(buffer);
             if ((info.Flags & (2u | 16u)) != 0 || info.AccountExpires != uint.MaxValue && info.AccountExpires <= DateTimeOffset.UtcNow.ToUnixTimeSeconds())
-                return new(false, "account-ineligible");
+                return new AliasEligibility(false, "account-ineligible");
             if (info.UserSid == IntPtr.Zero || new SecurityIdentifier(info.UserSid).Value != identity.Uid)
-                return new(false, "identity-mismatch");
-            return new(true);
+                return new AliasEligibility(false, "identity-mismatch");
+            return new AliasEligibility(true);
         }
         finally { NetApiBufferFree(buffer); }
     }

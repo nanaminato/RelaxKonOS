@@ -247,22 +247,22 @@ internal sealed class LinuxUnixSocketPrivilegedServer : IAsyncDisposable
             catch (JsonException) { request = null; }
             if (request is null)
             {
-                await WriteResultAsync(stream, new(false, 64, Error: "invalid request", ProblemCode: PrivilegedProblemCode.InvalidRequest), cancellationToken);
+                await WriteResultAsync(stream, new PrivilegedOperationResult(false, 64, Error: "invalid request", ProblemCode: PrivilegedProblemCode.InvalidRequest), cancellationToken);
                 return;
             }
             if (request.Version != PrivilegedOperationProtocol.Version)
             {
-                await WriteResultAsync(stream, new(false, 64, Error: "unsupported protocol version", ProblemCode: PrivilegedProblemCode.InvalidProtocol), cancellationToken);
+                await WriteResultAsync(stream, new PrivilegedOperationResult(false, 64, Error: "unsupported protocol version", ProblemCode: PrivilegedProblemCode.InvalidProtocol), cancellationToken);
                 return;
             }
             if (request.OperationId is not { } operationId || operationId == Guid.Empty)
             {
-                await WriteResultAsync(stream, new(false, 64, Error: "operation id is required", ProblemCode: PrivilegedProblemCode.InvalidRequest), cancellationToken);
+                await WriteResultAsync(stream, new PrivilegedOperationResult(false, 64, Error: "operation id is required", ProblemCode: PrivilegedProblemCode.InvalidRequest), cancellationToken);
                 return;
             }
             if (request.Correlation is not { } correlation || !correlation.IsValid())
             {
-                await WriteResultAsync(stream, new(false, 64, Error: "valid correlation metadata is required", ProblemCode: PrivilegedProblemCode.InvalidRequest), cancellationToken);
+                await WriteResultAsync(stream, new PrivilegedOperationResult(false, 64, Error: "valid correlation metadata is required", ProblemCode: PrivilegedProblemCode.InvalidRequest), cancellationToken);
                 return;
             }
             PruneRecentOperationIds();
@@ -270,10 +270,10 @@ internal sealed class LinuxUnixSocketPrivilegedServer : IAsyncDisposable
             switch (durableReceipt)
             {
                 case false when _recentOperationIds.Count >= MaximumRecentOperationIds:
-                    await WriteResultAsync(stream, new(false, 69, Error: "operation replay cache is full", ProblemCode: PrivilegedProblemCode.HelperUnavailable), cancellationToken);
+                    await WriteResultAsync(stream, new PrivilegedOperationResult(false, 69, Error: "operation replay cache is full", ProblemCode: PrivilegedProblemCode.HelperUnavailable), cancellationToken);
                     return;
                 case false when !_recentOperationIds.TryAdd(operationId, DateTimeOffset.UtcNow.Add(RecentOperationLifetime)):
-                    await WriteResultAsync(stream, new(false, 17, Error: "operation id was already processed", ProblemCode: PrivilegedProblemCode.Conflict), cancellationToken);
+                    await WriteResultAsync(stream, new PrivilegedOperationResult(false, 17, Error: "operation id was already processed", ProblemCode: PrivilegedProblemCode.Conflict), cancellationToken);
                     return;
             }
 

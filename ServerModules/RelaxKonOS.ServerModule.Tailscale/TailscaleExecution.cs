@@ -8,9 +8,9 @@ public sealed class TailscaleExecution : ITailscaleExecution
 {
     public ITailscaleControl CreateControl(IHostEnvironment environment, IDataProtectionProvider protection,
         ITailscaleControlHost host, ITailscaleControlAuthorization grants) =>
-        new TailscaleOperationCoordinator(new(environment, protection), host, grants);
+        new TailscaleOperationCoordinator(new TailscaleOperationJournal(environment, protection), host, grants);
 
     public ITailscaleLogin CreateLogin(IHostEnvironment environment, IDataProtectionProvider protection,
         ITailscaleLoginHost host, ITailscaleControlAuthorization grants, Func<Guid> readHostId) =>
-        new TailscaleLoginCoordinator(new(environment, protection), host, grants, readHostId);
+        new TailscaleLoginCoordinator(new TailscaleLoginJournal(environment, protection), host, grants, readHostId);
 }

@@ -105,7 +105,7 @@ public static class UserTerminalStreamProtocol
                     throw new InvalidDataException("Invalid terminal input frame length.");
                 var payload = new byte[length];
                 await stream.ReadExactlyAsync(payload, cancellationToken);
-                return new(UserTerminalFrameKind.Input, payload);
+                return new UserTerminalFrame(UserTerminalFrameKind.Input, payload);
             }
             case ResizeKind:
             {
@@ -118,25 +118,25 @@ public static class UserTerminalStreamProtocol
                 try { ValidateDimensions(columns, rows, widthPixels, heightPixels); }
                 catch (ArgumentOutOfRangeException exception)
                 { throw new InvalidDataException("Invalid terminal resize dimensions.", exception); }
-                return new(UserTerminalFrameKind.Resize, Columns: columns, Rows: rows,
+                return new UserTerminalFrame(UserTerminalFrameKind.Resize, Columns: columns, Rows: rows,
                     WidthPixels: widthPixels, HeightPixels: heightPixels);
             }
             case TreeFaultedKind:
-                return new(UserTerminalFrameKind.TreeFaulted);
+                return new UserTerminalFrame(UserTerminalFrameKind.TreeFaulted);
             case CloseKind:
-                return new(UserTerminalFrameKind.Close);
+                return new UserTerminalFrame(UserTerminalFrameKind.Close);
             case OutputKind:
             {
                 var lengthBytes = new byte[4]; await stream.ReadExactlyAsync(lengthBytes, cancellationToken);
                 var length = BinaryPrimitives.ReadInt32BigEndian(lengthBytes);
                 if (length is <= 0 or > 65536) throw new InvalidDataException("Invalid terminal output frame length.");
                 var output = new byte[length]; await stream.ReadExactlyAsync(output, cancellationToken);
-                return new(UserTerminalFrameKind.Output, output);
+                return new UserTerminalFrame(UserTerminalFrameKind.Output, output);
             }
             case ExitedKind:
             {
                 var code = new byte[4]; await stream.ReadExactlyAsync(code, cancellationToken);
-                return new(UserTerminalFrameKind.Exited, ExitCode: BinaryPrimitives.ReadInt32BigEndian(code));
+                return new UserTerminalFrame(UserTerminalFrameKind.Exited, ExitCode: BinaryPrimitives.ReadInt32BigEndian(code));
             }
             default:
                 throw new InvalidDataException("Unknown terminal control frame.");

@@ -15,7 +15,7 @@ DeploymentRelease Release(string id, string version, params DeploymentRequiremen
     => new(Key(id), version, id + version, false, [..requires], ImmutableDictionary<string, string>.Empty);
 void Check(bool ok) { if (!ok) throw new Exception("Deployment check failed."); }
 var root = Release("app", "1.0.0", new DeploymentRequirement(Key("a")), new DeploymentRequirement(Key("b")))
-    with { Package = new(DeploymentPackageKind.Application, "app") };
+    with { Package = new DeploymentPackageKey(DeploymentPackageKind.Application, "app") };
 var candidates = new[] {
     Release("a", "2.0.0", new DeploymentRequirement(Key("shared"), MinimumVersion: "2.0.0")),
     Release("a", "1.0.0", new DeploymentRequirement(Key("shared"))),
@@ -69,9 +69,9 @@ catch (DeploymentResolutionException error)
 var plan = await coordinator.PlanAsync(backend.Target, root, candidates, []);
 plan = plan with
 {
-    PreparedSteps = [new(Key("shared"), Guid.NewGuid(), plan.ExpiresAt,
-        [new("package", ["linux"], ["shared"], true)], "publisher", new string('a', 64), "module-host")],
-    ClientBinding = new(Guid.NewGuid(), "connection", null),
+    PreparedSteps = [new PreparedDeploymentStep(Key("shared"), Guid.NewGuid(), plan.ExpiresAt,
+        [new DeploymentPermission("package", ["linux"], ["shared"], true)], "publisher", new string('a', 64), "module-host")],
+    ClientBinding = new DeploymentClientBinding(Guid.NewGuid(), "connection", null),
 };
 async Task Reject(DeploymentPlan candidate, string message)
 {
@@ -263,7 +263,7 @@ await using (var lease = await reopenedJournal.OpenAsync(retryVerification, Canc
     Check(lease.Checkpoint is { Verified: true, RequiresReview: false });
 var reviewAtPreflight = plan with { Id = Guid.NewGuid() };
 await using (var lease = await journal.OpenAsync(reviewAtPreflight, CancellationToken.None))
-    await lease.SaveAsync(new(1, false), CancellationToken.None);
+    await lease.SaveAsync(new DeploymentCheckpoint(1, false), CancellationToken.None);
 var appliedBeforePreflight = backend.Applied.Count;
 backend.ReviewRequiredOnPreflight = true;
 await Reject(reviewAtPreflight, "deployment-client-dependency-changed");
@@ -287,7 +287,7 @@ await using (var lease = await reopenedJournal.OpenAsync(retryVerification, Canc
     var verified = lease.Checkpoint!;
     try
     {
-        await lease.SaveAsync(new(verified.CompletedSteps - 1, false), CancellationToken.None);
+        await lease.SaveAsync(new DeploymentCheckpoint(verified.CompletedSteps - 1, false), CancellationToken.None);
         throw new Exception("Expected a completed checkpoint to reject a backward transition.");
     }
     catch (InvalidDataException) { }

@@ -34,10 +34,10 @@ public sealed class SettingsOperationCoordinator(SettingsOperationJournal journa
         if (!snapshot.AvailableTimeZoneIds.Contains(request.Change.TimeZoneId, StringComparer.Ordinal))
             throw new SettingsException(400, "settings.time.invalid_zone");
         var plan = new SettingsPlan(id, TimeTarget, snapshot.Revision, DateTimeOffset.UtcNow.AddMinutes(5),
-            [new("host.time.zone", snapshot.TimeZoneId, request.Change.TimeZoneId)], HostElevationCapability.HostTimeChange,
+            [new SettingsDifference("host.time.zone", snapshot.TimeZoneId, request.Change.TimeZoneId)], HostElevationCapability.HostTimeChange,
             TimeResource, SettingsEffectiveState.Immediate, "settings.time.affects_host_time_display");
         journal.Save(new StoredTimeOperation(actor, requestHash, request.Change, snapshot.TimeZoneId, plan,
-            new(id, "host.time.zone", TimeTarget, SettingsOperationState.Prepared, DateTimeOffset.UtcNow)));
+            new SettingsOperation(id, "host.time.zone", TimeTarget, SettingsOperationState.Prepared, DateTimeOffset.UtcNow)));
         return plan;
     }
 
@@ -103,7 +103,7 @@ public sealed class SettingsOperationCoordinator(SettingsOperationJournal journa
         var rollbackId = new Guid(Convert.FromHexString(SettingsRevisions.Hash(id.ToString("D") + "rollback"))[..16]);
         try
         {
-            var result = await time.ApplyAsync(new(stored.OriginalTimeZone), baseline.Revision, rollbackId, CancellationToken.None);
+            var result = await time.ApplyAsync(new TimeZoneChange(stored.OriginalTimeZone), baseline.Revision, rollbackId, CancellationToken.None);
             if (!result.Success) return SaveState(stored, SettingsOperationState.RecoveryRequired, "settings.rollback.outcome_unknown").Operation;
             var observed = await time.ReadAsync(CancellationToken.None);
             return SaveState(stored, observed.TimeZoneId == stored.OriginalTimeZone ? SettingsOperationState.RolledBack : SettingsOperationState.RecoveryRequired,

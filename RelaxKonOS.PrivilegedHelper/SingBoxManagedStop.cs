@@ -25,7 +25,7 @@ internal static class SingBoxManagedStop
             throw new RuntimePolicyException("runtime.stop_not_verified");
         // Preserve all pending checkpoints, snapshots and receipts. A stop is not a recovery success.
         var pending = state.Pending is not null || state.ProxyPublicationUnresolved;
-        return new(true, state.Active is not null, false, pending,
+        return new ProxyServerStatus(true, state.Active is not null, false, pending,
             state.Active?.MeasuredVersion, state.ConfigurationIdentity, false,
             pending ? "proxy_server.recovery_required" : null, BootEnabled: after.BootEnabled);
     }

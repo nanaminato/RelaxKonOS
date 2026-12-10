@@ -68,7 +68,7 @@ internal sealed class LinuxMihomoTunDescriptor : IDisposable
             var index = InterfaceNameToIndex(name);
             if (terminator < 0 || Encoding.ASCII.GetString(request, 0, terminator) != name || index == 0)
                 throw new RuntimePolicyException("runtime.network_device_identity_unknown");
-            return new(handle, operationId, name, index);
+            return new LinuxMihomoTunDescriptor(handle, operationId, name, index);
         }
         catch
         {
@@ -170,7 +170,7 @@ internal sealed class LinuxMihomoTunDescriptor : IDisposable
         var buffer = Marshal.AllocHGlobal(AlignedPayloadSize + vectorSize + controlSize);
         var vector = buffer + AlignedPayloadSize;
         Marshal.StructureToPtr(new IoVector(buffer, PayloadSize), vector, false);
-        message = new() { Vector = vector, VectorCount = 1, Control = vector + vectorSize, ControlLength = (nuint)controlSize };
+        message = new MessageHeader { Vector = vector, VectorCount = 1, Control = vector + vectorSize, ControlLength = (nuint)controlSize };
         return buffer;
     }
 

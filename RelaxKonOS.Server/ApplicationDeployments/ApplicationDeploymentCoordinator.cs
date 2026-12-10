@@ -68,7 +68,7 @@ internal sealed class ApplicationDeploymentCoordinator(
                     TaskCompletionSource? receipt = null;
                     if (request.ManagedComposeInstall)
                     {
-                        receipt = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                        receipt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                         pendingInstallReceipts[entry.Operation.OperationId] = receipt;
                     }
                     cancellations[entry.Operation.OperationId] = cancellation;
@@ -333,13 +333,13 @@ internal sealed class ApplicationDeploymentCoordinator(
                 try { recovery = await service.RecoverAsync(entry.Operation, cancellationToken); }
                 catch
                 {
-                    recovery = new(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted,
+                    recovery = new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted,
                         ApplicationDeploymentProblemCodes.RecoveryUnknown);
                 }
             }
             if (recovery.State is not (DeploymentOperationState.Succeeded or DeploymentOperationState.Failed
                 or DeploymentOperationState.Interrupted))
-                recovery = new(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted,
+                recovery = new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted,
                     ApplicationDeploymentProblemCodes.RecoveryUnknown);
 
             Complete(entry.Operation.OperationId, recovery.State, recovery.ProblemCode, recovery.RecoveryProblemCode);

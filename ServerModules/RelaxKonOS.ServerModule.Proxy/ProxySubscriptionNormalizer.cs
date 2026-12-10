@@ -23,16 +23,16 @@ public sealed class ProxySubscriptionNormalizer : IProxySubscriptionNormalizer
             {
                 var read = await stream.ReadAsync(bytes.AsMemory(0, 16_384), cancellationToken);
                 if (read == 0) break;
-                if (buffer.Length + read > ProxySubscriptionBody.MaximumBytes) return new(null, 0, TooLarge: true);
+                if (buffer.Length + read > ProxySubscriptionBody.MaximumBytes) return new ProxySubscriptionBody(null, 0, TooLarge: true);
                 buffer.Write(bytes, 0, read);
             }
             var length = (int)buffer.Length;
             string content;
             try { content = StrictUtf8.GetString(buffer.GetBuffer(), 0, length); }
-            catch (DecoderFallbackException) { return new(null, length); }
-            if (string.IsNullOrWhiteSpace(content) || content.IndexOf('\0') >= 0) return new(null, length);
+            catch (DecoderFallbackException) { return new ProxySubscriptionBody(null, length); }
+            if (string.IsNullOrWhiteSpace(content) || content.IndexOf('\0') >= 0) return new ProxySubscriptionBody(null, length);
             cancellationToken.ThrowIfCancellationRequested();
-            return new(Normalize(content), length);
+            return new ProxySubscriptionBody(Normalize(content), length);
         }
         finally { ArrayPool<byte>.Shared.Return(bytes, clearArray: true); }
     }

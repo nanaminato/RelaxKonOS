@@ -32,7 +32,7 @@ public sealed class DockerEngineControlService(
             {
                 logger.LogWarning("The Docker engine status could not be read after an engine action. Action={Action}", DockerEngineActionRoutes.Segment(action));
             }
-            return new(result.Success, result.Success ? string.Empty : result.ProblemCode, status);
+            return new DockerEngineControlResult(result.Success, result.Success ? string.Empty : result.ProblemCode, status);
         }
     }
 }

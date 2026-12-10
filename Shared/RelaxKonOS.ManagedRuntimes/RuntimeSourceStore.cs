@@ -99,7 +99,7 @@ public sealed class RuntimeSourceStore(string directory, Action<string> protectD
             || !RuntimeArchiveRules.Valid(release.Artifact)
             || !RuntimeJson.Serialize(release.Artifact).AsSpan().SequenceEqual(RuntimeJson.Serialize(artifacts[0].Artifact)))
             throw new RuntimePolicyException("runtime.source_state_invalid");
-        return new(state.Source, artifacts[0], cached.Catalog.Revision, release);
+        return new AuthorizedRuntimeRelease(state.Source, artifacts[0], cached.Catalog.Revision, release);
     }
 
     private FileStream Lock()

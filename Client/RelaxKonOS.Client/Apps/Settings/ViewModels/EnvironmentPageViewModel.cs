@@ -189,7 +189,7 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
     {
         if (!IsWindowsEnvironment || variable is null) return;
         if (RequestEnvironmentDeletionConfirmationAsync is null || !await RequestEnvironmentDeletionConfirmationAsync(scope, variable)) return;
-        await ApplyEnvironmentMutationAsync(scope, new(variable.Name, EnvironmentMutationKind.Delete), ct);
+        await ApplyEnvironmentMutationAsync(scope, new EnvironmentMutation(variable.Name, EnvironmentMutationKind.Delete), ct);
     });
 
     private async Task ApplyEnvironmentMutationAsync(SettingsScope scope, EnvironmentMutation mutation, CancellationToken ct)
@@ -199,7 +199,7 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
         var change = new EnvironmentChangeSet([mutation], ConfirmHighImpact: true);
         if (EnvironmentValidation.Validate(change, windows: true) is { } error) throw new InvalidOperationException(error);
         var connection = Connection();
-        var plan = await _service.PreviewAsync(connection, new(scope, baseline.Revision, Guid.NewGuid().ToString("N"), change), ct);
+        var plan = await _service.PreviewAsync(connection, new EnvironmentPreviewRequest(scope, baseline.Revision, Guid.NewGuid().ToString("N"), change), ct);
         ct.ThrowIfCancellationRequested();
         _submitted = true;
         try
@@ -222,7 +222,7 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
     {
         if (IsWindowsEnvironment || SelectedVariable is not { } variable || RequestEnvironmentDeletionConfirmationAsync is null
             || !await RequestEnvironmentDeletionConfirmationAsync(Scope, variable)) return;
-        Stage(new(variable.Name, EnvironmentMutationKind.Delete));
+        Stage(new EnvironmentMutation(variable.Name, EnvironmentMutationKind.Delete));
         ct.ThrowIfCancellationRequested();
     });
     private Task EditBatchVariableAsync(EnvironmentVariable? variable) => RunAsync(async ct =>
@@ -233,19 +233,19 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
         ct.ThrowIfCancellationRequested();
     });
     [RelayCommand(CanExecute = nameof(CanEdit))]
-    private void StageSet() => Stage(new(VariableName, EnvironmentMutationKind.Set, VariableValue,
+    private void StageSet() => Stage(new EnvironmentMutation(VariableName, EnvironmentMutationKind.Set, VariableValue,
         ExpandString ? EnvironmentValueKind.ExpandString : EnvironmentValueKind.String));
     [RelayCommand(CanExecute = nameof(CanEdit))]
-    private void StageDelete() => Stage(new(VariableName, EnvironmentMutationKind.Delete));
+    private void StageDelete() => Stage(new EnvironmentMutation(VariableName, EnvironmentMutationKind.Delete));
     private void Stage(EnvironmentMutation mutation)
     {
         var windows = !_snapshot!.CaseSensitiveNames;
         // Each staged mutation is validated immediately; the complete batch is validated again when applied.
-        if (EnvironmentValidation.Validate(new(new[] { mutation }, true), windows) is { } error)
+        if (EnvironmentValidation.Validate(new EnvironmentChangeSet(new[] { mutation }, true), windows) is { } error)
         { ProblemCode = error; return; }
         var comparison = windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var next = _draft.Where(item => !item.Name.Equals(mutation.Name, comparison)).Append(mutation).ToArray();
-        if (EnvironmentValidation.Validate(new(next, true), windows) is { } batchError) { ProblemCode = batchError; return; }
+        if (EnvironmentValidation.Validate(new EnvironmentChangeSet(next, true), windows) is { } batchError) { ProblemCode = batchError; return; }
         _draft.Clear(); _draft.AddRange(next); ProblemCode = "";
         RefreshDraft();
         VariableValue = ""; Update();
@@ -261,7 +261,7 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
                 || !await Authorize(connection, Scope, HostElevationCapability.HostEnvironmentChange, ct)) return;
             var change = new EnvironmentChangeSet(_draft.ToArray(), ConfirmHighImpact: true);
             if (EnvironmentValidation.Validate(change, !_snapshot!.CaseSensitiveNames) is { } error) throw new InvalidOperationException(error);
-            var plan = await _service.PreviewAsync(connection, new(Scope, _snapshot.Revision, Guid.NewGuid().ToString("N"), change), ct);
+            var plan = await _service.PreviewAsync(connection, new EnvironmentPreviewRequest(Scope, _snapshot.Revision, Guid.NewGuid().ToString("N"), change), ct);
             ct.ThrowIfCancellationRequested();
             _submitted = true;
             try
@@ -333,7 +333,7 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
     private void SessionChanged(object? sender, AuthSessionStateChangedEventArgs args) => Dispatcher.UIThread.Post(() =>
     {
         if (_disposed || _connection is null || _service.IsCurrent(_connection)) return;
-        _lifetime.Cancel(); _lifetime.Dispose(); _lifetime = new(); _connection = null; Clear();
+        _lifetime.Cancel(); _lifetime.Dispose(); _lifetime = new CancellationTokenSource(); _connection = null; Clear();
     });
     protected override void DisposeCore()
     { _disposed = true; _lifetime.Cancel(); _lifetime.Dispose(); _session.StateChanged -= SessionChanged; Clear(); }

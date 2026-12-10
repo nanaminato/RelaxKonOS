@@ -19,7 +19,7 @@ public sealed class RuntimeAuthorizationServer<T> : IAsyncDisposable where T : c
     {
         if (operationId == Guid.Empty || !RuntimeValidation.Identifier(T.RuntimeId))
             throw new ArgumentException("An operation and runtime identity are required.", nameof(operationId));
-        Channel = new(Guid.NewGuid(), operationId, T.RuntimeId, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
+        Channel = new RuntimeAuthorizationChannel(Guid.NewGuid(), operationId, T.RuntimeId, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
         // Create the first listener before the descriptor can be handed to Helper.
         var first = CreatePipe();
         serving = ServeAsync(first, read);
@@ -56,9 +56,9 @@ public sealed class RuntimeAuthorizationServer<T> : IAsyncDisposable where T : c
                             || !acceptedNonces.Add(request.Nonce) || acceptedNonces.Count > 1024)
                             throw new RuntimePolicyException("runtime.authorization_unavailable");
                         RuntimeAuthorizationWire.Content<T> content;
-                        try { content = new(await read(deadline.Token), null); }
-                        catch (RuntimePolicyException ex) { content = new(null, RuntimeAuthorizationWire.PublicProblem(ex.ProblemCode)); }
-                        catch (Exception) when (!stopped.IsCancellationRequested) { content = new(null, "runtime.authorization_unavailable"); }
+                        try { content = new RuntimeAuthorizationWire.Content<T>(await read(deadline.Token), null); }
+                        catch (RuntimePolicyException ex) { content = new RuntimeAuthorizationWire.Content<T>(null, RuntimeAuthorizationWire.PublicProblem(ex.ProblemCode)); }
+                        catch (Exception) when (!stopped.IsCancellationRequested) { content = new RuntimeAuthorizationWire.Content<T>(null, "runtime.authorization_unavailable"); }
                         var bytes = JsonSerializer.SerializeToUtf8Bytes(content);
                         var response = new RuntimeAuthorizationWire.Response(Convert.ToBase64String(bytes),
                             RuntimeAuthorizationWire.Proof(Channel, "server", request.Nonce, bytes));

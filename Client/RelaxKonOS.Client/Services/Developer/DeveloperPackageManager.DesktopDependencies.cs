@@ -1,6 +1,7 @@
 using System.Text.Json;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.Modules;
+using RelaxKonOS.Protocol.Common;
 
 namespace RelaxKonOS.Client.Services.Developer;
 
@@ -28,7 +29,7 @@ public sealed partial class DeveloperPackageManager
 
     // Called by the joint installer while the package mutation lock is held, before sending PUT.
     internal Task QueueUncommittedDesktopDependencyAsync(string appId, AppDeploymentReceipt receipt, CancellationToken ct) =>
-        WritePendingDesktopReleaseAsync(new(appId, null, receipt), ct);
+        WritePendingDesktopReleaseAsync(new PendingDesktopRelease(appId, null, receipt), ct);
 
     private Task WritePendingDesktopReleaseAsync(PendingDesktopRelease pending, CancellationToken ct) =>
         _drive.WriteJsonAtomicallyAsync(_drive.ResolveUnder(DesktopReleaseDirectory, pending.Receipt.PlanId.ToString("N") + ".json"),
@@ -52,7 +53,7 @@ public sealed partial class DeveloperPackageManager
         await client.ReadAsync(cancellationToken);
         await QueueUncommittedDesktopDependencyAsync(record.Id, receipt, cancellationToken);
         await client.RegisterDesktopDependencyAsync(receipt.PlanId,
-            new(dependency.ServerIdentity, record.Id, dependency.RequiredModules), cancellationToken);
+            new ServerDesktopDependencyRequest(dependency.ServerIdentity, record.Id, dependency.RequiredModules), cancellationToken);
     }
 
     private async Task RetryDesktopDependencyReleasesAsync()

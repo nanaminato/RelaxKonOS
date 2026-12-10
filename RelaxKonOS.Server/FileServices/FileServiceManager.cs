@@ -21,7 +21,7 @@ public sealed class FileServiceManager(IFileServiceProviderResolver resolver) : 
     public FileServiceConnectionInfoDto GetConnectionInfo()
     {
         var host = Environment.MachineName;
-        return new(host, 445, $@"\\{host}\", $"smb://{host}/");
+        return new FileServiceConnectionInfoDto(host, 445, $@"\\{host}\", $"smb://{host}/");
     }
     private async Task<FileServiceOperationResultDto> Mutate(Func<IFileServiceProvider, Task<FileServiceOperationResultDto>> action, CancellationToken ct)
     {

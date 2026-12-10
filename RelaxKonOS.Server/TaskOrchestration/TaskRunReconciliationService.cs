@@ -47,6 +47,6 @@ public sealed class TaskRunReconciliationService(TaskPlanStore store, ITaskRecon
         try { snapshot = await domain.ObserveAsync(operation.OperationId, ct); }
         catch (RuntimeLifecycleException) { snapshot = null; }
         ct.ThrowIfCancellationRequested();
-        return store.RecordReconciliation(runId, subject, new(stepId, operation, snapshot), run.Revision);
+        return store.RecordReconciliation(runId, subject, new TaskReconciliationEvidence(stepId, operation, snapshot), run.Revision);
     }
 }

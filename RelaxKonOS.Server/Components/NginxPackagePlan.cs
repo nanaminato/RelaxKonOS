@@ -17,7 +17,7 @@ public static class NginxPackagePlan
             : resolution.InstalledVersion is null ? RuntimeOwnership.Absent : RuntimeOwnership.External;
         var target = new RuntimeTarget("linux", hostArchitecture ?? "unknown", resolution.Candidate?.Suite, null,
             RuntimeInstallMode.SystemPackage, "systemd");
-        return new(ComponentId, hostId, ComponentRevision.Of(resolution.InstalledVersion, resolution.Candidate?.Version,
+        return new ComponentState(ComponentId, hostId, ComponentRevision.Of(resolution.InstalledVersion, resolution.Candidate?.Version,
             resolution.Candidate?.Sha256, managed ? "managed" : "unmanaged",
                 resolution.RecoveryRequired.ToString(), resolution.CommittedOperationId?.ToString()),
             ownership, ComponentSourceMode.SystemPackage, target, resolution.InstalledVersion, RecoveryRequired: resolution.RecoveryRequired);
@@ -45,18 +45,18 @@ public static class NginxPackagePlan
             case RuntimeChange.Uninstall:
             {
                 if (!executionAvailable) problems.Add(ComponentProblemCodes.ExecutionUnavailable);
-                return new(request, state, new(ComponentSourceMode.SystemPackage, null, null, InstalledPackage: resolution.InstalledPackage), problems, []);
+                return new ComponentPlanResult(request, state, new ComponentFrozenTarget(ComponentSourceMode.SystemPackage, null, null, InstalledPackage: resolution.InstalledPackage), problems, []);
             }
             case RuntimeChange.Update when !resolution.UpdateAvailable:
                 problems.Add(resolution.CandidateVersion is null ? ComponentProblemCodes.PackageUnresolved : ComponentProblemCodes.PackageNoUpdate);
-                return new(request, state, null, problems, []);
+                return new ComponentPlanResult(request, state, null, problems, []);
         }
 
         var candidate = resolution.Candidate;
         if (candidate is null)
         {
             problems.Add(ComponentProblemCodes.PackageUnresolved);
-            return new(request, state, null, problems, []);
+            return new ComponentPlanResult(request, state, null, problems, []);
         }
         if (!string.IsNullOrWhiteSpace(request.RequestedVersion)
             && !string.Equals(request.RequestedVersion, candidate.Version, StringComparison.Ordinal))
@@ -65,7 +65,7 @@ public static class NginxPackagePlan
         // the installed identity.
         if (!executionAvailable || request.Change is not (RuntimeChange.Install or RuntimeChange.Update))
             problems.Add(ComponentProblemCodes.ExecutionUnavailable);
-        return new(request, state, ComponentFrozenTarget.FromPackage(candidate) with { InstalledPackage = resolution.InstalledPackage }, problems, []);
+        return new ComponentPlanResult(request, state, ComponentFrozenTarget.FromPackage(candidate) with { InstalledPackage = resolution.InstalledPackage }, problems, []);
     }
 
     public static string? HostArchitecture() => System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch

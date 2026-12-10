@@ -140,11 +140,11 @@ internal sealed class ApplicationDeploymentOperationStore
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
 
             var entry = new DeploymentEntry(
-                new(Guid.NewGuid(), applicationId, applicationName, kind, null, null,
+                new DeploymentOperationDto(Guid.NewGuid(), applicationId, applicationName, kind, null, null,
                     DeploymentOperationState.Queued, DeploymentStage.Queued, null, null, null,
                     actorReference, DateTimeOffset.UtcNow, null, null, true),
                 actorReference, keyReference, requestReference, locks);
-            Commit(new([.. ledger.Entries, entry], [.. ledger.Audit, Audit(entry, "created")]));
+            Commit(new Ledger([.. ledger.Entries, entry], [.. ledger.Audit, Audit(entry, "created")]));
             created = true;
             return entry;
         }
@@ -171,7 +171,7 @@ internal sealed class ApplicationDeploymentOperationStore
             var audit = after.Operation.State != before.Operation.State
                 || after.Operation.Stage != before.Operation.Stage
                 || eventName is "cancel-requested" or "recovered" or "completed" or "failed";
-            Commit(new(
+            Commit(new Ledger(
                 [.. ledger.Entries.Select(x => x.Operation.OperationId == operationId ? after : x)],
                 audit ? [.. ledger.Audit, Audit(after, eventName)] : ledger.Audit));
             return after.Operation;
@@ -228,7 +228,7 @@ internal sealed class ApplicationDeploymentOperationStore
     private void SaveComposeEntry(DeploymentEntry entry, string eventName)
     {
         if (!Valid(entry)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
-        Commit(new([.. ledger.Entries.Select(prior => prior.Operation.OperationId == entry.Operation.OperationId ? entry : prior)],
+        Commit(new Ledger([.. ledger.Entries.Select(prior => prior.Operation.OperationId == entry.Operation.OperationId ? entry : prior)],
             [.. ledger.Audit, Audit(entry, eventName)]));
     }
 
@@ -293,7 +293,7 @@ internal sealed class ApplicationDeploymentOperationStore
         var audit = next.Audit.Where(x => identifiers.Contains(x.OperationId)).ToArray();
         if (audit.Length > RetainedAuditRecords)
             audit = [.. audit.OrderByDescending(x => x.At).Take(RetainedAuditRecords).OrderBy(x => x.At)];
-        return new(entries, audit);
+        return new Ledger(entries, audit);
     }
 
     internal bool HasUnresolvedOutcome(Guid applicationId) => Read().Any(x =>

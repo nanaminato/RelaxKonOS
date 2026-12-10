@@ -28,7 +28,7 @@ public sealed class ServerRuntimeRegistryClient(HttpClient http, IAuthSession se
     public async Task<RegistryEntryDto> SaveAsync(PutRegistryEntryRequest request, CancellationToken ct = default)
     {
         if (request.Scope != RegistryScope.Server || request.Path != "Server\\Runtime" || request.ExpectedRevision is null) throw new InvalidOperationException("Invalid server runtime target.");
-        var saved = await SendAsync(HttpMethod.Put, new(instanceId, request.Name, request.Value, request.ExpectedRevision.Value), ct);
+        var saved = await SendAsync(HttpMethod.Put, new PutServerRuntimeFieldRequest(instanceId, request.Name, request.Value, request.ExpectedRevision.Value), ct);
         return Fields(saved).Single(field => field.Name == request.Name);
     }
     private Task<ServerRuntimeSnapshot> SendAsync(HttpMethod method, PutServerRuntimeFieldRequest? body, CancellationToken ct) =>
@@ -42,7 +42,7 @@ public sealed class ServerRuntimeRegistryClient(HttpClient http, IAuthSession se
             using var response = await http.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode)
                 throw new RelaxKonOSAuthException(await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default, ct)
-                    ?? new("about:blank", "Server settings", (int)response.StatusCode, null, null));
+                    ?? new ProblemDetails("about:blank", "Server settings", (int)response.StatusCode, null, null));
             return await response.Content.ReadFromJsonAsync<ServerRuntimeSnapshot>(RelaxKonOSJsonOptions.Default, ct)
                 ?? throw new InvalidOperationException("Missing server runtime settings.");
         }, ct);
@@ -57,8 +57,8 @@ public sealed class ServerRuntimeRegistryClient(HttpClient http, IAuthSession se
             return new RegistryEntryDto(RegistryScope.Server, "Server\\Runtime", property.Name, boolean ? RegistryValueType.Boolean : RegistryValueType.Number, property.Value.Clone(), snapshot.Revision,
                 RegistryEntryState.Synced, snapshot.UpdatedAt, snapshot.UpdatedAt, RegistryApplyMode.Immediate, null, null, null)
             {
-                Address = new(new Uri(_origin!).GetLeftPart(UriPartial.Authority), null, RegistryScope.Server, snapshot.InstanceId, "Server\\Runtime"),
-                Schema = new(property.Name, true, false, false, defaults.GetProperty(property.Name).Clone())
+                Address = new RegistryAddress(new Uri(_origin!).GetLeftPart(UriPartial.Authority), null, RegistryScope.Server, snapshot.InstanceId, "Server\\Runtime"),
+                Schema = new RegistryValueSchemaDto(property.Name, true, false, false, defaults.GetProperty(property.Name).Clone())
                 { Editor = boolean ? RegistryEditorKind.Boolean : RegistryEditorKind.Integer, Minimum = boolean ? null : bounds.Item1, Maximum = boolean ? null : bounds.Item2 },
             };
         }).ToArray();

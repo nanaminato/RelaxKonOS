@@ -25,11 +25,11 @@ public sealed class SettingsCatalog(PrivilegedHelperOptions helper, IHostElevati
         var capability = !OperatingSystem.IsLinux() && !OperatingSystem.IsWindows()
             ? new SettingsCapability(SettingsCapabilityState.PlatformUnsupported, "settings.time.platform_unsupported")
             : OperatingSystem.IsLinux() && (string.IsNullOrWhiteSpace(helper.HelperPath) || !File.Exists(helper.HelperPath))
-                ? new(SettingsCapabilityState.HelperUnavailable, "settings.helper.not_installed")
+                ? new SettingsCapability(SettingsCapabilityState.HelperUnavailable, "settings.helper.not_installed")
                 : !grants.IsGranted(principal, HostElevationCapability.HostTimeChange, SettingsOperationCoordinator.TimeResource)
-                    ? new(SettingsCapabilityState.ElevationRequired, "settings.elevation_required")
-                    : new(SettingsCapabilityState.Available);
-        items.Add(new("host.time.zone", "time-language", "settings.time_zone", "settings.host_time.scope",
+                    ? new SettingsCapability(SettingsCapabilityState.ElevationRequired, "settings.elevation_required")
+                    : new SettingsCapability(SettingsCapabilityState.Available);
+        items.Add(new SettingDescriptor("host.time.zone", "time-language", "settings.time_zone", "settings.host_time.scope",
             "relaxkonos://settings/time-language", SettingsScope.HostMachine, "timeZoneId", capability,
             SettingsEffectiveState.Immediate, ["timezone", "time zone", "时区", "タイムゾーン"]));
         // The platform decides the effective state and the name limit; discovery only reports what the
@@ -37,23 +37,23 @@ public sealed class SettingsCatalog(PrivilegedHelperOptions helper, IHostElevati
         var identityCapability = !OperatingSystem.IsLinux() && !OperatingSystem.IsWindows()
             ? new SettingsCapability(SettingsCapabilityState.PlatformUnsupported, "settings.identity.platform_unsupported")
             : OperatingSystem.IsLinux() && (string.IsNullOrWhiteSpace(helper.HelperPath) || !File.Exists(helper.HelperPath))
-                ? new(SettingsCapabilityState.HelperUnavailable, "settings.helper.not_installed")
+                ? new SettingsCapability(SettingsCapabilityState.HelperUnavailable, "settings.helper.not_installed")
                 : !grants.IsGranted(principal, HostElevationCapability.HostIdentityChange, HostIdentityOperationCoordinator.IdentityResource)
-                    ? new(SettingsCapabilityState.ElevationRequired, "settings.elevation_required")
-                    : new(SettingsCapabilityState.Available);
-        items.Add(new("host.identity.hostname", "system", "settings.hostname", "settings.hostname.scope",
+                    ? new SettingsCapability(SettingsCapabilityState.ElevationRequired, "settings.elevation_required")
+                    : new SettingsCapability(SettingsCapabilityState.Available);
+        items.Add(new SettingDescriptor("host.identity.hostname", "system", "settings.hostname", "settings.hostname.scope",
             "relaxkonos://settings/system", SettingsScope.HostMachine, "hostName", identityCapability,
             OperatingSystem.IsWindows() ? SettingsEffectiveState.HostRestart : SettingsEffectiveState.Immediate,
             ["hostname", "computer name", "主机名", "计算机名", "ホスト名", "コンピューター名"]));
-        items.Add(new("host.network.adapters", "network", "settings.network.adapters", "settings.network.remote_scope",
+        items.Add(new SettingDescriptor("host.network.adapters", "network", "settings.network.adapters", "settings.network.remote_scope",
             "relaxkonos://settings/network", SettingsScope.HostMachine, "networkAdapter",
-            new(grants.IsGranted(principal, HostElevationCapability.HostNetworkChange, HostNetworkService.Resource)
+            new SettingsCapability(grants.IsGranted(principal, HostElevationCapability.HostNetworkChange, HostNetworkService.Resource)
                 ? SettingsCapabilityState.Available : SettingsCapabilityState.ElevationRequired),
             SettingsEffectiveState.Immediate, ["ethernet", "wifi", "dhcp", "dns", "ip", "以太网", "无线", "网卡"]));
-        return new(items, DateTimeOffset.UtcNow);
+        return new SettingsCatalogSnapshot(items, DateTimeOffset.UtcNow);
     }
 
     private static SettingDescriptor Workspace(string id, string route, string title, string description, string type, string[] keywords) =>
         new(id, route, title, description, "relaxkonos://settings/" + route, SettingsScope.Workspace, type,
-            new(SettingsCapabilityState.Available), SettingsEffectiveState.Immediate, keywords);
+            new SettingsCapability(SettingsCapabilityState.Available), SettingsEffectiveState.Immediate, keywords);
 }

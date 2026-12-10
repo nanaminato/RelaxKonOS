@@ -33,11 +33,11 @@ public sealed class MihomoEngine(
     {
         var tunState = recovery.RecoveryRequired ? ProxyTunState.Recovering : tunEnabled ? ProxyTunState.Enabled : ProxyTunState.Disabled;
         if (recovery.RecoveryRequired)
-            return new(reachable.Succeeded ? ProxyRuntimeState.Running : ProxyRuntimeState.Degraded, tunState,
+            return new ProxyHealthDto(reachable.Succeeded ? ProxyRuntimeState.Running : ProxyRuntimeState.Degraded, tunState,
                 ProxyHealthState.RecoveryRequired, reachable.Succeeded, reachable.Succeeded, false, ProxyProblemCodes.RecoveryRequired);
         return reachable.Succeeded
-            ? new(ProxyRuntimeState.Running, tunState, ProxyHealthState.Healthy, true, true, true)
-            : new(ProxyRuntimeState.Degraded, tunState, ProxyHealthState.Degraded, false, false, false, reachable.ProblemCode);
+            ? new ProxyHealthDto(ProxyRuntimeState.Running, tunState, ProxyHealthState.Healthy, true, true, true)
+            : new ProxyHealthDto(ProxyRuntimeState.Degraded, tunState, ProxyHealthState.Degraded, false, false, false, reachable.ProblemCode);
     }
 
     public Task<string?> ValidateConfigurationAsync(string configurationPath, CancellationToken cancellationToken) => validator.ValidateAsync(configurationPath, cancellationToken);

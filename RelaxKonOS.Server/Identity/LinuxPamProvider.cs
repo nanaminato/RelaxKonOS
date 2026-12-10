@@ -39,7 +39,7 @@ public sealed class LinuxPamProvider(IPrivilegedOperationTransport? helper = nul
             PrivilegedOperationResult result;
             try
             {
-                result = helper.ExecuteAsync(new(PrivilegedOperationKind.AuthenticateSystemUser,
+                result = helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.AuthenticateSystemUser,
                     SystemAuthenticationUsername: username, SystemAuthenticationPassword: password), CancellationToken.None)
                     .GetAwaiter().GetResult();
             }
@@ -97,20 +97,20 @@ public sealed class LinuxPamProvider(IPrivilegedOperationTransport? helper = nul
 
     public IdentityLookup Lookup(string identifier)
     {
-        try { return new(IdentityLookupStatus.Found, GetUserInfo(identifier)); }
-        catch (KeyNotFoundException) { return new(IdentityLookupStatus.NotFound); }
-        catch { return new(IdentityLookupStatus.Unavailable); }
+        try { return new IdentityLookup(IdentityLookupStatus.Found, GetUserInfo(identifier)); }
+        catch (KeyNotFoundException) { return new IdentityLookup(IdentityLookupStatus.NotFound); }
+        catch { return new IdentityLookup(IdentityLookupStatus.Unavailable); }
     }
 
     public IdentityLookup LookupIdentity(string identity)
     {
-        if (!uint.TryParse(identity, out var uid)) return new(IdentityLookupStatus.Unavailable);
+        if (!uint.TryParse(identity, out var uid)) return new IdentityLookup(IdentityLookupStatus.Unavailable);
         var buffer = Marshal.AllocHGlobal(1_048_576);
         try
         {
             var error = getpwuid_r(uid, out var entry, buffer, 1_048_576, out var found);
-            if (error != 0) return new(IdentityLookupStatus.Unavailable);
-            if (found == IntPtr.Zero) return new(IdentityLookupStatus.NotFound);
+            if (error != 0) return new IdentityLookup(IdentityLookupStatus.Unavailable);
+            if (found == IntPtr.Zero) return new IdentityLookup(IdentityLookupStatus.NotFound);
             return Lookup(Utf8(entry.Name)!);
         }
         finally { Marshal.FreeHGlobal(buffer); }

@@ -52,7 +52,7 @@ internal class WebServerModule : IServerModule, IServerModuleDeactivationGuard, 
         IReadOnlyList<RelaxKonOS.Protocol.WebsitePublishing.WebsitePublicationOperationDto> pending;
         IReadOnlyList<RelaxKonOS.Protocol.WebServers.WebServerOperationDto> operations;
         if (services.GetService<RelaxKonOS.Server.Residency.ModuleResidencyCoordinator>()?.HasBackgroundWork(Id) == true)
-            return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new(Id, "Website publication execution or cleanup remains owned in this process.")]);
+            return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new ServerModuleOrphanedWork(Id, "Website publication execution or cleanup remains owned in this process.")]);
         try
         {
             // The module's own registration is absent while it is disabled, so the ledger is opened
@@ -64,8 +64,8 @@ internal class WebServerModule : IServerModule, IServerModuleDeactivationGuard, 
         {
             return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>(
             [
-                new(Id, $"the website publication ledger cannot be read ({exception.GetType().Name}); "
-                    + "its state must be established before this module can stay disabled."),
+                new ServerModuleOrphanedWork(Id, $"the website publication ledger cannot be read ({exception.GetType().Name}); "
+                                                 + "its state must be established before this module can stay disabled."),
             ]);
         }
 

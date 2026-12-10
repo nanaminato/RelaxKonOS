@@ -5,12 +5,12 @@ public readonly struct SquidMessage(Func<string>? resolve)
     public bool IsEmpty => resolve is null;
 
     public static SquidMessage Literal(string? text) =>
-        string.IsNullOrEmpty(text) ? default : new(() => text);
+        string.IsNullOrEmpty(text) ? default : new SquidMessage(() => text);
 
     public static SquidMessage Join(string separator, IEnumerable<SquidMessage> parts)
     {
         var messages = parts.ToArray();
-        return new(() => string.Join(separator, messages.Select(part => part.Resolve())));
+        return new SquidMessage(() => string.Join(separator, messages.Select(part => part.Resolve())));
     }
 
     public string Resolve() => resolve?.Invoke() ?? string.Empty;

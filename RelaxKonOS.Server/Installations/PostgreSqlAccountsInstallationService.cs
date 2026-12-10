@@ -37,26 +37,26 @@ public sealed class PostgreSqlAccountsInstallationService(IPrivilegedOperationTr
                 var password = credentials.Read(value, command.InstanceId, command.CredentialReference is not null ? actor : null);
                 var old = command.Action == PostgreSqlAccountAction.ChangePassword && current is not null
                     ? credentials.Read(current.CredentialReference, command.InstanceId) : null;
-                secrets = new(password, old);
+                secrets = new PostgreSqlSecrets(password, old);
             }
         }
         else if (request.RecoverOperationId is null) throw new InstallationException("database.request_invalid");
-        await progress.ReportAsync(new(InstallationStage.Configuring, Cancellable: false), ct);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.Configuring, Cancellable: false), ct);
         var original = request.RecoverOperationId ?? progress.OperationId;
-        await helper.ExecuteAsync(new(request.RecoverOperationId is null ? PrivilegedOperationKind.PostgreSqlExecute : PrivilegedOperationKind.PostgreSqlRecover,
+        await helper.ExecuteAsync(new PrivilegedOperationRequest(request.RecoverOperationId is null ? PrivilegedOperationKind.PostgreSqlExecute : PrivilegedOperationKind.PostgreSqlRecover,
             OperationId: progress.OperationId, PostgreSql: request, PostgreSqlSecrets: secrets), CancellationToken.None);
         var state = await component.ReadAsync(CancellationToken.None, original);
         if (state.CommittedOperationId != original || state.PendingOperationId is not null) throw new InstallationInterruptedException("database.accounts_recovery_required");
-        await progress.ReportAsync(new(InstallationStage.HealthChecking, Cancellable: false), CancellationToken.None);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.HealthChecking, Cancellable: false), CancellationToken.None);
     }
     public override async Task<InstallationRecovery> RecoverAsync(InstallationOperationDto operation, CancellationToken ct)
     {
         try
         {
             var state = await component.ReadAsync(ct, operation.OperationId);
-            return state.CommittedOperationId == operation.OperationId && state.PendingOperationId is null ? new(InstallationOperationState.Succeeded)
-                : new(InstallationOperationState.Interrupted, "database.accounts_recovery_required");
+            return state.CommittedOperationId == operation.OperationId && state.PendingOperationId is null ? new InstallationRecovery(InstallationOperationState.Succeeded)
+                : new InstallationRecovery(InstallationOperationState.Interrupted, "database.accounts_recovery_required");
         }
-        catch (ComponentLifecycleException) { return new(InstallationOperationState.Interrupted, "database.accounts_recovery_required"); }
+        catch (ComponentLifecycleException) { return new InstallationRecovery(InstallationOperationState.Interrupted, "database.accounts_recovery_required"); }
     }
 }

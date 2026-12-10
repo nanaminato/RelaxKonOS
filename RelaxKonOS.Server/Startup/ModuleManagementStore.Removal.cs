@@ -47,7 +47,7 @@ internal sealed partial class ModuleManagementStore
             if (Directory.Exists(source)) Directory.Move(source, Path.Combine(archive, "packages"));
             operation = operation with { State = ServerModuleOperationState.Succeeded,
                 UpdatedAt = DateTimeOffset.UtcNow,
-                ModuleResults = [new(target.ModuleId, true)] };
+                ModuleResults = [new ServerModuleActionResult(target.ModuleId, true)] };
             Commit(_document with { Revision = operation.DesiredRevision, Policies = policies,
                 Operations = _document.Operations.Select(item => item.OperationId == operationId ? operation : item).ToList() });
         }

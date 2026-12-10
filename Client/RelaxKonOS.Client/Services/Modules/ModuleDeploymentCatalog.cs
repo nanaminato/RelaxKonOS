@@ -63,7 +63,7 @@ internal sealed class ModuleDeploymentCatalog(ServerModuleManagementClient clien
                         : package!.Dependencies.Select(ToRequirement);
                     var activationIdentity = signed is null ? module.ArtifactDigest!
                         : Identity(signed.SourceId, signed.ReleaseId, signed.ArtifactSha256);
-                    releases.Add(new(Key(module.Id), activationVersion, activationIdentity, false,
+                    releases.Add(new DeploymentRelease(Key(module.Id), activationVersion, activationIdentity, false,
                         [.. requirements], ObservedCapabilities(module))
                     {
                         ActivationOnly = true,
@@ -89,14 +89,14 @@ internal sealed class ModuleDeploymentCatalog(ServerModuleManagementClient clien
             var dependencies = module.Packaging == "independent"
                 ? package!.Dependencies.Select(ToRequirement)
                 : module.Requires.Select(id => new DeploymentRequirement(Key(id)));
-            releases.Add(new(Key(module.Id), effectiveVersion, identity, true, [..dependencies],
+            releases.Add(new DeploymentRelease(Key(module.Id), effectiveVersion, identity, true, [..dependencies],
                 ObservedCapabilities(module)));
         }
 
         foreach (var entry in store)
         {
             var release = entry.Value;
-            releases.Add(new(Key(release.ModuleId), release.Version, entry.Key, false,
+            releases.Add(new DeploymentRelease(Key(release.ModuleId), release.Version, entry.Key, false,
                 [..release.Dependencies.Select(ToRequirement)], Capabilities(release.Capabilities, release.CapabilityContractVersions))
             {
                 CurrentVersion = modules.SingleOrDefault(item => item.Id == release.ModuleId)?.EffectiveVersion
@@ -104,7 +104,7 @@ internal sealed class ModuleDeploymentCatalog(ServerModuleManagementClient clien
             });
         }
 
-        return new(target, releases.ToImmutable(), store.ToImmutable());
+        return new ModuleDeploymentSnapshot(target, releases.ToImmutable(), store.ToImmutable());
     }
 
     public async Task<DeploymentTarget> ObserveAsync(CancellationToken cancellationToken)
@@ -134,7 +134,7 @@ internal sealed class ModuleDeploymentCatalog(ServerModuleManagementClient clien
             package.ArtifactSha256, package.ManifestSha256, package.Active, package.Quarantined,
             Dependencies = package.Dependencies.OrderBy(dependency => dependency.ModuleId, StringComparer.Ordinal),
         });
-        return new(modules[0].ServiceId!, Digest(new { Modules = state, Packages = packages }), CatalogRevision(sources));
+        return new DeploymentTarget(modules[0].ServiceId!, Digest(new { Modules = state, Packages = packages }), CatalogRevision(sources));
     }
 
     internal static string CatalogRevision(ServerModuleStoreSourcePageDto sources) => Digest(new

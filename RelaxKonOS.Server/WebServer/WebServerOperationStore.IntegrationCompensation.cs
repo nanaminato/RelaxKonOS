@@ -29,7 +29,7 @@ internal sealed partial class WebServerOperationStore
             if (current.Compensation is not null) return current.ToDto();
             if (current != original) return null;
             work.Token.ThrowIfCancellationRequested();
-            var accepted = current with { Compensation = new(Guid.NewGuid(), actor), Stage = "integration-compensation-dispatch" };
+            var accepted = current with { Compensation = new NamedCompensation(Guid.NewGuid(), actor), Stage = "integration-compensation-dispatch" };
             _operations[id] = accepted;
             try { await SaveAsync(CancellationToken.None); }
             catch (Exception error) { work.Fail(error); throw; }

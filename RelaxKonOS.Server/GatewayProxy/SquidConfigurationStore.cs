@@ -26,8 +26,8 @@ public sealed class SquidConfigurationStore(IProxyPlatformPaths paths)
                 throw new InvalidDataException("Invalid Squid configuration revision.");
             return state;
         }
-        catch (FileNotFoundException) { return new(null, 0, null, null, null); }
-        catch (DirectoryNotFoundException) { return new(null, 0, null, null, null); }
+        catch (FileNotFoundException) { return new SquidConfigurationState(null, 0, null, null, null); }
+        catch (DirectoryNotFoundException) { return new SquidConfigurationState(null, 0, null, null, null); }
     }
 
     internal async Task WriteAsync(SquidConfigurationState state, CancellationToken ct)

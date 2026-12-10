@@ -43,10 +43,10 @@ public sealed class LinuxUserExecutionTransport(PrivilegedHelperOptions options,
         if (!WriteSecurityAudit(request, null, ObservabilityOutcome.Started))
         {
             logger.LogError("User-execution Helper operation was not started because security audit persistence is unavailable. Operation={Operation}", request.Operation);
-            return new(false, Error: "security audit is unavailable", ProblemCode: UserExecutionProblemCode.HelperUnavailable);
+            return new UserExecutionResult(false, Error: "security audit is unavailable", ProblemCode: UserExecutionProblemCode.HelperUnavailable);
         }
         if (!OperatingSystem.IsLinux() || string.IsNullOrWhiteSpace(options.HelperPath) || !File.Exists(options.HelperPath))
-            return Complete(request, new(false, Error: "the Linux user-execution Helper is unavailable", ProblemCode: UserExecutionProblemCode.HelperUnavailable));
+            return Complete(request, new UserExecutionResult(false, Error: "the Linux user-execution Helper is unavailable", ProblemCode: UserExecutionProblemCode.HelperUnavailable));
         var start = new ProcessStartInfo(options.SudoPath);
         start.ArgumentList.Add("-n"); start.ArgumentList.Add(options.HelperPath); start.ArgumentList.Add("--user-execution");
         TrustedProcessEnvironment.Apply(start);
@@ -55,7 +55,7 @@ public sealed class LinuxUserExecutionTransport(PrivilegedHelperOptions options,
         try
         {
             using var process = Process.Start(start);
-            if (process is null) return Complete(request, new(false, Error: "user-execution Helper could not be started", ProblemCode: UserExecutionProblemCode.HelperUnavailable));
+            if (process is null) return Complete(request, new UserExecutionResult(false, Error: "user-execution Helper could not be started", ProblemCode: UserExecutionProblemCode.HelperUnavailable));
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(request.Operation == UserExecutionOperationKind.FileExtractArchive
                 ? 600 : Math.Clamp(options.TimeoutSeconds, 1, 600)));
             using var execution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
@@ -70,7 +70,7 @@ public sealed class LinuxUserExecutionTransport(PrivilegedHelperOptions options,
                         return await UserExecutionArchiveStream.ReadAsync(process.StandardOutput.BaseStream, progress, execution.Token);
                     var json = await ReadBoundedTextAsync(process.StandardOutput.BaseStream, UserExecutionProtocol.MaximumResponseBytes, execution.Token);
                     return JsonSerializer.Deserialize<UserExecutionResult>(json, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)
-                        ?? new(false, Error: "user-execution Helper returned no result", ProblemCode: UserExecutionProblemCode.InternalError);
+                        ?? new UserExecutionResult(false, Error: "user-execution Helper returned no result", ProblemCode: UserExecutionProblemCode.InternalError);
                 }
                 var output = ReadResult();
                 var error = DrainDiagnosticsAsync(process.StandardError.BaseStream, execution.Token);
@@ -93,14 +93,14 @@ public sealed class LinuxUserExecutionTransport(PrivilegedHelperOptions options,
             {
                 await KillAsync(process);
                 logger.LogWarning("User-execution Helper timed out. OperationId={OperationId}", request.OperationId);
-                return Complete(request, new(false, Error: "user-execution operation timed out", ProblemCode: UserExecutionProblemCode.TimedOut));
+                return Complete(request, new UserExecutionResult(false, Error: "user-execution operation timed out", ProblemCode: UserExecutionProblemCode.TimedOut));
             }
         }
         catch (Exception exception) when (exception is IOException or JsonException or InvalidOperationException
             or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
         {
             logger.LogWarning(exception, "User-execution Helper transport failed. OperationId={OperationId}", request.OperationId);
-            return Complete(request, new(false, Error: "user-execution Helper transport failed", ProblemCode: UserExecutionProblemCode.HelperUnavailable));
+            return Complete(request, new UserExecutionResult(false, Error: "user-execution Helper transport failed", ProblemCode: UserExecutionProblemCode.HelperUnavailable));
         }
     }
 

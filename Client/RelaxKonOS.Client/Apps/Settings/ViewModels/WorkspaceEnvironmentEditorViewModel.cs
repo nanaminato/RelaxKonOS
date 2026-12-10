@@ -25,7 +25,7 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
     {
         _client = client; _session = session;
         _windows = session.CurrentServer?.Platform == RelaxKonOS.Protocol.Common.HostPlatformKind.Windows;
-        _draft = new(_windows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        _draft = new Dictionary<string, EnvironmentMutation>(_windows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         session.StateChanged += SessionChanged;
     }
 
@@ -67,13 +67,13 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
     });
 
     [RelayCommand(CanExecute = nameof(CanEdit))]
-    private void StageSet() => Stage(new(VariableName, EnvironmentMutationKind.Set, VariableValue,
+    private void StageSet() => Stage(new EnvironmentMutation(VariableName, EnvironmentMutationKind.Set, VariableValue,
         _snapshot?.Variables.FirstOrDefault(value => value.Name.Equals(VariableName, _windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))?.ValueKind ?? EnvironmentValueKind.String));
     [RelayCommand(CanExecute = nameof(CanEdit))]
-    private void StageDelete() => Stage(new(VariableName, EnvironmentMutationKind.Delete));
+    private void StageDelete() => Stage(new EnvironmentMutation(VariableName, EnvironmentMutationKind.Delete));
     private void Stage(EnvironmentMutation mutation)
     {
-        if (EnvironmentValidation.Validate(new([mutation], true), _windows) is { } error)
+        if (EnvironmentValidation.Validate(new EnvironmentChangeSet([mutation], true), _windows) is { } error)
         { Status = LocalizedText.Ref(error); return; }
         _draft[mutation.Name] = mutation;
         ConfirmHighImpact = false;
@@ -87,7 +87,7 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
         Check(connection, ct);
         var changes = _draft.Values.ToArray();
         _uncertain = true;
-        var saved = await _client.SaveAsync(connection, new(_snapshot!.Revision, new(changes, ConfirmHighImpact), PathMode), ct);
+        var saved = await _client.SaveAsync(connection, new WorkspaceEnvironmentUpdate(_snapshot!.Revision, new EnvironmentChangeSet(changes, ConfirmHighImpact), PathMode), ct);
         Check(connection, ct);
         Load(saved);
         Status = LocalizedText.Ref("settings.workspace_environment.saved");

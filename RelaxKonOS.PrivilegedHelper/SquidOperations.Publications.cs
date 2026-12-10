@@ -58,7 +58,7 @@ internal static partial class SquidOperations
         if (File.Exists(PendingPath) || !File.Exists(path)) return UnknownPublication();
         var record = ReadPublication(path, id);
         return record.Receipt is { } receipt && receipt.ObservedHash == await ReadConfigurationHashAsync()
-            ? new(true, SquidPublicationReceipt: receipt) : UnknownPublication();
+            ? new PrivilegedOperationResult(true, SquidPublicationReceipt: receipt) : UnknownPublication();
     }
 
     private static string PublicationPath(Guid id) => Path.Combine(PublicationDirectory, id.ToString("N") + ".json");

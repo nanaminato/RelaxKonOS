@@ -17,8 +17,8 @@ public sealed class UsageMemoryStore
         this.path = path;
         try
         {
-            if (File.Exists(path)) accounts = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(path)) ?? new();
-            if (accounts.Any(x => x.Value is null)) accounts = new();
+            if (File.Exists(path)) accounts = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(path)) ?? new Dictionary<string, Dictionary<string, string>>();
+            if (accounts.Any(x => x.Value is null)) accounts = new Dictionary<string, Dictionary<string, string>>();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
     }
@@ -29,7 +29,7 @@ public sealed class UsageMemoryStore
 
     public UsageMemoryScope Capture(IAuthSession session)
     {
-        lock (gate) return new(this, session, Account(session), session.CurrentWorkspace?.Id, generation);
+        lock (gate) return new UsageMemoryScope(this, session, Account(session), session.CurrentWorkspace?.Id, generation);
     }
 
     public static UsageMemoryScope Capture(RelaxKonOS.AppSDK.AppContext context)
@@ -50,7 +50,7 @@ public sealed class UsageMemoryStore
         lock (gate)
         {
             if (scope.Account is null || scope.Generation != generation || !IsCurrent(scope) || string.IsNullOrWhiteSpace(value)) return;
-            if (!accounts.TryGetValue(scope.Account!, out var values)) accounts[scope.Account!] = values = new();
+            if (!accounts.TryGetValue(scope.Account!, out var values)) accounts[scope.Account!] = values = new Dictionary<string, string>();
             values[key] = value;
             Persist();
         }

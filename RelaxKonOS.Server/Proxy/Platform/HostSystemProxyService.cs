@@ -33,8 +33,8 @@ public sealed class HostSystemProxyService(IPrivilegedOperationTransport transpo
     {
         var options = settings.SystemProxy ?? ProxySystemProxyOptionsDto.Default;
         if (!OperatingSystem.IsLinux() || settings.SystemProxyEnabled && options.UsePac) return null;
-        var result = await transport.ExecuteAsync(new(kind, OperationId: operationId,
-            LinuxSystemProxy: new(settings.SystemProxyEnabled, settings.SystemProxyHost, settings.MixedPort,
+        var result = await transport.ExecuteAsync(new PrivilegedOperationRequest(kind, OperationId: operationId,
+            LinuxSystemProxy: new LinuxSystemProxyConfiguration(settings.SystemProxyEnabled, settings.SystemProxyHost, settings.MixedPort,
                 options.UseDefaultBypass, options.BypassList)), ct);
         return result is { Success: true, LinuxSystemProxyReceipt: { } receipt } && receipt.OperationId == operationId
             ? receipt : null;
@@ -42,10 +42,10 @@ public sealed class HostSystemProxyService(IPrivilegedOperationTransport transpo
 
     public async Task<ProxySystemProxyCapabilities> GetCapabilitiesAsync(CancellationToken cancellationToken)
     {
-        if (OperatingSystem.IsWindows()) return new(Environment.UserInteractive, Environment.UserInteractive, false, Environment.UserInteractive);
-        if (!OperatingSystem.IsLinux()) return new(false, false, false, false);
-        var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.LinuxSystemProxyRead), cancellationToken);
-        return result.Success && result.SystemProxyCapabilities is { } capabilities ? capabilities : new(false, false, false, false);
+        if (OperatingSystem.IsWindows()) return new ProxySystemProxyCapabilities(Environment.UserInteractive, Environment.UserInteractive, false, Environment.UserInteractive);
+        if (!OperatingSystem.IsLinux()) return new ProxySystemProxyCapabilities(false, false, false, false);
+        var result = await transport.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.LinuxSystemProxyRead), cancellationToken);
+        return result.Success && result.SystemProxyCapabilities is { } capabilities ? capabilities : new ProxySystemProxyCapabilities(false, false, false, false);
     }
 
     public async Task<string?> ApplyAsync(ProxySettingsDto settings, ProxySettingsDto previous, bool enforce, CancellationToken cancellationToken)
@@ -54,8 +54,8 @@ public sealed class HostSystemProxyService(IPrivilegedOperationTransport transpo
         if (OperatingSystem.IsLinux())
         {
             if (settings.SystemProxyEnabled && options.UsePac) return ProxyProblemCodes.NotSupported;
-            var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.LinuxSystemProxyApply,
-                LinuxSystemProxy: new(settings.SystemProxyEnabled, settings.SystemProxyHost, settings.MixedPort,
+            var result = await transport.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.LinuxSystemProxyApply,
+                LinuxSystemProxy: new LinuxSystemProxyConfiguration(settings.SystemProxyEnabled, settings.SystemProxyHost, settings.MixedPort,
                     options.UseDefaultBypass, options.BypassList, enforce)), cancellationToken);
             return result.Success ? null : result.ProblemCode switch
             {

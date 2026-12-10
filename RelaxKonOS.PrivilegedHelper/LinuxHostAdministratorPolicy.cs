@@ -18,7 +18,7 @@ internal static class LinuxHostAdministratorPolicy
             || !uint.TryParse(expectedUid, out var uid))
             return Fail(PrivilegedProblemCode.InvalidRequest);
         if (!MatchesNss(username, uid)) return Fail(PrivilegedProblemCode.AccessDenied);
-        if (uid == 0) return new(true, HostAdministratorEligible: username == "root");
+        if (uid == 0) return new PrivilegedOperationResult(true, HostAdministratorEligible: username == "root");
 
         var sudo = File.Exists("/usr/bin/sudo") ? "/usr/bin/sudo" : "/bin/sudo";
         var helper = Environment.ProcessPath;
@@ -54,7 +54,7 @@ internal static class LinuxHostAdministratorPolicy
                 await process.WaitForExitAsync();
                 return Fail(PrivilegedProblemCode.TimedOut);
             }
-            return new(true, HostAdministratorEligible: process.ExitCode == 0);
+            return new PrivilegedOperationResult(true, HostAdministratorEligible: process.ExitCode == 0);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {

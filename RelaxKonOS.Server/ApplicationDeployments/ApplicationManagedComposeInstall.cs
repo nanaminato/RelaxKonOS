@@ -30,7 +30,7 @@ internal sealed class ApplicationManagedComposeInstall(ApplicationDeploymentCata
             service => (IReadOnlyDictionary<string, string>)service.Value, StringComparer.Ordinal);
         var definition = plan.RenderDeployment(out _, environment);
         var reference = DockerStackValidation.DefinitionVersion(definition.Name, definition.ComposeYaml);
-        await progress.ReportAsync(new(DeploymentStage.Pulling, Cancellable: true), ct);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Pulling, Cancellable: true), ct);
         var images = new List<ManagedServiceImage>();
         foreach (var service in plan.Services)
         {
@@ -42,20 +42,20 @@ internal sealed class ApplicationManagedComposeInstall(ApplicationDeploymentCata
                 identity = await runtime.ResolveImageIdentityAsync(service.ImageReference, platform, ct);
             }
             if (identity.ImageId is null) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ImageNotFound);
-            images.Add(new(service.Id, service.ImageReference, identity.ImageId));
+            images.Add(new ManagedServiceImage(service.Id, service.ImageReference, identity.ImageId));
         }
         var webImage = images.Single(image => image.Service == plan.WebService);
-        var revision = catalog.AddRevision(new(Guid.NewGuid(), application.Id, 0, ApplicationSourceKind.Image,
+        var revision = catalog.AddRevision(new RevisionRecord(Guid.NewGuid(), application.Id, 0, ApplicationSourceKind.Image,
             "managed-compose-v1", reference, webImage.ImageReference, webImage.ImageId, platform, null,
             application.WorkloadKind, application.ReadinessLevel, application.HealthCheckPath, "image default", [],
             application.ContainerPort, application.HostPort, application.BindAddress, application.Limits,
             application.Volumes, application.Configuration, application.SiteId, ApplicationDeploymentValidation.Reference(actor),
             DateTimeOffset.UtcNow, release.Id, release.Version, ManagedImages: [.. images]), out _);
 
-        await progress.ReportAsync(new(DeploymentStage.Creating, Cancellable: false), ct);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Creating, Cancellable: false), ct);
         // The immutable revision binds both protected versions and public fields.
         var receipt = await dispatch.DispatchAsync(operationId, revision.Id, plan, environment, revision.Id.ToString("N"), ct);
-        await progress.ReportAsync(new(DeploymentStage.HealthChecking, Cancellable: false), ct);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.HealthChecking, Cancellable: false), ct);
         var deadline = DateTimeOffset.UtcNow.AddSeconds(Math.Clamp(options.HealthCheckTimeoutSeconds, 5, 3600));
         var interval = TimeSpan.FromSeconds(Math.Clamp(options.HealthCheckIntervalSeconds, 1, 30));
         while (DateTimeOffset.UtcNow < deadline)
@@ -66,7 +66,7 @@ internal sealed class ApplicationManagedComposeInstall(ApplicationDeploymentCata
                 var web = await VerifyAsync(application, revision, plan, receipt, ct);
                 if (web is not null)
                 {
-                    await progress.ReportAsync(new(DeploymentStage.Activating, Cancellable: false), ct);
+                    await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Activating, Cancellable: false), ct);
                     catalog.Activate(application.Id, revision.Id, DateTimeOffset.UtcNow, (web.Name, web.Id));
                     return;
                 }

@@ -40,7 +40,7 @@ public static class ComponentCatalogPublisher
             if (stream.Length is <= 0 or > RemoteCatalogRules.ArtifactLimit || json && stream.Length > 262144)
                 throw RemoteCatalogRules.Error("metadata_size");
             var digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct));
-            resources.Add(path, new(path, stream.Length, digest));
+            resources.Add(path, new ComponentCatalogResource(path, stream.Length, digest));
             if (json)
             {
                 stream.Position = 0; var bytes = new byte[checked((int)stream.Length)]; await stream.ReadExactlyAsync(bytes, ct);

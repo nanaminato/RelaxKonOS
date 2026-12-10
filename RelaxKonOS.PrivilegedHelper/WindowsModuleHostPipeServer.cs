@@ -93,7 +93,7 @@ internal sealed class WindowsModuleHostPipeServer(WindowsHelperPipeConfiguration
             await write.WaitAsync(stopping.Token);
             try
             {
-                await ModuleHostPipeProtocol.WriteAsync(pipe, new(outbound++, type, payload), secret,
+                await ModuleHostPipeProtocol.WriteAsync(pipe, new ModuleHostPipeFrame(outbound++, type, payload), secret,
                     type == "hello" ? "" : nonce, ModuleHostPipeProtocol.HelperDirection, stopping.Token);
             }
             finally { write.Release(); }
@@ -311,7 +311,7 @@ internal sealed class WindowsModuleHostPipeServer(WindowsHelperPipeConfiguration
         WindowsModuleHostSecurity.RequirePrivateData(data, sid);
         WindowsManagedRuntimePolicy.RequireNoLinks(Path.Combine(data, "temp"));
         Directory.CreateDirectory(Path.Combine(data, "temp"));
-        return new(identity, package, data);
+        return new Prepared(identity, package, data);
     }
     private static void RequireChild(string root, string path)
     {

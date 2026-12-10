@@ -47,7 +47,7 @@ public sealed class HostElevationSessionState : IDisposable
         {
             if (!_enabled) return null;
             Prune();
-            _administrators[tokenId] = new(subject, session, version, expiry, null);
+            _administrators[tokenId] = new RememberedAdministrator(subject, session, version, expiry, null);
             return expiry;
         }
     }

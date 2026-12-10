@@ -195,7 +195,7 @@ internal sealed partial class NginxWebServerManager
             }
             catch (FileNotFoundException) { markerMatches = null; }
             catch (DirectoryNotFoundException) { markerMatches = null; }
-            return new(path, markerMatches, sites.SingleOrDefault(site => site.Id == siteId));
+            return new SiteInspection(path, markerMatches, sites.SingleOrDefault(site => site.Id == siteId));
         }
         finally { IntegrationGate.Release(); }
     }

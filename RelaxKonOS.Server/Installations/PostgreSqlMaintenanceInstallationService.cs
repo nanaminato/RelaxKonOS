@@ -28,9 +28,9 @@ public class PostgreSqlMaintenanceInstallationService(IPrivilegedOperationTransp
         // A previous Core process may have stopped after native deletion but before secret cleanup.
         // Do not clear the native tombstone through reinstall until its server-owned references are gone.
         if(request.Maintenance?.Action==PostgreSqlMaintenanceAction.Reinstall&&before.DataDeleted)Cleanup(before);
-        await progress.ReportAsync(new(InstallationStage.Configuring, Cancellable: false), ct);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.Configuring, Cancellable: false), ct);
         var original = request.RecoverOperationId ?? progress.OperationId;
-        var result=await helper.ExecuteAsync(new(request.RecoverOperationId is null ? PrivilegedOperationKind.PostgreSqlExecute : PrivilegedOperationKind.PostgreSqlRecover,
+        var result=await helper.ExecuteAsync(new PrivilegedOperationRequest(request.RecoverOperationId is null ? PrivilegedOperationKind.PostgreSqlExecute : PrivilegedOperationKind.PostgreSqlRecover,
             OperationId: progress.OperationId, PostgreSql: request), CancellationToken.None);
         PostgreSqlState state;
         try {state=await component.ReadAsync(CancellationToken.None,original);}
@@ -43,7 +43,7 @@ public class PostgreSqlMaintenanceInstallationService(IPrivilegedOperationTransp
         try {Cleanup(state);}
         catch(Exception ex) when(ex is InstallationException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {throw new InstallationInterruptedException("database.maintenance_pending");}
-        await progress.ReportAsync(new(InstallationStage.HealthChecking, Cancellable: false), CancellationToken.None);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.HealthChecking, Cancellable: false), CancellationToken.None);
     }
     private void Cleanup(PostgreSqlState state)
     {
@@ -55,9 +55,9 @@ public class PostgreSqlMaintenanceInstallationService(IPrivilegedOperationTransp
         {
             var state = await component.ReadAsync(ct, operation.OperationId);
             if(state.CommittedOperationId==operation.OperationId&&state.PendingOperationId is null)Cleanup(state);
-            return state.CommittedOperationId == operation.OperationId && state.PendingOperationId is null ? new(InstallationOperationState.Succeeded)
-                : new(InstallationOperationState.Interrupted, "database.maintenance_pending");
+            return state.CommittedOperationId == operation.OperationId && state.PendingOperationId is null ? new InstallationRecovery(InstallationOperationState.Succeeded)
+                : new InstallationRecovery(InstallationOperationState.Interrupted, "database.maintenance_pending");
         }
-        catch (Exception ex) when(ex is ComponentLifecycleException or InstallationException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return new(InstallationOperationState.Interrupted, "database.maintenance_pending"); }
+        catch (Exception ex) when(ex is ComponentLifecycleException or InstallationException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return new InstallationRecovery(InstallationOperationState.Interrupted, "database.maintenance_pending"); }
     }
 }

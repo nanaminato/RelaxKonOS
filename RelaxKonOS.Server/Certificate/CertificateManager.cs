@@ -143,7 +143,7 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
     {
         var exists = await certificates.GetAsync(certificateId, cancellationToken) is not null;
         var selector = kestrel.Snapshot(certificateId);
-        return new(certificateId, exists, HasHttpsBinding(), selector.Registered, selector.IsDefault, selector.HostNames,
+        return new KestrelCertificateDeploymentDto(certificateId, exists, HasHttpsBinding(), selector.Registered, selector.IsDefault, selector.HostNames,
             selector.FingerprintSha256, selector.NotBefore, selector.NotAfter, DateTimeOffset.UtcNow);
     }
 

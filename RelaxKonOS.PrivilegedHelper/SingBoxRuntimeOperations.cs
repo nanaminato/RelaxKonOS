@@ -18,7 +18,7 @@ internal static class SingBoxRuntimeOperations
         // Only a program change fetches bytes, so no other verb may name a download route.
         var misplacedRoute = request.DownloadProxy is not null && request.Operation != PrivilegedOperationKind.SingBoxRuntimeExecute;
         if (input?.ConfigurationPlan is not null)
-            return new(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest, Error: "runtime.request_invalid");
+            return new PrivilegedOperationResult(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest, Error: "runtime.request_invalid");
         var valid = request.Operation switch
         {
             PrivilegedOperationKind.SingBoxRuntimeQuery => input is null,
@@ -41,9 +41,9 @@ internal static class SingBoxRuntimeOperations
             || input?.Authorization is { } channel && (channel.OperationId != id || channel.ChannelId == Guid.Empty
                 || channel.RuntimeId != "sing-box"
                 || channel.Secret is not { Length: 64 } || !channel.Secret.All(Uri.IsHexDigit)))
-            return new(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest, Error: "runtime.request_invalid");
+            return new PrivilegedOperationResult(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest, Error: "runtime.request_invalid");
         if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
-            return new(false, 64, ProblemCode: PrivilegedProblemCode.UnsupportedOperation, Error: "runtime.platform_unsupported");
+            return new PrivilegedOperationResult(false, 64, ProblemCode: PrivilegedProblemCode.UnsupportedOperation, Error: "runtime.platform_unsupported");
         try
         {
             if (request.DownloadProxy is { } route) RuntimeDownloadPolicy.Validate(route);
@@ -61,10 +61,10 @@ internal static class SingBoxRuntimeOperations
                 _ => Json(await lifecycle.CloseAsync(input!.RecoveryOperationId!.Value, default))
             };
         }
-        catch (RuntimePolicyException ex) { return new(false, 1, Error: ex.ProblemCode, ProblemCode: PrivilegedProblemCode.Conflict); }
+        catch (RuntimePolicyException ex) { return new PrivilegedOperationResult(false, 1, Error: ex.ProblemCode, ProblemCode: PrivilegedProblemCode.Conflict); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException
             or JsonException or System.ComponentModel.Win32Exception or System.Security.Cryptography.CryptographicException)
-        { return new(false, 1, Error: "runtime.state_unknown", ProblemCode: PrivilegedProblemCode.InternalError); }
+        { return new PrivilegedOperationResult(false, 1, Error: "runtime.state_unknown", ProblemCode: PrivilegedProblemCode.InternalError); }
     }
 
     private static PrivilegedOperationResult Json<T>(T value) => new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value)));

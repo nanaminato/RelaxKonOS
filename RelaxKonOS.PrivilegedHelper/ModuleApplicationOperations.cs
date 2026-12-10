@@ -106,7 +106,7 @@ public static partial class PrivilegedOperationExecutor
             }
             WriteApplicationSecret(instance.AccountSecret, newRevision, instance.Account, newPassword);
             WriteApplicationReceipt(receiptPath, receipt with { Committed = true });
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         catch (UnauthorizedAccessException)
         {
@@ -134,7 +134,7 @@ public static partial class PrivilegedOperationExecutor
         var fields = query.Output.Trim().Split('\t', StringSplitOptions.TrimEntries);
         if (fields.Length < 2 || !int.TryParse(fields[^1], out var count))
             return null;
-        return new(instance.Instance, instance.Protocol, instance.Account, instance.AccountHost,
+        return new ModuleApplicationState(instance.Instance, instance.Protocol, instance.Account, instance.AccountHost,
             count == 1, accountSecret.Revision, fields[0], policyRevision);
     }
 

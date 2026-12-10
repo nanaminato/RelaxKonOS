@@ -106,14 +106,14 @@ internal static class ApplicationCatalog
             ["linux/amd64"], IsMultiService
                 ? [ServerCapabilities.ApplicationDeployments, ServerCapabilities.Docker, ServerCapabilities.ApplicationDeploymentsCompose]
                 : [ServerCapabilities.ApplicationDeployments, ServerCapabilities.Docker],
-            new(1, 512L * 1024 * 1024, 512), [.. Fields.Select(x => x.Describe())], Volumes, ContainerPort, HealthPath,
+            new ApplicationResourceLimitsDto(1, 512L * 1024 * 1024, 512), [.. Fields.Select(x => x.Describe())], Volumes, ContainerPort, HealthPath,
             "Updates and removal retain managed data volumes. Installed instances are never changed by a catalogue refresh.");
 
         internal ManagedComposePlan CompileTopology(Guid instanceId, int hostPort, IReadOnlySet<string>? suppliedFields = null)
         {
             if (!IsMultiService || instanceId == Guid.Empty || !ApplicationDeploymentValidation.IsValidPort(hostPort))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.CatalogFieldInvalid, 400);
-            return new(instanceId, WebService, hostPort, [.. Services.Select(service => new ManagedComposeService(
+            return new ManagedComposePlan(instanceId, WebService, hostPort, [.. Services.Select(service => new ManagedComposeService(
                 service.Id, service.ImageReference, service.ContainerPort,
                 [.. service.Volumes.Select(volume => new ManagedComposeVolume(volume.Name, volume.ContainerPath, volume.ReadOnly))],
                 service.DependsOn,
@@ -140,11 +140,11 @@ internal static class ApplicationCatalog
                 if (field.Required && string.IsNullOrWhiteSpace(value) || value is not null && !field.Accepts(value))
                     throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.CatalogFieldInvalid, 400);
                 if (value is not null)
-                    configuration.Add(new(IsMultiService ? field.Id : field.Bindings.Single().EnvironmentName, value, field.Type == "secret"));
+                    configuration.Add(new ApplicationConfigEntryDto(IsMultiService ? field.Id : field.Bindings.Single().EnvironmentName, value, field.Type == "secret"));
             }
-            return (new(name!, ApplicationSourceKind.Image, ApplicationWorkloadKind.Web, ApplicationReadinessLevel.Http,
+            return (new CreateApplicationRequest(name!, ApplicationSourceKind.Image, ApplicationWorkloadKind.Web, ApplicationReadinessLevel.Http,
                 HealthPath, ContainerPort, request.HostPort, "127.0.0.1", Describe().MinimumResources, Volumes, configuration),
-                new(ImageReference: ImageReference));
+                new DeploymentSourceInputDto(ImageReference: ImageReference));
         }
     }
 

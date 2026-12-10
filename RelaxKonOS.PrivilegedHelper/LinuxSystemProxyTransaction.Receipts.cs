@@ -30,7 +30,7 @@ internal sealed partial class LinuxSystemProxyTransaction
         var effect = CaptureEffect(configuration, targets)
             ?? throw new IOException("The original proxy effect could not be confirmed.");
         SaveTrackedEffect(pending with { EffectHash = effect }, overwrite: true);
-        return new(operationId, Applied: true, Current: true);
+        return new LinuxSystemProxyReceipt(operationId, Applied: true, Current: true);
     }
 
     internal LinuxSystemProxyReceipt? ReadReceipt(Guid operationId, LinuxSystemProxyConfiguration configuration)
@@ -52,7 +52,7 @@ internal sealed partial class LinuxSystemProxyTransaction
             || entry.EffectHash is not null && !IsHash(entry.EffectHash))
             throw new InvalidDataException("Invalid proxy receipt.");
         if (entry.RequestHash != Hash(configuration)) throw new InvalidDataException("The proxy operation ID names a different request.");
-        return new(operationId, entry.EffectHash is not null,
+        return new LinuxSystemProxyReceipt(operationId, entry.EffectHash is not null,
             entry.EffectHash is { } effect && CaptureEffect(configuration, entry.Targets) == effect);
     }
 
@@ -66,7 +66,7 @@ internal sealed partial class LinuxSystemProxyTransaction
         foreach (var target in targets)
         {
             var expected = Values(target.Provider, configuration.Enabled ? configuration
-                : new(true, "127.0.0.1", 7890, true, ""));
+                : new LinuxSystemProxyConfiguration(true, "127.0.0.1", 7890, true, ""));
             var actual = backend.Read(target, expected.Keys);
             if (configuration.Enabled && expected.Any(pair => !Equivalent(pair.Value, actual[pair.Key]))) return null;
             values.Add(new SortedDictionary<string, string?>(actual, StringComparer.Ordinal));

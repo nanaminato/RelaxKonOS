@@ -29,7 +29,7 @@ public static class GuardianHealthCommand
                 }
             }
             configuration.AddEnvironmentVariables();
-            var options = configuration.Build().GetSection("GuardianAgent").Get<GuardianAgentOptions>() ?? new();
+            var options = configuration.Build().GetSection("GuardianAgent").Get<GuardianAgentOptions>() ?? new GuardianAgentOptions();
             if (!options.Enabled) return 0;
             var service = new NamedPipeProcessGuardianService(options);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));

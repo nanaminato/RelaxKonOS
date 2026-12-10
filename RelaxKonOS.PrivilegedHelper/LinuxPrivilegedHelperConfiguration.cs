@@ -148,12 +148,12 @@ internal sealed class LinuxPeerAuthorizer(IReadOnlyList<uint> allowedUserIds) : 
         var buffer = new byte[12];
         var length = buffer.Length;
         if (getsockopt((int)socket.Handle, SolSocket, SoPeerCred, buffer, ref length) != 0)
-            return new(false, 0, 0, 0, "peer credentials are unavailable");
+            return new HelperPeerIdentity(false, 0, 0, 0, "peer credentials are unavailable");
         var processId = BitConverter.ToInt32(buffer, 0);
         var userId = BitConverter.ToUInt32(buffer, 4);
         var groupId = BitConverter.ToUInt32(buffer, 8);
         var allowed = userId == 0 || allowedUserIds.Contains(userId);
-        return new(allowed, processId, userId, groupId, allowed ? "authorized" : "caller uid is not authorized");
+        return new HelperPeerIdentity(allowed, processId, userId, groupId, allowed ? "authorized" : "caller uid is not authorized");
     }
 
     [DllImport("libc", SetLastError = true, EntryPoint = "getsockopt")]

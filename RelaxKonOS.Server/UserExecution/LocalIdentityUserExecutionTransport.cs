@@ -46,18 +46,18 @@ public sealed class LocalIdentityUserExecutionTransport(LocalFileService direct,
         if (!WriteSecurityAudit(request, null, ObservabilityOutcome.Started))
         {
             logger.LogError("User-execution request was not started because security audit persistence is unavailable. OperationId={OperationId}", operationId);
-            return new(false, Error: "security audit is unavailable", ProblemCode: UserExecutionProblemCode.HelperUnavailable);
+            return new UserExecutionResult(false, Error: "security audit is unavailable", ProblemCode: UserExecutionProblemCode.HelperUnavailable);
         }
         if (!ServerProcessIdentity.Matches(request.Identity))
-            return Complete(request, new(false, Error: "local identity execution is limited to the Server's own account",
+            return Complete(request, new UserExecutionResult(false, Error: "local identity execution is limited to the Server's own account",
                 ProblemCode: UserExecutionProblemCode.IdentityNotExecutable));
         if (!UserExecutionRequestPolicy.IsValid(request, terminal: false))
-            return Complete(request, new(false, Error: "invalid user-execution request", ProblemCode: UserExecutionProblemCode.InvalidRequest));
+            return Complete(request, new UserExecutionResult(false, Error: "invalid user-execution request", ProblemCode: UserExecutionProblemCode.InvalidRequest));
         try
         {
             var value = await DirectUserExecutionOperations.ExecuteAsync(direct, request, cancellationToken, progress);
             var output = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value, RelaxKonOSJsonOptions.Default));
-            return Complete(request, new(true, output));
+            return Complete(request, new UserExecutionResult(true, output));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -98,7 +98,7 @@ public sealed class LocalIdentityUserExecutionTransport(LocalFileService direct,
         // Log the operation and the failure class without the caller-controlled path.
         logger.LogInformation("Local identity user execution failed. OperationId={OperationId} Operation={Operation} FailureType={FailureType} ProblemCode={ProblemCode}",
             request.OperationId, request.Operation, exception.GetType().Name, code);
-        return new(false, Error: message, ProblemCode: code);
+        return new UserExecutionResult(false, Error: message, ProblemCode: code);
     }
 
     private UserExecutionResult Complete(UserExecutionRequest request, UserExecutionResult result)

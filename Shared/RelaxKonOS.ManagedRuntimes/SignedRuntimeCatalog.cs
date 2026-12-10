@@ -17,7 +17,7 @@ public sealed record CatalogHistory(long HighWater, string? PayloadHash,
     Dictionary<string, string> IdentityHashes, Dictionary<string, string> ArtifactDigests,
     string[] ConflictedReleaseIds, string[] ConflictedVersions, string[] RevokedReleaseIds, string[] RevokedDigests)
 {
-    public static CatalogHistory Empty => new(0, null, new(StringComparer.Ordinal), new(StringComparer.Ordinal), [], [], [], []);
+    public static CatalogHistory Empty => new(0, null, new Dictionary<string, string>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.Ordinal), [], [], [], []);
 }
 public sealed record VerifiedRuntimeCatalog(RuntimeCatalog Catalog, ManifestRelease[] Artifacts,
     CatalogHistory History, string PayloadHash);
@@ -110,7 +110,7 @@ public static class RuntimeCatalogVerifier
             if (conflictVersions.Contains(versionIdentity)) conflicts.Add(release.ReleaseId);
             digests.TryAdd(release.ReleaseId, release.Artifact.Sha256.ToUpperInvariant());
             var capability = support(release);
-            releases.Add(new(release.ReleaseId, release.RuntimeId, release.OriginalVersion,
+            releases.Add(new RuntimeRelease(release.ReleaseId, release.RuntimeId, release.OriginalVersion,
                 capability.SortVersion, release.Channel, source.SourceId, release.Target, release.Artifact,
                 capability.Capability, capability.Supported,
                 revoked.Contains(release.ReleaseId) ? RuntimeTrust.Revoked
@@ -123,8 +123,8 @@ public static class RuntimeCatalogVerifier
         var result = releases.Select(r => revoked.Contains(r.ReleaseId) || revokedDigests.Contains(r.Artifact.Sha256)
             ? r with { Trust = RuntimeTrust.Revoked } : conflicts.Contains(r.ReleaseId)
                 ? r with { Trust = RuntimeTrust.Conflict } : r).ToArray();
-        return new(new(source.SourceId, manifest.Revision, source.TrustRevision, manifest.ExpiresAt, true, result),
-            manifest.Releases, new(manifest.Revision, hash, identities, digests, [.. conflicts.Order()],
+        return new VerifiedRuntimeCatalog(new RuntimeCatalog(source.SourceId, manifest.Revision, source.TrustRevision, manifest.ExpiresAt, true, result),
+            manifest.Releases, new CatalogHistory(manifest.Revision, hash, identities, digests, [.. conflicts.Order()],
                 [.. conflictVersions.Order()], [.. revoked.Order()], [.. revokedDigests.Order()]), hash);
     }
 

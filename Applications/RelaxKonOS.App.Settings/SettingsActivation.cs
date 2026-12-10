@@ -25,13 +25,13 @@ internal sealed record SettingsActivation(string Route, string? ApplicationId = 
 
         var route = string.Join("/", segments);
         if (Routes.TryGetValue(route, out var canonicalRoute))
-            return new(canonicalRoute);
+            return new SettingsActivation(canonicalRoute);
 
         if (segments is [var parent, var appId, var child]
             && parent.Equals("apps", StringComparison.OrdinalIgnoreCase)
             && child.Equals("permissions", StringComparison.OrdinalIgnoreCase)
             && !string.IsNullOrWhiteSpace(appId))
-            return new("apps/permissions", appId);
+            return new SettingsActivation("apps/permissions", appId);
 
         return null;
     }

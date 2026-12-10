@@ -34,7 +34,7 @@ internal sealed partial class CertificateOperationStore
             var deployed = (await _deployments.ListKestrelAsync(ct)).SingleOrDefault(item => item.CertificateId == current.Id);
             return deployed is not null && deployed.CurrentVersion == current.Version
                 && deployed.LastSuccessfulVersion == current.Version && deployed.IsDefault == selector.IsDefault
-                ? new(current.Version, fingerprint, selector.HostNames.ToArray(), selector.IsDefault) : null;
+                ? new RenewalRecoveryBaseline(current.Version, fingerprint, selector.HostNames.ToArray(), selector.IsDefault) : null;
         }
         catch (SqliteException error)
         {
@@ -54,7 +54,7 @@ internal sealed partial class CertificateOperationStore
         var receipt = operation.ToDto();
         if (operation is not { Kind: "renew", State: CertificateOperationState.Failed, ProblemCode: InterruptedProblem,
                 Challenges: null, Order: { } order, ProtectedRenewalBaseline: { } protectedBaseline } || _protection is null)
-            return new(receipt, "baseline-unavailable");
+            return new CertificateOrderRecoveryPlanDto(receipt, "baseline-unavailable");
 
         var protector = OrderKeyProtector(_protection, operationId, operation.CertificateId, order);
         RenewalRecoveryBaseline? baseline;
@@ -64,21 +64,21 @@ internal sealed partial class CertificateOperationStore
                 protector.CreateProtector("renewal-baseline").Unprotect(protectedBaseline), Json);
         }
         catch (Exception error) when (error is CryptographicException or JsonException)
-        { return new(receipt, "baseline-unavailable"); }
-        if (baseline is null) return new(receipt, "baseline-unavailable");
+        { return new CertificateOrderRecoveryPlanDto(receipt, "baseline-unavailable"); }
+        if (baseline is null) return new CertificateOrderRecoveryPlanDto(receipt, "baseline-unavailable");
 
         return await UnderCertificateGateAsync(operation.CertificateId, async execution =>
         {
-            if (!await MatchesActiveAsync(execution)) return new(receipt, "active-version-changed");
+            if (!await MatchesActiveAsync(execution)) return new CertificateOrderRecoveryPlanDto(receipt, "active-version-changed");
             var verified = await VerifyOrderCertificateUnderLeaseAsync(operationId, resolveAcme, execution);
             if (verified is not { Status: "verified", FingerprintSha256: { } issued })
                 return new CertificateOrderRecoveryPlanDto(receipt, verified?.Status ?? "identity-unavailable");
-            if (!await MatchesActiveAsync(execution)) return new(receipt, "active-version-changed");
+            if (!await MatchesActiveAsync(execution)) return new CertificateOrderRecoveryPlanDto(receipt, "active-version-changed");
 
             const string target = "kestrel";
             var plan = new RenewalRecoveryPlan(operationId, operation.CertificateId, actor, target, baseline, issued);
             var token = protector.CreateProtector("renewal-plan").Protect(JsonSerializer.Serialize(plan, Json));
-            return new(receipt, "ready", target, baseline.Version, baseline.Fingerprint, issued, token);
+            return new CertificateOrderRecoveryPlanDto(receipt, "ready", target, baseline.Version, baseline.Fingerprint, issued, token);
         }, ct);
 
         async Task<bool> MatchesActiveAsync(CancellationToken token)
@@ -99,7 +99,7 @@ internal sealed partial class CertificateOperationStore
         if (original is not { Kind: "renew", State: CertificateOperationState.Failed, ProblemCode: InterruptedProblem,
                 Challenges: null, Order: { } order } || _protection is null || _kestrel is null || _deployments is null
             || _certificates is not FileCertificateStore material)
-            return new(receipt, "baseline-unavailable");
+            return new CertificateOrderRecoveryResultDto(receipt, "baseline-unavailable");
 
         RenewalRecoveryPlan? plan;
         try
@@ -110,7 +110,7 @@ internal sealed partial class CertificateOperationStore
         }
         catch (Exception error) when (error is CryptographicException or JsonException) { plan = null; }
         if (plan is null || plan.OperationId != operationId || plan.CertificateId != original.CertificateId
-            || plan.Actor != actor || plan.Target != "kestrel") return new(receipt, "plan-invalid");
+            || plan.Actor != actor || plan.Target != "kestrel") return new CertificateOrderRecoveryResultDto(receipt, "plan-invalid");
 
         return await UnderCertificateGateAsync(original.CertificateId, async execution =>
         {
@@ -120,33 +120,33 @@ internal sealed partial class CertificateOperationStore
             {
                 if (JsonSerializer.Serialize(checkpoint.Plan, Json) != JsonSerializer.Serialize(plan, Json))
                     return new CertificateOrderRecoveryResultDto(receipt, "plan-conflict");
-                if (checkpoint.Completed) return new(receipt, "applied", plan.IssuedFingerprint);
+                if (checkpoint.Completed) return new CertificateOrderRecoveryResultDto(receipt, "applied", plan.IssuedFingerprint);
                 if (await IsKestrelRecoveryCommittedAsync(checkpoint, execution))
                 {
                     await SaveKestrelRecoveryAsync(operation, checkpoint, completed: true);
-                    return new(receipt, "applied", plan.IssuedFingerprint);
+                    return new CertificateOrderRecoveryResultDto(receipt, "applied", plan.IssuedFingerprint);
                 }
             }
             var current = await _certificates.GetAsync(operation.CertificateId, execution);
             if (current is null || !MatchesBaseline(await ReadRenewalBaselineAsync(current, execution), plan.Baseline)
                 || await IsRevocationBlockedAsync(operationId, operation.CertificateId))
-                return new(receipt, checkpoint is null ? "active-version-changed" : "recovery-required");
+                return new CertificateOrderRecoveryResultDto(receipt, checkpoint is null ? "active-version-changed" : "recovery-required");
             switch (checkpoint)
             {
                 case null when await IsKestrelRecoveryBlockedAsync(operation.CertificateId):
-                    return new(receipt, "recovery-required");
+                    return new CertificateOrderRecoveryResultDto(receipt, "recovery-required");
                 case null:
                 {
                     var fetched = await ReadVerifiedOrderMaterialAsync(operation, resolveAcme, execution);
                     if (fetched.Proof is not { Status: "verified", FingerprintSha256: { } fingerprint }
-                        || fetched.Pem is null || fetched.Key is null) return new(receipt, fetched.Proof.Status);
-                    if (fingerprint != plan.IssuedFingerprint) return new(receipt, "identity-mismatch");
+                        || fetched.Pem is null || fetched.Key is null) return new CertificateOrderRecoveryResultDto(receipt, fetched.Proof.Status);
+                    if (fingerprint != plan.IssuedFingerprint) return new CertificateOrderRecoveryResultDto(receipt, "identity-mismatch");
                     current = await _certificates.GetAsync(operation.CertificateId, execution);
                     if (current is null || !MatchesBaseline(await ReadRenewalBaselineAsync(current, execution), plan.Baseline))
-                        return new(receipt, "active-version-changed");
+                        return new CertificateOrderRecoveryResultDto(receipt, "active-version-changed");
                     execution.ThrowIfCancellationRequested();
                     await material.StageKestrelRecoveryAsync(operation.CertificateId, operationId, fetched.Pem, fetched.Key, CancellationToken.None);
-                    checkpoint = new(plan, FileCertificateStore.PemHash(fetched.Pem));
+                    checkpoint = new KestrelRecoveryCheckpoint(plan, FileCertificateStore.PemHash(fetched.Pem));
                     operation = await SaveKestrelRecoveryAsync(operation, checkpoint, completed: false);
                     break;
                 }
@@ -158,20 +158,20 @@ internal sealed partial class CertificateOperationStore
             try
             {
                 if (replacement is null || replacement.TargetCertificate.GetCertHashString(HashAlgorithmName.SHA256) != plan.IssuedFingerprint)
-                    return new(receipt, "recovery-required");
+                    return new CertificateOrderRecoveryResultDto(receipt, "recovery-required");
                 activated = _kestrel.TryApplyRecovery(operation.CertificateId, plan.Baseline, replacement,
                     () => _deployments.TryCommitKestrelRecovery(operation.CertificateId, plan.Baseline, version, checkpoint.ChainHash));
-                if (!activated) return new(receipt, "recovery-required");
+                if (!activated) return new CertificateOrderRecoveryResultDto(receipt, "recovery-required");
             }
             catch (SqliteException error)
             {
                 _logger.LogWarning(error, "Kestrel recovery deployment is unconfirmed. OperationId={OperationId}", operationId);
-                return new(receipt, "recovery-required");
+                return new CertificateOrderRecoveryResultDto(receipt, "recovery-required");
             }
             finally { if (!activated) replacement?.TargetCertificate.Dispose(); }
 
             await SaveKestrelRecoveryAsync(operation, checkpoint, completed: true);
-            return new(receipt, "applied", plan.IssuedFingerprint);
+            return new CertificateOrderRecoveryResultDto(receipt, "applied", plan.IssuedFingerprint);
         }, ct);
     }
 

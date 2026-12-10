@@ -25,7 +25,7 @@ public sealed class InstallationFileReferenceStore(IHostEnvironment environment,
         var id = Guid.NewGuid().ToString("N");
         var expires = DateTimeOffset.UtcNow.Add(Lifetime);
         entries[id] = new Entry(service, InstallationOperationStore.Reference(actor), fullPath, info.Name, info.Length, expires, null);
-        return new(id, info.Name, info.Length, expires);
+        return new InstallationFileReferenceDto(id, info.Name, info.Length, expires);
     }
 
     /// <summary>Registers a server-private uploaded file. It is removed after use or expiry.</summary>
@@ -40,7 +40,7 @@ public sealed class InstallationFileReferenceStore(IHostEnvironment environment,
         var id = Guid.NewGuid().ToString("N");
         var expires = DateTimeOffset.UtcNow.Add(Lifetime);
         entries[id] = new Entry(service, InstallationOperationStore.Reference(actor), fullPath, Path.GetFileName(fileName), info.Length, expires, cleanup);
-        return new(id, Path.GetFileName(fileName), info.Length, expires);
+        return new InstallationFileReferenceDto(id, Path.GetFileName(fileName), info.Length, expires);
     }
 
     /// <summary>
@@ -103,7 +103,7 @@ public sealed class InstallationFileReferenceStore(IHostEnvironment environment,
         try
         {
             var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
-            return new(stream, entry.FileName, info.Length, entry.Cleanup);
+            return new InstallationFileSource(stream, entry.FileName, info.Length, entry.Cleanup);
         }
         catch
         {

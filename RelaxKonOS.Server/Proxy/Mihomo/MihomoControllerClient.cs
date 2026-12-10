@@ -107,20 +107,20 @@ public sealed class MihomoControllerClient : IMihomoControllerClient, IDisposabl
     public async Task<ProxyControllerConfigurationDto> GetControllerConfigurationAsync(CancellationToken cancellationToken)
     {
         var result = await GetJsonAsync("configs", cancellationToken);
-        if (!result.Succeeded) return new(new(ProxyRoutingMode.Rule, result.ProblemCode), new(false, false, null, result.ProblemCode));
+        if (!result.Succeeded) return new ProxyControllerConfigurationDto(new ProxyRoutingModeDto(ProxyRoutingMode.Rule, result.ProblemCode), new ProxyDnsStatusDto(false, false, null, result.ProblemCode));
         try
         {
             var root = result.Value!.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
-                return new(new(ProxyRoutingMode.Rule, ProxyProblemCodes.ControllerResponseInvalid),
-                    new(false, false, null, ProxyProblemCodes.ControllerResponseInvalid));
+                return new ProxyControllerConfigurationDto(new ProxyRoutingModeDto(ProxyRoutingMode.Rule, ProxyProblemCodes.ControllerResponseInvalid),
+                    new ProxyDnsStatusDto(false, false, null, ProxyProblemCodes.ControllerResponseInvalid));
             var routing = ParseRoutingMode(GetString(root, "mode")) is { } mode
                 ? new ProxyRoutingModeDto(mode)
                 : new ProxyRoutingModeDto(ProxyRoutingMode.Rule, ProxyProblemCodes.ControllerResponseInvalid);
             var dns = root.TryGetProperty("dns", out var value) ? value : default;
-            return new(routing, dns.ValueKind == JsonValueKind.Object
-                ? new(GetBool(dns, "enable"), GetBool(dns, "enhanced-mode"), GetString(dns, "enhanced-mode"))
-                : new(false, false, null));
+            return new ProxyControllerConfigurationDto(routing, dns.ValueKind == JsonValueKind.Object
+                ? new ProxyDnsStatusDto(GetBool(dns, "enable"), GetBool(dns, "enhanced-mode"), GetString(dns, "enhanced-mode"))
+                : new ProxyDnsStatusDto(false, false, null));
         }
         finally { result.Value?.Dispose(); }
     }
@@ -136,7 +136,7 @@ public sealed class MihomoControllerClient : IMihomoControllerClient, IDisposabl
             && port.ValueKind == JsonValueKind.Number && port.TryGetInt32(out var value) && value is > 0 and <= 65535
             && root.TryGetProperty("log-level", out var log) && log.ValueKind == JsonValueKind.String
             && log.GetString() is ("silent" or "error" or "warning" or "info" or "debug") and var logLevel
-            ? ControllerResult<MihomoListenerState>.Success(new(value, logLevel, tun.Value))
+            ? ControllerResult<MihomoListenerState>.Success(new MihomoListenerState(value, logLevel, tun.Value))
             : ControllerResult<MihomoListenerState>.Failure(ProxyProblemCodes.ControllerResponseInvalid);
     }
 
@@ -149,16 +149,16 @@ public sealed class MihomoControllerClient : IMihomoControllerClient, IDisposabl
 
     public async Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, CancellationToken cancellationToken)
     {
-        if (!IsName(proxyName) || !IsProbeUrl(url)) return new(proxyName, null, false, ProxyProblemCodes.ConfigInvalid);
+        if (!IsName(proxyName) || !IsProbeUrl(url)) return new ProxyDelayDto(proxyName, null, false, ProxyProblemCodes.ConfigInvalid);
         var timeout = Math.Clamp(timeoutMilliseconds, 1_000, 15_000);
         var path = "proxies/" + Uri.EscapeDataString(proxyName) + "/delay?url=" + Uri.EscapeDataString(url) + "&timeout=" + timeout;
         var result = await GetJsonAsync(path, cancellationToken);
-        if (!result.Succeeded) return new(proxyName, null, false, result.ProblemCode);
+        if (!result.Succeeded) return new ProxyDelayDto(proxyName, null, false, result.ProblemCode);
         try
         {
             if (!result.Value!.RootElement.TryGetProperty("delay", out var delay) || !delay.TryGetInt32(out var milliseconds))
-                return new(proxyName, null, false, ProxyProblemCodes.ControllerResponseInvalid);
-            return milliseconds > 0 ? new(proxyName, milliseconds, false) : new(proxyName, null, true);
+                return new ProxyDelayDto(proxyName, null, false, ProxyProblemCodes.ControllerResponseInvalid);
+            return milliseconds > 0 ? new ProxyDelayDto(proxyName, milliseconds, false) : new ProxyDelayDto(proxyName, null, true);
         }
         finally { result.Value?.Dispose(); }
     }
@@ -211,21 +211,21 @@ public sealed class MihomoControllerClient : IMihomoControllerClient, IDisposabl
     public async Task<ProxyTrafficDto> GetTrafficAsync(CancellationToken cancellationToken)
     {
         var result = await GetStreamSampleAsync("traffic", cancellationToken);
-        if (!result.Succeeded) return new(0, 0, 0, 0, 0, result.ProblemCode);
+        if (!result.Succeeded) return new ProxyTrafficDto(0, 0, 0, 0, 0, result.ProblemCode);
         long uploadRate;
         long downloadRate;
         try
         {
             var traffic = result.Value!.RootElement;
             if (!TryGetInt64(traffic, "up", out uploadRate) || !TryGetInt64(traffic, "down", out downloadRate))
-                return new(0, 0, 0, 0, 0, ProxyProblemCodes.ControllerResponseInvalid);
+                return new ProxyTrafficDto(0, 0, 0, 0, 0, ProxyProblemCodes.ControllerResponseInvalid);
         }
         finally { result.Value?.Dispose(); }
 
         var snapshot = await ReadConnectionSnapshotAsync(ConnectionExecution.ReadStatisticsAsync, cancellationToken);
         return snapshot.Succeeded
-            ? new(uploadRate, downloadRate, snapshot.Value.UploadTotal, snapshot.Value.DownloadTotal, snapshot.Value.Memory)
-            : new(0, 0, 0, 0, 0, snapshot.ProblemCode);
+            ? new ProxyTrafficDto(uploadRate, downloadRate, snapshot.Value.UploadTotal, snapshot.Value.DownloadTotal, snapshot.Value.Memory)
+            : new ProxyTrafficDto(0, 0, 0, 0, 0, snapshot.ProblemCode);
     }
 
     public async Task<string?> CloseConnectionAsync(string connectionId, CancellationToken cancellationToken) =>
@@ -384,19 +384,19 @@ public sealed class MihomoControllerClient : IMihomoControllerClient, IDisposabl
             if (!response.IsSuccessStatusCode)
             {
                 var detail = ProxyLogSanitizer.Sanitize(await response.Content.ReadAsStringAsync(cancellationToken), 512);
-                return new(null, response.StatusCode == HttpStatusCode.Unauthorized
+                return new ControllerResponse(null, response.StatusCode == HttpStatusCode.Unauthorized
                     ? ProxyProblemCodes.ControllerAuthenticationFailed
                     : ProxyProblemCodes.ControllerUnavailable, false, (int)response.StatusCode, detail);
             }
-            return new(await response.Content.ReadAsStringAsync(cancellationToken), "");
+            return new ControllerResponse(await response.Content.ReadAsStringAsync(cancellationToken), "");
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return new(null, ProxyProblemCodes.ControllerTimeout, true); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return new ControllerResponse(null, ProxyProblemCodes.ControllerTimeout, true); }
         catch (OperationCanceledException) { throw; }
-        catch (ProxyControllerSecretException) { return new(null, ProxyProblemCodes.ControllerUnavailable); }
+        catch (ProxyControllerSecretException) { return new ControllerResponse(null, ProxyProblemCodes.ControllerUnavailable); }
         catch (HttpRequestException exception)
         {
             if (logTransportFailure) LogTransportFailure(exception);
-            return new(null, ProxyProblemCodes.ControllerUnavailable, true);
+            return new ControllerResponse(null, ProxyProblemCodes.ControllerUnavailable, true);
         }
     }
 

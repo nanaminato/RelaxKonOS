@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using RelaxKonOS.Protocol.Hubs;
 using RelaxKonOS.Protocol.Registry;
 using RelaxKonOS.Server.Domain;
 
@@ -7,7 +8,7 @@ namespace RelaxKonOS.Server.Storage.Sqlite;
 public sealed class SqliteRegistryRepository(RelaxKonOSDbContext db) : IRegistryRepository
 {
     public event Action<RelaxKonOS.Protocol.Hubs.RegistrySettingsChanged>? Changed;
-    private void Notify(RegistryEntry entry) => Changed?.Invoke(new(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Revision, entry.AppliedRevision));
+    private void Notify(RegistryEntry entry) => Changed?.Invoke(new RegistrySettingsChanged(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Revision, entry.AppliedRevision));
     public IReadOnlyList<RegistryEntry> List(Guid userId, RegistryScope? scope = null)
     {
         var query = db.RegistryEntries.AsNoTracking().Where(x => x.UserId == userId);

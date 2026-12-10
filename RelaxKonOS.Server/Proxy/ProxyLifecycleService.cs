@@ -41,9 +41,9 @@ public sealed class ProxyLifecycleService(
         if (installed.State == ProxyRuntimeState.NotInstalled) return ProxyProblemCodes.RuntimeNotInstalled;
         var result = action switch
         {
-            ProxyLifecycleAction.Start => await privileged.StartServiceAsync(new(MihomoEngine.Id, ServiceName), cancellationToken),
-            ProxyLifecycleAction.Stop => await privileged.StopServiceAsync(new(MihomoEngine.Id, ServiceName), cancellationToken),
-            ProxyLifecycleAction.Restart => await privileged.RestartServiceAsync(new(MihomoEngine.Id, ServiceName), cancellationToken),
+            ProxyLifecycleAction.Start => await privileged.StartServiceAsync(new ProxyServiceOperation(MihomoEngine.Id, ServiceName), cancellationToken),
+            ProxyLifecycleAction.Stop => await privileged.StopServiceAsync(new ProxyServiceOperation(MihomoEngine.Id, ServiceName), cancellationToken),
+            ProxyLifecycleAction.Restart => await privileged.RestartServiceAsync(new ProxyServiceOperation(MihomoEngine.Id, ServiceName), cancellationToken),
             _ => new ProxyPrivilegedResult(false, ProxyProblemCodes.NotSupported),
         };
         return result.Succeeded ? null : result.ProblemCode;

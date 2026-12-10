@@ -26,7 +26,7 @@ public sealed class FileDeploymentJournal(string directory) : IDeploymentJournal
             && root.Package == package && root.Version == version && root.ArtifactIdentity == artifactIdentity
             && entry.Plan.ClientBinding?.ComponentRelease == componentRelease
             && entry.Plan.ClientBinding?.ServerArchive == serverArchive);
-        return match is null ? null : new(match.Plan, match.Checkpoint.RequiresReview);
+        return match is null ? null : new PendingDeploymentRecovery(match.Plan, match.Checkpoint.RequiresReview);
     }
 
     public async Task<IReadOnlyList<PendingDeploymentRecovery>> ReadPendingRecoveriesAsync(Guid accountId, string connectionIdentity,

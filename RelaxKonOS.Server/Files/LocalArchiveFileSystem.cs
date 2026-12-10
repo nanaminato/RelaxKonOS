@@ -14,7 +14,7 @@ public sealed class LocalArchiveFileSystem : ArchiveFileSystem
         catch (FileNotFoundException) { return Task.FromResult<FileSystemEntryDto?>(null); }
         catch (DirectoryNotFoundException) { return Task.FromResult<FileSystemEntryDto?>(null); }
         var directory = attributes.HasFlag(FileAttributes.Directory);
-        return Task.FromResult<FileSystemEntryDto?>(new(path, Path.GetFileName(path), directory ? null : new FileInfo(path).Length,
+        return Task.FromResult<FileSystemEntryDto?>(new FileSystemEntryDto(path, Path.GetFileName(path), directory ? null : new FileInfo(path).Length,
             directory ? FileSystemEntryType.Directory : FileSystemEntryType.File, null, null, null, false, false, null));
     }
     public override Task<FilePropertiesDto?> Properties(string path, CancellationToken ct)
@@ -31,7 +31,7 @@ public sealed class LocalArchiveFileSystem : ArchiveFileSystem
             }
             if ((stat.Mode & 0xf000) is not (0x4000 or 0x8000 or 0xa000)) attributes |= FileAttributes.Device;
         }
-        return Task.FromResult<FilePropertiesDto?>(new(path, Path.GetFileName(path), attributes.HasFlag(FileAttributes.Directory) ? FileSystemEntryType.Directory : FileSystemEntryType.File,
+        return Task.FromResult<FilePropertiesDto?>(new FilePropertiesDto(path, Path.GetFileName(path), attributes.HasFlag(FileAttributes.Directory) ? FileSystemEntryType.Directory : FileSystemEntryType.File,
             null, null, null, null, "", attributes.ToString(), null, null, null));
     }
     public override async Task<DirectoryDto> List(string path, CancellationToken ct)
@@ -41,9 +41,9 @@ public sealed class LocalArchiveFileSystem : ArchiveFileSystem
         {
             var info = (await Info(child, ct))!;
             if (info.Type == FileSystemEntryType.Directory) directories.Add(info);
-            else files.Add(new(child, info.Name, Path.GetExtension(child), info.Size ?? 0, null, null, null, false, false, "application/octet-stream"));
+            else files.Add(new FileEntryDto(child, info.Name, Path.GetExtension(child), info.Size ?? 0, null, null, null, false, false, "application/octet-stream"));
         }
-        return new(path, Path.GetFileName(path), FileSystemEntryType.Directory, directories, files, null, null);
+        return new DirectoryDto(path, Path.GetFileName(path), FileSystemEntryType.Directory, directories, files, null, null);
     }
     public override Task<Stream> Read(string path, CancellationToken ct)
     {

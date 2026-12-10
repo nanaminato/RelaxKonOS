@@ -2,6 +2,7 @@ using System.Text.Json;
 using RelaxKonOS.Protocol.Installations;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.PrivilegedHelper;
+using RelaxKonOS.Protocol.SystemMonitor;
 
 /// <summary>
 /// Validates and dispatches the closed privileged-operation protocol. Domain implementations live
@@ -172,7 +173,7 @@ public static partial class PrivilegedOperationExecutor
                 var releases = OperatingSystem.IsWindows() && policy.WindowsRuntimes is { } windows
                     ? windows.FrpReleases.Where(pin => pin.Rid == WindowsManagedRuntimePolicy.Rid).ToArray()
                     : OperatingSystem.IsLinux() ? [RelaxKonOS.ManagedRuntimes.ComponentPackages.PinnedArchives.LinuxFrp(architecture == System.Runtime.InteropServices.Architecture.Arm64)] : [];
-                return new(true, PinnedArchives: releases.Select(pin => RelaxKonOS.ManagedRuntimes.ComponentPackages.PinnedArchives.Frp(pin)).ToArray());
+                return new PrivilegedOperationResult(true, PinnedArchives: releases.Select(pin => RelaxKonOS.ManagedRuntimes.ComponentPackages.PinnedArchives.Frp(pin)).ToArray());
             }
             case PrivilegedOperationKind.NginxArchiveQuery or PrivilegedOperationKind.NginxArchiveInstall:
                 return OperatingSystem.IsWindows()
@@ -200,21 +201,21 @@ public static partial class PrivilegedOperationExecutor
             try
             {
                 if (request.Operation == PrivilegedOperationKind.ProcessSnapshot)
-                    return new(true, ProcessSnapshot: RelaxKonOS.Server.SystemPerformance.HostProcessSnapshotCollector.Capture());
+                    return new PrivilegedOperationResult(true, ProcessSnapshot: RelaxKonOS.Server.SystemPerformance.HostProcessSnapshotCollector.Capture());
                 if (request.ProcessId is not > 0 || request.ProcessExpectedStartTime is not { } expectedStartTime || expectedStartTime == default)
                     return Fail(64, PrivilegedProblemCode.InvalidRequest, "process id and expected start time are required");
                 if (request.Operation == PrivilegedOperationKind.ProcessIcon)
                 {
                     var icon = await ProcessIcons.GetIconAsync(
                         request.ProcessId.Value, expectedStartTime, CancellationToken.None);
-                    return new(true, OutputBase64: icon is null ? null : Convert.ToBase64String(icon.Data),
+                    return new PrivilegedOperationResult(true, OutputBase64: icon is null ? null : Convert.ToBase64String(icon.Data),
                         ProcessIconContentType: icon?.ContentType);
                 }
                 if (request.ProcessId.Value == Environment.ProcessId)
-                    return new(false, 1, ProcessTermination: new(false, false, "process.helper_self_protected", null));
+                    return new PrivilegedOperationResult(false, 1, ProcessTermination: new KillProcessResultDto(false, false, "process.helper_self_protected", null));
                 var termination = RelaxKonOS.Server.SystemMonitor.ProcessInstanceTermination.Terminate(
                     request.ProcessId.Value, expectedStartTime, CancellationToken.None);
-                return new(termination.Success, ExitCode: termination.Success ? 0 : 1, ProcessTermination: termination);
+                return new PrivilegedOperationResult(termination.Success, ExitCode: termination.Success ? 0 : 1, ProcessTermination: termination);
             }
             catch (InvalidDataException)
             { return Fail(1, PrivilegedProblemCode.ContentTooLarge, "host process snapshot exceeds the Helper response limit"); }

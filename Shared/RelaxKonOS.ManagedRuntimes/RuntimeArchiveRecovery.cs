@@ -16,16 +16,16 @@ public static class RuntimeArchiveRecovery
     public static RuntimeRecoverySnapshot Describe(RuntimeArchiveState? state)
     {
         if (state?.Pending is { } pending)
-            return new(true, pending.OperationId, pending.Plan.Request.Change, pending.Stage, pending.SwitchStarted,
+            return new RuntimeRecoverySnapshot(true, pending.OperationId, pending.Plan.Request.Change, pending.Stage, pending.SwitchStarted,
                 pending.ProblemCode, pending.RecoveryProblemCode,
                 pending.Plan.Release?.ReleaseId, pending.Previous?.Release.ReleaseId);
         if (state?.Removal is { } removal)
-            return new(true, removal.OperationId, RuntimeChange.Uninstall, removal.Stage, removal.RemovalStarted,
+            return new RuntimeRecoverySnapshot(true, removal.OperationId, RuntimeChange.Uninstall, removal.Stage, removal.RemovalStarted,
                 removal.ProblemCode, removal.RecoveryProblemCode, null, state.Active?.Release.ReleaseId);
         if (state?.Configuration is { } configuration)
-            return new(true, configuration.OperationId, RuntimeChange.Configure, configuration.Stage, configuration.SwitchStarted,
+            return new RuntimeRecoverySnapshot(true, configuration.OperationId, RuntimeChange.Configure, configuration.Stage, configuration.SwitchStarted,
                 configuration.ProblemCode, configuration.RecoveryProblemCode, state.Active?.Release.ReleaseId, state.Active?.Release.ReleaseId);
-        return new(false, null, null, null, false, null, null, null, null);
+        return new RuntimeRecoverySnapshot(false, null, null, null, false, null, null, null, null);
     }
 
     /// <summary>
@@ -64,7 +64,7 @@ public static class RuntimeArchiveRecovery
                 RuntimeSwitchOutcome.Failed, state.Active!.RevisionId, ClosedProblemCode, DateTimeOffset.UtcNow, configuration.Snapshot);
             Save(session, state with { Configuration = null, Installation = state.Installation with { RecoveryRequired = false },
                 Receipts = [.. state.Receipts, receipt] });
-            return new(operationId, receipt.Outcome, receipt.ProblemCode);
+            return new RuntimeSwitchResult(operationId, receipt.Outcome, receipt.ProblemCode);
         }
         return state.Pending is { } pending ? CloseSwitch(session, state, pending)
             : CloseRemoval(session, state, state.Removal!);
@@ -95,7 +95,7 @@ public static class RuntimeArchiveRecovery
             Pending = null,
             Receipts = [.. state.Receipts, receipt]
         });
-        return new(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
+        return new RuntimeSwitchResult(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
     }
 
     private static RuntimeSwitchResult CloseRemoval(RuntimeArchiveStateStore.Session session, RuntimeArchiveState state,
@@ -111,7 +111,7 @@ public static class RuntimeArchiveRecovery
                 Installation = state.Installation with { RecoveryRequired = false },
                 Removal = null, Receipts = [.. state.Receipts, receipt]
             });
-            return new(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
+            return new RuntimeSwitchResult(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
         }
         // The registration is gone and files may be partly deleted, so ownership leaves this installation for
         // the same reason a completed removal drops it. Deletion is not retried here; the receipt says so.
@@ -124,7 +124,7 @@ public static class RuntimeArchiveRecovery
             Revisions = [],
             Removal = null, Receipts = [.. state.Receipts, receipt]
         });
-        return new(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
+        return new RuntimeSwitchResult(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
     }
 
     private static void Save(RuntimeArchiveStateStore.Session session, RuntimeArchiveState state) =>

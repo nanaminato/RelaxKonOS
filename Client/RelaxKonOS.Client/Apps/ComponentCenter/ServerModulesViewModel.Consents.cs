@@ -97,7 +97,7 @@ public sealed partial class ServerModulesViewModel
             ? ConsentContentSha256.Trim() : null;
         if (contentSha256 is not null && !Digest(contentSha256))
             throw new InvalidOperationException("module.privilege_consent_invalid");
-        var prepared = await client.PrepareConsentAsync(new(module.Id, ConsentKind.Kind, ConsentKind.Action, ConsentTarget.Trim(),
+        var prepared = await client.PrepareConsentAsync(new ModulePrivilegeConsentRequest(module.Id, ConsentKind.Kind, ConsentKind.Action, ConsentTarget.Trim(),
             ConsentReason.Trim(), DateTimeOffset.UtcNow.AddHours((double)ConsentHours), Guid.NewGuid().ToString("N"),
             contentSha256));
         var review = await client.ReadConsentAsync(prepared.ConsentId);
@@ -112,7 +112,7 @@ public sealed partial class ServerModulesViewModel
         try
         {
             SelectedConsent = await client.ApproveConsentAsync(plan.ConsentId,
-                new(plan.PlanHash, plan.ConfirmationToken, PrivilegeAdministrator, PrivilegePassword));
+                new ModulePrivilegeApproval(plan.PlanHash, plan.ConfirmationToken, PrivilegeAdministrator, PrivilegePassword));
             ConsentPlan = null;
             Consents = await client.ReadConsentsAsync();
         }

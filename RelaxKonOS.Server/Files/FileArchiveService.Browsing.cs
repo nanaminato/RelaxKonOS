@@ -85,14 +85,14 @@ public static partial class FileArchiveService
                             throw new InvalidDataException("Links and special archive entries are not supported.");
                         if (entry.Length > 1024 * 1024 && entry.Length / Math.Max(1, entry.CompressedLength) > 1000)
                             throw new InvalidDataException("Archive expansion limit exceeded.");
-                        entries.Add(new(directory ? entry.FullName[..^1] : entry.FullName, directory, entry.Length));
+                        entries.Add(new ArchiveEntryDto(directory ? entry.FullName[..^1] : entry.FullName, directory, entry.Length));
                     }
                 }
                 else
                 {
                     input.Position = 0;
                     await ExtractTarAsync(null!, input, "", format, (_, _, _, _) => { }, ct,
-                        (entry, name, directory) => { entries.Add(new(name, directory, entry.Length)); return Task.CompletedTask; });
+                        (entry, name, directory) => { entries.Add(new ArchiveEntryDto(name, directory, entry.Length)); return Task.CompletedTask; });
                 }
                 ArchiveEntryValidation.Validate(entries);
                 result.Entries = entries;

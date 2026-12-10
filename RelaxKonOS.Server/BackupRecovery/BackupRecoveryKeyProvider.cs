@@ -55,7 +55,7 @@ public sealed class ConfigurationBackupRecoveryKeyProvider : IBackupRecoveryKeyP
         {
             using var cipher = new AesGcm(activeKey, TagBytes);
             cipher.Encrypt(nonce, dataKey, ciphertext, tag, AdditionalData(backupId));
-            return new(keyId!, Convert.ToBase64String(nonce), Convert.ToBase64String(ciphertext), Convert.ToBase64String(tag));
+            return new BackupDataKeyEnvelope(keyId!, Convert.ToBase64String(nonce), Convert.ToBase64String(ciphertext), Convert.ToBase64String(tag));
         }
         finally
         {

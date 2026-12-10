@@ -21,8 +21,8 @@ public sealed class AptComponentReleaseProvider(Func<string, CancellationToken, 
         var architecture = environment.Architecture == "x64" ? "amd64" : environment.Architecture;
         if (observed.PackageName != packageName || package.PackageName != packageName || package.Architecture != architecture)
             throw new RuntimePolicyException("component.artifact_source_invalid");
-        return [new(package.RepositoryId + ":" + package.Version, package.Version, "stable",
-            [new(package.PackageName, environment.Os, environment.Architecture, "deb", null, null, package.Sha256)], package)];
+        return [new ComponentRelease(package.RepositoryId + ":" + package.Version, package.Version, "stable",
+            [new ComponentArtifact(package.PackageName, environment.Os, environment.Architecture, "deb", null, null, package.Sha256)], package)];
     }
 }
 

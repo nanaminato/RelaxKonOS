@@ -27,7 +27,7 @@ internal sealed partial class NginxWebServerManager
     internal async Task<WebServerOperationResult> InstallComponentPackageAsync(
         RelaxKonOS.Protocol.ManagedRuntimes.ComponentPackageTarget expectation, CancellationToken cancellationToken)
     {
-        if (!OperatingSystem.IsLinux()) return new("webserver.platform_unsupported");
+        if (!OperatingSystem.IsLinux()) return new WebServerOperationResult("webserver.platform_unsupported");
         await ManagedInstallGate.WaitAsync(cancellationToken);
         try
         {
@@ -83,35 +83,35 @@ internal sealed partial class NginxWebServerManager
         try
         {
             var version = string.IsNullOrWhiteSpace(request.Version) ? "1.31.3" : request.Version.Trim();
-            if (!WindowsVersionPattern().IsMatch(version)) return new("webserver.version_invalid");
+            if (!WindowsVersionPattern().IsMatch(version)) return new WebServerOperationResult("webserver.version_invalid");
             if (request.Source is not null)
             {
                 await progress.ReportAsync("copying", cancellationToken);
                 packageId = await packages.SaveAsync(request.Source.FileName, request.Source.Stream, cancellationToken: cancellationToken);
-                if (packageId is null) return new("webserver.package_invalid");
+                if (packageId is null) return new WebServerOperationResult("webserver.package_invalid");
             }
             else
             {
                 await progress.ReportAsync("downloading", cancellationToken);
                 using var client = await outboundProxyClients.CreateAsync(OutboundProxyTarget.RuntimeDownloads, TimeSpan.FromMinutes(5), cancellationToken);
                 using var response = await client.GetAsync($"https://nginx.org/download/nginx-{version}.zip", HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-                if (!response.IsSuccessStatusCode) return new("webserver.install_failed");
+                if (!response.IsSuccessStatusCode) return new WebServerOperationResult("webserver.install_failed");
                 await using var archive = await response.Content.ReadAsStreamAsync(cancellationToken);
                 packageId = await packages.SaveAsync($"nginx-{version}.zip", archive, cancellationToken: cancellationToken);
-                if (packageId is null) return new("webserver.package_invalid");
+                if (packageId is null) return new WebServerOperationResult("webserver.package_invalid");
             }
             await progress.ReportAsync("installing_package", cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             cancellationToken = CancellationToken.None;
             var installed = await privilegedNginx.ApplyWindowsRuntimeAsync(ManagedRuntimeAction.Install,
                 version, packageId is null ? null : packages.GetPath(packageId), cancellationToken);
-            if (!installed.Success) return new(ToWebServerProblem(installed.ProblemCode, "webserver.install_failed"));
+            if (!installed.Success) return new WebServerOperationResult(ToWebServerProblem(installed.ProblemCode, "webserver.install_failed"));
             await progress.ReportAsync("validating_configuration", cancellationToken);
             var verified = await privilegedNginx.ApplyWindowsRuntimeAsync(ManagedRuntimeAction.Test, cancellationToken: cancellationToken);
             if (!verified.Success && verified.ProblemCode == PrivilegedProblemCode.Conflict
                 && ushort.TryParse(verified.Error, out var port) && port != 0)
-                return new(FormattableString.Invariant($"webserver.listen_port_unavailable.{port}"));
-            return new(verified.Success ? "" : ToWebServerProblem(verified.ProblemCode, "webserver.config_test_failed"));
+                return new WebServerOperationResult(FormattableString.Invariant($"webserver.listen_port_unavailable.{port}"));
+            return new WebServerOperationResult(verified.Success ? "" : ToWebServerProblem(verified.ProblemCode, "webserver.config_test_failed"));
         }
         finally { packages.Delete(packageId); }
     }
@@ -149,7 +149,7 @@ internal sealed partial class NginxWebServerManager
         if (OperatingSystem.IsWindows())
         {
             var result = await privilegedNginx.ApplyWindowsRuntimeAsync(ManagedRuntimeAction.Uninstall, cancellationToken: cancellationToken);
-            return new(result.Success ? "" : ToWebServerProblem(result.ProblemCode, "webserver.uninstall_failed"));
+            return new WebServerOperationResult(result.Success ? "" : ToWebServerProblem(result.ProblemCode, "webserver.uninstall_failed"));
         }
         var isManaged = IsManagedInstallation(layout);
         if (!isManaged)
@@ -215,12 +215,12 @@ internal sealed partial class NginxWebServerManager
     private async Task<NginxInstallResult> RunBuiltInLinuxInstallerAsync(ManagedLayout layout, string? version,
         CancellationToken cancellationToken, RelaxKonOS.Protocol.ManagedRuntimes.ComponentPackageTarget? expectation = null)
     {
-        if (!CanUseBuiltInInstaller()) return new(false, PrivilegedProblemCode.UnsupportedOperation);
+        if (!CanUseBuiltInInstaller()) return new NginxInstallResult(false, PrivilegedProblemCode.UnsupportedOperation);
         // Check service-account storage before APT changes the host, so a missing marker
         // permission does not leave a successfully installed package reported as failed.
         try
         {
-            if (IsSymbolicLink(layout.Root)) return new(false, PrivilegedProblemCode.AccessDenied);
+            if (IsSymbolicLink(layout.Root)) return new NginxInstallResult(false, PrivilegedProblemCode.AccessDenied);
             Directory.CreateDirectory(layout.Root);
             var probe = Path.Combine(layout.Root, $".write-probe-{Guid.NewGuid():N}");
             await using (var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write,
@@ -230,7 +230,7 @@ internal sealed partial class NginxWebServerManager
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             logger.LogError(exception, "The service account cannot write the managed Nginx marker root. ManagedMarkerRoot={ManagedMarkerRoot}", layout.Root);
-            return new(false, PrivilegedProblemCode.AccessDenied);
+            return new NginxInstallResult(false, PrivilegedProblemCode.AccessDenied);
         }
         logger.LogInformation("Installing the APT Nginx package. RequestedVersion={RequestedVersion}, Frozen={Frozen}, ManagedMarkerRoot={ManagedMarkerRoot}",
             version ?? "<default>", expectation is not null, layout.Root);
@@ -240,19 +240,19 @@ internal sealed partial class NginxWebServerManager
         if (!package.Success)
         {
             logger.LogWarning("APT Nginx package installation failed. ProblemCode={ProblemCode}, ExitCode={ExitCode}, Error={Error}", package.ProblemCode, package.ExitCode, package.Error);
-            return new(false, package.ProblemCode);
+            return new NginxInstallResult(false, package.ProblemCode);
         }
         if (!File.Exists(layout.ExecutablePath) || IsSymbolicLink(layout.ExecutablePath))
         {
             logger.LogWarning("APT reported successful Nginx installation but the executable cannot be used. Executable={Executable}", layout.ExecutablePath);
-            return new(false, PrivilegedProblemCode.InternalError);
+            return new NginxInstallResult(false, PrivilegedProblemCode.InternalError);
         }
         try
         {
             if (IsSymbolicLink(layout.Root))
             {
                 logger.LogWarning("The managed Nginx marker root is a symbolic link. ManagedMarkerRoot={ManagedMarkerRoot}", layout.Root);
-                return new(false, PrivilegedProblemCode.InternalError);
+                return new NginxInstallResult(false, PrivilegedProblemCode.InternalError);
             }
             Directory.CreateDirectory(layout.Root);
             // The APT package owns both the executable and nginx.service. Keep that service
@@ -261,17 +261,17 @@ internal sealed partial class NginxWebServerManager
             var systemd = await RunSystemdNginxOperationAsync("enable", cancellationToken, "--now");
             if (!systemd.Success)
                 logger.LogWarning("Nginx package was installed but nginx.service could not be enabled and started. ProblemCode={ProblemCode}, ExitCode={ExitCode}, Error={Error}", systemd.ProblemCode, systemd.ExitCode, systemd.Error);
-            return new(systemd.Success, systemd.ProblemCode);
+            return new NginxInstallResult(systemd.Success, systemd.ProblemCode);
         }
         catch (IOException exception)
         {
             logger.LogError(exception, "Could not prepare the managed Nginx marker root after package installation. ManagedMarkerRoot={ManagedMarkerRoot}", layout.Root);
-            return new(false, PrivilegedProblemCode.InternalError);
+            return new NginxInstallResult(false, PrivilegedProblemCode.InternalError);
         }
         catch (UnauthorizedAccessException exception)
         {
             logger.LogError(exception, "Access was denied while preparing the managed Nginx marker root. ManagedMarkerRoot={ManagedMarkerRoot}", layout.Root);
-            return new(false, PrivilegedProblemCode.AccessDenied);
+            return new NginxInstallResult(false, PrivilegedProblemCode.AccessDenied);
         }
     }
 

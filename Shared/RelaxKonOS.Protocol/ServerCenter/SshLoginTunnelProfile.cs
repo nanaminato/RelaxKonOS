@@ -25,7 +25,7 @@ public sealed record SshLoginTunnelProfile(string Host, int Port, string UserNam
             uri.Host is not ("localhost" or "127.0.0.1") ||
             uri.Port is <= 0 or > 65535 || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.AbsolutePath != "/")
             throw new ArgumentException("Enter an HTTP(S) URL on the SSH host's localhost or 127.0.0.1.");
-        return new(ServerHostTrustRules.NormalizeHost(host), port, userName.Trim(),
+        return new SshLoginTunnelProfile(ServerHostTrustRules.NormalizeHost(host), port, userName.Trim(),
             ServerConnectionIdentityRules.NormalizeServerUrl(remoteUrl));
     }
 
@@ -33,7 +33,7 @@ public sealed record SshLoginTunnelProfile(string Host, int Port, string UserNam
     {
         if (localPort is <= 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(localPort));
         var remote = new Uri(RemoteUrl);
-        return new(ServerServiceIdKind.SshTunnelProfile, ServiceId,
+        return new ServerConnectionIdentity(ServerServiceIdKind.SshTunnelProfile, ServiceId,
             $"{remote.Scheme}://127.0.0.1:{localPort}{remote.AbsolutePath.TrimEnd('/')}") { DisplayName = DisplayText };
     }
 }

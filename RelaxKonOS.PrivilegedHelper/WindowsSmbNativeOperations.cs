@@ -48,7 +48,7 @@ internal static class WindowsSmbNativeOperations
             var status = new FileServiceStatusDto(FileServiceProtocol.Smb, state, Environment.OSVersion.Version.ToString(), active, port,
                 !securitySnapshot.Compliant ? FileServiceProblemCodes.WindowsSecurityConfigurationRequired
                     : state == FileServiceRuntimeState.Running ? null : port ? "file-services.smb.service_stopped" : "file-services.smb.port_unavailable");
-            return new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(status)));
+            return new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(status)));
         }
         catch (InvalidOperationException) { return Fail(PrivilegedProblemCode.NotFound, "LanmanServer is unavailable"); }
         catch (System.ComponentModel.Win32Exception) { return Fail(PrivilegedProblemCode.AccessDenied, "LanmanServer access was denied"); }
@@ -68,7 +68,7 @@ internal static class WindowsSmbNativeOperations
             else { if (service.Status == ServiceControllerStatus.Running && action == SmbServiceAction.Restart) { service.Stop(); service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30)); } if (service.Status != ServiceControllerStatus.Running) service.Start(); service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30)); }
             if (action != SmbServiceAction.Stop && (!IsLanmanServerRunning() || !IsTcpPortListening()))
                 return Fail(PrivilegedProblemCode.InternalError, "Windows SMB port unavailable after service action");
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         catch (System.ServiceProcess.TimeoutException) { return Fail(PrivilegedProblemCode.TimedOut, "LanmanServer lifecycle timed out"); }
         catch (InvalidOperationException) { return Fail(PrivilegedProblemCode.NotFound, "LanmanServer is unavailable"); }
@@ -138,7 +138,7 @@ internal static class WindowsSmbNativeOperations
                 if (!RestoreShare(existing, request.Name, recreateForPath)) return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share rollback failed");
                 return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share health check failed");
             }
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException) { return Fail(PrivilegedProblemCode.InvalidRequest, "invalid Windows SMB share request"); }
     }
@@ -154,7 +154,7 @@ internal static class WindowsSmbNativeOperations
             if (!RestoreDeletedShare(existing)) return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share removal rollback failed");
             return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share removal health check failed");
         }
-        return new(true);
+        return new PrivilegedOperationResult(true);
     }
     private static bool RestoreShare(FileShareDto? snapshot, string name, bool recreated)
     {
@@ -199,7 +199,7 @@ internal static class WindowsSmbNativeOperations
         var permissions = ReadPermissions(info.SecurityDescriptor);
         var guest = permissions.Any(x => x.Principal == "S-1-5-7");
         var readOnly = permissions.Count > 0 && permissions.All(x => x.Access == FileShareAccess.Read);
-        return new(info.Name ?? string.Empty, info.Name ?? string.Empty, info.Path ?? string.Empty, info.Remark, readOnly, true, guest, permissions, false);
+        return new FileShareDto(info.Name ?? string.Empty, info.Name ?? string.Empty, info.Path ?? string.Empty, info.Remark, readOnly, true, guest, permissions, false);
     }
     private static IReadOnlyList<FileSharePermissionDto> ReadPermissions(IntPtr pointer)
     {
@@ -210,7 +210,7 @@ internal static class WindowsSmbNativeOperations
         var permissions = new List<FileSharePermissionDto>();
         foreach (GenericAce ace in descriptor.DiscretionaryAcl)
             if (ace is CommonAce { AceQualifier: AceQualifier.AccessAllowed } allowed && allowed.SecurityIdentifier is { } sid)
-                permissions.Add(new(sid.Value, (allowed.AccessMask & 0x00000002) != 0 || (allowed.AccessMask & 0x001F01FF) == 0x001F01FF ? FileShareAccess.ReadWrite : FileShareAccess.Read));
+                permissions.Add(new FileSharePermissionDto(sid.Value, (allowed.AccessMask & 0x00000002) != 0 || (allowed.AccessMask & 0x001F01FF) == 0x001F01FF ? FileShareAccess.ReadWrite : FileShareAccess.Read));
         return permissions.OrderBy(x => x.Principal, StringComparer.Ordinal).ToArray();
     }
     // A share's directory is only accepted at creation time, so a requested path change has to be

@@ -46,7 +46,7 @@ internal sealed partial class ModuleManagementStore
     internal static ServerModuleRecoveryReportDto ReadRecoveryReport(string contentRoot)
     {
         var document = ReadDocument(Path.Combine(contentRoot, "data", "module-management", "state.json"));
-        return new(document.ServiceId, document.Revision, document.EnabledIds,
+        return new ServerModuleRecoveryReportDto(document.ServiceId, document.Revision, document.EnabledIds,
             document.Policies, document.Operations.Where(operation => operation.State is ServerModuleOperationState.Prepared
                 or ServerModuleOperationState.Applying or ServerModuleOperationState.AwaitingRestart
                 or ServerModuleOperationState.Verifying or ServerModuleOperationState.RecoveryRequired).ToArray(),
@@ -61,6 +61,6 @@ internal sealed partial class ModuleManagementStore
         // elevated identity, so it must preserve the installed service owner's directory ACL.
         if (!File.Exists(Path.Combine(contentRoot, "data", "module-management", "state.json")))
             throw new ModuleManagementException("module-state-not-found", 404);
-        return new(configuration, contentRoot, false, serviceId, revision);
+        return new ModuleManagementStore(configuration, contentRoot, false, serviceId, revision);
     }
 }

@@ -9,19 +9,19 @@ public sealed class TailscaleManager(ITailscaleStatusCommand command) : ITailsca
     public async Task<TailscaleStatusDto> GetStatusAsync(CancellationToken cancellationToken)
     {
         var result = await command.ReadAsync(cancellationToken);
-        if (result.State != "observed") return new(result.State, ProblemCode: "tailscale." + result.State.Replace('-', '_'));
+        if (result.State != "observed") return new TailscaleStatusDto(result.State, ProblemCode: "tailscale." + result.State.Replace('-', '_'));
         try
         {
             using var json = JsonDocument.Parse(result.Json ?? "");
             return ParseStatus(json.RootElement);
         }
-        catch (JsonException) { return new("invalid-response", ProblemCode: "tailscale.invalid_response"); }
+        catch (JsonException) { return new TailscaleStatusDto("invalid-response", ProblemCode: "tailscale.invalid_response"); }
     }
     public static TailscaleStatusDto ParseStatus(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object ||
             !root.TryGetProperty("BackendState", out var state) || state.ValueKind != JsonValueKind.String)
-            return new("invalid-response", ProblemCode: "tailscale.invalid_response");
+            return new TailscaleStatusDto("invalid-response", ProblemCode: "tailscale.invalid_response");
         static string Text(JsonElement item, string name) =>
             item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
         static bool Flag(JsonElement item, string name) =>
@@ -47,7 +47,7 @@ public sealed class TailscaleManager(ITailscaleStatusCommand command) : ITailsca
         {
             var userId = Id(item, "UserID");
             var owner = users.TryGetValue(userId, out var profile) ? profile.Login : null;
-            return new(Text(item, "ID"), Text(item, "HostName"), Text(item, "DNSName"), Strings(item, "TailscaleIPs"),
+            return new TailscalePeerDto(Text(item, "ID"), Text(item, "HostName"), Text(item, "DNSName"), Strings(item, "TailscaleIPs"),
                 Flag(item, "Online"), Flag(item, "ExitNode"), Text(item, "OS") is { Length: > 0 } os ? os : null,
                 Strings(item, "Tags") is { Count: > 0 } tags ? tags : null, Flag(item, "ExitNodeOption"),
                 Flag(item, "Expired"), Time(item, "KeyExpiry"), Time(item, "LastSeen"), owner);
@@ -68,7 +68,7 @@ public sealed class TailscaleManager(ITailscaleStatusCommand command) : ITailsca
             var exitId = Text(exitElement, "ID");
             exitNode = peers.FirstOrDefault(peer => peer.Id == exitId);
         }
-        return new("observed", Text(root, "Version"), state.GetString(), self, peers,
+        return new TailscaleStatusDto("observed", Text(root, "Version"), state.GetString(), self, peers,
             TailnetName: tailnet.Length > 0 ? tailnet : null,
             MagicDnsSuffix: suffix.Length > 0 ? suffix : null,
             Account: account is { LoginName.Length: > 0 } ? account : null,

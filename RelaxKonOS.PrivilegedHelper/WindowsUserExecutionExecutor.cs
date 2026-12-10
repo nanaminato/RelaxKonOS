@@ -148,7 +148,7 @@ internal static class WindowsUserExecutionExecutor
             if (home is null || !Path.IsPathFullyQualified(home)
                 || !Path.GetFullPath(home).Equals(Path.GetFullPath(expected.HomeDirectory), StringComparison.OrdinalIgnoreCase))
                 return false;
-            account = new(parts[1], parts[0], Path.GetFullPath(home));
+            account = new LocalAccount(parts[1], parts[0], Path.GetFullPath(home));
             return true;
         }
         catch (Exception exception) when (exception is IdentityNotMappedException or ArgumentException
@@ -185,7 +185,7 @@ internal static class WindowsUserExecutionExecutor
         var directory = new DirectoryInfo(path);
         var directories = directory.EnumerateDirectories().Select(ToDirectoryEntry).ToArray();
         var files = directory.EnumerateFiles().Select(ToFileEntry).ToArray();
-        return new(directory.FullName, directory.Name, FileSystemEntryType.Directory, directories, files,
+        return new DirectoryDto(directory.FullName, directory.Name, FileSystemEntryType.Directory, directories, files,
             directory.CreationTimeUtc, directory.LastWriteTimeUtc);
     }
 
@@ -201,7 +201,7 @@ internal static class WindowsUserExecutionExecutor
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         var bytes = RelaxKonOS.Protocol.Files.TextFileCodec.ReadBytesAsync(stream, cancellationToken).GetAwaiter().GetResult();
-        return new(Convert.ToBase64String(bytes), Path.GetFileName(path), "text/plain");
+        return new FileRead(Convert.ToBase64String(bytes), Path.GetFileName(path), "text/plain");
     }
 
     private static UserExecutionFileRead Read(string path, long offset, long count, CancellationToken cancellationToken)
@@ -379,7 +379,7 @@ internal static class WindowsUserExecutionExecutor
         var info = GetInfo(path);
         if (info is null) return null;
         var attributes = File.GetAttributes(path);
-        return new(info.Path, info.Name, info.Type, info.Size, info.Created, info.Modified, info.Accessed,
+        return new FilePropertiesDto(info.Path, info.Name, info.Type, info.Size, info.Created, info.Modified, info.Accessed,
             attributes.HasFlag(FileAttributes.ReadOnly) ? "Read-only" : "Windows ACL", attributes.ToString(), null, null, null);
     }
 

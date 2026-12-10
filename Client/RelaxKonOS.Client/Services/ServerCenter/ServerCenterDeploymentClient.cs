@@ -197,7 +197,7 @@ public sealed class ServerCenterDeploymentClient(IServerCenterSshTransport trans
         long? total = fields.GetProperty("total").ValueKind == JsonValueKind.Null ? null : fields.GetProperty("total").GetInt64();
         if (bytes is < 0 or > 8_589_934_592L || total is < 0 or > 8_589_934_592L)
             throw new InvalidDataException("Invalid transfer size.");
-        return fields.GetProperty("active").GetBoolean() ? new(bytes, total) : null;
+        return fields.GetProperty("active").GetBoolean() ? new ServerDeploymentTransfer(bytes, total) : null;
     }
 
     public async Task<ServerDeploymentOperationDto> QueryAsync(

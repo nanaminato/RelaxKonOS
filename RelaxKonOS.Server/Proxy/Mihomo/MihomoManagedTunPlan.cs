@@ -46,6 +46,6 @@ internal sealed record MihomoManagedTunPlan(RuntimeConfigurationPlan Plan, Mihom
         var frozen = plan with { CandidateIdentity = MihomoPublicationStore.Identity(candidate.Yaml) };
         frozen = frozen with { NetworkIntentIdentity = MihomoRuntimeMaterial.ConfigurationTunIntentIdentity(operation, frozen, intent) };
         MihomoRuntimeMaterial.RequireConfigurationTunIntent(operation, frozen, candidate, intent);
-        return new(frozen, candidate, intent);
+        return new MihomoManagedTunPlan(frozen, candidate, intent);
     }
 }

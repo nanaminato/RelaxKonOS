@@ -95,7 +95,7 @@ public static class RuntimeJson
     {
         try
         {
-            using var document = JsonDocument.Parse(utf8, new() { MaxDepth = 32 });
+            using var document = JsonDocument.Parse(utf8, new JsonDocumentOptions { MaxDepth = 32 });
             RejectDuplicates(document.RootElement);
             return JsonSerializer.Deserialize<T>(utf8.Span, Options)
                 ?? throw new RuntimePolicyException("runtime.metadata_invalid");

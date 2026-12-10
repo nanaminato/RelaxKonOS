@@ -67,7 +67,7 @@ public sealed class ServerCertificateTrust
             _reviews.TryRemove(origin, out _);
             return true;
         }
-        _reviews[origin] = new(origin, certificate.Subject, certificate.Issuer, fingerprint, previous,
+        _reviews[origin] = new ServerCertificateReview(origin, certificate.Subject, certificate.Issuer, fingerprint, previous,
             certificate.NotBefore, certificate.NotAfter, errors.ToString(), canTrust) { TrustScope = scope };
         return false;
     }

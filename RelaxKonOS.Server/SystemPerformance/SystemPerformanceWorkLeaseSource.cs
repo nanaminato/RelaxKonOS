@@ -27,7 +27,7 @@ internal sealed class SystemPerformanceWorkRuntimeFactory : IServerModuleRuntime
     {
         public string ModuleId => ServerModules.SystemPerformanceId;
         public object Resolve(Type serviceType) => throw new InvalidOperationException("Resident performance work ownership has no service resolver.");
-        public ValueTask<ModuleUnloadBlocker?> CanUnloadAsync(CancellationToken ct) => ValueTask.FromResult<ModuleUnloadBlocker?>(new("module-resident-work-owner"));
+        public ValueTask<ModuleUnloadBlocker?> CanUnloadAsync(CancellationToken ct) => ValueTask.FromResult<ModuleUnloadBlocker?>(new ModuleUnloadBlocker("module-resident-work-owner"));
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

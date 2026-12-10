@@ -145,7 +145,7 @@ internal sealed partial class NginxWebServerManager
         {
             var layout = GetManagedLayout();
             if (!string.Equals(Path.GetFullPath(executable), layout.ExecutablePath, StringComparison.OrdinalIgnoreCase))
-                return new(false, "Windows privileged Nginx operations require the Helper-managed instance.");
+                return new CommandResult(false, "Windows privileged Nginx operations require the Helper-managed instance.");
             // Only the server's closed command shapes are translated; the Helper never receives arguments.
             var tail = arguments.Count >= 4 && arguments[0] == "-p" && arguments[2] == "-c"
                 && Path.GetFullPath(arguments[1]) == layout.Root && Path.GetFullPath(arguments[3]) == layout.ConfigurationPath
@@ -154,9 +154,9 @@ internal sealed partial class NginxWebServerManager
                 : tail.SequenceEqual(new[] { "-t" }) ? ManagedRuntimeAction.Test
                 : tail.SequenceEqual(new[] { "-s", "quit" }) ? ManagedRuntimeAction.Stop
                 : tail.SequenceEqual(new[] { "-s", "reload" }) ? ManagedRuntimeAction.Reload : null;
-            if (action is null) return new(false, "Unsupported Windows Nginx operation.");
+            if (action is null) return new CommandResult(false, "Unsupported Windows Nginx operation.");
             var result = await privilegedNginx.ApplyWindowsRuntimeAsync(action.Value, cancellationToken: cancellationToken);
-            return new(result.Success, result.Success ? "" : ToWebServerProblem(result.ProblemCode, "webserver.lifecycle_failed"));
+            return new CommandResult(result.Success, result.Success ? "" : ToWebServerProblem(result.ProblemCode, "webserver.lifecycle_failed"));
         }
         using var process = new Process { StartInfo = new ProcessStartInfo { FileName = executable, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true } };
         foreach (var argument in arguments) process.StartInfo.ArgumentList.Add(argument);
@@ -164,7 +164,7 @@ internal sealed partial class NginxWebServerManager
         {
             logger.LogDebug("Running Nginx command. Executable={Executable}, Arguments={Arguments}", executable, string.Join(' ', arguments));
             cancellationToken.ThrowIfCancellationRequested();
-            if (!process.Start()) return new(false, "");
+            if (!process.Start()) return new CommandResult(false, "");
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
             var completion = Task.WhenAll(process.WaitForExitAsync(), output, error);

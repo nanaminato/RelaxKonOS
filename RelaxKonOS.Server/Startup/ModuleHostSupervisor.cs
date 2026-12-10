@@ -44,7 +44,7 @@ internal sealed class ModuleHostSupervisor(IHostEnvironment environment, IConfig
             var (observed, problem) = ObserveStatus(entry);
             var status = package.Quarantined ? "quarantined" : !enabled ? "disabled"
                 : observed == "running" ? "healthy" : observed;
-            return new(moduleId, enabled, true, status == "healthy" ? entry.Version : null,
+            return new ServerModuleHealthModuleDto(moduleId, enabled, true, status == "healthy" ? entry.Version : null,
                 package.SourceId, status, problem);
         }
     }
@@ -246,7 +246,7 @@ internal sealed class ModuleHostSupervisor(IHostEnvironment environment, IConfig
                 logError: message => logger.LogInformation("ModuleHost {ModuleId} stderr: {Message}", entry.ModuleId, message),
                 isolated: entry.Installed is not null || !environment.IsDevelopment() || configuration.GetValue<bool>("ModuleHosts:Isolation:Enabled"),
                 brokerUrl: broker?.Url, helperOptions: helperOptions, installed: entry.Installed);
-            generation = new(entry.ModuleId, client.ServiceToken, work, () => client.DisposeAsync().AsTask(),
+            generation = new ModuleHostGeneration(entry.ModuleId, client.ServiceToken, work, () => client.DisposeAsync().AsTask(),
                 () => { lock (_gate) if (entry.Status != "faulted") entry.Status = "draining"; },
                 error =>
                 {

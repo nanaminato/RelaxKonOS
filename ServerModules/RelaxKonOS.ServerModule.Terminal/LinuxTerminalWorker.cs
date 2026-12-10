@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Settings;
 using RelaxKonOS.Protocol.UserExecution;
 using RoyalTerminal.Terminal;
 
@@ -70,7 +71,7 @@ internal static class LinuxTerminalWorker
         var cleanupAttempted = false;
         try
         {
-            var environment = (request.TerminalEnvironment ?? new([], RelaxKonOS.Protocol.Settings.EnvironmentPathMode.Append))
+            var environment = (request.TerminalEnvironment ?? new TerminalEnvironmentOverrides([], RelaxKonOS.Protocol.Settings.EnvironmentPathMode.Append))
                 .Apply(createEnvironment(home, accountName, shell), windows: false);
             pty.Start(shell, request.TerminalColumns!.Value, request.TerminalRows!.Value, request.Path!, environment, arguments);
             try

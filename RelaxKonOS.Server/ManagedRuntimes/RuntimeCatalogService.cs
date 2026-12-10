@@ -14,7 +14,7 @@ public sealed class RuntimeCatalogException(string code) : Exception(code)
 public sealed class RuntimeCatalogService(IPrivilegedOperationTransport transport, IRuntimeDownloadProxyProvider downloadProxy)
 {
     public Task<RuntimeSourceView[]> SourcesAsync(CancellationToken ct) =>
-        ExecuteAsync<RuntimeSourceView[]>(new(PrivilegedOperationKind.RuntimeSources), ct);
+        ExecuteAsync<RuntimeSourceView[]>(new PrivilegedOperationRequest(PrivilegedOperationKind.RuntimeSources), ct);
 
     public async Task<RuntimeCatalogSnapshot> CatalogAsync(string sourceId, bool refresh, bool includePrerelease, CancellationToken ct)
     {
@@ -22,7 +22,7 @@ public sealed class RuntimeCatalogService(IPrivilegedOperationTransport transpor
             || sourceId.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
             throw new RuntimeCatalogException("runtime.source_invalid");
         // Only a refresh opens a socket, so only a refresh can carry the host's download route.
-        var result = await ExecuteAsync<RuntimeCatalogSnapshot>(new(refresh ? PrivilegedOperationKind.RuntimeCatalogRefresh
+        var result = await ExecuteAsync<RuntimeCatalogSnapshot>(new PrivilegedOperationRequest(refresh ? PrivilegedOperationKind.RuntimeCatalogRefresh
             : PrivilegedOperationKind.RuntimeCatalogGet, RuntimeSourceId: sourceId,
             DownloadProxy: refresh ? await downloadProxy.ResolveAsync(ct) : null), ct);
         return !includePrerelease && result.Catalog is { } catalog

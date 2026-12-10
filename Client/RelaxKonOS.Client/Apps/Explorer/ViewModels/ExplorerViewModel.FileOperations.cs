@@ -58,7 +58,7 @@ public sealed partial class ExplorerViewModel
         var sharedClipboard = _fileClipboard;
         var clipboard = sharedClipboard.Entries;
         var clipboardOperation = sharedClipboard.Operation;
-        await QueueOperationAsync!(new(Guid.NewGuid(), kind, items, credentials), result =>
+        await QueueOperationAsync!(new StartFileOperationRequest(Guid.NewGuid(), kind, items, credentials), result =>
         {
             if (kind == FileOperationKind.Move && clipboardOperation == RemoteFileClipboardOperation.Cut
                 && ReferenceEquals(clipboard, sharedClipboard.Entries) && sharedClipboard.Operation == clipboardOperation)
@@ -202,11 +202,11 @@ public sealed partial class ExplorerViewModel
                     if (await operation(entry)) completed.Add(entry);
                     else
                     {
-                        failures.Add(new(entry.Path, LocalizedText.Get("explorer.status.elevation_required")));
+                        failures.Add(new ExplorerOperationFailure(entry.Path, LocalizedText.Get("explorer.status.elevation_required")));
                         IsBatchStopRequested = true; // Do not repeatedly prompt after elevation was declined.
                     }
                 }
-                catch (Exception ex) { failures.Add(new(entry.Path, ex.Message)); }
+                catch (Exception ex) { failures.Add(new ExplorerOperationFailure(entry.Path, ex.Message)); }
                 TransferItemCompleted = ++attempted;
             }
             var result = new ExplorerBatchResult(entries.Count, completed.ToArray(), failures.ToArray(), entries.Count - attempted);
@@ -456,7 +456,7 @@ public sealed partial class ExplorerViewModel
             if (QueueOperationAsync is not null)
             {
                 var resolved = ExplorerPath.Resolve(ExplorerPath.Parent(entry.Path)!, dest);
-                await SubmitOperationAsync(FileOperationKind.Move, [new(entry.Path, resolved)]);
+                await SubmitOperationAsync(FileOperationKind.Move, [new FileOperationItem(entry.Path, resolved)]);
                 return;
             }
             if (!await RetryWithOperationElevationAsync(

@@ -165,7 +165,7 @@ public sealed class LargeFileUploader(
                     failures = 0;
                     var ceiling = CeilingOf(session);
                     if (chunkSize < ceiling) chunkSize = Math.Min(ceiling, chunkSize * 2);
-                    progress?.Invoke(new(confirmed, 0, false));
+                    progress?.Invoke(new LargeFileUploadProgress(confirmed, 0, false));
                 }
                 catch (UploadChannelException exception) when (exception.IsSessionLost)
                 {
@@ -229,7 +229,7 @@ public sealed class LargeFileUploader(
             try
             {
                 var existing = await channel.GetSessionAsync(remembered.UploadId, ct);
-                progress?.Invoke(new(existing.Offset, 0, false));
+                progress?.Invoke(new LargeFileUploadProgress(existing.Offset, 0, false));
                 return existing;
             }
             catch (UploadChannelException exception) when (exception.IsSessionLost || exception.StatusCode == 403)
@@ -285,7 +285,7 @@ public sealed class LargeFileUploader(
                 inFlight += 81_920;
                 if (inFlight > length) inFlight = length;
                 watchdog.Touch();
-                progress?.Invoke(new(offset, inFlight, false));
+                progress?.Invoke(new LargeFileUploadProgress(offset, inFlight, false));
             }, linked.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -299,7 +299,7 @@ public sealed class LargeFileUploader(
     private async Task<long> ResynchroniseAsync(string uploadId, long? hint, Action<LargeFileUploadProgress>? progress,
         CancellationToken ct)
     {
-        progress?.Invoke(new(0, 0, true));
+        progress?.Invoke(new LargeFileUploadProgress(0, 0, true));
         if (hint is { } offset) return offset;
         try { return (await channel.GetSessionAsync(uploadId, ct)).Offset; }
         catch (UploadChannelException exception) when (exception.IsSessionLost)

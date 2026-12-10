@@ -36,12 +36,12 @@ public sealed class LinuxSambaPlatformAdapter(IPrivilegedSmbOperations helper) :
         if (!OperatingSystem.IsLinux()) return Unsupported();
         var result = await helper.DetectAsync(Guid.NewGuid(), ct);
         if (!result.Success) return DetectionFailure(result);
-        return DecodeStatus(result) ?? new(FileServiceProtocol.Smb, FileServiceRuntimeState.NotInstalled, null, false, false, FileServiceProblemCodes.NotInstalled);
+        return DecodeStatus(result) ?? new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.NotInstalled, null, false, false, FileServiceProblemCodes.NotInstalled);
     }
     public async Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct)
     {
         var result = await helper.InstallAsync(id, ct);
-        return new(id, result.Success, result.Success ? null : result.ProblemCode switch
+        return new FileServiceOperationResultDto(id, result.Success, result.Success ? null : result.ProblemCode switch
         {
             PrivilegedProblemCode.UnsupportedOperation => FileServiceProblemCodes.UnsupportedPlatform,
             PrivilegedProblemCode.HelperUnavailable => FileServiceProblemCodes.HelperUnavailable,
@@ -78,8 +78,8 @@ public sealed class LinuxSambaPlatformAdapter(IPrivilegedSmbOperations helper) :
     {
         PrivilegedProblemCode.UnsupportedOperation => Unsupported(),
         PrivilegedProblemCode.HelperUnavailable or PrivilegedProblemCode.AccessDenied or PrivilegedProblemCode.TimedOut
-            => new(FileServiceProtocol.Smb, FileServiceRuntimeState.Unavailable, null, false, false, FileServiceProblemCodes.HelperUnavailable),
-        _ => new(FileServiceProtocol.Smb, FileServiceRuntimeState.Unavailable, null, false, false, FileServiceProblemCodes.DetectionFailed),
+            => new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Unavailable, null, false, false, FileServiceProblemCodes.HelperUnavailable),
+        _ => new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Unavailable, null, false, false, FileServiceProblemCodes.DetectionFailed),
     };
     internal static FileServiceOperationResultDto Result(Guid id, PrivilegedOperationResult result) => new(id, result.Success, result.Success ? null : Problem(result));
     internal static FileServiceOperationResultDto CredentialResult(Guid id, PrivilegedOperationResult result) => new(id, result.Success, result.Success ? null : result.ProblemCode switch
@@ -141,15 +141,15 @@ public sealed class WindowsSmbPlatformAdapter(IPrivilegedSmbOperations helper) :
 {
     public async Task<FileServiceStatusDto> DetectAsync(CancellationToken ct)
     {
-        if (!OperatingSystem.IsWindows()) return new(FileServiceProtocol.Smb, FileServiceRuntimeState.Unsupported, null, false, false, FileServiceProblemCodes.UnsupportedPlatform);
+        if (!OperatingSystem.IsWindows()) return new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Unsupported, null, false, false, FileServiceProblemCodes.UnsupportedPlatform);
         var result = await helper.DetectAsync(Guid.NewGuid(), ct);
-        return result.Success ? LinuxSambaPlatformAdapter.DecodeStatus(result) ?? new(FileServiceProtocol.Smb, FileServiceRuntimeState.Unavailable, null, false, false, FileServiceProblemCodes.WindowsApiUnavailable)
-            : new(FileServiceProtocol.Smb, FileServiceRuntimeState.Unavailable, null, false, false, result.ProblemCode == PrivilegedProblemCode.HelperUnavailable ? FileServiceProblemCodes.HelperUnavailable : FileServiceProblemCodes.WindowsApiUnavailable);
+        return result.Success ? LinuxSambaPlatformAdapter.DecodeStatus(result) ?? new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Unavailable, null, false, false, FileServiceProblemCodes.WindowsApiUnavailable)
+            : new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Unavailable, null, false, false, result.ProblemCode == PrivilegedProblemCode.HelperUnavailable ? FileServiceProblemCodes.HelperUnavailable : FileServiceProblemCodes.WindowsApiUnavailable);
     }
     public async Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct)
     {
         var result = await helper.InstallAsync(id, ct);
-        return new(id, result.Success, result.Success ? null : result.ProblemCode switch
+        return new FileServiceOperationResultDto(id, result.Success, result.Success ? null : result.ProblemCode switch
         {
             PrivilegedProblemCode.UnsupportedOperation => FileServiceProblemCodes.WindowsServerRequired,
             PrivilegedProblemCode.HelperUnavailable => FileServiceProblemCodes.HelperUnavailable,
@@ -165,7 +165,7 @@ public sealed class WindowsSmbPlatformAdapter(IPrivilegedSmbOperations helper) :
         return LinuxSambaPlatformAdapter.ReadCollection<FileShareDto>(result);
     }
     public async Task<FileServiceOperationResultDto> ApplyShareAsync(FileShareDto share, string? expectedSnapshot, Guid id, CancellationToken ct) => LinuxSambaPlatformAdapter.Result(id,
-        await helper.ApplyWindowsShareAsync(new(share.Id, share.Name, share.Path, share.Description, share.ReadOnly, share.Enabled, share.GuestAllowed,
+        await helper.ApplyWindowsShareAsync(new SmbManagedShareRequest(share.Id, share.Name, share.Path, share.Description, share.ReadOnly, share.Enabled, share.GuestAllowed,
             share.Permissions.Select(p => new SmbSharePermissionRequest(p.Principal, p.Access.ToString())).ToArray()), expectedSnapshot, id, ct));
     public async Task<FileServiceOperationResultDto> RemoveShareAsync(string id, string? expectedSnapshot, Guid operationId, CancellationToken ct) => LinuxSambaPlatformAdapter.Result(operationId,
         await helper.RemoveWindowsShareAsync(id, expectedSnapshot, operationId, ct));
@@ -182,10 +182,10 @@ public sealed class WindowsSmbPlatformAdapter(IPrivilegedSmbOperations helper) :
                 PrivilegedProblemCode.HelperUnavailable => FileServiceProblemCodes.HelperUnavailable,
                 _ => FileServiceProblemCodes.WindowsApiUnavailable,
             };
-            return new(new(operationId, false, code), null);
+            return new WindowsSmbSecurityOperationResult(new FileServiceOperationResultDto(operationId, false, code), null);
         }
         var snapshot = LinuxSambaPlatformAdapter.Decode<SmbWindowsServerSecuritySnapshot>(result);
-        return snapshot is { Compliant: true } ? new(new(operationId, true), snapshot.SnapshotHash)
-            : new(new(operationId, false, FileServiceProblemCodes.WindowsApiUnavailable), null);
+        return snapshot is { Compliant: true } ? new WindowsSmbSecurityOperationResult(new FileServiceOperationResultDto(operationId, true), snapshot.SnapshotHash)
+            : new WindowsSmbSecurityOperationResult(new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.WindowsApiUnavailable), null);
     }
 }

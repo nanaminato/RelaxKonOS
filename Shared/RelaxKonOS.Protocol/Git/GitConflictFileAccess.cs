@@ -36,27 +36,27 @@ public static class GitConflictFileAccess
     {
         var path = Target(root, relative);
         FileStream stream;
-        try { stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read); }
-        catch (FileNotFoundException) { return new("deleted", null, true); }
-        catch (DirectoryNotFoundException) { return new("deleted", null, true); }
+        try { stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read); }
+        catch (FileNotFoundException) { return new GitConflictSnapshot("deleted", null, true); }
+        catch (DirectoryNotFoundException) { return new GitConflictSnapshot("deleted", null, true); }
         using (stream)
         {
             var hash = Convert.ToHexString(SHA256.HashData(stream));
-            if (stream.Length > MaximumTextBytes) return new(hash, null, false);
+            if (stream.Length > MaximumTextBytes) return new GitConflictSnapshot(hash, null, false);
             stream.Position = 0;
             using var bytes = new MemoryStream();
             var buffer = new byte[8192]; int count;
             while ((count = stream.Read(buffer)) > 0)
             {
-                if (bytes.Length + count > MaximumTextBytes) return new(hash, null, false);
+                if (bytes.Length + count > MaximumTextBytes) return new GitConflictSnapshot(hash, null, false);
                 bytes.Write(buffer, 0, count);
             }
             try
             {
                 var text = new UTF8Encoding(false, true).GetString(bytes.ToArray());
-                return text.Contains('\0') ? new(hash, null, false) : new(hash, text, true);
+                return text.Contains('\0') ? new GitConflictSnapshot(hash, null, false) : new GitConflictSnapshot(hash, text, true);
             }
-            catch (DecoderFallbackException) { return new(hash, null, false); }
+            catch (DecoderFallbackException) { return new GitConflictSnapshot(hash, null, false); }
         }
     }
 

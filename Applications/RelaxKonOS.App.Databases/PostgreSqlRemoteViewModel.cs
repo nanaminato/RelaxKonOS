@@ -48,13 +48,13 @@ public sealed partial class PostgreSqlRemoteViewModel(IServerCertificates certif
             :new PostgreSqlRemoteCommand(Snapshot!.InstanceId!.Value,Snapshot.Revision,false);
         if(!PostgreSqlRemoteValidation.Valid(command)){Notice=DatabaseStatus.Key("database.remote_request_invalid");return;}
         Busy=true;
-        try { if(ConfirmAsync is null || !await ConfirmAsync() || invalid)return;pending=new(true,RemoteAccess:command);await Send(); }
+        try { if(ConfirmAsync is null || !await ConfirmAsync() || invalid)return;pending=new PostgreSqlInstallationRequest(true,RemoteAccess:command);await Send(); }
         finally { Busy=false; }
     }
     [RelayCommand] private async Task RecoverAsync()
     {
         if(!CanRecover)return;Busy=true;
-        try { if(ConfirmAsync is null || !await ConfirmAsync() || invalid)return;pending=new(true,RecoverOperationId:Snapshot!.PendingOperationId);await Send(); }
+        try { if(ConfirmAsync is null || !await ConfirmAsync() || invalid)return;pending=new PostgreSqlInstallationRequest(true,RecoverOperationId:Snapshot!.PendingOperationId);await Send(); }
         finally { Busy=false; }
     }
     [RelayCommand] private async Task ResumeAsync(){if(!CanResume)return;Busy=true;try{await Send();}finally{Busy=false;}}

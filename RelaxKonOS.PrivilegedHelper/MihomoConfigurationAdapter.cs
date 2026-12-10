@@ -190,7 +190,7 @@ internal sealed class MihomoConfigurationAdapter(string root, RuntimeArchiveStat
             var installation = states.Read()!.Installation;
             ownership = await TunHost().ObserveTunOwnershipAsync(pending.OperationId, installation, ct);
         }
-        return new(build.Version, identity, true, healthy, observed.Running, observed.BootEnabled!.Value, ownership);
+        return new RuntimeActivationEvidence(build.Version, identity, true, healthy, observed.Running, observed.BootEnabled!.Value, ownership);
     }
 
     public async Task StopForRecoveryAsync(RuntimePendingConfiguration pending, CancellationToken ct)
@@ -341,7 +341,7 @@ internal sealed class MihomoConfigurationAdapter(string root, RuntimeArchiveStat
         var identity = Hash(await ReadConfigurationAsync(Configuration, ct));
         var healthy = identity == pending.Plan.PreviousIdentity && (!observed.Running
             || observed.AppliedConfigurationIdentity == identity && await host.ListenersHealthyAsync(material, ct));
-        return new(build.Version, identity, observed.Running, observed.BootEnabled!.Value, true, healthy)
+        return new RuntimeRestorationEvidence(build.Version, identity, observed.Running, observed.BootEnabled!.Value, true, healthy)
         {
             RestoredNetworkCheckpoint = tun ? false : null
         };
@@ -429,7 +429,7 @@ internal sealed class MihomoConfigurationAdapter(string root, RuntimeArchiveStat
         if (observed.TunOperation is not null || observed.Running && observed.AppliedConfigurationIdentity != identity)
             throw new RuntimePolicyException("runtime.configuration_drift");
         var previous = await RequireMaterialAsync(pending, false, ct);
-        return new(revision.MeasuredVersion, identity, observed.Running, observed.BootEnabled!.Value,
+        return new RuntimeRestorationEvidence(revision.MeasuredVersion, identity, observed.Running, observed.BootEnabled!.Value,
             true, !observed.Running || await host.ListenersHealthyAsync(previous, ct))
         {
             RestoredNetworkCheckpoint = effect is not null
@@ -548,7 +548,7 @@ internal sealed class MihomoConfigurationAdapter(string root, RuntimeArchiveStat
             if (grant.OperationId != pending.OperationId) throw new RuntimePolicyException("runtime.authorization_unavailable");
             if (candidate && grant.Candidate is not null)
                 MihomoRuntimeMaterial.RequireConfigurationTunIntent(pending.OperationId, pending.Plan, grant.Candidate, grant.TunIntent);
-            return new(grant.ValidUntil, candidate ? grant.Candidate : grant.Previous);
+            return new MihomoCurrentAuthorization(grant.ValidUntil, candidate ? grant.Candidate : grant.Previous);
         }
     }
 }

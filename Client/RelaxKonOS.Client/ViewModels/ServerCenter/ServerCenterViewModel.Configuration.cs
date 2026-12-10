@@ -1,6 +1,7 @@
 using RelaxKonOS.UI.ServerInstallation;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using RelaxKonOS.Client.Services.ServerCenter;
 using RelaxKonOS.Protocol.ServerCenter;
 
 namespace RelaxKonOS.Client.ViewModels.ServerCenter;
@@ -104,7 +105,7 @@ public partial class ServerCenterViewModel
         get
         {
             return [
-                new(T("server_center.installation.listen_url", "Server listening address"), _reviewedConfiguration?.ListenUrl ?? "—"),
+                new ServerInstallationDetail(T("server_center.installation.listen_url", "Server listening address"), _reviewedConfiguration?.ListenUrl ?? "—"),
                 Services.ServerCenter.ServerInstallationDetails.GuardianStatus(T("server_center.installation.guardian", "Process guardian"), _reviewedConfiguration?.GuardianEnabled, false, T),
                 Services.ServerCenter.ServerInstallationDetails.GuardianStatus(T("server_center.guardian_running", "Guardian process running"), _reviewedConfiguration?.GuardianRunning, true, T)];
         }

@@ -1,6 +1,7 @@
 using RelaxKonOS.ManagedRuntimes;
 using RelaxKonOS.Protocol.Installations;
 using RelaxKonOS.Protocol.ManagedRuntimes;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.ManagedRuntimes;
 using RelaxKonOS.Server.Proxy.Mihomo;
 
@@ -87,7 +88,7 @@ public sealed class MihomoRuntimeInstallationService(MihomoPublicationStore stor
             finally { nativeCancellations.TryRemove(progress.OperationId, out _); }
             return;
         }
-        await progress.ReportAsync(new(InstallationStage.Preflight, Cancellable: kind != InstallationOperationKind.Uninstall), ct);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.Preflight, Cancellable: kind != InstallationOperationKind.Uninstall), ct);
         try
         {
             await using var scope = scopes.CreateAsyncScope();
@@ -119,7 +120,7 @@ public sealed class MihomoRuntimeInstallationService(MihomoPublicationStore stor
         var outcome = receipt.Outcome == RuntimeSwitchOutcome.Succeeded ? MihomoPublicationOutcome.Confirmed
             : receipt.Outcome == RuntimeSwitchOutcome.RecoveryRequired ? MihomoPublicationOutcome.RecoveryRequired
             : MihomoPublicationOutcome.Compensated;
-        return new(operationId, outcome, receipt);
+        return new MihomoPublicationResult(operationId, outcome, receipt);
     }
 
     public override async Task RequestCancelAsync(InstallationOperationDto operation, CancellationToken ct)
@@ -137,12 +138,12 @@ public sealed class MihomoRuntimeInstallationService(MihomoPublicationStore stor
     {
         if (OperatingSystem.IsLinux() && helper is not null)
         {
-            var packages = await helper.ExecuteAsync(new(RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.ComponentPackageQuery, ComponentId: ComponentIds.Mihomo, OperationId: operation.OperationId), ct);
+            var packages = await helper.ExecuteAsync(new PrivilegedOperationRequest(RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.ComponentPackageQuery, ComponentId: ComponentIds.Mihomo, OperationId: operation.OperationId), ct);
             if (packages.ComponentPackage is { } facts && (facts.CommittedOperationId == operation.OperationId || facts.PendingOperationId == operation.OperationId || facts.RecoveryReceipt?.OperationId == operation.OperationId))
                 return await ComponentPackageInstallations.RecoverAsync(ComponentIds.Mihomo, operation.OperationId, helper, ct, operation.Kind);
         }
         return File.Exists(official.InstallationOperationPath(operation.OperationId))
-            ? new(InstallationOperationState.Interrupted, InstallationProblemCodes.Interrupted)
+            ? new InstallationRecovery(InstallationOperationState.Interrupted, InstallationProblemCodes.Interrupted)
             : await RecoverCoreAsync(operation.OperationId, operation.Kind, ct);
     }
 
@@ -191,7 +192,7 @@ public sealed class MihomoRuntimeInstallationService(MihomoPublicationStore stor
                     if (observed.PendingOperationId is not null || observed.Installation.RecoveryRequired)
                         return Failed("runtime.recovery_required");
                     if (observed.Receipt is not { } receipt)
-                        return new(InstallationOperationState.Interrupted, "runtime.operation_not_started");
+                        return new InstallationRecovery(InstallationOperationState.Interrupted, "runtime.operation_not_started");
                     if (receipt.OperationId != operationId) return Failed("runtime.operation_id_conflict");
                     if (receipt.Outcome == RuntimeSwitchOutcome.Succeeded)
                     {
@@ -258,14 +259,14 @@ public sealed class MihomoRuntimeInstallationService(MihomoPublicationStore stor
     private static InstallationRecovery FromPublication(MihomoPublicationResult result, Guid operationId) =>
         result.OperationId != operationId ? Failed("runtime.operation_id_conflict")
         : result.Outcome == MihomoPublicationOutcome.RecoveryRequired ? Failed(result.Receipt?.ProblemCode ?? "runtime.publication_unconfirmed")
-        : result.Outcome == MihomoPublicationOutcome.NotStarted ? new(InstallationOperationState.Interrupted, "runtime.operation_not_started")
+        : result.Outcome == MihomoPublicationOutcome.NotStarted ? new InstallationRecovery(InstallationOperationState.Interrupted, "runtime.operation_not_started")
         : result.Receipt is null || (result.Outcome == MihomoPublicationOutcome.Confirmed) != (result.Receipt.Outcome == RuntimeSwitchOutcome.Succeeded)
             ? Failed("runtime.helper_response_invalid") : FromReceipt(result.Receipt);
     private static InstallationRecovery FromReceipt(RuntimeSwitchResult result) => result.Outcome switch
     {
-        RuntimeSwitchOutcome.Succeeded => new(InstallationOperationState.Succeeded),
-        RuntimeSwitchOutcome.Cancelled => new(InstallationOperationState.Cancelled, result.ProblemCode),
-        RuntimeSwitchOutcome.Interrupted => new(InstallationOperationState.Interrupted, result.ProblemCode),
+        RuntimeSwitchOutcome.Succeeded => new InstallationRecovery(InstallationOperationState.Succeeded),
+        RuntimeSwitchOutcome.Cancelled => new InstallationRecovery(InstallationOperationState.Cancelled, result.ProblemCode),
+        RuntimeSwitchOutcome.Interrupted => new InstallationRecovery(InstallationOperationState.Interrupted, result.ProblemCode),
         _ => Failed(result.ProblemCode ?? "runtime.recovery_required")
     };
     private static InstallationRecovery Failed(string code) => new(InstallationOperationState.Failed, code);

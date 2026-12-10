@@ -25,7 +25,7 @@ public sealed record PostgreSqlBackupSchedule(Guid Id, bool Enabled, int Interva
 public static class PostgreSqlBackupSchedulePolicy
 {
     public static PostgreSqlInstallationRequest Request(Guid instance,PostgreSqlBackupSchedule policy)=>new(true,
-        Maintenance:new(PostgreSqlMaintenanceAction.ScheduledBackup,instance,0,ScheduleId:policy.Id,DueAt:policy.NextDueAt));
+        Maintenance:new PostgreSqlMaintenanceCommand(PostgreSqlMaintenanceAction.ScheduledBackup,instance,0,ScheduleId:policy.Id,DueAt:policy.NextDueAt));
     public static string Key(PostgreSqlBackupSchedule policy)=>$"pg-backup:{policy.Id:N}:{policy.NextDueAt.UtcTicks}";
     public static IReadOnlyList<PostgreSqlBackup> Obsolete(IReadOnlyList<PostgreSqlBackup> backups,Guid current,int keep)
     {

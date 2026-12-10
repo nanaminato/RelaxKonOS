@@ -172,11 +172,11 @@ public sealed class AppPackageInstallerService
                     releases.Remove(online);
                     unavailable |= online.Sha256 != sha256 || online.Bytes != bytes;
                 }
-                releases.Add(new(id, manifest.Version, manifest.DisplayName, manifest.Description, sha256, bytes, null));
+                releases.Add(new OfficialDesktopRelease(id, manifest.Version, manifest.DisplayName, manifest.Description, sha256, bytes, null));
             }
             catch (Exception error) when (!ct.IsCancellationRequested && IsStoreFailure(error)) { unavailable = true; }
         }
-        return new(releases, unavailable);
+        return new OfficialDesktopCatalog(releases, unavailable);
     }
 
     internal async Task<AppPackageCandidate> StageOfficialAsync(OfficialDesktopRelease release, CancellationToken ct)

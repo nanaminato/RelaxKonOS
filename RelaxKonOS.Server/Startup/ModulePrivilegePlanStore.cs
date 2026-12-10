@@ -300,7 +300,7 @@ internal sealed class ModulePrivilegePlanStore
             {
                 if (existing.RequestHash != requestHash || existing.Audit.InitiatingUser != initiatingUser) throw Error("idempotency_conflict");
                 existing = Expire(existing);
-                return new(existing.Id, existing.Hash, existing.State);
+                return new ModulePrivilegePrepared(existing.Id, existing.Hash, existing.State);
             }
             if (_plans.Count >= 1000) throw Error("capacity");
             // The frozen identity is part of the plan, not a later approximation: a re-query that moved
@@ -336,7 +336,7 @@ internal sealed class ModulePrivilegePlanStore
                 applicationHash, created, expires);
             var plan = new Plan(id, session, identity, identityHash, request with { ContentBase64 = null }, requestHash,
                 package, packageHash, file, fileHash, data, dataHash, application, applicationHash, hash, created, expires,
-                "AwaitingConfirmation", null, null, created, new(initiatingUser, null, null, null, null));
+                "AwaitingConfirmation", null, null, created, new ApprovalAudit(initiatingUser, null, null, null, null));
             _plans.Add(plan);
             if (content is not null)
             {
@@ -355,7 +355,7 @@ internal sealed class ModulePrivilegePlanStore
                 ForgetContent(id);
                 throw;
             }
-            return new(id, hash, plan.State);
+            return new ModulePrivilegePrepared(id, hash, plan.State);
         }
         finally { _gate.Release(); }
     }
@@ -373,12 +373,12 @@ internal sealed class ModulePrivilegePlanStore
         var apt = declared.Where(capability => capability.Manager == "apt").ToArray();
         if (apt.Length != 1 || queryPackage is null) throw Error("unsupported", 400);
         var capability = apt[0];
-        var resolution = await queryPackage(new(capability.SourceRef, request.Target));
+        var resolution = await queryPackage(new ModulePackageQuery(capability.SourceRef, request.Target));
         if (resolution is null || !AptPackageResolution.IsUsableModuleResolution(resolution, out _)
             || resolution.Package != request.Target) throw Error("unsupported", 400);
         if (!DebianVersion.IsWithin(resolution.Version, capability.Versions.Minimum, capability.Versions.MaximumExclusive))
             throw Error("not_declared", 403);
-        return new(capability.SourceRef, resolution);
+        return new ModulePrivilegePackage(capability.SourceRef, resolution);
     }
     private static async Task<ModulePrivilegeFile> FreezeFileAsync(ModulePrivilegeIdentity identity,
         ModulePrivilegeRequest request, byte[]? content, Func<ModuleFileQuery, Task<ModuleFileState?>>? queryFile)
@@ -396,12 +396,12 @@ internal sealed class ModulePrivilegePlanStore
             "delete" => ModuleFileAction.Delete,
             _ => throw Error("unsupported", 400),
         };
-        var state = await queryFile(new(capability.Root, request.Target, action));
+        var state = await queryFile(new ModuleFileQuery(capability.Root, request.Target, action));
         if (state is null) throw Error("unsupported", 400);
         if (state.IsDirectory || state.IsSymbolicLink) throw Error("target_invalid", 403);
         if (!ModuleResourceIdentity.Usable(state)) throw Error("unsupported", 400);
         if (action == ModuleFileAction.Delete && !state.Exists) throw Error("target_invalid", 403);
-        return new(capability.Root, request.Target, action, state, content is null ? "" : Digest(content),
+        return new ModulePrivilegeFile(capability.Root, request.Target, action, state, content is null ? "" : Digest(content),
             content?.LongLength ?? 0, state.Mode);
     }
     private static async Task<ModulePrivilegeData> FreezeDataAsync(ModulePrivilegeIdentity identity,
@@ -422,10 +422,10 @@ internal sealed class ModulePrivilegePlanStore
         };
         if (action == ModuleDataAction.Backup ? !ModuleResourceIdentity.Identifier(request.BackupRef) : request.BackupRef is not null)
             throw Error("target_invalid", 400);
-        var state = await queryData(new(capability.Root, action));
+        var state = await queryData(new ModuleDataQuery(capability.Root, action));
         if (state is null || !ModuleResourceIdentity.Usable(state) || !state.Exists || !state.IsDirectory)
             throw Error("unsupported", 400);
-        return new(capability.Root, action, state, identity.ModuleId,
+        return new ModulePrivilegeData(capability.Root, action, state, identity.ModuleId,
             action == ModuleDataAction.Backup ? request.BackupRef : null);
     }
 
@@ -449,10 +449,10 @@ internal sealed class ModulePrivilegePlanStore
                 scope.Purpose == secret.Purpose && scope.Target == request.Target
                 && scope.Permissions.Contains(secret.Permission, StringComparer.Ordinal))))
             throw Error("not_declared", 403);
-        var state = await queryApplication(new(request.Target, action));
+        var state = await queryApplication(new ModuleApplicationQuery(request.Target, action));
         if (state is null || !ModuleApplicationIdentity.Usable(state) || state.Instance != request.Target)
             throw Error("unsupported", 400);
-        return new(request.Target, action, state);
+        return new ModulePrivilegeApplication(request.Target, action, state);
     }
 
     internal async Task<ModulePrivilegePlan> ReadForUserAsync(Guid id, string session)
@@ -467,7 +467,7 @@ internal sealed class ModulePrivilegePlanStore
                 token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
                 plan = Replace(plan with { TokenHash = HashText(token), Updated = Now });
             }
-            return new(plan.Id, plan.Identity.ModuleId, plan.Identity.Version, plan.Identity.PublisherId,
+            return new ModulePrivilegePlan(plan.Id, plan.Identity.ModuleId, plan.Identity.Version, plan.Identity.PublisherId,
                 plan.Identity.ArtifactSha256, plan.Request.Kind, plan.Request.Action, plan.Request.Target, plan.Request.Reason,
                 Effects(plan.Request.Kind), Warnings(plan), PackageView(plan.Package), FileView(plan.File), DataView(plan.Data),
                 ApplicationView(plan.Application), plan.Hash, plan.Created, plan.Expires, plan.State, plan.Problem, token);
@@ -647,23 +647,23 @@ internal sealed class ModulePrivilegePlanStore
         },
         _ => [],
     };
-    private static ModulePackagePlanIdentity? PackageView(ModulePrivilegePackage? package) => package is null ? null : new(
+    private static ModulePackagePlanIdentity? PackageView(ModulePrivilegePackage? package) => package is null ? null : new ModulePackagePlanIdentity(
         package.SourceRef, package.Resolution.Package, package.Resolution.Version, package.Resolution.Architecture,
         package.Resolution.BaseUri.TrimEnd('/') + "/" + package.Resolution.Suite + "/" + package.Resolution.Area,
         FileName(package.Resolution.PoolUri), package.Resolution.Sha256, package.Resolution.Bytes,
         package.Resolution.Dependencies.Select(dependency => new ModulePackagePlanDependency(
             dependency.FileName, dependency.Bytes, dependency.Sha256)).ToArray());
-    private static ModuleFilePlanIdentity? FileView(ModulePrivilegeFile? file) => file is null ? null : new(
+    private static ModuleFilePlanIdentity? FileView(ModulePrivilegeFile? file) => file is null ? null : new ModuleFilePlanIdentity(
         file.Root, file.Path, ActionName(file.Action), file.Expected.Exists ? "file" : "absent",
         file.Expected.Exists ? file.Expected.Sha256 : "", file.Expected.Exists ? file.Expected.Bytes : 0,
         file.Action == ModuleFileAction.Write ? "file" : "absent",
         file.Action == ModuleFileAction.Write ? file.ContentSha256 : "",
         file.Action == ModuleFileAction.Write ? file.ContentBytes : 0, file.Mode);
-    private static ModuleDataPlanIdentity? DataView(ModulePrivilegeData? data) => data is null ? null : new(
+    private static ModuleDataPlanIdentity? DataView(ModulePrivilegeData? data) => data is null ? null : new ModuleDataPlanIdentity(
         data.Root, ActionName(data.Action), data.Expected.Exists ? "directory" : "absent",
         data.Expected.Files, data.Expected.Bytes, data.Expected.Digest, data.BackupRef ?? "");
     private static ModuleApplicationPlanIdentity? ApplicationView(ModulePrivilegeApplication? application) =>
-        application is null ? null : new(application.Instance, application.Expected.Protocol,
+        application is null ? null : new ModuleApplicationPlanIdentity(application.Instance, application.Expected.Protocol,
             ActionName(application.Action), application.Expected.Account, application.Expected.AccountHost,
             application.Expected.ServerVersion, application.Expected.SecretRevision, application.Expected.PolicyRevision);
     private static string FileName(string uri) => uri[(uri.LastIndexOf('/') + 1)..];

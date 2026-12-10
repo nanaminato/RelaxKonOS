@@ -25,7 +25,7 @@ public sealed class SecurityAuditWriter(ObservabilityOptions options, IObservabi
     {
         if (string.IsNullOrWhiteSpace(options.AuditDatabasePath))
         {
-            eventLogger.Write(new(ObservabilityEventCatalog.AuditWriteFailed, ObservabilitySeverity.Critical, ObservabilityOutcome.Failed,
+            eventLogger.Write(new ObservabilityEvent(ObservabilityEventCatalog.AuditWriteFailed, ObservabilitySeverity.Critical, ObservabilityOutcome.Failed,
                 "server", "Security audit persistence is not configured.", "observability.audit_path_unconfigured"));
             return false;
         }
@@ -79,7 +79,7 @@ public sealed class SecurityAuditWriter(ObservabilityOptions options, IObservabi
         }
         catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            eventLogger.Write(new(ObservabilityEventCatalog.AuditWriteFailed, ObservabilitySeverity.Critical, ObservabilityOutcome.Failed,
+            eventLogger.Write(new ObservabilityEvent(ObservabilityEventCatalog.AuditWriteFailed, ObservabilitySeverity.Critical, ObservabilityOutcome.Failed,
                 "server", "Security audit persistence failed.", "observability.audit_unavailable", Exception: sanitizer.SanitizeException(exception)));
             return false;
         }

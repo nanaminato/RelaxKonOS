@@ -49,7 +49,7 @@ public sealed class RuntimeArtifactPreparer(RuntimeSourceStore sources, IRuntime
             }
             ct.ThrowIfCancellationRequested();
             sources.AuthorizeRelease(sourceId, releaseId, expectedCatalogRevision, expectedTrustRevision, target, allowPrerelease, DateTimeOffset.UtcNow);
-            return new(authorization, extracted);
+            return new PreparedRuntimeArtifact(authorization, extracted);
         }
         catch
         {

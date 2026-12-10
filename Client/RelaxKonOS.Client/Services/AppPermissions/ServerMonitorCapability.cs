@@ -15,11 +15,11 @@ internal sealed class ServerMonitorCapability(
     public async Task<ServerMetricsResult> GetSnapshotAsync(CancellationToken cancellationToken = default)
     {
         var info = await GetPerformanceInfoAsync(cancellationToken);
-        if (info.Data is null) return new(info.Status, null);
+        if (info.Data is null) return new ServerMetricsResult(info.Status, null);
         var snapshot = await GetPerformanceSnapshotAsync(cancellationToken);
-        if (snapshot.Data is null) return new(snapshot.Status, null);
-        try { return new(AppCapabilityResult.Succeeded, ToSnapshot(info.Data, snapshot.Data)); }
-        catch (ArgumentException) { return new(AppCapabilityResult.Unavailable, null); }
+        if (snapshot.Data is null) return new ServerMetricsResult(snapshot.Status, null);
+        try { return new ServerMetricsResult(AppCapabilityResult.Succeeded, ToSnapshot(info.Data, snapshot.Data)); }
+        catch (ArgumentException) { return new ServerMetricsResult(AppCapabilityResult.Unavailable, null); }
     }
 
     public Task<ServerPerformanceResult<PerformanceInfoDto>> GetPerformanceInfoAsync(CancellationToken cancellationToken = default) =>
@@ -46,14 +46,14 @@ internal sealed class ServerMonitorCapability(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var readiness = Readiness();
-        if (readiness != AppCapabilityResult.Succeeded) return new(readiness, null);
+        if (readiness != AppCapabilityResult.Succeeded) return new ServerPerformanceResult<T>(readiness, null);
 
         try
         {
             var data = await read(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             readiness = Readiness();
-            return new(readiness, readiness == AppCapabilityResult.Succeeded ? data : null);
+            return new ServerPerformanceResult<T>(readiness, readiness == AppCapabilityResult.Succeeded ? data : null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -61,7 +61,7 @@ internal sealed class ServerMonitorCapability(
         }
         catch
         {
-            return new(AppCapabilityResult.Unavailable, null);
+            return new ServerPerformanceResult<T>(AppCapabilityResult.Unavailable, null);
         }
     }
 

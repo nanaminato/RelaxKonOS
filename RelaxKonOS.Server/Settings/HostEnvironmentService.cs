@@ -54,8 +54,8 @@ public sealed class HostEnvironmentService(IUserRepository users, IHostElevation
                 throw new SettingsException(403, "settings.environment.identity_mismatch");
         }
         else throw new SettingsException(503, "settings.environment.platform_unsupported");
-        return scope == SettingsScope.HostMachine ? new("host/environment/machine", scope)
-            : new("host/environment/user/" + platformIdentity, scope, platformIdentity);
+        return scope == SettingsScope.HostMachine ? new SettingsTarget("host/environment/machine", scope)
+            : new SettingsTarget("host/environment/user/" + platformIdentity, scope, platformIdentity);
     }
 
     public void RequireGrant(ClaimsPrincipal principal, SettingsTarget target, HostElevationCapability capability)
@@ -70,7 +70,7 @@ public sealed class HostEnvironmentService(IUserRepository users, IHostElevation
     public async Task<PrivilegedEnvironmentState> ReadRawAsync(ClaimsPrincipal principal, SettingsTarget target, CancellationToken ct)
     {
         RequireGrant(principal, target, HostElevationCapability.HostEnvironmentRead);
-        var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.HostEnvironmentRead, EnvironmentTarget: target, OperationId: Guid.NewGuid()), ct);
+        var result = await transport.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.HostEnvironmentRead, EnvironmentTarget: target, OperationId: Guid.NewGuid()), ct);
         if (!result.Success || result.HostEnvironment is not { } state)
             throw new SettingsException(503, "settings.environment.helper_" + result.ProblemCode.ToString().ToLowerInvariant());
         if (state.Target != target) throw new SettingsException(502, "settings.environment.target_mismatch");
@@ -94,7 +94,7 @@ public sealed class HostEnvironmentService(IUserRepository users, IHostElevation
             return new EnvironmentVariable(value.Name, value.Value, expanded.Value,
                 value.Kind, scope, sensitive, false, warnings);
         }).ToArray();
-        return new(target, state.Revision, DateTimeOffset.UtcNow, new(SettingsCapabilityState.Available),
+        return new HostEnvironmentSnapshot(target, state.Revision, DateTimeOffset.UtcNow, new SettingsCapability(SettingsCapabilityState.Available),
             EffectiveState(state), state.Provider, !windows, windows ? ";" : ":", projected);
     }
 
@@ -103,7 +103,7 @@ public sealed class HostEnvironmentService(IUserRepository users, IHostElevation
     {
         RequireGrant(principal, target, HostElevationCapability.HostEnvironmentChange);
         if (EnvironmentValidation.Validate(change, OperatingSystem.IsWindows()) is { } problem) throw new SettingsException(400, problem);
-        return transport.ExecuteAsync(new(PrivilegedOperationKind.HostEnvironmentApply, EnvironmentTarget: target,
+        return transport.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.HostEnvironmentApply, EnvironmentTarget: target,
             EnvironmentChange: change, ExpectedRevision: revision, OperationId: operationId), ct);
     }
 

@@ -30,7 +30,7 @@ internal sealed class LinuxTerminalProcessExit : IDisposable
                 || !ulong.TryParse(fields[19], CultureInfo.InvariantCulture, out var started) || started == 0
                 || ReadDescriptorPid(fd) != childPid)
                 throw new IOException("terminal.process_identity_unverified");
-            return new(descriptor);
+            return new LinuxTerminalProcessExit(descriptor);
         }
         catch { descriptor.Dispose(); throw; }
     }

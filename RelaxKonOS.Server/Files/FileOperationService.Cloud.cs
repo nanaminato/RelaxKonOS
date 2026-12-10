@@ -34,7 +34,7 @@ public sealed partial class FileOperationService
             destination = Path.Combine(destination, request.Items[0].SourcePath);
         }
         if (Path.GetPathRoot(destination) == destination) throw new ArgumentException("A download requires a file name.");
-        return [new(request.Items[0].SourcePath, destination)];
+        return [new FileOperationItem(request.Items[0].SourcePath, destination)];
     }
 
     private async Task ProcessCloudAsync(Job job)

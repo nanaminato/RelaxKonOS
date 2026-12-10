@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using RelaxKonOS.Protocol.Files;
+using RelaxKonOS.Protocol.UserExecution;
 
 namespace RelaxKonOS.Server.Files;
 
@@ -211,7 +212,7 @@ public static partial class FileArchiveService
             if (snapshot is not null && timer.Elapsed - lastSnapshot >= TimeSpan.FromMilliseconds(250))
             {
                 lastSnapshot = timer.Elapsed;
-                snapshot(new(count, totalEntries, completedBytes + (finished ? 0 : bytes), totalBytes));
+                snapshot(new ArchiveExtractionProgress(count, totalEntries, completedBytes + (finished ? 0 : bytes), totalBytes));
             }
         }
         if (FileArchiveFormats.IsBcl(format) && format != FileArchiveFormat.Zip)
@@ -223,8 +224,8 @@ public static partial class FileArchiveService
             totalBytes = archive.Entries.Sum(entry => entry.Size);
             await ExtractProviderAsync(fs, archive, staging, Report, ct);
         }
-        snapshot?.Invoke(new(count, totalEntries == 0 ? count : totalEntries, completedBytes, totalBytes == 0 ? completedBytes : totalBytes));
-        return new(count);
+        snapshot?.Invoke(new ArchiveExtractionProgress(count, totalEntries == 0 ? count : totalEntries, completedBytes, totalBytes == 0 ? completedBytes : totalBytes));
+        return new ArchiveExtractionResult(count);
     }
 
     // Bound the central directory before BCL materializes its entries, including ZIP64.

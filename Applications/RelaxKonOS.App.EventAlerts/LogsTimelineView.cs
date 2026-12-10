@@ -148,7 +148,7 @@ internal sealed class LogsTimelineView : DockPanel
             ShowStatus("timeline.invalid");
             return Task.CompletedTask;
         }
-        return ReadAsync(new(targets, start, end), follow, requestPermission);
+        return ReadAsync(new LogsTimelineQuery(targets, start, end), follow, requestPermission);
     }
 
     private Task ReadOlderAsync()

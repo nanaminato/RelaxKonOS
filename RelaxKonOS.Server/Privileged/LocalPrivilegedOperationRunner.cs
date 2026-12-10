@@ -28,12 +28,12 @@ public sealed class LocalPrivilegedOperationRunner(PrivilegedHelperOptions optio
         if (!WriteSecurityAudit(request, null, ObservabilityOutcome.Started))
         {
             logger.LogError("Privileged Helper operation was not started because security audit persistence is unavailable. Operation={Operation}", request.Operation);
-            return new(false, 69, Error: "security audit is unavailable", ProblemCode: PrivilegedProblemCode.HelperUnavailable);
+            return new PrivilegedOperationResult(false, 69, Error: "security audit is unavailable", ProblemCode: PrivilegedProblemCode.HelperUnavailable);
         }
         if (!OperatingSystem.IsLinux())
-            return Complete(request, new(false, 69, Error: "the Linux privileged transport is unavailable on this platform", ProblemCode: PrivilegedProblemCode.HelperUnavailable));
+            return Complete(request, new PrivilegedOperationResult(false, 69, Error: "the Linux privileged transport is unavailable on this platform", ProblemCode: PrivilegedProblemCode.HelperUnavailable));
         if (string.IsNullOrWhiteSpace(options.HelperPath) || !File.Exists(options.HelperPath))
-            return Complete(request, new(false, 69, Error: "privileged helper is not installed", ProblemCode: PrivilegedProblemCode.HelperUnavailable));
+            return Complete(request, new PrivilegedOperationResult(false, 69, Error: "privileged helper is not installed", ProblemCode: PrivilegedProblemCode.HelperUnavailable));
 
         var start = new ProcessStartInfo(options.SudoPath) { ArgumentList = { "-n", options.HelperPath } };
         TrustedProcessEnvironment.Apply(start);
@@ -48,9 +48,9 @@ public sealed class LocalPrivilegedOperationRunner(PrivilegedHelperOptions optio
         catch (Exception)
         {
             logger.LogWarning("Could not start the privileged helper.");
-            return Complete(request, new(false, 69, Error: "privileged helper could not be started", ProblemCode: PrivilegedProblemCode.HelperUnavailable));
+            return Complete(request, new PrivilegedOperationResult(false, 69, Error: "privileged helper could not be started", ProblemCode: PrivilegedProblemCode.HelperUnavailable));
         }
-        if (process is null) return Complete(request, new(false, 69, Error: "privileged helper could not be started", ProblemCode: PrivilegedProblemCode.HelperUnavailable));
+        if (process is null) return Complete(request, new PrivilegedOperationResult(false, 69, Error: "privileged helper could not be started", ProblemCode: PrivilegedProblemCode.HelperUnavailable));
         using (process)
         {
             await JsonSerializer.SerializeAsync(process.StandardInput.BaseStream, request, cancellationToken: CancellationToken.None);

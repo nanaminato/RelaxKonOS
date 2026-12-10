@@ -60,7 +60,7 @@ public sealed class MihomoRuntimeManager(
             {
                 await StageAndInstallReleaseAsync(nativeRelease, final, async (_, destination, token) =>
                 {
-                    await progress.ReportAsync(new(source is null ? InstallationStage.Downloading : InstallationStage.Copying, Cancellable: true), token);
+                    await progress.ReportAsync(new InstallationProgress(source is null ? InstallationStage.Downloading : InstallationStage.Copying, Cancellable: true), token);
                     await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                     if (source is null) await RelaxKonOS.ManagedRuntimes.ComponentPackages.OfficialComponentReleases.DownloadAsync(release, output, token);
                     else await RelaxKonOS.ManagedRuntimes.ComponentPackages.OfficialComponentReleases.CopyAsync(source.Stream, output, null, token);
@@ -80,19 +80,19 @@ public sealed class MihomoRuntimeManager(
                     var configured = await EnsureBootstrapConfigurationAsync(ct);
                     if (!configured.Succeeded) return Failure(before, configured.ProblemCode);
                 }
-                await progress.ReportAsync(new(InstallationStage.Activating, Cancellable: false), ct);
+                await progress.ReportAsync(new InstallationProgress(InstallationStage.Activating, Cancellable: false), ct);
                 ct = CancellationToken.None;
-                if (before is not null) await privileged.StopServiceAsync(new(MihomoEngine.Id, ServiceName), ct);
-                var activated = await privileged.InstallRuntimeAsync(new(MihomoEngine.Id, version, ReleaseDirectoryId(version)), ct);
+                if (before is not null) await privileged.StopServiceAsync(new ProxyServiceOperation(MihomoEngine.Id, ServiceName), ct);
+                var activated = await privileged.InstallRuntimeAsync(new InstallProxyRuntimeOperation(MihomoEngine.Id, version, ReleaseDirectoryId(version)), ct);
                 if (!activated.Succeeded) return Failure(before, activated.ProblemCode);
-                var installed = await privileged.InstallServiceAsync(new(MihomoEngine.Id, ServiceName, ServiceConfigurationId), ct);
+                var installed = await privileged.InstallServiceAsync(new InstallProxyServiceOperation(MihomoEngine.Id, ServiceName, ServiceConfigurationId), ct);
                 if (!installed.Succeeded) return await RestorePreviousAsync(before, version, installed.ProblemCode, false, ct);
-                var started = await privileged.StartServiceAsync(new(MihomoEngine.Id, ServiceName), ct);
+                var started = await privileged.StartServiceAsync(new ProxyServiceOperation(MihomoEngine.Id, ServiceName), ct);
                 if (!started.Succeeded) return await RestorePreviousAsync(before, version, started.ProblemCode, true, ct);
                 var health = await WaitForControllerReadinessAsync(ct);
                 if (!health.Succeeded) return await RestorePreviousAsync(before, version, health.ProblemCode, true, ct);
-                await WriteStateAsync(new(version, before?.ActiveVersion, DateTimeOffset.UtcNow), ct);
-                return new(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.Running, version, before?.ActiveVersion, true, false);
+                await WriteStateAsync(new RuntimeState(version, before?.ActiveVersion, DateTimeOffset.UtcNow), ct);
+                return new ProxyRuntimeDto(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.Running, version, before?.ActiveVersion, true, false);
             }
             finally { publication?.Gate.Release(); }
         }
@@ -193,7 +193,7 @@ public sealed class MihomoRuntimeManager(
             total += read; if (total > MihomoRuntimeManifest.MaximumArchiveBytes) throw new RuntimeInstallException(ProxyProblemCodes.RuntimeIntegrityFailed);
             hash.AppendData(buffer, 0, read); await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             if (length is > 0 && progress is not null)
-                await progress.ReportAsync(new(InstallationStage.Copying, (int)Math.Min(100, total * 100 / length.Value), true), cancellationToken);
+                await progress.ReportAsync(new InstallationProgress(InstallationStage.Copying, (int)Math.Min(100, total * 100 / length.Value), true), cancellationToken);
         }
         var actual = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
         var matched = CryptographicOperations.FixedTimeEquals(Convert.FromHexString(actual), Convert.FromHexString(release.Sha256));
@@ -203,7 +203,7 @@ public sealed class MihomoRuntimeManager(
             throw new RuntimeInstallException(ProxyProblemCodes.RuntimeIntegrityFailed);
     }
 
-    private static Task ReportStageAsync(IInstallationProgress progress, string stage) => progress.ReportAsync(new(stage switch
+    private static Task ReportStageAsync(IInstallationProgress progress, string stage) => progress.ReportAsync(new InstallationProgress(stage switch
     {
         "downloading" => InstallationStage.Downloading, "copying" => InstallationStage.Copying, "verifying" => InstallationStage.Verifying,
         "extracting" => InstallationStage.Extracting, "checking" or "completed" => InstallationStage.HealthChecking,
@@ -306,16 +306,16 @@ public sealed class MihomoRuntimeManager(
                 controllerOptions, secret);
             await File.WriteAllTextAsync(temporary, content, cancellationToken);
             MakePrivateFile(temporary); File.Move(temporary, Path.Combine(directory, "active.yaml"), overwrite: true); MakePrivateFile(Path.Combine(directory, "active.yaml"));
-            return new(true);
+            return new ProxyPrivilegedResult(true);
         }
         catch (ProxyControllerSecretException)
         {
             await WriteDiagnosticAsync("error", "Managed Mihomo bootstrap could not read its protected controller secret. Check the host Data Protection application identity, key ring and secret file permissions.", cancellationToken);
-            return new(false, ProxyProblemCodes.ConfigApplyFailed);
+            return new ProxyPrivilegedResult(false, ProxyProblemCodes.ConfigApplyFailed);
         }
-        catch (ArgumentException) { return new(false, ProxyProblemCodes.ConfigInvalid); }
-        catch (IOException) { return new(false, ProxyProblemCodes.PrivilegedOperationUnavailable); }
-        catch (UnauthorizedAccessException) { return new(false, ProxyProblemCodes.PrivilegedOperationUnavailable); }
+        catch (ArgumentException) { return new ProxyPrivilegedResult(false, ProxyProblemCodes.ConfigInvalid); }
+        catch (IOException) { return new ProxyPrivilegedResult(false, ProxyProblemCodes.PrivilegedOperationUnavailable); }
+        catch (UnauthorizedAccessException) { return new ProxyPrivilegedResult(false, ProxyProblemCodes.PrivilegedOperationUnavailable); }
     }
 
     private bool AreBootstrapPortsAvailable()

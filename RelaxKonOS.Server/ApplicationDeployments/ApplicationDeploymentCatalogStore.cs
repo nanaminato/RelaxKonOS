@@ -85,7 +85,7 @@ internal sealed class ApplicationDeploymentCatalogStore
             if (ledger.Applications.Any(x => string.Equals(x.Name, application.Name, StringComparison.Ordinal)))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NameConflict);
             if (!Valid(application)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
-            Commit(new([.. ledger.Applications, application], ledger.Revisions));
+            Commit(new Ledger([.. ledger.Applications, application], ledger.Revisions));
             return application;
         }
     }
@@ -114,7 +114,7 @@ internal sealed class ApplicationDeploymentCatalogStore
             if (before == after) return before;
             if (ledger.Applications.Any(x => x.Id != applicationId && string.Equals(x.Name, after.Name, StringComparison.Ordinal)))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NameConflict);
-            Commit(new([.. ledger.Applications.Select(x => x.Id == applicationId ? after : x)], ledger.Revisions));
+            Commit(new Ledger([.. ledger.Applications.Select(x => x.Id == applicationId ? after : x)], ledger.Revisions));
             return after;
         }
     }
@@ -126,7 +126,7 @@ internal sealed class ApplicationDeploymentCatalogStore
             EnsureAvailable();
             var application = ledger.Applications.FirstOrDefault(x => x.Id == applicationId)
                 ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
-            Commit(new([.. ledger.Applications.Where(x => x.Id != applicationId)],
+            Commit(new Ledger([.. ledger.Applications.Where(x => x.Id != applicationId)],
                 [.. ledger.Revisions.Where(x => x.ApplicationId != applicationId)]));
             return application;
         }
@@ -161,7 +161,7 @@ internal sealed class ApplicationDeploymentCatalogStore
                 .ToArray();
             evictedRevisionId = evicted.FirstOrDefault()?.Id;
             var retained = revisions.Where(x => evicted.All(y => y.Id != x.Id)).ToArray();
-            Commit(new(ledger.Applications, retained));
+            Commit(new Ledger(ledger.Applications, retained));
             return published;
         }
     }

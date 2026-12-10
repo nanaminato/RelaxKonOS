@@ -65,7 +65,7 @@ internal sealed class MihomoRuntimePreparation(RuntimeSourceStore sources, IRunt
             var after = await ReadConfigurationAsync(protectedConfiguration, ct);
             if (!configuration.AsSpan().SequenceEqual(after))
                 throw new RuntimePolicyException("runtime.configuration_drift");
-            return new(prepared, build, Convert.ToHexString(SHA256.HashData(configuration)));
+            return new PreparedMihomoRuntime(prepared, build, Convert.ToHexString(SHA256.HashData(configuration)));
         }
         catch
         {

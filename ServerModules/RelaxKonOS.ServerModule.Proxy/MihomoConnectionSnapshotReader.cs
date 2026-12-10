@@ -141,7 +141,7 @@ public sealed class MihomoConnectionSnapshotReader(Action<ProxyConnectionSnapsho
             Count++;
             var startedAt = item.TryGetProperty("start", out var value) && value.TryGetDateTimeOffset(out var parsed)
                 ? parsed : DateTimeOffset.MinValue;
-            project!(new(id, GetString(item, "metadata", "network") ?? "unknown", Endpoint(item, false),
+            project!(new ProxyConnectionSnapshotEntry(id, GetString(item, "metadata", "network") ?? "unknown", Endpoint(item, false),
                 Endpoint(item, true), GetString(item, "rule") ?? "", GetString(item, "chains") ?? "", startedAt));
         }
         return true;

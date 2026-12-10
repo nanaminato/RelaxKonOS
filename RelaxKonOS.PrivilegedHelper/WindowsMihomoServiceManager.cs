@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Proxy;
@@ -25,14 +26,14 @@ internal static class WindowsMihomoServiceManager
             if (!release.EndsWith(suffix, StringComparison.Ordinal)) throw new InvalidOperationException();
             var selected = RelaxKonOS.ManagedRuntimes.ComponentPackages.OfficialComponentReleases.Describe("mihomo", MihomoRuntimeManifest.CurrentRid(), release[..^suffix.Length]);
             var trusted = new MihomoRuntimeRelease(selected.Version, selected.Rid, selected.FileName, selected.Format, "");
-            if (release != trusted.ReleaseDirectoryId) return new(false, ProblemCode: PrivilegedProblemCode.InvalidRequest);
+            if (release != trusted.ReleaseDirectoryId) return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.InvalidRequest);
             var serviceBinary = await ImportTrustedBinaryAsync(trusted, versions);
             await WindowsComponentService.InstallAsync(ComponentKind.Mihomo, Root, serviceBinary,
                 Path.Combine(Root, "config", "active.yaml"), true, Path.Combine(Root, "engines", "mihomo", "data"));
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        { return new(false, ProblemCode: PrivilegedProblemCode.InternalError); }
+        { return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.InternalError); }
     }
     public static Task<PrivilegedOperationResult> RemoveAsync() => SerializedAsync(RemoveCoreAsync);
     private static async Task<PrivilegedOperationResult> RemoveCoreAsync()
@@ -41,12 +42,12 @@ internal static class WindowsMihomoServiceManager
         var directory = Path.Combine(Root, "service-runtime");
         WindowsManagedRuntimePolicy.RequireNoLinks(directory);
         if (Directory.Exists(directory)) Directory.Delete(directory, true);
-        return new(true);
+        return new PrivilegedOperationResult(true);
     }
     public static Task<PrivilegedOperationResult> ApplyAsync(ProxyMihomoServiceAction? action) => SerializedAsync(() => ApplyCoreAsync(action));
     private static async Task<PrivilegedOperationResult> ApplyCoreAsync(ProxyMihomoServiceAction? action)
     {
-        if (action is null) return new(false, ProblemCode: PrivilegedProblemCode.InvalidRequest);
+        if (action is null) return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.InvalidRequest);
         switch (action.Value)
         {
             case ProxyMihomoServiceAction.Stop: await WindowsComponentService.StopAsync(ComponentKind.Mihomo, Root); break;
@@ -63,9 +64,9 @@ internal static class WindowsMihomoServiceManager
                 var installed = await InstallCoreAsync();
                 if (!installed.Success) return installed;
                 await WindowsComponentService.StartAsync(ComponentKind.Mihomo, Root); break;
-            default: return new(false, ProblemCode: PrivilegedProblemCode.InvalidRequest);
+            default: return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.InvalidRequest);
         }
-        return new(true);
+        return new PrivilegedOperationResult(true);
     }
     private static async Task<PrivilegedOperationResult> SerializedAsync(Func<Task<PrivilegedOperationResult>> action)
     {
@@ -124,7 +125,7 @@ internal static class WindowsMihomoServiceManager
             var actualHash = await SHA256.HashDataAsync(existing);
             if (!CryptographicOperations.FixedTimeEquals(expectedHash, actualHash)) throw new UnauthorizedAccessException();
         }
-        using var process = new System.Diagnostics.Process { StartInfo = new(binary) { UseShellExecute = false, CreateNoWindow = true,
+        using var process = new System.Diagnostics.Process { StartInfo = new ProcessStartInfo(binary) { UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true } };
         process.StartInfo.ArgumentList.Add("-v");
         if (!process.Start()) throw new IOException();

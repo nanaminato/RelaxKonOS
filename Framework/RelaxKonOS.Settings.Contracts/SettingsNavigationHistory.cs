@@ -7,7 +7,7 @@ public sealed class SettingsNavigationHistory
 {
     private readonly Stack<SettingsNavigationLocation> _entries = new();
     public bool CanGoBack => _entries.Count > 0;
-    public void Remember(string route, string searchQuery) => _entries.Push(new(route, searchQuery));
+    public void Remember(string route, string searchQuery) => _entries.Push(new SettingsNavigationLocation(route, searchQuery));
     public SettingsNavigationLocation Back() => _entries.Pop();
     public void Clear() => _entries.Clear();
 }

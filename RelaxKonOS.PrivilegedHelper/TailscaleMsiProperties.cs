@@ -20,7 +20,7 @@ internal static class TailscaleMsiProperties
             Require(MsiGetSummaryInformationW(database,null,0,out var summary));
             try
             {
-                return new(Property(database,"ProductName"),Property(database,"Manufacturer"),Property(database,"ProductVersion"),
+                return new Evidence(Property(database,"ProductName"),Property(database,"Manufacturer"),Property(database,"ProductVersion"),
                     Property(database,"ProductCode"),Property(database,"UpgradeCode"),Summary(summary,9),Summary(summary,7));
             }
             finally { _ = MsiCloseHandle(summary); }

@@ -35,7 +35,7 @@ public sealed partial class LocalGitRepositoryService
             lock (_consoleRecords)
             {
                 var entry = new GitConsoleEntryDto(++_consoleSequence, DateTimeOffset.UtcNow, safeCommand, output, error, result.ExitCode);
-                _consoleRecords.Enqueue(new(user, Path.GetFullPath(arguments[commandIndex] == "clone" ? arguments[^1] : workingDir), entry));
+                _consoleRecords.Enqueue(new ConsoleRecord(user, Path.GetFullPath(arguments[commandIndex] == "clone" ? arguments[^1] : workingDir), entry));
                 while (_consoleRecords.Count > 500) _consoleRecords.TryDequeue(out _);
             }
         }

@@ -522,9 +522,9 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
         if (context.WorkspaceId is { } workspace) current.Children.Add(WorkspaceNode(current, context.CurrentUserId, workspace));
         if (context.DeviceId is { } device)
             current.Children.Add(new RegistryKeyNode("Device", "Device", RegistryScope.Device, current)
-            { Address = new(context.ServerId, context.CurrentUserId, RegistryScope.Device, device, "Device") });
+            { Address = new RegistryAddress(context.ServerId, context.CurrentUserId, RegistryScope.Device, device, "Device") });
         root.Children.Add(new RegistryKeyNode(Text.Get("registry.tree.server_runtime", "Server runtime"), "Server\\Runtime", RegistryScope.Server, root)
-        { Address = new(context.ServerId, null, RegistryScope.Server, context.ServerInstanceId, "Server\\Runtime") });
+        { Address = new RegistryAddress(context.ServerId, null, RegistryScope.Server, context.ServerInstanceId, "Server\\Runtime") });
         root.Children.Add(current);
         root.Children.Add(new RegistryKeyNode("HKEY_USERS", null, null, root, RegistryKeyKind.Users));
         Keys.Add(root);
@@ -532,7 +532,7 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
     }
 
     private RegistryKeyNode WorkspaceNode(RegistryKeyNode parent, Guid owner, Guid workspace) => new("Workspace", "Workspace", RegistryScope.Workspace, parent)
-    { Address = new(_context!.ServerId, owner, RegistryScope.Workspace, workspace, "Workspace"), AllowCreate = true };
+    { Address = new RegistryAddress(_context!.ServerId, owner, RegistryScope.Workspace, workspace, "Workspace"), AllowCreate = true };
     private static void VerifyAddress(RegistryAddress address, RegistryKeyNode key, string path)
     {
         if (address != key.Address! with { KeyPath = path }) throw new InvalidOperationException("Registry response owner does not match the requested address.");

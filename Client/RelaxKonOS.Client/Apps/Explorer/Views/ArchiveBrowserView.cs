@@ -77,7 +77,7 @@ public sealed class ArchiveBrowserView : UserControl, IDisposable
             var slash = relative.IndexOf('/');
             var name = slash < 0 ? relative : relative[..slash];
             var directory = slash >= 0 || entry.IsDirectory;
-            rows[name] = new(prefix + name, name, directory, directory ? 0 : entry.Size);
+            rows[name] = new Row(prefix + name, name, directory, directory ? 0 : entry.Size);
         }
         list.ItemsSource = rows.Values.OrderByDescending(r => r.Directory).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }

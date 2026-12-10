@@ -31,7 +31,7 @@ internal sealed class LinuxMihomoTunDns(string domain, IPAddress server, uint in
         if (snapshot.Domains.Any(row => Overlaps(row[1].GetString()!)))
             throw new RuntimePolicyException("runtime.network_dns_conflict");
         _ = await LinkPathAsync(owner);
-        return new(bus, owner, HashOther(snapshot));
+        return new MihomoTunDnsBaseline(bus, owner, HashOther(snapshot));
     }
 
     internal const int WriteCount = 3;

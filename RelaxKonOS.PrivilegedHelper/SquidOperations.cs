@@ -116,7 +116,7 @@ internal static partial class SquidOperations
         var enabled = installed && File.Exists(Systemctl) && (await RunAsync(Systemctl, ["is-enabled", "--quiet", "squid.service"])).Success;
         if (File.Exists(ConfigurationPath) && new FileInfo(ConfigurationPath).Length > 1024 * 1024) throw new IOException();
         var content = File.Exists(ConfigurationPath) ? await File.ReadAllBytesAsync(ConfigurationPath) : [];
-        return new(true, installed, running, enabled, await IsManagedAsync(), Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant(), LinuxDistributionSupport.IsSquidPackageSupported(), HasPendingConfigurationOrControl() || PrivilegedOperationExecutor.HasPendingSquidPackage());
+        return new SquidStatus(true, installed, running, enabled, await IsManagedAsync(), Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant(), LinuxDistributionSupport.IsSquidPackageSupported(), HasPendingConfigurationOrControl() || PrivilegedOperationExecutor.HasPendingSquidPackage());
     }
 
     private static async Task<bool> IsManagedAsync()
@@ -179,10 +179,10 @@ internal static partial class SquidOperations
             await WriteNewAsync(PendingPath, existed ? "restore relaxkonos.previous.conf\n" : "remove squid.conf\n");
             LinuxDirectorySync.Flush(DirectoryPath);
             File.Move(candidate, ConfigurationPath, true);
-            if (!wasRunning) return new(true);
+            if (!wasRunning) return new PrivilegedOperationResult(true);
             var reload = await RunAsync(Systemctl, ["reload", "squid.service"]);
             var active = reload.Success && (await RunAsync(Systemctl, ["is-active", "--quiet", "squid.service"])).Success;
-            if (active) return new(true);
+            if (active) return new PrivilegedOperationResult(true);
             // Restore bytes atomically, then reconfigure the old service. Preserve the journal if recovery fails.
             if (existed)
             {
@@ -240,7 +240,7 @@ internal static partial class SquidOperations
     private static async Task<PrivilegedOperationResult> RunAsync(string executable, string[] arguments, TimeSpan? deadline = null,
         bool rejectFatalDiagnostics = false)
     {
-        using var process = new Process { StartInfo = new(executable)
+        using var process = new Process { StartInfo = new ProcessStartInfo(executable)
         { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true } };
         TrustedProcessEnvironment.Apply(process.StartInfo);
         process.StartInfo.Environment["DEBIAN_FRONTEND"] = "noninteractive";
@@ -261,7 +261,7 @@ internal static partial class SquidOperations
         var standardError = await stderr;
         var success = process.ExitCode == 0 && (!rejectFatalDiagnostics || !(standardOutput.Fatal || standardError.Fatal));
         var output = standardOutput.Text + standardError.Text;
-        return new(success, process.ExitCode, Convert.ToBase64String(Encoding.UTF8.GetBytes(output)),
+        return new PrivilegedOperationResult(success, process.ExitCode, Convert.ToBase64String(Encoding.UTF8.GetBytes(output)),
             Error: success ? null : "squid.process.failed",
             ProblemCode: success ? PrivilegedProblemCode.None : PrivilegedProblemCode.InternalError);
     }

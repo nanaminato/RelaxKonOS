@@ -158,7 +158,7 @@ internal sealed class ModuleResidencyOptions
                 throw new InvalidOperationException("Invalid managed residency policy.");
             modules[id] = For(id) with { Strategy = strategy, IdleGracePeriod = TimeSpan.FromSeconds(policy.IdleGraceSeconds) };
         }
-        return new(Default, modules) { MaxWaitingPerModule = MaxWaitingPerModule, MaxWaitingTotal = MaxWaitingTotal, MaxParallelLoads = MaxParallelLoads };
+        return new ModuleResidencyOptions(Default, modules) { MaxWaitingPerModule = MaxWaitingPerModule, MaxWaitingTotal = MaxWaitingTotal, MaxParallelLoads = MaxParallelLoads };
     }
 
     internal string Describe() =>

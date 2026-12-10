@@ -70,7 +70,7 @@ public static class WorkspaceEndpoints
 
             if (!WorkspacePreferencesValidator.TryNormalize(request, out var normalized, out var invalidField))
             {
-                events.Write(new(ObservabilityEventCatalog.InputRejected, ObservabilitySeverity.Warning, ObservabilityOutcome.Failed,
+                events.Write(new ObservabilityEvent(ObservabilityEventCatalog.InputRejected, ObservabilitySeverity.Warning, ObservabilityOutcome.Failed,
                     "server", $"Workspace preference validation rejected field: {invalidField}.", "settings.invalid_preferences"));
                 return Results.Problem(statusCode: 400, title: "settings.invalid_preferences",
                     extensions: new Dictionary<string, object?> { ["invalidField"] = invalidField });

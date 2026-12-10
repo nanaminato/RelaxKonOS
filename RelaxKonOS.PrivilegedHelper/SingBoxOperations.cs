@@ -347,7 +347,7 @@ internal static class SingBoxOperations
         var hash = File.Exists(Published) ? (await File.ReadAllTextAsync(Published)).Trim() : null;
         var drift = hash is not null && (!File.Exists(Config) || Hash(await File.ReadAllTextAsync(Config)) != hash
             || running && OperatingSystem.IsWindows() && process!.AppliedIdentity != hash);
-        return new(true, installed, running, File.Exists(Pending), installed ? SingBoxManifest.Version : null,
+        return new ProxyServerStatus(true, installed, running, File.Exists(Pending), installed ? SingBoxManifest.Version : null,
             hash, running && !drift && !File.Exists(Pending), drift ? "proxy_server.configuration_drift" : null,
             StatisticsSupported: false, BootEnabled: installed ? await BootEnabledAsync() : null);
     }

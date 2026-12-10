@@ -6,7 +6,7 @@ public readonly struct FirewallMessage(Func<string>? resolve)
     public bool IsEmpty => resolve is null;
 
     public static FirewallMessage Literal(string value) =>
-        string.IsNullOrEmpty(value) ? default : new(() => value);
+        string.IsNullOrEmpty(value) ? default : new FirewallMessage(() => value);
 
     public string Resolve() => resolve?.Invoke() ?? string.Empty;
 

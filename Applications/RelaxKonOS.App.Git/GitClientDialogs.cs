@@ -159,7 +159,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
     public Task<string[]?> ShowWorkspaceInputAsync(ManagedWindow owner, string titleKey, IReadOnlyList<GitInputField> fields)
         => presenter.ShowDialogAsync<string[]?>(owner, localize(titleKey), dialog =>
         {
-            var panel = new StackPanel { Margin = new(20), Spacing = 10 };
+            var panel = new StackPanel { Margin = new Thickness(20), Spacing = 10 };
             var boxes = new List<TextBox>();
             foreach (var field in fields)
             {
@@ -189,13 +189,13 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             TextWrapping = TextWrapping.Wrap,
             FontSize = 14,
         };
-        var initBtn = new Button { Content = localize("git.dialog.init.confirm"), Background = RelaxKonOS.UI.Themes.ThemeResources.Brush("AccentBrush"), Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"), Padding = new(14, 6) };
+        var initBtn = new Button { Content = localize("git.dialog.init.confirm"), Background = RelaxKonOS.UI.Themes.ThemeResources.Brush("AccentBrush"), Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"), Padding = new Thickness(14, 6) };
         initBtn.Click += (_, _) => dialog.Close(true);
-        var cancelBtn = new Button { Content = localize("git.dialog.init.cancel"), Padding = new(14, 6), Margin = new(8, 0, 0, 0) };
+        var cancelBtn = new Button { Content = localize("git.dialog.init.cancel"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
         cancelBtn.Click += (_, _) => dialog.Close(false);
         return new StackPanel
         {
-            Margin = new(20),
+            Margin = new Thickness(20),
             Spacing = 16,
             Children =
             {
@@ -230,16 +230,16 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             Content = localize("git.dialog.push_rejected.merge"),
             Background = RelaxKonOS.UI.Themes.ThemeResources.Brush("AccentBrush"),
             Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"),
-            Padding = new(14, 6),
+            Padding = new Thickness(14, 6),
         };
         merge.Click += (_, _) => dialog.Close(new GitPullRequest("merge"));
-        var rebase = new Button { Content = localize("git.dialog.push_rejected.rebase"), Padding = new(14, 6), Margin = new(8, 0, 0, 0) };
+        var rebase = new Button { Content = localize("git.dialog.push_rejected.rebase"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
         rebase.Click += (_, _) => dialog.Close(new GitPullRequest("rebase"));
-        var cancel = new Button { Content = localize("git.dialog.push_rejected.cancel"), Padding = new(14, 6), Margin = new(8, 0, 0, 0) };
+        var cancel = new Button { Content = localize("git.dialog.push_rejected.cancel"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
         cancel.Click += (_, _) => dialog.Cancel();
         return new StackPanel
         {
-            Margin = new(20),
+            Margin = new Thickness(20),
             Spacing = 14,
             Children =
             {
@@ -278,7 +278,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             Content = existing is null ? localize("git.dialog.remote.add") : localize("git.dialog.remote.save"),
             Background = RelaxKonOS.UI.Themes.ThemeResources.Brush("AccentBrush"),
             Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"),
-            Padding = new(14, 6),
+            Padding = new Thickness(14, 6),
         };
         saveBtn.Click += (_, _) =>
         {
@@ -289,12 +289,12 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
                 string.IsNullOrWhiteSpace(pushBox.Text) ? null : pushBox.Text!.Trim()));
         };
 
-        var cancelBtn = new Button { Content = localize("git.dialog.remote.cancel"), Padding = new(14, 6), Margin = new(8, 0, 0, 0) };
+        var cancelBtn = new Button { Content = localize("git.dialog.remote.cancel"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
         cancelBtn.Click += (_, _) => dialog.Cancel();
 
         return new StackPanel
         {
-            Margin = new(16),
+            Margin = new Thickness(16),
             Spacing = 12,
             Children =
             {
@@ -335,7 +335,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             Text = Format("git.dialog.commit.files_to_commit_format", vm.SelectedCount),
             FontSize = 12,
             Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextSecondaryBrush"),
-            Margin = new(0, 8, 0, 4)
+            Margin = new Thickness(0, 8, 0, 4)
         };
 
         var fileListBox = new ListBox
@@ -368,12 +368,12 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             dialog.Close(new GitCommitRequest(messageBox.Text!, paths, amendCheck.IsChecked == true));
         };
 
-        var cancelBtn = new Button { Content = localize("git.dialog.commit.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new(8, 0, 0, 0) };
+        var cancelBtn = new Button { Content = localize("git.dialog.commit.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
         cancelBtn.Click += (_, _) => dialog.Cancel();
 
         return new StackPanel
         {
-            Margin = new(16),
+            Margin = new Thickness(16),
             Spacing = 8,
             Children =
             {
@@ -430,12 +430,12 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
                 ResetExisting: resetExistingCheck.IsChecked == true));
         };
 
-        var cancelBtn = new Button { Content = localize("git.dialog.new_branch.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new(8, 0, 0, 0) };
+        var cancelBtn = new Button { Content = localize("git.dialog.new_branch.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
         cancelBtn.Click += (_, _) => dialog.Cancel();
 
         return new StackPanel
         {
-            Margin = new(16),
+            Margin = new Thickness(16),
             Spacing = 12,
             Children =
             {
@@ -465,12 +465,12 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         pullBtn.Click += (_, _) =>
             dialog.Close(new GitPullRequest(rebaseRadio.IsChecked == true ? "rebase" : "merge"));
 
-        var cancelBtn = new Button { Content = localize("git.dialog.pull.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new(8, 0, 0, 0) };
+        var cancelBtn = new Button { Content = localize("git.dialog.pull.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
         cancelBtn.Click += (_, _) => dialog.Cancel();
 
         return new StackPanel
         {
-            Margin = new(16),
+            Margin = new Thickness(16),
             Spacing = 12,
             Children =
             {
@@ -498,12 +498,12 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             dialog.Close(new GitRepositoryRegistration(nameBox.Text!, pathBox.Text!));
         };
 
-        var cancelBtn = new Button { Content = localize("git.dialog.register.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new(8, 0, 0, 0) };
+        var cancelBtn = new Button { Content = localize("git.dialog.register.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
         cancelBtn.Click += (_, _) => dialog.Cancel();
 
         return new StackPanel
         {
-            Margin = new(16),
+            Margin = new Thickness(16),
             Spacing = 12,
             Children =
             {
@@ -526,12 +526,12 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         var yesBtn = new Button { Content = localize("git.dialog.confirm.yes"), HorizontalAlignment = HorizontalAlignment.Right };
         yesBtn.Click += (_, _) => dialog.Close(true);
 
-        var noBtn = new Button { Content = localize("git.dialog.confirm.no"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new(8, 0, 0, 0) };
+        var noBtn = new Button { Content = localize("git.dialog.confirm.no"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
         noBtn.Click += (_, _) => dialog.Close(false);
 
         return new StackPanel
         {
-            Margin = new(16),
+            Margin = new Thickness(16),
             Spacing = 16,
             Children =
             {
@@ -553,14 +553,14 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             Content = localize("git.dialog.notice.ok"),
             Background = RelaxKonOS.UI.Themes.ThemeResources.Brush("AccentBrush"),
             Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"),
-            Padding = new(20, 6),
+            Padding = new Thickness(20, 6),
             HorizontalAlignment = HorizontalAlignment.Right,
         };
         okBtn.Click += (_, _) => dialog.Close(true);
 
         return new StackPanel
         {
-            Margin = new(16),
+            Margin = new Thickness(16),
             Spacing = 16,
             Children =
             {
@@ -630,7 +630,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             Content = localize("git.dialog.rename.rename_btn"),
             Background = RelaxKonOS.UI.Themes.ThemeResources.Brush("AccentBrush"),
             Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"),
-            Padding = new(14, 6),
+            Padding = new Thickness(14, 6),
         };
         renameBtn.Click += (_, _) =>
         {
@@ -640,14 +640,14 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             dialog.Close(newName);
         };
 
-        var cancelBtn = new Button { Content = localize("git.dialog.rename.cancel"), Padding = new(14, 6), Margin = new(8, 0, 0, 0) };
+        var cancelBtn = new Button { Content = localize("git.dialog.rename.cancel"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
         cancelBtn.Click += (_, _) => dialog.Cancel();
 
         var currentSuffix = branch.IsCurrent ? localize("git.dialog.rename.current_suffix") : string.Empty;
 
         return new StackPanel
         {
-            Margin = new(16),
+            Margin = new Thickness(16),
             Spacing = 12,
             Children =
             {
@@ -696,7 +696,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             Content = localize("git.dialog.merge.merge_btn"),
             Background = RelaxKonOS.UI.Themes.ThemeResources.Brush("AccentBrush"),
             Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"),
-            Padding = new(14, 6),
+            Padding = new Thickness(14, 6),
         };
         mergeBtn.Click += (_, _) =>
         {
@@ -714,12 +714,12 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
                 Message: string.IsNullOrWhiteSpace(messageBox.Text) ? null : messageBox.Text!.Trim()));
         };
 
-        var cancelBtn = new Button { Content = localize("git.dialog.merge.cancel"), Padding = new(14, 6), Margin = new(8, 0, 0, 0) };
+        var cancelBtn = new Button { Content = localize("git.dialog.merge.cancel"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
         cancelBtn.Click += (_, _) => dialog.Cancel();
 
         return new StackPanel
         {
-            Margin = new(16),
+            Margin = new Thickness(16),
             Spacing = 12,
             Children =
             {
@@ -797,7 +797,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             Content = localize("git.dialog.tracking.set_btn"),
             Background = RelaxKonOS.UI.Themes.ThemeResources.Brush("AccentBrush"),
             Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"),
-            Padding = new(14, 6),
+            Padding = new Thickness(14, 6),
         };
         setBtn.Click += (_, _) =>
         {
@@ -818,14 +818,14 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             dialog.Close(new GitBranchTrackingRequest(Remote: remote, Branch: branch));
         };
 
-        var cancelBtn = new Button { Content = localize("git.dialog.tracking.cancel"), Padding = new(14, 6), Margin = new(8, 0, 0, 0) };
+        var cancelBtn = new Button { Content = localize("git.dialog.tracking.cancel"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
         cancelBtn.Click += (_, _) => dialog.Cancel();
 
         var currentSuffix = localBranch.IsCurrent ? localize("git.dialog.tracking.current_suffix") : string.Empty;
 
         return new StackPanel
         {
-            Margin = new(16),
+            Margin = new Thickness(16),
             Spacing = 12,
             Children =
             {
@@ -906,7 +906,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             Content = localize("git.dialog.credentials.confirm"),
             Background = RelaxKonOS.UI.Themes.ThemeResources.Brush("AccentBrush"),
             Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"),
-            Padding = new(14, 6),
+            Padding = new Thickness(14, 6),
         };
         save.Click += (_, _) =>
         {
@@ -916,14 +916,14 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         var cancel = new Button
         {
             Content = localize("git.dialog.credentials.cancel"),
-            Padding = new(14, 6),
-            Margin = new(8, 0, 0, 0),
+            Padding = new Thickness(14, 6),
+            Margin = new Thickness(8, 0, 0, 0),
         };
         cancel.Click += (_, _) => dialog.Cancel();
 
         return new StackPanel
         {
-            Margin = new(18),
+            Margin = new Thickness(18),
             Spacing = 10,
             Children =
             {

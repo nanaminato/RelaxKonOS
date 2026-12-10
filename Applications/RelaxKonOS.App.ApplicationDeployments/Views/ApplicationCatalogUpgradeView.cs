@@ -62,7 +62,7 @@ public sealed class ApplicationCatalogUpgradeView : UserControl
                     error.Text = string.Join("\n", plan.Blockers.Select(problem => DeploymentText.Problem(problem, localize)));
                     return;
                 }
-                confirmedRequest = new(plan.Target.Id, plan.Target.Version, plan.ExpectedUpdatedAt,
+                confirmedRequest = new UpdateCatalogApplicationRequest(plan.Target.Id, plan.Target.Version, plan.ExpectedUpdatedAt,
                     plan.ExpectedRevisionId, plan.CurrentTemplateVersion, plan.TargetImageReference, Confirmed: true);
                 upgrade.IsEnabled = true;
             });

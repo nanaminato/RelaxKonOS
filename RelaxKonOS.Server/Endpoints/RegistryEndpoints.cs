@@ -226,7 +226,7 @@ public static partial class RegistryEndpoints
     private static string ServerId(HttpContext http) => $"{http.Request.Scheme}://{http.Request.Host}";
     private static RegistryKeyDto Describe(HttpContext http, IUserRepository users, Guid owner, Guid scopeId, RegistryKeyDto key) => key with
     {
-        Address = new(ServerId(http), owner, key.Scope, scopeId, key.Path),
+        Address = new RegistryAddress(ServerId(http), owner, key.Scope, scopeId, key.Path),
         CanCreateChild = key.Scope == RegistryScope.Workspace && RegistryConfigurationFields.Root(key.Scope, key.Path) is null,
         CanDelete = key.Scope == RegistryScope.Workspace && IsWorkspaceChildPath(key.Path)
             && RegistryConfigurationFields.Root(key.Scope, key.Path) is null
@@ -236,7 +236,7 @@ public static partial class RegistryEndpoints
     {
         var root = RegistryConfigurationFields.Root(value.Scope, value.Path);
         var defaultValue = root is null ? null : RegistryConfigurationFields.DefaultValue(root, value.Path, value.Name);
-        return value with { Address = new(ServerId(http), owner, value.Scope, scopeId, value.Path),
+        return value with { Address = new RegistryAddress(ServerId(http), owner, value.Scope, scopeId, value.Path),
             OwnerUsername = users.FindById(owner)!.Username,
             Schema = RegistryConfigurationFields.Describe(value, defaultValue, root is not null) };
     }

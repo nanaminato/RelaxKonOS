@@ -152,7 +152,7 @@ static async Task<PrivilegedOperationResult> ReadFileAsync(string? path, IReadOn
         : new FileStream(canonical, FileMode.Open, FileAccess.Read, FileShare.Read);
     var chunk = RelaxKonOS.Protocol.UserExecution.UserExecutionFileReads.Read(file,
         Path.GetFileName(canonical), "application/octet-stream", offset, count);
-    return new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(chunk, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)));
+    return new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(chunk, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)));
 }
 
 static async Task<PrivilegedOperationResult> WriteFileAsync(string? path, string? contentBase64, IReadOnlyList<string> roots)
@@ -176,12 +176,12 @@ static PrivilegedOperationResult Delete(string? path, IReadOnlyList<string> root
     if (OperatingSystem.IsLinux())
     {
         RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.Delete(canonical);
-        return new(true);
+        return new PrivilegedOperationResult(true);
     }
     if (Directory.Exists(canonical)) Directory.Delete(canonical, recursive: true);
     else if (File.Exists(canonical)) File.Delete(canonical);
     else throw new FileNotFoundException();
-    return new(true);
+    return new PrivilegedOperationResult(true);
 }
 
 static PrivilegedOperationResult Rename(string? sourcePath, string? newName, IReadOnlyList<string> roots)
@@ -265,11 +265,11 @@ static PrivilegedOperationResult CreateDirectory(string? path, IReadOnlyList<str
         if (RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.GetMetadata(canonical) is not null)
             return Fail(17, PrivilegedProblemCode.Conflict, "directory already exists");
         RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.CreateDirectory(canonical);
-        return new(true);
+        return new PrivilegedOperationResult(true);
     }
     if (Directory.Exists(canonical)) return Fail(17, PrivilegedProblemCode.Conflict, "directory already exists");
     Directory.CreateDirectory(canonical);
-    return new(true);
+    return new PrivilegedOperationResult(true);
 }
 
 // ---- Resumable upload staging --------------------------------------------------------------------
@@ -296,7 +296,7 @@ static async Task<PrivilegedOperationResult> AppendUploadChunkAsync(string? stag
     {
         var length = RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.AppendStaging(canonical,
             offset.Value, content.Length, content);
-        return new(true, Offset: length);
+        return new PrivilegedOperationResult(true, Offset: length);
     }
     await using (var file = new FileStream(canonical, FileMode.Open, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
     {
@@ -313,7 +313,7 @@ static async Task<PrivilegedOperationResult> AppendUploadChunkAsync(string? stag
         file.Position = offset.Value;
         await file.WriteAsync(content);
         await file.FlushAsync();
-        return new(true, Offset: file.Length);
+        return new PrivilegedOperationResult(true, Offset: file.Length);
     }
 }
 
@@ -470,7 +470,7 @@ static async Task<PrivilegedOperationResult> ApplyNativeServiceActionAsync(strin
     if (!process.Start()) return Fail(69, PrivilegedProblemCode.HelperUnavailable, "service manager could not start");
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     await process.WaitForExitAsync(timeout.Token);
-    return process.ExitCode == 0 ? new(true) : Fail(1, PrivilegedProblemCode.InternalError, "service action failed");
+    return process.ExitCode == 0 ? new PrivilegedOperationResult(true) : Fail(1, PrivilegedProblemCode.InternalError, "service action failed");
 }
 
 static bool IsServiceId(string serviceId) => serviceId.Length is > 0 and <= 256
@@ -531,7 +531,7 @@ static async Task<PrivilegedOperationResult> InstallProxyMihomoSystemServiceAsyn
         var staging = LinuxMihomoArchiveHost.UnitPath + ".new";
         await File.WriteAllTextAsync(staging, LinuxMihomoArchiveHost.DirectUnit);
         File.Move(staging, LinuxMihomoArchiveHost.UnitPath, overwrite: true);
-        return new(true);
+        return new PrivilegedOperationResult(true);
     });
 }
 
@@ -579,23 +579,23 @@ static async Task<PrivilegedOperationResult> GetNginxRuntimeStatusAsync()
     // still identifies the running master process. Check both fixed, system-owned sources.
     var service = await RunFixedCommandAsync("/usr/bin/systemctl", ["is-active", "--quiet", "nginx.service"],
         TimeSpan.FromSeconds(10), "nginx service is inactive");
-    if (service.Success) return new(true, NginxRunning: true);
+    if (service.Success) return new PrivilegedOperationResult(true, NginxRunning: true);
 
     try
     {
         const string pidPath = "/run/nginx.pid";
         if (!File.Exists(pidPath) || !int.TryParse(File.ReadAllText(pidPath).Trim(), out var pid) || pid <= 0)
-            return new(true, NginxRunning: false);
+            return new PrivilegedOperationResult(true, NginxRunning: false);
         using var process = System.Diagnostics.Process.GetProcessById(pid);
-        return new(true, NginxRunning: !process.HasExited
-            && (string.Equals(process.ProcessName, "nginx", StringComparison.OrdinalIgnoreCase)
-                || process.ProcessName.StartsWith("nginx:", StringComparison.OrdinalIgnoreCase)));
+        return new PrivilegedOperationResult(true, NginxRunning: !process.HasExited
+                                                                 && (string.Equals(process.ProcessName, "nginx", StringComparison.OrdinalIgnoreCase)
+                                                                     || process.ProcessName.StartsWith("nginx:", StringComparison.OrdinalIgnoreCase)));
     }
-    catch (ArgumentException) { return new(true, NginxRunning: false); }
-    catch (InvalidOperationException) { return new(true, NginxRunning: false); }
-    catch (System.ComponentModel.Win32Exception) { return new(true, NginxRunning: false); }
-    catch (IOException) { return new(true, NginxRunning: false); }
-    catch (UnauthorizedAccessException) { return new(true, NginxRunning: false); }
+    catch (ArgumentException) { return new PrivilegedOperationResult(true, NginxRunning: false); }
+    catch (InvalidOperationException) { return new PrivilegedOperationResult(true, NginxRunning: false); }
+    catch (System.ComponentModel.Win32Exception) { return new PrivilegedOperationResult(true, NginxRunning: false); }
+    catch (IOException) { return new PrivilegedOperationResult(true, NginxRunning: false); }
+    catch (UnauthorizedAccessException) { return new PrivilegedOperationResult(true, NginxRunning: false); }
 }
 
 static async Task<PrivilegedOperationResult> WriteNginxManagedFileAsync(string? path, string? contentBase64)
@@ -610,7 +610,7 @@ static async Task<PrivilegedOperationResult> WriteNginxManagedFileAsync(string? 
     {
         await File.WriteAllBytesAsync(temporary, content);
         File.Move(temporary, destination, overwrite: true);
-        return new(true);
+        return new PrivilegedOperationResult(true);
     }
     finally { if (File.Exists(temporary)) File.Delete(temporary); }
 }
@@ -642,7 +642,7 @@ static PrivilegedOperationResult ListDirectory(string? path, IReadOnlyList<strin
         item.Attributes.HasFlag(FileAttributes.System), "application/octet-stream")).ToArray();
     var result = new DirectoryDto(directory.FullName, directory.Name, FileSystemEntryType.Directory, directories, files,
         directory.CreationTimeUtc, directory.LastWriteTimeUtc);
-    return new(true, OutputBase64: Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(result))));
+    return new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(result))));
 }
 
 static PrivilegedOperationResult GetSpecialLocations(string? home, IReadOnlyList<string> roots)
@@ -749,11 +749,11 @@ static PrivilegedOperationResult CreateStaging(string? path, IReadOnlyList<strin
     if (OperatingSystem.IsLinux())
     {
         RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.CreateStagingFile(canonical);
-        return new(true);
+        return new PrivilegedOperationResult(true);
     }
     if (!Directory.Exists(Path.GetDirectoryName(canonical))) throw new DirectoryNotFoundException();
     using var created = new FileStream(canonical, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-    return new(true);
+    return new PrivilegedOperationResult(true);
 }
 
 static PrivilegedOperationResult FileOutput<T>(T value)
@@ -827,7 +827,7 @@ static PrivilegedOperationResult MoveNginxManagedFile(string? sourcePath, string
     var destination = ValidateNginxManagedFile(destinationPath);
     if (!File.Exists(source)) throw new FileNotFoundException();
     File.Move(source, destination, overwrite);
-    return new(true);
+    return new PrivilegedOperationResult(true);
 }
 
 static PrivilegedOperationResult DeleteNginxManagedFile(string? path)
@@ -835,7 +835,7 @@ static PrivilegedOperationResult DeleteNginxManagedFile(string? path)
     var canonical = ValidateNginxManagedFile(path);
     if (!File.Exists(canonical)) throw new FileNotFoundException();
     File.Delete(canonical);
-    return new(true);
+    return new PrivilegedOperationResult(true);
 }
 
 /// <summary>Grants the configured Nginx worker read access and the Server ancestor traversal
@@ -887,7 +887,7 @@ static async Task<PrivilegedOperationResult> GrantNginxStaticSiteReadAccessAsync
             TimeSpan.FromSeconds(30), "could not set default Nginx read access");
         if (!defaults.Success) return defaults;
     }
-    return new(true);
+    return new PrivilegedOperationResult(true);
 }
 
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
@@ -895,7 +895,7 @@ static PrivilegedOperationResult GrantWindowsNginxStaticSiteReadAccess(string? p
 {
     if (policy is null) return Fail(64, PrivilegedProblemCode.ResourceNotAllowed, "Windows Nginx runtime policy is unavailable");
     WindowsNginxStaticSiteAccess.Grant(path, policy);
-    return new(true);
+    return new PrivilegedOperationResult(true);
 }
 
 static string ValidateNginxStaticSiteDirectory(string? path)
@@ -1001,7 +1001,7 @@ static async Task<PrivilegedOperationResult> DeleteFirewallRuleAsync(int? reques
         var deleted = await RunUfwAsync(["--force", "delete", item.ToString(System.Globalization.CultureInfo.InvariantCulture)], "firewall rule deletion failed");
         if (!deleted.Success) return deleted;
     }
-    return new(true);
+    return new PrivilegedOperationResult(true);
 }
 
 static bool TryFirewallRuleArguments(PrivilegedOperationRequest request, out string[] arguments)
@@ -1122,7 +1122,7 @@ static async Task<PrivilegedOperationResult> ApplySmbManagedConfigurationAsync(I
         if (!tested.Success) return await RestoreSmbConfigurationAsync(originalMain, originalInclude, "Samba configuration validation failed");
         var reload = await ApplySmbServiceActionAsync(SmbServiceAction.Reload);
         if (!reload.Success || !await IsSmbHealthyAsync()) return await RestoreSmbConfigurationAsync(originalMain, originalInclude, "Samba reload or health check failed");
-        return new(true);
+        return new PrivilegedOperationResult(true);
     }
     catch (IOException) { return await RestoreSmbConfigurationAsync(originalMain, originalInclude, "Samba configuration apply failed"); }
     finally { if (File.Exists(staging)) File.Delete(staging); }
@@ -1148,7 +1148,7 @@ static async Task<PrivilegedOperationResult> SetSambaUserPasswordAsync(string? u
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     try { await process.WaitForExitAsync(timeout.Token); } catch (OperationCanceledException) { return Fail(124, PrivilegedProblemCode.TimedOut, "Samba credential operation timed out"); }
     await error;
-    if (process.ExitCode == 0) return new(true);
+    if (process.ExitCode == 0) return new PrivilegedOperationResult(true);
     WriteHelperDiagnostic("smbpasswd-password", process.ExitCode);
     return Fail(1, PrivilegedProblemCode.InternalError, "Samba credential update failed");
 }

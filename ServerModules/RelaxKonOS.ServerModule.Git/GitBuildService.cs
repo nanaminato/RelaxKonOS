@@ -43,7 +43,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
                 ? entry with { Operation = entry.Operation with
                     { State = "interrupted", ProblemCode = "git-build.interrupted", FinishedAt = DateTimeOffset.UtcNow } }
                 : entry).ToArray();
-            if (!interrupted.SequenceEqual(ledger.Builds)) Save(new(ledger.Credentials, interrupted));
+            if (!interrupted.SequenceEqual(ledger.Builds)) Save(new Ledger(ledger.Credentials, interrupted));
             recoveryRequired = interrupted.Any(NeedsRecovery);
         }
         catch { unavailable = true; }
@@ -66,8 +66,8 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             if (ledger.Credentials.Any(x => x.Owner == owner && x.Name == request.Name.Trim()))
                 throw new GitBuildProblem("git-build.credential-name-conflict");
             var entry = new Credential(Guid.NewGuid(), owner, request.Name.Trim(), protector.Protect(request.Token));
-            Save(new([.. ledger.Credentials, entry], ledger.Builds));
-            return new(entry.Id, entry.Name);
+            Save(new Ledger([.. ledger.Credentials, entry], ledger.Builds));
+            return new GitBuildCredentialDto(entry.Id, entry.Name);
         }
     }
 
@@ -91,9 +91,9 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             var peeled = await RunAsync("git", ["ls-remote", "--exit-code", url, reference + "^{}"], env, TimeSpan.FromSeconds(30), ct);
             var line = peeled.Lines.FirstOrDefault();
             if (peeled.ExitCode == 0 && line is not null && line.Length >= 40 && Sha.IsMatch(line[..40]))
-                return new(url, reference, line[..40].ToLowerInvariant());
+                return new GitBuildResolvedDto(url, reference, line[..40].ToLowerInvariant());
         }
-        return new(url, reference, matches[0][0].ToLowerInvariant());
+        return new GitBuildResolvedDto(url, reference, matches[0][0].ToLowerInvariant());
     }
 
     public async Task<GitBuildRefDto[]> RefsAsync(Guid owner, GitBuildResolveRequest request, CancellationToken ct)
@@ -157,7 +157,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             if (recoveryRequired) throw new GitBuildProblem("git-build.recovery-required");
         }
         await CheckBuilderAsync(ct);
-        var resolved = await ResolveAsync(owner, new(url, reference, canonical.CredentialId), ct);
+        var resolved = await ResolveAsync(owner, new GitBuildResolveRequest(url, reference, canonical.CredentialId), ct);
         if (!string.Equals(resolved.CommitSha, canonical.CommitSha, StringComparison.Ordinal))
             throw new GitBuildProblem("git-build.ref-moved");
         GitBuildOperationDto operation;
@@ -174,7 +174,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             if (recoveryRequired) throw new GitBuildProblem("git-build.recovery-required");
             if (active.Count != 0) throw new GitBuildProblem("git-build.busy");
             _ = Token(owner, canonical.CredentialId);
-            operation = new(Guid.NewGuid(), url, reference, canonical.CommitSha, context, dockerfile,
+            operation = new GitBuildOperationDto(Guid.NewGuid(), url, reference, canonical.CommitSha, context, dockerfile,
                 "queued", null, null, null, DateTimeOffset.UtcNow, null, []);
             // Keep minimal old entries so a delayed retry can never allocate a second build.
             var old = ledger.Builds.Select((entry, index) => index < ledger.Builds.Length - 199
@@ -182,7 +182,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             workLease = workLeases.Acquire();
             try
             {
-                Save(new(ledger.Credentials, [.. old, new BuildEntry(owner, keyHash, requestHash, operation, DispatchStarted: false)]));
+                Save(new Ledger(ledger.Credentials, [.. old, new BuildEntry(owner, keyHash, requestHash, operation, DispatchStarted: false)]));
                 active.Add(operation.Id, CancellationTokenSource.CreateLinkedTokenSource(workLease.Stopping));
             }
             catch { workLease.Dispose(); throw; }
@@ -489,7 +489,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             if (index < 0) throw new GitBuildProblem("git-build.store-unavailable", 503);
             var builds = (BuildEntry[])ledger.Builds.Clone();
             builds[index] = update(builds[index]);
-            Save(new(ledger.Credentials, builds));
+            Save(new Ledger(ledger.Credentials, builds));
         }
     }
 

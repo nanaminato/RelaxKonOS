@@ -54,6 +54,6 @@ public readonly struct CertificateStatusText
     internal static CertificateStatusText Join(string separator, IEnumerable<CertificateStatusText> values)
     {
         var parts = values.ToArray();
-        return new(() => string.Join(separator, parts.Select(part => part.Resolve())));
+        return new CertificateStatusText(() => string.Join(separator, parts.Select(part => part.Resolve())));
     }
 }

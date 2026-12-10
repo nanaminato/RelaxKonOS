@@ -45,7 +45,7 @@ public sealed class SquidGatewayService(IPrivilegedOperationTransport helper, Sq
 
     public async Task<SquidStatus?> GetStatusAsync(CancellationToken ct)
     {
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.SquidStatus), ct);
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.SquidStatus), ct);
         if (!result.Success || result.OutputBase64 is null) return null;
         try { return JsonSerializer.Deserialize<SquidStatus>(Convert.FromBase64String(result.OutputBase64)); }
         catch (Exception ex) when (ex is JsonException or FormatException) { return null; }
@@ -67,7 +67,7 @@ public sealed class SquidGatewayService(IPrivilegedOperationTransport helper, Sq
                 LastProblemCode = "squid.publication.unconfirmed", PublicationOperationId = operationId };
             // Persist intent before invoking the Helper. An interruption must not look published.
             await configurations.WriteAsync(pending, ct);
-            var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.SquidApplyConfiguration,
+            var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.SquidApplyConfiguration,
                 OperationId: operationId, SquidConfiguration: request), ct);
             if (result.Success || result.Error == RolledBack)
             {
@@ -92,7 +92,7 @@ public sealed class SquidGatewayService(IPrivilegedOperationTransport helper, Sq
         {
             var state = await configurations.ReadAsync(ct);
             if (state.PublicationOperationId != operationId) return null;
-            var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.SquidConfigurationReceipt, OperationId: operationId), CancellationToken.None);
+            var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.SquidConfigurationReceipt, OperationId: operationId), CancellationToken.None);
             if (result is not { Success: true, SquidPublicationReceipt: { } receipt } || !Matches(state, receipt)) return null;
             await ConfirmAsync(state, receipt);
             return receipt;
@@ -125,21 +125,21 @@ public sealed class SquidGatewayService(IPrivilegedOperationTransport helper, Sq
         {
             var state = await configurations.ReadAsync(ct);
             var status = await GetStatusAsync(ct);
-            return status is null ? null : new(state, status, status.Managed && !status.RecoveryRequired
-                && state.PublishedConfigurationHash is not null
-                && string.Equals(state.PublishedConfigurationHash, status.ConfigurationRevision, StringComparison.Ordinal));
+            return status is null ? null : new SquidConfigurationSnapshot(state, status, status.Managed && !status.RecoveryRequired
+                                                                                                        && state.PublishedConfigurationHash is not null
+                                                                                                        && string.Equals(state.PublishedConfigurationHash, status.ConfigurationRevision, StringComparison.Ordinal));
         }
         finally { configurations.Gate.Release(); }
     }
 
     public async Task<SquidNativeValidation> ValidateAsync(SquidConfiguration configuration, CancellationToken ct)
     {
-        if (!SquidConfigurationRenderer.Preview(configuration).Valid) return new(false, "squid.configuration.invalid", "");
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.SquidValidateConfiguration, SquidConfiguration: new(configuration)), ct);
+        if (!SquidConfigurationRenderer.Preview(configuration).Valid) return new SquidNativeValidation(false, "squid.configuration.invalid", "");
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.SquidValidateConfiguration, SquidConfiguration: new ApplySquidConfigurationRequest(configuration)), ct);
         string diagnostics;
         try { diagnostics = result.OutputBase64 is null ? "" : Encoding.UTF8.GetString(Convert.FromBase64String(result.OutputBase64)); }
-        catch (FormatException) { return new(false, "squid.helper.invalid_response", ""); }
-        return new(result.Success, Problem(result), diagnostics.Length > 16384 ? diagnostics[..16384] : diagnostics);
+        catch (FormatException) { return new SquidNativeValidation(false, "squid.helper.invalid_response", ""); }
+        return new SquidNativeValidation(result.Success, Problem(result), diagnostics.Length > 16384 ? diagnostics[..16384] : diagnostics);
     }
 
     public async Task<string?> ExecuteAsync(Guid id, SquidServiceAction action, ProxyOperationStageReporter stage, CancellationToken ct)
@@ -147,7 +147,7 @@ public sealed class SquidGatewayService(IPrivilegedOperationTransport helper, Sq
         if (!Enum.IsDefined(action)) return "squid.action.invalid";
         if (id == Guid.Empty) throw new ArgumentException("A Squid lifecycle action requires an operation ID.", nameof(id));
         await stage(LifecyclePending);
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.SquidTrackedLifecycle,
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.SquidTrackedLifecycle,
             OperationId: id, SquidServiceAction: action), ct);
         if (result.Success) return MatchesLifecycle(result, id, action) ? null : "squid.recovery.required";
         if (result.Error == "squid.runtime.unavailable" && result.ProblemCode != PrivilegedProblemCode.UnsupportedOperation)
@@ -160,7 +160,7 @@ public sealed class SquidGatewayService(IPrivilegedOperationTransport helper, Sq
 
     internal async Task<bool> RecoverLifecycleAsync(Guid id, SquidServiceAction action)
     {
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.SquidLifecycleReceipt,
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.SquidLifecycleReceipt,
             OperationId: id, SquidServiceAction: action), CancellationToken.None);
         return MatchesLifecycle(result, id, action);
     }
@@ -181,7 +181,7 @@ public sealed class SquidGatewayService(IPrivilegedOperationTransport helper, Sq
 
     public async Task<SquidAccount[]?> GetAccountsAsync(CancellationToken ct)
     {
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.SquidAccountsRead), ct);
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.SquidAccountsRead), ct);
         if (!result.Success || result.OutputBase64 is null) return null;
         try { return JsonSerializer.Deserialize<SquidAccount[]>(Convert.FromBase64String(result.OutputBase64)); }
         catch (Exception ex) when (ex is JsonException or FormatException) { return null; }
@@ -195,7 +195,7 @@ public sealed class SquidGatewayService(IPrivilegedOperationTransport helper, Sq
         await configurations.Gate.WaitAsync(ct);
         try
         {
-            var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.SquidAccountMutate, OperationId: id,
+            var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.SquidAccountMutate, OperationId: id,
                 SquidAccount: request, SquidAccountRequestIdentity: identity), ct);
             var receipt = ReadAccountReceipt(result, id, identity);
             if (receipt is not null) return receipt.Problem;
@@ -209,7 +209,7 @@ public sealed class SquidGatewayService(IPrivilegedOperationTransport helper, Sq
 
     internal async Task<SquidAccountReceipt?> RecoverAccountAsync(Guid id, string identity)
     {
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.SquidAccountReceipt,
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.SquidAccountReceipt,
             OperationId: id, SquidAccountRequestIdentity: identity), CancellationToken.None);
         return ReadAccountReceipt(result, id, identity);
     }

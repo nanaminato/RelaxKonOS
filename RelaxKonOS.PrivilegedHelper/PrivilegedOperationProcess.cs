@@ -44,7 +44,7 @@ public static partial class PrivilegedOperationExecutor
                 return Fail(124, PrivilegedProblemCode.TimedOut, "package operation timed out");
             }
             await Task.WhenAll(output, error, status);
-            return process.ExitCode == 0 ? new(true) : Fail(process.ExitCode, PrivilegedProblemCode.InternalError, "package operation failed");
+            return process.ExitCode == 0 ? new PrivilegedOperationResult(true) : Fail(process.ExitCode, PrivilegedProblemCode.InternalError, "package operation failed");
         }
     }
 
@@ -121,8 +121,8 @@ public static partial class PrivilegedOperationExecutor
         var text = (await output) + (await error);
         var encodedOutput = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(BoundCommandOutput(text)));
         return process.ExitCode == 0
-            ? new(true, OutputBase64: encodedOutput)
-            : new(false, process.ExitCode, OutputBase64: encodedOutput, Error: failure, ProblemCode: PrivilegedProblemCode.InternalError);
+            ? new PrivilegedOperationResult(true, OutputBase64: encodedOutput)
+            : new PrivilegedOperationResult(false, process.ExitCode, OutputBase64: encodedOutput, Error: failure, ProblemCode: PrivilegedProblemCode.InternalError);
     }
 
     static string BoundCommandOutput(string text)
@@ -145,7 +145,7 @@ public static partial class PrivilegedOperationExecutor
         try { await process.WaitForExitAsync(cancellation.Token); }
         catch (OperationCanceledException) { return Fail(124, PrivilegedProblemCode.TimedOut, "host operation timed out"); }
         await Task.WhenAll(output, error);
-        if (process.ExitCode == 0) return new(true);
+        if (process.ExitCode == 0) return new PrivilegedOperationResult(true);
         if (diagnostic is not null) WriteHelperDiagnostic(diagnostic, process.ExitCode);
         return Fail(1, PrivilegedProblemCode.InternalError, failure);
     }

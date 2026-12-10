@@ -36,12 +36,12 @@ public readonly record struct ServerCapabilityExplanation(ServerCapabilityAvaila
         {
             if (!module.Capabilities.Contains(capability, StringComparer.Ordinal)) continue;
             if (module.EffectiveEnabled)
-                return new(ServerCapabilityAvailability.ProvidedByEnabledModule, module.Id);
+                return new ServerCapabilityExplanation(ServerCapabilityAvailability.ProvidedByEnabledModule, module.Id);
             disabledProvider ??= module;
         }
 
         return disabledProvider is null
-            ? new(ServerCapabilityAvailability.NotProvidedByAnyModule, null)
-            : new(ServerCapabilityAvailability.ProvidedByDisabledModule, disabledProvider.Id);
+            ? new ServerCapabilityExplanation(ServerCapabilityAvailability.NotProvidedByAnyModule, null)
+            : new ServerCapabilityExplanation(ServerCapabilityAvailability.ProvidedByDisabledModule, disabledProvider.Id);
     }
 }

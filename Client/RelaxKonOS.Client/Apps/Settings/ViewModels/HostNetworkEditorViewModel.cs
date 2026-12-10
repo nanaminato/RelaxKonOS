@@ -125,7 +125,7 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
             _connection = connection;
             var selectedId = SelectedAdapter?.Value.Id;
             Adapters.Clear();
-            foreach (var adapter in snapshot.Adapters) Adapters.Add(new(adapter));
+            foreach (var adapter in snapshot.Adapters) Adapters.Add(new NetworkAdapterItem(adapter));
             SelectedAdapter = Adapters.FirstOrDefault(a => a.Value.Id == selectedId) ?? Adapters.FirstOrDefault();
             OnPropertyChanged(nameof(Target));
         }
@@ -151,7 +151,7 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
             // Retain the ID even if changing the address interrupts the HTTP response. Never replay the write.
             _pendingOperation = operationId; _confirmBefore = DateTimeOffset.UtcNow.AddSeconds(90);
             _confirmationTimer.Start(); UpdateCommands();
-            var result = await _service.ApplyAsync(connection, new(operationId, adapter.Value.Revision, change));
+            var result = await _service.ApplyAsync(connection, new HostNetworkApplyRequest(operationId, adapter.Value.Revision, change));
             if (_disposed || generation != _generation) return;
             _confirmBefore = result.ConfirmBefore;
         }

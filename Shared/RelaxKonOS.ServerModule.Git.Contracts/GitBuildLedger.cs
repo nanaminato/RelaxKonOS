@@ -38,7 +38,7 @@ public static class GitBuildLedger
         }
         catch (Exception error)
         {
-            return [new("relaxkonos.git", $"The Git build ledger cannot be verified ({error.GetType().Name}); its state is unknown.", RecoveryRequired: true)];
+            return [new GitBuildRecoveryFact("relaxkonos.git", $"The Git build ledger cannot be verified ({error.GetType().Name}); its state is unknown.", RecoveryRequired: true)];
         }
     }
 
@@ -52,8 +52,8 @@ public static class GitBuildLedger
             bytes = new byte[checked((int)input.Length)]; input.ReadExactly(bytes);
             if (input.ReadByte() != -1) throw new InvalidDataException("Git build ledger changed while reading.");
         }
-        catch (FileNotFoundException) { return new([], []); }
-        catch (DirectoryNotFoundException) { return new([], []); }
+        catch (FileNotFoundException) { return new Ledger([], []); }
+        catch (DirectoryNotFoundException) { return new Ledger([], []); }
         using var document = JsonDocument.Parse(bytes);
         static void UniqueProperties(JsonElement element)
         {

@@ -43,7 +43,7 @@ internal static class LinuxEnvironmentOperations
             catch (AbandonedMutexException) { held = true; }
             if (!held) return Failure(PrivilegedProblemCode.TimedOut);
             var baseline = Read(environmentPath, target);
-            if (!write) return new(true, HostEnvironment: baseline);
+            if (!write) return new PrivilegedOperationResult(true, HostEnvironment: baseline);
             if (baseline.Revision != request.ExpectedRevision) return Failure(PrivilegedProblemCode.Conflict);
 
             // The document we transform must be the same byte sequence that was approved by the
@@ -56,7 +56,7 @@ internal static class LinuxEnvironmentOperations
             AtomicReplace(environmentPath, candidate);
             var observed = Read(environmentPath, target);
             if (!Matches(observed, request.EnvironmentChange!)) return Failure(PrivilegedProblemCode.Conflict);
-            return new(true, HostEnvironment: observed);
+            return new PrivilegedOperationResult(true, HostEnvironment: observed);
         }
         catch (FileNotFoundException) { return Failure(PrivilegedProblemCode.NotFound); }
         catch (UnauthorizedAccessException) { return Failure(PrivilegedProblemCode.AccessDenied); }
@@ -71,7 +71,7 @@ internal static class LinuxEnvironmentOperations
         var values = LinuxEnvironmentDocument.Parse(DecodeUtf8(bytes)).Values
             .OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .Select(pair => new PrivilegedEnvironmentValue(pair.Key, pair.Value, EnvironmentValueKind.String)).ToArray();
-        return new(target, Convert.ToHexString(SHA256.HashData(bytes)), Provider, values);
+        return new PrivilegedEnvironmentState(target, Convert.ToHexString(SHA256.HashData(bytes)), Provider, values);
     }
 
     private static bool Matches(PrivilegedEnvironmentState state, EnvironmentChangeSet change)

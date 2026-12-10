@@ -20,7 +20,7 @@ public sealed class ExplorerPackageApp : IExternalRemoteApplication, IExternalAp
         var workspace = RequireWorkspace(context);
         var window = OpenWorkspace(context, workspace, null);
         _activationNeedsLogin = window is null;
-        _activationWindow = new(window ?? ShowLoginPrompt(context, workspace));
+        _activationWindow = new WeakReference<ManagedWindow>(window ?? ShowLoginPrompt(context, workspace));
         return Task.CompletedTask;
     }
 

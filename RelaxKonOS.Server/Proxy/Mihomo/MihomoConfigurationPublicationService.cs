@@ -86,18 +86,18 @@ public sealed class MihomoConfigurationPublicationService(MihomoPublicationStore
             if ((settings is not null || profile is not null) && plan.PreviousIdentity == plan.CandidateIdentity && completed.Confirmed
                 && observed.PendingOperationId is null && !observed.Installation.RecoveryRequired
                 && observed.Installation.StateRevision == plan.ExpectedStateRevision && observed.ConfigurationIdentity == plan.CandidateIdentity)
-                return new(operationId, MihomoPublicationOutcome.Confirmed, null);
+                return new MihomoPublicationResult(operationId, MihomoPublicationOutcome.Confirmed, null);
             if (completed.NotStarted && observed.Receipt is null && observed.PendingOperationId is null
                 && !observed.Installation.RecoveryRequired && observed.ConfigurationIdentity == plan.PreviousIdentity
                 && observed.Installation.StateRevision == plan.ExpectedStateRevision)
-                return new(operationId, MihomoPublicationOutcome.NotStarted, null);
+                return new MihomoPublicationResult(operationId, MihomoPublicationOutcome.NotStarted, null);
             if (observed.PendingOperationId is not null || observed.Installation.RecoveryRequired
                 || observed.ConfigurationIdentity != (completed.Confirmed ? plan.CandidateIdentity : plan.PreviousIdentity)
                 || observed.Receipt is null || completed.Confirmed != (observed.Receipt.Outcome == RuntimeSwitchOutcome.Succeeded)
                 || observed.Receipt.Outcome == RuntimeSwitchOutcome.RecoveryRequired)
                 throw new RuntimePolicyException("runtime.publication_unconfirmed");
             if (tunIntent is not null && completed.Confirmed) RequireTunCommit(plan, operationId, observed);
-            return new(operationId, completed.Confirmed ? MihomoPublicationOutcome.Confirmed : MihomoPublicationOutcome.Compensated, observed.Receipt);
+            return new MihomoPublicationResult(operationId, completed.Confirmed ? MihomoPublicationOutcome.Confirmed : MihomoPublicationOutcome.Compensated, observed.Receipt);
         }
         if (tunIntent is not null) LinuxMihomoTunScope.RequirePublication(tunIntent);
         if (state.Revision != expectedPublicationRevision || state.Identity != plan.PreviousIdentity || state.Published is null)
@@ -174,7 +174,7 @@ public sealed class MihomoConfigurationPublicationService(MihomoPublicationStore
         {
             if (result is not { Outcome: RuntimeSwitchOutcome.RecoveryRequired } || !observed.Installation.RecoveryRequired)
                 throw new RuntimePolicyException("runtime.publication_unconfirmed");
-            return new(pending.OperationId, MihomoPublicationOutcome.RecoveryRequired, result);
+            return new MihomoPublicationResult(pending.OperationId, MihomoPublicationOutcome.RecoveryRequired, result);
         }
         if (observed.PendingOperationId is not null || observed.Installation.RecoveryRequired)
             throw new RuntimePolicyException("runtime.recovery_required");
@@ -202,13 +202,13 @@ public sealed class MihomoConfigurationPublicationService(MihomoPublicationStore
                         throw new RuntimePolicyException("runtime.publication_unconfirmed");
                 }
                 await store.ConfirmAsync(pending.OperationId, observed.ConfigurationIdentity, ct);
-                return new(pending.OperationId, MihomoPublicationOutcome.Confirmed, receipt);
+                return new MihomoPublicationResult(pending.OperationId, MihomoPublicationOutcome.Confirmed, receipt);
             }
             case { Outcome: RuntimeSwitchOutcome.Failed or RuntimeSwitchOutcome.Cancelled or RuntimeSwitchOutcome.Interrupted }
                 when observed.ConfigurationIdentity == state.Identity && observed.Installation.StateRevision > plan.ExpectedStateRevision:
                 await files.ReplaceAsync(state, state.Published!.Yaml, ct);
                 await store.AbortAsync(pending.OperationId, observed.ConfigurationIdentity, false, ct);
-                return new(pending.OperationId, MihomoPublicationOutcome.Compensated, receipt);
+                return new MihomoPublicationResult(pending.OperationId, MihomoPublicationOutcome.Compensated, receipt);
         }
 
         if (noHelperTransaction && receipt is null && observed.ConfigurationIdentity == state.Identity
@@ -216,7 +216,7 @@ public sealed class MihomoConfigurationPublicationService(MihomoPublicationStore
         {
             await files.ReplaceAsync(state, state.Published!.Yaml, ct);
             await store.AbortAsync(pending.OperationId, observed.ConfigurationIdentity, true, ct);
-            return new(pending.OperationId, MihomoPublicationOutcome.NotStarted, null);
+            return new MihomoPublicationResult(pending.OperationId, MihomoPublicationOutcome.NotStarted, null);
         }
         throw new RuntimePolicyException("runtime.publication_unconfirmed");
     }
@@ -266,7 +266,7 @@ public sealed class MihomoConfigurationPublicationService(MihomoPublicationStore
         await VerifyRuntimeAsync();
         await store.ConfirmAsync(pending.OperationId, pending.Identity, ct);
         // No Helper transaction was needed, and no Helper success receipt is fabricated.
-        return new(pending.OperationId, MihomoPublicationOutcome.Confirmed, null);
+        return new MihomoPublicationResult(pending.OperationId, MihomoPublicationOutcome.Confirmed, null);
     }
 
     private static void RequireInstance(RuntimeConfigurationPlan plan, RuntimeInstallationSnapshot snapshot)

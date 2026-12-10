@@ -157,7 +157,7 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
         IServiceProvider services, bool confirmPublication, CancellationToken cancellationToken)
     {
         if (services.GetService<RelaxKonOS.Server.Residency.ModuleResidencyCoordinator>()?.HasBackgroundWork(Id) == true)
-            return [new(Id, "Proxy execution, cleanup or response remains owned in this process.")];
+            return [new ServerModuleOrphanedWork(Id, "Proxy execution, cleanup or response remains owned in this process.")];
         var operations = services.GetService<ProxyOperationStore>();
         var facts = operations is null
             ? await ProxyOperationStore.InspectPersistedResponsibilitiesAsync(services.GetRequiredService<IProxyPlatformPaths>(), cancellationToken)
@@ -166,7 +166,7 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
         var paths = services.GetRequiredService<IProxyPlatformPaths>();
         var safety = await ProxySafetyResponsibilities.InspectAsync(services, paths, confirmPublication, cancellationToken);
         var probe = MihomoExternalVersionProbe.InspectResponsibility(paths);
-        if (probe is not null) return [.. facts.Concat(safety).Select(fact => new ServerModuleOrphanedWork(Id, fact)), .. publication, new(Id, probe)];
+        if (probe is not null) return [.. facts.Concat(safety).Select(fact => new ServerModuleOrphanedWork(Id, fact)), .. publication, new ServerModuleOrphanedWork(Id, probe)];
         return [.. facts.Concat(safety).Select(fact => new ServerModuleOrphanedWork(Id, fact)), .. publication];
     }
 
@@ -181,7 +181,7 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
             {
                 // Core must still start its disk reconciliation, guard and TUN safety workers.
                 case false when state.DirectReload is { } direct:
-                    return [new(Id, $"Mihomo direct reload {direct.OperationId} requires verification before deactivation.")];
+                    return [new ServerModuleOrphanedWork(Id, $"Mihomo direct reload {direct.OperationId} requires verification before deactivation.")];
                 // A disabled-startup admission check cannot start a pending managed network transaction.
                 case true when state.Pending is { ConfigurationPlan: not null, TunIntent: null } accepted:
                     try
@@ -193,7 +193,7 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
                     catch (Exception error) when (error is RelaxKonOS.ManagedRuntimes.RuntimePolicyException
                                                       or RelaxKonOS.Server.ManagedRuntimes.RuntimeLifecycleException or IOException or UnauthorizedAccessException)
                     {
-                        return [new(Id, $"the mihomo runtime publication for operation {accepted.OperationId} could not be reconciled ({error.Message.TrimEnd('.')}).")];
+                        return [new ServerModuleOrphanedWork(Id, $"the mihomo runtime publication for operation {accepted.OperationId} could not be reconciled ({error.Message.TrimEnd('.')}).")];
                     }
                     state = await store.ReadAsync(cancellationToken);
                     break;
@@ -201,8 +201,8 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
 
             if (state.Pending is { } pending)
                 return [
-                    new(Id, $"the mihomo runtime publication for operation {pending.OperationId} is unresolved; "
-                        + "Core retains recovery ownership; reconcile the durable publication before deactivation."),
+                    new ServerModuleOrphanedWork(Id, $"the mihomo runtime publication for operation {pending.OperationId} is unresolved; "
+                                                     + "Core retains recovery ownership; reconcile the durable publication before deactivation."),
                 ];
             if (state.Published?.NetworkTransitionRequired == true)
                 return await InspectManagedTunAsync(services, store, state, cancellationToken);
@@ -218,8 +218,8 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
             // pending" here would be the same silent loss this gate exists to prevent.
             return
             [
-                new(Id, $"the mihomo publication authority cannot be read ({exception.Message.TrimEnd('.')}); "
-                    + "an unknown authority is not the same as no work to do."),
+                new ServerModuleOrphanedWork(Id, $"the mihomo publication authority cannot be read ({exception.Message.TrimEnd('.')}); "
+                                                 + "an unknown authority is not the same as no work to do."),
             ];
         }
     }
@@ -236,10 +236,10 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
                 || services.GetService<IMihomoRuntimeReceiptReader>() is not { } reader) return [unverified];
             var native = await reader.QueryResponsibilityAsync(ct);
             if (native.PendingOperationId is { } pending)
-                return [new(Id, $"Managed Mihomo operation {pending:D} is unresolved; original Helper ownership is retained.",
+                return [new ServerModuleOrphanedWork(Id, $"Managed Mihomo operation {pending:D} is unresolved; original Helper ownership is retained.",
                     RecoveryRequired: true)];
             if (native.TunPublicationId is { } publication)
-                return [new(Id, $"Managed Mihomo TUN publication {publication:D} has no matching Server publication; original Helper ownership is retained.",
+                return [new ServerModuleOrphanedWork(Id, $"Managed Mihomo TUN publication {publication:D} has no matching Server publication; original Helper ownership is retained.",
                     RecoveryRequired: true)];
             return [];
         }
@@ -263,7 +263,7 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
             if (services.GetService<IMihomoRuntimeReceiptReader>() is not { } runtime) return [unverified];
             var observed = await runtime.QueryHelperAsync(ct, publication);
             if (observed.PendingOperationId is { } pending)
-                return [new(Id, $"Managed Mihomo TUN operation {pending:D} is unresolved; original Helper ownership is retained.",
+                return [new ServerModuleOrphanedWork(Id, $"Managed Mihomo TUN operation {pending:D} is unresolved; original Helper ownership is retained.",
                     RecoveryRequired: true)];
             if (observed.Installation.RuntimeId != "mihomo" || observed.Installation.RecoveryRequired || observed.ProblemCode is not null
                 || observed.ConfigurationIdentity != state.Identity

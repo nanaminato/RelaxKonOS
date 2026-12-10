@@ -20,21 +20,21 @@ public sealed class GitConsoleView : UserControl
     public GitConsoleView(Func<string, string> localize)
     {
         _localize = localize;
-        var grid = new Grid { ColumnDefinitions = new("32,*"), RowDefinitions = new("Auto,*") };
-        var tools = new StackPanel { Margin = new(1, 5), Spacing = 3 };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("32,*"), RowDefinitions = new RowDefinitions("Auto,*") };
+        var tools = new StackPanel { Margin = new Thickness(1, 5), Spacing = 3 };
         Button Tool(string symbol, string key, Action action)
         {
-            var button = new Button { Content = symbol, Width = 28, MinWidth = 0, Height = 26, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new(0), Background = Brushes.Transparent, BorderThickness = new(0) };
+            var button = new Button { Content = symbol, Width = 28, MinWidth = 0, Height = 26, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
             ToolTip.SetTip(button, _localize(key)); Avalonia.Automation.AutomationProperties.SetName(button, _localize(key));
             button.Click += (_, _) => action(); tools.Children.Add(button); _toolKeys[button] = key; return button;
         }
-        _output = new TextBox { Name = "GitConsoleOutput", IsReadOnly = true, AcceptsReturn = true, BorderThickness = new(0), Background = Brushes.Transparent,
-            FontFamily = new("Cascadia Code,Consolas,Menlo,monospace"), FontSize = 12, Padding = new(9, 6), TextWrapping = TextWrapping.NoWrap };
+        _output = new TextBox { Name = "GitConsoleOutput", IsReadOnly = true, AcceptsReturn = true, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
+            FontFamily = new FontFamily("Cascadia Code,Consolas,Menlo,monospace"), FontSize = 12, Padding = new Thickness(9, 6), TextWrapping = TextWrapping.NoWrap };
         _scroll = new ScrollViewer { Content = _output, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         Tool("↵", "git.dock.soft_wrap", () => { _wrap = !_wrap; _output.TextWrapping = _wrap ? TextWrapping.Wrap : TextWrapping.NoWrap; _scroll.HorizontalScrollBarVisibility = _wrap ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto; });
         Tool("↓", "git.dock.scroll_end", () => _scroll.ScrollToEnd());
         Tool("×", "git.dock.clear_console", () => { _output.Text = ""; ClearRequested?.Invoke(this, EventArgs.Empty); });
-        _status = new TextBlock { Classes = { "subtle" }, Margin = new(10, 5), FontSize = 11, IsVisible = false };
+        _status = new TextBlock { Classes = { "subtle" }, Margin = new Thickness(10, 5), FontSize = 11, IsVisible = false };
         Grid.SetColumn(_status, 1); grid.Children.Add(_status);
         Grid.SetRowSpan(tools, 2); grid.Children.Add(tools); Grid.SetColumn(_scroll, 1); Grid.SetRow(_scroll, 1); grid.Children.Add(_scroll); Content = grid;
         RefreshLocalization();

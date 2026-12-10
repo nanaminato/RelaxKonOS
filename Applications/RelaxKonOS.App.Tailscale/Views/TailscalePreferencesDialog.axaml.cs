@@ -73,9 +73,9 @@ public sealed partial class TailscalePreferencesEditor : ObservableObject
             new("auto:any", language.Get("tailscale.exit_node.auto", "")),
         };
         foreach (var candidate in candidates)
-            choices.Add(new(candidate.Ip, candidate.Label));
+            choices.Add(new TailscaleExitNodeChoice(candidate.Ip, candidate.Label));
         if (preferences.ExitNode is { Length: > 0 } current && choices.All(choice => choice.Ip != current))
-            choices.Add(new(current, current));
+            choices.Add(new TailscaleExitNodeChoice(current, current));
         ExitNodeChoices = choices;
         _selectedExitNode = choices.FirstOrDefault(choice => choice.Ip == (preferences.ExitNode is { Length: > 0 } exit ? exit : null))
             ?? choices[0];

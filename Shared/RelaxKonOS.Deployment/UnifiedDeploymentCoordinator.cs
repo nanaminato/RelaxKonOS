@@ -75,7 +75,7 @@ public sealed class UnifiedDeploymentCoordinator(IDeploymentBackend backend, IDe
         if (snapshot != await backend.ObserveAsync(cancellationToken))
             throw new InvalidOperationException("deployment-snapshot-changed");
 
-        return new(Guid.NewGuid(), snapshot, clock.GetUtcNow().AddMinutes(10), resolution.OrderedReleases);
+        return new DeploymentPlan(Guid.NewGuid(), snapshot, clock.GetUtcNow().AddMinutes(10), resolution.OrderedReleases);
     }
 
     public async Task ExecuteAsync(DeploymentPlan plan, CancellationToken cancellationToken = default)
@@ -112,7 +112,7 @@ public sealed class UnifiedDeploymentCoordinator(IDeploymentBackend backend, IDe
             if (current != plan.Target)
                 throw new InvalidOperationException("deployment-snapshot-changed");
 
-            checkpoint = new(0, false);
+            checkpoint = new DeploymentCheckpoint(0, false);
             await lease.SaveAsync(checkpoint, cancellationToken);
         }
 
@@ -124,21 +124,21 @@ public sealed class UnifiedDeploymentCoordinator(IDeploymentBackend backend, IDe
             try { await backend.ApplyOrReconcileAsync(plan, index, cancellationToken); }
             catch (DeploymentPlanReviewRequiredException)
             {
-                await lease.SaveAsync(new(index, false) { RequiresReview = true }, CancellationToken.None);
+                await lease.SaveAsync(new DeploymentCheckpoint(index, false) { RequiresReview = true }, CancellationToken.None);
                 throw;
             }
             // A completed backend step must be recorded before honoring cancellation.
-            await lease.SaveAsync(new(index + 1, false), CancellationToken.None);
+            await lease.SaveAsync(new DeploymentCheckpoint(index + 1, false), CancellationToken.None);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         try { await backend.VerifyAsync(plan, cancellationToken); }
         catch (DeploymentPlanReviewRequiredException)
         {
-            await lease.SaveAsync(new(plan.OrderedReleases.Length, false) { RequiresReview = true }, CancellationToken.None);
+            await lease.SaveAsync(new DeploymentCheckpoint(plan.OrderedReleases.Length, false) { RequiresReview = true }, CancellationToken.None);
             throw;
         }
-        await lease.SaveAsync(new(plan.OrderedReleases.Length, true), CancellationToken.None);
+        await lease.SaveAsync(new DeploymentCheckpoint(plan.OrderedReleases.Length, true), CancellationToken.None);
 
         async Task<DeploymentTarget> ObserveTargetAsync()
         {

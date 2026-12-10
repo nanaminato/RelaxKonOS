@@ -18,14 +18,14 @@ internal static class HostTimeOperations
         var executable = OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "tzutil.exe") : "/usr/bin/timedatectl";
         if (!File.Exists(executable)) return Failure(PrivilegedProblemCode.UnsupportedOperation);
         var current = await ReadAsync(executable);
-        if (request.Operation == PrivilegedOperationKind.HostTimeRead) return new(true, HostTime: current);
+        if (request.Operation == PrivilegedOperationKind.HostTimeRead) return new PrivilegedOperationResult(true, HostTime: current);
         if (request.ExpectedRevision != current.Revision) return Failure(PrivilegedProblemCode.Conflict);
         if (request.TimeZoneId is not { Length: > 0 and <= 256 } zone
             || !current.AvailableTimeZoneIds.Contains(zone, StringComparer.Ordinal)) return Failure(PrivilegedProblemCode.InvalidRequest);
         // The helper re-reads the OS baseline independently of the Server's preview.
         await RunAsync(executable, OperatingSystem.IsWindows() ? ["/s", zone] : ["set-timezone", zone]);
         var observed = await ReadAsync(executable);
-        return observed.TimeZoneId == zone ? new(true, HostTime: observed) : Failure(PrivilegedProblemCode.Conflict);
+        return observed.TimeZoneId == zone ? new PrivilegedOperationResult(true, HostTime: observed) : Failure(PrivilegedProblemCode.Conflict);
     }
 
     private static async Task<HostTimeState> ReadAsync(string executable)
@@ -34,7 +34,7 @@ internal static class HostTimeOperations
         if (zone.Length is 0 or > 256 || zone.Any(char.IsControl)) throw new InvalidDataException("settings.time.invalid_snapshot");
         TimeZoneInfo.ClearCachedData();
         var ids = TimeZoneInfo.GetSystemTimeZones().Select(value => value.Id).Order(StringComparer.Ordinal).ToArray();
-        return new(zone, ids, SettingsRevisions.Hash(zone), DateTimeOffset.UtcNow,
+        return new HostTimeState(zone, ids, SettingsRevisions.Hash(zone), DateTimeOffset.UtcNow,
             OperatingSystem.IsWindows() ? "windows-tzutil" : "systemd-timedated");
     }
 

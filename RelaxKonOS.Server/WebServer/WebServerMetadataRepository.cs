@@ -25,7 +25,7 @@ internal sealed class WebServerMetadataRepository
     internal static CurrentNginxDto ResolveCurrentNginx(string? id, IReadOnlyList<WebServerDto> servers)
     {
         var nginx = servers.Where(server => server.ProviderId == "nginx").ToArray();
-        return new(id is null ? nginx.Length == 1 ? nginx[0].Id : null
+        return new CurrentNginxDto(id is null ? nginx.Length == 1 ? nginx[0].Id : null
             : nginx.Any(server => server.Id == id) ? id : null);
     }
 

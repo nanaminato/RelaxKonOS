@@ -12,7 +12,7 @@ public static partial class PrivilegedOperationExecutor
     private static string MyRemoteName(MySqlRemotePolicy policy) => MySqlRemotePlan.FirewallTable(policy.InstanceId);
 
     private static void MyValidateCertificate(MySqlRemotePolicy policy, PostgreSqlTlsMaterial? tls) =>
-        PgRemoteCertificate(new(policy.InstanceId, 1, true, ServerName: policy.ServerName,
+        PgRemoteCertificate(new PostgreSqlRemoteCommand(policy.InstanceId, 1, true, ServerName: policy.ServerName,
             CertificateFingerprint: policy.CertificateFingerprint), tls);
 
     private static async Task MyRemotePreflight(MyLedger ledger, MySqlRemoteChange request,
@@ -152,7 +152,7 @@ public static partial class PrivilegedOperationExecutor
                 await MyProbeRemote(plan, policy, ownership, false);
                 if (await MyRemoteOwner(plan, policy) != pending.Id.ToString("N"))
                     throw new PgFailure("database.account_drift");
-                await MyVerifyGrant(plan, new(plan.Id, policy.Database, policy.User, policy.SourceAddress), policy.Grant);
+                await MyVerifyGrant(plan, new MySqlAccountCommand(plan.Id, policy.Database, policy.User, policy.SourceAddress), policy.Grant);
                 if (await MySqlQuery(plan, $"SELECT ssl_type FROM mysql.user WHERE user='{policy.User}' AND host='{policy.SourceAddress}';") != "ANY")
                     throw new PgFailure("database.tls_invalid");
                 await MyApplyRemoteTable(policy, ownership, true);

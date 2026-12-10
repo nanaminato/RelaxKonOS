@@ -24,7 +24,7 @@ public sealed class SquidComponentObserver(IServerSquid client) : IComponentHost
     public static ComponentHostObservation FromStatus(SquidStatus status, string? os)
     {
         var supported = status.Supported;
-        return new("squid", ComponentObservationText.Platform(os),
+        return new ComponentHostObservation("squid", ComponentObservationText.Platform(os),
             ComponentObservationText.Key(!supported ? "unknown" : !status.Installed ? "absent"
                 : status.Managed ? "managed" : "external"), LocalizedStatus.Literal("—"),
             ComponentObservationText.Key(!supported ? "unsupported" : status.RecoveryRequired ? "recovery"
@@ -52,7 +52,7 @@ public sealed class TunnelComponentObserver(IServerTunnels client) : IComponentH
     public static ComponentHostObservation FromClient(TunnelRuntimeDto runtime, string? os)
     {
         var found = runtime.State is TunnelRuntimeState.Available or TunnelRuntimeState.Running or TunnelRuntimeState.Stopped;
-        return new("frpc", ComponentObservationText.Platform(os),
+        return new ComponentHostObservation("frpc", ComponentObservationText.Platform(os),
             ComponentObservationText.Key(found ? runtime.Mode == TunnelRuntimeMode.Managed ? "managed" : "external" : "unknown"),
             LocalizedStatus.Literal(found ? runtime.Version ?? "—" : "—"),
             ComponentObservationText.Key(runtime.State switch

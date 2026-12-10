@@ -10,7 +10,7 @@ public sealed partial class CloudStorageModule
         string secret, string? token, CancellationToken ct)
     {
         using var response = await _context.CloudProviders.SendAsync(CloudFileProvider.Baidu,
-            new(action, "https://pan.baidu.com", clientId, secret, false, "", SessionToken: token), null, ct);
+            new CloudProviderRequest(action, "https://pan.baidu.com", clientId, secret, false, "", SessionToken: token), null, ct);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct)
             ?? throw new InvalidDataException("cloud-baidu-authorization-response");

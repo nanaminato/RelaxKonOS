@@ -18,7 +18,7 @@ internal sealed class ResidentBackgroundWorkOwner(IResidentModuleWorkLeaseSource
         {
             if (_closed) throw new ModuleUnavailableException("module-host-stopping", 30, "Background work admission is closed.");
             ct.ThrowIfCancellationRequested();
-            if (_admitting++ == 0) _admissionsDrained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (_admitting++ == 0) _admissionsDrained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
         IModuleWorkLease? lease = null;
         try

@@ -32,7 +32,7 @@ internal sealed class InstallationProfileWindow : Window
             if (picker.SelectedIndex < 0) return;
             var profile = choices[picker.SelectedIndex];
             if (!exclusions.TryGetValue(profile, out var excluded))
-                exclusions[profile] = excluded = new(StringComparer.Ordinal);
+                exclusions[profile] = excluded = new HashSet<string>(StringComparer.Ordinal);
             entries.Children.Clear();
             foreach (var entry in document.Profiles[profile])
             {
@@ -71,12 +71,12 @@ internal sealed class InstallationProfileWindow : Window
         {
             if (picker.SelectedIndex < 0) return;
             var profile = choices[picker.SelectedIndex];
-            completion.TrySetResult(new(profile, exclusions[profile].ToArray()));
+            completion.TrySetResult(new ProfileSelection(profile, exclusions[profile].ToArray()));
             Close();
         };
         var skip = new Button { Content = Text("skip", "Skip preinstallation"), IsCancel = true };
         skip.Click += (_, _) => Close();
-        Closed += (_, _) => completion.TrySetResult(new("minimal", []));
+        Closed += (_, _) => completion.TrySetResult(new ProfileSelection("minimal", []));
         var heading = new StackPanel
         {
             Spacing = 12,

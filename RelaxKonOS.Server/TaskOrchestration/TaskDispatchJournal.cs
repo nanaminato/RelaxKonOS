@@ -44,7 +44,7 @@ public sealed partial class TaskPlanStore
                 Steps = run.Steps.Select(item => item.StepId == stepId ? item with
                     { State = TaskStepRunState.Dispatching, RequestDigest = dispatch.RequestDigest } : item).ToImmutableArray() },
             Dispatches = [.. stored.Dispatches, dispatch],
-            Audit = [.. stored.Audit, new("dispatch_prepared", stepId, _clock.GetUtcNow())]
+            Audit = [.. stored.Audit, new ExecutionAudit("dispatch_prepared", stepId, _clock.GetUtcNow())]
         };
         UpdateRun(connection, transaction, changed);
         _beforeCommit?.Invoke(TaskPlanCommitPoint.DispatchWritten);
@@ -69,7 +69,7 @@ public sealed partial class TaskPlanStore
         {
             Record = run with { Revision = run.Revision + 1, Steps = run.Steps.Select(item => item.StepId == stepId
                 ? item with { State = TaskStepRunState.Running, DomainOperationId = operationId } : item).ToImmutableArray() },
-            Audit = [.. stored.Audit, new("operation_bound", stepId, _clock.GetUtcNow())]
+            Audit = [.. stored.Audit, new ExecutionAudit("operation_bound", stepId, _clock.GetUtcNow())]
         };
         UpdateRun(connection, transaction, changed);
         _beforeCommit?.Invoke(TaskPlanCommitPoint.OperationBound);
@@ -102,7 +102,7 @@ public sealed partial class TaskPlanStore
             RuntimeChange.Uninstall => InstallationOperationKind.Uninstall, _ => throw new InvalidDataException()
         };
         const string adapter = "sing-box-dispatch-1";
-        return new(proposal.StepId, adapter, InstallationServiceId.SingBox, kind, body,
+        return new TaskDispatchIntent(proposal.StepId, adapter, InstallationServiceId.SingBox, kind, body,
             Fingerprint(new { run.RunId, run.HostId, proposal.StepId, adapter, service = InstallationServiceId.SingBox, kind, request = body }));
     }
 

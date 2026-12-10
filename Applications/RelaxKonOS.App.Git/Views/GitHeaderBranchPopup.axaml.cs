@@ -83,7 +83,7 @@ public partial class GitHeaderBranchPopup : UserControl
         }
         var tags = Group("git.workspace.tags");
         foreach (var tag in _vm.Tags.Where(tag => Matches(tag.Name)))
-            tags.Children.Add(new(tag.Name, new("refs/tags/" + tag.Name, tag.Sha), true));
+            tags.Children.Add(new GitHeaderBranchNode(tag.Name, new GitBranchDto("refs/tags/" + tag.Name, tag.Sha), true));
         if (tags.Children.Count == 0 && search.Length > 0) Nodes.Remove(tags);
     }
     private bool IsFavorite(GitBranchDto branch) => _vm?.SelectedRepository is { } repo
@@ -94,10 +94,10 @@ public partial class GitHeaderBranchPopup : UserControl
         foreach (var part in parts[..^1])
         {
             var folder = parent.Children.FirstOrDefault(node => node.IsGroup && node.Name == part);
-            if (folder is null) { folder = new(part); parent.Children.Add(folder); }
+            if (folder is null) { folder = new GitHeaderBranchNode(part); parent.Children.Add(folder); }
             parent = folder;
         }
-        parent.Children.Add(new(parts[^1], branch) { Icon = IsFavorite(branch) ? "Star" : branch.IsCurrent ? "Tag" : "Branch" });
+        parent.Children.Add(new GitHeaderBranchNode(parts[^1], branch) { Icon = IsFavorite(branch) ? "Star" : branch.IsCurrent ? "Tag" : "Branch" });
     }
     private void Search_Changed(object? sender, TextChangedEventArgs e) => Rebuild();
     private void Update_Click(object? sender, RoutedEventArgs e) { if (_vm?.CanManage != true) return; _close?.Invoke(); _vm.PullCommand.Execute(null); }

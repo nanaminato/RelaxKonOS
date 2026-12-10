@@ -53,7 +53,7 @@ internal sealed class ProxyWorkRuntimeFactory : IServerModuleRuntimeFactory
         public object Resolve(Type serviceType) => serviceType == typeof(ProxyRequestScopeOwner) ? requests
             : samplers.TryGetValue(serviceType, out var sampler)
             ? sampler : throw new InvalidOperationException($"Proxy runtime does not own {serviceType}.");
-        public ValueTask<ModuleUnloadBlocker?> CanUnloadAsync(CancellationToken ct) => ValueTask.FromResult<ModuleUnloadBlocker?>(new("module-resident-work-owner"));
+        public ValueTask<ModuleUnloadBlocker?> CanUnloadAsync(CancellationToken ct) => ValueTask.FromResult<ModuleUnloadBlocker?>(new ModuleUnloadBlocker("module-resident-work-owner"));
         public ValueTask DisposeAsync()
         {
             samplers.Clear();

@@ -66,10 +66,10 @@ public sealed class TaskManagerClient : ITaskManagerClient
         try
         {
             var icon = await pending.Value;
-            if (icon is null) _processIcons.TryRemove(new(key, pending));
+            if (icon is null) _processIcons.TryRemove(new KeyValuePair<(string? Service, Guid? Session, int ProcessId, long StartTicks, bool Elevated), Lazy<Task<(byte[] Data, string ContentType)?>>>(key, pending));
             return icon;
         }
-        catch { _processIcons.TryRemove(new(key, pending)); throw; }
+        catch { _processIcons.TryRemove(new KeyValuePair<(string? Service, Guid? Session, int ProcessId, long StartTicks, bool Elevated), Lazy<Task<(byte[] Data, string ContentType)?>>>(key, pending)); throw; }
     }
 
     private async Task<(byte[] Data, string ContentType)?> FetchProcessIconAsync(int processId, DateTimeOffset startTime, bool elevated, CancellationToken ct)

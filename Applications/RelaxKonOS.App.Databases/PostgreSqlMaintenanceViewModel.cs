@@ -113,13 +113,13 @@ public sealed partial class PostgreSqlMaintenanceViewModel(IServerPostgreSql cli
         if(IntervalHours is <1 or >168||KeepLast is <1 or >6){Notice=DatabaseStatus.Key("database.backup_schedule_invalid");return;}
         var before=Snapshot!;Busy=true;
         try{if(ConfirmScheduleAsync is null||!await ConfirmScheduleAsync(policy)||invalid)return;
-            policyPending=new(true,Maintenance:new(PostgreSqlMaintenanceAction.ConfigureBackupSchedule,before.InstanceId!.Value,before.Revision,Schedule:policy));await SendPolicy();}
+            policyPending=new PostgreSqlInstallationRequest(true,Maintenance:new PostgreSqlMaintenanceCommand(PostgreSqlMaintenanceAction.ConfigureBackupSchedule,before.InstanceId!.Value,before.Revision,Schedule:policy));await SendPolicy();}
         finally{Busy=false;}
     }
     [RelayCommand] private async Task RecoverScheduleAsync()
     {
         if(!CanRecoverSchedule)return;var original=Snapshot!.PendingOperationId;Busy=true;
-        try{if(ConfirmAsync is null||!await ConfirmAsync(null)||invalid)return;policyPending=new(true,RecoverOperationId:original);await SendPolicy();}finally{Busy=false;}
+        try{if(ConfirmAsync is null||!await ConfirmAsync(null)||invalid)return;policyPending=new PostgreSqlInstallationRequest(true,RecoverOperationId:original);await SendPolicy();}finally{Busy=false;}
     }
     [RelayCommand] private async Task ResumeScheduleAsync(){if(!CanResumeSchedule)return;Busy=true;try{await SendPolicy();}finally{Busy=false;}}
     private async Task SendPolicy()
@@ -146,12 +146,12 @@ public sealed partial class PostgreSqlMaintenanceViewModel(IServerPostgreSql cli
             action is PostgreSqlMaintenanceAction.UninstallDeleteData or PostgreSqlMaintenanceAction.DeleteInstance?DeleteConfirmation:null,
             MigrationSourceFingerprint:action==PostgreSqlMaintenanceAction.MigrateMajor?"B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8":null);
         Busy=true;
-        try{if(ConfirmAsync is null||!await ConfirmAsync(command)||invalid)return;pending=new(true,Maintenance:command);await Send();}finally{Busy=false;}
+        try{if(ConfirmAsync is null||!await ConfirmAsync(command)||invalid)return;pending=new PostgreSqlInstallationRequest(true,Maintenance:command);await Send();}finally{Busy=false;}
     }
     [RelayCommand] private async Task RecoverAsync()
     {
         if(!CanRecover)return;var original=Snapshot!.PendingOperationId;Busy=true;
-        try{if(ConfirmAsync is null||!await ConfirmAsync(null)||invalid)return;pending=new(true,RecoverOperationId:original);await Send();}finally{Busy=false;}
+        try{if(ConfirmAsync is null||!await ConfirmAsync(null)||invalid)return;pending=new PostgreSqlInstallationRequest(true,RecoverOperationId:original);await Send();}finally{Busy=false;}
     }
     [RelayCommand] private async Task ResumeAsync(){if(!CanResume)return;Busy=true;try{await Send();}finally{Busy=false;}}
     private async Task Send()

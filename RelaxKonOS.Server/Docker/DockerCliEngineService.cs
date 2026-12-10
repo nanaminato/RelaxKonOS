@@ -78,7 +78,7 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
             var image = document.RootElement;
             var digests = image.TryGetProperty("RepoDigests", out var values) && values.ValueKind == JsonValueKind.Array
                 ? values.EnumerateArray().Select(value => value.GetString() ?? string.Empty).ToArray() : [];
-            return new(Read(image, "Id"), Read(image, "Os"), Read(image, "Architecture"), digests);
+            return new DockerImageIdentity(Read(image, "Id"), Read(image, "Os"), Read(image, "Architecture"), digests);
         }
         catch (JsonException) { return null; }
     }
@@ -456,9 +456,9 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
     private static DockerOperationResult ToOperationResult(CommandResult result, bool includeLogLines = true)
     {
         var problem = result.Success ? string.Empty : ToProblemCode(result);
-        if (!includeLogLines) return new(result.Success, problem);
+        if (!includeLogLines) return new DockerOperationResult(result.Success, problem);
         var lines = AllLogLines(result);
-        return new(result.Success, problem, [.. lines.TakeLast(MaximumLogLines)], lines.Count > MaximumLogLines);
+        return new DockerOperationResult(result.Success, problem, [.. lines.TakeLast(MaximumLogLines)], lines.Count > MaximumLogLines);
     }
     private static IReadOnlyList<string> AllLogLines(CommandResult result) =>
         string.Concat(result.Output, string.IsNullOrWhiteSpace(result.Output) || string.IsNullOrWhiteSpace(result.Error) ? string.Empty : Environment.NewLine, result.Error)

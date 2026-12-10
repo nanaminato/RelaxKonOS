@@ -140,7 +140,7 @@ internal sealed partial class LinuxMihomoArchiveHost
                 Fail("network_stop_unconfirmed");
             return stopped;
         }
-        return new(true, true, true, false, registration.Binary, process.Identity, registration.Data, executionId);
+        return new MihomoServiceObservation(true, true, true, false, registration.Binary, process.Identity, registration.Data, executionId);
     }
 
     internal async Task VerifyCommittedTunAsync(RuntimeMihomoTunOwnership ownership, RuntimeInstallation installation,
@@ -281,7 +281,7 @@ internal sealed partial class LinuxMihomoArchiveHost
         var operation = publicationId ?? intent.OperationId;
         var identity = MihomoRuntimeMaterial.ConfigurationTunIntentIdentity(operation, installation.InstallationId,
             installation.HostId, intent.RevisionId, intent.ConfigurationHash, TunNetwork(intent));
-        return new(operation, intent.RevisionId, intent.ConfigurationHash, identity);
+        return new RuntimeMihomoTunOwnership(operation, intent.RevisionId, intent.ConfigurationHash, identity);
     }
 
     internal async Task ReconcileTunDnsAsync(Guid operation, CancellationToken ct)
@@ -447,7 +447,7 @@ internal sealed partial class LinuxMihomoArchiveHost
         var fields = stat[(stat.LastIndexOf(')') + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (fields.Length < 20 || !ulong.TryParse(fields[19], CultureInfo.InvariantCulture, out var ticks) || ticks == 0)
             throw new RuntimePolicyException("runtime.network_recipient_mismatch");
-        return new(pid, invocation, ticks);
+        return new MihomoTunProcess(pid, invocation, ticks);
     }
 
     private static LinuxMihomoTunRoutes TunRoutes(MihomoTunIntent intent) =>

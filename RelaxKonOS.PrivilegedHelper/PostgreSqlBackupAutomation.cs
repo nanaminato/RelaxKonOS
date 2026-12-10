@@ -58,7 +58,7 @@ public static partial class PrivilegedOperationExecutor
             {
                 if(l.Pending!.Phase=="Verified")return l;
                 var requested=command.Schedule!;
-                l=l with {BackupSchedule=new(l.Pending!.Id,requested.Enabled,requested.IntervalHours,requested.KeepLast,requested.AllowDowntime,l.Package!.Version,DateTimeOffset.UtcNow,l.BackupSchedule?.LastOperationId,l.BackupSchedule?.LastAttemptAt,l.BackupSchedule?.LastOutcome)};
+                l=l with {BackupSchedule=new PostgreSqlBackupSchedule(l.Pending!.Id,requested.Enabled,requested.IntervalHours,requested.KeepLast,requested.AllowDowntime,l.Package!.Version,DateTimeOffset.UtcNow,l.BackupSchedule?.LastOperationId,l.BackupSchedule?.LastAttemptAt,l.BackupSchedule?.LastOutcome)};
                 return PgPhase(l,"Verified");
             }
             case PostgreSqlMaintenanceAction.DeleteBackup:

@@ -102,7 +102,7 @@ public sealed partial class TaskPlanStore
                 || item.CanonicalSubject != run.CanonicalSubject || Reference(item.CanonicalSubject) != reader.GetString(1)
                 || !Hash(stored.IdempotencyReference) || stored.IdempotencyReference != reader.GetString(2)
                 || stored.RequestReference != reader.GetString(3) || stored.RequestReference != RecoveryRequestDigest(run.RunId,
-                    new() { ExpectedRevision = item.ExpectedRevision, OperationId = item.OperationId, Action = item.Action, Confirmed = true })
+                    new TaskRecoveryRequest { ExpectedRevision = item.ExpectedRevision, OperationId = item.OperationId, Action = item.Action, Confirmed = true })
                 || !Enum.IsDefined(item.Action) || item.ExpectedRevision < 1 || item.ExpectedRevision > run.Revision
                 || step?.DomainOperationId != item.OperationId || item.OperationId == Guid.Empty || item.HostId != run.HostId
                 || !ValidSubject(item.SessionIdentity) || !ValidSubject(item.PolicyRevision) || !ValidSubject(item.ApproverIdentity) || !ValidSubject(item.AuthenticationMethod)

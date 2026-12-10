@@ -28,7 +28,7 @@ internal sealed class DatabaseCredentialStore(string root, IDataProtector protec
                 if (old.Instance != request.InstanceId || old.Actor != actorReference
                     || !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(protector.Unprotect(old.ProtectedValue)), System.Text.Encoding.UTF8.GetBytes(request.Password)))
                     throw new InstallationException("database.credential_conflict");
-                return new(request.Reference);
+                return new PostgreSqlCredentialReference(request.Reference);
             }
             var entry = new Entry(request.Reference, request.InstanceId, actorReference, protector.Protect(request.Password));
             var temp = path + "." + Guid.NewGuid().ToString("N");
@@ -38,7 +38,7 @@ internal sealed class DatabaseCredentialStore(string root, IDataProtector protec
                 JsonSerializer.Serialize(stream, entry); stream.Flush(true);
             }
             File.Move(temp, path);
-            return new(request.Reference);
+            return new PostgreSqlCredentialReference(request.Reference);
         }
     }
     public string Read(Guid reference, Guid instance, string? actorReference = null)

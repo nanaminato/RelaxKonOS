@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using RelaxKonOS.Core.Input;
+using RelaxKonOS.Protocol.Git;
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.App.Git.Views;
@@ -417,7 +418,7 @@ public partial class GitClientWorkspace : UserControl
         var relative = path.Replace('\\', '/');
         var prefix = root.Replace('\\', '/').TrimEnd('/') + '/';
         return relative.StartsWith(prefix, _viewModel.RepositoryPathComparison)
-            ? new(relative[prefix.Length..]) : null;
+            ? new GitFileChangeDto(relative[prefix.Length..]) : null;
     }
     private async void CurrentFile_Click(object? sender, RoutedEventArgs e)
     {

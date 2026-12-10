@@ -40,10 +40,10 @@ public sealed class DockerInstallationService(IDockerRuntimeInstaller installer,
             if (kind == InstallationOperationKind.Install) Check((await engine.GetStatusAsync(CancellationToken.None)).IsAvailable, "docker.access_restart_required");
             return;
         }
-        await progress.ReportAsync(new(InstallationStage.Installing, Cancellable: false), ct);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.Installing, Cancellable: false), ct);
         var result = await installer.InstallAsync(CancellationToken.None);
         Check(result.Success, result.ProblemCode);
-        await progress.ReportAsync(new(InstallationStage.HealthChecking));
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.HealthChecking));
         Check((await engine.GetStatusAsync(CancellationToken.None)).IsAvailable, "docker.install_verification_failed");
     }
     public override async Task<InstallationRecovery> RecoverAsync(InstallationOperationDto operation, CancellationToken ct)

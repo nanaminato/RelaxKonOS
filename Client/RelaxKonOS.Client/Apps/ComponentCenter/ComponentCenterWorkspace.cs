@@ -30,7 +30,7 @@ public sealed class ComponentCenterWorkspace : UserControl
         runtime.Bind(DataContextProperty, new Binding(nameof(ComponentCenterViewModel.DetailRuntime)) { Source = model });
         runtime.ShowCenterSection(model.SelectedPage, false);
 
-        var layout = createView(new(model, modules, nginx, runtime, () =>
+        var layout = createView(new ComponentCenterPresentation(model, modules, nginx, runtime, () =>
         {
             if (model.SelectedApplicationId is { } application)
                 OpenApplication?.Invoke(application);

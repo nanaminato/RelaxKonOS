@@ -16,7 +16,7 @@ internal sealed class ResidentModuleWorkRuntimeFactory(string moduleId) : IServe
         public string ModuleId => moduleId;
         public object Resolve(Type serviceType) => throw new InvalidOperationException("Resident work metadata does not resolve management services.");
         public ValueTask<ModuleUnloadBlocker?> CanUnloadAsync(CancellationToken ct) =>
-            ValueTask.FromResult<ModuleUnloadBlocker?>(new("module-resident-work-owner"));
+            ValueTask.FromResult<ModuleUnloadBlocker?>(new ModuleUnloadBlocker("module-resident-work-owner"));
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

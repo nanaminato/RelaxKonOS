@@ -47,13 +47,13 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
         {
             foreach (var id in await db.TunnelServerProfiles.AsNoTracking().Where(x => x.UserId == userId && x.RuntimeMode == TunnelRuntimeMode.Managed).Select(x => x.Id).ToListAsync(ct))
             {
-                var result = await windowsRuntime.ExecuteAsync(new(ManagedRuntime.Frpc, ManagedRuntimeAction.Status, ProfileId: id), ct);
+                var result = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frpc, ManagedRuntimeAction.Status, ProfileId: id), ct);
                 var snapshot = result.ComponentProcess;
                 if (snapshot?.AppliedIdentity is { } proof) _applied[id] = proof; else _applied.TryRemove(id, out _);
-                _states[id] = !result.Success ? new(TunnelConnectionState.RuntimeUnavailable, ManagedRuntimeOperations.Problem(result))
-                    : snapshot?.AuthenticationFailed == true ? new(TunnelConnectionState.Disconnected, "tunnel.authentication_failed")
-                    : snapshot?.Connected == true ? new(TunnelConnectionState.Connected, "")
-                    : snapshot?.Running == true ? new(TunnelConnectionState.Starting, "") : new(TunnelConnectionState.SavedNotApplied, "");
+                _states[id] = !result.Success ? new RuntimeSnapshot(TunnelConnectionState.RuntimeUnavailable, ManagedRuntimeOperations.Problem(result))
+                    : snapshot?.AuthenticationFailed == true ? new RuntimeSnapshot(TunnelConnectionState.Disconnected, "tunnel.authentication_failed")
+                    : snapshot?.Connected == true ? new RuntimeSnapshot(TunnelConnectionState.Connected, "")
+                    : snapshot?.Running == true ? new RuntimeSnapshot(TunnelConnectionState.Starting, "") : new RuntimeSnapshot(TunnelConnectionState.SavedNotApplied, "");
             }
         }
         var profiles = await db.TunnelServerProfiles.AsNoTracking().Where(x => x.UserId == userId).ToDictionaryAsync(x => x.Id, ct);
@@ -80,7 +80,7 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
             var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>();
             var secrets = scope.ServiceProvider.GetRequiredService<ISecretStore>();
             var profile = await db.TunnelServerProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == profileId && x.UserId == userId, ct);
-            if (profile is null) return new(false, TunnelConnectionState.Unknown, "tunnel.profile_not_found");
+            if (profile is null) return new TunnelOperationResultDto(false, TunnelConnectionState.Unknown, "tunnel.profile_not_found");
             var definitions = await db.TunnelDefinitions.AsNoTracking().Where(x => x.ServerProfileId == profileId && x.UserId == userId).ToListAsync(ct);
             var dto = new TunnelServerProfileDto(profile.Id, profile.Name, profile.Host, profile.Port, profile.AuthKind, await secrets.HasProfileTokenAsync(profile.Id, ct), profile.TlsMode, profile.RuntimeMode, profile.ExternalExecutablePath, profile.Revision, profile.CreatedAt, profile.UpdatedAt);
             // Read the protected token identity before decrypting. A concurrent change produces a conservative mismatch on readback.
@@ -90,23 +90,23 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
             if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && profile.RuntimeMode == TunnelRuntimeMode.Managed)
             {
                 var runtime = await runtimes.GetManagedFrpcStatusAsync(ct);
-                if (runtime.State != TunnelRuntimeState.Available) return await CompleteAsync(db, profileId, userId, new(false, TunnelConnectionState.RuntimeUnavailable, "tunnel.managed_runtime_not_installed"), ct);
+                if (runtime.State != TunnelRuntimeState.Available) return await CompleteAsync(db, profileId, userId, new TunnelOperationResultDto(false, TunnelConnectionState.RuntimeUnavailable, "tunnel.managed_runtime_not_installed"), ct);
                 var helperConfiguration = new FrpcServiceConfiguration(profile.Host, profile.Port, profile.TlsMode, token,
                     definitions.Where(x => x.Enabled).Select(x => new FrpServiceProxy(x.Name, x.Protocol, x.LocalHost, x.LocalPort,
                         x.RemotePort, x.Domain, x.Encryption, x.Compression)).ToArray());
-                var result = await windowsRuntime.ExecuteAsync(new(ManagedRuntime.Frpc, ManagedRuntimeAction.Start,
+                var result = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frpc, ManagedRuntimeAction.Start,
                     runtime.Version, profileId, Client: helperConfiguration, AppliedIdentity: appliedIdentity), ct);
                 var state = result.ComponentProcess?.Connected == true ? TunnelConnectionState.Connected : TunnelConnectionState.Starting;
                 if (result.Success) _applied[profileId] = appliedIdentity;
-                return await CompleteAsync(db, profileId, userId, result.Success ? new(true, state)
-                    : new(false, TunnelConnectionState.RuntimeUnavailable, ManagedRuntimeOperations.Problem(result)), ct);
+                return await CompleteAsync(db, profileId, userId, result.Success ? new TunnelOperationResultDto(true, state)
+                    : new TunnelOperationResultDto(false, TunnelConnectionState.RuntimeUnavailable, ManagedRuntimeOperations.Problem(result)), ct);
             }
             var executable = await ResolveExecutableAsync(profile, ct);
-            if (executable is null) return await CompleteAsync(db, profileId, userId, new(false, TunnelConnectionState.RuntimeUnavailable, profile.RuntimeMode == TunnelRuntimeMode.Managed ? "tunnel.managed_runtime_not_installed" : "tunnel.external_invalid"), ct);
+            if (executable is null) return await CompleteAsync(db, profileId, userId, new TunnelOperationResultDto(false, TunnelConnectionState.RuntimeUnavailable, profile.RuntimeMode == TunnelRuntimeMode.Managed ? "tunnel.managed_runtime_not_installed" : "tunnel.external_invalid"), ct);
             var folder = Path.Combine(_configurationRoot, profile.Id.ToString("N")); Directory.CreateDirectory(folder); SetPrivateDirectory(folder);
             var configuration = Path.Combine(folder, "frpc.toml"); var temporary = Path.Combine(folder, $".frpc.{Guid.NewGuid():N}.tmp"); var backup = Path.Combine(folder, ".frpc.previous.toml");
             await File.WriteAllTextAsync(temporary, execution().GenerateConfiguration(dto, definitions.Select(ToDto), token), ct); SetPrivateFile(temporary);
-            if (!await VerifyAsync(executable, temporary, ct)) { File.Delete(temporary); return await CompleteAsync(db, profileId, userId, new(false, TunnelConnectionState.SavedNotApplied, "tunnel.config_verify_failed"), ct); }
+            if (!await VerifyAsync(executable, temporary, ct)) { File.Delete(temporary); return await CompleteAsync(db, profileId, userId, new TunnelOperationResultDto(false, TunnelConnectionState.SavedNotApplied, "tunnel.config_verify_failed"), ct); }
             try
             {
                 if (File.Exists(configuration)) { File.Copy(configuration, backup, overwrite: true); SetPrivateFile(backup); }
@@ -116,13 +116,13 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
                 // Mark the previous process as no longer connected before starting its
                 // replacement.  The new process can report a successful login before
                 // the 200 ms startup check below completes.
-                _states[profileId] = new(TunnelConnectionState.Starting, "");
+                _states[profileId] = new RuntimeSnapshot(TunnelConnectionState.Starting, "");
                 var started = Start(profileId, executable, configuration, profile.RuntimeMode == TunnelRuntimeMode.Managed);
                 _processes[profileId] = started;
                 await Task.Delay(200, ct);
                 if (started.Process.HasExited) throw new InvalidOperationException();
                 _applied[profileId] = appliedIdentity;
-                return await CompleteAsync(db, profileId, userId, new(true, TunnelConnectionState.Starting), ct);
+                return await CompleteAsync(db, profileId, userId, new TunnelOperationResultDto(true, TunnelConnectionState.Starting), ct);
             }
             catch
             {
@@ -139,11 +139,11 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
                     }
                     catch { AppendLog(profileId, "error", "Previous configuration could not be restarted after apply failure."); }
                 }
-                return await CompleteAsync(db, profileId, userId, new(false, TunnelConnectionState.SavedNotApplied, "tunnel.runtime_start_failed"), ct);
+                return await CompleteAsync(db, profileId, userId, new TunnelOperationResultDto(false, TunnelConnectionState.SavedNotApplied, "tunnel.runtime_start_failed"), ct);
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
-        catch (SecretValidationException ex) { _states[profileId] = new(TunnelConnectionState.SavedNotApplied, ex.ProblemCode); return new(false, TunnelConnectionState.SavedNotApplied, ex.ProblemCode); }
+        catch (SecretValidationException ex) { _states[profileId] = new RuntimeSnapshot(TunnelConnectionState.SavedNotApplied, ex.ProblemCode); return new TunnelOperationResultDto(false, TunnelConnectionState.SavedNotApplied, ex.ProblemCode); }
         finally { gate.Release(); }
     }
 
@@ -155,15 +155,15 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>();
             var profile = await db.TunnelServerProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == profileId && x.UserId == userId, ct);
-            if (profile is null) return new(false, TunnelConnectionState.Unknown, "tunnel.profile_not_found");
+            if (profile is null) return new TunnelOperationResultDto(false, TunnelConnectionState.Unknown, "tunnel.profile_not_found");
             if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && profile.RuntimeMode == TunnelRuntimeMode.Managed)
             {
-                var result = await windowsRuntime.ExecuteAsync(new(ManagedRuntime.Frpc, ManagedRuntimeAction.Stop, ProfileId: profileId), ct);
-                if (result.Success) _states[profileId] = new(TunnelConnectionState.Disconnected, "");
-                return new(result.Success, result.Success ? TunnelConnectionState.Disconnected : TunnelConnectionState.RuntimeUnavailable,
+                var result = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frpc, ManagedRuntimeAction.Stop, ProfileId: profileId), ct);
+                if (result.Success) _states[profileId] = new RuntimeSnapshot(TunnelConnectionState.Disconnected, "");
+                return new TunnelOperationResultDto(result.Success, result.Success ? TunnelConnectionState.Disconnected : TunnelConnectionState.RuntimeUnavailable,
                     result.Success ? "" : ManagedRuntimeOperations.Problem(result));
             }
-            await StopCoreAsync(profileId); return await CompleteAsync(db, profileId, userId, new(true, TunnelConnectionState.Disconnected), ct);
+            await StopCoreAsync(profileId); return await CompleteAsync(db, profileId, userId, new TunnelOperationResultDto(true, TunnelConnectionState.Disconnected), ct);
         }
         finally { gate.Release(); }
     }
@@ -177,9 +177,9 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
             var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>();
             foreach (var id in await db.TunnelServerProfiles.AsNoTracking().Where(x => x.RuntimeMode == TunnelRuntimeMode.Managed).Select(x => x.Id).ToListAsync(ct))
             {
-                var result = await windowsRuntime.ExecuteAsync(new(ManagedRuntime.Frpc, ManagedRuntimeAction.Stop, ProfileId: id), ct);
+                var result = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frpc, ManagedRuntimeAction.Stop, ProfileId: id), ct);
                 if (!result.Success) throw new RuntimeInstallException(ManagedRuntimeOperations.Problem(result));
-                _states[id] = new(TunnelConnectionState.Disconnected, "");
+                _states[id] = new RuntimeSnapshot(TunnelConnectionState.Disconnected, "");
             }
         }
         foreach (var profileId in _processes.Where(x => x.Value.IsManaged).Select(x => x.Key).ToArray())
@@ -189,7 +189,7 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
             try
             {
                 await StopCoreAsync(profileId);
-                _states[profileId] = new(TunnelConnectionState.Disconnected, "");
+                _states[profileId] = new RuntimeSnapshot(TunnelConnectionState.Disconnected, "");
             }
             finally { gate.Release(); }
         }
@@ -202,8 +202,8 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
         if (!await db.TunnelServerProfiles.AsNoTracking().AnyAsync(x => x.Id == profileId && x.UserId == userId, ct)) return null;
         if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && await db.TunnelServerProfiles.AsNoTracking().AnyAsync(x => x.Id == profileId && x.RuntimeMode == TunnelRuntimeMode.Managed, ct))
         {
-            var result = await windowsRuntime.ExecuteAsync(new(ManagedRuntime.Frpc, ManagedRuntimeAction.Status, ProfileId: profileId), ct);
-            return result.Success ? result.ComponentProcess?.Logs ?? [] : [new(DateTimeOffset.UtcNow, "error", ManagedRuntimeOperations.Problem(result))];
+            var result = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frpc, ManagedRuntimeAction.Status, ProfileId: profileId), ct);
+            return result.Success ? result.ComponentProcess?.Logs ?? [] : [new TunnelLogEntryDto(DateTimeOffset.UtcNow, "error", ManagedRuntimeOperations.Problem(result))];
         }
         return _logs.TryGetValue(profileId, out var records) ? records.ToArray() : [];
     }
@@ -237,7 +237,7 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
         bool IsCurrent() => _processes.TryGetValue(profileId, out var current) && ReferenceEquals(current.Process, process);
         process.OutputDataReceived += (_, eventArgs) => { if (IsCurrent()) AppendLog(profileId, "information", eventArgs.Data); };
         process.ErrorDataReceived += (_, eventArgs) => { if (IsCurrent()) AppendLog(profileId, "error", eventArgs.Data); };
-        process.Exited += (_, _) => { if (IsCurrent()) _states[profileId] = new(TunnelConnectionState.Disconnected, "tunnel.runtime_exited"); };
+        process.Exited += (_, _) => { if (IsCurrent()) _states[profileId] = new RuntimeSnapshot(TunnelConnectionState.Disconnected, "tunnel.runtime_exited"); };
         if (!process.Start()) throw new InvalidOperationException();
         var managed = new ManagedProcess(process, process.Id, process.StartTime.ToUniversalTime(), isManaged);
         _processes[profileId] = managed;
@@ -275,13 +275,13 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
     {
         if (string.IsNullOrWhiteSpace(raw)) return;
         if (raw.Contains("login to server success", StringComparison.OrdinalIgnoreCase))
-            _states[profileId] = new(TunnelConnectionState.Connected, "");
+            _states[profileId] = new RuntimeSnapshot(TunnelConnectionState.Connected, "");
         else if (raw.Contains("login to server failed", StringComparison.OrdinalIgnoreCase)
                  || raw.Contains("authentication failed", StringComparison.OrdinalIgnoreCase))
-            _states[profileId] = new(TunnelConnectionState.Disconnected, "tunnel.authentication_failed");
+            _states[profileId] = new RuntimeSnapshot(TunnelConnectionState.Disconnected, "tunnel.authentication_failed");
         var message = Regex.Replace(raw, "(?i)(token|secret|password)\\s*[:=]\\s*[^\\s,]+", "$1=<redacted>");
         message = message.Replace('\r', ' ').Replace('\n', ' ').Trim(); if (message.Length > 1024) message = message[..1024];
-        var queue = _logs.GetOrAdd(profileId, _ => new ConcurrentQueue<TunnelLogEntryDto>()); queue.Enqueue(new(DateTimeOffset.UtcNow, level, message)); while (queue.Count > 200) queue.TryDequeue(out _);
+        var queue = _logs.GetOrAdd(profileId, _ => new ConcurrentQueue<TunnelLogEntryDto>()); queue.Enqueue(new TunnelLogEntryDto(DateTimeOffset.UtcNow, level, message)); while (queue.Count > 200) queue.TryDequeue(out _);
     }
     private static void SetPrivateDirectory(string path) { if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
     private static void SetPrivateFile(string path) { if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); }

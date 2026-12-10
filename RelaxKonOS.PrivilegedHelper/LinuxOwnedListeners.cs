@@ -70,7 +70,7 @@ internal static class LinuxOwnedListeners
             if (littleEndian)
                 for (var offset = 0; offset < bytes.Length; offset += 4)
                     Array.Reverse(bytes, offset, 4);
-            result.Add(new(inode, udp, new IPAddress(bytes), port));
+            result.Add(new LinuxOwnedListener(inode, udp, new IPAddress(bytes), port));
         }
         return result;
     }

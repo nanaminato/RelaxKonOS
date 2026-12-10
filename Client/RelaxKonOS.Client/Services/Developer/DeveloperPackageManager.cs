@@ -78,7 +78,7 @@ public sealed partial class DeveloperPackageManager
         _drive.EnsureCreated();
         _root = _drive.ExternalProgramsDirectory;
         _catalogPath = _drive.ResolveRootChild("System/external-catalog.json");
-        _catalog = new(LoadCatalog(_catalogPath), StringComparer.Ordinal);
+        _catalog = new ConcurrentDictionary<string, DeveloperAppRecord>(LoadCatalog(_catalogPath), StringComparer.Ordinal);
     }
 
     internal OfficialDesktopPackages OfficialSource => _official;
@@ -395,7 +395,7 @@ public sealed partial class DeveloperPackageManager
             if (reviewed is not null && installed != reviewed)
                 throw new InvalidOperationException("component.state_revision_conflict");
             if (installed is null) return false;
-            var requiredBy = RequiredBy(new(DeploymentPackageKind.Application, appId));
+            var requiredBy = RequiredBy(new DeploymentPackageKey(DeploymentPackageKind.Application, appId));
             if (requiredBy.Count > 0)
                 throw new InvalidOperationException($"The package is required by {string.Join(", ", requiredBy)}.");
             if (!await CanRetireWindowsAsync(new AppId(appId)))

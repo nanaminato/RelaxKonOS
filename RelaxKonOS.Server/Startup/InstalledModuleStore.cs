@@ -343,7 +343,7 @@ internal sealed class InstalledServerModule : IServerModule, IInstalledModuleInf
         var dataPath = Path.Combine(_contentRoot, "data", "module-data", _record.ModuleId);
         Directory.CreateDirectory(dataPath);
         if (OperatingSystem.IsLinux()) File.SetUnixFileMode(dataPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        return new(context.Configuration, context.Environment, _contentRoot, dataPath,
+        return new InstalledModuleContext(context.Configuration, context.Environment, _contentRoot, dataPath,
             context.Platform.ToString(), context.StorageProvider);
     }
 

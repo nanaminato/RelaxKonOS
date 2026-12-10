@@ -14,7 +14,7 @@ public sealed class ComponentCenterTasksView : UserControl
         DataContext = model;
         var runtime = new ProxyServerRuntimeView();
         runtime.Bind(DataContextProperty, new Binding(nameof(ComponentCenterViewModel.DetailRuntime)) { Source = model });
-        Content = createLayout(new(model, runtime, requestClose));
+        Content = createLayout(new ComponentTaskDialogPresentation(model, runtime, requestClose));
 
         UpdateRuntime();
         AttachedToVisualTree += (_, _) =>

@@ -120,9 +120,9 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
     {
         var conn = _conn;
         if (conn is null || conn.State != HubConnectionState.Connected)
-            return new();
+            return new List<TerminalSessionInfo>();
         return await conn.InvokeAsync<List<TerminalSessionInfo>>(
-            TerminalHubMethods.ListSessions, ct).ConfigureAwait(false) ?? new();
+            TerminalHubMethods.ListSessions, ct).ConfigureAwait(false) ?? new List<TerminalSessionInfo>();
     }
 
     public void Dispose()

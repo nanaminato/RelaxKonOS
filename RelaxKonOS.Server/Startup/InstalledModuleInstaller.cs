@@ -73,7 +73,7 @@ internal static class InstalledModuleInstaller
             throw new ModulePackageException(ServerModules.PackageModuleIdConflict);
         VerifyRequiredRuntimeFiles(candidate.Manifest);
         if (checkInstalledDependencies) ValidateDependencies(contentRoot, configuration, candidate.Manifest);
-        return new(candidate.Manifest, release.ManifestSha256, candidate.ArchiveSha256, candidate.ArchiveBytes,
+        return new AcceptedModulePackageCandidate(candidate.Manifest, release.ManifestSha256, candidate.ArchiveSha256, candidate.ArchiveBytes,
             sourceId, releaseId);
     }
 

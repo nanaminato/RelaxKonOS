@@ -53,7 +53,7 @@ internal sealed class ApplicationDeploymentDefinitionMutationStore
 
             var response = await action();
             var entry = new Entry(actorReference, keyReference, kind, requestReference, JsonSerializer.Serialize(ForStorage(response), Json), DateTimeOffset.UtcNow);
-            Commit(new([.. ledger.Entries.Append(entry).OrderByDescending(item => item.CompletedAt).Take(500)]));
+            Commit(new Ledger([.. ledger.Entries.Append(entry).OrderByDescending(item => item.CompletedAt).Take(500)]));
             return response;
         }
         finally { gate.Release(); }

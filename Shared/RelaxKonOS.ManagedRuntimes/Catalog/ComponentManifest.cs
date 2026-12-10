@@ -30,11 +30,11 @@ public static class CompatibilityResolver
         Func<ComponentInstallTarget, bool> providerAvailable, bool policyAllowed = true)
     {
         if (string.IsNullOrEmpty(os) || string.IsNullOrEmpty(architecture) || os == "unknown" || architecture == "unknown")
-            return new(ComponentCompatibility.Unknown, null);
+            return new ComponentCompatibilityResult(ComponentCompatibility.Unknown, null);
         var targets = component.Targets.Where(target => target.Os == os && target.Architectures.Contains(architecture)).ToArray();
-        if (targets.Length == 0) return new(ComponentCompatibility.UnsupportedPlatform, null);
-        if (!policyAllowed) return new(ComponentCompatibility.PolicyBlocked, null);
+        if (targets.Length == 0) return new ComponentCompatibilityResult(ComponentCompatibility.UnsupportedPlatform, null);
+        if (!policyAllowed) return new ComponentCompatibilityResult(ComponentCompatibility.PolicyBlocked, null);
         var target = targets.FirstOrDefault(target => target.Installer.Available && providerAvailable(target));
-        return target is null ? new(ComponentCompatibility.ProviderUnavailable, null) : new(ComponentCompatibility.Supported, target);
+        return target is null ? new ComponentCompatibilityResult(ComponentCompatibility.ProviderUnavailable, null) : new ComponentCompatibilityResult(ComponentCompatibility.Supported, target);
     }
 }

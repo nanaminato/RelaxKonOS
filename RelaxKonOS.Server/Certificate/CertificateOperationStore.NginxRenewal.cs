@@ -20,7 +20,7 @@ internal sealed partial class CertificateOperationStore
             if (_deployments?.IsPersistent == true && result is { Problem.Length: 0, Version: { } version })
             {
                 await _gate.WaitAsync(CancellationToken.None);
-                try { _operations[id] = _operations[id] with { NginxRenewal = new(version) }; }
+                try { _operations[id] = _operations[id] with { NginxRenewal = new NginxRenewalCheckpoint(version) }; }
                 finally { _gate.Release(); }
             }
             return result.Problem;
@@ -51,7 +51,7 @@ internal sealed partial class CertificateOperationStore
             var operation = _operations[work.OperationId];
             _operations[work.OperationId] = operation with
             {
-                NginxRenewal = targets.Length == 0 ? null : new(work.Version, targets)
+                NginxRenewal = targets.Length == 0 ? null : new NginxRenewalCheckpoint(work.Version, targets)
             };
             try { await SaveLedgerAsync(CancellationToken.None); }
             catch { _operations[work.OperationId] = operation; throw; }

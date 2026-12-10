@@ -33,7 +33,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     {
         _files = files;
         _localize = text;
-        Labels = new(text);
+        Labels = new CodeEditorLabels(text);
         _conditionalWriter = conditionalWriter;
         _allowExclusiveCreation = allowExclusiveCreation;
         _pathComparer = pathCaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
@@ -216,7 +216,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
 
     public void RefreshLocalization()
     {
-        Labels = new(_localize);
+        Labels = new CodeEditorLabels(_localize);
         OnPropertyChanged(nameof(Labels));
         NotifyContentChanged();
         OnPropertyChanged(nameof(StatusText));

@@ -76,7 +76,7 @@ internal sealed class ApplicationDeploymentStagingStore
             DeleteOnRemoval: true);
         logger.LogInformation("Application deployment archive staging completed. ReferenceId={ReferenceId}, FileName={FileName}, Bytes={Bytes}, ExpiresAt={ExpiresAt}",
             id, safeName, length, expiresAt);
-        return new(id, safeName, length, expiresAt);
+        return new DeploymentStagedFileDto(id, safeName, length, expiresAt);
     }
 
     /// <summary>
@@ -94,7 +94,7 @@ internal sealed class ApplicationDeploymentStagingStore
         // area. Expiring its reference must never remove the source archive.
         entries[id] = new Entry(ApplicationDeploymentValidation.Reference(actor), info.Name, fullPath, info.Length, expiresAt,
             DeleteOnRemoval: false);
-        return new(id, info.Name, info.Length, expiresAt);
+        return new DeploymentStagedFileDto(id, info.Name, info.Length, expiresAt);
     }
 
     /// <summary>Opens a staged archive for the operator that staged it; the entry survives to expiry
@@ -113,7 +113,7 @@ internal sealed class ApplicationDeploymentStagingStore
         try
         {
             var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
-            return new(stream, entry.FileName, entry.Length);
+            return new StagedArchive(stream, entry.FileName, entry.Length);
         }
         catch (IOException)
         {

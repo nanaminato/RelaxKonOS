@@ -99,7 +99,7 @@ internal sealed class ApplicationDefinitionBackupService(
     {
         var payload = await ReadPayloadAsync(backupId, cancellationToken);
         var blockers = Blockers(payload);
-        return new(backupId, payload.Application.Id, payload.Application.Name + "-restored", true, blockers.Count == 0, blockers);
+        return new BackupRestorePreflightDto(backupId, payload.Application.Id, payload.Application.Name + "-restored", true, blockers.Count == 0, blockers);
     }
 
     public async Task<ApplicationDto> RestoreDefinitionAsync(Guid backupId, RestoreApplicationDefinitionRequest request,

@@ -41,6 +41,6 @@ internal static class WindowsNativeServiceActions
                 await Wait(ServiceControllerStatus.Running);
             }
         }
-        return new(true);
+        return new PrivilegedOperationResult(true);
     }
 }

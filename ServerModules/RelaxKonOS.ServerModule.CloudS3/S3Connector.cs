@@ -47,20 +47,20 @@ internal sealed partial class S3Connector : IDisposable
         var entries = new List<CloudEntryDto>();
         foreach (var folder in result.CommonPrefixes ?? [])
             if (Child(folder, prefix, directory: true) is { } reference)
-                entries.Add(new(CloudTransport.Reference(reference), Name(reference), true, null, null));
+                entries.Add(new CloudEntryDto(CloudTransport.Reference(reference), Name(reference), true, null, null));
         foreach (var item in result.S3Objects ?? [])
             if (Child(item.Key, prefix, directory: false) is { } reference)
-                entries.Add(new(CloudTransport.Reference(reference), Name(reference), false, item.Size,
+                entries.Add(new CloudEntryDto(CloudTransport.Reference(reference), Name(reference), false, item.Size,
                     item.LastModified is { } modified ? new DateTimeOffset(modified) : null));
-        return new(entries, result.NextContinuationToken);
+        return new CloudDirectoryDto(entries, result.NextContinuationToken);
     }
 
     internal async Task<CloudEntryDto?> InfoAsync(string path, CancellationToken ct)
     {
         if (path.Length == 0 || path.EndsWith('/'))
-            return new(CloudTransport.Reference(path), Name(path), true, null, null);
+            return new CloudEntryDto(CloudTransport.Reference(path), Name(path), true, null, null);
         var result = await _client.GetObjectMetadataAsync(_bucket, _root + path, ct);
-        return new(CloudTransport.Reference(path), Name(path), false, result.ContentLength, result.LastModified);
+        return new CloudEntryDto(CloudTransport.Reference(path), Name(path), false, result.ContentLength, result.LastModified);
     }
 
     internal Task<GetObjectResponse> DownloadAsync(string path, CancellationToken ct)
@@ -118,7 +118,7 @@ internal sealed partial class S3Connector : IDisposable
                     InputStream = content, PartSize = count,
                     UseChunkEncoding = false,
                 }, ct);
-                parts.Add(new(number, uploaded.ETag));
+                parts.Add(new PartETag(number, uploaded.ETag));
             }
             await RequireEndAsync(stream, ct);
             await _client.CompleteMultipartUploadAsync(new CompleteMultipartUploadRequest

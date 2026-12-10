@@ -26,22 +26,22 @@ public sealed class TailscaleStatusCommand : ITailscaleStatusCommand
     internal static async Task<TailscaleCommandResult> RunFixedAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
         var captured = await CaptureFixedAsync(arguments, cancellationToken);
-        return captured.State == "exited" ? captured.ExitCode == 0 ? new("observed", captured.Output) : new("unavailable")
-            : new(captured.State);
+        return captured.State == "exited" ? captured.ExitCode == 0 ? new TailscaleCommandResult("observed", captured.Output) : new TailscaleCommandResult("unavailable")
+            : new TailscaleCommandResult(captured.State);
     }
 
     // Login is the only caller that interprets structured stdout after a nonzero exit. Stderr is always discarded.
     internal static async Task<TailscaleCapturedResult> CaptureFixedAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return new("unsupported");
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return new TailscaleCapturedResult("unsupported");
         var path = OperatingSystem.IsWindows()
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe")
             : "/usr/bin/tailscale";
-        if (!File.Exists(path)) return new("not-installed");
+        if (!File.Exists(path)) return new TailscaleCapturedResult("not-installed");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        using var process = new Process { StartInfo = new(path)
+        using var process = new Process { StartInfo = new ProcessStartInfo(path)
         {
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true
@@ -58,11 +58,11 @@ public sealed class TailscaleStatusCommand : ITailscaleStatusCommand
             try { await Task.WhenAll(output, error, process.WaitForExitAsync(timeout.Token)); }
             catch when (output.Exception?.GetBaseException() is IOException || error.Exception?.GetBaseException() is IOException)
             { throw new IOException("Tailscale output could not be read within its limits."); }
-            return new("exited", process.ExitCode, System.Text.Encoding.UTF8.GetString(await output));
+            return new TailscaleCapturedResult("exited", process.ExitCode, System.Text.Encoding.UTF8.GetString(await output));
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return new("timeout"); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return new TailscaleCapturedResult("timeout"); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
-        { return new("unavailable"); }
+        { return new TailscaleCapturedResult("unavailable"); }
         finally
         {
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); }

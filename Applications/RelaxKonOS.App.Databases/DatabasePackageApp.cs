@@ -46,7 +46,7 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
         DatabaseWorkspaceLanguage.Bind(view, language);
         var window = context.Windows.ShowWindow(Text("application.relaxkonos.database.display_name"), view, new Rect(90, 60, 980, 700), Manifest.IconGlyph);
         model.DependencySettings = context.ComponentDependencies?.CreateSettingsView(window);
-        model.Installation = new(taskText, installation, settings,
+        model.Installation = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.PostgreSql, false, model.RefreshAsync,
             () => AuthorizeInstallationAsync(InstallationServiceId.PostgreSql));
         var mysql = new MySqlViewModel(context.MySql, connection)
@@ -54,13 +54,13 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
             CanManage = model.CanManage,
             ConfirmAsync = () => Confirm("database.mysql_confirm")
         };
-        mysql.Installation = new(taskText, installation, settings,
+        mysql.Installation = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.MySql, false, mysql.RefreshAsync,
             () => AuthorizeInstallationAsync(InstallationServiceId.MySql),
             "mysql-installation");
         mysql.Installation.PropertyChanged += (_, _) => mysql.Notify();
         Task<bool> MySqlElevationAsync() => AuthorizeInstallationAsync(InstallationServiceId.MySqlAccounts);
-        mysql.AccountInstallation = new(taskText, installation, settings,
+        mysql.AccountInstallation = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.MySqlAccounts, false, mysql.RefreshAsync, MySqlElevationAsync, "mysql-accounts-installation");
         mysql.AccountInstallation.PropertyChanged += (_, _) => mysql.Notify();
         mysql.ConfirmAccountAsync = (action, account) => Confirm("database.accounts_confirm",
@@ -68,18 +68,18 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
             (account.User is null ? "" : " · " + account.User + "@" + account.Host));
         mysql.AuthorizeAccountsAsync = MySqlElevationAsync;
         _ = mysql.AccountInstallation.RestoreAsync();
-        mysql.AdministratorInstallation = new(taskText, installation, settings,
+        mysql.AdministratorInstallation = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.MySqlAdminRecovery, false, mysql.RefreshAsync, () => AuthorizeInstallationAsync(InstallationServiceId.MySqlAdminRecovery), "mysql-admin-recovery-installation");
         mysql.AdministratorInstallation.PropertyChanged += (_, _) => mysql.Notify();
         mysql.ConfirmAdministratorAsync = () => Confirm("database.mysql_admin_recovery_confirm");
         _ = mysql.AdministratorInstallation.RestoreAsync();
         mysql.RemoteCertificates = context.Certificates;
-        mysql.RemoteInstallation = new(taskText, installation, settings,
+        mysql.RemoteInstallation = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.MySqlRemoteAccess, false, mysql.RefreshAsync, () => AuthorizeInstallationAsync(InstallationServiceId.MySqlRemoteAccess), "mysql-remote-installation");
         mysql.RemoteInstallation.PropertyChanged += (_, _) => mysql.Notify();
         mysql.ConfirmRemoteAsync = () => Confirm("database.mysql_remote_confirm");
         _ = mysql.RemoteInstallation.RestoreAsync();
-        mysql.MaintenanceInstallation = new(taskText, installation, settings,
+        mysql.MaintenanceInstallation = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.MySqlMaintenance, false, mysql.RefreshAsync, () => AuthorizeInstallationAsync(InstallationServiceId.MySqlMaintenance), "mysql-maintenance-installation");
         mysql.MaintenanceInstallation.PropertyChanged += (_, _) => mysql.Notify();
         mysql.ConfirmMaintenanceAsync = command => Confirm("database.maintenance_confirm",
@@ -87,7 +87,7 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
         _ = mysql.MaintenanceInstallation.RestoreAsync();
         model.MySql = mysql;
         _ = mysql.Installation.RestoreAsync();
-        model.AdminRecoveryInstallation = new(taskText, installation, settings,
+        model.AdminRecoveryInstallation = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.PostgreSqlAdminRecovery, false, model.RefreshAsync,
             () => AuthorizeInstallationAsync(InstallationServiceId.PostgreSqlAdminRecovery), "admin-recovery-installation");
         model.ConfirmAdminRecoveryAsync = () => Confirm("database.admin_recovery_confirm");
@@ -95,7 +95,7 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
         var remoteTask = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.PostgreSqlRemoteAccess, false, model.RefreshAsync,
             () => AuthorizeInstallationAsync(InstallationServiceId.PostgreSqlRemoteAccess), "remote-installation");
-        model.RemoteManager = new(context.Certificates, remoteTask)
+        model.RemoteManager = new PostgreSqlRemoteViewModel(context.Certificates, remoteTask)
         { CanManage = model.CanManage, ConfirmAsync = () => Confirm("database.remote_confirm"), OtherBusy = () => model.MaintenanceBusy || model.Busy || model.CanResume || model.Installation.IsActive
             || model.AdminRecoveryInstallation.IsActive || model.CanResumeAdminRecovery || model.AccountManager?.Busy == true || model.AccountManager?.HasPendingRequest == true || model.AccountManager?.Installation.IsActive == true };
         remoteTask.PropertyChanged += (_, _) => { model.RemoteManager.Notify(); model.NotifyState(); model.AccountManager?.Notify(); };
@@ -103,7 +103,7 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
         var accountsTask = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.PostgreSqlAccounts, false, model.RefreshAsync,
             () => AuthorizeInstallationAsync(InstallationServiceId.PostgreSqlAccounts), "accounts-installation");
-        model.AccountManager = new(context.PostgreSql, accountsTask)
+        model.AccountManager = new PostgreSqlAccountsViewModel(context.PostgreSql, accountsTask)
         { CanManage = model.CanManage, LifecycleBusy = () => model.MaintenanceBusy || model.Busy || model.Installation.IsActive || model.CanResume || model.AdminRecoveryInstallation.IsActive || model.CanResumeAdminRecovery || model.RemoteManager.Busy || model.RemoteManager.HasPending || remoteTask.IsActive };
         model.AccountManager.ConfirmAsync = command => Confirm("database.accounts_confirm",
             Text("database.account_action." + command.Action) + " · " + command.Database + " · " + (command.Account ?? "—") + " · "
@@ -115,7 +115,7 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
         var maintenanceTask=new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.PostgreSqlMaintenance,false,model.RefreshAsync,
             () => AuthorizeInstallationAsync(InstallationServiceId.PostgreSqlMaintenance),"maintenance-installation");
-        model.MaintenanceManager=new(context.PostgreSql,maintenanceTask)
+        model.MaintenanceManager=new PostgreSqlMaintenanceViewModel(context.PostgreSql,maintenanceTask)
         {CanManage=model.CanManage,ConfirmAsync=command=>Confirm(command?.Action==RelaxKonOS.Protocol.Databases.PostgreSqlMaintenanceAction.DeleteInstance?"database.delete_instance_confirm":command?.Action==RelaxKonOS.Protocol.Databases.PostgreSqlMaintenanceAction.MigrateMajor?"database.migration_confirm":command?.Action==RelaxKonOS.Protocol.Databases.PostgreSqlMaintenanceAction.DeleteBackup?"database.backup_delete_confirm":"database.maintenance_confirm",command is null?Text("database.recover"):Text("database.maintenance_action."+command.Action)+" · "+(command.Target?.Version??command.BackupId?.ToString()??command.InstanceId.ToString())),
             OtherBusy=()=>model.Busy||model.CanResume||model.Installation.IsActive||model.AdminRecoveryInstallation.IsActive||model.CanResumeAdminRecovery||model.RemoteManager.Busy||model.RemoteManager.HasPending||remoteTask.IsActive||model.AccountManager.Busy||model.AccountManager.HasPendingRequest||accountsTask.IsActive};
         maintenanceTask.PropertyChanged+=(_,_)=>{model.MaintenanceManager.Notify();model.NotifyState();model.AccountManager.Notify();model.RemoteManager.Notify();};

@@ -23,12 +23,12 @@ internal sealed class MihomoRuntimeReceiptReader(IPrivilegedOperationTransport h
 
     public Task<MihomoRuntimeResponsibility> QueryResponsibilityAsync(CancellationToken ct) =>
         MihomoRuntimeHelperProtocol.CallAsync<MihomoRuntimeResponsibility>(helper, mode,
-            new(PrivilegedOperationKind.MihomoRuntimeResponsibilityQuery), ct);
+            new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeResponsibilityQuery), ct);
 
     internal static Task<RuntimeInstallationSnapshot> QueryAsync(IPrivilegedOperationTransport helper, IServerModeResolver mode,
         CancellationToken ct, Guid? receiptOperationId) =>
         MihomoRuntimeHelperProtocol.CallAsync<RuntimeInstallationSnapshot>(helper, mode,
-            new(PrivilegedOperationKind.MihomoRuntimeQuery, OperationId: receiptOperationId), ct);
+            new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeQuery, OperationId: receiptOperationId), ct);
 }
 
 internal static class MihomoRuntimeHelperProtocol
@@ -40,8 +40,8 @@ internal static class MihomoRuntimeHelperProtocol
     {
         await using var callback = new RuntimeAuthorizationServer<MihomoCurrentAuthorization>(requestOperationId, authorization.ReadAsync);
         // A null response still requires checking the original Helper receipt.
-        return await MihomoRuntimeHelperProtocol.CallAsync<RuntimeSwitchResult?>(helper, mode, new(PrivilegedOperationKind.MihomoRuntimeRecover,
-            OperationId: requestOperationId, RuntimeLifecycle: new(Authorization: callback.Channel,
+        return await MihomoRuntimeHelperProtocol.CallAsync<RuntimeSwitchResult?>(helper, mode, new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeRecover,
+            OperationId: requestOperationId, RuntimeLifecycle: new RuntimeLifecycleRequest(Authorization: callback.Channel,
                 RecoveryOperationId: recoveryOperationId, MihomoTunPublicationId: tunPublicationId)), ct, allowNull: true);
     }
 

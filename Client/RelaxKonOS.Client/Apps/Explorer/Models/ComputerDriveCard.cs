@@ -11,7 +11,7 @@ internal sealed record ComputerDriveCard(string Name, string Detail, string Capa
     public static ComputerDriveCard Local(FileSystemEntryDto entry)
     {
         var known = entry.Size is > 0 && entry.AvailableFreeSpace is >= 0 && entry.AvailableFreeSpace <= entry.Size;
-        return new(entry.Name, entry.Path,
+        return new ComputerDriveCard(entry.Name, entry.Path,
             (entry.Size is >= 0 || entry.AvailableFreeSpace is >= 0) ? EntrySizeToStringConverter.FormatDriveCapacity(entry) : LocalizedText.Get("explorer.capacity_unknown"),
             known ? 100d * (entry.Size!.Value - entry.AvailableFreeSpace!.Value) / entry.Size.Value : null,
             entry.Path, null);

@@ -28,7 +28,7 @@ public static class ServerInstallationDetails
     {
         var key = value is null ? "unknown" : running ? value == true ? "running" : "stopped" : value == true ? "installed" : "not_installed";
         var fallback = value is null ? "Not provided" : running ? value == true ? "Running" : "Not running" : value == true ? "Installed" : "Not installed";
-        return new(label, translate("server_center.installation." + key, fallback), value is null ? ServerInstallationStatus.Unknown
+        return new ServerInstallationDetail(label, translate("server_center.installation." + key, fallback), value is null ? ServerInstallationStatus.Unknown
             : value == true ? ServerInstallationStatus.Positive : running ? ServerInstallationStatus.Negative : ServerInstallationStatus.Warning);
     }
 
@@ -40,13 +40,13 @@ public static class ServerInstallationDetails
         string T(string key, string fallback) => translate("server_center.installation." + key, fallback);
         string Value(string? value) => string.IsNullOrWhiteSpace(value) ? T("unknown", "Not provided") : value;
         string YesNo(bool value) => value ? T("yes", "Yes") : T("no", "No");
-        void Add(string key, string label, string? value) => rows.Add(new(T(key, label), Value(value)));
+        void Add(string key, string label, string? value) => rows.Add(new ServerInstallationDetail(T(key, label), Value(value)));
         var cached = host.LastVerified;
         var mode = snapshot?.Mode ?? cached?.Mode;
         var time = snapshot?.VerifiedAtUtc ?? cached?.VerifiedAtUtc;
         var installed = snapshot?.Installed ?? cached?.Installed;
         var healthy = snapshot?.Healthy ?? cached?.Healthy;
-        rows.Add(new(T("status", "Installation status"), installed is null ? T("unknown", "Not provided") : installed == true
+        rows.Add(new ServerInstallationDetail(T("status", "Installation status"), installed is null ? T("unknown", "Not provided") : installed == true
             ? T("installed", "Installed") : T("not_installed", "Not installed"), installed is null ? ServerInstallationStatus.Unknown : installed == true ? ServerInstallationStatus.Positive : ServerInstallationStatus.Warning));
         Add("verified_at", "SSH verified at", time?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz"));
         Add("source", "Information source", snapshot is null
@@ -72,7 +72,7 @@ public static class ServerInstallationDetails
         Add("previous_version", "Previous version", snapshot is null ? null :
             string.IsNullOrWhiteSpace(snapshot.PreviousVersion) ? T("no_previous", "No previous version recorded") : snapshot.PreviousVersion);
         Add("id", "Installation ID", snapshot?.InstallationId ?? cached?.InstallationId);
-        rows.Add(new(T("health", "Health at verification"), healthy is null || installed != true ? T("unknown", "Not provided") : healthy == true
+        rows.Add(new ServerInstallationDetail(T("health", "Health at verification"), healthy is null || installed != true ? T("unknown", "Not provided") : healthy == true
             ? T("healthy", "Health check passed") : T("unhealthy", "Health check did not pass"), healthy is null || installed != true ? ServerInstallationStatus.Unknown : healthy == true ? ServerInstallationStatus.Positive : ServerInstallationStatus.Negative));
         Add("install_root", "Program directory", snapshot?.InstallRoot);
         Add("data_root", "Managed data directory", snapshot?.DataRoot);

@@ -67,7 +67,7 @@ internal sealed class ApplicationDeploymentSecretStore
             var trimmed = ledger.Entries.Where(x => x.ApplicationId != applicationId || x.Name != name)
                 .Concat(preserved)
                 .ToArray();
-            Commit(new(trimmed));
+            Commit(new Ledger(trimmed));
             return version;
         }
     }
@@ -98,7 +98,7 @@ internal sealed class ApplicationDeploymentSecretStore
             EnsureAvailable();
             var retained = ledger.Entries.Where(x => x.ApplicationId != applicationId).ToArray();
             if (retained.Length == ledger.Entries.Length) return;
-            Commit(new(retained));
+            Commit(new Ledger(retained));
         }
     }
 

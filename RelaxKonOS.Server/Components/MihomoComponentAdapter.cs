@@ -14,20 +14,20 @@ public sealed class MihomoComponentAdapter(MihomoRuntimePublicationReader runtim
 {
     private readonly HostPackageComponentAdapter packages = new("mihomo", helper);
     public override IReadOnlyList<RelaxKonOS.Protocol.ManagedRuntimes.ComponentModeSupport> Modes => OperatingSystem.IsLinux()
-        ? [.. packages.Modes, new(RelaxKonOS.Protocol.ManagedRuntimes.ComponentSourceMode.ManagedArchive, "linux", true, null)]
+        ? [.. packages.Modes, new ComponentModeSupport(RelaxKonOS.Protocol.ManagedRuntimes.ComponentSourceMode.ManagedArchive, "linux", true, null)]
         : base.Modes;
     public override async Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux()) return await base.PlanAsync(request, ct);
         var view = await StateAsync(ct);
-        return view.Problems.Count > 0 ? new(request, view.State, null, view.Problems, []) : await packages.PlanAsync(request, ct);
+        return view.Problems.Count > 0 ? new ComponentPlanResult(request, view.State, null, view.Problems, []) : await packages.PlanAsync(request, ct);
     }
     public override async Task<ComponentExecutionResult> ExecuteAsync(ComponentExecuteRequest request, CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux()) return await base.ExecuteAsync(request, ct);
         var plan = await PlanAsync(request.Request, ct);
         return plan.Allowed ? await packages.ExecuteAsync(request, ct)
-            : new(ComponentId, ComponentExecutionOutcome.Refused, plan.Problems, [], plan.State, null);
+            : new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Refused, plan.Problems, [], plan.State, null);
     }
     public override async Task<RelaxKonOS.Protocol.ManagedRuntimes.ComponentStateView> StateAsync(CancellationToken ct)
     {
@@ -46,9 +46,9 @@ public sealed class MihomoComponentAdapter(MihomoRuntimePublicationReader runtim
         var ownership = status.IntegrityVerified ? RelaxKonOS.Protocol.ManagedRuntimes.RuntimeOwnership.Managed
             : status.State == RelaxKonOS.Protocol.Proxy.ProxyRuntimeState.NotInstalled ? RelaxKonOS.Protocol.ManagedRuntimes.RuntimeOwnership.Absent
             : RelaxKonOS.Protocol.ManagedRuntimes.RuntimeOwnership.Unknown;
-        return new(ComponentId, new(ComponentId, Environment.MachineName, ComponentRevision.Of(status.Version, status.State.ToString()), ownership,
+        return new ComponentStateView(ComponentId, new ComponentState(ComponentId, Environment.MachineName, ComponentRevision.Of(status.Version, status.State.ToString()), ownership,
             RelaxKonOS.Protocol.ManagedRuntimes.ComponentSourceMode.ManagedArchive,
-            new("windows", System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(), null, null,
+            new RuntimeTarget("windows", System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(), null, null,
                 RelaxKonOS.Protocol.ManagedRuntimes.RuntimeInstallMode.Archive, "scm"), status.Version, false), Modes, []);
     }
 
@@ -62,11 +62,11 @@ public sealed class MihomoComponentAdapter(MihomoRuntimePublicationReader runtim
         var status = await statusReader.GetAsync(ComponentId, ct);
         if (status.Mode != RelaxKonOS.Protocol.Proxy.ProxyRuntimeMode.Managed || !status.IntegrityVerified
             || string.IsNullOrEmpty(status.Version)) return null;
-        return new(ComponentId, new(ComponentId, Environment.MachineName,
+        return new ComponentStateView(ComponentId, new ComponentState(ComponentId, Environment.MachineName,
             ComponentRevision.Of(status.Version, status.State.ToString()),
             RelaxKonOS.Protocol.ManagedRuntimes.RuntimeOwnership.Managed,
             RelaxKonOS.Protocol.ManagedRuntimes.ComponentSourceMode.ManagedArchive,
-            new("linux", System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(), null, null,
+            new RuntimeTarget("linux", System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(), null, null,
                 RelaxKonOS.Protocol.ManagedRuntimes.RuntimeInstallMode.Archive, "systemd"), status.Version, false), Modes, []);
     }
 }

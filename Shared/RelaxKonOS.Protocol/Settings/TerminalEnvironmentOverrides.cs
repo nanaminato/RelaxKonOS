@@ -5,7 +5,7 @@ public sealed record TerminalEnvironmentOverrides(IReadOnlyList<EnvironmentMutat
 {
     public bool IsValid(bool windows) => Enum.IsDefined(PathMode) && Values is { Count: <= EnvironmentValidation.MaximumChanges }
         && Values.All(value => value is not null && value.Operation == EnvironmentMutationKind.Set)
-        && (Values.Count == 0 || EnvironmentValidation.Validate(new(Values, true), windows) is null);
+        && (Values.Count == 0 || EnvironmentValidation.Validate(new EnvironmentChangeSet(Values, true), windows) is null);
 
     public Dictionary<string, string> Apply(IReadOnlyDictionary<string, string> baseline, bool windows)
     {

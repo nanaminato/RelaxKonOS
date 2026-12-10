@@ -35,13 +35,13 @@ internal static class ModulePackageStore
                     var rid = string.Equals(manifest.Rid, context.Rid, StringComparison.Ordinal);
                     var api = ModulePackageVerifier.SupportsHostApi(manifest, context.HostApiVersion);
                     List<ServerModuleBlocker> blockers = [];
-                    if (revoked) blockers.Add(new("module-package-release-revoked", manifest.ModuleId));
-                    if (!rid) blockers.Add(new("module-package-rid-mismatch", manifest.ModuleId));
-                    if (!api) blockers.Add(new("module-package-host-api-incompatible", manifest.ModuleId));
+                    if (revoked) blockers.Add(new ServerModuleBlocker("module-package-release-revoked", manifest.ModuleId));
+                    if (!rid) blockers.Add(new ServerModuleBlocker("module-package-rid-mismatch", manifest.ModuleId));
+                    if (!api) blockers.Add(new ServerModuleBlocker("module-package-host-api-incompatible", manifest.ModuleId));
                     if (ServerModules.ConflictsWithBundledModule(manifest))
-                        blockers.Add(new(ServerModules.PackageModuleIdConflict, manifest.ModuleId));
+                        blockers.Add(new ServerModuleBlocker(ServerModules.PackageModuleIdConflict, manifest.ModuleId));
                     if (!InstalledModuleInstaller.HasRequiredRuntimeFiles(manifest))
-                        blockers.Add(new(InstalledModuleInstaller.MissingDatabaseRuntimeFiles, manifest.ModuleId));
+                        blockers.Add(new ServerModuleBlocker(InstalledModuleInstaller.MissingDatabaseRuntimeFiles, manifest.ModuleId));
                     items.Add(new ServerModuleStoreItemDto(policy.SourceId, manifest.ModuleId, manifest.Version,
                         manifest.ReleaseId, manifest.Rid, manifest.PublisherId, policy.Purpose,
                         revoked ? "revoked" : policy.Purpose,
@@ -60,7 +60,7 @@ internal static class ModulePackageStore
                 StringComparer.Ordinal).ThenByDescending(item => ParseVersion(item.Version)).ThenBy(item => item.ReleaseId,
                 StringComparer.Ordinal).ToArray();
         var page = ordered.Skip(offset).Take(limit).ToArray();
-        return new(page, offset + page.Length < ordered.Length ? offset + page.Length : null, []);
+        return new ServerModuleStorePageDto(page, offset + page.Length < ordered.Length ? offset + page.Length : null, []);
     }
 
     internal static ServerModuleStoreSourcePageDto Sources(string contentRoot, IConfiguration configuration,
@@ -81,32 +81,32 @@ internal static class ModulePackageStore
                 var policy = ModulePackageHostConfiguration.Source(configuration, sourceId);
                 if (saved is null)
                 {
-                    sources.Add(new(policy.SourceId, policy.Purpose, "refresh-required", 0, policy.Revision, 0, 0,
+                    sources.Add(new ServerModuleStoreSourceDto(policy.SourceId, policy.Purpose, "refresh-required", 0, policy.Revision, 0, 0,
                         catalogUriConfigured, null));
                     continue;
                 }
                 try
                 {
                     var verified = ModulePackageCatalogStore.ReadCurrentCatalog(document, policy, context, now);
-                    sources.Add(new(policy.SourceId, policy.Purpose, "current", saved.History.Sequence,
+                    sources.Add(new ServerModuleStoreSourceDto(policy.SourceId, policy.Purpose, "current", saved.History.Sequence,
                         saved.History.PolicyRevision, verified.Catalog.Releases.Length, saved.History.RevokedReleaseIds.Length,
                         catalogUriConfigured, null));
                 }
                 catch (ModulePackageException error) when (error.ProblemCode == "module-package-source-refresh-required")
                 {
-                    sources.Add(new(policy.SourceId, policy.Purpose, "refresh-required", saved.History.Sequence,
+                    sources.Add(new ServerModuleStoreSourceDto(policy.SourceId, policy.Purpose, "refresh-required", saved.History.Sequence,
                         saved.History.PolicyRevision, 0, saved.History.RevokedReleaseIds.Length,
                         catalogUriConfigured, error.ProblemCode));
                 }
             }
             catch (ModulePackageException error)
             {
-                sources.Add(new(sourceId, "unknown", "unavailable", saved?.History.Sequence ?? 0,
+                sources.Add(new ServerModuleStoreSourceDto(sourceId, "unknown", "unavailable", saved?.History.Sequence ?? 0,
                     saved?.History.PolicyRevision ?? 0, 0, saved?.History.RevokedReleaseIds.Length ?? 0,
                     false, error.ProblemCode));
             }
         }
-        return new(document.Revision, sources);
+        return new ServerModuleStoreSourcePageDto(document.Revision, sources);
     }
 
     private static bool Matches(ModulePackageManifest manifest, string? query, string? moduleIdQuery) =>

@@ -111,7 +111,7 @@ public sealed class NativeMihomoPrivilegedOperations(
     {
         if (engineId != Engine || !IsRelease(version, releaseDirectoryId)) return Invalid();
         var release = Path.Combine(paths.GetEngineVersionsDirectory(Engine), releaseDirectoryId);
-        if (!File.Exists(Path.Combine(release, BinaryName()))) return new(false, ProxyProblemCodes.RuntimeNotInstalled);
+        if (!File.Exists(Path.Combine(release, BinaryName()))) return new ProxyPrivilegedResult(false, ProxyProblemCodes.RuntimeNotInstalled);
         try
         {
             var active = ActivePath();
@@ -217,9 +217,9 @@ public sealed class NativeMihomoPrivilegedOperations(
             // Only a failed local privilege boundary may surface the helper-unavailable prompt.
             PrivilegedProblemCode.HelperUnavailable => Unavailable(),
             // The Helper is reachable, but it cannot find the fixed runtime or active config.
-            PrivilegedProblemCode.NotFound => new(false, ProxyProblemCodes.RuntimeNotInstalled),
-            PrivilegedProblemCode.AccessDenied => new(false, ProxyProblemCodes.PermissionDenied),
-            _ => new(false, ProxyProblemCodes.ServiceUnavailable),
+            PrivilegedProblemCode.NotFound => new ProxyPrivilegedResult(false, ProxyProblemCodes.RuntimeNotInstalled),
+            PrivilegedProblemCode.AccessDenied => new ProxyPrivilegedResult(false, ProxyProblemCodes.PermissionDenied),
+            _ => new ProxyPrivilegedResult(false, ProxyProblemCodes.ServiceUnavailable),
         };
     }
     private static string BinaryName() => OperatingSystem.IsWindows() ? "mihomo.exe" : "mihomo";
@@ -239,7 +239,7 @@ public sealed class NativeMihomoPrivilegedOperations(
         var result = await transport.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ProxyMihomoServiceAction,
             ProxyMihomoServiceAction: action), cancellationToken);
         return result.Success ? Success() : result.ProblemCode == PrivilegedProblemCode.Conflict
-            ? new(false, ProxyProblemCodes.RecoveryRequired) : Unavailable();
+            ? new ProxyPrivilegedResult(false, ProxyProblemCodes.RecoveryRequired) : Unavailable();
     }
     private async Task WriteDiagnosticAsync(string level, string message, CancellationToken cancellationToken)
     {

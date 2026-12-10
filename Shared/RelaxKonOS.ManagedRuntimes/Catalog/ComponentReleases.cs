@@ -129,8 +129,8 @@ public sealed class LocalComponentReleaseProvider(string type = "catalog") : ICo
             || target.Os != environment.Os || !target.Architectures.Contains(environment.Architecture))
             throw new RuntimePolicyException("component.platform_unsupported");
         var rule = target.Artifact;
-        return Task.FromResult<IReadOnlyList<ComponentRelease>>([new(rule.Version!, rule.Version!, "stable",
-            [new(component.Id, environment.Os, environment.Architecture, "roapp", null, rule.Reference, rule.Sha256)])]);
+        return Task.FromResult<IReadOnlyList<ComponentRelease>>([new ComponentRelease(rule.Version!, rule.Version!, "stable",
+            [new ComponentArtifact(component.Id, environment.Os, environment.Architecture, "roapp", null, rule.Reference, rule.Sha256)])]);
     }
 }
 

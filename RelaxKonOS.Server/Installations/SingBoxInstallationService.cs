@@ -1,5 +1,6 @@
 using RelaxKonOS.Protocol.Installations;
 using RelaxKonOS.Protocol.ManagedRuntimes;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.ManagedRuntimes;
 using RelaxKonOS.Server.TaskOrchestration;
 
@@ -72,7 +73,7 @@ public sealed class SingBoxInstallationService(SingBoxRuntimeService runtime,
         }
         // The Host decides which stages can still be abandoned; it reports that with each stage frame, and
         // this initial one matches its own Preflight.
-        await progress.ReportAsync(new(InstallationStage.Preflight, Cancellable: true), ct);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.Preflight, Cancellable: true), ct);
         try
         {
             var result = progress is ITaskInstallationProgress task
@@ -102,7 +103,7 @@ public sealed class SingBoxInstallationService(SingBoxRuntimeService runtime,
     {
         if (OperatingSystem.IsLinux() && helper is not null)
         {
-            var packages = await helper.ExecuteAsync(new(RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.ComponentPackageQuery, ComponentId: ComponentIds.SingBox, OperationId: operation.OperationId), ct);
+            var packages = await helper.ExecuteAsync(new PrivilegedOperationRequest(RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.ComponentPackageQuery, ComponentId: ComponentIds.SingBox, OperationId: operation.OperationId), ct);
             if (packages.ComponentPackage is { } facts && (facts.CommittedOperationId == operation.OperationId || facts.PendingOperationId == operation.OperationId || facts.RecoveryReceipt?.OperationId == operation.OperationId))
                 return await ComponentPackageInstallations.RecoverAsync(ComponentIds.SingBox, operation.OperationId, helper, ct, operation.Kind);
         }
@@ -114,13 +115,13 @@ public sealed class SingBoxInstallationService(SingBoxRuntimeService runtime,
                 var snapshot = await runtime.QueryAsync(ct, operation.OperationId);
                 if (snapshot.Receipt is { } receipt) return FromReceipt(receipt);
                 if (snapshot.PendingOperationId is null)
-                    return new(InstallationOperationState.Interrupted, "runtime.operation_interrupted");
+                    return new InstallationRecovery(InstallationOperationState.Interrupted, "runtime.operation_interrupted");
                 if (snapshot.PendingOperationId != operation.OperationId)
-                    return new(InstallationOperationState.Failed, "runtime.recovery_target_conflict");
+                    return new InstallationRecovery(InstallationOperationState.Failed, "runtime.recovery_target_conflict");
                 var recovered = await runtime.RecoverAsync(Guid.NewGuid(), operation.OperationId, ct);
                 if (recovered is not null)
                     return recovered.OperationId == operation.OperationId ? FromReceipt(recovered)
-                        : new(InstallationOperationState.Failed, "runtime.helper_response_invalid");
+                        : new InstallationRecovery(InstallationOperationState.Failed, "runtime.helper_response_invalid");
             }
             catch (RuntimeLifecycleException ex) when (ex.ProblemCode == "runtime.instance_busy")
             {
@@ -128,15 +129,15 @@ public sealed class SingBoxInstallationService(SingBoxRuntimeService runtime,
                 // Keep its ledger entry active; do not restart it or infer termination from a wait timeout.
                 await Task.Delay(250, ct);
             }
-            catch (RuntimeLifecycleException ex) { return new(InstallationOperationState.Failed, ex.ProblemCode); }
+            catch (RuntimeLifecycleException ex) { return new InstallationRecovery(InstallationOperationState.Failed, ex.ProblemCode); }
         }
     }
 
     private static InstallationRecovery FromReceipt(RuntimeSwitchResult result) => result.Outcome switch
     {
-        RuntimeSwitchOutcome.Succeeded => new(InstallationOperationState.Succeeded),
-        RuntimeSwitchOutcome.Interrupted => new(InstallationOperationState.Interrupted, result.ProblemCode),
-        RuntimeSwitchOutcome.Cancelled => new(InstallationOperationState.Interrupted, result.ProblemCode),
-        _ => new(InstallationOperationState.Failed, result.ProblemCode ?? "runtime.recovery_required")
+        RuntimeSwitchOutcome.Succeeded => new InstallationRecovery(InstallationOperationState.Succeeded),
+        RuntimeSwitchOutcome.Interrupted => new InstallationRecovery(InstallationOperationState.Interrupted, result.ProblemCode),
+        RuntimeSwitchOutcome.Cancelled => new InstallationRecovery(InstallationOperationState.Interrupted, result.ProblemCode),
+        _ => new InstallationRecovery(InstallationOperationState.Failed, result.ProblemCode ?? "runtime.recovery_required")
     };
 }

@@ -121,8 +121,8 @@ public static class DeploymentResolver
             return false;
         }
 
-        if (Search(requirements, 0, 0)) return new(order, null);
-        return new([], problem switch
+        if (Search(requirements, 0, 0)) return new DeploymentResolution(order, null);
+        return new DeploymentResolution([], problem switch
         {
             Failure.Limit => "deployment-resolution-limit",
             Failure.Cycle => "deployment-dependency-cycle",

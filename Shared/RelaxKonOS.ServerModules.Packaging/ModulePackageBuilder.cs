@@ -61,7 +61,7 @@ public static class ModulePackageBuilder
         await File.WriteAllBytesAsync(Path.Combine(output, "manifest.json"),
             JsonSerializer.SerializeToUtf8Bytes(release.Manifest, ModulePackageJson.Options), cancellationToken);
         await File.WriteAllTextAsync(Path.Combine(output, "public-key.spki"), spki, cancellationToken);
-        return new(release.Manifest, release.ManifestSha256, archivePath, release.ArchiveSha256, release.ArchiveBytes,
+        return new ModulePackageBuildResult(release.Manifest, release.ManifestSha256, archivePath, release.ArchiveSha256, release.ArchiveBytes,
             catalogPath, spki, release.DownloadUri);
     }
 
@@ -110,7 +110,7 @@ public static class ModulePackageBuilder
             options.HostApiMinimum, options.HostApiMaximumExclusive, entryPath, options.EntryType,
             options.BuildId, options.SourceCommit, options.Dependencies?.ToArray() ?? [],
             options.Capabilities?.Distinct(StringComparer.Ordinal).ToArray() ?? [], files.ToArray(), options.Runtime, options.Privileges?.ToArray() ?? [],
-            options.Ui ?? new(options.ModuleId, "", "", null, "UNLICENSED"),
+            options.Ui ?? new ModulePackageUi(options.ModuleId, "", "", null, "UNLICENSED"),
             options.CapabilityContractVersions?.OrderBy(item => item.Key, StringComparer.Ordinal)
                 .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal));
         ModulePackageRules.Manifest(manifest);

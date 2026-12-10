@@ -46,16 +46,16 @@ internal static class HostIdentityOperations
                 if (!held) return Failure(PrivilegedProblemCode.TimedOut);
             }
             var current = await ReadAsync();
-            if (request.Operation == PrivilegedOperationKind.HostIdentityRead) return new(true, HostIdentity: current);
+            if (request.Operation == PrivilegedOperationKind.HostIdentityRead) return new PrivilegedOperationResult(true, HostIdentity: current);
             if (request.ExpectedRevision != current.Revision) return Failure(PrivilegedProblemCode.Conflict);
-            if (HostIdentityValidation.Validate(new(request.HostName!), OperatingSystem.IsWindows()) is not null)
+            if (HostIdentityValidation.Validate(new HostnameChange(request.HostName!), OperatingSystem.IsWindows()) is not null)
                 return Failure(PrivilegedProblemCode.InvalidRequest);
             // The Helper re-reads the platform baseline independently of the Server's preview plan.
             await ApplyAsync(request.HostName!);
             // Windows stages the rename until the next restart, so the pending name is the confirmation.
             var observed = await ReadAsync();
             return string.Equals(observed.PendingHostName, request.HostName, StringComparison.Ordinal)
-                ? new(true, HostIdentity: observed) : Failure(PrivilegedProblemCode.Conflict);
+                ? new PrivilegedOperationResult(true, HostIdentity: observed) : Failure(PrivilegedProblemCode.Conflict);
         }
         catch (InvalidDataException) { return Failure(PrivilegedProblemCode.UnsupportedOperation); }
         catch (UnauthorizedAccessException) { return Failure(PrivilegedProblemCode.AccessDenied); }
@@ -99,7 +99,7 @@ internal static class HostIdentityOperations
         // check only: a single printable label of platform-bounded length.
         if (!IsWellFormed(activeName, maximumLength) || !IsWellFormed(pendingName, maximumLength))
             throw new InvalidDataException("settings.identity.invalid_snapshot");
-        return new(activeName, pendingName, maximumLength,
+        return new HostIdentityState(activeName, pendingName, maximumLength,
             SettingsRevisions.Hash(activeName + "\n" + pendingName), DateTimeOffset.UtcNow, provider);
     }
 

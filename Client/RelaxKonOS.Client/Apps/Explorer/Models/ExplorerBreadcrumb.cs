@@ -16,7 +16,7 @@ public sealed record ExplorerBreadcrumb(string Label, string? Path)
         if (normalized.StartsWith("\\\\", StringComparison.Ordinal))
         {
             // A UNC share is the navigation root; do not manufacture a server-only folder.
-            if (segments.Length < 2) return [new(path, path)];
+            if (segments.Length < 2) return [new ExplorerBreadcrumb(path, path)];
             current = "\\\\" + segments[0] + "\\" + segments[1];
             start = 2;
         }
@@ -30,11 +30,11 @@ public sealed record ExplorerBreadcrumb(string Label, string? Path)
             current = "/";
             start = 0;
         }
-        result.Add(new(current, current));
+        result.Add(new ExplorerBreadcrumb(current, current));
         foreach (var segment in segments.Skip(start))
         {
             current = current.TrimEnd(separator) + separator + segment;
-            result.Add(new(segment, current));
+            result.Add(new ExplorerBreadcrumb(segment, current));
         }
         return result;
     }

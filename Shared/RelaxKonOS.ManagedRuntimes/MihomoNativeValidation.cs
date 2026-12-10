@@ -56,7 +56,7 @@ public static class MihomoNativeValidation
                 if (tag.Length is 0 or > 64 || !tag.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') || !tags.Add(tag))
                     throw new RuntimePolicyException("runtime.native_features_invalid");
         }
-        return new(measured.Normalized, expectedOs, expectedArchitecture, tokens[6], tags);
+        return new MihomoBuildEvidence(measured.Normalized, expectedOs, expectedArchitecture, tokens[6], tags);
     }
 
     /// <summary>Platform name used by the signed catalog for this host, or empty when unsupported.</summary>

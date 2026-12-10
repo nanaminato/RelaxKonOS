@@ -48,7 +48,7 @@ public sealed class DesktopDevicePreferences : ObservableObject, IAccessibilityP
     public DesktopDevicePreferences(string path)
     {
         _path = Path.GetFullPath(path);
-        try { Value = Normalize(JsonSerializer.Deserialize<DesktopDeviceOptions>(File.ReadAllText(_path)) ?? new()); }
+        try { Value = Normalize(JsonSerializer.Deserialize<DesktopDeviceOptions>(File.ReadAllText(_path)) ?? new DesktopDeviceOptions()); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
         catch (JsonException) { }

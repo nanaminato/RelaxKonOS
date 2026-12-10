@@ -129,7 +129,7 @@ public sealed class TaskPlanner
                     throw new TaskPlanningException("task.observation_changed");
                 baselines[baseline.ResourceKey] = baseline;
             }
-            frozen.Add(new(step.StepId, step.ActionId, step.SchemaVersion, step.ImplementationRevision, resolved,
+            frozen.Add(new TaskStep(step.StepId, step.ActionId, step.SchemaVersion, step.ImplementationRevision, resolved,
                 Set(step.DependsOn), Set(observed.ResourceKeys), observed.Baselines.Distinct()
                     .OrderBy(item => item.ResourceKey, StringComparer.Ordinal).ToImmutableArray(), capabilities,
                 observed.Disposition, Set(observed.Problems), observed.RiskClass, observed.RetryPolicy, observed.CompensationKind));
@@ -138,7 +138,7 @@ public sealed class TaskPlanner
             intent.SourceIdentity, intent.InputRevision, frozen.ToImmutable(), "stop-on-failure", "safe-boundary", false, _limits);
         if (TaskPlanCanonicalizer.Serialize(semantics).Length > _limits.MaximumPlanBytes)
             throw new TaskPlanningException("task.plan_size_exceeded");
-        return new(Guid.NewGuid(), DateTimeOffset.UtcNow, TaskPlanCanonicalizer.Digest(semantics), semantics);
+        return new TaskPlan(Guid.NewGuid(), DateTimeOffset.UtcNow, TaskPlanCanonicalizer.Digest(semantics), semantics);
     }
 
     private static ImmutableArray<string> Set(IEnumerable<string> values)

@@ -138,8 +138,8 @@ public sealed partial class TailscaleViewModel : ObservableObject
                 new(Text("tailscale.preference.lan_access"), LanAccessPreferenceText),
                 new(Text("tailscale.preference.auto_update"), OnOff(preferences.AutoUpdate)),
             };
-            if (ShowUnattendedPreference) rows.Add(new(Text("tailscale.preference.unattended"), OnOff(preferences.Unattended)));
-            rows.Add(new(Text("tailscale.preference.advertise_exit_node"), OnOff(preferences.AdvertiseExitNode)));
+            if (ShowUnattendedPreference) rows.Add(new TailscalePreferenceRow(Text("tailscale.preference.unattended"), OnOff(preferences.Unattended)));
+            rows.Add(new TailscalePreferenceRow(Text("tailscale.preference.advertise_exit_node"), OnOff(preferences.AdvertiseExitNode)));
             return rows;
         }
     }
@@ -220,7 +220,7 @@ public sealed partial class TailscaleViewModel : ObservableObject
     public async Task ActivateAsync()
     {
         if (_lifetime is not null) return;
-        _lifetime = new();
+        _lifetime = new CancellationTokenSource();
         _client.SessionChanged += SessionChanged;
         _language.LanguageChanged += LanguageChanged;
         StartAutoRefresh();
@@ -271,7 +271,7 @@ public sealed partial class TailscaleViewModel : ObservableObject
         _statusKey = "tailscale.session_changed";
         if (active)
         {
-            _lifetime = new();
+            _lifetime = new CancellationTokenSource();
             _client.SessionChanged += SessionChanged;
             _language.LanguageChanged += LanguageChanged;
             StartAutoRefresh();
@@ -340,8 +340,8 @@ public sealed partial class TailscaleViewModel : ObservableObject
         _statusReadAt = DateTimeOffset.UtcNow;
         var selected = SelectedPeer?.Id;
         Peers.Clear();
-        if (status.Self is { } self) Peers.Add(new(self, _localize, true));
-        foreach (var peer in status.Peers ?? []) Peers.Add(new(peer, _localize, false));
+        if (status.Self is { } self) Peers.Add(new TailscalePeerItem(self, _localize, true));
+        foreach (var peer in status.Peers ?? []) Peers.Add(new TailscalePeerItem(peer, _localize, false));
         SelectedPeer = selected is null ? null : Peers.FirstOrDefault(peer => peer.Id == selected);
         ApplyFilter();
         Notify();
@@ -471,7 +471,7 @@ public sealed partial class TailscaleViewModel : ObservableObject
         if (!await ReadStatusCoreAsync(generation, connection, ct, updateMessage: true)) return;
         var selected = SelectedReference?.Id;
         Operations.Clear();
-        foreach (var id in _references.Read(connection)) Operations.Add(new(id));
+        foreach (var id in _references.Read(connection)) Operations.Add(new TailscaleOperationItem(id));
         SelectedReference = Operations.FirstOrDefault(item => item.Id == selected) ?? Operations.FirstOrDefault();
         if (_visiblePage == "control" || _control is not null || _controlUnavailable)
         {

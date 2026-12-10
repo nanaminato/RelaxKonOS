@@ -29,7 +29,7 @@ internal sealed class DatabaseModule : IServerModule, IServerModuleDeactivationG
     public async ValueTask<IReadOnlyList<ServerModuleOrphanedWork>> InspectOrphanedWorkAsync(
         IServiceProvider services, ServerModuleContext context, CancellationToken cancellationToken)
     {
-        var host = new Lazy<DatabaseQueryHost>(() => new(services.GetRequiredService<IPrivilegedOperationTransport>()));
+        var host = new Lazy<DatabaseQueryHost>(() => new DatabaseQueryHost(services.GetRequiredService<IPrivilegedOperationTransport>()));
         var issues = await DatabaseDeactivationInspection.InspectAsync(
             context.Platform,
             () => (services.GetService<InstallationOperationStore>() ?? new InstallationOperationStore(context.Environment))

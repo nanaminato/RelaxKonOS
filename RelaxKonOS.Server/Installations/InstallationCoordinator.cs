@@ -195,13 +195,13 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
                 {
                     recovery = registry.TryGetValue(entry.Operation.Service, out var domain)
                         ? await domain.RecoverAsync(entry.Operation, cancellationToken)
-                        : new(InstallationOperationState.Failed, InstallationProblemCodes.RecoveryUnknown);
+                        : new InstallationRecovery(InstallationOperationState.Failed, InstallationProblemCodes.RecoveryUnknown);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-                catch { recovery = new(InstallationOperationState.Failed, InstallationProblemCodes.RecoveryUnknown); }
+                catch { recovery = new InstallationRecovery(InstallationOperationState.Failed, InstallationProblemCodes.RecoveryUnknown); }
             }
             if (recovery.State is not (InstallationOperationState.Succeeded or InstallationOperationState.Interrupted or InstallationOperationState.Failed or InstallationOperationState.Cancelled))
-                recovery = new(InstallationOperationState.Failed, InstallationProblemCodes.RecoveryUnknown);
+                recovery = new InstallationRecovery(InstallationOperationState.Failed, InstallationProblemCodes.RecoveryUnknown);
             Complete(entry.Operation.OperationId, recovery.State, recovery.ProblemCode, "recovered");
         }
         lock (gate) ready = true;

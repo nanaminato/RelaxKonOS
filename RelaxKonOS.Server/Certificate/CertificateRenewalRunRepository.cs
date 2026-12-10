@@ -29,12 +29,12 @@ internal sealed class CertificateRenewalRunRepository(IHostEnvironment environme
         {
             var runs = Read();
             var latest = runs.LastOrDefault(run => run.Scheduled);
-            if (latest is { CompletedAt: null }) return new(latest.Id, latest.Operations, latest.RejectedCertificates ?? []);
+            if (latest is { CompletedAt: null }) return new Slot(latest.Id, latest.Operations, latest.RejectedCertificates ?? []);
             if (latest?.CompletedAt?.AddDays(1) > now) return null;
             var run = new Run(Guid.NewGuid(), now, null, [], 0, Scheduled: true);
             runs.Add(run);
             await SaveAsync(runs, ct);
-            return new(run.Id, run.Operations, []);
+            return new Slot(run.Id, run.Operations, []);
         }
         finally { _gate.Release(); }
     }
@@ -72,7 +72,7 @@ internal sealed class CertificateRenewalRunRepository(IHostEnvironment environme
             foreach (var id in run.Operations)
                 if (await operations.GetAsync(id, ct) is { } operation) outcomes.Add(operation);
             var pending = outcomes.Count(o => o.State is CertificateOperationState.Queued or CertificateOperationState.Running);
-            result.Add(new(run.Id, run.StartedAt, pending == 0 && run.CompletedAt is { } end ? outcomes.Select(o => o.CompletedAt ?? end).Append(end).Max() : null, true,
+            result.Add(new CertificateRenewalRunDto(run.Id, run.StartedAt, pending == 0 && run.CompletedAt is { } end ? outcomes.Select(o => o.CompletedAt ?? end).Append(end).Max() : null, true,
                 outcomes.Count(o => o.State == CertificateOperationState.Succeeded),
                 run.Rejected + (run.RejectedCertificates?.Length ?? 0) + outcomes.Count(o => o.State == CertificateOperationState.Failed), pending,
                 outcomes.Count(o => o.State == CertificateOperationState.Cancelled)));

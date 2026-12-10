@@ -529,8 +529,8 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
         lock (job.Gate)
         {
             if (job.Defaults.TryGetValue(code, out var automatic) && choices.Contains(automatic)) return automatic;
-            job.Issue = new(Guid.NewGuid(), code, source, destination, message, choices);
-            job.Decision = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            job.Issue = new FileOperationIssue(Guid.NewGuid(), code, source, destination, message, choices);
+            job.Decision = new TaskCompletionSource<FileOperationDecisionRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
             pending = job.Decision.Task;
             job.State = FileOperationState.WaitingForDecision;
         }
@@ -691,11 +691,11 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
         }
         public void Detail(string path, string outcome, string? message)
         {
-            lock (Gate) { if (Details.Count < 200) Details.Add(new(path, outcome, message)); else Truncated = true; }
+            lock (Gate) { if (Details.Count < 200) Details.Add(new FileOperationDetail(path, outcome, message)); else Truncated = true; }
         }
         public FileOperationDto Snapshot()
         {
-            lock (Gate) return new(Id, Request.Kind, State, Request.Items, CurrentPath, Bytes, TotalBytes,
+            lock (Gate) return new FileOperationDto(Id, Request.Kind, State, Request.Items, CurrentPath, Bytes, TotalBytes,
                 Processed, Skipped, Completed.ToArray(), Issue, Details.ToArray(), Truncated, CreatedAt, Request.RequestId, ++Revision);
         }
     }

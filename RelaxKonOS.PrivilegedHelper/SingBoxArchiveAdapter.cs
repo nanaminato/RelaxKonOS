@@ -45,7 +45,7 @@ internal sealed class SingBoxArchiveAdapter(string protectedRoot, RuntimeArchive
     private string Operations => Path.Combine(root, "operations");
     private string Versions => Path.Combine(root, "versions");
     private string Staging => Path.Combine(root, "staging");
-    private static readonly ProxyServerMaterial Empty = new(new(0, []), [], []);
+    private static readonly ProxyServerMaterial Empty = new(new ProxyServerConfiguration(0, []), [], []);
 
     public async Task PreflightAsync(RuntimeChangePlan plan, RuntimeArchiveState current, CancellationToken ct)
     {
@@ -98,7 +98,7 @@ internal sealed class SingBoxArchiveAdapter(string protectedRoot, RuntimeArchive
             identity = Hash(bytes);
             await WriteNewAsync(Path.Combine(operation, "previous.json"), bytes, ct);
         }
-        return new(service.Running, service.BootEnabled ?? false, identity, identity is null ? null : operationId, operationId);
+        return new RuntimeServiceSnapshot(service.Running, service.BootEnabled ?? false, identity, identity is null ? null : operationId, operationId);
     }
 
     public async Task<RuntimePreparedSwitch> PrepareAsync(Guid operationId, RuntimeChangePlan plan, RuntimeServiceSnapshot before, CancellationToken ct)
@@ -119,7 +119,7 @@ internal sealed class SingBoxArchiveAdapter(string protectedRoot, RuntimeArchive
         var rendered = Encoding.UTF8.GetBytes(SingBoxConfiguration.Render(current));
         await WriteNewAsync(candidate, rendered, ct);
         var build = await ValidateNativeAsync(binary, candidate, plan.Release, ct);
-        return new(new(operationId, plan.Release, build.Version, Hash(rendered), plan.Request.ExpectedCatalogRevision,
+        return new RuntimePreparedSwitch(new RuntimeStoredRevision(operationId, plan.Release, build.Version, Hash(rendered), plan.Request.ExpectedCatalogRevision,
             plan.Request.ExpectedTrustRevision), before.Running, before.BootEnabled);
     }
 
@@ -167,7 +167,7 @@ internal sealed class SingBoxArchiveAdapter(string protectedRoot, RuntimeArchive
         var healthy = service.Exists && service.Owned && service.BootEnabled.HasValue && SamePath(service.Executable, Binary(revision))
             && Hash(Encoding.UTF8.GetBytes(SingBoxConfiguration.Render(current))) == identity
             && (!service.Running || service.AppliedConfigurationIdentity == identity && await host.ListenersHealthyAsync(current.Configuration, ct));
-        return new(native.Version, identity, true, healthy, service.Running, service.BootEnabled ?? !pending.Prepared.BootEnabledAfterSwitch);
+        return new RuntimeActivationEvidence(native.Version, identity, true, healthy, service.Running, service.BootEnabled ?? !pending.Prepared.BootEnabledAfterSwitch);
     }
 
     public async Task ValidateRestoreAsync(RuntimePendingSwitch pending, CancellationToken ct)
@@ -220,7 +220,7 @@ internal sealed class SingBoxArchiveAdapter(string protectedRoot, RuntimeArchive
         var healthy = actual.Exists == registration.Exists && (!actual.Exists || actual.Owned && actual.BootEnabled.HasValue && pending.Previous is not null
             && SamePath(actual.Executable, Binary(pending.Previous)))
             && (!actual.Running || actual.AppliedConfigurationIdentity == hash && await host.ListenersHealthyAsync(current.Configuration, ct));
-        return new(native?.Version, hash, actual.Running, actual.BootEnabled ?? false, healthy, healthy);
+        return new RuntimeRestorationEvidence(native?.Version, hash, actual.Running, actual.BootEnabled ?? false, healthy, healthy);
     }
 
     public Task CleanupPreparationAsync(RuntimePendingSwitch pending, CancellationToken ct)

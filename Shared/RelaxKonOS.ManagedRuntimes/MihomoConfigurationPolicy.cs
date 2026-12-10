@@ -62,8 +62,8 @@ public static class MihomoConfigurationPolicy
         foreach (var key in new[] { "mixed-port", "port", "socks-port", "redir-port", "tproxy-port" })
         {
             var port = Port(root, key);
-            if (port > 0) listeners.Add(new(bind, port));
-            if (key == "tproxy-port" && port > 0) listeners.Add(new(bind, port, Udp: true));
+            if (port > 0) listeners.Add(new MihomoRuntimeListener(bind, port));
+            if (key == "tproxy-port" && port > 0) listeners.Add(new MihomoRuntimeListener(bind, port, Udp: true));
         }
         if (MihomoYaml.Get(root, "listeners") is { } extra && extra is not YamlSequenceNode { Children.Count: 0 })
             Fail("configuration_unsupported"); // Custom inbound protocols need their own listener/health adapter.
@@ -73,8 +73,8 @@ public static class MihomoConfigurationPolicy
             if (Flag(dns, "enable") && Text(dns, "listen") is { Length: > 0 } listen)
             {
                 if (!IPEndPoint.TryParse(listen, out var dnsEndpoint) || dnsEndpoint.Port == 0) Fail("configuration_unsupported");
-                listeners.Add(new(dnsEndpoint.Address.ToString(), dnsEndpoint.Port));
-                listeners.Add(new(dnsEndpoint.Address.ToString(), dnsEndpoint.Port, Udp: true));
+                listeners.Add(new MihomoRuntimeListener(dnsEndpoint.Address.ToString(), dnsEndpoint.Port));
+                listeners.Add(new MihomoRuntimeListener(dnsEndpoint.Address.ToString(), dnsEndpoint.Port, Udp: true));
             }
         }
         var network = Port(root, "redir-port") > 0 || Port(root, "tproxy-port") > 0;
@@ -109,7 +109,7 @@ public static class MihomoConfigurationPolicy
         var material = new MihomoPublishedRuntime(yaml, tags, endpoint.Port, secret, listeners.Distinct().ToArray(), network);
         MihomoRuntimeMaterial.Validate(material);
         if (resources.Count > 128) Fail("profile_resource_preparation_required");
-        return new(material, resources.Order(StringComparer.Ordinal).ToArray(), proxyProviders);
+        return new MihomoConfigurationDescription(material, resources.Order(StringComparer.Ordinal).ToArray(), proxyProviders);
     }
 
     public static void VerifyResources(MihomoConfigurationDescription description, string protectedData)

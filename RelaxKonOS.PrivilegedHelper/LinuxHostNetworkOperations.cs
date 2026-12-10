@@ -51,7 +51,7 @@ internal static class LinuxHostNetworkOperations
             {
                 if (!ValidCheckpoint(request.NetworkCheckpoint)) return Fail(PrivilegedProblemCode.InvalidRequest);
                 await CallAsync("CheckpointDestroy", "o", request.NetworkCheckpoint!);
-                return new(true);
+                return new PrivilegedOperationResult(true);
             }
             if (request.NetworkCheckpoint is not null || request.NetworkChange is not { } change || !HostNetworkValidation.IsValid(change))
                 return Fail(PrivilegedProblemCode.InvalidRequest);
@@ -75,7 +75,7 @@ internal static class LinuxHostNetworkOperations
                     "ipv4.ignore-auto-dns", change.AutomaticDns ? "no" : "yes",
                     "ipv4.dns", string.Join(",", change.DnsServers)]);
                 await RunAsync(Nmcli, ["--wait", "15", "device", "reapply", adapter.Name]);
-                return new(true, NetworkCheckpoint: checkpoint);
+                return new PrivilegedOperationResult(true, NetworkCheckpoint: checkpoint);
             }
             catch (IOException)
             {
@@ -100,7 +100,7 @@ internal static class LinuxHostNetworkOperations
 
     private static async Task<string> RunAsync(string executable, string[] arguments)
     {
-        using var process = new Process { StartInfo = new(executable) { UseShellExecute = false, CreateNoWindow = true,
+        using var process = new Process { StartInfo = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true } };
         TrustedProcessEnvironment.Apply(process.StartInfo);
         process.StartInfo.Environment["LC_ALL"] = "C";

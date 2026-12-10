@@ -22,7 +22,7 @@ public sealed class RuntimeTaskChangePlanningService(SingBoxRuntimeService runti
         var installation = await domain.InstallationAsync(ct);
         if (installation.Installation.RuntimeId != "sing-box")
             throw new TaskPlanningException("task.observation_identity_mismatch");
-        return await planner.PlanAsync(new(installation.Installation.HostId, subject), intent, ct);
+        return await planner.PlanAsync(new TaskPlanningContext(installation.Installation.HostId, subject), intent, ct);
     }
 
     private sealed class Domain(SingBoxRuntimeService runtime, RuntimeCatalogService catalogs) : IRuntimeTaskChangePlanner, IRuntimeTaskObservations

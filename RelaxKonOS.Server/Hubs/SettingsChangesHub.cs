@@ -31,7 +31,7 @@ public sealed class SettingsChangesHub(IWorkspaceRepository workspaces, Settings
         if (!Guid.TryParse(subject, out var userId) || workspaces.FindById(workspaceId) is not { } workspace || workspace.UserId != userId)
             throw new HubException("settings.workspace_unavailable");
         var device = Guid.TryParse(Context.User?.FindFirst("device_id")?.Value, out var id) ? id : (Guid?)null;
-        subscriptions.Connections[Context.ConnectionId] = new(userId, workspaceId, device);
+        subscriptions.Connections[Context.ConnectionId] = new SettingsSubscriptions.Subscription(userId, workspaceId, device);
         subscriptions.Initial[Context.ConnectionId] = 0;
         subscriptions.Signal();
         return Task.CompletedTask;
@@ -80,7 +80,7 @@ public sealed class SettingsChangesBroadcastService(SettingsSubscriptions subscr
                         if (scopeId is not { } scope) continue;
                         var entry = registry.Find(sub.UserId, definition.Scope, scope, definition.Path, definition.Name);
                         if (entry is not null)
-                            await DeliverAsync(id, sub, new(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Revision, entry.AppliedRevision), stoppingToken);
+                            await DeliverAsync(id, sub, new RegistrySettingsChanged(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Revision, entry.AppliedRevision), stoppingToken);
                     }
                 }
                 foreach (var key in _pending.Keys.ToArray())
@@ -102,7 +102,7 @@ public sealed class SettingsChangesBroadcastService(SettingsSubscriptions subscr
         try
         {
             if (change.Scope == RegistryScope.Workspace && change.Path == WorkspaceConfigurationRegistry.DesktopPath)
-                await hub.Clients.Client(id).OnWorkspaceSettingsChanged(new(change.ScopeId, change.Revision, change.PersistedRevision));
+                await hub.Clients.Client(id).OnWorkspaceSettingsChanged(new WorkspaceSettingsChanged(change.ScopeId, change.Revision, change.PersistedRevision));
             else await hub.Clients.Client(id).OnRegistrySettingsChanged(change);
             _delivered[key] = change;
         }

@@ -31,12 +31,12 @@ internal static class ModulePackageReleaseDirectory
             var rid = m.Rid == context.Rid;
             var api = ModulePackageVerifier.SupportsHostApi(m, context.HostApiVersion);
             List<ServerModuleBlocker> blockers = [new("module-package-artifact-verification-required", moduleId)];
-            if (revoked) blockers.Add(new("module-package-release-revoked", moduleId));
-            if (!rid) blockers.Add(new("module-package-rid-mismatch", moduleId));
-            if (!api) blockers.Add(new("module-package-host-api-incompatible", moduleId));
-            if (ServerModules.ConflictsWithBundledModule(m)) blockers.Add(new(ServerModules.PackageModuleIdConflict, moduleId));
-            if (!InstalledModuleInstaller.HasRequiredRuntimeFiles(m)) blockers.Add(new(InstalledModuleInstaller.MissingDatabaseRuntimeFiles, moduleId));
-            if (m.Dependencies.Length > 0) blockers.Add(new("module-package-dependency-verification-required", moduleId));
+            if (revoked) blockers.Add(new ServerModuleBlocker("module-package-release-revoked", moduleId));
+            if (!rid) blockers.Add(new ServerModuleBlocker("module-package-rid-mismatch", moduleId));
+            if (!api) blockers.Add(new ServerModuleBlocker("module-package-host-api-incompatible", moduleId));
+            if (ServerModules.ConflictsWithBundledModule(m)) blockers.Add(new ServerModuleBlocker(ServerModules.PackageModuleIdConflict, moduleId));
+            if (!InstalledModuleInstaller.HasRequiredRuntimeFiles(m)) blockers.Add(new ServerModuleBlocker(InstalledModuleInstaller.MissingDatabaseRuntimeFiles, moduleId));
+            if (m.Dependencies.Length > 0) blockers.Add(new ServerModuleBlocker("module-package-dependency-verification-required", moduleId));
             return new ServerModuleReleaseDto(m.ReleaseId, moduleId, m.Version, m.Rid, m.PublisherId, m.Purpose,
                 release.ManifestSha256, release.ArchiveSha256, release.ArchiveBytes, m.HostApiMinimum, m.HostApiMaximumExclusive,
                 m.BuildId, m.SourceCommit, m.Dependencies.Select(d => new ServerModuleReleaseDependencyDto(d.ModuleId,
@@ -46,8 +46,8 @@ internal static class ModulePackageReleaseDirectory
         var reason = modules.IsInstalled(host.ContentRootPath, moduleId) ? "module-package-actions-unsupported"
             : modules.KnownModuleIds.Contains(moduleId) ? "module-packaging-bundled"
             : "module-package-installer-api-unavailable";
-        return new(context.ServiceId, moduleId, sourceId, document.Revision, verified.Catalog.Sequence, verified.PayloadSha256,
+        return new ServerModuleReleasePageDto(context.ServiceId, moduleId, sourceId, document.Revision, verified.Catalog.Sequence, verified.PayloadSha256,
             verified.Catalog.IssuedAt, verified.Catalog.ExpiresAt, now, context.Rid, context.HostApiVersion, "signed-catalog", false,
-            [new(reason, moduleId)], items, offset + items.Length < candidates.Length ? offset + items.Length : null);
+            [new ServerModuleBlocker(reason, moduleId)], items, offset + items.Length < candidates.Length ? offset + items.Length : null);
     }
 }

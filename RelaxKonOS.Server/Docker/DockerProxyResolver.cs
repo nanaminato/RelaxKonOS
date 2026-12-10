@@ -88,7 +88,7 @@ public sealed class DockerProxyResolver(IDockerProxySettingsRepository settings,
                 ManagedProxyEndpoint = managedEndpoint, ManagedProxyAvailable = managedAvailable, NoProxy = noProxy,
             };
 
-        return new(true, saved.Source, httpProxy, httpsProxy, noProxy, saved.ApplyToBuild, saved.ApplyToEngine, saved.ApplyToImageTags, saved.ApplyToRuntimeDownloads,
+        return new DockerProxyResolution(true, saved.Source, httpProxy, httpsProxy, noProxy, saved.ApplyToBuild, saved.ApplyToEngine, saved.ApplyToImageTags, saved.ApplyToRuntimeDownloads,
             managedEndpoint, managedAvailable, "");
     }
 

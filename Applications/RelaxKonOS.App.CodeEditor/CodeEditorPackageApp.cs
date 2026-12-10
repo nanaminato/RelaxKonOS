@@ -115,12 +115,12 @@ public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternal
         ServerFilePickerFilter SourceFilter() => new(Label("code_editor.source_file_filter"),
             CodeEditorFileTypes.SupportedExtensions.Select(extension => $"*{extension}")
                 .Concat(CodeEditorFileTypes.SupportedFileNames).ToArray());
-        model.RequestFileAsync = () => PickAsync(new(Label("code_editor.open_remote_file"), ServerFilePickerMode.OpenFile,
-            [SourceFilter(), new(Label("code_editor.preview.image_filter"),
+        model.RequestFileAsync = () => PickAsync(new ServerFilePickerOptions(Label("code_editor.open_remote_file"), ServerFilePickerMode.OpenFile,
+            [SourceFilter(), new ServerFilePickerFilter(Label("code_editor.preview.image_filter"),
                 ImageDecoder.SupportedExtensions.Select(extension => $"*{extension}").ToArray()),
-                new(Label("code_editor.preview.all_files"), ["*"])]));
-        model.RequestFolderAsync = () => PickAsync(new(Label("code_editor.open_remote_folder"), ServerFilePickerMode.SelectFolder));
-        model.RequestSavePathAsync = name => PickAsync(new(Label("code_editor.save_remote_file"),
+                new ServerFilePickerFilter(Label("code_editor.preview.all_files"), ["*"])]));
+        model.RequestFolderAsync = () => PickAsync(new ServerFilePickerOptions(Label("code_editor.open_remote_folder"), ServerFilePickerMode.SelectFolder));
+        model.RequestSavePathAsync = name => PickAsync(new ServerFilePickerOptions(Label("code_editor.save_remote_file"),
             ServerFilePickerMode.SaveFile, [SourceFilter()], name));
         model.RequestDeleteEntryAsync = file => owner.ConfirmAsync(Label("code_editor.context.delete"),
             Format("code_editor.context.delete_confirm", file), Label("code_editor.context.delete"));

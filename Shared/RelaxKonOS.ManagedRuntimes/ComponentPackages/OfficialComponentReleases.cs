@@ -76,7 +76,7 @@ public sealed class OfficialComponentReleases
         };
         var url = component == ComponentIds.Nginx ? "https://nginx.org/download/" + file
             : $"https://github.com/{Repository(component)}/releases/download/{version}/{file}";
-        return new(version, rid, url, file, format);
+        return new ComponentDownloadRelease(version, rid, url, file, format);
     }
     public static ComponentDownloadRelease[] ParseNginx(string html, string rid) =>
         Regex.Matches(html, @"(?:https://nginx\.org)?/download/nginx-([0-9]+\.[0-9]+\.[0-9]+)\.zip(?=[""'])")

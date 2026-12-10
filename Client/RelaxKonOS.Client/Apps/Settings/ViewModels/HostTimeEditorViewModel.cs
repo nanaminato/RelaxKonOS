@@ -135,7 +135,7 @@ public sealed partial class HostTimeEditorViewModel : ObservableObject, IDisposa
         if (plan is null || plan.ExpiresAt <= DateTimeOffset.UtcNow)
         {
             plan = await _service.PreviewAsync(connection,
-                new(_snapshot!.Value.Revision, Guid.NewGuid().ToString("N"), new(SelectedZone!)), ct);
+                new TimeZonePreviewRequest(_snapshot!.Value.Revision, Guid.NewGuid().ToString("N"), new TimeZoneChange(SelectedZone!)), ct);
             ct.ThrowIfCancellationRequested();
             if (!_service.IsCurrent(connection)) throw new InvalidOperationException("settings.connection_changed");
             _plan = plan;
@@ -229,7 +229,7 @@ public sealed partial class HostTimeEditorViewModel : ObservableObject, IDisposa
     private void OnSessionChanged(object? sender, AuthSessionStateChangedEventArgs args) => Dispatcher.UIThread.Post(() =>
     {
         if (_disposed || _connection is null || _service.IsCurrent(_connection)) return;
-        _lifetime.Cancel(); _lifetime.Dispose(); _lifetime = new();
+        _lifetime.Cancel(); _lifetime.Dispose(); _lifetime = new CancellationTokenSource();
         _connection = null; _snapshot = null; _plan = null; _completedOperation = null; _submitted = false;
         CurrentZone = ""; AvailableZones = Array.Empty<string>(); SelectedZone = null; TargetText = ""; ProblemCode = "";
         SetStatus("settings.host_time.load_prompt"); UpdateCommands();

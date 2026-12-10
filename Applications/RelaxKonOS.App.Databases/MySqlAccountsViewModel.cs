@@ -52,9 +52,9 @@ public sealed partial class MySqlViewModel
         try
         {
             if (ConfirmAccountAsync is null || !await ConfirmAccountAsync(action, account) || invalid) return;
-            if (reference is { } id && !await StageAccountSecretAsync(new(id, instance, secret!))) return;
+            if (reference is { } id && !await StageAccountSecretAsync(new PostgreSqlCredentialRequest(id, instance, secret!))) return;
             if (invalid || !connection.IsCurrent) return;
-            submission = new(true, action, snapshot.Revision, Account: account);
+            submission = new MySqlRequest(true, action, snapshot.Revision, Account: account);
             submissionTask = AccountInstallation;
             await SendAsync();
         }

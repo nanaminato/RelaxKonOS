@@ -32,7 +32,7 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
             var saved = await ReadAsync(ct);
             if (saved is not null)
             {
-                var result = await windowsRuntime.ExecuteAsync(new(ManagedRuntime.Frps, ManagedRuntimeAction.Status), ct);
+                var result = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frps, ManagedRuntimeAction.Status), ct);
                 _state = result.Success ? result.ComponentProcess?.Running == true ? ManagedFrpsState.Running : ManagedFrpsState.Stopped : ManagedFrpsState.Failed;
                 _problemCode = result.Success ? "" : ManagedRuntimeOperations.Problem(result);
                 _startedAt = result.ComponentProcess?.StartedAt;
@@ -90,12 +90,12 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
             if (config is null) return await CompleteAsync(actorUserId, "frps.start", false, "tunnel.frps_not_configured", ct);
             if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
             {
-                var observed = await windowsRuntime.ExecuteAsync(new(ManagedRuntime.Frps, ManagedRuntimeAction.Status), ct);
+                var observed = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frps, ManagedRuntimeAction.Status), ct);
                 if (observed.Success && observed.ComponentProcess?.Running == true)
                 {
                     _state = ManagedFrpsState.Running; _startedAt = observed.ComponentProcess.StartedAt;
                     _appliedRevision = long.TryParse(observed.ComponentProcess.AppliedIdentity, out var proof) ? proof : null;
-                    return _appliedRevision == config.Revision ? new(true, TunnelConnectionState.Connected)
+                    return _appliedRevision == config.Revision ? new TunnelOperationResultDto(true, TunnelConnectionState.Connected)
                         : await CompleteAsync(actorUserId, "frps.start", false, "tunnel.frps_restart_required", ct);
                 }
             }
@@ -110,7 +110,7 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
                     config.VhostHttpPort, config.VhostHttpsPort, config.ForceTls, _protector.Unprotect(config.ProtectedToken!),
                     config.DashboardEnabled, config.DashboardAddress, config.DashboardPort, config.DashboardUser,
                     config.ProtectedDashboardPassword is null ? null : _protector.Unprotect(config.ProtectedDashboardPassword));
-                var result = await windowsRuntime.ExecuteAsync(new(ManagedRuntime.Frps, ManagedRuntimeAction.Start, runtime.Version, Server: request, AppliedIdentity: config.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)), ct);
+                var result = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frps, ManagedRuntimeAction.Start, runtime.Version, Server: request, AppliedIdentity: config.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)), ct);
                 _state = result.Success ? ManagedFrpsState.Running : ManagedFrpsState.Failed;
                 if (result.Success) _appliedRevision = config.Revision;
                 _startedAt = result.ComponentProcess?.StartedAt;
@@ -131,7 +131,7 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
         {
             if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
             {
-                var stopped = await windowsRuntime.ExecuteAsync(new(ManagedRuntime.Frps, ManagedRuntimeAction.Stop), ct);
+                var stopped = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frps, ManagedRuntimeAction.Stop), ct);
                 if (!stopped.Success) return await CompleteAsync(actorUserId, "frps.stop", false, ManagedRuntimeOperations.Problem(stopped), ct);
             }
             _state = (await ReadAsync(ct)) is null ? ManagedFrpsState.NotConfigured : ManagedFrpsState.Stopped;
@@ -143,8 +143,8 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
 
     public async Task<IReadOnlyList<TunnelLogEntryDto>> GetLogsAsync(CancellationToken ct)
     {
-        var result = await windowsRuntime.ExecuteAsync(new(ManagedRuntime.Frps, ManagedRuntimeAction.Status), ct);
-        return result.Success ? result.ComponentProcess?.Logs ?? [] : [new(DateTimeOffset.UtcNow, "error", ManagedRuntimeOperations.Problem(result))];
+        var result = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frps, ManagedRuntimeAction.Status), ct);
+        return result.Success ? result.ComponentProcess?.Logs ?? [] : [new TunnelLogEntryDto(DateTimeOffset.UtcNow, "error", ManagedRuntimeOperations.Problem(result))];
     }
     private async Task<TunnelOperationResultDto> CompleteAsync(string actor, string action, bool succeeded, string code, CancellationToken ct)
     {
@@ -158,7 +158,7 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
         var state = succeeded ? action == "frps.stop" ? TunnelConnectionState.Disconnected : TunnelConnectionState.Connected
             : code == "tunnel.frps_restart_required" ? TunnelConnectionState.SavedNotApplied
             : _state == ManagedFrpsState.Unknown ? TunnelConnectionState.Unknown : _state == ManagedFrpsState.RuntimeUnavailable ? TunnelConnectionState.RuntimeUnavailable : TunnelConnectionState.Disconnected;
-        return new(succeeded, state, code);
+        return new TunnelOperationResultDto(succeeded, state, code);
     }
     private async Task AuditAsync(string actor, string action, string result, string code, CancellationToken ct) { using var scope = scopes.CreateScope(); await scope.ServiceProvider.GetRequiredService<ITunnelAudit>().RecordAsync(actor, action, null, result, code, ct); }
     private static string? Validate(UpdateManagedFrpsConfigurationRequest r, StoredConfiguration? previous)
@@ -185,8 +185,8 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
         // Runtime state and applied proof come from the independent OS service, never a cached PID.
         var state = c is not null && _state == ManagedFrpsState.NotConfigured ? ManagedFrpsState.Unknown : _state;
         return c is null
-            ? new("0.0.0.0", 7000, [], null, null, false, false, false, "127.0.0.1", null, null, false, state, 0, null, _problemCode, _startedAt)
-            : new(c.BindAddress, c.BindPort, c.AllowPorts, c.VhostHttpPort, c.VhostHttpsPort, c.ForceTls, !string.IsNullOrEmpty(c.ProtectedToken), c.DashboardEnabled, c.DashboardAddress, c.DashboardPort, c.DashboardUser, !string.IsNullOrEmpty(c.ProtectedDashboardPassword), state, c.Revision, state is ManagedFrpsState.Running or ManagedFrpsState.Starting ? _appliedRevision : null, _problemCode, _startedAt, !string.IsNullOrEmpty(c.ProtectedToken) ? _protector.Unprotect(c.ProtectedToken) : null, !string.IsNullOrEmpty(c.ProtectedDashboardPassword) ? _protector.Unprotect(c.ProtectedDashboardPassword) : null);
+            ? new ManagedFrpsConfigurationDto("0.0.0.0", 7000, [], null, null, false, false, false, "127.0.0.1", null, null, false, state, 0, null, _problemCode, _startedAt)
+            : new ManagedFrpsConfigurationDto(c.BindAddress, c.BindPort, c.AllowPorts, c.VhostHttpPort, c.VhostHttpsPort, c.ForceTls, !string.IsNullOrEmpty(c.ProtectedToken), c.DashboardEnabled, c.DashboardAddress, c.DashboardPort, c.DashboardUser, !string.IsNullOrEmpty(c.ProtectedDashboardPassword), state, c.Revision, state is ManagedFrpsState.Running or ManagedFrpsState.Starting ? _appliedRevision : null, _problemCode, _startedAt, !string.IsNullOrEmpty(c.ProtectedToken) ? _protector.Unprotect(c.ProtectedToken) : null, !string.IsNullOrEmpty(c.ProtectedDashboardPassword) ? _protector.Unprotect(c.ProtectedDashboardPassword) : null);
     }
     private static void SetPrivateDirectory(string path) { if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
     private static void SetPrivateFile(string path) { if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); }

@@ -22,7 +22,7 @@ internal sealed class TailscaleWindowsInventory(TailscaleWindowsInventory.IBacke
     internal static TailscaleWindowsInventory Create()
     {
         if (!OperatingSystem.IsWindows()) throw new RuntimePolicyException(ComponentProblemCodes.PlatformUnsupported);
-        return new(new Native());
+        return new TailscaleWindowsInventory(new Native());
     }
     internal IReadOnlyList<Product> Read(CancellationToken ct)
     {
@@ -46,7 +46,7 @@ internal sealed class TailscaleWindowsInventory(TailscaleWindowsInventory.IBacke
             if (state is not ("1" or "5")) throw Unavailable();
             var name = Property(item,state == "5" ? "InstalledProductName" : "ProductName");
             if (!string.Equals(name,"Tailscale",StringComparison.OrdinalIgnoreCase)) continue;
-            products.Add(new(item.ProductCode,item.Context,state == "1",state == "5" ? Property(item,"VersionString") : null,
+            products.Add(new Product(item.ProductCode,item.Context,state == "1",state == "5" ? Property(item,"VersionString") : null,
                 state == "5" ? Property(item,"Publisher") : null));
         }
         throw Unavailable();
@@ -67,7 +67,7 @@ internal sealed class TailscaleWindowsInventory(TailscaleWindowsInventory.IBacke
             if (result == 259) return null;
             RequireNative(result);
             if (size > 256) throw Unavailable();
-            return new(product.ToString(),context,sid.Length == 0 ? null : sid.ToString());
+            return new Instance(product.ToString(),context,sid.Length == 0 ? null : sid.ToString());
         }
         public string Property(Instance item,string name)
         {

@@ -100,8 +100,8 @@ internal static class LinuxMihomoProbeWitness
                     : await CaptureAsync(fileSystem, id, owner);
                 WriteNew(path, dispatch);
                 LinuxDirectorySync.Flush(parent);
-                return hosted ? new(true, MihomoProbeHost: new(id, dispatch.BootId, dispatch.InvocationId,
-                    dispatch.Pid, dispatch.StartTicks)) : new(true);
+                return hosted ? new PrivilegedOperationResult(true, MihomoProbeHost: new MihomoProbeHostIdentity(id, dispatch.BootId, dispatch.InvocationId,
+                    dispatch.Pid, dispatch.StartTicks)) : new PrivilegedOperationResult(true);
             }
 
             RequireProtected(fileSystem, Root, directory: true, mode: PrivateDirectory);
@@ -140,7 +140,7 @@ internal static class LinuxMihomoProbeWitness
                     && (!Guid.TryParseExact(state.GetValueOrDefault("InvocationID"), "N", out var replacement) || replacement == Guid.Empty))
                     return Unknown();
             }
-            return new(true, MihomoProbeExit: new(id, registered.BootId, registered.InvocationId, registered.Pid,
+            return new PrivilegedOperationResult(true, MihomoProbeExit: new MihomoProbeExitWitness(id, registered.BootId, registered.InvocationId, registered.Pid,
                 registered.StartTicks, registered.StartedAt, terminal.ExitedAt));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
@@ -246,7 +246,7 @@ internal static class LinuxMihomoProbeWitness
         if (state.Count != observed.Count || state.Any(field => observed.GetValueOrDefault(field.Key) != field.Value)
             || MihomoVersionWorker.ReadStartTicks(pid) != ticks || fileSystem.Stat(scope) != scopeStatus)
             throw new IOException("The original version worker changed during registration.");
-        return new(id, owner, LinuxMihomoTunCheckpoint.BootId(), invocation, pid, ticks.Value, started, group, scopeStatus.Inode, scopeStatus.MountId);
+        return new Dispatch(id, owner, LinuxMihomoTunCheckpoint.BootId(), invocation, pid, ticks.Value, started, group, scopeStatus.Inode, scopeStatus.MountId);
     }
 
     private static async Task<Dictionary<string, string>> ReadStateAsync(Guid id)

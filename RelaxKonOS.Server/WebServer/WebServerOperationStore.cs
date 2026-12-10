@@ -57,7 +57,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         _path = LedgerPath(environment);
         _journal = journal;
         _logger = logger;
-        _workOwner = new(leases, ServerModules.WebServerId);
+        _workOwner = new ResidentBackgroundWorkOwner(leases, ServerModules.WebServerId);
         _nativeOperations = nativeOperations;
         _metadata = metadata;
     }
@@ -149,7 +149,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
             {
                 var existing = _operations[existingId];
                 return string.Equals(existing.Actor, actor, StringComparison.Ordinal) ? existing.ToDto()
-                    : new(Guid.Empty, instanceId, kind, WebServerOperationState.Failed, "validation",
+                    : new WebServerOperationDto(Guid.Empty, instanceId, kind, WebServerOperationState.Failed, "validation",
                         "webserver.idempotency_conflict", null, null, DateTimeOffset.UtcNow);
             }
 
@@ -159,7 +159,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
                     || operation.Stage is DirectReloadDispatchStage or DirectReloadConfirmedStage
                     || operation.Stage is NativeLifecycleDispatchStage or NativeLifecycleConfirmedStage
                     || operation is { WebRoot: not null, State: WebServerOperationState.Running })))
-                return new(Guid.Empty, instanceId, kind, WebServerOperationState.Failed, "validation",
+                return new WebServerOperationDto(Guid.Empty, instanceId, kind, WebServerOperationState.Failed, "validation",
                     NativeRecoveryRequired, null, null, DateTimeOffset.UtcNow);
 
             work.Token.ThrowIfCancellationRequested();
@@ -260,7 +260,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
                 if (result.ProblemCode != NginxWebServerManager.UnverifiedSiteReload)
                 {
                     state = WebServerOperationState.Cancelled;
-                    result = new("webserver.operation_cancelled", result.SnapshotId);
+                    result = new WebServerOperationResult("webserver.operation_cancelled", result.SnapshotId);
                 }
             }
             if (await CompleteAsync(operationId, state, result.ProblemCode, result.SnapshotId))

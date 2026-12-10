@@ -35,12 +35,12 @@ public static class PostgreSqlObservation
     public static PostgreSqlObservationSnapshot Capture(PostgreSqlState state, IPostgreSqlBackupLedger ledger)
     {
         if (state.BackupSchedule is not { } policy || state.InstanceId is not { } instance)
-            return new(state, null, null, null);
+            return new PostgreSqlObservationSnapshot(state, null, null, null);
         if (state.PendingMaintenance?.Action == PostgreSqlMaintenanceAction.ScheduledBackup && state.PendingOperationId is { } pending)
-            return new(state, ledger.ReadOperation(pending), null, null);
+            return new PostgreSqlObservationSnapshot(state, ledger.ReadOperation(pending), null, null);
 
         var request = PostgreSqlBackupSchedulePolicy.Request(instance, policy);
-        return new(state, null, ledger.FindScheduledOperation(request, PostgreSqlBackupSchedulePolicy.Key(policy)),
+        return new PostgreSqlObservationSnapshot(state, null, ledger.FindScheduledOperation(request, PostgreSqlBackupSchedulePolicy.Key(policy)),
             policy.LastOperationId is { } last ? ledger.ReadOperation(last) : null);
     }
 }

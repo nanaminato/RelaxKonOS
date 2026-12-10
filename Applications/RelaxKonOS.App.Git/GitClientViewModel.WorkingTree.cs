@@ -247,7 +247,7 @@ public sealed partial class GitClientViewModel
             var succeeded = true;
             foreach (var remote in remotes)
             {
-                var result = await FetchWithCredentialsAsync(new(remote.Name));
+                var result = await FetchWithCredentialsAsync(new GitFetchRequest(remote.Name));
                 if (result.Success) continue;
                 succeeded = false;
                 await NotifyAsync(FormatLabel("git.vm.failed_format", result.Message));
@@ -419,7 +419,7 @@ public sealed partial class GitClientViewModel
         void Replace(ObservableCollection<GitEditorChangeItem> target, IEnumerable<GitFileChangeDto> files)
         {
             target.Clear();
-            foreach (var file in files) target.Add(new(file, Changes.FirstOrDefault(item => item.Path == file.Path)));
+            foreach (var file in files) target.Add(new GitEditorChangeItem(file, Changes.FirstOrDefault(item => item.Path == file.Path)));
         }
         Replace(EditorStagedFiles, StagedFiles);
         Replace(EditorUnstagedFiles, UnstagedFiles);

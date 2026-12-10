@@ -112,7 +112,7 @@ internal static partial class SquidOperations
             case SquidAccountAction.Create:
                 if (index >= 0) return Failure("squid.accounts.exists", PrivilegedProblemCode.InvalidRequest);
                 if (accounts.Count >= 64) return Failure("squid.accounts.limit", PrivilegedProblemCode.InvalidRequest);
-                accounts.Add(new(request.Username, true, HashPassword(request.Password!)));
+                accounts.Add(new AccountSecret(request.Username, true, HashPassword(request.Password!)));
                 break;
             case SquidAccountAction.SetPassword:
                 if (index < 0) return Failure("squid.accounts.not_found", PrivilegedProblemCode.InvalidRequest);
@@ -183,7 +183,7 @@ internal static partial class SquidOperations
             File.Move(passwordStage, PasswordPath, true);
             File.Move(jsonStage, AccountsPath, true);
             var reload = wasRunning ? await RunAsync(Systemctl, ["reload", "squid.service"]) : new PrivilegedOperationResult(true);
-            if (reload.Success) { File.Delete(PendingPath); return new(true); }
+            if (reload.Success) { File.Delete(PendingPath); return new PrivilegedOperationResult(true); }
             await RestoreAccountFileAsync(AccountsPath, originalJson, false);
             await RestoreAccountFileAsync(PasswordPath, originalPasswords, true);
             var restored = (await RunAsync(Systemctl, ["reload", "squid.service"])).Success

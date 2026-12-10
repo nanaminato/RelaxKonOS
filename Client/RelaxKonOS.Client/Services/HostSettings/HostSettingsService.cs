@@ -44,7 +44,7 @@ public abstract class HostSettingsService(HttpClient http, IAuthSession session)
         if (session.State != AuthSessionState.Authenticated || session.ServiceId is not { } serviceId
             || session.CurrentSession is not { } login || session.CurrentUser is not { } user)
             throw Problem(401, "settings.unauthenticated");
-        return new(serviceId, login.Id, user.Id);
+        return new HostSettingsConnection(serviceId, login.Id, user.Id);
     }
 
     public bool IsCurrent(HostSettingsConnection connection) => session.State == AuthSessionState.Authenticated

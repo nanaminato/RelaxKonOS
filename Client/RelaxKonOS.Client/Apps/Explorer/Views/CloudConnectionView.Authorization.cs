@@ -57,7 +57,7 @@ public partial class CloudConnectionView
             }
             // Finish a bounded start even if the view closes, so the resulting session can be cancelled.
             using var startTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var session = await client.StartCloudAuthorizationAsync(new(protocol, name, EnableWrites.IsChecked == true, _editing), startTimeout.Token);
+            var session = await client.StartCloudAuthorizationAsync(new CloudAuthorizationStartRequest(protocol, name, EnableWrites.IsChecked == true, _editing), startTimeout.Token);
             if (source.IsCancellationRequested)
             {
                 await CancelSessionQuietlyAsync(client, session.Id);

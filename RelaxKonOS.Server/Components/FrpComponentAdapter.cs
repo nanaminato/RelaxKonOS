@@ -32,9 +32,9 @@ public sealed class FrpComponentAdapter(string componentId, IRuntimeManager runt
 
     public async Task<ComponentStateView> StateAsync(CancellationToken ct)
     {
-        var trusted = await helper.ExecuteAsync(new(PrivilegedOperationKind.FrpArchiveCatalog), ct);
+        var trusted = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.FrpArchiveCatalog), ct);
         if (!trusted.Success || trusted.PinnedArchives is null)
-            return new(ComponentId, null, Modes, [ComponentProblemCodes.StateUnavailable]);
+            return new ComponentStateView(ComponentId, null, Modes, [ComponentProblemCodes.StateUnavailable]);
         var pins = Pins.Where(pin => trusted.PinnedArchives.Any(allowed => allowed.Version == pin.Version && allowed.Rid == pin.Rid
             && allowed.Sha256 == pin.Sha256 && allowed.SourceUri == pin.SourceUri && allowed.Format == pin.Format
             && pin.MaximumBytes > 0 && pin.MaximumBytes <= allowed.MaximumBytes)).ToArray();
@@ -47,10 +47,10 @@ public sealed class FrpComponentAdapter(string componentId, IRuntimeManager runt
         var ready = client.State == TunnelRuntimeState.Available && server.State == TunnelRuntimeState.Available
             && client.IntegrityVerified && server.IntegrityVerified && client.Version == server.Version;
         var ownership = ready ? RuntimeOwnership.Managed : absent ? RuntimeOwnership.Absent : RuntimeOwnership.Unknown;
-        return new(ComponentId, new(ComponentId, Environment.MachineName,
+        return new ComponentStateView(ComponentId, new ComponentState(ComponentId, Environment.MachineName,
             ComponentRevision.Of(client.Version, client.State.ToString(), server.Version, server.State.ToString(),
                 client.IntegrityVerified.ToString(), server.IntegrityVerified.ToString()), ownership, ComponentSourceMode.ManagedArchive,
-            new(ComponentPlatforms.Name, RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(), null, null,
+            new RuntimeTarget(ComponentPlatforms.Name, RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(), null, null,
                 RuntimeInstallMode.Archive, OperatingSystem.IsWindows() ? "scm" : "systemd"), selected.Version, !ready && !absent),
             Modes, [], pins, pinRevision);
     }
@@ -58,7 +58,7 @@ public sealed class FrpComponentAdapter(string componentId, IRuntimeManager runt
     {
         if (request.ComponentId != ComponentId) throw new ComponentLifecycleException(ComponentProblemCodes.UnknownComponent);
         var view = await StateAsync(ct);
-        if (view.State is not { } state) return new(null, null, null, view.Problems, []);
+        if (view.State is not { } state) return new ComponentPlanResult(null, null, null, view.Problems, []);
         var problems = new List<string>();
         if (request.HostId != state.HostId || string.IsNullOrWhiteSpace(request.IdempotencyKey)) problems.Add(ComponentProblemCodes.RequestInvalid);
         if (request.Mode != ComponentSourceMode.ManagedArchive) problems.Add(ComponentProblemCodes.SourceModeUnsupported);
@@ -80,7 +80,7 @@ public sealed class FrpComponentAdapter(string componentId, IRuntimeManager runt
         {
             if (request.SourceId is not null || request.ReleaseId is not null || request.RequestedVersion is not null
                 || request.ExpectedTrustRevision != 0 || !request.KeepData) problems.Add(ComponentProblemCodes.RequestInvalid);
-            return new(request, state, new(ComponentSourceMode.ManagedArchive, null, null), problems, []);
+            return new ComponentPlanResult(request, state, new ComponentFrozenTarget(ComponentSourceMode.ManagedArchive, null, null), problems, []);
         }
         if (request.ExpectedTrustRevision != 0 || !request.KeepData
             || request.ReleaseId is not null && request.SourceId != "host-pins") problems.Add(ComponentProblemCodes.RequestInvalid);
@@ -91,7 +91,7 @@ public sealed class FrpComponentAdapter(string componentId, IRuntimeManager runt
             && (!Version.TryParse(pin.Version.TrimStart('v'), out var target)
                 || !Version.TryParse(state.ActiveVersion?.TrimStart('v'), out var active) || target <= active))
             problems.Add(ComponentProblemCodes.PackageNoUpdate);
-        return new(request, state, pin is null ? null : ComponentFrozenTarget.FromPin(pin), problems, []);
+        return new ComponentPlanResult(request, state, pin is null ? null : ComponentFrozenTarget.FromPin(pin), problems, []);
     }
     public Task<ComponentExecutionResult> ExecuteAsync(ComponentExecuteRequest request, CancellationToken ct) =>
         Task.FromResult(new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Refused,

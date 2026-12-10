@@ -72,7 +72,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         {
             var runs = await _client.ListRenewalRunsAsync();
             RenewalRuns.Clear();
-            foreach (var run in runs) RenewalRuns.Add(new(run, _language));
+            foreach (var run in runs) RenewalRuns.Add(new CertificateRenewalRunRow(run, _language));
             RenewalRunsStatus = runs.Count == 0 ? Status("certificates.renewal.empty") : default;
         }
         catch (Exception) { RenewalRunsStatus = Status("certificates.error.request_failed"); }

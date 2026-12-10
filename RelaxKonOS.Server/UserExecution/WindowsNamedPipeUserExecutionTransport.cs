@@ -52,7 +52,7 @@ public sealed class WindowsNamedPipeUserExecutionTransport(PrivilegedHelperOptio
         {
             pipe.Dispose();
             if (exception is not UserExecutionException)
-                Complete(request, new(false, Error: "Terminal Helper connection failed.",
+                Complete(request, new UserExecutionResult(false, Error: "Terminal Helper connection failed.",
                     ProblemCode: exception is OperationCanceledException ? UserExecutionProblemCode.TimedOut
                         : UserExecutionProblemCode.HelperUnavailable));
             if (mayHaveStarted && exception is not UserExecutionException)
@@ -82,7 +82,7 @@ public sealed class WindowsNamedPipeUserExecutionTransport(PrivilegedHelperOptio
         if (!WriteSecurityAudit(request, null, ObservabilityOutcome.Started))
         {
             logger.LogError("Windows user-execution operation was not started because security audit persistence is unavailable. Operation={Operation}", request.Operation);
-            return new(false, Error: "security audit is unavailable", ProblemCode: UserExecutionProblemCode.HelperUnavailable);
+            return new UserExecutionResult(false, Error: "security audit is unavailable", ProblemCode: UserExecutionProblemCode.HelperUnavailable);
         }
         if (!OperatingSystem.IsWindows())
             return Complete(request, Unavailable(UserExecutionProblemCode.UnsupportedPlatform));
@@ -100,7 +100,7 @@ public sealed class WindowsNamedPipeUserExecutionTransport(PrivilegedHelperOptio
             await pipe.ConnectAsync(setupDeadline.Token);
             var requestJson = JsonSerializer.SerializeToUtf8Bytes(request, RelaxKonOSJsonOptions.Default);
             if (requestJson.Length > UserExecutionProtocol.MaximumRequestBytes)
-                return Complete(request, new(false, Error: "user-execution request is too large",
+                return Complete(request, new UserExecutionResult(false, Error: "user-execution request is too large",
                     ProblemCode: UserExecutionProblemCode.ContentTooLarge));
             await WriteFrameAsync(pipe, JsonSerializer.SerializeToUtf8Bytes(new PipeEnvelope(
                 Convert.ToBase64String(requestJson), Sign(secret, requestJson))), setupDeadline.Token);
@@ -129,14 +129,14 @@ public sealed class WindowsNamedPipeUserExecutionTransport(PrivilegedHelperOptio
         }
         catch (OperationCanceledException) when (submitted || !cancellationToken.IsCancellationRequested)
         {
-            return Complete(request, new(false, Error: "user-execution Helper timed out",
+            return Complete(request, new UserExecutionResult(false, Error: "user-execution Helper timed out",
                 ProblemCode: UserExecutionProblemCode.TimedOut));
         }
         catch (OperationCanceledException)
         {
             // The request was never submitted, so no Helper result can arrive. Close the accepted
             // audit record instead of leaving it dangling, then preserve the caller's cancellation.
-            WriteSecurityAudit(request, new(false, Error: "user-execution operation was cancelled",
+            WriteSecurityAudit(request, new UserExecutionResult(false, Error: "user-execution operation was cancelled",
                 ProblemCode: UserExecutionProblemCode.Cancelled), ObservabilityOutcome.Cancelled);
             cancellationToken.ThrowIfCancellationRequested();
             throw;

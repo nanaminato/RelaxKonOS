@@ -17,7 +17,7 @@ public static class EnvironmentExpansion
         var referenced = new HashSet<string>(comparer);
         var work = 0;
         var value = ExpandValue(raw, new HashSet<string>(comparer), 0);
-        return new(value, warnings.Order(StringComparer.Ordinal).ToArray(), referenced.Order(comparer).ToArray());
+        return new EnvironmentExpansionResult(value, warnings.Order(StringComparer.Ordinal).ToArray(), referenced.Order(comparer).ToArray());
 
         string ExpandValue(string source, HashSet<string> stack, int depth)
         {

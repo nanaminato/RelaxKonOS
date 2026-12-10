@@ -24,7 +24,7 @@ public sealed class RuntimeSemanticVersion : IComparable<RuntimeSemanticVersion>
         if (numbers.Length != 3 || numbers.Any(n => !Number(n))) return false;
         var preview = dash < 0 ? [] : metadata[0][(dash + 1)..].Split('.');
         if (dash >= 0 && !Identifiers(metadata[0][(dash + 1)..], numericLeadingZeroAllowed: false)) return false;
-        version = new(value, numbers.Select(n => BigInteger.Parse(n, NumberStyles.None, CultureInfo.InvariantCulture)).ToArray(), preview);
+        version = new RuntimeSemanticVersion(value, numbers.Select(n => BigInteger.Parse(n, NumberStyles.None, CultureInfo.InvariantCulture)).ToArray(), preview);
         return true;
     }
 

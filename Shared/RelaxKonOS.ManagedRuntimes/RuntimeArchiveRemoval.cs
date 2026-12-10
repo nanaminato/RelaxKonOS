@@ -52,14 +52,14 @@ public sealed class RuntimeArchiveRemoval(RuntimeArchiveStateStore store, IRunti
         {
             if (receipt.RequestHash != requestHash || receipt.IdempotencyHash != keyHash)
                 throw new RuntimePolicyException("runtime.idempotency_conflict");
-            return new(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
+            return new RuntimeSwitchResult(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
         }
         if (current.Removal is { } pending && (pending.OperationId == operationId || pending.IdempotencyHash == keyHash))
         {
             if (pending.RequestHash != requestHash || pending.IdempotencyHash != keyHash)
                 throw new RuntimePolicyException("runtime.idempotency_conflict");
             if (current.ActiveMihomoTun is not null)
-                return new(pending.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
+                return new RuntimeSwitchResult(pending.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
         }
         if (current.Pending is not null || current.Removal is not null || current.Configuration is not null
             || current.ProxyPublicationUnresolved || current.Installation.RecoveryRequired
@@ -71,7 +71,7 @@ public sealed class RuntimeArchiveRemoval(RuntimeArchiveStateStore store, IRunti
         ct.ThrowIfCancellationRequested();
         Save(session, current with
         {
-            Removal = new(operationId, requestHash, keyHash, plan, InstallationStage.Preflight, null, false, false, null, null)
+            Removal = new RuntimePendingRemoval(operationId, requestHash, keyHash, plan, InstallationStage.Preflight, null, false, false, null, null)
         });
         try
         {
@@ -177,7 +177,7 @@ public sealed class RuntimeArchiveRemoval(RuntimeArchiveStateStore store, IRunti
                 Installation = state.Installation with { RecoveryRequired = false },
                 Removal = null, Receipts = [.. state.Receipts, receipt]
             });
-            return new(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
+            return new RuntimeSwitchResult(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
@@ -200,7 +200,7 @@ public sealed class RuntimeArchiveRemoval(RuntimeArchiveStateStore store, IRunti
             });
         }
         catch (Exception saveError) when (saveError is IOException or UnauthorizedAccessException or RuntimePolicyException) { }
-        return new(session.State!.Removal!.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
+        return new RuntimeSwitchResult(session.State!.Removal!.OperationId, RuntimeSwitchOutcome.RecoveryRequired, "runtime.recovery_required");
     }
 
     /// <summary>Only reachable once the registration is proven gone; ownership leaves this installation.</summary>
@@ -222,7 +222,7 @@ public sealed class RuntimeArchiveRemoval(RuntimeArchiveStateStore store, IRunti
             Revisions = [],
             Removal = null, Receipts = [.. state.Receipts, receipt]
         });
-        return new(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
+        return new RuntimeSwitchResult(receipt.OperationId, receipt.Outcome, receipt.ProblemCode);
     }
 
     private static void ValidatePlan(RuntimeChangePlan plan, RuntimeArchiveState state)

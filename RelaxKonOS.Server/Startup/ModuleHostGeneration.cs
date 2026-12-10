@@ -47,7 +47,7 @@ internal sealed class ModuleHostGeneration(string moduleId, string serviceToken,
         lock (_gate)
         {
             if (_closing || _endpoint is null || _token.IsCancellationRequested) return null;
-            _pending++; return new(this, moduleId, Id, _endpoint, serviceToken, Stopping);
+            _pending++; return new ModuleHostConnection(this, moduleId, Id, _endpoint, serviceToken, Stopping);
         }
     }
     internal void RequestClose()
@@ -68,7 +68,7 @@ internal sealed class ModuleHostGeneration(string moduleId, string serviceToken,
     internal Task WaitForIdleAsync()
     {
         lock (_gate)
-            return _pending == 0 ? Task.CompletedTask : (_idle ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+            return _pending == 0 ? Task.CompletedTask : (_idle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
     }
 
     internal void Release()

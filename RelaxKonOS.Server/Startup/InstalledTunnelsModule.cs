@@ -36,6 +36,6 @@ internal sealed class InstalledTunnelsModule(InstalledModuleRecord record, strin
         var manifest = InstalledModuleStore.VerifyPackage(contentRoot, record);
         if (!MatchesManifest(manifest) || manifest.Rid != ModulePackagePlatform.CurrentRid)
             throw new ModulePackageException("module-package-installed-identity");
-        return new(Path.Combine(InstalledModuleStore.ResolvePackageRoot(contentRoot, record.PackagePath), manifest.EntryAssembly));
+        return new CollectibleTunnelExecution(Path.Combine(InstalledModuleStore.ResolvePackageRoot(contentRoot, record.PackagePath), manifest.EntryAssembly));
     }
 }

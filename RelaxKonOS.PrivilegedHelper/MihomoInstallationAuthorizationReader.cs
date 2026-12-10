@@ -23,6 +23,6 @@ internal sealed class MihomoInstallationAuthorizationReader(RuntimeArchiveStateS
         if (retainedIdentity is not null && grant.Candidate is { } material
             && MihomoArchiveAdapter.Hash(Encoding.UTF8.GetBytes(material.Yaml)) != retainedIdentity)
             throw new RuntimePolicyException("runtime.authorization_changed");
-        return new(grant.ValidUntil, grant.Candidate);
+        return new MihomoCurrentAuthorization(grant.ValidUntil, grant.Candidate);
     }
 }

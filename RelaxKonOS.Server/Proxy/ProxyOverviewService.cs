@@ -29,7 +29,7 @@ internal sealed class ProxyOverviewService(Func<CancellationToken, Task<MihomoRu
         MihomoRuntimeObservation? sample = null;
         ControllerResult<bool>? reachable = null;
         ControllerResult<int>? count = null;
-        var readout = await code.ReadAsync(new(ReadActiveProfileAsync, ReadRecoveryAsync, ReadRuntimeAsync, ReadReachableAsync,
+        var readout = await code.ReadAsync(new ProxyOverviewReads(ReadActiveProfileAsync, ReadRecoveryAsync, ReadRuntimeAsync, ReadReachableAsync,
             ReadTunAsync, CountConnectionsAsync), ct);
         var health = MihomoEngine.ProjectHealth(reachable!, recoveryState!, readout.TunEnabled);
         if (count is { Succeeded: false }) health = health with { State = ProxyHealthState.Degraded, ProblemCode = count.ProblemCode };

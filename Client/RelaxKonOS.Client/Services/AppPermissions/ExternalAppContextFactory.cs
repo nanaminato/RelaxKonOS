@@ -485,27 +485,27 @@ public sealed class ExternalAppContextFactory
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerLogsTimelineRead))
-                return new(AppCapabilityResult.PermissionDenied);
-            if (!IsConnected()) return new(AppCapabilityResult.Unavailable);
+                return new LogsTimelineResult(AppCapabilityResult.PermissionDenied);
+            if (!IsConnected()) return new LogsTimelineResult(AppCapabilityResult.Unavailable);
             try
             {
                 var page = await alerts.QueryTimelineAsync(connection, query, cancellationToken);
-                if (!IsConnected()) return new(AppCapabilityResult.Unavailable);
+                if (!IsConnected()) return new LogsTimelineResult(AppCapabilityResult.Unavailable);
                 return permissions.IsGranted(appId, CoreAppPermissions.ServerLogsTimelineRead)
-                    ? new(AppCapabilityResult.Succeeded, page) : new(AppCapabilityResult.PermissionDenied);
+                    ? new LogsTimelineResult(AppCapabilityResult.Succeeded, page) : new LogsTimelineResult(AppCapabilityResult.PermissionDenied);
             }
             catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.BadRequest)
             {
-                return new(AppCapabilityResult.Unavailable, InvalidQuery: true);
+                return new LogsTimelineResult(AppCapabilityResult.Unavailable, InvalidQuery: true);
             }
             catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.Forbidden)
             {
-                return new(AppCapabilityResult.PermissionDenied);
+                return new LogsTimelineResult(AppCapabilityResult.PermissionDenied);
             }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested
                 && error is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException)
             {
-                return new(AppCapabilityResult.Unavailable);
+                return new LogsTimelineResult(AppCapabilityResult.Unavailable);
             }
         }
 
@@ -513,31 +513,31 @@ public sealed class ExternalAppContextFactory
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerEventAlertsRead))
-                return new(AppCapabilityResult.PermissionDenied);
+                return new ServerAlertsResult(AppCapabilityResult.PermissionDenied);
             if (!IsConnected())
-                return new(AppCapabilityResult.Unavailable);
+                return new ServerAlertsResult(AppCapabilityResult.Unavailable);
 
             try
             {
                 var summary = await alerts.SummaryAsync(connection, cancellationToken);
                 if (!IsConnected())
-                    return new(AppCapabilityResult.Unavailable);
+                    return new ServerAlertsResult(AppCapabilityResult.Unavailable);
                 if (!permissions.IsGranted(appId, CoreAppPermissions.ServerEventAlertsRead))
-                    return new(AppCapabilityResult.PermissionDenied);
+                    return new ServerAlertsResult(AppCapabilityResult.PermissionDenied);
                 var page = await alerts.ListAlertsAsync(connection, cancellationToken);
                 if (!IsConnected())
-                    return new(AppCapabilityResult.Unavailable);
+                    return new ServerAlertsResult(AppCapabilityResult.Unavailable);
                 if (!permissions.IsGranted(appId, CoreAppPermissions.ServerEventAlertsRead))
-                    return new(AppCapabilityResult.PermissionDenied);
-                return new(AppCapabilityResult.Succeeded,
-                    new(summary.OpenCount, summary.AcknowledgedCount, summary.UnacknowledgedCriticalCount,
+                    return new ServerAlertsResult(AppCapabilityResult.PermissionDenied);
+                return new ServerAlertsResult(AppCapabilityResult.Succeeded,
+                    new ServerAlertsSnapshot(summary.OpenCount, summary.AcknowledgedCount, summary.UnacknowledgedCriticalCount,
                         page.Items.Select(alert => new ServerAlert(alert.Severity.ToString(), alert.Type, alert.ProblemCode,
                             alert.Status.ToString(), alert.OccurrenceCount)).ToArray()));
             }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested
                 && error is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException)
             {
-                return new(AppCapabilityResult.Unavailable);
+                return new ServerAlertsResult(AppCapabilityResult.Unavailable);
             }
         }
 
@@ -699,7 +699,7 @@ public sealed class ExternalAppContextFactory
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime, owner.Closed);
             using var observation = connection.ObserveInvalidation(cancellation.Cancel);
             cancellation.Token.ThrowIfCancellationRequested();
-            return await transport.SubmitDefinitionAsync(new(definition, approval), cancellation.Token);
+            return await transport.SubmitDefinitionAsync(new UpsertGuardianWorkloadRequest(definition, approval), cancellation.Token);
         }
 
         private bool CanManage(IExternalAppWindowHandle owner) =>
@@ -993,30 +993,30 @@ public sealed class ExternalAppContextFactory
         public async Task<ServerFileContentResult> ReadAsync(string path, CancellationToken cancellationToken = default)
         {
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
-                return new(AppCapabilityResult.PermissionDenied);
-            if (string.IsNullOrWhiteSpace(path)) return new(AppCapabilityResult.InvalidArgument);
-            if (!HasWorkspace) return new(AppCapabilityResult.Unavailable);
+                return new ServerFileContentResult(AppCapabilityResult.PermissionDenied);
+            if (string.IsNullOrWhiteSpace(path)) return new ServerFileContentResult(AppCapabilityResult.InvalidArgument);
+            if (!HasWorkspace) return new ServerFileContentResult(AppCapabilityResult.Unavailable);
             var bytes = await files.ReadFileAsync(path, cancellationToken);
-            if (!HasWorkspace) return new(AppCapabilityResult.Unavailable);
+            if (!HasWorkspace) return new ServerFileContentResult(AppCapabilityResult.Unavailable);
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
-                return new(AppCapabilityResult.PermissionDenied);
-            return new(AppCapabilityResult.Succeeded, bytes, bytes is null ? null : GitTextFileWrite.Version(bytes));
+                return new ServerFileContentResult(AppCapabilityResult.PermissionDenied);
+            return new ServerFileContentResult(AppCapabilityResult.Succeeded, bytes, bytes is null ? null : GitTextFileWrite.Version(bytes));
         }
 
         public async Task<ServerDirectoryResult> ListDirectoryAsync(string path, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
-                return new(AppCapabilityResult.PermissionDenied);
-            if (string.IsNullOrWhiteSpace(path)) return new(AppCapabilityResult.InvalidArgument);
-            if (!HasWorkspace) return new(AppCapabilityResult.Unavailable);
+                return new ServerDirectoryResult(AppCapabilityResult.PermissionDenied);
+            if (string.IsNullOrWhiteSpace(path)) return new ServerDirectoryResult(AppCapabilityResult.InvalidArgument);
+            if (!HasWorkspace) return new ServerDirectoryResult(AppCapabilityResult.Unavailable);
 
             var directory = await files.GetDirectoryAsync(path, cancellationToken);
-            if (!HasWorkspace) return new(AppCapabilityResult.Unavailable);
+            if (!HasWorkspace) return new ServerDirectoryResult(AppCapabilityResult.Unavailable);
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
-                return new(AppCapabilityResult.PermissionDenied);
+                return new ServerDirectoryResult(AppCapabilityResult.PermissionDenied);
 
-            return new(AppCapabilityResult.Succeeded, new(directory.Path, directory.Name,
+            return new ServerDirectoryResult(AppCapabilityResult.Succeeded, new ServerDirectory(directory.Path, directory.Name,
                 directory.Directories.Select(entry => new ServerDirectoryEntry(entry.Path, entry.Name, IsDirectory: true))
                     .Concat(directory.Files.Select(entry => new ServerDirectoryEntry(entry.Path, entry.Name, IsDirectory: false)))
                     .ToArray()));
@@ -1026,16 +1026,16 @@ public sealed class ExternalAppContextFactory
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
-                return new(AppCapabilityResult.PermissionDenied);
-            if (string.IsNullOrWhiteSpace(path)) return new(AppCapabilityResult.InvalidArgument);
-            if (!HasWorkspace) return new(AppCapabilityResult.Unavailable);
+                return new ServerFileEntryResult(AppCapabilityResult.PermissionDenied);
+            if (string.IsNullOrWhiteSpace(path)) return new ServerFileEntryResult(AppCapabilityResult.InvalidArgument);
+            if (!HasWorkspace) return new ServerFileEntryResult(AppCapabilityResult.Unavailable);
 
             var entry = await files.GetInfoAsync(path, cancellationToken);
-            if (!HasWorkspace) return new(AppCapabilityResult.Unavailable);
+            if (!HasWorkspace) return new ServerFileEntryResult(AppCapabilityResult.Unavailable);
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
-                return new(AppCapabilityResult.PermissionDenied);
+                return new ServerFileEntryResult(AppCapabilityResult.PermissionDenied);
 
-            return new(AppCapabilityResult.Succeeded, entry is null ? null : new ServerDirectoryEntry(
+            return new ServerFileEntryResult(AppCapabilityResult.Succeeded, entry is null ? null : new ServerDirectoryEntry(
                 entry.Path, entry.Name, entry.Type == RelaxKonOS.Protocol.Files.FileSystemEntryType.Directory));
         }
 
@@ -1059,28 +1059,28 @@ public sealed class ExternalAppContextFactory
             CancellationToken cancellationToken)
         {
             var status = CheckWriteAccess(path, cancellationToken);
-            if (status != AppCapabilityResult.Succeeded) return new(status);
-            if (files is not IEditorFileWriter writer) return new(AppCapabilityResult.Unavailable);
+            if (status != AppCapabilityResult.Succeeded) return new ServerFileWriteResult(status);
+            if (files is not IEditorFileWriter writer) return new ServerFileWriteResult(AppCapabilityResult.Unavailable);
             try
             {
                 var version = await writer.WriteEditorFileAsync(path, content, expectedVersion, cancellationToken);
-                return IsServerSession ? new(AppCapabilityResult.Succeeded, version) : new(AppCapabilityResult.Unavailable);
+                return IsServerSession ? new ServerFileWriteResult(AppCapabilityResult.Succeeded, version) : new ServerFileWriteResult(AppCapabilityResult.Unavailable);
             }
             catch (RelaxKonOSAuthException error) when (error.Status == 409
                 && error.Type == "https://relaxkonos.app/problems/text-file-changed")
             {
-                return new(AppCapabilityResult.Conflict);
+                return new ServerFileWriteResult(AppCapabilityResult.Conflict);
             }
         }
 
         public async Task<ServerFileRenameResult> RenameAsync(string path, string newName, CancellationToken cancellationToken)
         {
             var status = CheckWriteAccess(path, cancellationToken);
-            if (status != AppCapabilityResult.Succeeded) return new(status);
+            if (status != AppCapabilityResult.Succeeded) return new ServerFileRenameResult(status);
             if (string.IsNullOrWhiteSpace(newName) || newName is "." or ".." || newName.IndexOfAny(['/', '\\', '\0', ':']) >= 0)
-                return new(AppCapabilityResult.InvalidArgument);
+                return new ServerFileRenameResult(AppCapabilityResult.InvalidArgument);
             var renamed = await files.RenameAsync(path, newName, cancellationToken);
-            return HasWorkspace ? new(AppCapabilityResult.Succeeded, renamed.Path) : new(AppCapabilityResult.Unavailable);
+            return HasWorkspace ? new ServerFileRenameResult(AppCapabilityResult.Succeeded, renamed.Path) : new ServerFileRenameResult(AppCapabilityResult.Unavailable);
         }
 
         public async Task<AppCapabilityResult> DeleteAsync(string path, CancellationToken cancellationToken)
@@ -1107,13 +1107,13 @@ public sealed class ExternalAppContextFactory
             bool HasGrants() => permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead)
                 && (!save || permissions.IsGranted(appId, CoreAppPermissions.ServerFilesWrite));
 
-            if (!HasGrants()) return new(AppCapabilityResult.PermissionDenied);
-            if (!HasWorkspace) return new(AppCapabilityResult.Unavailable);
+            if (!HasGrants()) return new ServerFilePickResult(AppCapabilityResult.PermissionDenied);
+            if (!HasWorkspace) return new ServerFilePickResult(AppCapabilityResult.Unavailable);
             if (owner is not ExternalAppWindowHandle handle || handle.Window.Info.OwnerAppId != appId || !windows.Windows.Contains(handle.Window))
-                return new(AppCapabilityResult.InvalidArgument);
+                return new ServerFilePickResult(AppCapabilityResult.InvalidArgument);
             if (dialogOwner is not null && (!dialogOwner.IsModalDialog || dialogOwner.Info.OwnerAppId != appId
                 || !windows.Windows.Contains(dialogOwner)))
-                return new(AppCapabilityResult.InvalidArgument);
+                return new ServerFilePickResult(AppCapabilityResult.InvalidArgument);
 
             var mode = options.Mode switch
             {
@@ -1123,7 +1123,7 @@ public sealed class ExternalAppContextFactory
                 _ => (ExplorerPickerMode?)null,
             };
             if (mode is null || !save && options.SuggestedFileName is not null)
-                return new(AppCapabilityResult.InvalidArgument);
+                return new ServerFilePickResult(AppCapabilityResult.InvalidArgument);
             var path = await handle.ShowOwnedDialogAsync<string>(dialogOwner ?? handle.Window, options.Title, dialog =>
             {
                 var picker = new ExplorerViewModel(files, new ExplorerPickerOptions(mode.Value,
@@ -1138,8 +1138,8 @@ public sealed class ExternalAppContextFactory
                 return new ExplorerMainView { DataContext = picker };
             }, new Size(760, 520));
 
-            if (!HasGrants()) return new(AppCapabilityResult.PermissionDenied);
-            return HasWorkspace ? new(AppCapabilityResult.Succeeded, path) : new(AppCapabilityResult.Unavailable);
+            if (!HasGrants()) return new ServerFilePickResult(AppCapabilityResult.PermissionDenied);
+            return HasWorkspace ? new ServerFilePickResult(AppCapabilityResult.Succeeded, path) : new ServerFilePickResult(AppCapabilityResult.Unavailable);
         }
     }
 }

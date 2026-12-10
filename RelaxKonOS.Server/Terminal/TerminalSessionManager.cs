@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Protocol.Hubs;
+using RelaxKonOS.Protocol.Settings;
 using RoyalTerminal.Terminal;
 using RelaxKonOS.Server.Hubs;
 using RelaxKonOS.Server.Residency;
@@ -104,7 +105,7 @@ public sealed class TerminalSessionManager : IHostedService, IDisposable
                     throw new InvalidOperationException("terminal.workspace_not_found");
                 var snapshot = _environment.Read(workspace);
                 if (pty is not IWorkspaceTerminalPty configurable) throw new InvalidOperationException("terminal.environment_backend_unavailable");
-                configurable.WorkspaceEnvironment = new(snapshot.Variables.Select(value => new RelaxKonOS.Protocol.Settings.EnvironmentMutation(value.Name,
+                configurable.WorkspaceEnvironment = new TerminalEnvironmentOverrides(snapshot.Variables.Select(value => new RelaxKonOS.Protocol.Settings.EnvironmentMutation(value.Name,
                     RelaxKonOS.Protocol.Settings.EnvironmentMutationKind.Set, value.RawValue, value.ValueKind)).ToArray(), snapshot.PathMode);
             }
             ct.ThrowIfCancellationRequested(); lease.Stopping.ThrowIfCancellationRequested();

@@ -14,18 +14,18 @@ internal sealed class GitDeploymentImageBuildSource(IGitBuildService builds) : I
         try
         {
             var operation = builds.Artifact(owner, buildId);
-            return new(DeploymentImageBuildStatus.Available, operation);
+            return new DeploymentImageBuildResult(DeploymentImageBuildStatus.Available, operation);
         }
         catch (GitBuildProblem problem) when (problem.Code == "git-build.not-found")
         {
-            return new(DeploymentImageBuildStatus.NotFound);
+            return new DeploymentImageBuildResult(DeploymentImageBuildStatus.NotFound);
         }
         catch (GitBuildProblem)
         {
             // Queued/running/cancelled/failed builds and an unavailable ledger share one answer for
             // the caller: there is no deployable artifact yet. The build id itself is still in the
             // ledger for the Git application to explain.
-            return new(DeploymentImageBuildStatus.NotReady);
+            return new DeploymentImageBuildResult(DeploymentImageBuildStatus.NotReady);
         }
     }
 }

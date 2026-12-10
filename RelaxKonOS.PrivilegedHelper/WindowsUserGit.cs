@@ -161,7 +161,7 @@ internal static class WindowsUserGit
             cancellationToken.ThrowIfCancellationRequested();
             if (budget.Exceeded) throw new OutputTooLargeException();
             if (!GetExitCodeProcess(process, out var exitCode)) throw new Win32Exception(Marshal.GetLastWin32Error());
-            return new(exitCode == 0, unchecked((int)exitCode), outputTask.Result, errorTask.Result);
+            return new Result(exitCode == 0, unchecked((int)exitCode), outputTask.Result, errorTask.Result);
         }
         finally
         {

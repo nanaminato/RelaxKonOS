@@ -18,7 +18,7 @@ public sealed class HostPackageComponentAdapter(string componentId, IPrivilegedO
 
     private async Task<ComponentPackageResolution> ResolveAsync(Guid? operationId, CancellationToken ct)
     {
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.ComponentPackageQuery, ComponentId: ComponentId,
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ComponentPackageQuery, ComponentId: ComponentId,
             OperationId: operationId), ct);
         if (!result.Success && result.ProblemCode == PrivilegedProblemCode.UnsupportedOperation)
             throw new ComponentLifecycleException(ComponentProblemCodes.PlatformUnsupported);
@@ -30,19 +30,19 @@ public sealed class HostPackageComponentAdapter(string componentId, IPrivilegedO
         ComponentRevision.Of(resolution.InstalledVersion, resolution.Candidate?.Version, resolution.Candidate?.Sha256,
             resolution.InstalledPackage?.Architecture, resolution.InstalledPackage?.ExecutableSha256, resolution.Managed.ToString(), resolution.RecoveryRequired.ToString(), resolution.CommittedOperationId?.ToString()),
         resolution.Managed ? RuntimeOwnership.Managed : resolution.InstalledVersion is null ? RuntimeOwnership.Absent : RuntimeOwnership.External,
-        ComponentSourceMode.SystemPackage, new("linux", NginxPackagePlan.HostArchitecture() ?? "unknown", null, null,
+        ComponentSourceMode.SystemPackage, new RuntimeTarget("linux", NginxPackagePlan.HostArchitecture() ?? "unknown", null, null,
             RuntimeInstallMode.SystemPackage, definition.Service.Length == 0 ? "none" : "systemd"), resolution.InstalledVersion, resolution.RecoveryRequired);
     public async Task<ComponentStateView> StateAsync(CancellationToken ct)
     {
-        if (!OperatingSystem.IsLinux()) return new(ComponentId, null, Modes, [ComponentProblemCodes.PlatformUnsupported]);
+        if (!OperatingSystem.IsLinux()) return new ComponentStateView(ComponentId, null, Modes, [ComponentProblemCodes.PlatformUnsupported]);
         try
         {
             var resolution = await ResolveAsync(ct);
-            return new(ComponentId, Map(resolution), Modes, StateProblems(resolution), CommittedOperationId: resolution.CommittedOperationId,
+            return new ComponentStateView(ComponentId, Map(resolution), Modes, StateProblems(resolution), CommittedOperationId: resolution.CommittedOperationId,
                 PendingOperationId: resolution.PendingOperationId, InstalledPackage: resolution.InstalledPackage,
                 ExternalPackageChange: resolution.ExternalPackageChange, RecordedPackageVersion: resolution.RecordedPackageVersion);
         }
-        catch (ComponentLifecycleException ex) { return new(ComponentId, null, Modes, [ex.ProblemCode]); }
+        catch (ComponentLifecycleException ex) { return new ComponentStateView(ComponentId, null, Modes, [ex.ProblemCode]); }
     }
 
     /// <summary>
@@ -61,17 +61,17 @@ public sealed class HostPackageComponentAdapter(string componentId, IPrivilegedO
     public async Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct)
     {
         if (request.ComponentId != ComponentId) throw new ComponentLifecycleException(ComponentProblemCodes.UnknownComponent);
-        if (!OperatingSystem.IsLinux()) return new(null, null, null, [ComponentProblemCodes.PlatformUnsupported], []);
+        if (!OperatingSystem.IsLinux()) return new ComponentPlanResult(null, null, null, [ComponentProblemCodes.PlatformUnsupported], []);
         if (request.Mode != ComponentSourceMode.SystemPackage)
-            return new(null, null, null, [ComponentProblemCodes.SourceModeUnsupported], []);
-        if (!ValidRequest(request)) return new(null, null, null, [ComponentProblemCodes.RequestInvalid], []);
+            return new ComponentPlanResult(null, null, null, [ComponentProblemCodes.SourceModeUnsupported], []);
+        if (!ValidRequest(request)) return new ComponentPlanResult(null, null, null, [ComponentProblemCodes.RequestInvalid], []);
         var resolution = await ResolveAsync(ct);
         var state = Map(resolution);
         if (request.Change != RuntimeChange.Uninstall && resolution.Candidate is { } candidate
             && !HostPackageDefinitions.SupportsVersion(ComponentId, candidate.Version))
-            return new(request, state, ComponentFrozenTarget.FromPackage(candidate), [ComponentProblemCodes.PackageVersionMismatch], []);
-        if (request.Change != RuntimeChange.Uninstall && resolution.BlockingProblem is { } blocked) return new(request, state, null, [blocked], []);
-        if (request.HostId != state.HostId) return new(null, state, null, [ComponentProblemCodes.RequestInvalid], []);
+            return new ComponentPlanResult(request, state, ComponentFrozenTarget.FromPackage(candidate), [ComponentProblemCodes.PackageVersionMismatch], []);
+        if (request.Change != RuntimeChange.Uninstall && resolution.BlockingProblem is { } blocked) return new ComponentPlanResult(request, state, null, [blocked], []);
+        if (request.HostId != state.HostId) return new ComponentPlanResult(null, state, null, [ComponentProblemCodes.RequestInvalid], []);
         return NginxPackagePlan.Evaluate(request, state, resolution, true);
     }
     public static bool ValidRequest(ComponentPlanRequest request) => request.Mode == ComponentSourceMode.SystemPackage
@@ -89,14 +89,14 @@ public sealed class HostPackageComponentAdapter(string componentId, IPrivilegedO
         if (!plan.Allowed || request.Expected.InstalledPackage != plan.Target?.InstalledPackage
             || request.Request.Change != RuntimeChange.Uninstall && !AptPackageResolution.MatchesExpectation(request.Expected.Package, plan.Target?.Package))
             return Refused(plan.Problems.FirstOrDefault() ?? ComponentProblemCodes.PackageExpectationChanged);
-        await progress.ReportAsync(new(RelaxKonOS.Protocol.Installations.InstallationStage.Installing, Cancellable: false), ct);
+        await progress.ReportAsync(new InstallationProgress(RelaxKonOS.Protocol.Installations.InstallationStage.Installing, Cancellable: false), ct);
         var prior = await ResolveAsync(ct);
         var installed = await helper.ExecuteAsync(request.Request.Change == RuntimeChange.Install
-            ? new(PrivilegedOperationKind.ComponentPackageInstall, ComponentId: ComponentId, PackageExpectation: request.Expected.Package, OperationId: progress.OperationId)
-            : new(PrivilegedOperationKind.ComponentPackageChange, ComponentId: ComponentId, PackageExpectation: request.Expected.Package,
-                PackageChange: new(request.Request.Change, request.Expected.InstalledPackage!), OperationId: progress.OperationId), CancellationToken.None);
+            ? new PrivilegedOperationRequest(PrivilegedOperationKind.ComponentPackageInstall, ComponentId: ComponentId, PackageExpectation: request.Expected.Package, OperationId: progress.OperationId)
+            : new PrivilegedOperationRequest(PrivilegedOperationKind.ComponentPackageChange, ComponentId: ComponentId, PackageExpectation: request.Expected.Package,
+                PackageChange: new ComponentPackageChange(request.Request.Change, request.Expected.InstalledPackage!), OperationId: progress.OperationId), CancellationToken.None);
         var replyUnconfirmed = !installed.Success && installed.ProblemCode == PrivilegedProblemCode.RecoveryRequired;
-        if (!installed.Success && !replyUnconfirmed) return new(ComponentId, ComponentExecutionOutcome.Failed, [ComponentProblemCodes.InstallFailed],
+        if (!installed.Success && !replyUnconfirmed) return new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Failed, [ComponentProblemCodes.InstallFailed],
             [ComponentProblemCodes.RollbackUnsupported], null, null, ComponentProblemCodes.InstallFailed);
         ComponentPackageResolution after;
         try
@@ -116,7 +116,7 @@ public sealed class HostPackageComponentAdapter(string componentId, IPrivilegedO
                 throw new InstallationInterruptedException(ComponentProblemCodes.RecoveryRequired);
             return Refused(ComponentProblemCodes.InstalledVersionMismatch);
         }
-        return new(ComponentId, ComponentExecutionOutcome.Succeeded, [], [ComponentProblemCodes.RollbackUnsupported], Map(after), after.InstalledVersion);
+        return new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Succeeded, [], [ComponentProblemCodes.RollbackUnsupported], Map(after), after.InstalledVersion);
     }
     private ComponentExecutionResult Refused(string code) => new(ComponentId, ComponentExecutionOutcome.Refused, [code], [], null, null);
 }

@@ -29,35 +29,35 @@ internal sealed class NginxComponentAdapter(IPrivilegedNginxOperations nginx, Ng
 
     /// <summary>What this build can do for nginx on this host, decided without touching the host.</summary>
     internal static IReadOnlyList<ComponentModeSupport> DeclaredModes { get; } = OperatingSystem.IsWindows()
-        ? [new(ComponentSourceMode.ManagedArchive, Windows, true, null)]
-        : [new(ComponentSourceMode.SystemPackage, Linux, true, null, "apt")];
+        ? [new ComponentModeSupport(ComponentSourceMode.ManagedArchive, Windows, true, null)]
+        : [new ComponentModeSupport(ComponentSourceMode.SystemPackage, Linux, true, null, "apt")];
 
     public async Task<ComponentStateView> StateAsync(CancellationToken ct)
     {
         if (OperatingSystem.IsWindows())
         {
-            var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.NginxArchiveQuery), ct);
+            var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.NginxArchiveQuery), ct);
             if (!result.Success || result.ComponentArchive is not { } archive)
-                return new(ComponentId, null, Modes, [ComponentProblemCodes.StateUnavailable]);
+                return new ComponentStateView(ComponentId, null, Modes, [ComponentProblemCodes.StateUnavailable]);
             var observed = MapArchive(archive, Environment.MachineName,
                 System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant());
             if (!archive.Installed && (await manager.ListIntegrationCandidatesAsync(ct)).Count != 0)
                 observed = observed with { Ownership = RuntimeOwnership.External };
             var revision = ComponentRevision.Of(archive.Releases.Select(pin => pin.ReleaseId + "|" + pin.SourceUri).ToArray());
-            return new(ComponentId, observed, Modes, [], archive.Releases, revision, archive.CommittedOperationId);
+            return new ComponentStateView(ComponentId, observed, Modes, [], archive.Releases, revision, archive.CommittedOperationId);
         }
         if (!OperatingSystem.IsLinux())
-            return new(ComponentId, null, [], [ComponentProblemCodes.PlatformUnsupported]);
+            return new ComponentStateView(ComponentId, null, [], [ComponentProblemCodes.PlatformUnsupported]);
         try
         {
             var resolution = await ResolveAsync(ct);
             var state = new HostPackageComponentAdapter(ComponentId, helper).Map(resolution);
-            return new(ComponentId, state, Modes, [], CommittedOperationId: resolution.CommittedOperationId,
+            return new ComponentStateView(ComponentId, state, Modes, [], CommittedOperationId: resolution.CommittedOperationId,
                 PendingOperationId: resolution.PendingOperationId, InstalledPackage: resolution.InstalledPackage,
                 ExternalPackageChange: resolution.ExternalPackageChange, RecordedPackageVersion: resolution.RecordedPackageVersion);
         }
-        catch (ComponentLifecycleException ex) { return new(ComponentId, null, Modes, [ex.ProblemCode]); }
-        catch (RuntimeLifecycleException) { return new(ComponentId, null, Modes, [ComponentProblemCodes.StateUnavailable]); }
+        catch (ComponentLifecycleException ex) { return new ComponentStateView(ComponentId, null, Modes, [ex.ProblemCode]); }
+        catch (RuntimeLifecycleException) { return new ComponentStateView(ComponentId, null, Modes, [ComponentProblemCodes.StateUnavailable]); }
     }
 
     /// <summary>
@@ -72,7 +72,7 @@ internal sealed class NginxComponentAdapter(IPrivilegedNginxOperations nginx, Ng
         if (OperatingSystem.IsWindows())
         {
             var view = await StateAsync(ct);
-            if (view.State is not { } windowsState) return new(null, null, null, [ComponentProblemCodes.StateUnavailable], []);
+            if (view.State is not { } windowsState) return new ComponentPlanResult(null, null, null, [ComponentProblemCodes.StateUnavailable], []);
             var problems = new List<string>();
             if (request.HostId != windowsState.HostId || string.IsNullOrWhiteSpace(request.IdempotencyKey)) problems.Add(ComponentProblemCodes.RequestInvalid);
             if (request.Mode != ComponentSourceMode.ManagedArchive) problems.Add(ComponentProblemCodes.SourceModeUnsupported);
@@ -86,21 +86,21 @@ internal sealed class NginxComponentAdapter(IPrivilegedNginxOperations nginx, Ng
             var pin = view.PinnedArchives?.SingleOrDefault(pin => pin.ReleaseId == request.ReleaseId && pin.Version == request.RequestedVersion);
             if (pin is null) problems.Add(view.PinnedArchives is not { Count: > 0 }
                 ? ComponentProblemCodes.HostPolicyRequired : ComponentProblemCodes.PackageUnresolved);
-            return new(request, windowsState, pin is null ? null : ComponentFrozenTarget.FromPin(pin), problems, []);
+            return new ComponentPlanResult(request, windowsState, pin is null ? null : ComponentFrozenTarget.FromPin(pin), problems, []);
         }
         if (!OperatingSystem.IsLinux())
-            return new(null, null, null, [OperatingSystem.IsWindows()
+            return new ComponentPlanResult(null, null, null, [OperatingSystem.IsWindows()
                 ? ComponentProblemCodes.ExecutionUnavailable : ComponentProblemCodes.PlatformUnsupported], []);
         if (request.Mode != ComponentSourceMode.SystemPackage)
-            return new(null, null, null, [ComponentProblemCodes.SourceModeUnsupported], []);
+            return new ComponentPlanResult(null, null, null, [ComponentProblemCodes.SourceModeUnsupported], []);
         if (request.Change == RuntimeChange.Configure || string.IsNullOrWhiteSpace(request.IdempotencyKey)
             || request.IdempotencyKey.Length > 128
             || request.SourceId is { } sourceId && !RuntimeValidation.Identifier(sourceId))
-            return new(null, null, null, [ComponentProblemCodes.RequestInvalid], []);
+            return new ComponentPlanResult(null, null, null, [ComponentProblemCodes.RequestInvalid], []);
 
         var state = await ReadStateAsync(ct);
         if (!string.IsNullOrWhiteSpace(request.HostId) && !string.Equals(request.HostId, state.HostId, StringComparison.Ordinal))
-            return new(null, state, null, [ComponentProblemCodes.RequestInvalid], []);
+            return new ComponentPlanResult(null, state, null, [ComponentProblemCodes.RequestInvalid], []);
         return NginxPackagePlan.Evaluate(request, state, await ResolveAsync(ct), executionAvailable: true);
     }
 
@@ -122,14 +122,14 @@ internal sealed class NginxComponentAdapter(IPrivilegedNginxOperations nginx, Ng
                 || current.Rid != windowsExpected.Rid || current.Format != windowsExpected.Format || current.MaximumBytes != windowsExpected.MaximumBytes
                 || !current.AffectedComponents.SequenceEqual(windowsExpected.AffectedComponents))
                 return Failed(ComponentProblemCodes.PackageExpectationChanged, null);
-            await progress.ReportAsync(new(RelaxKonOS.Protocol.Installations.InstallationStage.Installing, Cancellable: false), ct);
-            var installed = await helper.ExecuteAsync(new(PrivilegedOperationKind.NginxArchiveInstall,
+            await progress.ReportAsync(new InstallationProgress(RelaxKonOS.Protocol.Installations.InstallationStage.Installing, Cancellable: false), ct);
+            var installed = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.NginxArchiveInstall,
                 ArchiveExpectation: windowsExpected, OperationId: progress.OperationId, DownloadProxy: await downloadProxy.ResolveAsync(ct)), CancellationToken.None);
-            var observed = await helper.ExecuteAsync(new(PrivilegedOperationKind.NginxArchiveQuery), CancellationToken.None);
+            var observed = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.NginxArchiveQuery), CancellationToken.None);
             if (!installed.Success || observed.ComponentArchive is not { Managed: true, RecoveryRequired: false } windowsResult
                 || windowsResult.CommittedOperationId != progress.OperationId || windowsResult.Version != windowsExpected.Version)
                 return Failed(ComponentProblemCodes.InstallFailed, null);
-            return new(ComponentId, ComponentExecutionOutcome.Succeeded, [], [],
+            return new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Succeeded, [], [],
                 MapArchive(windowsResult, Environment.MachineName, System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()), windowsResult.Version);
         }
         if (OperatingSystem.IsLinux() && request.Request.Change is RuntimeChange.Update or RuntimeChange.Uninstall)
@@ -147,13 +147,13 @@ internal sealed class NginxComponentAdapter(IPrivilegedNginxOperations nginx, Ng
 
         var after = await ReadStateAsync(ct);
         if (result.ProblemCode.Length > 0)
-            return new(ComponentId, ComponentExecutionOutcome.Failed, [ComponentProblemCodes.InstallFailed],
+            return new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Failed, [ComponentProblemCodes.InstallFailed],
                 [ComponentProblemCodes.RollbackUnsupported], after, after.ActiveVersion, result.ProblemCode);
         // The Helper already compared the installed version; this is the Server's own independent look.
         if (!string.Equals(after.ActiveVersion, expected.Version, StringComparison.Ordinal))
-            return new(ComponentId, ComponentExecutionOutcome.Failed, [ComponentProblemCodes.InstalledVersionMismatch],
+            return new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Failed, [ComponentProblemCodes.InstalledVersionMismatch],
                 [ComponentProblemCodes.RollbackUnsupported], after, after.ActiveVersion, null);
-        return new(ComponentId, ComponentExecutionOutcome.Succeeded, [], [ComponentProblemCodes.RollbackUnsupported],
+        return new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Succeeded, [], [ComponentProblemCodes.RollbackUnsupported],
             after, after.ActiveVersion);
     }
 
@@ -161,7 +161,7 @@ internal sealed class NginxComponentAdapter(IPrivilegedNginxOperations nginx, Ng
         new(ComponentIds.Nginx, hostId, ComponentRevision.Of(archive.Installed.ToString(), archive.Managed.ToString(),
             archive.Version, archive.CommittedOperationId?.ToString(), archive.RecoveryRequired.ToString()),
             archive.Managed ? RuntimeOwnership.Managed : archive.Installed ? RuntimeOwnership.External : RuntimeOwnership.Absent,
-            ComponentSourceMode.ManagedArchive, new("windows", architecture, null, null, RuntimeInstallMode.Archive, "scm"),
+            ComponentSourceMode.ManagedArchive, new RuntimeTarget("windows", architecture, null, null, RuntimeInstallMode.Archive, "scm"),
             archive.Version, archive.RecoveryRequired);
 
     private ComponentExecutionResult Failed(string problem, string? detail) =>

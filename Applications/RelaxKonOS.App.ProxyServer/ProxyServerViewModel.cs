@@ -109,7 +109,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     public ObservableCollection<InboundGrant> CredentialGrants { get; } = [];
     public ObservableCollection<FormatChoice> SubscriptionFormats { get; } = [];
     public ObservableCollection<ProtocolChoice> ProtocolChoices { get; } =
-        new(Enum.GetValues<ProxyServerProtocol>().Select(protocol => new ProtocolChoice(protocol, new(() => localize("proxy_server.protocol." + protocol, protocol.ToString())))));
+        new(Enum.GetValues<ProxyServerProtocol>().Select(protocol => new ProtocolChoice(protocol, new ApplicationMessage(() => localize("proxy_server.protocol." + protocol, protocol.ToString())))));
     public ObservableCollection<FormatChoice> ExportFormats { get; } = [];
 
     public ProxyServerSnapshot? Snapshot => _snapshot;
@@ -271,7 +271,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
             ShowRealityFields ? HandshakeHost.Trim() : "", ShowRealityFields ? handshakePort : 443,
             ShowWebSocketField ? WebSocketPath.Trim() : "/proxy", InboundEnabled);
         var all = _snapshot.Configuration.Inbounds.Where(i => i.Id != inbound.Id).Append(inbound).ToArray();
-        var validation = SingBoxConfiguration.Validate(new(_snapshot.Configuration.Revision, all, NullIfEmpty(SubscriptionBaseUrl)));
+        var validation = SingBoxConfiguration.Validate(new ProxyServerConfiguration(_snapshot.Configuration.Revision, all, NullIfEmpty(SubscriptionBaseUrl)));
         if (!validation.Valid) throw new InvalidOperationException(validation.Problems[0]);
         await SubmitAsync(key => client.SaveConfigurationAsync(new SaveProxyServerConfiguration(_snapshot.Configuration.Revision, all, NullIfEmpty(SubscriptionBaseUrl)), key, _lifetime.Token), "proxy_server.saved");
         HasUnsavedChanges = false;
@@ -451,7 +451,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         if (!CanExport || SelectedCredential is null) return;
         var formats = SubscriptionFormats.Where(f => f.IsSelected).Select(f => f.Format).ToArray();
         if (formats.Length == 0) throw new InvalidOperationException("proxy_server.formats_required");
-        var issued = await client.IssueSubscriptionAsync(new(SelectedCredential.Id, formats, null), _lifetime.Token);
+        var issued = await client.IssueSubscriptionAsync(new IssueProxyServerSubscription(SelectedCredential.Id, formats, null), _lifetime.Token);
         IssuedToken = issued.Token;
         IssuedUrls = string.Join('\n', issued.Urls);
         OutcomeText = Key("proxy_server.subscription_issued");

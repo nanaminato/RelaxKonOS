@@ -30,20 +30,20 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
         GitCredentialRequest? credentials, CancellationToken cancellationToken)
     {
         if (!UsesHelper) throw new InvalidOperationException("Git Helper execution is unavailable.");
-        if (!UserExecutionGitPolicy.IsAllowed(arguments)) return new(false, "", "git_domain_arguments_rejected");
-        if (http.HttpContext?.User is null) return new(false, "", "user_execution_context_unavailable");
+        if (!UserExecutionGitPolicy.IsAllowed(arguments)) return new GitHostCommandResult(false, "", "git_domain_arguments_rejected");
+        if (http.HttpContext?.User is null) return new GitHostCommandResult(false, "", "user_execution_context_unavailable");
         try
         {
-            var response = await transport.ExecuteAsync(new(CurrentContext().Identity, UserExecutionOperationKind.GitExecute,
-                Path: root, GitArguments: arguments, GitCredentials: credentials is null ? null : new(credentials.Username, credentials.Password),
+            var response = await transport.ExecuteAsync(new UserExecutionRequest(CurrentContext().Identity, UserExecutionOperationKind.GitExecute,
+                Path: root, GitArguments: arguments, GitCredentials: credentials is null ? null : new GitExecutionCredentials(credentials.Username, credentials.Password),
                 OperationId: Guid.NewGuid()), cancellationToken);
             if (!response.Success || string.IsNullOrWhiteSpace(response.OutputBase64))
-                return new(false, "", response.ProblemCode == UserExecutionProblemCode.NotFound ? "path_not_found" : "user_execution_unavailable");
+                return new GitHostCommandResult(false, "", response.ProblemCode == UserExecutionProblemCode.NotFound ? "path_not_found" : "user_execution_unavailable");
             var value = JsonSerializer.Deserialize<GitExecutionResult>(Convert.FromBase64String(response.OutputBase64), RelaxKonOSJsonOptions.Default);
-            return value is null ? new(false, "", "user_execution_invalid_result") : new(value.Success, value.Output, value.Error, value.ExitCode);
+            return value is null ? new GitHostCommandResult(false, "", "user_execution_invalid_result") : new GitHostCommandResult(value.Success, value.Output, value.Error, value.ExitCode);
         }
         catch (Exception error) when (error is UserExecutionException or InvalidOperationException or JsonException or FormatException)
-        { return new(false, "", "user_execution_unavailable"); }
+        { return new GitHostCommandResult(false, "", "user_execution_unavailable"); }
     }
 
     private async Task<T> FileCallAsync<T>(UserExecutionOperationKind operation, string root, string? relative,
@@ -51,7 +51,7 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
     {
         if (mode.Mode == ServerMode.System)
         {
-            var response = await transport.ExecuteAsync(new(CurrentContext().Identity, operation, Path: root, FileName: relative,
+            var response = await transport.ExecuteAsync(new UserExecutionRequest(CurrentContext().Identity, operation, Path: root, FileName: relative,
                 ContentBase64: content, ExpectedSha256: expectedHash, OperationId: Guid.NewGuid()), cancellationToken);
             if (!response.Success || response.OutputBase64 is null) throw new InvalidOperationException("Conflict file access is unavailable.");
             return JsonSerializer.Deserialize<T>(Convert.FromBase64String(response.OutputBase64), RelaxKonOSJsonOptions.Default)!;

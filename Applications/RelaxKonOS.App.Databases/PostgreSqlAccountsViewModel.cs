@@ -82,7 +82,7 @@ public sealed partial class PostgreSqlAccountsViewModel(IServerPostgreSql client
                 action is PostgreSqlAccountAction.CreateAccount or PostgreSqlAccountAction.SetGrant ? SelectedPermission!.Value : null, reference);
             if (ConfirmAsync is null || !await ConfirmAsync(command) || invalid) return;
             pending = command;
-            if (reference is { } id) pendingSecret = new(id, instance, Password);
+            if (reference is { } id) pendingSecret = new PostgreSqlCredentialRequest(id, instance, Password);
             Password = ""; PasswordAgain = "";
             await RunPendingAsync();
         }

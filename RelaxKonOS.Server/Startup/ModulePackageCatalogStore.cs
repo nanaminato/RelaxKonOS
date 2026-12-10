@@ -104,7 +104,7 @@ internal sealed class ModulePackageCatalogStore : IDisposable
         var marker = Path.Combine(directory, "package-catalogs.initialized");
         var hasState = RegularFile(path);
         var hasMarker = RegularFile(marker);
-        if (!hasState && !hasMarker) return (new(1, serviceId, InitialRevision, new(StringComparer.Ordinal), new(StringComparer.Ordinal), []), null);
+        if (!hasState && !hasMarker) return (new Document(1, serviceId, InitialRevision, new Dictionary<string, SavedSource>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.Ordinal), []), null);
         if (!hasState || !hasMarker || Encoding.UTF8.GetString(ReadBounded(marker, 256)) != serviceId)
             throw new ModulePackageException("module-package-state-recovery-required");
         var bytes = ReadBounded(path, Limit);

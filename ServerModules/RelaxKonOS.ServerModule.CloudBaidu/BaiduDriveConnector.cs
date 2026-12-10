@@ -42,7 +42,7 @@ internal sealed partial class BaiduDriveConnector(string token, Func<Uri, bool, 
         var refresh = Read(root, "refresh_token") ?? refreshToken;
         if (refresh.Length is 0 or > 8192 || refresh.Any(char.IsControl))
             throw new InvalidDataException("cloud-oauth-refresh");
-        return new(access, refresh, DateTimeOffset.UtcNow.AddSeconds(Math.Min(Number(root, "expires_in")!.Value, 86400)));
+        return new CloudBaiduRefreshGrant(access, refresh, DateTimeOffset.UtcNow.AddSeconds(Math.Min(Number(root, "expires_in")!.Value, 86400)));
     }
 
     private static void ThrowIfRefreshRejected(JsonElement result)
@@ -59,20 +59,20 @@ internal sealed partial class BaiduDriveConnector(string token, Func<Uri, bool, 
             || offset > int.MaxValue - PageSize))
             throw new ArgumentException("cursor");
         var directory = "/" + reference.TrimEnd('/');
-        var result = await FetchAsync(BaiduUri("file", new()
+        var result = await FetchAsync(BaiduUri("file", new Dictionary<string, string>
         {
             ["method"] = "list", ["dir"] = directory, ["start"] = offset.ToString(CultureInfo.InvariantCulture),
             ["limit"] = PageSize.ToString(CultureInfo.InvariantCulture), ["order"] = "name",
         }), ct);
         var entries = Items(result, "list").ToArray();
-        return new(entries.Select(BaiduEntry).ToArray(), entries.Length == PageSize
+        return new CloudDirectoryDto(entries.Select(BaiduEntry).ToArray(), entries.Length == PageSize
             ? (offset + PageSize).ToString(CultureInfo.InvariantCulture) : null);
     }
 
     internal async Task<CloudEntryDto?> InfoAsync(string path, CancellationToken ct)
     {
         if (path.Length == 0 || path.EndsWith('/'))
-            return new(CloudTransport.Reference(path), path.TrimEnd('/').Split('/')[^1], true, null, null);
+            return new CloudEntryDto(CloudTransport.Reference(path), path.TrimEnd('/').Split('/')[^1], true, null, null);
         var item = await BaiduInfoAsync(path, download: false, ct);
         return item is { } entry ? BaiduEntry(entry) : null;
     }
@@ -118,7 +118,7 @@ internal sealed partial class BaiduDriveConnector(string token, Func<Uri, bool, 
         if (!path.StartsWith("id:", StringComparison.Ordinal)
             || !long.TryParse(path[3..], NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0)
             throw new ArgumentException("file");
-        var result = await FetchAsync(BaiduUri("multimedia", new()
+        var result = await FetchAsync(BaiduUri("multimedia", new Dictionary<string, string>
         {
             ["method"] = "filemetas", ["fsids"] = $"[{id.ToString(CultureInfo.InvariantCulture)}]", ["dlink"] = download ? "1" : "0",
         }), ct);
@@ -174,7 +174,7 @@ internal sealed partial class BaiduDriveConnector(string token, Func<Uri, bool, 
             throw new InvalidDataException("cloud-baidu-entry");
         var reference = directory ? relative + "/" : "id:" + Number(item, "fs_id")!.Value.ToString(CultureInfo.InvariantCulture);
         var seconds = Number(item, "server_mtime");
-        return new(CloudTransport.Reference(reference), Read(item, "server_filename") ?? Read(item, "filename") ?? relative.Split('/')[^1],
+        return new CloudEntryDto(CloudTransport.Reference(reference), Read(item, "server_filename") ?? Read(item, "filename") ?? relative.Split('/')[^1],
             directory, directory ? null : Number(item, "size"),
             seconds is >= 0 and <= 253402300799 ? DateTimeOffset.FromUnixTimeSeconds(seconds.Value) : null);
     }

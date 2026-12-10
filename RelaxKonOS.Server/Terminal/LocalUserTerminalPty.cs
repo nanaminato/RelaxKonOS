@@ -55,7 +55,7 @@ public sealed class LocalUserTerminalPty : IPty, IWorkspaceTerminalPty, IDisposa
             baseline = TerminalUserEnvironment.Linux(context.Identity.HomeDirectory, context.Identity.CanonicalAccount, shell!);
         }
         else throw new PlatformNotSupportedException();
-        var overrides = WorkspaceEnvironment ?? new([], EnvironmentPathMode.Append);
+        var overrides = WorkspaceEnvironment ?? new TerminalEnvironmentOverrides([], EnvironmentPathMode.Append);
         _started = true;
         if (inner is LinuxUserTerminalPty worker)
         {

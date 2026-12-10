@@ -24,7 +24,7 @@ internal sealed class ProcessIconCache : IDisposable
             if (!_entries.TryGetValue(key, out entry!))
             {
                 while (_entries.Count >= MaximumEntries) RemoveOldest();
-                entry = new(new Lazy<ProcessIconContent>(load, LazyThreadSafetyMode.ExecutionAndPublication), _order.AddLast(key));
+                entry = new Entry(new Lazy<ProcessIconContent>(load, LazyThreadSafetyMode.ExecutionAndPublication), _order.AddLast(key));
                 _entries.Add(key, entry);
             }
         }

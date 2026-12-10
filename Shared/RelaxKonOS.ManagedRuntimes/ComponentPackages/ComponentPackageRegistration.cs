@@ -21,7 +21,7 @@ public sealed record ComponentPackageRegistration(Guid OperationId, string Compo
         if (operationId == Guid.Empty || HostPackageDefinitions.Find(componentId) is not { } definition
             || identity.PackageName != definition.PackageName || !PackageIdentityPolicy.Valid(identity))
             throw new InvalidOperationException("Invalid package authorization.");
-        return new(operationId, componentId, identity);
+        return new ComponentPackageRegistration(operationId, componentId, identity);
     }
 
     /// <summary>

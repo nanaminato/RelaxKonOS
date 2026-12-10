@@ -18,7 +18,7 @@ public sealed class RuntimeTaskPreviewService(SingBoxRuntimeService runtime, Run
         var installation = await observations.InstallationAsync(ct);
         if (installation.Installation.RuntimeId != "sing-box")
             throw new TaskPlanningException("task.observation_identity_mismatch");
-        return await planner.PlanAsync(new(installation.Installation.HostId, subject), intent, ct);
+        return await planner.PlanAsync(new TaskPlanningContext(installation.Installation.HostId, subject), intent, ct);
     }
 
     private sealed class Observations(SingBoxRuntimeService runtime, RuntimeCatalogService catalogs) : IRuntimeTaskObservations

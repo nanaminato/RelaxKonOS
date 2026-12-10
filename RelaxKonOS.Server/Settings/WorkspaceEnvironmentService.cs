@@ -71,7 +71,7 @@ public sealed class WorkspaceEnvironmentService
         var values = document.Values.ToDictionary(value => value.Name, _windows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         foreach (var mutation in request.Change.Changes)
             if (mutation.Operation == EnvironmentMutationKind.Delete) values.Remove(mutation.Name);
-            else values[mutation.Name] = new(mutation.Name, mutation.Value!, mutation.ValueKind);
+            else values[mutation.Name] = new StoredVariable(mutation.Name, mutation.Value!, mutation.ValueKind);
         // Bound the entire stored snapshot, not only the current request.
         var next = new Document(values.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(), request.PathMode);
         ValidateDocument(next);
@@ -95,7 +95,7 @@ public sealed class WorkspaceEnvironmentService
         command.CommandText = "SELECT owner, revision, document FROM environments WHERE workspace = $workspace";
         command.Parameters.AddWithValue("$workspace", workspace.Id.ToString("D"));
         using var reader = command.ExecuteReader();
-        if (!reader.Read()) return (0, new([], EnvironmentPathMode.Append));
+        if (!reader.Read()) return (0, new Document([], EnvironmentPathMode.Append));
         if (reader.GetString(0) != workspace.UserId.ToString("D")) throw new SettingsException(404, "settings.workspace_not_found");
         try
         {
@@ -125,7 +125,7 @@ public sealed class WorkspaceEnvironmentService
             return new EnvironmentVariable(value.Name, value.Value, expansion.Value, value.Kind, SettingsScope.Workspace,
                 EnvironmentValidation.IsPotentiallySensitive(value.Name) || expansion.ReferencedNames.Any(EnvironmentValidation.IsPotentiallySensitive), false, expansion.Warnings);
         }).ToArray();
-        return new(workspace.Id, revision.ToString(CultureInfo.InvariantCulture), DateTimeOffset.UtcNow, variables, document.PathMode);
+        return new WorkspaceEnvironmentSnapshot(workspace.Id, revision.ToString(CultureInfo.InvariantCulture), DateTimeOffset.UtcNow, variables, document.PathMode);
     }
 
     private IDataProtector Protector(Workspace workspace) => _protection.CreateProtector("RelaxKonOS.WorkspaceEnvironment", workspace.UserId.ToString("D"), workspace.Id.ToString("D"));

@@ -19,7 +19,7 @@ public sealed class ProxyServerRuntimeAuthorizationProvider(ProxyServerStore sto
         var until = now.AddSeconds(30);
         var state = await store.ReadAsync(ct);
         if (state.PendingPublication is not null) throw new RuntimePolicyException("runtime.publication_unconfirmed");
-        if (state.Published is not { } published) return new(null, until);
+        if (state.Published is not { } published) return new SingBoxCurrentAuthorization(null, until);
 
         foreach (var secret in published.Credentials)
         {
@@ -55,6 +55,6 @@ public sealed class ProxyServerRuntimeAuthorizationProvider(ProxyServerStore sto
         // Validate only the current published model. Draft edits/new credentials stay unpublished.
         SingBoxConfiguration.Render(published);
         if (until <= clock.GetUtcNow()) throw new RuntimePolicyException("runtime.authorization_unavailable");
-        return new(published, until);
+        return new SingBoxCurrentAuthorization(published, until);
     }
 }

@@ -56,7 +56,7 @@ public static class RuntimeArchiveExtractor
                     break;
             }
             extraction.RequireComplete();
-            return new(stage, Path.Combine(stage, artifact.EntryPoint.Replace('/', Path.DirectorySeparatorChar)));
+            return new VerifiedRuntimeArchive(stage, Path.Combine(stage, artifact.EntryPoint.Replace('/', Path.DirectorySeparatorChar)));
         }
         catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or OverflowException)
         {

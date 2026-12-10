@@ -67,7 +67,7 @@ internal sealed class CloudProviderConnection(CloudConnectionRequest connection,
     private ValueTask<HttpResponseMessage> SendAsync(CloudProviderAction action, string path, CancellationToken ct,
         string? cursor = null, string? destination = null, Stream? content = null, bool replace = false) =>
         provider.SendAsync(Kind(connection.Protocol) ?? throw new ArgumentException("protocol"),
-            new(action, connection.Endpoint, accessToken is null ? connection.UserName : "",
+            new CloudProviderRequest(action, connection.Endpoint, accessToken is null ? connection.UserName : "",
                 accessToken is null ? connection.Secret : "", connection.AllowPrivateWebDav,
                 path, cursor, destination, replace, content is null ? null : content.Length - content.Position,
                 connection.Region, connection.Bucket, connection.Prefix, accessToken is null ? connection.SessionToken : null,

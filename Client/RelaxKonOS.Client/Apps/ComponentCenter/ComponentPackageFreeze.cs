@@ -94,7 +94,7 @@ public sealed class ComponentLifecycleClient(HttpClient http, IAuthSession sessi
         using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl!), route.TrimStart('/')));
         if (body is not null)
             request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(body, RelaxKonOSJsonOptions.Default))
-            { Headers = { ContentType = new("application/json") } };
+            { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         Verify();

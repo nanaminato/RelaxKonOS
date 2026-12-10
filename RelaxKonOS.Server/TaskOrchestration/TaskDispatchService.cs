@@ -41,7 +41,7 @@ public sealed class TaskDispatchService(TaskPlanStore store, ITaskApprovalPolicy
         ct.ThrowIfCancellationRequested();
         dispatch = store.PrepareDispatch(runId, stepId, after.Identity, run.Revision);
         var frozen = TaskPlanJson.ReadInputs<ManagedRuntimeInstallationRequest>(dispatch.Request);
-        var binding = new TaskInstallationExecutionBinding(new(runId, stepId, dispatch.RequestDigest),
+        var binding = new TaskInstallationExecutionBinding(new InstallationTaskOwner(runId, stepId, dispatch.RequestDigest),
             () => store.ValidateDispatchAcceptance(runId, stepId, after.Identity, dispatch.RequestDigest), operationId =>
         {
             var current = store.GetRun(runId, run.CanonicalSubject) ?? throw new TaskApprovalException("task.run_not_found", 404);

@@ -19,7 +19,7 @@ public static partial class PrivilegedOperationExecutor
         {
             var jobs = await RunFixedCommandWithOutputAsync("/usr/bin/systemctl",
                 ["list-jobs", "--no-legend", "--no-pager", "nginx.service"], "Nginx service jobs could not be read");
-            return jobs is { Success: true, OutputBase64: "" } ? new(true) : UnknownReload();
+            return jobs is { Success: true, OutputBase64: "" } ? new PrivilegedOperationResult(true) : UnknownReload();
         }
         finally { NginxServiceGate.Release(); }
     }
@@ -40,7 +40,7 @@ public static partial class PrivilegedOperationExecutor
             Directory.CreateDirectory(NginxReloadReceiptDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             RequireProtectedReloadPath(NginxReloadReceiptDirectory);
             LinuxDirectorySync.Flush(Path.GetDirectoryName(NginxReloadReceiptDirectory)!);
-            try { WriteReloadRecord(path, new(id, false, Action: action), overwrite: false); }
+            try { WriteReloadRecord(path, new NginxReloadRecord(id, false, Action: action), overwrite: false); }
             catch (IOException) when (File.Exists(path))
             {
                 // An accepted ID is read-only, even after Helper restart.
@@ -59,8 +59,8 @@ public static partial class PrivilegedOperationExecutor
                 var result = await RunFixedCommandWithOutputAsync("/usr/bin/systemctl", [command, "nginx.service"], "Nginx service job failed");
                 // Only systemctl's result for the specific job is terminal evidence.
                 if (!result.Success && !IsConfirmedServiceFailure(result)) return UnknownReload();
-                WriteReloadRecord(path, new(id, true, Failed: !result.Success, Action: action), overwrite: true);
-                return AsExecutionResult(new(true, NginxReloadReceipt: new(id, result.Success)));
+                WriteReloadRecord(path, new NginxReloadRecord(id, true, Failed: !result.Success, Action: action), overwrite: true);
+                return AsExecutionResult(new PrivilegedOperationResult(true, NginxReloadReceipt: new NginxNativeReloadReceipt(id, result.Success)));
             }
             finally { NginxServiceGate.Release(); }
         }
@@ -81,7 +81,7 @@ public static partial class PrivilegedOperationExecutor
             RequireProtectedReloadPath(path);
             var receipt = ReadReloadRecord(path);
             return receipt is { Completed: true } && receipt.OperationId == id && receipt.Action == action
-                ? new(true, NginxReloadReceipt: new(id, !receipt.Failed))
+                ? new PrivilegedOperationResult(true, NginxReloadReceipt: new NginxNativeReloadReceipt(id, !receipt.Failed))
                 : UnknownReload();
         }
         catch (Exception error) when (ReloadRecordError(error))
@@ -109,7 +109,7 @@ public static partial class PrivilegedOperationExecutor
                     return UnknownReload();
             }
             LinuxDirectorySync.Flush(NginxReloadReceiptDirectory);
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         catch (Exception error) when (ReloadRecordError(error))
         {

@@ -35,9 +35,9 @@ public static class ProxyServerClientExport
         var warning = partial ? "proxy_server.export_partial" : null;
         return format switch
         {
-            ProxyServerExportFormats.Uri => new(format, string.Join('\n', nodes.Select(node => Uri(material, node, credential, name))), warning),
-            ProxyServerExportFormats.SingBox => new(format, SingBox(material, nodes, credential), warning),
-            _ => new(format, Mihomo(material, nodes, credential), warning)
+            ProxyServerExportFormats.Uri => new ProxyServerExport(format, string.Join('\n', nodes.Select(node => Uri(material, node, credential, name))), warning),
+            ProxyServerExportFormats.SingBox => new ProxyServerExport(format, SingBox(material, nodes, credential), warning),
+            _ => new ProxyServerExport(format, Mihomo(material, nodes, credential), warning)
         };
     }
 

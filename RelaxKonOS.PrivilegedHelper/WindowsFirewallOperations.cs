@@ -61,7 +61,7 @@ internal static class WindowsFirewallOperations
                 try { foreach (var profile in Profiles) policy.FirewallEnabled[profile] = request.FirewallEnabled!.Value; }
                 catch { for (var i = 0; i < Profiles.Length; i++) policy.FirewallEnabled[Profiles[i]] = before[i]; throw; }
                 return Profiles.All(p => (bool)policy.FirewallEnabled[p] == request.FirewallEnabled!.Value)
-                    ? new(true) : Failure(PrivilegedProblemCode.Conflict);
+                    ? new PrivilegedOperationResult(true) : Failure(PrivilegedProblemCode.Conflict);
             }
             case PrivilegedOperationKind.FirewallWindowsSetDefaults:
             {
@@ -79,7 +79,7 @@ internal static class WindowsFirewallOperations
                     throw;
                 }
                 return Profiles.All(p => (int)policy.DefaultInboundAction[p] == nextIn && (int)policy.DefaultOutboundAction[p] == nextOut)
-                    ? new(true) : Failure(PrivilegedProblemCode.Conflict);
+                    ? new PrivilegedOperationResult(true) : Failure(PrivilegedProblemCode.Conflict);
             }
             default:
                 return ChangeRule((object)policy, request, createRule);
@@ -120,7 +120,7 @@ internal static class WindowsFirewallOperations
                     if (!Owned(item, out var number)) continue;
                     var inbound = (int)rule.Direction == 1;
                     var protocol = (int)rule.Protocol;
-                    result.Add(new(number, (int)rule.Action == 1 ? "allow" : "deny", inbound ? "in" : "out",
+                    result.Add(new FirewallRuleDto(number, (int)rule.Action == 1 ? "allow" : "deny", inbound ? "in" : "out",
                         protocol == 6 ? "tcp" : protocol == 17 ? "udp" : "any",
                         Address(inbound ? (string)rule.RemoteAddresses : (string)rule.LocalAddresses),
                         Address(inbound ? (string)rule.LocalAddresses : (string)rule.RemoteAddresses),
@@ -158,7 +158,7 @@ internal static class WindowsFirewallOperations
                 catch (COMException error) when (error.HResult == unchecked((int)0x80070002)) { }
                 if (existing is not null) { Release(existing); return Failure(PrivilegedProblemCode.Conflict); }
             }
-            if (request.Operation == PrivilegedOperationKind.FirewallWindowsDeleteRule) { rules.Remove(name); return new(true); }
+            if (request.Operation == PrivilegedOperationKind.FirewallWindowsDeleteRule) { rules.Remove(name); return new PrivilegedOperationResult(true); }
             nextObject = createRule();
             dynamic next = nextObject!;
             var inbound = request.FirewallRuleDirection == FirewallRuleDirection.In;
@@ -176,7 +176,7 @@ internal static class WindowsFirewallOperations
             if (oldObject is not null) rules.Remove(name);
             try { rules.Add(next); }
             catch { if (oldObject is not null) rules.Add(oldObject); throw; }
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         finally { Release(nextObject); Release(oldObject); Release(rulesObject); }
     }

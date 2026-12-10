@@ -12,7 +12,7 @@ public sealed record LocalUploadPlan(IReadOnlyList<string> Directories, IReadOnl
             if (File.Exists(source))
             {
                 var info = new FileInfo(source);
-                files.Add(new(source, info.Name, info.Length));
+                files.Add(new LocalUploadFile(source, info.Name, info.Length));
                 continue;
             }
             if (!Directory.Exists(source)) continue;
@@ -40,11 +40,11 @@ public sealed record LocalUploadPlan(IReadOnlyList<string> Directories, IReadOnl
                      }))
             {
                 var info = new FileInfo(file);
-                files.Add(new(file, Path.GetRelativePath(parent, file), info.Length));
+                files.Add(new LocalUploadFile(file, Path.GetRelativePath(parent, file), info.Length));
             }
         }
 
-        return new(directories.OrderBy(path => path.Length).ToArray(), files, files.Sum(file => file.Length));
+        return new LocalUploadPlan(directories.OrderBy(path => path.Length).ToArray(), files, files.Sum(file => file.Length));
     }
 
     public static string CombineRemotePath(string directory, string relativePath)

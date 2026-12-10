@@ -132,7 +132,7 @@ public sealed partial class LocalGitRepositoryService
             var username = Uri.UnescapeDataString(remoteUri.UserInfo.Split(':')[0]);
             var account = username.Length > 0 ? stored?.Accounts.FirstOrDefault(x => x.Username == username)
                 : stored?.Accounts.FirstOrDefault(x => x.IsDefault);
-            return account is null ? null : new(account.Username, AccountProtector(userId, host, account.Username).Unprotect(account.ProtectedPassword), false);
+            return account is null ? null : new GitCredentialRequest(account.Username, AccountProtector(userId, host, account.Username).Unprotect(account.ProtectedPassword), false);
         }
         catch (Exception ex) when (ex is JsonException or CryptographicException)
         {
@@ -142,7 +142,7 @@ public sealed partial class LocalGitRepositoryService
     }
 
     private Task<GitCredentialAccountDto> SaveCredentialsAsync(Guid userId, Uri remoteUri, GitCredentialRequest credentials, CancellationToken cancellationToken)
-        => SaveCredentialAccountAsync(userId, new(remoteUri.Authority, credentials.Username, credentials.Password), cancellationToken);
+        => SaveCredentialAccountAsync(userId, new GitCredentialAccountRequest(remoteUri.Authority, credentials.Username, credentials.Password), cancellationToken);
 
     private static string CredentialKey(Uri remoteUri)
     {

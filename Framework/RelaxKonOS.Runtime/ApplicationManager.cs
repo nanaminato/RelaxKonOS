@@ -151,7 +151,7 @@ public sealed class ApplicationManager : IAppActivationService
     {
         if (!_apps.TryGetValue(id, out var app) || app is not IFileOpenApplication fileOpener
             || !app.Manifest.SupportsFile(path))
-            return new(AppActivationStatus.Unavailable, id);
+            return new AppActivationResult(AppActivationStatus.Unavailable, id);
 
         return GuardActivation(app, () => OpenFileCore(app, fileOpener, path));
     }
@@ -225,9 +225,9 @@ public sealed class ApplicationManager : IAppActivationService
             var id = Uri.UnescapeDataString(uri.AbsolutePath[1..]);
             if (uri.Query.Length != 0 || uri.Fragment.Length != 0
                 || !RelaxKonOS.Core.VirtualSystemDrive.ApplicationDescriptorValidator.IsValidAppId(id))
-                return new(AppActivationStatus.InvalidUri);
+                return new AppActivationResult(AppActivationStatus.InvalidUri);
             return _apps.TryGetValue(new AppId(id), out var registered)
-                ? ActivateApplication(registered, null) : new(AppActivationStatus.RouteNotFound);
+                ? ActivateApplication(registered, null) : new AppActivationResult(AppActivationStatus.RouteNotFound);
         }
 
         var matches = _apps.Values
@@ -398,7 +398,7 @@ public sealed class ApplicationManager : IAppActivationService
     private AppActivationResult GuardActivation(IRemoteApplication app, Action activate)
     {
         var id = app.Manifest.Id;
-        if (!EnsureCompatible(app.Manifest)) return new(AppActivationStatus.Unavailable, id);
+        if (!EnsureCompatible(app.Manifest)) return new AppActivationResult(AppActivationStatus.Unavailable, id);
         if (_services.GetService(typeof(IApplicationLaunchGuard)) is IApplicationLaunchGuard guard
             && guard.RequiresCheck(app.Manifest))
         {
@@ -409,10 +409,10 @@ public sealed class ApplicationManager : IAppActivationService
                 _pendingActivations.Add(id, activate);
                 _ = CompleteGuardedActivationAsync(app, guard);
             }
-            return new(AppActivationStatus.AvailabilityCheckPending, id);
+            return new AppActivationResult(AppActivationStatus.AvailabilityCheckPending, id);
         }
         activate();
-        return new(AppActivationStatus.Activated, id);
+        return new AppActivationResult(AppActivationStatus.Activated, id);
     }
 
     private async Task CompleteGuardedActivationAsync(IRemoteApplication app, IApplicationLaunchGuard guard)

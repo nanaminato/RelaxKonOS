@@ -41,7 +41,7 @@ public sealed partial class TaskPlanStore
     {
         _protector = protection.CreateProtector("RelaxKonOS.TaskOrchestration.Plans.v1");
         _clock = clock ?? TimeProvider.System;
-        _limits = limits ?? new();
+        _limits = limits ?? new TaskPlanStorageLimits();
         _beforeCommit = beforeCommit;
         if (_limits.MaximumPlans is < 1 or > 65536 || _limits.MaximumPlansPerSubject < 1
             || _limits.MaximumPlansPerSubject > _limits.MaximumPlans || _limits.LifetimeSeconds is < 1 or > 3600)
@@ -169,7 +169,7 @@ public sealed partial class TaskPlanStore
             throw new TaskPlanStoreException("task.plan_expired", 409);
         var record = new TaskPlanRecord(plan, TaskPlanValidity.Resolved, 1,
             plan.CreatedAt.AddSeconds(_limits.LifetimeSeconds), null, null);
-        var stored = new Stored(record, [new("created", Reference(subject), now)]);
+        var stored = new Stored(record, [new Audit("created", Reference(subject), now)]);
         Write(connection, transaction, stored, subject, insert: true);
         _beforeCommit?.Invoke(TaskPlanCommitPoint.PlanWritten);
         transaction.Commit();
@@ -215,8 +215,8 @@ public sealed partial class TaskPlanStore
     private Stored Invalidated(Stored stored, string subject, string reason)
     {
         var now = _clock.GetUtcNow();
-        return new(stored.Record with { Validity = TaskPlanValidity.Invalidated, Revision = stored.Record.Revision + 1,
-            InvalidatedAt = now, ProblemCode = reason }, [.. stored.Audit, new(reason, Reference(subject), now)]);
+        return new Stored(stored.Record with { Validity = TaskPlanValidity.Invalidated, Revision = stored.Record.Revision + 1,
+            InvalidatedAt = now, ProblemCode = reason }, [.. stored.Audit, new Audit(reason, Reference(subject), now)]);
     }
 
     private Stored? Read(SqliteConnection connection, SqliteTransaction transaction, Guid id, string subject)

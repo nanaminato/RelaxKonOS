@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Client.Services.AppPackages;
 using RelaxKonOS.Client.Apps.AppInstaller;
@@ -13,6 +14,7 @@ using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Core.Primitives;
 using RelaxKonOS.Protocol.Common;
 using Microsoft.Extensions.DependencyInjection;
+using RelaxKonOS.Deployment;
 using RelaxKonOS.WindowManager;
 using AppContext = RelaxKonOS.AppSDK.AppContext;
 
@@ -81,25 +83,25 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
             hostPlatform: session.CurrentServer?.Platform switch { HostPlatformKind.Windows => "windows", HostPlatformKind.Linux => "linux", _ => null });
         if (context.Services.GetService(typeof(RelaxKonOS.AppSDK.IServerGit)) is RelaxKonOS.AppSDK.IServerGit git)
         {
-            model.GitEngine = new(git);
+            model.GitEngine = new ComponentGitEngineStatus(git);
             model.GitEngine.PropertyChanged += (_, _) => model.RefreshGitState();
         }
         model.ConnectionAvailable = true;
         var desktopPackages = context.Services.GetService(typeof(RelaxKonOS.Client.Services.Developer.DeveloperPackageManager))
             as RelaxKonOS.Client.Services.Developer.DeveloperPackageManager;
         if (context.Services.GetService(typeof(IHttpClientFactory)) is IHttpClientFactory moduleHttp)
-            model.ServerModules = new(new RelaxKonOS.Client.Services.Modules.ServerModuleManagementClient(
+            model.ServerModules = new ServerModulesViewModel(new RelaxKonOS.Client.Services.Modules.ServerModuleManagementClient(
                 moduleHttp.CreateClient(RelaxKonOS.Client.Services.Modules.ServerModuleCatalog.HttpClientName), session),
                 context.Services.GetService(typeof(RelaxKonOS.Client.Services.Modules.ServerModuleReferenceStore)) as RelaxKonOS.Client.Services.Modules.ServerModuleReferenceStore,
                 session.ServiceId, session.CurrentUser!.Id)
             {
                 InstalledApplicationDependents = moduleId => desktopPackages?.RequiredBy(
-                    new(RelaxKonOS.Deployment.DeploymentPackageKind.ServerModule, moduleId)) ?? [],
+                    new DeploymentPackageKey(RelaxKonOS.Deployment.DeploymentPackageKind.ServerModule, moduleId)) ?? [],
             };
         if (context.Services.GetService(typeof(RelaxKonOS.AppSDK.IServerWebServers)) is RelaxKonOS.AppSDK.IServerWebServers web
             && context.Services.GetService(typeof(RelaxKonOS.Client.Services.Privileged.IHostElevationBroker)) is RelaxKonOS.Client.Services.Privileged.IHostElevationBroker elevations)
         {
-            model.NginxSelection = new(web, new WebServerWindowConnection(session), session.CurrentServer?.Platform,
+            model.NginxSelection = new ComponentNginxSelection(web, new WebServerWindowConnection(session), session.CurrentServer?.Platform,
                 context.Permissions, new WebServerAuthorization(elevations));
         }
         if (context.Services.GetService(typeof(RelaxKonOS.ManagedRuntimes.Catalog.ComponentCatalogSourceStore))
@@ -311,7 +313,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
                 ? "component_center.package.refresh_confirm" : "component_center.package.recovery_confirm", component, operation,
                 LocalizedText.Get("component_center.package.recovery." + action)).Resolve());
         model.ConfirmTaskAsync = async plan => await ShowOwnedAsync<bool>(LocalizedText.Get("component_center.task_confirm_title"),
-            dialog => views.CreateTaskPlanConfirmation(dialog, new(plan, LocalizedText.Get, LocalizedText.Format, step =>
+            dialog => views.CreateTaskPlanConfirmation(dialog, new TaskPlanConfirmationPresentation(plan, LocalizedText.Get, LocalizedText.Format, step =>
             {
                 var row = new ComponentInspectionStep(step);
                 return (row.Title.Resolve(), row.Effects.Resolve());
@@ -442,7 +444,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
             {
                 preparingDomain = false;
                 if (preparedDomain != model.SelectedDefinition?.ComponentId)
-                    selectedDomainChanged?.Invoke(model, new(nameof(model.SelectedDefinition)));
+                    selectedDomainChanged?.Invoke(model, new PropertyChangedEventArgs(nameof(model.SelectedDefinition)));
             }
         };
         model.PropertyChanged += selectedDomainChanged;
@@ -469,7 +471,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
             access.Synchronize();
             await model.RefreshComponentStatesAsync();
             initializing = false;
-            selectedDomainChanged?.Invoke(model, new(nameof(model.SelectedDefinition)));
+            selectedDomainChanged?.Invoke(model, new PropertyChangedEventArgs(nameof(model.SelectedDefinition)));
         }
         async Task<bool> PermissionAsync(string permission)
         {

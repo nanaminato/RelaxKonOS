@@ -176,16 +176,16 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
     private static Dictionary<string, List<PermissionGrant>> Load(string path, bool encrypted)
     {
         var json = Read(path, encrypted);
-        if (json is null) return new(StringComparer.Ordinal);
+        if (json is null) return new Dictionary<string, List<PermissionGrant>>(StringComparer.Ordinal);
         try
         {
             var document = JsonSerializer.Deserialize<GrantDocument>(json);
-            if (document?.PermissionModelVersion != ModelVersion || document.Grants is null) return new(StringComparer.Ordinal);
+            if (document?.PermissionModelVersion != ModelVersion || document.Grants is null) return new Dictionary<string, List<PermissionGrant>>(StringComparer.Ordinal);
             return document.Grants.Where(grant => CoreAppPermissions.IsKnown(grant.Capability) && grant.IsActive(DateTimeOffset.UtcNow))
                 .GroupBy(grant => grant.AppId.Value, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
         }
-        catch (JsonException) { return new(StringComparer.Ordinal); }
+        catch (JsonException) { return new Dictionary<string, List<PermissionGrant>>(StringComparer.Ordinal); }
     }
 
     private static string? Read(string path, bool encrypted)

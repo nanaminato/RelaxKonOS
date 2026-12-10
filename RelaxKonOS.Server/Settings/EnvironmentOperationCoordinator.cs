@@ -38,8 +38,8 @@ public sealed class EnvironmentOperationCoordinator(SettingsOperationJournal jou
         var plan = new SettingsPlan(id, target, baseline.Revision, DateTimeOffset.UtcNow.AddMinutes(5), differences,
             HostElevationCapability.HostEnvironmentChange, target.ResourceId, effectiveState,
             effectiveState == SettingsEffectiveState.NewLogin ? "settings.environment.new_login_required" : "settings.environment.new_process_required");
-        journal.Save(new StoredEnvironmentOperation(actor, hash, request.Change, new(restore, ConfirmHighImpact: true), plan,
-            new(id, "host.environment", target, SettingsOperationState.Prepared, DateTimeOffset.UtcNow, EffectiveState: effectiveState)));
+        journal.Save(new StoredEnvironmentOperation(actor, hash, request.Change, new EnvironmentChangeSet(restore, ConfirmHighImpact: true), plan,
+            new SettingsOperation(id, "host.environment", target, SettingsOperationState.Prepared, DateTimeOffset.UtcNow, EffectiveState: effectiveState)));
         return plan;
     }
 

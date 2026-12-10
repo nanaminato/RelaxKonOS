@@ -32,23 +32,23 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options)
 
     public async Task<GuardianAgentResponse> HandleAsync(GuardianAgentRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.OwnerIdentity)) return new(false, "guardian.script_owner_required");
+        if (string.IsNullOrWhiteSpace(request.OwnerIdentity)) return new GuardianAgentResponse(false, "guardian.script_owner_required");
         return request.Command switch
         {
-            "script-list" => new(true, string.Empty, Scripts: _tasks.Values.Select(task => task.Snapshot())
+            "script-list" => new GuardianAgentResponse(true, string.Empty, Scripts: _tasks.Values.Select(task => task.Snapshot())
                 .Where(task => task.OwnerIdentity == request.OwnerIdentity).OrderByDescending(task => task.CreatedAt)
                 .Take(100).Select(task => task with { Output = [] }).ToArray()),
             "script-get" => Get(request.OwnerIdentity, request.WorkloadId),
             "script-cancel" => await CancelAsync(request.OwnerIdentity, request.WorkloadId),
             "script-submit" => await SubmitAsync(request, cancellationToken),
-            _ => new(false, "guardian.ipc_invalid_command"),
+            _ => new GuardianAgentResponse(false, "guardian.ipc_invalid_command"),
         };
     }
 
     private GuardianAgentResponse Get(string owner, string? id) =>
         id is not null && _tasks.TryGetValue(id, out var task) && task.Snapshot().OwnerIdentity == owner
-            ? new(true, string.Empty, ScriptTask: task.Snapshot())
-            : new(false, "guardian.script_not_found");
+            ? new GuardianAgentResponse(true, string.Empty, ScriptTask: task.Snapshot())
+            : new GuardianAgentResponse(false, "guardian.script_not_found");
 
     private async Task<GuardianAgentResponse> SubmitAsync(GuardianAgentRequest request, CancellationToken cancellationToken)
     {
@@ -56,24 +56,24 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options)
         string? problem = null;
         if (definition is null || definition.OwnerIdentity != request.OwnerIdentity ||
             !Guid.TryParse(definition.Id, out _) || !Valid(definition, out problem))
-            return new(false, problem ?? "guardian.script_invalid");
+            return new GuardianAgentResponse(false, problem ?? "guardian.script_invalid");
         if (_tasks.TryGetValue(definition.Id, out var previous))
             return previous.Snapshot().OwnerIdentity == request.OwnerIdentity
-                ? new(true, string.Empty, ScriptTask: previous.Snapshot())
-                : new(false, "guardian.script_conflict");
+                ? new GuardianAgentResponse(true, string.Empty, ScriptTask: previous.Snapshot())
+                : new GuardianAgentResponse(false, "guardian.script_conflict");
         var start = WorkloadSupervisor.CreateStartInfo(new ProcessDefinitionDto(
             definition.Id, definition.Id, definition.ExecutablePath, definition.Arguments,
             definition.WorkingDirectory, RunAs: definition.RunAs, RunAsIdentity: definition.RunAsIdentity),
             out problem, definition.Environment);
-        if (start is null) return new(false, problem ?? "guardian.script_launch_failed");
+        if (start is null) return new GuardianAgentResponse(false, problem ?? "guardian.script_launch_failed");
         var snapshot = new ScriptTaskDto(definition.Id, definition.OwnerIdentity, definition.ExecutablePath,
             definition.RunAs, "queued", DateTimeOffset.UtcNow, null, null, null, [], false);
         var run = new ScriptRun(snapshot);
-        if (!_tasks.TryAdd(definition.Id, run)) return new(false, "guardian.script_conflict");
+        if (!_tasks.TryAdd(definition.Id, run)) return new GuardianAgentResponse(false, "guardian.script_conflict");
         PruneCompleted();
         await PersistAsync(cancellationToken);
         run.Execution = Task.Run(() => ExecuteAsync(run, start, definition.TimeoutSeconds));
-        return new(true, string.Empty, ScriptTask: run.Snapshot());
+        return new GuardianAgentResponse(true, string.Empty, ScriptTask: run.Snapshot());
     }
 
     private bool Valid(ScriptTaskDefinitionDto value, out string? problem)
@@ -154,14 +154,14 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options)
     private async Task<GuardianAgentResponse> CancelAsync(string owner, string? id)
     {
         if (id is null || !_tasks.TryGetValue(id, out var run) || run.Snapshot().OwnerIdentity != owner)
-            return new(false, "guardian.script_not_found");
+            return new GuardianAgentResponse(false, "guardian.script_not_found");
         if (run.Snapshot().State is "queued" or "running")
         {
             run.Update(snapshot => snapshot with { State = "cancelling" });
             run.Cancel.Cancel();
         }
         await PersistAsync(CancellationToken.None);
-        return new(true, string.Empty, ScriptTask: run.Snapshot());
+        return new GuardianAgentResponse(true, string.Empty, ScriptTask: run.Snapshot());
     }
 
     public async Task StopAllAsync()

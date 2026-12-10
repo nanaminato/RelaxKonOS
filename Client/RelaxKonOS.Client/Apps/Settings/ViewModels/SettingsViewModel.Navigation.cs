@@ -163,10 +163,10 @@ public sealed partial class SettingsViewModel
             var title = T(descriptor.TitleKey);
             var scope = IsLocal ? T("settings.scope.clientdevice") : descriptor.SettingId == "host.environment" ? T("settings.scope.hostenvironment") : T("settings.scope." + descriptor.Scope.ToString().ToLowerInvariant());
             var reason = descriptor.Capability.ReasonCode is { } code ? T(code) : "";
-            entries.Add(new(descriptor.SettingId, page.Route, title, CategoryPath(page), scope, reason,
+            entries.Add(new SettingsSearchEntry(descriptor.SettingId, page.Route, title, CategoryPath(page), scope, reason,
                 string.Join(' ', title, page.LocalizedDisplayName, scope, descriptor.SettingId, T(descriptor.DescriptionKey), string.Join(' ', descriptor.Keywords))));
         }
-        _searchIndex = new(entries);
+        _searchIndex = new SettingsSearchIndex(entries);
         OnSearchQueryChanged(SearchQuery);
     }
 
@@ -207,8 +207,8 @@ public sealed partial class SettingsViewModel
             ("relaxkonos.about", "about", "settings.about_page.title", SettingsScope.ClientDevice, "about website source repository license legal 开源 官网 许可证 法律情報")
         ];
         foreach (var item in items)
-            yield return new(item.Id, item.Page, item.Title, item.Title, "relaxkonos://settings/" + item.Page,
-                item.Scope, "navigation", new(SettingsCapabilityState.Available), SettingsEffectiveState.Immediate, [item.Keywords]);
+            yield return new SettingDescriptor(item.Id, item.Page, item.Title, item.Title, "relaxkonos://settings/" + item.Page,
+                item.Scope, "navigation", new SettingsCapability(SettingsCapabilityState.Available), SettingsEffectiveState.Immediate, [item.Keywords]);
     }
 
     private async Task RefreshCatalogAsync()
@@ -239,7 +239,7 @@ public sealed partial class SettingsViewModel
     private void OnNavigationSessionChanged(object? sender, AuthSessionStateChangedEventArgs args) => Dispatcher.UIThread.Post(() =>
     {
         if (_navigationDisposed) return;
-        _catalogLifetime.Cancel(); _catalogLifetime.Dispose(); _catalogLifetime = new();
+        _catalogLifetime.Cancel(); _catalogLifetime.Dispose(); _catalogLifetime = new CancellationTokenSource();
         _navigationHistory.Clear(); BackCommand.NotifyCanExecuteChanged();
         SearchLocationStatus = "";
         NavigationContextReset?.Invoke();

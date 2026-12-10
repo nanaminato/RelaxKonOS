@@ -14,7 +14,7 @@ public sealed record AccountSecurityConnection(string ServiceId, Guid UserId, Gu
 public sealed class AccountSecurityClient(HttpClient http, IAuthSession session)
 {
     public AccountSecurityConnection Capture() => session is { State: AuthSessionState.Authenticated, ServiceId: { } serviceId,
-        CurrentUser: { } user, CurrentSession: { } current } ? new(serviceId, user.Id, current.Id) : throw new InvalidOperationException("Not connected.");
+        CurrentUser: { } user, CurrentSession: { } current } ? new AccountSecurityConnection(serviceId, user.Id, current.Id) : throw new InvalidOperationException("Not connected.");
     public bool IsCurrent(AccountSecurityConnection connection) => session.State == AuthSessionState.Authenticated
         && session.ServiceId == connection.ServiceId && session.CurrentUser?.Id == connection.UserId && session.CurrentSession?.Id == connection.SessionId;
 
@@ -54,7 +54,7 @@ public sealed class AccountSecurityClient(HttpClient http, IAuthSession session)
             ProblemDetails? problem = null;
             try { problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default, timeout.Token); }
             catch (System.Text.Json.JsonException) { }
-            throw new RelaxKonOSAuthException(problem ?? new("https://relaxkonos.app/problems/authentication-unavailable", "Account security unavailable", (int)response.StatusCode, null, null));
+            throw new RelaxKonOSAuthException(problem ?? new ProblemDetails("https://relaxkonos.app/problems/authentication-unavailable", "Account security unavailable", (int)response.StatusCode, null, null));
         }
         return response.StatusCode == System.Net.HttpStatusCode.NoContent ? null
             : await response.Content.ReadFromJsonAsync<AliasConfigurationDto>(RelaxKonOSJsonOptions.Default, timeout.Token)

@@ -50,7 +50,7 @@ public sealed partial class AccessibilityPageContent : ObservableObject, IDispos
 
     public Func<string, string> Labels => Text;
 
-    [RelayCommand] private void ResetAccessibility() => _preferences.Accessibility = new(100, false, false);
+    [RelayCommand] private void ResetAccessibility() => _preferences.Accessibility = new AccessibilityOptions(100, false, false);
     [RelayCommand] private void RetrySave() => _preferences.Save();
 
     public void RefreshLanguage() => OnPropertyChanged(string.Empty);

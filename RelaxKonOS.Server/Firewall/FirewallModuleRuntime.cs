@@ -29,9 +29,9 @@ internal sealed class FirewallModuleRuntime : IServerModuleRuntime
     public string ModuleId => ServerModules.FirewallId;
     internal FirewallModuleRuntime(IServiceProvider root, ServerModuleContext context, string entry, Action<WeakReference> created)
     {
-        _execution = new(entry, new(context.Platform, new FirewallHostOperations(root.GetRequiredService<IPrivilegedOperationTransport>()),
+        _execution = new CollectibleFirewallExecution(entry, new FirewallExecutionContext(context.Platform, new FirewallHostOperations(root.GetRequiredService<IPrivilegedOperationTransport>()),
             new FirewallExecutionLog(root.GetRequiredService<ILoggerFactory>().CreateLogger("RelaxKonOS.Firewall"))), created);
-        _service = new(_execution.Module.Firewall);
+        _service = new FirewallServiceBoundary(_execution.Module.Firewall);
     }
     public object Resolve(Type serviceType) => serviceType == typeof(IHostFirewallService) ? _service
         : throw new InvalidOperationException("Unsupported Firewall service contract.");

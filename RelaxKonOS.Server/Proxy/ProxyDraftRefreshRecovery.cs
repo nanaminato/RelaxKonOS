@@ -53,7 +53,7 @@ internal sealed class ProxyDraftRefreshRecovery(IProxyPlatformPaths paths, IProx
                     if (await ReadIdentityAsync(StagedPath(paths, intent.OperationId), ct, intent.OperationId) is not null)
                         return (true, null);
                     if (await subscriptions.CommitPreparedDraftRefreshAsync(intent, CancellationToken.None))
-                        return (false, new(true, intent.RetrievedAt));
+                        return (false, new ProxyDraftRefreshReceipt(true, intent.RetrievedAt));
                 }
                 else if (await AbandonUnappliedAsync(intent, target, ct) is { } abandoned)
                     return (false, abandoned);
@@ -86,7 +86,7 @@ internal sealed class ProxyDraftRefreshRecovery(IProxyPlatformPaths paths, IProx
         if (await ReadIdentityAsync(target, ct) != previous) return null;
         var completedAt = DateTimeOffset.UtcNow;
         return await subscriptions.CompleteDraftAbandonmentAsync(intent, completedAt, CancellationToken.None)
-            ? new(false, completedAt) : null;
+            ? new ProxyDraftRefreshReceipt(false, completedAt) : null;
     }
 
     internal static async Task<string?> ReadIdentityAsync(string path, CancellationToken ct, Guid? operationId = null)

@@ -90,16 +90,16 @@ internal static class ModulePrivilegeEndpoints
         IHostAdministratorAuthenticator administrators, IHostElevationSessionStore elevations, OwnerDeviceKeyService owners,
         HostElevationSessionState state)
     {
-        if (owners.IsOwner(http.User)) return Task.FromResult<ModulePrivilegeAdministrator?>(new(
+        if (owners.IsOwner(http.User)) return Task.FromResult<ModulePrivilegeAdministrator?>(new ModulePrivilegeAdministrator(
             "owner-device:" + http.User.FindFirstValue("device_id"), "windows-owner-device"));
         if (state.VerifiedAdministrator(http.User) is { AdministratorIdentity: { } identity } remembered)
-            return Task.FromResult<ModulePrivilegeAdministrator?>(new(identity, remembered.AuthenticationMethod));
+            return Task.FromResult<ModulePrivilegeAdministrator?>(new ModulePrivilegeAdministrator(identity, remembered.AuthenticationMethod));
         var current = http.User.FindFirstValue("name") ?? http.User.Identity?.Name;
         if (string.IsNullOrEmpty(current)) return Task.FromResult<ModulePrivilegeAdministrator?>(null);
         var authentication = administrators.Authenticate(current, approval.AdministratorUsername, approval.Password);
         if (!authentication.Succeeded || string.IsNullOrEmpty(authentication.AdministratorIdentity)) return Task.FromResult<ModulePrivilegeAdministrator?>(null);
         elevations.Grant(http.User, HostElevationCapability.NativeServiceAction, "module-broker", false, authentication.AuthenticationMethod, http.TraceIdentifier);
         state.RecordAdministratorVerification(http.User, authentication);
-        return Task.FromResult<ModulePrivilegeAdministrator?>(new(authentication.AdministratorIdentity, authentication.AuthenticationMethod));
+        return Task.FromResult<ModulePrivilegeAdministrator?>(new ModulePrivilegeAdministrator(authentication.AdministratorIdentity, authentication.AuthenticationMethod));
     }
 }

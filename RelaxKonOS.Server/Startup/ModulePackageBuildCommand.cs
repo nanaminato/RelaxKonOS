@@ -110,7 +110,7 @@ internal static class ModulePackageBuildCommand
                 {
                     var parts = entry.Split(':');
                     if (parts.Length != 3) throw new ModulePackageException("module-package-build-dependency-invalid");
-                    dependencies.Add(new(parts[0], parts[1], parts[2]));
+                    dependencies.Add(new ModulePackageDependency(parts[0], parts[1], parts[2]));
                 }
             var runtime = values.GetValueOrDefault("--runtime", "in-process");
             var metadata = values.TryGetValue("--metadata", out var metadataPath)

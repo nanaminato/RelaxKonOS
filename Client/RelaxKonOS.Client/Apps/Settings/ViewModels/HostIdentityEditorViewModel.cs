@@ -79,7 +79,7 @@ public sealed partial class HostIdentityEditorViewModel : ObservableObject, IDis
         && !string.Equals(CurrentHostName, PendingHostName, StringComparison.Ordinal);
     public bool CanReload => !IsBusy && !_submitted;
     public bool CanApply => !IsBusy && !_submitted && _snapshot is not null && !string.IsNullOrEmpty(DraftName)
-        && HostIdentityValidation.Validate(new(DraftName), MaximumLength) is null
+        && HostIdentityValidation.Validate(new HostnameChange(DraftName), MaximumLength) is null
         && !string.Equals(DraftName, PendingHostName, StringComparison.Ordinal);
     public bool CanQuery => !IsBusy && _plan is not null;
     public bool CanEdit => !IsBusy && !_submitted && _snapshot is not null;
@@ -99,7 +99,7 @@ public sealed partial class HostIdentityEditorViewModel : ObservableObject, IDis
         : DraftName.Length > MaximumLength
             ? string.Format(_localization.Get("settings.hostname.too_long",
                 "Host name is too long: {0} characters, maximum {1}."), DraftName.Length, MaximumLength)
-            : HostIdentityValidation.Validate(new(DraftName), MaximumLength) is null
+            : HostIdentityValidation.Validate(new HostnameChange(DraftName), MaximumLength) is null
                 ? "" : _localization.Get("settings.hostname.invalid_name", "settings.hostname.invalid_name");
     partial void OnMaximumLengthChanged(int value)
     {
@@ -138,7 +138,7 @@ public sealed partial class HostIdentityEditorViewModel : ObservableObject, IDis
         if (plan is null || plan.ExpiresAt <= DateTimeOffset.UtcNow)
         {
             plan = await _service.PreviewAsync(connection,
-                new(_snapshot!.Value.Revision, Guid.NewGuid().ToString("N"), new(DraftName)), ct);
+                new HostnamePreviewRequest(_snapshot!.Value.Revision, Guid.NewGuid().ToString("N"), new HostnameChange(DraftName)), ct);
             ct.ThrowIfCancellationRequested();
             if (!_service.IsCurrent(connection)) throw new InvalidOperationException("settings.connection_changed");
             _plan = plan;
@@ -246,7 +246,7 @@ public sealed partial class HostIdentityEditorViewModel : ObservableObject, IDis
     private void OnSessionChanged(object? sender, AuthSessionStateChangedEventArgs args) => Dispatcher.UIThread.Post(() =>
     {
         if (_disposed || _connection is null || _service.IsCurrent(_connection)) return;
-        _lifetime.Cancel(); _lifetime.Dispose(); _lifetime = new();
+        _lifetime.Cancel(); _lifetime.Dispose(); _lifetime = new CancellationTokenSource();
         _connection = null; _snapshot = null; _plan = null; _completedOperation = null; _submitted = false;
         CurrentHostName = ""; PendingHostName = ""; DraftName = ""; MaximumLength = 0;
         TargetText = ""; ProblemCode = "";

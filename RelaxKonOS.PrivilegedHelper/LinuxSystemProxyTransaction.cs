@@ -144,13 +144,13 @@ internal sealed partial class LinuxSystemProxyTransaction(string journalPath, IL
         switch (provider)
         {
             case "environment":
-                return new(StringComparer.Ordinal)
+                return new Dictionary<string, string?>(StringComparer.Ordinal)
                 {
                     ["HTTP_PROXY"] = http, ["http_proxy"] = http, ["HTTPS_PROXY"] = http, ["https_proxy"] = http,
                     ["ALL_PROXY"] = socks, ["all_proxy"] = socks, ["NO_PROXY"] = string.Join(',', bypass), ["no_proxy"] = string.Join(',', bypass)
                 };
             case "gnome":
-                return new(StringComparer.Ordinal)
+                return new Dictionary<string, string?>(StringComparer.Ordinal)
                 {
                     ["http/host"] = Variant(configuration.Host), ["http/port"] = configuration.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["http/use-authentication"] = "false", ["https/host"] = Variant(configuration.Host), ["https/port"] = configuration.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -160,7 +160,7 @@ internal sealed partial class LinuxSystemProxyTransaction(string journalPath, IL
                     ["ignore-hosts"] = "[" + string.Join(", ", bypass.Select(Variant)) + "]", ["mode"] = "'manual'"
                 };
             case "kde":
-                return new(StringComparer.Ordinal)
+                return new Dictionary<string, string?>(StringComparer.Ordinal)
                 {
                     ["httpProxy"] = http, ["httpsProxy"] = http, ["socksProxy"] = socks.Replace("socks5://", "socks://", StringComparison.Ordinal),
                     ["ftpProxy"] = "", ["NoProxyFor"] = string.Join(',', bypass), ["ReversedException"] = "false", ["ProxyType"] = "1"

@@ -80,7 +80,7 @@ internal sealed class DirectHttp01ChallengeStore : IHttp01ChallengeStore, IDispo
         {
             listener.Prefixes.Add(_prefix);
             listener.Start();
-            return new(this, listener, _response);
+            return new ListenerGeneration(this, listener, _response);
         }
         catch (Exception error)
         {

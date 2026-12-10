@@ -106,7 +106,7 @@ internal sealed class MihomoArchiveAdapter(string protectedRoot, RuntimeArchiveS
             identity = Hash(bytes);
             await WriteNewAsync(Path.Combine(operation, "previous.yaml"), bytes, ct);
         }
-        return new(service.Running, service.BootEnabled ?? false, identity, identity is null ? null : operationId, operationId);
+        return new RuntimeServiceSnapshot(service.Running, service.BootEnabled ?? false, identity, identity is null ? null : operationId, operationId);
     }
 
     public async Task<RuntimePreparedSwitch> PrepareAsync(Guid operationId, RuntimeChangePlan plan, RuntimeServiceSnapshot before, CancellationToken ct)
@@ -129,7 +129,7 @@ internal sealed class MihomoArchiveAdapter(string protectedRoot, RuntimeArchiveS
         RuntimeSourceStore.RequireNoLinks(revisionDirectory);
         Directory.Move(prepared.Archive.Directory, revisionDirectory);
         Directory.Delete(operationStaging);
-        return new(new(operationId, plan.Release!, preparedRuntime.Build.Version, Hash(rendered), plan.Request.ExpectedCatalogRevision,
+        return new RuntimePreparedSwitch(new RuntimeStoredRevision(operationId, plan.Release!, preparedRuntime.Build.Version, Hash(rendered), plan.Request.ExpectedCatalogRevision,
             plan.Request.ExpectedTrustRevision), before.Running, before.BootEnabled);
     }
 
@@ -191,7 +191,7 @@ internal sealed class MihomoArchiveAdapter(string protectedRoot, RuntimeArchiveS
             && SamePath(service.DataDirectory, Data(revision.RevisionId))
             && Hash(Encoding.UTF8.GetBytes(current.Yaml)) == identity
             && (!service.Running || service.AppliedConfigurationIdentity == identity && await host.ListenersHealthyAsync(current, ct));
-        return new(native.Version, identity, true, healthy, service.Running, service.BootEnabled ?? !pending.Prepared.BootEnabledAfterSwitch);
+        return new RuntimeActivationEvidence(native.Version, identity, true, healthy, service.Running, service.BootEnabled ?? !pending.Prepared.BootEnabledAfterSwitch);
     }
 
     public async Task ValidateRestoreAsync(RuntimePendingSwitch pending, CancellationToken ct)
@@ -247,7 +247,7 @@ internal sealed class MihomoArchiveAdapter(string protectedRoot, RuntimeArchiveS
         var healthy = actual.Exists == registration.Exists && (!actual.Exists || actual.Owned && actual.BootEnabled.HasValue && pending.Previous is not null
             && SamePath(actual.Executable, Binary(pending.Previous)) && SamePath(actual.DataDirectory, Data(pending.Previous.RevisionId)))
             && (!actual.Running || actual.AppliedConfigurationIdentity == hash && await host.ListenersHealthyAsync(current!, ct));
-        return new(native?.Version, hash, actual.Running, actual.BootEnabled ?? false, healthy, healthy);
+        return new RuntimeRestorationEvidence(native?.Version, hash, actual.Running, actual.BootEnabled ?? false, healthy, healthy);
     }
 
     public Task CleanupPreparationAsync(RuntimePendingSwitch pending, CancellationToken ct)

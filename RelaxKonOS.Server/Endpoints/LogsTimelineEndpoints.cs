@@ -51,18 +51,18 @@ internal static class LogsTimelineEndpoints
             if (target.Source is LogsTimelineSource.Website or LogsTimelineSource.WebsiteSite or LogsTimelineSource.Deployment
                 && !(await authorization.AuthorizeAsync(http.User, null, ApplicationDeploymentEndpoints.ReadPolicy)).Succeeded)
             {
-                statuses.Add(new(target, LogsTimelineCoverage.Denied, "permission-denied"));
+                statuses.Add(new LogsTimelineSourceStatus(target, LogsTimelineCoverage.Denied, "permission-denied"));
                 continue;
             }
             if (module is not null && !modules.IsEnabled(module))
             {
-                statuses.Add(new(target, LogsTimelineCoverage.Unavailable, "module-disabled"));
+                statuses.Add(new LogsTimelineSourceStatus(target, LogsTimelineCoverage.Unavailable, "module-disabled"));
                 continue;
             }
             if (feature is { } required && (!mode.Supports(required)
                 || (mode.Mode == ServerMode.User && !OperatingSystem.IsWindows() && required != ServerHostFeature.ApplicationDeployments)))
             {
-                statuses.Add(new(target, LogsTimelineCoverage.Unavailable, "host-feature-unavailable"));
+                statuses.Add(new LogsTimelineSourceStatus(target, LogsTimelineCoverage.Unavailable, "host-feature-unavailable"));
                 continue;
             }
             try
@@ -81,7 +81,7 @@ internal static class LogsTimelineEndpoints
             }
             catch (OperationCanceledException) when (!http.RequestAborted.IsCancellationRequested)
             {
-                statuses.Add(new(target, LogsTimelineCoverage.Unavailable, "read-interrupted"));
+                statuses.Add(new LogsTimelineSourceStatus(target, LogsTimelineCoverage.Unavailable, "read-interrupted"));
             }
             catch (Exception ex) when (ex is ModuleUnavailableException or GuardianReadException or DockerStackException
                 or ApplicationDeploymentException or WebsitePublicationException or IOException or UnauthorizedAccessException
@@ -95,7 +95,7 @@ internal static class LogsTimelineEndpoints
                     GuardianReadException { ProblemCode: "guardian.agent_not_installed" } => "agent-not-installed",
                     _ => "source-read-failed"
                 };
-                statuses.Add(new(target, ex is UnauthorizedAccessException ? LogsTimelineCoverage.Denied :
+                statuses.Add(new LogsTimelineSourceStatus(target, ex is UnauthorizedAccessException ? LogsTimelineCoverage.Denied :
                     LogsTimelineCoverage.Unavailable, reason));
             }
         }
@@ -132,7 +132,7 @@ internal static class LogsTimelineEndpoints
             page.Add(entry);
         }
         var last = page.LastOrDefault();
-        return new(page, statuses, candidates.Length > page.Count && last is not null ? new(last.At, last.Key) : null);
+        return new LogsTimelinePage(page, statuses, candidates.Length > page.Count && last is not null ? new LogsTimelineCursor(last.At, last.Key) : null);
     }
 
     private static async Task ReadAsync(Sample sample, IServiceProvider services, CancellationToken ct)
@@ -222,7 +222,7 @@ internal static class LogsTimelineEndpoints
                 DateTimeOffset? oldest = Entries.Count == 0 ? null : Entries.Min(entry => entry.At);
                 var coverage = unavailable ? LogsTimelineCoverage.Unavailable : Entries.Count == 0
                     ? LogsTimelineCoverage.EmptyUnverified : Limited ? LogsTimelineCoverage.TailLimited : LogsTimelineCoverage.Sampled;
-                return new(target, coverage, reason ?? (Limited ? "retained-tail-only" : null), oldest, Limited ? oldest : null);
+                return new LogsTimelineSourceStatus(target, coverage, reason ?? (Limited ? "retained-tail-only" : null), oldest, Limited ? oldest : null);
             }
         }
 
@@ -264,7 +264,7 @@ internal static class LogsTimelineEndpoints
             var occurrence = duplicates.GetValueOrDefault(identity);
             duplicates[identity] = occurrence + 1;
             var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{identity}|{occurrence}")));
-            Entries.Add(new(target, at.ToUniversalTime(), original, key, kind, clean, operationId, truncated, channel));
+            Entries.Add(new LogsTimelineEntry(target, at.ToUniversalTime(), original, key, kind, clean, operationId, truncated, channel));
         }
     }
 }

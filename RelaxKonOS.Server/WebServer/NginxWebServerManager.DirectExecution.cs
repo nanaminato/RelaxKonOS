@@ -24,7 +24,7 @@ internal sealed partial class NginxWebServerManager
                 progress.HoldExecution(lease);
                 var result = await RunIntegrationAsync(lease.Executor, ports, ct);
                 if (result.Problem.Length == 0) await metadata.UpsertInstanceAsync(instance, ct, onlyIfChanged: true);
-                return new(result.Problem, result.SnapshotId);
+                return new WebServerOperationResult(result.Problem, result.SnapshotId);
             }
             finally { IntegrationGate.Release(); }
         }
@@ -36,10 +36,10 @@ internal sealed partial class NginxWebServerManager
             catch (NginxIntegrationCleanupException) { throw new NginxIntegrationCleanupException(); }
             catch (ResidentWorkCompletionException)
             { throw new ResidentWorkCompletionException(new InvalidOperationException("Nginx integration checkpoint could not be saved.")); }
-            catch (Exception) when (ports.CommitBoundaryRecorded) { return new(NginxReloadOutcome.RecoveryRequired, null); }
+            catch (Exception) when (ports.CommitBoundaryRecorded) { return new NginxIntegrationResult(NginxReloadOutcome.RecoveryRequired, null); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
-            catch (IOException) { return new("webserver.configuration_changed", null); }
-            catch (UnauthorizedAccessException) { return new("webserver.config_elevation_required", null); }
+            catch (IOException) { return new NginxIntegrationResult("webserver.configuration_changed", null); }
+            catch (UnauthorizedAccessException) { return new NginxIntegrationResult("webserver.config_elevation_required", null); }
             catch (Exception) { throw new InvalidOperationException("Nginx integration execution failed."); }
         }
 
@@ -62,7 +62,7 @@ internal sealed partial class NginxWebServerManager
                 {
                     var instance = (await nginx.DiscoverAsync(token)).FirstOrDefault(item => item.Id == instanceId);
                     var problem = await nginx.ValidateCertificateReloadAsync(renewal, instance, token);
-                    return problem is null ? await ReloadUnderGateAsync(instance!, progress, token) : new(problem);
+                    return problem is null ? await ReloadUnderGateAsync(instance!, progress, token) : new WebServerOperationResult(problem);
                 }
                 finally { IntegrationGate.Release(); }
             }, ct);
@@ -74,7 +74,7 @@ internal sealed partial class NginxWebServerManager
                 "RelaxKonOS.Server.WebServer.NginxReloadExecutor", new ReloadPorts(nginx, instance, progress));
             progress.HoldExecution(lease);
             var problem = await RunReloadAsync(lease.Executor, ct);
-            return new(problem, NativeCompletionConfirmed: problem.Length == 0 && !nginx.UsesSystemPackageNginx(instance));
+            return new WebServerOperationResult(problem, NativeCompletionConfirmed: problem.Length == 0 && !nginx.UsesSystemPackageNginx(instance));
         }
 
         private static async Task<string> RunReloadAsync(INginxReloadExecutor executor, CancellationToken ct)
@@ -116,14 +116,14 @@ internal sealed partial class NginxWebServerManager
         internal async Task<WebServerOperationResult> EnableAcmeHttp01Async(WebServerDto instance,
             WebServerOperationStore.OperationProgress progress, CancellationToken ct)
         {
-            if (GetSitesDirectory(instance) is not { } directory) return new("webserver.acme_integration_required");
+            if (GetSitesDirectory(instance) is not { } directory) return new WebServerOperationResult("webserver.acme_integration_required");
             await IntegrationGate.WaitAsync(ct);
             try
             {
                 var lease = execution.Acquire<INginxWebRootExecutor>(
                     "RelaxKonOS.Server.WebServer.NginxWebRootExecutor", new WebRootPorts(nginx, instance, directory, progress, logger));
                 progress.HoldExecution(lease);
-                return new(await RunWebRootAsync(lease.Executor, ct));
+                return new WebServerOperationResult(await RunWebRootAsync(lease.Executor, ct));
             }
             finally { IntegrationGate.Release(); }
         }
@@ -152,22 +152,22 @@ internal sealed partial class NginxWebServerManager
             public async Task<WebRootSitePlan> PrepareAsync(CancellationToken ct)
             {
                 var anchorProblem = await nginx.EnsureSiteIncludeAnchorAsync(instance, ct);
-                if (anchorProblem is not null) return new("webserver.acme_integration_required", []);
-                if (IsSymbolicLink(directory)) return new("webserver.unsafe_path", []);
+                if (anchorProblem is not null) return new WebRootSitePlan("webserver.acme_integration_required", []);
+                if (IsSymbolicLink(directory)) return new WebRootSitePlan("webserver.unsafe_path", []);
                 if (!OperatingSystem.IsWindows()) Directory.CreateDirectory(directory);
                 if (File.Exists(marker + ".stage") || Directory.Exists(marker + ".stage"))
-                    return new("webserver.ownership_conflict", []);
+                    return new WebRootSitePlan("webserver.ownership_conflict", []);
                 var sites = await nginx.ReadSitesAsync(instance, ct);
                 // A new enablement must not reload earlier sites before discovering an unresolved backup.
                 foreach (var site in sites)
                 {
                     var config = Path.Combine(directory, site.Id + ".conf");
                     if (!IsRelaxKonOSSiteConfig(config) || File.Exists(config + ".rollback"))
-                        return new("webserver.site_save_failed", []);
+                        return new WebRootSitePlan("webserver.site_save_failed", []);
                 }
                 if (tracked && sites.Count != 0)
                     await progress.PlanWebRootAsync(instance, sites.Select(site => site.Id).ToArray(), ct);
-                return new(null, sites);
+                return new WebRootSitePlan(null, sites);
             }
 
             public WebRootMarkerState ReadMarker() => IsAcmeHttp01Enabled(directory) ? WebRootMarkerState.Owned
@@ -215,8 +215,8 @@ internal sealed partial class NginxWebServerManager
                     "RelaxKonOS.Server.WebServer.NginxLifecycleExecutor", ports);
                 progress.HoldExecution(lease);
                 var succeeded = await RunLifecycleAsync(lease.Executor, ports, ct);
-                return succeeded is null ? new(NginxReloadOutcome.RecoveryRequired)
-                    : new(succeeded.Value ? "" : $"webserver.{kind}_failed", NativeCompletionConfirmed: true);
+                return succeeded is null ? new WebServerOperationResult(NginxReloadOutcome.RecoveryRequired)
+                    : new WebServerOperationResult(succeeded.Value ? "" : $"webserver.{kind}_failed", NativeCompletionConfirmed: true);
             }
             finally { IntegrationGate.Release(); }
         }

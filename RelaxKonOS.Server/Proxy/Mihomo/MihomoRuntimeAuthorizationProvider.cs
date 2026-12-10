@@ -40,7 +40,7 @@ public sealed class MihomoRuntimeAuthorizationProvider(MihomoPublicationStore st
         var secret = await ReadSecretAsync(ct);
         if (!Matches(secret, published))
             throw new RuntimePolicyException("runtime.credentials_revoked");
-        return new(clock.GetUtcNow().AddSeconds(30), published);
+        return new MihomoCurrentAuthorization(clock.GetUtcNow().AddSeconds(30), published);
     }
 
     /// <summary>Caller owns Gate. Each callback re-reads the named encrypted transaction and current secret;
@@ -56,7 +56,7 @@ public sealed class MihomoRuntimeAuthorizationProvider(MihomoPublicationStore st
         if (identity != state.Identity && identity != pending.Identity) throw new RuntimePolicyException("runtime.publication_unconfirmed");
         var secret = await ReadSecretAsync(ct);
         var candidate = Matches(secret, pending.Candidate) ? pending.Candidate : null;
-        return new(operationId, (time ?? TimeProvider.System).GetUtcNow().AddSeconds(30),
+        return new MihomoConfigurationAuthorization(operationId, (time ?? TimeProvider.System).GetUtcNow().AddSeconds(30),
             Matches(secret, previous) ? previous : null, candidate, candidate is null ? null : pending.TunIntent);
     }
 
@@ -79,7 +79,7 @@ public sealed class MihomoRuntimeAuthorizationProvider(MihomoPublicationStore st
             if (identity != (state.Identity ?? pending.Identity)) throw new RuntimePolicyException("runtime.publication_unconfirmed");
         }
         var secret = await ReadSecretAsync(ct);
-        return new(operationId, (time ?? TimeProvider.System).GetUtcNow().AddSeconds(30),
+        return new MihomoInstallationAuthorization(operationId, (time ?? TimeProvider.System).GetUtcNow().AddSeconds(30),
             MihomoRuntimeMaterial.InstallationPlanIdentity(pending.InstallationPlan), Matches(secret, pending.Candidate) ? pending.Candidate : null);
     }
     private static bool Matches(string? secret, MihomoPublishedRuntime material) => secret is not null

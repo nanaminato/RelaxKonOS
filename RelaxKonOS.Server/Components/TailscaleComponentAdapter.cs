@@ -14,11 +14,11 @@ public sealed class TailscaleComponentAdapter(IPrivilegedOperationTransport help
     private readonly HostPackageComponentAdapter linux = new(ComponentIds.Tailscale, helper);
     public string ComponentId => ComponentIds.Tailscale;
     public IReadOnlyList<ComponentModeSupport> Modes => OperatingSystem.IsWindows()
-        ? [new(ComponentSourceMode.NativeInstaller, "windows", true, null, "msi")] : linux.Modes;
+        ? [new ComponentModeSupport(ComponentSourceMode.NativeInstaller, "windows", true, null, "msi")] : linux.Modes;
 
     public async Task<TailscaleInstallerSnapshot> ReadInstallerAsync(Guid? operation, CancellationToken ct)
     {
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.TailscaleInstallerQuery, OperationId: operation ?? Guid.NewGuid()), ct);
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleInstallerQuery, OperationId: operation ?? Guid.NewGuid()), ct);
         return result.Success && result.TailscaleInstallerSnapshot is { } snapshot ? snapshot
             : throw new ComponentLifecycleException(ComponentProblemCodes.StateUnavailable);
     }
@@ -29,7 +29,7 @@ public sealed class TailscaleComponentAdapter(IPrivilegedOperationTransport help
     {
         if (!OperatingSystem.IsWindows()) return await linux.PlanAsync(request, ct);
         var snapshot = await ReadInstallerAsync(null, ct); var state = snapshot.View.State;
-        if (state is null) return new(null, null, null, snapshot.View.Problems, []);
+        if (state is null) return new ComponentPlanResult(null, null, null, snapshot.View.Problems, []);
         var problems = new List<string>();
         if (request.ComponentId != ComponentId || request.HostId != state.HostId || request.Mode != ComponentSourceMode.NativeInstaller
             || request.Change is not (RuntimeChange.Install or RuntimeChange.Update or RuntimeChange.Uninstall)
@@ -42,7 +42,7 @@ public sealed class TailscaleComponentAdapter(IPrivilegedOperationTransport help
             problems.Add(ComponentProblemCodes.PackageAlreadyInstalled);
         if (request.Change != RuntimeChange.Install && state.Ownership != RuntimeOwnership.Managed)
             problems.Add(ComponentProblemCodes.PackageOwnershipRequired);
-        if (problems.Count != 0) return new(request, state, null, problems, []);
+        if (problems.Count != 0) return new ComponentPlanResult(request, state, null, problems, []);
         ComponentDownloadRelease? release;
         try
         {
@@ -52,27 +52,27 @@ public sealed class TailscaleComponentAdapter(IPrivilegedOperationTransport help
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or RuntimePolicyException
             || ex is OperationCanceledException && !ct.IsCancellationRequested)
-        { return new(request, state, null, [ComponentProblemCodes.PackageUnresolved], []); }
-        if (release is null) return new(request, state, null, [ComponentProblemCodes.PackageUnresolved], []);
+        { return new ComponentPlanResult(request, state, null, [ComponentProblemCodes.PackageUnresolved], []); }
+        if (release is null) return new ComponentPlanResult(request, state, null, [ComponentProblemCodes.PackageUnresolved], []);
         if (request.Change == RuntimeChange.Update && (!Version.TryParse(release.Version, out var next)
             || !Version.TryParse(state.ActiveVersion, out var current) || next <= current))
-            return new(request, state, null, [ComponentProblemCodes.PackageNoUpdate], []);
+            return new ComponentPlanResult(request, state, null, [ComponentProblemCodes.PackageNoUpdate], []);
         return TailscaleInstallerPlan.Evaluate(request, state, release);
     }
     public async Task<ComponentExecutionResult> ExecuteAsync(ComponentExecuteRequest request, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows()) return await linux.ExecuteAsync(request, ct);
         var progress = InstallationExecutionContext.Progress.Value;
-        if (progress is null) return new(ComponentId, ComponentExecutionOutcome.Refused, [ComponentProblemCodes.ExecutionNotRequested], [], null, null);
+        if (progress is null) return new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Refused, [ComponentProblemCodes.ExecutionNotRequested], [], null, null);
         var plan = await PlanAsync(request.Request, ct);
         if (!plan.Allowed || request.Expected?.Installer != plan.Target?.Installer)
-            return new(ComponentId, ComponentExecutionOutcome.Refused, [ComponentProblemCodes.PackageExpectationChanged], [], plan.State, null);
-        await progress.ReportAsync(new(RelaxKonOS.Protocol.Installations.InstallationStage.Installing, Cancellable: false), ct);
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.TailscaleInstallerExecute, OperationId: progress.OperationId,
+            return new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Refused, [ComponentProblemCodes.PackageExpectationChanged], [], plan.State, null);
+        await progress.ReportAsync(new InstallationProgress(RelaxKonOS.Protocol.Installations.InstallationStage.Installing, Cancellable: false), ct);
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleInstallerExecute, OperationId: progress.OperationId,
             TailscaleInstaller: request, DownloadProxy: await proxy.ResolveAsync(ct)), CancellationToken.None);
         var snapshot = result.TailscaleInstallerSnapshot;
         return result.Success && snapshot?.VerifiedOperationId == progress.OperationId
-            ? new(ComponentId, ComponentExecutionOutcome.Succeeded, [], [], snapshot.View.State, snapshot.View.State?.ActiveVersion)
-            : new(ComponentId, ComponentExecutionOutcome.Failed, [ComponentProblemCodes.RecoveryRequired], [], snapshot?.View.State, null);
+            ? new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Succeeded, [], [], snapshot.View.State, snapshot.View.State?.ActiveVersion)
+            : new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Failed, [ComponentProblemCodes.RecoveryRequired], [], snapshot?.View.State, null);
     }
 }

@@ -42,7 +42,7 @@ internal sealed partial class OfficialDesktopPackages
         {
             if (!OfficialDesktopCatalogRules.IsValid(entry) || !identities.Add((entry.AppId, entry.Version)))
                 throw new InvalidDataException("Invalid official desktop release.");
-            releases.Add(new(entry.AppId, entry.Version, entry.DisplayName, entry.Description, entry.Sha256, entry.Bytes, catalog));
+            releases.Add(new OfficialDesktopRelease(entry.AppId, entry.Version, entry.DisplayName, entry.Description, entry.Sha256, entry.Bytes, catalog));
         }
         return releases;
     }

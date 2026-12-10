@@ -134,12 +134,12 @@ public static class RuntimeChangePlanningActions
             { new("runtime:sing-box", state.InstallationId.ToString("D"), state.StateRevision) };
             if (change != RuntimeChange.Uninstall && result?.Allowed == true && input.SourceId is { } sourceId)
             {
-                baselines.Add(new("catalog:sing-box:" + sourceId, sourceId, input.ExpectedCatalogRevision));
-                baselines.Add(new("trust:sing-box:" + sourceId, sourceId, input.ExpectedTrustRevision));
+                baselines.Add(new TaskResourceBaseline("catalog:sing-box:" + sourceId, sourceId, input.ExpectedCatalogRevision));
+                baselines.Add(new TaskResourceBaseline("trust:sing-box:" + sourceId, sourceId, input.ExpectedTrustRevision));
             }
-            return new(problems.Count == 0 ? TaskStepDisposition.Ready : TaskStepDisposition.Conflict,
+            return new TaskActionObservation(problems.Count == 0 ? TaskStepDisposition.Ready : TaskStepDisposition.Conflict,
                 problems, WriteResources, baselines, TaskPlanJson.FreezeInputs(frozen),
-                [new(InstallationEndpoints.Capability(InstallationServiceId.SingBox).ToString(), InstallationEndpoints.Target(InstallationServiceId.SingBox))],
+                [new TaskCapabilityTarget(InstallationEndpoints.Capability(InstallationServiceId.SingBox).ToString(), InstallationEndpoints.Target(InstallationServiceId.SingBox))],
                 impact.DeletesBusinessData ? "destructive" : "host-management", "domain-idempotent", "domain-transaction");
         }
     }

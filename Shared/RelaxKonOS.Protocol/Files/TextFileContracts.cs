@@ -40,7 +40,7 @@ public static class TextFileCodec
         };
         var content = GetEncoding(name).GetString(bytes, length, bytes.Length - length);
         Validate(content);
-        return new(path, content, GitTextFileWrite.Version(bytes), name, length > 0, Newline(content));
+        return new TextFileDto(path, content, GitTextFileWrite.Version(bytes), name, length > 0, Newline(content));
     }
 
     public static byte[] Encode(string content, string encoding, bool bom)

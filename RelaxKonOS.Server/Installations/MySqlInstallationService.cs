@@ -36,7 +36,7 @@ public class MySqlInstallationService(IPrivilegedOperationTransport helper,
 
     public async Task<MySqlState> ReadAsync(CancellationToken ct, Guid? operation = null)
     {
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.MySqlQuery, OperationId: operation), ct);
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.MySqlQuery, OperationId: operation), ct);
         return DecodeState(result);
     }
 
@@ -67,11 +67,11 @@ public class MySqlInstallationService(IPrivilegedOperationTransport helper,
                 if (metadata is null || metadata.Status is RelaxKonOS.Protocol.Certificates.CertificateStatus.Revoked
                     or RelaxKonOS.Protocol.Certificates.CertificateStatus.Expired || paths is null)
                     throw new InstallationException("database.tls_invalid");
-                tls = new(await File.ReadAllTextAsync(paths.Value.FullChainPath, ct), await File.ReadAllTextAsync(paths.Value.PrivateKeyPath, ct));
+                tls = new PostgreSqlTlsMaterial(await File.ReadAllTextAsync(paths.Value.FullChainPath, ct), await File.ReadAllTextAsync(paths.Value.PrivateKeyPath, ct));
                 var local = before.Accounts?.SingleOrDefault(x => x.Database == policy.Database && x.User == policy.User
                     && x.Host == "localhost" && x.Grant == policy.Grant)
                     ?? throw new InstallationException("database.resource_unmanaged");
-                secrets = new(credentials.Read(local.CredentialReference, policy.InstanceId));
+                secrets = new MySqlSecrets(credentials.Read(local.CredentialReference, policy.InstanceId));
             }
             var account = request.Account ?? before.PendingAccount;
             if (account?.CredentialReference is { } reference)
@@ -79,13 +79,13 @@ public class MySqlInstallationService(IPrivilegedOperationTransport helper,
                 var password = credentials.Read(reference, account.InstanceId, request.Account is null ? null : actor);
                 var previous = account.Grant is null
                     ? before.Accounts?.SingleOrDefault(x => x.User == account.User && x.Host == account.Host) : null;
-                secrets = new(password, previous is null ? null : credentials.Read(previous.CredentialReference, account.InstanceId));
+                secrets = new MySqlSecrets(password, previous is null ? null : credentials.Read(previous.CredentialReference, account.InstanceId));
             }
         }
-        await progress.ReportAsync(new(kind == InstallationOperationKind.Install ? InstallationStage.Installing : InstallationStage.Configuring,
+        await progress.ReportAsync(new InstallationProgress(kind == InstallationOperationKind.Install ? InstallationStage.Installing : InstallationStage.Configuring,
             Cancellable: false), ct);
         var original = request.RecoverOperationId ?? progress.OperationId;
-        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.MySqlExecute,
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.MySqlExecute,
             OperationId: progress.OperationId, MySql: request, MySqlSecrets: secrets, MySqlTls: tls), CancellationToken.None);
         MySqlState state;
         try { state = await ReadAsync(CancellationToken.None, original); }
@@ -110,13 +110,13 @@ public class MySqlInstallationService(IPrivilegedOperationTransport helper,
             var state = await ReadAsync(ct, operation.OperationId);
             if (state.CommittedOperationId == operation.OperationId && state.PendingOperationId is null)
             {
-                if (state.MaintenanceCompensated) return new(InstallationOperationState.Failed, "database.mysql_maintenance_compensated");
+                if (state.MaintenanceCompensated) return new InstallationRecovery(InstallationOperationState.Failed, "database.mysql_maintenance_compensated");
                 CleanDeletedCredentials(state);
-                return new(InstallationOperationState.Succeeded);
+                return new InstallationRecovery(InstallationOperationState.Succeeded);
             }
         }
         catch (Exception error) when (error is InstallationException or JsonException or FormatException or IOException) { }
-        return new(InstallationOperationState.Interrupted, "database.recovery_required");
+        return new InstallationRecovery(InstallationOperationState.Interrupted, "database.recovery_required");
     }
 
     private void CleanDeletedCredentials(MySqlState state)

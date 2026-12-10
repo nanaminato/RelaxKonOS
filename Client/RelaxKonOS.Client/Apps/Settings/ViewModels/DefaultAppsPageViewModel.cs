@@ -14,7 +14,7 @@ public sealed class DefaultAppsPageViewModel : SettingsPageViewModel
     public DefaultAppsPageViewModel(ShellSettings settings, ApplicationManager apps, Action? save) : base(settings, save)
     {
         _apps = apps;
-        Content = new(Save, key => T(key, key));
+        Content = new DefaultAppsPageContent(Save, key => T(key, key));
         _apps.RegistryChanged += OnRegistryChanged;
         RefreshApplications();
     }

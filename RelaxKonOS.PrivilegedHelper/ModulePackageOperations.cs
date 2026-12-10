@@ -117,7 +117,7 @@ public static partial class PrivilegedOperationExecutor
         if (!policy.TryFind(query.SourceRef, query.Package, out var source) || source is null)
             return Fail(64, PrivilegedProblemCode.AccessDenied, "module package source is not approved");
         var (failure, resolution) = await ResolveModulePackageAsync(policy, source, query.Package);
-        return failure ?? new(true, ModulePackage: resolution);
+        return failure ?? new PrivilegedOperationResult(true, ModulePackage: resolution);
     }
 
     private static async Task<(PrivilegedOperationResult? Failure, ModulePackageResolution? Resolution)> ResolveModulePackageAsync(
@@ -208,8 +208,8 @@ public static partial class PrivilegedOperationExecutor
         var success = run.Success && installed;
         if (success) WriteModulePackageReceipt(receiptPath, expected with { Committed = true });
         return success
-            ? new(true)
-            : new(false, run.ExitCode == 0 ? 1 : run.ExitCode, Error: "module package transaction failed",
+            ? new PrivilegedOperationResult(true)
+            : new PrivilegedOperationResult(false, run.ExitCode == 0 ? 1 : run.ExitCode, Error: "module package transaction failed",
                 ProblemCode: PrivilegedProblemCode.InternalError);
     }
 

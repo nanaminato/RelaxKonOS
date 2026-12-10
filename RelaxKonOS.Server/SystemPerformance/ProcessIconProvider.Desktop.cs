@@ -28,7 +28,7 @@ internal sealed partial class ProcessIconProvider
             scan.Roots++;
             scan.Visit(directories.Current, 0);
         }
-        snapshot = new(scan.Roots, scan.Entries, scan.ReadBytes, scan.Result.Count, scan.TextBytes, scan.PathChecks, scan.ThemeEntries);
+        snapshot = new DesktopScanSnapshot(scan.Roots, scan.Entries, scan.ReadBytes, scan.Result.Count, scan.TextBytes, scan.PathChecks, scan.ThemeEntries);
         return scan.Result;
     }
 

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using RelaxKonOS.Protocol.Hubs;
 using RelaxKonOS.Protocol.Registry;
 using RelaxKonOS.Server.Domain;
 
@@ -25,7 +26,7 @@ public interface IRegistryRepository
 public sealed class InMemoryRegistryRepository : IRegistryRepository
 {
     public event Action<RelaxKonOS.Protocol.Hubs.RegistrySettingsChanged>? Changed;
-    private void Notify(RegistryEntry entry) => Changed?.Invoke(new(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Revision, entry.AppliedRevision));
+    private void Notify(RegistryEntry entry) => Changed?.Invoke(new RegistrySettingsChanged(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Revision, entry.AppliedRevision));
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<(Guid, RegistryScope, Guid, string, string), RegistryEntry> _entries = new();
     private readonly ConcurrentDictionary<(Guid, RegistryScope, Guid, string), RegistryKey> _keys = new();

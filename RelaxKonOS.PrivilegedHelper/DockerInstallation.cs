@@ -69,7 +69,7 @@ public static partial class PrivilegedOperationExecutor
         if (!grant.Success) return grant;
         // The Server process has already started without the new supplementary group. Do not
         // run its direct Docker health check until systemd has started it again with that group.
-        return new(false, ProblemCode: PrivilegedProblemCode.RestartRequired, Error: "restart RelaxKonOS Server to apply Docker access");
+        return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.RestartRequired, Error: "restart RelaxKonOS Server to apply Docker access");
     }
 
     // The service identifiers and executable locations are Helper constants. A request selects

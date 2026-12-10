@@ -101,7 +101,7 @@ public sealed partial class LocalGitRepositoryService
         if (UsesHelper)
         {
             var result = await host.ExecuteHelperAsync(workingDir, arguments, credentials, cancellationToken);
-            return new(result.Success, result.Output, result.Error, result.ExitCode);
+            return new CommandResult(result.Success, result.Output, result.Error, result.ExitCode);
         }
         try
         {

@@ -102,7 +102,7 @@ public sealed class MihomoSettingsService(
                 // The published file must be resolved under this gate even when the caller leaves.
                 var completionToken = CancellationToken.None;
                 var persistedDirectly = false;
-                var problem = await execution.PublishSettingsAsync(new(
+                var problem = await execution.PublishSettingsAsync(new DirectSettingsExecution(
                     trackedHostPolicy,
                     localCommit is not null,
                     !settings.SystemProxyEnabled && !previous.SystemProxyEnabled,

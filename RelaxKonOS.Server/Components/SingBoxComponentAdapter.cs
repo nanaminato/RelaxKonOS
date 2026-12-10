@@ -21,13 +21,13 @@ public sealed class SingBoxComponentAdapter(SingBoxRuntimeService runtime, IPriv
     {
         if (!OperatingSystem.IsLinux()) return await base.PlanAsync(request, ct);
         var view = await StateAsync(ct);
-        return view.Problems.Count > 0 ? new(request, view.State, null, view.Problems, []) : await packages.PlanAsync(request, ct);
+        return view.Problems.Count > 0 ? new ComponentPlanResult(request, view.State, null, view.Problems, []) : await packages.PlanAsync(request, ct);
     }
     public override async Task<ComponentExecutionResult> ExecuteAsync(ComponentExecuteRequest request, CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux()) return await base.ExecuteAsync(request, ct);
         var plan = await PlanAsync(request.Request, ct);
         return plan.Allowed ? await packages.ExecuteAsync(request, ct)
-            : new(ComponentId, ComponentExecutionOutcome.Refused, plan.Problems, [], plan.State, null);
+            : new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Refused, plan.Problems, [], plan.State, null);
     }
 }

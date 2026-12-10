@@ -1,4 +1,5 @@
 using RelaxKonOS.Protocol.Installations;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Privileged;
 
 namespace RelaxKonOS.Server.Installations;
@@ -52,7 +53,7 @@ public sealed class TailscaleInstallationService(RelaxKonOS.Server.Components.Co
         {
             if (OperatingSystem.IsWindows())
             {
-                var result = await helper.ExecuteAsync(new(RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.TailscaleInstallerRecover,
+                var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.TailscaleInstallerRecover,
                     PackageRecovery: recovery, OperationId: progress.OperationId), CancellationToken.None);
                 Check(result.Success, "component.recovery_required");
             }
@@ -63,10 +64,10 @@ public sealed class TailscaleInstallationService(RelaxKonOS.Server.Components.Co
     public override async Task<InstallationRecovery> RecoverAsync(InstallationOperationDto operation, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows()) return await ComponentPackageInstallations.RecoverAsync("tailscale", operation.OperationId, helper, ct, operation.Kind);
-        var result = await helper.ExecuteAsync(new(RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.TailscaleInstallerQuery,
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.TailscaleInstallerQuery,
             OperationId: operation.OperationId), ct);
         return result.Success && result.TailscaleInstallerSnapshot?.VerifiedOperationId == operation.OperationId
-            ? new(InstallationOperationState.Succeeded) : new(InstallationOperationState.Interrupted, InstallationProblemCodes.Interrupted);
+            ? new InstallationRecovery(InstallationOperationState.Succeeded) : new InstallationRecovery(InstallationOperationState.Interrupted, InstallationProblemCodes.Interrupted);
     }
 }
 

@@ -1,3 +1,4 @@
+using Avalonia;
 using RelaxKonOS.UI.Imaging;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -29,34 +30,34 @@ public partial class GitHeaderProjectPopup : UserControl
         if (_vm is null || _currentProject?.Invoke() is not { Path: { } path } project) return;
         var repo = _vm.SelectedRepository is { } selected && string.Equals(selected.Path, path, _vm.RepositoryPathComparison) ? selected : null;
         _recent.RemoveAll(item => string.Equals(item.Path, path, _vm.RepositoryPathComparison));
-        _recent.Insert(0, new(project.Name ?? path, path, repo, repo is null ? null : _vm.Status?.Branch));
+        _recent.Insert(0, new GitHeaderProjectEntry(project.Name ?? path, path, repo, repo is null ? null : _vm.Status?.Branch));
         if (_recent.Count > 12) _recent.RemoveRange(12, _recent.Count - 12);
     }
     public void Rebuild()
     {
         if (_vm is null || _currentProject is null) return;
         RecordCurrentProject(); ProjectEntries.Children.Clear();
-        void Heading(string key) => ProjectEntries.Children.Add(new TextBlock { Text = _vm.Labels(key), FontSize = 11, Margin = new(8, 4, 8, 5), Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextSecondaryBrush") });
+        void Heading(string key) => ProjectEntries.Children.Add(new TextBlock { Text = _vm.Labels(key), FontSize = 11, Margin = new Thickness(8, 4, 8, 5), Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextSecondaryBrush") });
         var currentPath = _currentProject().Path;
         var current = _recent.FirstOrDefault(item => string.Equals(item.Path, currentPath, _vm.RepositoryPathComparison));
         if (current is not null) { Heading("git.workspace.open_projects"); AddProject(current, true); }
         var recent = _recent.Where(item => item != current).ToArray();
         if (recent.Length > 0)
         {
-            ProjectEntries.Children.Add(new Separator { Margin = new(0, 7) }); Heading("git.workspace.recent_projects");
+            ProjectEntries.Children.Add(new Separator { Margin = new Thickness(0, 7) }); Heading("git.workspace.recent_projects");
             foreach (var item in recent) AddProject(item, false);
         }
         var registered = _vm.Repositories.Where(repo => !_recent.Any(item => string.Equals(item.Path, repo.Path, _vm.RepositoryPathComparison))).ToArray();
         if (registered.Length > 0)
         {
-            ProjectEntries.Children.Add(new Separator { Margin = new(0, 7) }); Heading("git.workspace.registered_projects");
-            foreach (var repo in registered) AddProject(new(repo.Name, repo.Path, repo, repo.CurrentBranch), false);
+            ProjectEntries.Children.Add(new Separator { Margin = new Thickness(0, 7) }); Heading("git.workspace.registered_projects");
+            foreach (var repo in registered) AddProject(new GitHeaderProjectEntry(repo.Name, repo.Path, repo, repo.CurrentBranch), false);
         }
     }
     private void AddProject(GitHeaderProjectEntry entry, bool current)
     {
-        var row = new Grid { ColumnDefinitions = new("22,*"), ColumnSpacing = 7, Margin = new(0, 3) };
-        var icon = new Border { Width = 20, Height = 20, CornerRadius = new(4), VerticalAlignment = VerticalAlignment.Top, Background = new SolidColorBrush(Color.Parse(new[] { "#D9795B", "#B84BB5", "#1E9DAF", "#9652D5" }[entry.Name.Sum(character => (int)character) % 4])), Child = new TextBlock { Text = entry.Name[..Math.Min(2, entry.Name.Length)].ToUpperInvariant(), FontSize = 10, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*"), ColumnSpacing = 7, Margin = new Thickness(0, 3) };
+        var icon = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Top, Background = new SolidColorBrush(Color.Parse(new[] { "#D9795B", "#B84BB5", "#1E9DAF", "#9652D5" }[entry.Name.Sum(character => (int)character) % 4])), Child = new TextBlock { Text = entry.Name[..Math.Min(2, entry.Name.Length)].ToUpperInvariant(), FontSize = 10, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         row.Children.Add(icon);
         var texts = new StackPanel { Spacing = 3 };
         texts.Children.Add(new TextBlock { Text = entry.Name, FontSize = 12, FontWeight = current ? FontWeight.SemiBold : FontWeight.Normal, TextTrimming = TextTrimming.CharacterEllipsis });

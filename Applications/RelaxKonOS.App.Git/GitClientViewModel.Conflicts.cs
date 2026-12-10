@@ -160,7 +160,7 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var result = await client.ResolveConflictsAsync(repo, new(detail.Path, detail.Revision, choice, choice == "edited" ? ConflictResult : null));
+            var result = await client.ResolveConflictsAsync(repo, new GitResolveRequest(detail.Path, detail.Revision, choice, choice == "edited" ? ConflictResult : null));
             if (result.Success)
             {
                 _conflictDrafts.Remove((repo, detail.Path));
@@ -190,7 +190,7 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var result = await client.ConflictOperationAsync(repo, new(operation, action));
+            var result = await client.ConflictOperationAsync(repo, new GitConflictOperationRequest(operation, action));
             if (result.Success)
             {
                 _conflictDrafts.Clear();

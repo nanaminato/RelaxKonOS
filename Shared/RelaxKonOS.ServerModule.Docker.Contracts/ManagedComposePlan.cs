@@ -64,7 +64,7 @@ public sealed record ManagedComposePlan(Guid InstanceId, string WebService, int 
                 value["environment"] = service.EnvironmentNames.ToDictionary(name => name, name => environmentValue(service.Id, name), StringComparer.Ordinal);
             services.Add(service.Id, value);
         }
-        return new(Project, JsonSerializer.Serialize(new
+        return new DockerStackDefinitionDto(Project, JsonSerializer.Serialize(new
         {
             services,
             volumes,

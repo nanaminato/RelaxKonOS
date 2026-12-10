@@ -132,24 +132,24 @@ internal sealed partial class NginxWebServerManager
 
         public async Task<NginxIntegrationPlan> PrepareAsync(CancellationToken ct)
         {
-            if (instance.ConfigurationPath is null) return new("webserver.configuration_not_found", null);
+            if (instance.ConfigurationPath is null) return new NginxIntegrationPlan("webserver.configuration_not_found", null);
             snapshot = await nginx.IntegrationMetadata.CreateSnapshotAsync(instance, ct);
-            if (snapshot is null) return new("webserver.configuration_not_found", null);
+            if (snapshot is null) return new NginxIntegrationPlan("webserver.configuration_not_found", null);
             var include = FindOwnedIncludeDirectory(instance.ConfigurationPath);
             if (!OperatingSystem.IsLinux() || include != LinuxSystemIncludeDirectory)
-                return new("webserver.include_context_not_supported", snapshot.Id);
+                return new NginxIntegrationPlan("webserver.include_context_not_supported", snapshot.Id);
             destination = Path.Combine(include, OwnedFileName);
             if (IsSymbolicLink(include) || Path.GetFullPath(destination) != destination || IsSymbolicLink(destination))
-                return new("webserver.unsafe_path", snapshot.Id);
+                return new NginxIntegrationPlan("webserver.unsafe_path", snapshot.Id);
             if (File.Exists(destination))
-                return IsOwnedFile(destination) ? new(null, snapshot.Id, AlreadyIntegrated: true)
-                    : new("webserver.ownership_conflict", snapshot.Id);
+                return IsOwnedFile(destination) ? new NginxIntegrationPlan(null, snapshot.Id, AlreadyIntegrated: true)
+                    : new NginxIntegrationPlan("webserver.ownership_conflict", snapshot.Id);
 
             stage = Path.Combine(include, $"relaxkonos.{progress.OperationId:N}.conf");
             content = AnchorContent(Path.Combine(include, "relaxkonos.d"));
             if (File.Exists(stage) || IsSymbolicLink(stage))
-                return new("webserver.ownership_conflict", snapshot.Id);
-            return new(null, snapshot.Id);
+                return new NginxIntegrationPlan("webserver.ownership_conflict", snapshot.Id);
+            return new NginxIntegrationPlan(null, snapshot.Id);
         }
 
         public Task<bool> IsSnapshotCurrentAsync(CancellationToken ct) =>
@@ -166,7 +166,7 @@ internal sealed partial class NginxWebServerManager
         public async Task<bool> TestAsync(CancellationToken ct) => (await nginx.RunSystemPackageConfigurationTestAsync(ct)).Success;
 
         public Task CheckpointAsync(CancellationToken ct) =>
-            progress.CheckpointIntegrationAsync(new(instance, snapshot!), ct);
+            progress.CheckpointIntegrationAsync(new NginxIntegrationCheckpoint(instance, snapshot!), ct);
 
         public async Task RecordCommitBoundaryAsync(CancellationToken ct)
         {

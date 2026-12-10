@@ -500,7 +500,7 @@ internal static class ServerModuleManagementEndpoints
         && (user.HasClaim("role", "controller") || user.HasClaim(ClaimTypes.Role, "controller"));
     internal static ServerModuleDto ForActor(ServerModuleDto module, ClaimsPrincipal actor) => CanManage(actor) ? module :
         module with { AllowedActions = Enum.GetValues<ServerModuleAction>().Select(action =>
-            new ServerModuleActionAdmission(action, false, [new("module-forbidden")])).ToArray() };
+            new ServerModuleActionAdmission(action, false, [new ServerModuleBlocker("module-forbidden")])).ToArray() };
     private static string Actor(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier)
         ?? user.FindFirstValue("sub") ?? throw new ModuleManagementException("module-forbidden", 403);
     private static async Task<IResult> Respond(Func<Task<IResult>> action)

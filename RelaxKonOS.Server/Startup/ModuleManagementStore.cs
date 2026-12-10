@@ -52,7 +52,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
                 or ServerModuleOperationState.RecoveryRequired))
                 foreach (var id in _document.Plans.Single(x => x.OperationId == operation.OperationId).Plan.Target.ModuleIds)
                     pending[id] = operation.OperationId;
-            return new(_document.Revision, _document.EnabledIds.ToHashSet(StringComparer.Ordinal), pending,
+            return new InventoryState(_document.Revision, _document.EnabledIds.ToHashSet(StringComparer.Ordinal), pending,
                 new System.Collections.ObjectModel.ReadOnlyDictionary<string, ServerModuleResidencyPolicyDto>(new Dictionary<string, ServerModuleResidencyPolicyDto>(_document.Policies, StringComparer.Ordinal)));
         }
     }
@@ -121,7 +121,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
             var residency = ModuleResidencyOptions.Parse(configuration, configuredModules.KnownModuleIds, configuredModules.KnownReleasableModuleIds);
             var policies = configuredModules.KnownReleasableModuleIds.ToDictionary(id => id,
                 id => new ServerModuleResidencyPolicyDto(residency.For(id).Strategy.ToString(), (int)residency.For(id).IdleGracePeriod.TotalSeconds), StringComparer.Ordinal);
-            _document = File.Exists(_path) ? Read() : new(Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"), configured, policies, [], []);
+            _document = File.Exists(_path) ? Read() : new Document(Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"), configured, policies, [], []);
             if (expectedServiceId is not null && _document.ServiceId != expectedServiceId) throw new ModuleManagementException("module-server-mismatch");
             if (expectedRevision is not null && _document.Revision != expectedRevision) throw new ModuleManagementException("module-revision-conflict");
             _document = _document with { Operations = _document.Operations.Select(operation =>
@@ -185,7 +185,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
                 ServerModuleAction.Remove => null,
                 _ => "module-action-unsupported"
             };
-            return new ServerModuleActionAdmission(action, reason is null, reason is null ? [] : [new(reason)]);
+            return new ServerModuleActionAdmission(action, reason is null, reason is null ? [] : [new ServerModuleBlocker(reason)]);
         }).ToArray();
 
     internal ServerModulePlanDto Preview(string actor, ServerModulePlanRequest request, IReadOnlyList<ServerModuleDto> inventory)
@@ -220,19 +220,19 @@ internal sealed partial class ModuleManagementStore : IDisposable
             var removed = _document.EnabledIds.Except(desired).Order(StringComparer.Ordinal).ToArray();
             var blockers = Validate(request, inventory);
             if ((IsRuntimeAction(request.Action) || request.Action is ServerModuleAction.SetResidencyPolicy or ServerModuleAction.Remove)
-                && (added.Length != 0 || removed.Length != 0)) blockers.Add(new("module-request-invalid"));
+                && (added.Length != 0 || removed.Length != 0)) blockers.Add(new ServerModuleBlocker("module-request-invalid"));
             // The action and named members must describe the entire difference. Dependency changes
             // must be included explicitly in ModuleIds and the exact enabled set by the caller.
             if (request.Action == ServerModuleAction.Enable && (removed.Length != 0 || request.ModuleIds.Any(id => !desired.Contains(id)))
                 || request.Action == ServerModuleAction.Disable && (added.Length != 0 || request.ModuleIds.Any(desired.Contains))
                 || added.Concat(removed).Any(id => !request.ModuleIds.Contains(id)))
-                blockers.Add(new("module-request-invalid"));
+                blockers.Add(new ServerModuleBlocker("module-request-invalid"));
             var restart = request.Action != ServerModuleAction.Remove && !IsRuntimeAction(request.Action) && !desired.SetEquals(inventory.Where(x => x.EffectiveEnabled).Select(x => x.Id));
             var plan = new ServerModulePlanDto(Guid.NewGuid(), ServiceId, request, _document.Revision,
                 DateTimeOffset.UtcNow.AddMinutes(10), restart || request.Action == ServerModuleAction.SetResidencyPolicy
                     && request.ModuleIds.Any(id => !EffectivePolicies.TryGetValue(id, out var policy)
                         || policy != new ServerModuleResidencyPolicyDto(request.Strategy ?? "", request.IdleGraceSeconds ?? -1)), blockers, added, removed);
-            Commit(_document with { Plans = [.. _document.Plans, new(actor, fingerprint, plan, null, request.Action == ServerModuleAction.Remove
+            Commit(_document with { Plans = [.. _document.Plans, new SavedPlan(actor, fingerprint, plan, null, request.Action == ServerModuleAction.Remove
                 ? InstalledModuleStore.Read(_contentRoot).FirstOrDefault(module => request.ModuleIds.Contains(module.ModuleId)) : null)] });
             return plan;
         }
@@ -243,17 +243,17 @@ internal sealed partial class ModuleManagementStore : IDisposable
         List<ServerModuleBlocker> blockers = [];
         if (RecoveryMode && (request.Action != ServerModuleAction.Enable
             || !request.EnabledModuleIds.ToHashSet(StringComparer.Ordinal).SetEquals(inventory.Where(HasExecutionPackage).Select(module => module.Id))))
-            blockers.Add(new("module-recovery-mode"));
-        if (!Writable && !IsRuntimeAction(request.Action)) blockers.Add(new("module-configuration-read-only"));
-        if (request.Action is not (ServerModuleAction.Enable or ServerModuleAction.Disable or ServerModuleAction.SetResidencyPolicy or ServerModuleAction.Remove) && !IsRuntimeAction(request.Action)) blockers.Add(new("module-action-unsupported"));
+            blockers.Add(new ServerModuleBlocker("module-recovery-mode"));
+        if (!Writable && !IsRuntimeAction(request.Action)) blockers.Add(new ServerModuleBlocker("module-configuration-read-only"));
+        if (request.Action is not (ServerModuleAction.Enable or ServerModuleAction.Disable or ServerModuleAction.SetResidencyPolicy or ServerModuleAction.Remove) && !IsRuntimeAction(request.Action)) blockers.Add(new ServerModuleBlocker("module-action-unsupported"));
         if (request.ReleaseId is not null || request.Action != ServerModuleAction.SetResidencyPolicy && (request.Strategy is not null || request.IdleGraceSeconds is not null))
-            blockers.Add(new("module-action-unsupported"));
+            blockers.Add(new ServerModuleBlocker("module-action-unsupported"));
         if (request.Action == ServerModuleAction.SetResidencyPolicy)
         {
             if (request.Strategy is not ("KeepLoaded" or "IdleDelayed" or "ReleaseOnLogout") || request.IdleGraceSeconds is not (>= 0 and <= 604800))
-                blockers.Add(new("module-residency-policy-invalid"));
+                blockers.Add(new ServerModuleBlocker("module-residency-policy-invalid"));
             foreach (var id in request.ModuleIds)
-                if (!_document.Policies.ContainsKey(id)) blockers.Add(new("module-action-unsupported", id));
+                if (!_document.Policies.ContainsKey(id)) blockers.Add(new ServerModuleBlocker("module-action-unsupported", id));
         }
         var desired = request.EnabledModuleIds.ToHashSet(StringComparer.Ordinal);
         switch (request.Action)
@@ -267,56 +267,56 @@ internal sealed partial class ModuleManagementStore : IDisposable
                 var affected = request.ModuleIds.ToHashSet(StringComparer.Ordinal);
                 foreach (var id in (_document.DesktopDependencies ?? []).SelectMany(claim => claim.RequiredModules)
                          .Where(affected.Contains).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
-                    blockers.Add(new("module-desktop-dependency-blocked", id));
+                    blockers.Add(new ServerModuleBlocker("module-desktop-dependency-blocked", id));
                 break;
             }
         }
 
         if (request.Action == ServerModuleAction.Remove)
         {
-            if (request.ModuleIds.Count != 1) blockers.Add(new("module-request-invalid"));
+            if (request.ModuleIds.Count != 1) blockers.Add(new ServerModuleBlocker("module-request-invalid"));
             var installed = InstalledModuleStore.Read(_contentRoot);
             foreach (var id in request.ModuleIds)
             {
                 var module = inventory.SingleOrDefault(item => item.Id == id);
                 if (module?.Packaging != "independent" || !installed.Any(item => item.ModuleId == id))
-                    blockers.Add(new("module-bundled-not-removable", id));
-                if (desired.Contains(id) || _document.EnabledIds.Contains(id)) blockers.Add(new("module-remove-disable-first", id));
-                if (module?.EffectiveEnabled == true) blockers.Add(new("module-remove-restart-required", id));
+                    blockers.Add(new ServerModuleBlocker("module-bundled-not-removable", id));
+                if (desired.Contains(id) || _document.EnabledIds.Contains(id)) blockers.Add(new ServerModuleBlocker("module-remove-disable-first", id));
+                if (module?.EffectiveEnabled == true) blockers.Add(new ServerModuleBlocker("module-remove-restart-required", id));
                 if (module is { RecoveryState: not "none" } || module?.OrphanedWork.Count > 0)
-                    blockers.Add(new("module-recovery-blocked", id));
+                    blockers.Add(new ServerModuleBlocker("module-recovery-blocked", id));
                 if (inventory.Any(item => item.Id != id && HasExecutionPackage(item) && item.Requires.Contains(id))
                     || installed.Any(item => item.ModuleId != id && item.Requires.Contains(id)))
-                    blockers.Add(new("module-dependency-blocked", id));
+                    blockers.Add(new ServerModuleBlocker("module-dependency-blocked", id));
             }
         }
         if (_document.Operations.Any(operation => operation.State == ServerModuleOperationState.RecoveryRequired
             && _document.Plans.Single(plan => plan.OperationId == operation.OperationId).Plan.Target.ModuleIds.Intersect(request.ModuleIds).Any()))
-            blockers.Add(new("module-recovery-blocked"));
+            blockers.Add(new ServerModuleBlocker("module-recovery-blocked"));
         if (_document.Operations.Any(x => x.State is ServerModuleOperationState.Prepared or ServerModuleOperationState.Applying or ServerModuleOperationState.Verifying))
-            blockers.Add(new("module-operation-in-progress"));
+            blockers.Add(new ServerModuleBlocker("module-operation-in-progress"));
         if (IsRuntimeAction(request.Action))
         {
             if (IsProcessAction(request.Action) && request.ModuleIds.Count != 1)
-                blockers.Add(new("module-request-invalid"));
+                blockers.Add(new ServerModuleBlocker("module-request-invalid"));
             foreach (var id in request.ModuleIds)
             {
                 var module = inventory.SingleOrDefault(x => x.Id == id);
-                if (module is null) blockers.Add(new("module-not-found", id));
-                else if (!module.EffectiveEnabled) blockers.Add(new("module-disabled", id));
-                else if (!desired.Contains(id)) blockers.Add(new("module-pending-disable", id));
+                if (module is null) blockers.Add(new ServerModuleBlocker("module-not-found", id));
+                else if (!module.EffectiveEnabled) blockers.Add(new ServerModuleBlocker("module-disabled", id));
+                else if (!desired.Contains(id)) blockers.Add(new ServerModuleBlocker("module-pending-disable", id));
                 else if (module.ResourceReleaseLevel != (IsProcessAction(request.Action) ? "process" : "objects"))
-                    blockers.Add(new("module-action-unsupported", id));
+                    blockers.Add(new ServerModuleBlocker("module-action-unsupported", id));
                 else if (IsProcessAction(request.Action) && module.RequiredBy.Count > 0)
-                    blockers.Add(new("module-dependency-blocked", id));
-                else if (module.RecoveryState == "required") blockers.Add(new("module-recovery-blocked", id));
+                    blockers.Add(new ServerModuleBlocker("module-dependency-blocked", id));
+                else if (module.RecoveryState == "required") blockers.Add(new ServerModuleBlocker("module-recovery-blocked", id));
                 else switch (request.Action)
                 {
                     case ServerModuleAction.TrySleep when (module.Residency?.Releasable != true):
-                        blockers.Add(new(module.Residency?.BlockedBy ?? "module-policy-keeps-loaded", id));
+                        blockers.Add(new ServerModuleBlocker(module.Residency?.BlockedBy ?? "module-policy-keeps-loaded", id));
                         break;
                     case ServerModuleAction.TrySleep when (module.Residency?.ActiveLeases > 0):
-                        blockers.Add(new("module-active-work", id));
+                        blockers.Add(new ServerModuleBlocker("module-active-work", id));
                         break;
                 }
             }
@@ -324,8 +324,8 @@ internal sealed partial class ModuleManagementStore : IDisposable
         foreach (var module in inventory)
         {
             if (desired.Contains(module.Id))
-                foreach (var dependency in module.Requires.Where(id => !desired.Contains(id))) blockers.Add(new("module-dependency-blocked", dependency));
-            else if (module.OrphanedWork.Count > 0) blockers.Add(new("module-recovery-blocked", module.Id));
+                foreach (var dependency in module.Requires.Where(id => !desired.Contains(id))) blockers.Add(new ServerModuleBlocker("module-dependency-blocked", dependency));
+            else if (module.OrphanedWork.Count > 0) blockers.Add(new ServerModuleBlocker("module-recovery-blocked", module.Id));
         }
         return blockers;
     }
@@ -356,7 +356,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
             var plans = _document.Plans.Select(x => x == saved ? x with { OperationId = operation.OperationId } : x).ToList();
             var policies = new Dictionary<string, ServerModuleResidencyPolicyDto>(_document.Policies, StringComparer.Ordinal);
             if (plan.Target.Action == ServerModuleAction.SetResidencyPolicy)
-                foreach (var id in plan.Target.ModuleIds) policies[id] = new(plan.Target.Strategy!, plan.Target.IdleGraceSeconds!.Value);
+                foreach (var id in plan.Target.ModuleIds) policies[id] = new ServerModuleResidencyPolicyDto(plan.Target.Strategy!, plan.Target.IdleGraceSeconds!.Value);
             // The desired set and durable receipt share one atomic rename. A lost HTTP reply can
             // therefore always be recovered by applying the original plan again.
             Commit(_document with { Revision = revision, EnabledIds = plan.Target.EnabledModuleIds.ToArray(),
@@ -381,7 +381,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
             ReadCurrent();
             var saved = _document.Plans.SingleOrDefault(x => x.Actor == actor && x.Plan.PlanId == id)
                 ?? throw new ModuleManagementException("module-plan-not-found", 404);
-            return new(saved.Plan, saved.OperationId is { } operationId ? _document.Operations.Single(x => x.OperationId == operationId) : null);
+            return new ServerModulePlanStatusDto(saved.Plan, saved.OperationId is { } operationId ? _document.Operations.Single(x => x.OperationId == operationId) : null);
         }
     }
     internal ServerModuleOperationPage Operations(string actor, string? moduleId, int offset, int limit)
@@ -393,7 +393,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
             var ids = _document.Plans.Where(x => x.Actor == actor && (moduleId is null || x.Plan.Target.ModuleIds.Contains(moduleId)))
                 .Select(x => x.OperationId).ToHashSet();
             var results = _document.Operations.Where(x => ids.Contains(x.OperationId)).Reverse().Skip(offset).Take(limit + 1).ToArray();
-            return new(results.Take(limit).ToArray(), results.Length > limit ? offset + limit : null);
+            return new ServerModuleOperationPage(results.Take(limit).ToArray(), results.Length > limit ? offset + limit : null);
         }
     }
 

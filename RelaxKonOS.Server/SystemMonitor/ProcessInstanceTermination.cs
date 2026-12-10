@@ -49,7 +49,7 @@ public static class ProcessInstanceTermination
         if (new DateTimeOffset(DateTime.FromFileTimeUtc(creation)) != expected) return Failed("process.instance_changed");
         ct.ThrowIfCancellationRequested();
         if (!TerminateProcess(process, 1)) return NativeFailure(Marshal.GetLastPInvokeError());
-        return WaitForSingleObject(process, 3000) == 0 ? new(true, false, "", null) : Failed("process.termination_unverified");
+        return WaitForSingleObject(process, 3000) == 0 ? new KillProcessResultDto(true, false, "", null) : Failed("process.termination_unverified");
     }
 
     [SupportedOSPlatform("linux")]
@@ -68,7 +68,7 @@ public static class ProcessInstanceTermination
         if (PidfdSignal(424, checked((int)descriptor), 9, nint.Zero, 0) < 0) return NativeFailure(Marshal.GetLastPInvokeError());
         var poll = new PollDescriptor { Descriptor = checked((int)descriptor), Events = 1 };
         var ready = Poll(ref poll, 1, 3000);
-        return ready > 0 && (poll.ReturnedEvents & (1 | 16)) != 0 ? new(true, false, "", null) : Failed("process.termination_unverified");
+        return ready > 0 && (poll.ReturnedEvents & (1 | 16)) != 0 ? new KillProcessResultDto(true, false, "", null) : Failed("process.termination_unverified");
     }
     [StructLayout(LayoutKind.Sequential)] private struct PollDescriptor { public int Descriptor; public short Events; public short ReturnedEvents; }
     [DllImport("kernel32.dll", SetLastError = true)] private static extern SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int pid);

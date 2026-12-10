@@ -52,7 +52,7 @@ public static class TerminalHubConnection
         {
             await conn.StartAsync(ct).ConfigureAwait(false);
             var result = await conn.InvokeAsync<List<TerminalSessionInfo>>(
-                TerminalHubMethods.ListSessions, ct).ConfigureAwait(false) ?? new();
+                TerminalHubMethods.ListSessions, ct).ConfigureAwait(false) ?? new List<TerminalSessionInfo>();
             started.Stop();
             if (opts.Diagnostics is not null)
                 Record(opts.Diagnostics, TerminalHubMethods.ListSessions, started.Elapsed, NetworkDiagnosticOutcome.Succeeded);

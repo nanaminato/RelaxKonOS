@@ -19,7 +19,7 @@ public static class ServerDescriptorFactory
     public static ServerDescriptorDto CreateRecovery(HostPlatformKind platform, IServerModeResolver serverMode) => new(platform, [],
         serverMode.Describe() with
         {
-            Capabilities = new(false, false, false, false, false, false, false, false, false, false, false, false, false, false, false),
+            Capabilities = new ServerHostCapabilitiesDto(false, false, false, false, false, false, false, false, false, false, false, false, false, false, false),
             Limitations = ["module-recovery-mode"],
         });
 

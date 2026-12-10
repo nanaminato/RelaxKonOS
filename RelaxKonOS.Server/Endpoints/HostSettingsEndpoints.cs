@@ -35,8 +35,8 @@ public static class HostSettingsEndpoints
             await ExecuteAsync(async () => Results.Ok(await coordinator.ApplyAsync(http.User, request.PlanId, http.RequestAborted)))).RequireAuthorization();
         app.MapGet(SettingsApiRoutes.Time, async (HttpContext http, IHostTimeService time, IHostElevationSessionStore grants) =>
             await ExecuteAsync(async () => Results.Ok(new HostTimeSnapshot(await time.ReadAsync(http.RequestAborted),
-                new(SettingsOperationCoordinator.TimeResource, SettingsScope.HostMachine),
-                new(grants.IsGranted(http.User, HostElevationCapability.HostTimeChange, SettingsOperationCoordinator.TimeResource)
+                new SettingsTarget(SettingsOperationCoordinator.TimeResource, SettingsScope.HostMachine),
+                new SettingsCapability(grants.IsGranted(http.User, HostElevationCapability.HostTimeChange, SettingsOperationCoordinator.TimeResource)
                     ? SettingsCapabilityState.Available : SettingsCapabilityState.ElevationRequired))))).RequireAuthorization();
         app.MapPost(SettingsApiRoutes.TimePreview, async (TimeZonePreviewRequest request, HttpContext http, SettingsOperationCoordinator coordinator) =>
             await ExecuteAsync(async () => Results.Ok(await coordinator.PreviewTimeAsync(http.User, request, http.RequestAborted)))).RequireAuthorization();
@@ -44,8 +44,8 @@ public static class HostSettingsEndpoints
             await ExecuteAsync(async () => Results.Ok(await coordinator.ApplyTimeAsync(http.User, request.PlanId, http.RequestAborted)))).RequireAuthorization();
         app.MapGet(SettingsApiRoutes.Identity, async (HttpContext http, IHostIdentityService identity, IHostElevationSessionStore grants) =>
             await ExecuteAsync(async () => Results.Ok(new HostIdentitySnapshot(await identity.ReadAsync(http.RequestAborted),
-                new(HostIdentityOperationCoordinator.IdentityResource, SettingsScope.HostMachine),
-                new(grants.IsGranted(http.User, HostElevationCapability.HostIdentityChange, HostIdentityOperationCoordinator.IdentityResource)
+                new SettingsTarget(HostIdentityOperationCoordinator.IdentityResource, SettingsScope.HostMachine),
+                new SettingsCapability(grants.IsGranted(http.User, HostElevationCapability.HostIdentityChange, HostIdentityOperationCoordinator.IdentityResource)
                     ? SettingsCapabilityState.Available : SettingsCapabilityState.ElevationRequired),
                 OperatingSystem.IsWindows() ? SettingsEffectiveState.HostRestart : SettingsEffectiveState.Immediate)))).RequireAuthorization();
         app.MapPost(SettingsApiRoutes.IdentityPreview, async (HostnamePreviewRequest request, HttpContext http, HostIdentityOperationCoordinator coordinator) =>

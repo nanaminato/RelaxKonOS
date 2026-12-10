@@ -125,7 +125,7 @@ public static partial class PrivilegedOperationExecutor
             if (prior.Identity != request.ExpectedInstalledPackage)
                 return Fail(65, PrivilegedProblemCode.Conflict, "registration key conflict");
             WriteRegistrationRecovery(definition, operationId);
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         var state = await QueryComponentPackageAsync(definition.ComponentId);
         var identity = state.ComponentPackage?.InstalledPackage;
@@ -141,6 +141,6 @@ public static partial class PrivilegedOperationExecutor
                 definition.ComponentId, identity);
         WritePackageRegistration(definition, registration);
         WriteRegistrationRecovery(definition, operationId);
-        return new(true);
+        return new PrivilegedOperationResult(true);
     }
 }

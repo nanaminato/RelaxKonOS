@@ -104,12 +104,12 @@ public sealed class DeveloperBridgeService : IDisposable
         {
             if (!_mode.IsEnabled)
             {
-                await WriteResultAsync(context.Response, new("developer_mode_disabled"));
+                await WriteResultAsync(context.Response, new DeveloperOperationResult("developer_mode_disabled"));
                 return;
             }
             if (!HasValidToken(context.Request.Headers[DeveloperBridgeTarget.TokenHeader]))
             {
-                await WriteResultAsync(context.Response, new("unauthorized", Message: "Pair with RelaxKonOS Developer Mode first."));
+                await WriteResultAsync(context.Response, new DeveloperOperationResult("unauthorized", Message: "Pair with RelaxKonOS Developer Mode first."));
                 return;
             }
             var path = context.Request.Url?.AbsolutePath.TrimEnd('/') ?? string.Empty;
@@ -117,7 +117,7 @@ public sealed class DeveloperBridgeService : IDisposable
             var profile = context.Request.Headers[DeveloperBridgeTarget.ProfileHeader];
             if (profile is not null && profile != DeveloperProfile.Name)
             {
-                await WriteResultAsync(context.Response, new("profile_mismatch"));
+                await WriteResultAsync(context.Response, new DeveloperOperationResult("profile_mismatch"));
                 return;
             }
 
@@ -154,7 +154,7 @@ public sealed class DeveloperBridgeService : IDisposable
                 }
             }
 
-            await WriteResultAsync(context.Response, new("route_not_found"));
+            await WriteResultAsync(context.Response, new DeveloperOperationResult("route_not_found"));
         }
         catch (PackageStorageUnavailableException exception)
         {
@@ -165,19 +165,19 @@ public sealed class DeveloperBridgeService : IDisposable
         }
         catch (InvalidOperationException exception)
         {
-            await WriteResultAsync(context.Response, new("invalid_request", Message: exception.Message));
+            await WriteResultAsync(context.Response, new DeveloperOperationResult("invalid_request", Message: exception.Message));
         }
         catch (OperationCanceledException)
         {
-            await WriteResultAsync(context.Response, new("cancelled"));
+            await WriteResultAsync(context.Response, new DeveloperOperationResult("cancelled"));
         }
         catch (IOException exception)
         {
-            await WriteResultAsync(context.Response, new("io_error", Message: exception.Message));
+            await WriteResultAsync(context.Response, new DeveloperOperationResult("io_error", Message: exception.Message));
         }
         catch (Exception)
         {
-            await WriteResultAsync(context.Response, new("internal_error", Message: "Developer Bridge command failed."));
+            await WriteResultAsync(context.Response, new DeveloperOperationResult("internal_error", Message: "Developer Bridge command failed."));
         }
     }
 
@@ -196,13 +196,13 @@ public sealed class DeveloperBridgeService : IDisposable
         if (route is null) return false;
         if (!DeveloperProfile.IsDebug)
         {
-            await WriteResultAsync(context.Response, new("debug_required"));
+            await WriteResultAsync(context.Response, new DeveloperOperationResult("debug_required"));
             return true;
         }
         var profile = context.Request.Headers[DeveloperBridgeTarget.ProfileHeader];
         if (profile != DeveloperProfile.Name)
         {
-            await WriteResultAsync(context.Response, new("profile_mismatch"));
+            await WriteResultAsync(context.Response, new DeveloperOperationResult("profile_mismatch"));
             return true;
         }
 
@@ -210,14 +210,14 @@ public sealed class DeveloperBridgeService : IDisposable
         var method = route is "status" or "diagnostics" ? "GET" : "POST";
         if (context.Request.HttpMethod != method)
         {
-            await WriteResultAsync(context.Response, new("method_not_allowed"));
+            await WriteResultAsync(context.Response, new DeveloperOperationResult("method_not_allowed"));
             return true;
         }
         if (method == "GET")
         {
             var apps = await _packages.StatusAsync(appId, cancellationToken);
             if (appId is not null && apps.Count == 0)
-                await WriteResultAsync(context.Response, new("app_not_found", appId));
+                await WriteResultAsync(context.Response, new DeveloperOperationResult("app_not_found", appId));
             else
                 await WriteJsonAsync(context.Response, HttpStatusCode.OK, new
                 {
@@ -231,12 +231,12 @@ public sealed class DeveloperBridgeService : IDisposable
         var launch = true;
         if (launchOption is not null && !bool.TryParse(launchOption, out launch))
         {
-            await WriteResultAsync(context.Response, new("invalid_request", Message: "launch must be true or false."));
+            await WriteResultAsync(context.Response, new DeveloperOperationResult("invalid_request", Message: "launch must be true or false."));
             return true;
         }
         if (route == "deploy" && context.Request.ContentType != "application/x-tar")
         {
-            await WriteResultAsync(context.Response, new("unsupported_media_type"));
+            await WriteResultAsync(context.Response, new DeveloperOperationResult("unsupported_media_type"));
             return true;
         }
         var result = route == "deploy"

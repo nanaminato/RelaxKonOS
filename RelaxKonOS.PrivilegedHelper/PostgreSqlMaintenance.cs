@@ -230,7 +230,7 @@ public static partial class PrivilegedOperationExecutor
     }
     private static void PgVerifyMaintenanceArtifacts(ComponentPackageTarget target)
     {
-        foreach(var file in target.AlsoInstalls.Prepend(new(Path.GetFileName(new Uri(target.PoolUri).AbsolutePath),target.PoolUri,target.Bytes,target.Sha256)))
+        foreach(var file in target.AlsoInstalls.Prepend(new ComponentPackageArtifact(Path.GetFileName(new Uri(target.PoolUri).AbsolutePath),target.PoolUri,target.Bytes,target.Sha256)))
         {
             var path=PgRoot+"/archives/"+Uri.UnescapeDataString(file.FileName).Replace(":","%3a",StringComparison.Ordinal);
             if(!File.Exists(path)||new FileInfo(path).Length!=file.Bytes||!PgFileHash(path).Equals(file.Sha256,StringComparison.OrdinalIgnoreCase))throw new PgFailure("database.artifact_changed");

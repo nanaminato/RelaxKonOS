@@ -25,7 +25,7 @@ public sealed class TailscaleOperationReferences : ITailscaleOperationReferences
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
             using var gate = new FileStream(_path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             var references = Load().Where(x => !(x.Host == connection.ServiceId && x.User == connection.UserId && x.Operation == operationId)).ToList();
-            references.Insert(0, new(connection.ServiceId, connection.UserId, operationId));
+            references.Insert(0, new Reference(connection.ServiceId, connection.UserId, operationId));
             // Keep the newest 30 references per account and at most 256 across this device.
             var saved = references.GroupBy(x => (x.Host, x.User)).SelectMany(x => x.Take(30)).Take(256).ToArray();
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);

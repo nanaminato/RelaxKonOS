@@ -38,7 +38,7 @@ public sealed partial class TaskPlanStore
         var changed = stored with
         {
             Record = run with { Revision = run.Revision + 1, Steps = steps, State = ResultRunState(steps, true), ProblemCode = problem },
-            Audit = [.. stored.Audit, new("dispatch_cancelled", stepId, _clock.GetUtcNow())]
+            Audit = [.. stored.Audit, new ExecutionAudit("dispatch_cancelled", stepId, _clock.GetUtcNow())]
         };
         UpdateRun(connection, transaction, changed);
         _beforeCommit?.Invoke(TaskPlanCommitPoint.UnacceptedCancellationWritten);
@@ -56,7 +56,7 @@ public sealed partial class TaskPlanStore
         var changed = stored with
         {
             Record = run with { Revision = run.Revision + 1, CancellationRequested = true, Steps = steps, State = ResultRunState(steps, true) },
-            Audit = [.. stored.Audit, new("cancel_requested", null, _clock.GetUtcNow())]
+            Audit = [.. stored.Audit, new ExecutionAudit("cancel_requested", null, _clock.GetUtcNow())]
         };
         UpdateRun(connection, transaction, changed);
         _beforeCommit?.Invoke(TaskPlanCommitPoint.CancellationWritten);
@@ -86,7 +86,7 @@ public sealed class TaskRunCancellationService(TaskPlanStore store, ITaskExecuti
             {
                 var request = TaskPlanJson.ReadInputs<ManagedRuntimeInstallationRequest>(dispatch.Request);
                 ct.ThrowIfCancellationRequested();
-                if (installations.TryCloseUnacceptedTask(new(runId, step.StepId, dispatch.RequestDigest), dispatch.Kind, dispatch.Request,
+                if (installations.TryCloseUnacceptedTask(new InstallationTaskOwner(runId, step.StepId, dispatch.RequestDigest), dispatch.Kind, dispatch.Request,
                     subject, (request.Plan ?? throw new TaskApprovalException("task.dispatch_invalid")).Request.IdempotencyKey, () => store.CloseUnacceptedDispatchCancellation(runId, subject,
                         step.StepId, dispatch.RequestDigest, run.Revision)))
                 { run = store.GetRun(runId, subject)!; continue; }

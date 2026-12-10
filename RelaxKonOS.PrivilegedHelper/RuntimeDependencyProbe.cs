@@ -93,9 +93,9 @@ internal static class RuntimeDependencyProbe
     /// </summary>
     internal static RuntimeDependencyReport Environment(IRuntimeDependencyEnvironment environment, string protectedRoot) =>
         new([
-            new(RuntimeDependencyKind.Platform, environment.Platform ?? "unsupported",
+            new RuntimeDependencyObservation(RuntimeDependencyKind.Platform, environment.Platform ?? "unsupported",
                 Verdict(environment.Platform is not null, environment.Platform), Measured: environment.Platform),
-            new(RuntimeDependencyKind.ServiceHost, environment.ServiceHost ?? "unsupported",
+            new RuntimeDependencyObservation(RuntimeDependencyKind.ServiceHost, environment.ServiceHost ?? "unsupported",
                 Verdict(environment.ServiceHost is not null, environment.ServiceHost), Measured: environment.ServiceHost),
             Size(environment.FreeBytes(protectedRoot)),
             Private(environment.PrivateDirectory(protectedRoot)),
@@ -110,28 +110,28 @@ internal static class RuntimeDependencyProbe
     private static RuntimeDependencyObservation Observe(RuntimeDependencyRequirement requirement,
         IRuntimeDependencyEnvironment environment, string protectedRoot) => requirement.Kind switch
     {
-        RuntimeDependencyKind.Platform => new(requirement.Kind, requirement.Identity,
+        RuntimeDependencyKind.Platform => new RuntimeDependencyObservation(requirement.Kind, requirement.Identity,
             Verdict(environment.Platform == requirement.Identity, environment.Platform), Measured: environment.Platform),
-        RuntimeDependencyKind.ServiceHost => new(requirement.Kind, requirement.Identity,
+        RuntimeDependencyKind.ServiceHost => new RuntimeDependencyObservation(requirement.Kind, requirement.Identity,
             Verdict(environment.ServiceHost == requirement.Identity, environment.ServiceHost), Measured: environment.ServiceHost),
         RuntimeDependencyKind.DiskSpace => environment.FreeBytes(protectedRoot) is { } free
-            ? new(requirement.Kind, requirement.Identity,
+            ? new RuntimeDependencyObservation(requirement.Kind, requirement.Identity,
                 free >= (requirement.MinimumBytes ?? 0) ? RuntimeDependencyState.Satisfied : RuntimeDependencyState.Missing,
                 AvailableBytes: free, RequiredBytes: requirement.MinimumBytes)
-            : new(requirement.Kind, requirement.Identity, RuntimeDependencyState.Unknown, RequiredBytes: requirement.MinimumBytes),
+            : new RuntimeDependencyObservation(requirement.Kind, requirement.Identity, RuntimeDependencyState.Unknown, RequiredBytes: requirement.MinimumBytes),
         RuntimeDependencyKind.FileSystem => environment.PrivateDirectory(protectedRoot) switch
         {
-            true => new(requirement.Kind, requirement.Identity, RuntimeDependencyState.Satisfied),
-            false => new(requirement.Kind, requirement.Identity, RuntimeDependencyState.Missing),
-            null => new(requirement.Kind, requirement.Identity, RuntimeDependencyState.Unknown)
+            true => new RuntimeDependencyObservation(requirement.Kind, requirement.Identity, RuntimeDependencyState.Satisfied),
+            false => new RuntimeDependencyObservation(requirement.Kind, requirement.Identity, RuntimeDependencyState.Missing),
+            null => new RuntimeDependencyObservation(requirement.Kind, requirement.Identity, RuntimeDependencyState.Unknown)
         },
         RuntimeDependencyKind.KernelFeature => Feature(environment.KernelFeature(requirement.Identity), requirement.Identity),
-        _ => new(requirement.Kind, requirement.Identity, RuntimeDependencyState.Unknown)
+        _ => new RuntimeDependencyObservation(requirement.Kind, requirement.Identity, RuntimeDependencyState.Unknown)
     };
 
     private static RuntimeDependencyObservation Size(long? free) => free is { } bytes
-        ? new(RuntimeDependencyKind.DiskSpace, "protected-root", RuntimeDependencyState.Satisfied, bytes)
-        : new(RuntimeDependencyKind.DiskSpace, "protected-root", RuntimeDependencyState.Unknown);
+        ? new RuntimeDependencyObservation(RuntimeDependencyKind.DiskSpace, "protected-root", RuntimeDependencyState.Satisfied, bytes)
+        : new RuntimeDependencyObservation(RuntimeDependencyKind.DiskSpace, "protected-root", RuntimeDependencyState.Unknown);
 
     private static RuntimeDependencyObservation Private(bool? privateDirectory) => new(RuntimeDependencyKind.FileSystem,
         "protected-root", privateDirectory switch

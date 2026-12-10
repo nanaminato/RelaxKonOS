@@ -74,7 +74,7 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
     {
         RelaxKonOS.Server.Docker.StackOperationEntry[] entries;
         if (services.GetService<RelaxKonOS.Server.Residency.ModuleResidencyCoordinator>()?.HasBackgroundWork(Id) == true)
-            return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new(Id, "Compose execution or cleanup remains owned in this process.")]);
+            return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new ServerModuleOrphanedWork(Id, "Compose execution or cleanup remains owned in this process.")]);
         try
         {
             entries = services.GetRequiredService<RelaxKonOS.Server.Docker.DockerStackOperationStore>().Read();
@@ -85,8 +85,8 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
             // unresolved operation does, and the exception type is the only clue the operator gets.
             return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>(
             [
-                new(Id, $"the Compose stack operation ledger cannot be read ({exception.GetType().Name}); "
-                    + "its state must be established before this module can stay disabled."),
+                new ServerModuleOrphanedWork(Id, $"the Compose stack operation ledger cannot be read ({exception.GetType().Name}); "
+                                                 + "its state must be established before this module can stay disabled."),
             ]);
         }
 

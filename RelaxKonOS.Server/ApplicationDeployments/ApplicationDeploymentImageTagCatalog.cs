@@ -16,7 +16,7 @@ internal sealed class ApplicationDeploymentImageTagCatalog(IOutboundProxyHttpCli
     public async Task<ApplicationImageTagsDto> ListAsync(string repositoryReference, CancellationToken cancellationToken)
     {
         if (!TryParseDockerHub(repositoryReference, out var repository, out var dockerHubPath))
-            return new(ApplicationDeploymentValidation.IsValidImageReference(repositoryReference)
+            return new ApplicationImageTagsDto(ApplicationDeploymentValidation.IsValidImageReference(repositoryReference)
                 ? StripTag(repositoryReference.Trim()) : string.Empty, [], false);
 
         try
@@ -30,12 +30,12 @@ internal sealed class ApplicationDeploymentImageTagCatalog(IOutboundProxyHttpCli
             using var response = await client.GetAsync(requestPath, cancellationToken);
             logger.LogInformation("Application image-tag lookup received a response. Repository={Repository} StatusCode={StatusCode}",
                 repository, (int)response.StatusCode);
-            if (!response.IsSuccessStatusCode) return new(repository, [], false);
+            if (!response.IsSuccessStatusCode) return new ApplicationImageTagsDto(repository, [], false);
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
             if (!document.RootElement.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
-                return new(repository, [], false);
+                return new ApplicationImageTagsDto(repository, [], false);
 
             var tags = results.EnumerateArray()
                 .Select(item => item.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() : null)
@@ -46,7 +46,7 @@ internal sealed class ApplicationDeploymentImageTagCatalog(IOutboundProxyHttpCli
                     && ApplicationDeploymentValidation.IsPinnedImageReference(tag.ImageReference))
                 .Take(MaximumTags)
                 .ToArray();
-            return new(repository, tags, true);
+            return new ApplicationImageTagsDto(repository, tags, true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -56,7 +56,7 @@ internal sealed class ApplicationDeploymentImageTagCatalog(IOutboundProxyHttpCli
         {
             logger.LogWarning("Application image-tag lookup failed. Repository={Repository} Failure={Failure}",
                 repository, exception.GetType().Name);
-            return new(repository, [], false);
+            return new ApplicationImageTagsDto(repository, [], false);
         }
     }
 

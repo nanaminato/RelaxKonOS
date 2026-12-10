@@ -12,7 +12,7 @@ public static partial class SquidConfigurationRenderer
     public static SquidConfigurationPreview Preview(SquidConfiguration? value)
     {
         var errors = new List<string>();
-        if (value is null) return new(false, null, ["configuration.required"]);
+        if (value is null) return new SquidConfigurationPreview(false, null, ["configuration.required"]);
         var bindValid = IPAddress.TryParse(value.BindAddress, out var bind) && !bind.IsIPv4MappedToIPv6 && bind.ScopeIdSafe() == 0;
         if (!bindValid) errors.Add("listener.address.invalid");
         if (value.Port is < 1024 or > 65535) errors.Add("listener.port.invalid");
@@ -33,7 +33,7 @@ public static partial class SquidConfigurationRenderer
             if (upstream.Port is < 1 or > 65535 || upstream.Port == value.Port) errors.Add("upstream.port.invalid_or_loop");
             if (!ValidHost(upstream.Host)) errors.Add("upstream.host.invalid");
         }
-        if (errors.Count > 0) return new(false, null, errors.Distinct().ToArray());
+        if (errors.Count > 0) return new SquidConfigurationPreview(false, null, errors.Distinct().ToArray());
 
         var text = new StringBuilder().AppendLine(Header);
         var address = bind!.AddressFamily == AddressFamily.InterNetworkV6 ? $"[{bind}]" : bind.ToString();
@@ -82,7 +82,7 @@ public static partial class SquidConfigurationRenderer
             text.AppendLine($"cache_peer {host} parent {parent.Port} 0 no-query default name=rk_parent");
             text.AppendLine("never_direct allow all");
         }
-        return new(true, text.ToString().Replace("\r\n", "\n"), []);
+        return new SquidConfigurationPreview(true, text.ToString().Replace("\r\n", "\n"), []);
     }
 
     private static long ScopeIdSafe(this IPAddress address) => address.AddressFamily == AddressFamily.InterNetworkV6 ? address.ScopeId : 0;

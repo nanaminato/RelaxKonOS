@@ -84,7 +84,7 @@ public sealed partial class CatalogSourcesViewModel : ObservableObject, IDisposa
     private void Changed(object? sender, EventArgs args) => Avalonia.Threading.Dispatcher.UIThread.Post(Reload);
     public void Reload()
     {
-        try { Sources.Clear(); foreach (var view in _store.Sources()) Sources.Add(new(view)); }
+        try { Sources.Clear(); foreach (var view in _store.Sources()) Sources.Add(new CatalogSourceRow(view)); }
         catch (Exception error) when (Known(error)) { Notice = LocalizedStatus.Key("component_center.sources.state_failed"); }
     }
     private static bool Known(Exception error) => error is RuntimePolicyException or IOException or UnauthorizedAccessException or InvalidDataException
@@ -117,10 +117,10 @@ public sealed partial class CatalogSourcesViewModel : ObservableObject, IDisposa
             if (AllowArchive) providers.Add("archive"); if (AllowDownload) providers.Add("download");
             var trust = SourceId.Trim() == "relaxkonos-official-components" && PublisherId.Trim() == "relaxkon"
                 && KeyId.Trim() == OfficialRuntimeCatalog.KeyId && PublicKeySpki.Trim() == OfficialRuntimeCatalog.PublicKeySpki ? "official" : "user-trusted";
-            _review = new(1, SourceId.Trim(), DisplayName.Trim(), PublisherId.Trim(), trust,
+            _review = new ComponentCatalogSourcePolicy(1, SourceId.Trim(), DisplayName.Trim(), PublisherId.Trim(), trust,
                 new Uri(BaseUri.Trim(), UriKind.Absolute).AbsoluteUri, CatalogPath.Trim(),
                 new Dictionary<string, string>(StringComparer.Ordinal) { [KeyId.Trim()] = PublicKeySpki.Trim() }, providers.ToArray(),
-                string.IsNullOrWhiteSpace(PrivateNetwork) ? [] : [new(PrivateNetwork.Trim(), int.Parse(PrivatePort, System.Globalization.CultureInfo.InvariantCulture))],
+                string.IsNullOrWhiteSpace(PrivateNetwork) ? [] : [new RuntimePrivateNetwork(PrivateNetwork.Trim(), int.Parse(PrivatePort, System.Globalization.CultureInfo.InvariantCulture))],
                 int.Parse(MaximumValiditySeconds, System.Globalization.CultureInfo.InvariantCulture), true);
             _review.Validate(); _expectedRevision = _store.Revision;
             IsReviewing = true; Notice = LocalizedStatus.Key("component_center.sources.review_notice"); ReviewChanged();

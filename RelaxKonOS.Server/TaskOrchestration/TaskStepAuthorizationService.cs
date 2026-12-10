@@ -93,6 +93,6 @@ public sealed class TaskStepAuthorizationService(TaskPlanStore store, ITaskExecu
         }
         Check(default);
         bound = true;
-        return new(operationId, Check, store.GetDispatch(runId, stepId, subject)!.Request);
+        return new TaskStepExecutionAuthorization(operationId, Check, store.GetDispatch(runId, stepId, subject)!.Request);
     }
 }

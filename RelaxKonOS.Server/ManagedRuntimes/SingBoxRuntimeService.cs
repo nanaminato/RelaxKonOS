@@ -20,7 +20,7 @@ public sealed class SingBoxRuntimeService(IPrivilegedOperationTransport helper, 
     ProxyServerRuntimeAuthorizationProvider authorization, IServerModeResolver mode, IRuntimeDownloadProxyProvider downloadProxy)
 {
     public Task<RuntimeInstallationSnapshot> QueryAsync(CancellationToken ct, Guid? receiptOperationId = null) =>
-        CallAsync<RuntimeInstallationSnapshot>(new(PrivilegedOperationKind.SingBoxRuntimeQuery, OperationId: receiptOperationId), ct);
+        CallAsync<RuntimeInstallationSnapshot>(new PrivilegedOperationRequest(PrivilegedOperationKind.SingBoxRuntimeQuery, OperationId: receiptOperationId), ct);
 
     public async Task<RuntimePlanResult> PlanAsync(string? sourceId, RuntimePlanRequest request, CancellationToken ct)
     {
@@ -30,8 +30,8 @@ public sealed class SingBoxRuntimeService(IPrivilegedOperationTransport helper, 
         await store.Gate.WaitAsync(ct);
         try
         {
-            return await CallAsync<RuntimePlanResult>(new(PrivilegedOperationKind.SingBoxRuntimePlan,
-                RuntimeLifecycle: new(SourceId: id, Plan: request)), ct);
+            return await CallAsync<RuntimePlanResult>(new PrivilegedOperationRequest(PrivilegedOperationKind.SingBoxRuntimePlan,
+                RuntimeLifecycle: new RuntimeLifecycleRequest(SourceId: id, Plan: request)), ct);
         }
         finally { store.Gate.Release(); }
     }
@@ -66,8 +66,8 @@ public sealed class SingBoxRuntimeService(IPrivilegedOperationTransport helper, 
         try
         {
             await using var callback = new RuntimeAuthorizationServer<SingBoxCurrentAuthorization>(operationId, readAuthorization);
-            var result = await CallAsync<RuntimeSwitchResult>(new(PrivilegedOperationKind.SingBoxRuntimeExecute,
-                OperationId: operationId, RuntimeLifecycle: new(Authorization: callback.Channel, FrozenPlan: plan),
+            var result = await CallAsync<RuntimeSwitchResult>(new PrivilegedOperationRequest(PrivilegedOperationKind.SingBoxRuntimeExecute,
+                OperationId: operationId, RuntimeLifecycle: new RuntimeLifecycleRequest(Authorization: callback.Channel, FrozenPlan: plan),
                 DownloadProxy: removal ? null : await downloadProxy.ResolveAsync(ct)), CancellationToken.None);
             if (result.OperationId != operationId) throw new RuntimeLifecycleException("runtime.operation_id_conflict");
             return result;
@@ -96,15 +96,15 @@ public sealed class SingBoxRuntimeService(IPrivilegedOperationTransport helper, 
             if (authority is not null) await authority.ValidateAsync(ct);
             await using var callback = new RuntimeAuthorizationServer<SingBoxCurrentAuthorization>(requestOperationId, readAuthorization);
             // A null result proves only that no pending Helper transaction remains; callers must still query its receipt.
-            return await CallAsync<RuntimeSwitchResult?>(new(PrivilegedOperationKind.SingBoxRuntimeRecover,
-                OperationId: requestOperationId, RuntimeLifecycle: new(Authorization: callback.Channel, RecoveryOperationId: recoveryOperationId)), CancellationToken.None, allowNull: true);
+            return await CallAsync<RuntimeSwitchResult?>(new PrivilegedOperationRequest(PrivilegedOperationKind.SingBoxRuntimeRecover,
+                OperationId: requestOperationId, RuntimeLifecycle: new RuntimeLifecycleRequest(Authorization: callback.Channel, RecoveryOperationId: recoveryOperationId)), CancellationToken.None, allowNull: true);
         }
         finally { store.Gate.Release(); }
     }
 
     /// <summary>Read-only recovery facts. It observes the service but changes neither the ledger nor the service.</summary>
     public Task<RuntimeRecoverySnapshot> RecoveryAsync(CancellationToken ct) =>
-        CallAsync<RuntimeRecoverySnapshot>(new(PrivilegedOperationKind.SingBoxRuntimeRecoveryQuery), ct);
+        CallAsync<RuntimeRecoverySnapshot>(new PrivilegedOperationRequest(PrivilegedOperationKind.SingBoxRuntimeRecoveryQuery), ct);
 
     /// <summary>
     /// Records a cancellation request for one running transaction. It takes no shared gate on purpose: the
@@ -114,8 +114,8 @@ public sealed class SingBoxRuntimeService(IPrivilegedOperationTransport helper, 
     public Task<RuntimeCancelRequestResult> RequestCancelAsync(Guid operationId, CancellationToken ct)
     {
         if (operationId == Guid.Empty) throw new RuntimeLifecycleException("runtime.operation_id_invalid");
-        return CallAsync<RuntimeCancelRequestResult>(new(PrivilegedOperationKind.SingBoxRuntimeCancel,
-            RuntimeLifecycle: new(CancelOperationId: operationId)), ct);
+        return CallAsync<RuntimeCancelRequestResult>(new PrivilegedOperationRequest(PrivilegedOperationKind.SingBoxRuntimeCancel,
+            RuntimeLifecycle: new RuntimeLifecycleRequest(CancelOperationId: operationId)), ct);
     }
 
     /// <summary>Emergency stop. It deliberately needs no published-credential authorization channel.</summary>
@@ -135,8 +135,8 @@ public sealed class SingBoxRuntimeService(IPrivilegedOperationTransport helper, 
         try
         {
             if (authority is not null) await authority.ValidateAsync(ct);
-            return await CallAsync<RuntimeRecoverySnapshot>(new(PrivilegedOperationKind.SingBoxRuntimeRecoveryStop,
-                RuntimeLifecycle: new(RecoveryOperationId: operationId)), ct);
+            return await CallAsync<RuntimeRecoverySnapshot>(new PrivilegedOperationRequest(PrivilegedOperationKind.SingBoxRuntimeRecoveryStop,
+                RuntimeLifecycle: new RuntimeLifecycleRequest(RecoveryOperationId: operationId)), ct);
         }
         finally { store.Gate.Release(); }
     }
@@ -162,8 +162,8 @@ public sealed class SingBoxRuntimeService(IPrivilegedOperationTransport helper, 
         try
         {
             if (authority is not null) await authority.ValidateAsync(ct);
-            return await CallAsync<RuntimeSwitchResult>(new(PrivilegedOperationKind.SingBoxRuntimeRecoveryClose,
-                RuntimeLifecycle: new(RecoveryOperationId: operationId, Confirmed: true)), ct);
+            return await CallAsync<RuntimeSwitchResult>(new PrivilegedOperationRequest(PrivilegedOperationKind.SingBoxRuntimeRecoveryClose,
+                RuntimeLifecycle: new RuntimeLifecycleRequest(RecoveryOperationId: operationId, Confirmed: true)), ct);
         }
         finally { store.Gate.Release(); }
     }

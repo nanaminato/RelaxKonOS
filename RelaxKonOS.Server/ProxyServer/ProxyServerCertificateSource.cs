@@ -16,6 +16,6 @@ internal sealed class ProxyServerCertificateSource(ICertificateStore certificate
         if (CertificateUsagePolicy.Problem(certificate, DateTimeOffset.UtcNow) is not null
             || !CertificateUsagePolicy.Covers(certificate!.Domains, inbound.ServerName)) throw new ProxyServerException("proxy_server.certificate_invalid");
         var paths = await certificates.GetNginxPathsAsync(certificate.Id, ct) ?? throw new ProxyServerException("proxy_server.certificate_invalid");
-        return new(inbound.Id, await File.ReadAllTextAsync(paths.FullChainPath, ct), await File.ReadAllTextAsync(paths.PrivateKeyPath, ct), certificate.Version);
+        return new ProxyServerTlsMaterial(inbound.Id, await File.ReadAllTextAsync(paths.FullChainPath, ct), await File.ReadAllTextAsync(paths.PrivateKeyPath, ct), certificate.Version);
     }
 }

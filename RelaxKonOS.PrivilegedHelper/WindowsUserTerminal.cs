@@ -84,7 +84,7 @@ internal static class WindowsUserTerminal
         catch (Exception exception)
         {
             await pty.StopAsync();
-            await acknowledge(new(false, Error: exception is Win32Exception win32
+            await acknowledge(new UserExecutionResult(false, Error: exception is Win32Exception win32
                 ? $"Windows terminal startup failed (Win32 {win32.NativeErrorCode})."
                 : exception.Message, ProblemCode: exception is UnauthorizedAccessException
                     ? UserExecutionProblemCode.IdentityNotExecutable : UserExecutionProblemCode.HelperUnavailable));
@@ -95,7 +95,7 @@ internal static class WindowsUserTerminal
         try
         {
             // A broken response pipe during acknowledgement still owns a live PTY.
-            await acknowledge(new(true));
+            await acknowledge(new UserExecutionResult(true));
             writer = Task.Run(async () =>
             {
                 try

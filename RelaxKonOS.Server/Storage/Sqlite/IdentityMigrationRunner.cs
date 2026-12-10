@@ -31,7 +31,7 @@ public static class IdentityMigrationRunner
                 var oldIdentity = reader.GetString(3);
                 var mismatch = lookup.Identity is { } info && (oldIdentity.StartsWith("S-1-", StringComparison.Ordinal) || uint.TryParse(oldIdentity, out _))
                     && oldIdentity != info.Uid;
-                entries.Add(new(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), oldIdentity,
+                entries.Add(new IdentityMigrationEntry(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), oldIdentity,
                     reader.IsDBNull(4) ? null : Guid.Parse(reader.GetString(4)), lookup.Identity,
                     mismatch ? "identity-mismatch" : lookup.Status == IdentityLookupStatus.Found ? null : "identity-" + lookup.Status.ToString().ToLowerInvariant()));
             }

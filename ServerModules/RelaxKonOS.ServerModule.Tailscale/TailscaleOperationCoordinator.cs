@@ -46,7 +46,7 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
         var now = Now;
         var operation = new TailscaleOperation(request.OperationId, request.Action, TailscaleOperationState.Prepared,
             request.ExpectedRevision, now.AddMinutes(5), now, request.Configuration, Preferences: request.Preferences);
-        journal.Save(new(actor, operation, snapshot));
+        journal.Save(new StoredTailscaleOperation(actor, operation, snapshot));
         return operation;
     }
 
@@ -102,7 +102,7 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
         var stored = await ReconcileClosureAsync(Normalize(Owned(actor, operationId)), ct);
-        if (stored.Operation.Closure is { } closed) return new(operationId, closed.Observation, false, closed);
+        if (stored.Operation.Closure is { } closed) return new TailscaleRecoverySnapshot(operationId, closed.Observation, false, closed);
         if (stored.Operation.State != TailscaleOperationState.Unknown) throw new TailscaleControlException(409, "tailscale.recovery.state_invalid");
         var recovery = await host.ReadRecoveryAsync(operationId, ct);
         RequireGrant(principal);

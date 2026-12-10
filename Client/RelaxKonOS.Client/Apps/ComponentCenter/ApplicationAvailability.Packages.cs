@@ -25,7 +25,7 @@ public sealed partial class ApplicationAvailabilityService
         var state = result.Succeeded ? ComponentAvailabilityKind.Installed
             : affected.Kind == DeploymentPackageKind.ServerModule ? ComponentAvailabilityKind.Unknown
             : ComponentAvailabilityKind.Missing;
-        return new(id, null, affected.Id, state, PackageKind: affected.Kind);
+        return new ApplicationAvailability(id, null, affected.Id, state, PackageKind: affected.Kind);
     }
 
     private async Task<ApplicationAvailability?> ObservePackageDependenciesAsync(AppId id,
@@ -47,7 +47,7 @@ public sealed partial class ApplicationAvailabilityService
         if (result.ProblemPackage is { Kind: DeploymentPackageKind.ServerModule } missing)
         {
             if (login is null || server is null || user is null || session.State != AuthSessionState.Authenticated)
-                return new(id, server, missing.Id, ComponentAvailabilityKind.Unknown, PackageKind: missing.Kind);
+                return new ApplicationAvailability(id, server, missing.Id, ComponentAvailabilityKind.Unknown, PackageKind: missing.Kind);
             var http = services.GetRequiredService<IHttpClientFactory>();
             var client = new ServerModuleManagementClient(http.CreateClient(ServerModuleCatalog.HttpClientName), session);
             if (!HasOriginalLogin()) return null;
@@ -63,10 +63,10 @@ public sealed partial class ApplicationAvailabilityService
                     .Select(module => (Module: module, Version: ModuleDeploymentCatalog.EffectivePackageVersion(module)))
                     .Where(item => item.Version is not null)
                     .Select(item => new DeploymentRelease(
-                        new(DeploymentPackageKind.ServerModule, item.Module.Id), item.Version!, item.Module.ArtifactDigest ?? "",
+                        new DeploymentPackageKey(DeploymentPackageKind.ServerModule, item.Module.Id), item.Version!, item.Module.ArtifactDigest ?? "",
                         true, [.. item.Module.Packaging == "independent"
                             ? item.Module.Dependencies.Select(ModuleDeploymentCatalog.ToRequirement)
-                            : item.Module.Requires.Select(dependency => new DeploymentRequirement(new(DeploymentPackageKind.ServerModule, dependency)))],
+                            : item.Module.Requires.Select(dependency => new DeploymentRequirement(new DeploymentPackageKey(DeploymentPackageKind.ServerModule, dependency)))],
                         ModuleDeploymentCatalog.ObservedCapabilities(item.Module)))), []);
                 if (result.ProblemPackage is { Kind: DeploymentPackageKind.ServerModule } unavailable
                     && modules.SingleOrDefault(module => module.Id == unavailable.Id) is { } dependency)
@@ -113,7 +113,7 @@ public sealed partial class ApplicationAvailabilityService
     }
 
     private static DeploymentRelease PackageRoot(AppId id, IReadOnlyList<DeploymentRequirement> required) =>
-        new(new(DeploymentPackageKind.Application, id.Value), "0.0.0", "", true,
+        new(new DeploymentPackageKey(DeploymentPackageKind.Application, id.Value), "0.0.0", "", true,
             [.. required], ImmutableDictionary<string, string>.Empty);
 
     private IEnumerable<DeploymentRelease> ReadInstalledApplications(DeploymentPackageKey root)
@@ -123,7 +123,7 @@ public sealed partial class ApplicationAvailabilityService
         return installed.Where(record => record.Id != root.Id
                 && RuntimeSemanticVersion.TryParse(record.Version, out _)
                 && applications?.GetManifest(new AppId(record.Id))?.Version == record.Version)
-            .Select(record => new DeploymentRelease(new(DeploymentPackageKind.Application, record.Id), record.Version,
+            .Select(record => new DeploymentRelease(new DeploymentPackageKey(DeploymentPackageKind.Application, record.Id), record.Version,
                 record.Path, true, [.. record.Dependencies?.Required ?? []], ImmutableDictionary<string, string>.Empty));
     }
 }

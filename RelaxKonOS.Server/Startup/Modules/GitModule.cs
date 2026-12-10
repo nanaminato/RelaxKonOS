@@ -41,10 +41,10 @@ internal class GitModule : IServerModule, IServerModuleResidency, IServerModuleD
         cancellationToken.ThrowIfCancellationRequested();
         var active = services.GetService<ModuleResidencyCoordinator>()?.HasBackgroundWork(Id) == true;
         var facts = GitBuildLedger.InspectLedger(context.ContentRootPath,
-            context.Configuration.GetSection("GitBuilds").Get<GitBuildOptions>() ?? new(), active);
+            context.Configuration.GetSection("GitBuilds").Get<GitBuildOptions>() ?? new GitBuildOptions(), active);
         IReadOnlyList<ServerModuleOrphanedWork> work = facts.Select(fact => new ServerModuleOrphanedWork(fact.ModuleId, fact.Description, fact.RecoveryRequired)).ToArray();
         if (active)
-            work = [.. work, new(Id, "Git background execution or cleanup is still active.")];
+            work = [.. work, new ServerModuleOrphanedWork(Id, "Git background execution or cleanup is still active.")];
         return ValueTask.FromResult(work);
     }
 

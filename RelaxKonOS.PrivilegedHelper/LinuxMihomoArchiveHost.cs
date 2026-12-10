@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -152,7 +153,7 @@ internal sealed partial class LinuxMihomoArchiveHost : IMihomoArchiveHost
             || !string.Equals(await DigestAsync(proc + "/root" + Credential, ct), registration.ConfigurationHash, StringComparison.OrdinalIgnoreCase)) Fail("configuration_drift");
         using var after = Process.GetProcessById(processId);
         if (after.StartTime != started) Fail("state_unknown");
-        return new(processId, started, registration.ConfigurationHash);
+        return new Verified(processId, started, registration.ConfigurationHash);
     }
 
     public async Task<MihomoServiceObservation> ObserveAsync(CancellationToken ct)
@@ -167,7 +168,7 @@ internal sealed partial class LinuxMihomoArchiveHost : IMihomoArchiveHost
         RequireProtected(registration.Data);
         bool? boot = state.GetValueOrDefault("UnitFileState") switch { "enabled" => true, "disabled" => false, _ => null };
         var process = await VerifyProcessAsync(registration, state, ct);
-        return new(true, true, process is not null, boot, registration.Binary, process?.Identity, registration.Data, registration.TunOperation);
+        return new MihomoServiceObservation(true, true, process is not null, boot, registration.Binary, process?.Identity, registration.Data, registration.TunOperation);
     }
 
     private static async Task<MihomoServiceObservation> ObserveAbsentAsync()
@@ -175,7 +176,7 @@ internal sealed partial class LinuxMihomoArchiveHost : IMihomoArchiveHost
         // A vendor unit or transient service is still an external installation.
         var load = (await RunAsync("/usr/bin/systemctl", ["show", Unit, "--property=LoadState", "--value"])).Trim();
         if (load != "not-found") Fail("external_installation");
-        return new(false, true, false, false, null, null, null);
+        return new MihomoServiceObservation(false, true, false, false, null, null, null);
     }
 
     public async Task<RuntimeServiceObservation> ObserveRegistrationAsync(CancellationToken ct)
@@ -183,7 +184,7 @@ internal sealed partial class LinuxMihomoArchiveHost : IMihomoArchiveHost
         if (await ReadRegistrationAsync(ct) is null)
         {
             var absent = await ObserveAsync(ct); // Reject an external unit even without our registration.
-            return new(absent.Exists, absent.Running, absent.BootEnabled);
+            return new RuntimeServiceObservation(absent.Exists, absent.Running, absent.BootEnabled);
         }
         var state = await StateAsync(ct);
         bool? boot = state.GetValueOrDefault("UnitFileState") switch { "enabled" => true, "disabled" => false, _ => null };
@@ -191,7 +192,7 @@ internal sealed partial class LinuxMihomoArchiveHost : IMihomoArchiveHost
         var running = state.GetValueOrDefault("MainPID") != "0"
             || state.GetValueOrDefault("ActiveState") is not ("inactive" or "failed")
             || state.GetValueOrDefault("Job") is not ("" or "0");
-        return new(true, running, boot);
+        return new RuntimeServiceObservation(true, running, boot);
     }
 
     public async Task ConfigureAsync(string verifiedBinary, string protectedDataDirectory, string protectedConfiguration,
@@ -432,7 +433,7 @@ internal sealed partial class LinuxMihomoArchiveHost : IMihomoArchiveHost
             armed.Intent.Device, armed.InterfaceIndex);
         socket.Dispose();
         if (checkpoint.Read() != (armed with { Phase = MihomoTunPhase.DescriptorDispatched,
-                Process = new(Environment.ProcessId, invocationId, startTicks) }))
+                Process = new MihomoTunProcess(Environment.ProcessId, invocationId, startTicks) }))
             Fail("network_checkpoint_conflict");
         ExecTunMihomo(descriptor, registration);
     }
@@ -480,7 +481,7 @@ internal sealed partial class LinuxMihomoArchiveHost : IMihomoArchiveHost
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false,
                 ConnectTimeout = TimeSpan.FromSeconds(3) }) { Timeout = TimeSpan.FromSeconds(5) };
             using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port}/version");
-            request.Headers.Authorization = new("Bearer", secret);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 8192) return false;
             await using var input = await response.Content.ReadAsStreamAsync(ct);

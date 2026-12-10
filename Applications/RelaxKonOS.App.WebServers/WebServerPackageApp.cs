@@ -51,14 +51,14 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
                 model.SiteStatusText = Text("webservers.site.file_browser_failed");
             return Task.CompletedTask;
         };
-        model.RequestSiteRootDirectoryAsync = () => PickAsync(new(Text("webservers.site.dialog.choose_static_root"),
+        model.RequestSiteRootDirectoryAsync = () => PickAsync(new ServerFilePickerOptions(Text("webservers.site.dialog.choose_static_root"),
             ServerFilePickerMode.SelectFolder));
-        model.RequestServerCertificateFileAsync = privateKey => PickAsync(new(
+        model.RequestServerCertificateFileAsync = privateKey => PickAsync(new ServerFilePickerOptions(
             Text(privateKey ? "webservers.site.dialog.choose_private_key" : "webservers.site.dialog.choose_certificate"),
             ServerFilePickerMode.OpenFile,
             [privateKey
-                ? new(Text("webservers.site.dialog.private_key_filter"), ["*.pem", "*.key"])
-                : new(Text("webservers.site.dialog.certificate_filter"), ["*.pem", "*.crt", "*.cer"])]));
+                ? new ServerFilePickerFilter(Text("webservers.site.dialog.private_key_filter"), ["*.pem", "*.key"])
+                : new ServerFilePickerFilter(Text("webservers.site.dialog.certificate_filter"), ["*.pem", "*.crt", "*.cer"])]));
         model.ShowSiteEditorAsync = ShowEditorAsync;
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };

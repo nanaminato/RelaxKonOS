@@ -56,7 +56,7 @@ internal sealed class MihomoRemovalAdapter(string protectedRoot, IMihomoArchiveH
             identity = Hash(bytes);
         }
         if (identity != current.ConfigurationIdentity) throw new RuntimePolicyException("runtime.configuration_drift");
-        return new(service.Running, service.BootEnabled ?? false, identity,
+        return new RuntimeServiceSnapshot(service.Running, service.BootEnabled ?? false, identity,
             identity is null ? null : operationId, operationId);
     }
 

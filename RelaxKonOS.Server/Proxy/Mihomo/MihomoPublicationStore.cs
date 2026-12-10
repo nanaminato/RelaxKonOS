@@ -61,7 +61,7 @@ public sealed record MihomoPublicationState(int SchemaVersion, long Revision, Mi
 
     internal RuntimeSwitchResult? DirectCompensationReceipt(Guid id) =>
         DirectCompensations?.TryGetValue(id, out var compensation) == true
-            ? new(id, RuntimeSwitchOutcome.Interrupted, "runtime.direct_settings_compensated", compensation) : null;
+            ? new RuntimeSwitchResult(id, RuntimeSwitchOutcome.Interrupted, "runtime.direct_settings_compensated", compensation) : null;
 }
 
 /// <summary>
@@ -191,7 +191,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
             {
                 HostGuardSuperseded = true,
                 HostGuardDeferred = false,
-                Compensation = new(direct.Compensation?.Id ?? Guid.NewGuid(), stage)
+                Compensation = new MihomoDirectCompensation(direct.Compensation?.Id ?? Guid.NewGuid(), stage)
             }
         };
         await SaveAsync(next, CancellationToken.None);
@@ -225,7 +225,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
     {
         var checkpoint = state.DirectReload ?? throw new RuntimePolicyException("runtime.recovery_absent");
         if (checkpoint.Compensation is { } compensation)
-            return new(checkpoint.OperationId, RuntimeSwitchOutcome.RecoveryRequired, checkpoint.ProblemCode, compensation.Id);
+            return new RuntimeSwitchResult(checkpoint.OperationId, RuntimeSwitchOutcome.RecoveryRequired, checkpoint.ProblemCode, compensation.Id);
         var active = Path.Combine(paths.GetProtectedConfigurationDirectory(), "active.yaml");
         var matches = await MatchesCandidateAsync(ct);
         if (!checkpoint.ProfileReloadConfirmed && checkpoint.ConfirmedSettings is null)
@@ -241,7 +241,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
                     break;
             }
 
-            return new(checkpoint.OperationId, RuntimeSwitchOutcome.RecoveryRequired, DirectReloadUnverified);
+            return new RuntimeSwitchResult(checkpoint.OperationId, RuntimeSwitchOutcome.RecoveryRequired, DirectReloadUnverified);
         }
 
         if (!matches) return Pending();
@@ -276,7 +276,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
             SubscriptionActivationCompletions = CompleteSubscription(state.SubscriptionActivationCompletions,
                 checkpoint.OperationId, checkpoint.Profile?.ActivationSubscriptionId is not null, true)
         }, CancellationToken.None);
-        return new(checkpoint.OperationId, RuntimeSwitchOutcome.Succeeded, null);
+        return new RuntimeSwitchResult(checkpoint.OperationId, RuntimeSwitchOutcome.Succeeded, null);
 
         RuntimeSwitchResult Pending() => new(checkpoint.OperationId, RuntimeSwitchOutcome.RecoveryRequired, checkpoint.ProblemCode);
 
@@ -418,7 +418,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
             throw new RuntimePolicyException("runtime.state_revision_conflict");
         if (current.SubscriptionActivationCompletions?.ContainsKey(operationId) == true)
             throw new RuntimePolicyException("runtime.idempotency_conflict");
-        var next = current with { Revision = checked(current.Revision + 1), Pending = new(operationId, candidate, identity, plan, installationPlan, removalPlan, settings, profile, tunIntent) };
+        var next = current with { Revision = checked(current.Revision + 1), Pending = new MihomoPendingPublication(operationId, candidate, identity, plan, installationPlan, removalPlan, settings, profile, tunIntent) };
         await SaveAsync(next, ct);
         return next;
     }
@@ -435,9 +435,9 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
             Identity = pending.Identity, LastOperationId = operationId, Pending = null,
             SubscriptionRefreshCompletions = CompleteSubscription(current.SubscriptionRefreshCompletions, operationId, pending.Profile?.Refresh is not null, true),
             SubscriptionActivationCompletions = CompleteSubscription(current.SubscriptionActivationCompletions, operationId, pending.Profile?.ActivationSubscriptionId is not null, true),
-            LastConfiguration = pending.ConfigurationPlan is null ? null : new(operationId, ConfigurationRequestHash(pending.ConfigurationPlan, pending.Candidate, pending.Settings, pending.Profile), true, false),
+            LastConfiguration = pending.ConfigurationPlan is null ? null : new MihomoPublicationCompletion(operationId, ConfigurationRequestHash(pending.ConfigurationPlan, pending.Candidate, pending.Settings, pending.Profile), true, false),
             LastInstallation = pending.InstallationPlan is null ? current.LastInstallation
-                : new(operationId, InstallationRequestHash(pending.InstallationPlan, pending.Candidate), true, false) };
+                : new MihomoPublicationCompletion(operationId, InstallationRequestHash(pending.InstallationPlan, pending.Candidate), true, false) };
         await SaveAsync(next, ct);
         return next;
     }
@@ -452,11 +452,11 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
             SubscriptionRefreshCompletions = CompleteSubscription(current.SubscriptionRefreshCompletions, operationId, current.Pending.Profile?.Refresh is not null, false),
             SubscriptionActivationCompletions = CompleteSubscription(current.SubscriptionActivationCompletions, operationId, current.Pending.Profile?.ActivationSubscriptionId is not null, false),
             LastConfiguration = current.Pending.ConfigurationPlan is null ? current.LastConfiguration
-                : new(operationId, ConfigurationRequestHash(current.Pending.ConfigurationPlan, current.Pending.Candidate, current.Pending.Settings, current.Pending.Profile), false, notStarted),
+                : new MihomoPublicationCompletion(operationId, ConfigurationRequestHash(current.Pending.ConfigurationPlan, current.Pending.Candidate, current.Pending.Settings, current.Pending.Profile), false, notStarted),
             LastInstallation = current.Pending.InstallationPlan is null ? current.LastInstallation
-                : new(operationId, InstallationRequestHash(current.Pending.InstallationPlan, current.Pending.Candidate), false, notStarted),
+                : new MihomoPublicationCompletion(operationId, InstallationRequestHash(current.Pending.InstallationPlan, current.Pending.Candidate), false, notStarted),
             LastRemoval = current.Pending.RemovalPlan is null ? current.LastRemoval
-                : new(operationId, RemovalRequestHash(current.Pending.RemovalPlan), false, notStarted) };
+                : new MihomoPublicationCompletion(operationId, RemovalRequestHash(current.Pending.RemovalPlan), false, notStarted) };
         await SaveAsync(next, ct);
         return next;
     }
@@ -466,7 +466,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
     {
         if (!tracked) return prior;
         var completions = prior is null ? [] : new Dictionary<Guid, MihomoSubscriptionPublicationCompletion>(prior);
-        completions.Add(operationId, new(confirmed, DateTimeOffset.UtcNow));
+        completions.Add(operationId, new MihomoSubscriptionPublicationCompletion(confirmed, DateTimeOffset.UtcNow));
         return completions;
     }
 
@@ -483,7 +483,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
             LastOperationId = plan.Request.KeepData ? current.LastOperationId : null,
             LastConfiguration = plan.Request.KeepData ? current.LastConfiguration : null,
             LastInstallation = plan.Request.KeepData ? current.LastInstallation : null,
-            LastRemoval = new(operationId, RemovalRequestHash(plan), true, false) };
+            LastRemoval = new MihomoPublicationCompletion(operationId, RemovalRequestHash(plan), true, false) };
         await SaveAsync(next, ct);
         return next;
     }

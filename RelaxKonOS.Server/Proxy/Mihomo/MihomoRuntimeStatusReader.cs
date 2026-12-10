@@ -19,7 +19,7 @@ internal sealed class MihomoRuntimeStatusReader(IServiceScopeFactory scopes, Mih
     {
         ControllerResult<bool>? observation = null;
         var runtime = await GetCoreAsync(MihomoEngine.Id, ObserveAsync, cancellationToken);
-        return new(runtime, observation);
+        return new MihomoRuntimeObservation(runtime, observation);
 
         async Task<ControllerResult<bool>> ObserveAsync(CancellationToken ct) =>
             observation = await observeController(ct);
@@ -29,7 +29,7 @@ internal sealed class MihomoRuntimeStatusReader(IServiceScopeFactory scopes, Mih
         Func<CancellationToken, Task<ControllerResult<bool>>> observeController, CancellationToken cancellationToken)
     {
         if (engineId != MihomoEngine.Id)
-            return new(engineId, ProxyRuntimeMode.None, ProxyRuntimeState.Failed, null, null, false, false, ProxyProblemCodes.NotSupported);
+            return new ProxyRuntimeDto(engineId, ProxyRuntimeMode.None, ProxyRuntimeState.Failed, null, null, false, false, ProxyProblemCodes.NotSupported);
         await official.Gate.WaitAsync(cancellationToken);
         try
         {
@@ -39,11 +39,11 @@ internal sealed class MihomoRuntimeStatusReader(IServiceScopeFactory scopes, Mih
             // installation assumption. Only an answer the Helper actually produced
             // is projected; an unreadable observation stays unknown instead of becoming "not installed".
             if (OperatingSystem.IsWindows() && state?.ActiveVersion is not { Length: > 0 })
-                return new(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.NotInstalled, null, null, false, false, ProxyProblemCodes.RuntimeNotInstalled);
+                return new ProxyRuntimeDto(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.NotInstalled, null, null, false, false, ProxyProblemCodes.RuntimeNotInstalled);
             if (state?.ActiveVersion is not { Length: > 0 })
                 return await ManagedProjectionAsync(state, observeController, cancellationToken);
             if (!File.Exists(official.ExecutablePath(state.ActiveVersion)))
-                return new(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.NotInstalled, state.ActiveVersion, state.PreviousVersion, false, false, ProxyProblemCodes.RuntimeNotInstalled);
+                return new ProxyRuntimeDto(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.NotInstalled, state.ActiveVersion, state.PreviousVersion, false, false, ProxyProblemCodes.RuntimeNotInstalled);
 
             // Runtime status is intentionally read-only. Opening Proxy Manager or pressing its
             // ordinary refresh button must never rewrite configuration or restart Mihomo: a
@@ -51,7 +51,7 @@ internal sealed class MihomoRuntimeStatusReader(IServiceScopeFactory scopes, Mih
             // controller/GEO settings are applied by explicit configuration and subscription
             // refresh operations instead.
             var runtimeState = RunningState(await observeController(cancellationToken));
-            return new(MihomoEngine.Id, ProxyRuntimeMode.Managed, runtimeState, state.ActiveVersion, state.PreviousVersion, true, false);
+            return new ProxyRuntimeDto(MihomoEngine.Id, ProxyRuntimeMode.Managed, runtimeState, state.ActiveVersion, state.PreviousVersion, true, false);
         }
         finally { official.Gate.Release(); }
     }
@@ -61,30 +61,30 @@ internal sealed class MihomoRuntimeStatusReader(IServiceScopeFactory scopes, Mih
         Func<CancellationToken, Task<ControllerResult<bool>>> observeController, CancellationToken cancellationToken)
     {
         if (managedRuntime is null)
-            return new(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.NotInstalled, null, null, false, false, ProxyProblemCodes.RuntimeNotInstalled);
+            return new ProxyRuntimeDto(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.NotInstalled, null, null, false, false, ProxyProblemCodes.RuntimeNotInstalled);
         RuntimeInstallationSnapshot snapshot;
         try { snapshot = await managedRuntime.ObserveAsync(cancellationToken); }
         catch (Exception ex) when (ex is RuntimeLifecycleException or RuntimePolicyException or IOException or HttpRequestException
             or OperationCanceledException or System.Text.Json.JsonException)
         {
             // An unmeasured Host is not an absent installation.
-            return new(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.Failed, null, state?.PreviousVersion, false, false,
+            return new ProxyRuntimeDto(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.Failed, null, state?.PreviousVersion, false, false,
                 ProxyProblemCodes.RuntimeStateUnknown);
         }
         var installation = snapshot.Installation;
         var version = snapshot.MeasuredVersion;
         return installation.Ownership switch
         {
-            RuntimeOwnership.Managed => new(MihomoEngine.Id, ProxyRuntimeMode.Managed,
+            RuntimeOwnership.Managed => new ProxyRuntimeDto(MihomoEngine.Id, ProxyRuntimeMode.Managed,
                 snapshot.ProblemCode is null ? RunningState(await observeController(cancellationToken)) : ProxyRuntimeState.Failed,
                 version, state?.PreviousVersion, snapshot.ProblemCode is null, false, ProblemCode(snapshot.ProblemCode)),
-            RuntimeOwnership.External => new(MihomoEngine.Id, ProxyRuntimeMode.External, ProxyRuntimeState.Stopped, version,
+            RuntimeOwnership.External => new ProxyRuntimeDto(MihomoEngine.Id, ProxyRuntimeMode.External, ProxyRuntimeState.Stopped, version,
                 null, false, true, ProblemCode(snapshot.ProblemCode)),
             RuntimeOwnership.Absent when snapshot.ProblemCode is null =>
-                new(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.NotInstalled, null, null, false, false, ProxyProblemCodes.RuntimeNotInstalled),
+                new ProxyRuntimeDto(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.NotInstalled, null, null, false, false, ProxyProblemCodes.RuntimeNotInstalled),
             // Ownership that could not be measured, or an installation that exists while its
             // owner is unproven, must never be reported as a clean "not installed".
-            _ => new(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.Failed, version, null, false, false,
+            _ => new ProxyRuntimeDto(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.Failed, version, null, false, false,
                 ProblemCode(snapshot.ProblemCode))
         };
     }

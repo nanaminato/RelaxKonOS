@@ -27,9 +27,9 @@ internal sealed class ApplicationDeploymentLiveLogs
                 foreach (var stale in tails.Where(x => x.Value.Completed).OrderBy(x => x.Value.Updated)
                              .Take(Math.Max(0, tails.Count - 63)).Select(x => x.Key).ToArray())
                     tails.Remove(stale);
-                tails[id] = tail = new();
+                tails[id] = tail = new Tail();
             }
-            tail.Lines.Enqueue(new(DateTimeOffset.UtcNow, clean, stage));
+            tail.Lines.Enqueue(new DeploymentLiveLogLine(DateTimeOffset.UtcNow, clean, stage));
             tail.Version++;
             tail.Updated = DateTimeOffset.UtcNow;
             if (tail.Lines.Count > MaximumLines) { tail.Lines.Dequeue(); tail.Truncated = true; }
@@ -44,8 +44,8 @@ internal sealed class ApplicationDeploymentLiveLogs
     public DeploymentLiveLogSnapshot Snapshot(Guid id)
     {
         lock (gate) return tails.TryGetValue(id, out var tail)
-            ? new(id, tail.Version, tail.Lines.ToArray(), tail.Truncated)
-            : new(id, 0, [], false);
+            ? new DeploymentLiveLogSnapshot(id, tail.Version, tail.Lines.ToArray(), tail.Truncated)
+            : new DeploymentLiveLogSnapshot(id, 0, [], false);
     }
 
     private sealed class Tail

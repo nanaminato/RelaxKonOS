@@ -27,7 +27,7 @@ internal sealed class WebDavConnector(CloudProviderRequest connection, HttpClien
             .DistinctBy(entry => entry.Path, StringComparer.Ordinal)
             .OrderBy(entry => entry.Path, StringComparer.Ordinal)
             .Skip(skip).Take(PageSize + 1).ToArray();
-        return new(children.Take(PageSize).Select(entry => entry.Value).ToArray(),
+        return new CloudDirectoryDto(children.Take(PageSize).Select(entry => entry.Value).ToArray(),
             children.Length > PageSize ? (skip + PageSize).ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
     }
 
@@ -154,7 +154,7 @@ internal sealed class WebDavConnector(CloudProviderRequest connection, HttpClien
             }
 
             var name = relative.TrimEnd('/').Split('/')[^1];
-            entries.Add((relative, new(CloudTransport.Reference(relative), name, directory,
+            entries.Add((relative, new CloudEntryDto(CloudTransport.Reference(relative), name, directory,
                 directory ? null : CloudTransport.Size((string?)prop.Element(Dav + "getcontentlength")),
                 CloudTransport.Date((string?)prop.Element(Dav + "getlastmodified"))),
                 (string?)prop.Element(Dav + "getetag")));

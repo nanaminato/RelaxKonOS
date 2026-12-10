@@ -116,7 +116,7 @@ internal sealed class ApplicationDeploymentService(
         {
             var target = ApplicationCatalogUpdates.Validate(application, application.CurrentRevisionId is { } id ? catalog.FindRevision(id) : null, update);
             application = application with { CatalogTemplateId = target.Id, CatalogTemplateVersion = target.Version };
-            request = request with { Source = new(ImageReference: target.ImageReference) };
+            request = request with { Source = new DeploymentSourceInputDto(ImageReference: target.ImageReference) };
         }
         switch (request.Kind)
         {
@@ -152,7 +152,7 @@ internal sealed class ApplicationDeploymentService(
     {
         var application = catalog.Find(operation.ApplicationId);
         if (application is null)
-            return new(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.ApplicationNotFound, ApplicationDeploymentProblemCodes.RecoveryUnknown);
+            return new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.ApplicationNotFound, ApplicationDeploymentProblemCodes.RecoveryUnknown);
 
         try
         {
@@ -160,7 +160,7 @@ internal sealed class ApplicationDeploymentService(
             {
                 // The prior container command can still have an unknown outcome after a process exit.
                 // Preserve the original receipt and data, and never issue another command from recovery.
-                return new(DeploymentOperationState.Interrupted, ApplicationDeploymentProblemCodes.Interrupted,
+                return new ApplicationDeploymentRecovery(DeploymentOperationState.Interrupted, ApplicationDeploymentProblemCodes.Interrupted,
                     RetainedOutcomeUnknown);
             }
 
@@ -185,37 +185,37 @@ internal sealed class ApplicationDeploymentService(
                 {
                     var restoredName = await runtime.RenameAsync(previous.Id, ApplicationDeploymentValidation.ContainerName(application.Id), cancellationToken);
                     if (!restoredName.Success)
-                        return new(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.RecoveryFailed);
+                        return new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.RecoveryFailed);
                     if (application.DesiredState == ApplicationDesiredState.Running)
                     {
                         var started = await runtime.StartAsync(previous.Id, cancellationToken);
                         if (!started.Success)
-                            return new(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.RecoveryFailed);
+                            return new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.RecoveryFailed);
                     }
                     catalog.BindRuntime(application.Id, ApplicationDeploymentValidation.ContainerName(application.Id), previous.Id, null);
-                    return new(DeploymentOperationState.Interrupted, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.PreviousInstanceRestored);
+                    return new ApplicationDeploymentRecovery(DeploymentOperationState.Interrupted, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.PreviousInstanceRestored);
                 }
                 catalog.BindRuntime(application.Id, null, null, ApplicationDesiredState.Stopped);
-                return new(DeploymentOperationState.Interrupted, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.OrphanedResources);
+                return new ApplicationDeploymentRecovery(DeploymentOperationState.Interrupted, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.OrphanedResources);
             }
 
             if (application.DesiredState == ApplicationDesiredState.Running && !canonical.State.Equals("running", StringComparison.OrdinalIgnoreCase))
                 await runtime.StartAsync(canonical.Id, cancellationToken);
 
             catalog.BindRuntime(application.Id, canonical.Names, canonical.Id, null);
-            return new(DeploymentOperationState.Interrupted, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.PreviousInstanceRestored);
+            return new ApplicationDeploymentRecovery(DeploymentOperationState.Interrupted, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.PreviousInstanceRestored);
         }
         catch (Exception exception) when (IsExpected(exception))
         {
             logger.LogWarning(exception, "Recovery of an interrupted deployment operation did not complete. OperationId={OperationId}", operation.OperationId);
-            return new(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.RecoveryUnknown);
+            return new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.RecoveryUnknown);
         }
     }
 
     private async Task DeployAsync(ApplicationRecord application, Guid operationId, DeploymentRequest request, string actor,
         IApplicationDeploymentProgress progress, CancellationToken cancellationToken)
     {
-        await progress.ReportAsync(new(DeploymentStage.Preflight, null, true), cancellationToken);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Preflight, null, true), cancellationToken);
         var platform = await runtime.PreflightEngineAsync(cancellationToken);
         if (application.CatalogTemplateId is not null) ApplicationDeploymentRuntime.RequireCatalogPlatform(platform);
         EnsureExecutableDefinition(application);
@@ -250,7 +250,7 @@ internal sealed class ApplicationDeploymentService(
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ImageReferenceInvalid, 400);
         }
 
-        await progress.ReportAsync(new(DeploymentStage.Preparing, null, true), cancellationToken);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Preparing, null, true), cancellationToken);
         var entryPoint = "image default";
         if (template is not ImageTemplate)
         {
@@ -258,7 +258,7 @@ internal sealed class ApplicationDeploymentService(
         }
         else if (gitImageReference is null)
         {
-            await progress.ReportAsync(new(DeploymentStage.Pulling, null, true), cancellationToken);
+            await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Pulling, null, true), cancellationToken);
             await PullImageAsync(plan, operationId, cancellationToken);
         }
 
@@ -290,7 +290,7 @@ internal sealed class ApplicationDeploymentService(
     private async Task RollbackAsync(ApplicationRecord application, Guid operationId, DeploymentRequest request,
         IApplicationDeploymentProgress progress, CancellationToken cancellationToken)
     {
-        await progress.ReportAsync(new(DeploymentStage.Preflight, null, true), cancellationToken);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Preflight, null, true), cancellationToken);
         await runtime.PreflightEngineAsync(cancellationToken);
         if (request.RevisionId is not { } revisionId)
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.RevisionNotFound, 404);
@@ -309,7 +309,7 @@ internal sealed class ApplicationDeploymentService(
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.SecretVersionMissing, 409);
         if (runtime.ProbeBindAddress(definition.BindAddress, definition.HostPort) is { } conflict) throw conflict;
 
-        await progress.ReportAsync(new(DeploymentStage.Preparing, null, true), cancellationToken);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Preparing, null, true), cancellationToken);
         await ActivateRevisionAsync(application, operationId, revision, progress, cancellationToken, rollback: true);
     }
 
@@ -343,7 +343,7 @@ internal sealed class ApplicationDeploymentService(
 
             // Candidate creation, start, and readiness all have a safe cleanup path. Cancellation is
             // withheld only once activation begins to alter the canonical instance and proxy route.
-            await progress.ReportAsync(new(DeploymentStage.Creating, null, true), cancellationToken);
+            await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Creating, null, true), cancellationToken);
             var secretsDirectory = secrets.Materialize(application.Id, revision.Id, revision.Configuration);
             if (previousWasRunning) await StopOrThrowAsync(previous!.Id, cancellationToken);
 
@@ -362,12 +362,12 @@ internal sealed class ApplicationDeploymentService(
             var started = await runtime.StartAsync(candidate.Id, cancellationToken);
             if (!started.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerStartFailed, 409);
 
-            await progress.ReportAsync(new(DeploymentStage.HealthChecking, null, true), cancellationToken);
+            await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.HealthChecking, null, true), cancellationToken);
             if (!await WaitForReadyAsync(definition, candidate.Id, operationId, cancellationToken))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.HealthCheckTimeout, 409);
 
             // Activation is the critical section: cancellation is no longer offered from here on.
-            await progress.ReportAsync(new(DeploymentStage.Activating, null, false), cancellationToken);
+            await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Activating, null, false), cancellationToken);
             if (definition.SiteId is { Length: > 0 } && definition.HostPort is { } hostPort)
             {
                 proxyApplied = await proxy.ApplyAsync(definition, hostPort, cancellationToken);
@@ -408,7 +408,7 @@ internal sealed class ApplicationDeploymentService(
 
             runtime.LogOperation(rollback ? "rollback" : "deploy", operationId,
                 ("Application", application.Name), ("Revision", revision.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-            await progress.ReportAsync(new(DeploymentStage.Completed, null, false), cancellationToken);
+            await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Completed, null, false), cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -459,41 +459,41 @@ internal sealed class ApplicationDeploymentService(
             if (proxyApplied is { PreviousDefinition: not null })
             {
                 var reverted = await proxy.RevertAsync(definition, proxyApplied, cancellationToken);
-                if (!reverted.Success) return new(false, ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
+                if (!reverted.Success) return new ApplicationDeploymentProxyResult(false, ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
             }
 
             if (previous is null)
             {
                 if (application.DesiredState == ApplicationDesiredState.Retained) catalog.MarkRetained(application.Id);
                 else catalog.BindRuntime(application.Id, null, null, ApplicationDesiredState.Stopped);
-                return new(true, ApplicationDeploymentProblemCodes.PreviousInstanceRestored, null, null, null, null);
+                return new ApplicationDeploymentProxyResult(true, ApplicationDeploymentProblemCodes.PreviousInstanceRestored, null, null, null, null);
             }
 
             if (previousRenamed)
             {
                 var restoredName = await runtime.RenameAsync(previous.Id, ApplicationDeploymentValidation.ContainerName(application.Id), cancellationToken);
-                if (!restoredName.Success) return new(false, ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
+                if (!restoredName.Success) return new ApplicationDeploymentProxyResult(false, ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
             }
 
             if (previousWasRunning)
             {
                 var started = await runtime.StartAsync(previous.Id, cancellationToken);
-                if (!started.Success) return new(false, ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
+                if (!started.Success) return new ApplicationDeploymentProxyResult(false, ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
             }
             catalog.BindRuntime(application.Id, previous.Names, previous.Id, null);
-            return new(true, ApplicationDeploymentProblemCodes.PreviousInstanceRestored, null, null, null, null);
+            return new ApplicationDeploymentProxyResult(true, ApplicationDeploymentProblemCodes.PreviousInstanceRestored, null, null, null, null);
         }
         catch (Exception exception) when (IsExpected(exception))
         {
             logger.LogWarning(exception, "Restoring the previous instance failed. ApplicationId={ApplicationId}", application.Id);
-            return new(false, ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
+            return new ApplicationDeploymentProxyResult(false, ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
         }
     }
 
     private async Task ApplyLifecycleAsync(ApplicationRecord application, Guid operationId, DeploymentRequest request,
         IApplicationDeploymentProgress progress, CancellationToken cancellationToken)
     {
-        await progress.ReportAsync(new(DeploymentStage.Preflight, null, true), cancellationToken);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Preflight, null, true), cancellationToken);
         await runtime.PreflightEngineAsync(cancellationToken);
         var container = await runtime.FindOwnedContainerAsync(application.Id,
             ApplicationDeploymentValidation.ContainerName(application.Id), cancellationToken)
@@ -503,15 +503,15 @@ internal sealed class ApplicationDeploymentService(
 
         if (request.Kind == DeploymentOperationKind.Stop)
         {
-            await progress.ReportAsync(new(DeploymentStage.Deactivating, null, false), cancellationToken);
+            await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Deactivating, null, false), cancellationToken);
             var stopped = await runtime.StopAsync(container.Id, request.Force, cancellationToken);
             if (!stopped.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerStopFailed, 409);
             catalog.BindRuntime(application.Id, container.Names, container.Id, ApplicationDesiredState.Stopped);
-            await progress.ReportAsync(new(DeploymentStage.Completed, null, false), cancellationToken);
+            await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Completed, null, false), cancellationToken);
             return;
         }
 
-        await progress.ReportAsync(new(DeploymentStage.Activating, null, false), cancellationToken);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Activating, null, false), cancellationToken);
         if (request.Kind == DeploymentOperationKind.Restart)
         {
             var stopped = await runtime.StopAsync(container.Id, request.Force, cancellationToken);
@@ -520,18 +520,18 @@ internal sealed class ApplicationDeploymentService(
         var started = await runtime.StartAsync(container.Id, cancellationToken);
         if (!started.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerStartFailed, 409);
 
-        await progress.ReportAsync(new(DeploymentStage.HealthChecking, null, false), cancellationToken);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.HealthChecking, null, false), cancellationToken);
         if (!await WaitForReadyAsync(definition, container.Id, operationId, cancellationToken))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.HealthCheckTimeout, 409);
 
         catalog.BindRuntime(application.Id, container.Names, container.Id, ApplicationDesiredState.Running);
-        await progress.ReportAsync(new(DeploymentStage.Completed, null, false), cancellationToken);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Completed, null, false), cancellationToken);
     }
 
     private async Task DeleteAsync(ApplicationRecord application, Guid operationId, IApplicationDeploymentProgress progress,
         bool deleteVolumes, CancellationToken cancellationToken)
     {
-        await progress.ReportAsync(new(DeploymentStage.Preflight, null, true), cancellationToken);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Preflight, null, true), cancellationToken);
         // Removing managed resources requires a reachable engine, otherwise the record would be
         // dropped while its container kept running as an untracked orphan.
         await runtime.PreflightEngineAsync(cancellationToken);
@@ -544,7 +544,7 @@ internal sealed class ApplicationDeploymentService(
             await runtime.RequireRetainedVolumesAsync(application.Id, retainedRevision.Volumes, cancellationToken,
                 containers.Select(container => container.Names).ToHashSet(StringComparer.Ordinal));
 
-        await progress.ReportAsync(new(DeploymentStage.Deactivating, null, false), cancellationToken);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Deactivating, null, false), cancellationToken);
         foreach (var container in containers)
         {
             await runtime.StopAsync(container.Id, force: true, cancellationToken);
@@ -552,13 +552,13 @@ internal sealed class ApplicationDeploymentService(
             if (!removed.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerRemoveFailed, 409);
         }
 
-        await progress.ReportAsync(new(DeploymentStage.CleaningUp, null, false), cancellationToken);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.CleaningUp, null, false), cancellationToken);
         if (retainedRevision is not null)
         {
             await runtime.RequireRetainedVolumesAsync(application.Id, retainedRevision.Volumes, cancellationToken);
             secrets.ReleaseMaterialized(application.Id, retainedRevision.Id);
             catalog.MarkRetained(application.Id);
-            await progress.ReportAsync(new(DeploymentStage.Completed, null, false), cancellationToken);
+            await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Completed, null, false), cancellationToken);
             return;
         }
 
@@ -588,13 +588,13 @@ internal sealed class ApplicationDeploymentService(
             archiveExecution.PruneBuildContexts(BuildRoot, activeBuildContexts, application.Id);
         catalog.Delete(application.Id);
         runtime.LogOperation("delete", operationId, ("Application", application.Name), ("Containers", containers.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        await progress.ReportAsync(new(DeploymentStage.Completed, null, false), cancellationToken);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Completed, null, false), cancellationToken);
     }
 
     private async Task ReinstallAsync(ApplicationRecord application, Guid operationId,
         IApplicationDeploymentProgress progress, CancellationToken cancellationToken)
     {
-        await progress.ReportAsync(new(DeploymentStage.Preflight, null, true), cancellationToken);
+        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Preflight, null, true), cancellationToken);
         var platform = await runtime.PreflightEngineAsync(cancellationToken);
         ApplicationDeploymentRuntime.RequireCatalogPlatform(platform);
         var revision = catalog.FindRevision(application.CurrentRevisionId!.Value)
@@ -628,7 +628,7 @@ internal sealed class ApplicationDeploymentService(
             using (var archive = staging.Open(plan.ArchiveReferenceId!, actor))
                 entryPoint = await archiveExecution.PrepareBuildContextAsync(archive.Stream, contextDirectory, plan,
                     application.WorkloadKind, application.ContainerPort, options, cancellationToken);
-            await progress.ReportAsync(new(DeploymentStage.Building, null, true), cancellationToken);
+            await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Building, null, true), cancellationToken);
             var build = await runtime.BuildAsync(contextDirectory, plan.ImageReference, cancellationToken, line => liveLogs.Append(operationId, line));
             if (!build.Success)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.BuildFailed, 409, build.LogLines, build.LogTruncated);

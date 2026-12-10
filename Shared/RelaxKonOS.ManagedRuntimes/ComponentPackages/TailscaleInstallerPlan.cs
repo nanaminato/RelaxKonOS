@@ -35,7 +35,7 @@ public static class TailscaleInstallerPlan
                     break;
             }
         }
-        return new(request, state, candidate is null ? null : new(ComponentSourceMode.NativeInstaller, null, null, Installer: candidate),
+        return new ComponentPlanResult(request, state, candidate is null ? null : new ComponentFrozenTarget(ComponentSourceMode.NativeInstaller, null, null, Installer: candidate),
             problems.Distinct().ToArray(), [ComponentProblemCodes.RollbackUnsupported]);
     }
 }

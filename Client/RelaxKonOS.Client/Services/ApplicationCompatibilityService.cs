@@ -48,7 +48,7 @@ public sealed class ApplicationCompatibilityService : IApplicationCompatibilityE
         if (manifest.SupportedClientPlatforms.Count > 0 &&
             !manifest.SupportedClientPlatforms.Contains(clientPlatform, StringComparer.Ordinal))
         {
-            return new(ApplicationCompatibilityStatus.ClientPlatformMismatch,
+            return new ApplicationCompatibilityResult(ApplicationCompatibilityStatus.ClientPlatformMismatch,
                 string.Join(", ", manifest.SupportedClientPlatforms), clientPlatform);
         }
 
@@ -58,13 +58,13 @@ public sealed class ApplicationCompatibilityService : IApplicationCompatibilityE
 
         var server = _session.CurrentServer;
         if (server is null)
-            return new(ApplicationCompatibilityStatus.ServerUnavailable);
+            return new ApplicationCompatibilityResult(ApplicationCompatibilityStatus.ServerUnavailable);
 
         var serverPlatform = ToManifestPlatform(server.Platform);
         if (requirements.SupportedPlatforms.Count > 0 &&
             !requirements.SupportedPlatforms.Contains(serverPlatform, StringComparer.Ordinal))
         {
-            return new(ApplicationCompatibilityStatus.ServerPlatformMismatch,
+            return new ApplicationCompatibilityResult(ApplicationCompatibilityStatus.ServerPlatformMismatch,
                 string.Join(", ", requirements.SupportedPlatforms), serverPlatform);
         }
 
@@ -74,7 +74,7 @@ public sealed class ApplicationCompatibilityService : IApplicationCompatibilityE
         // Start the diagnostic read now so the dialog that follows can name the module instead of
         // repeating the capability. Never awaited: a slow or absent inventory must not delay a launch.
         _modules.EnsureLoaded();
-        return new(ApplicationCompatibilityStatus.MissingServerCapability, missingCapability);
+        return new ApplicationCompatibilityResult(ApplicationCompatibilityStatus.MissingServerCapability, missingCapability);
     }
 
     public void Notify(ApplicationManifest manifest, ApplicationCompatibilityResult result)

@@ -42,7 +42,7 @@ public partial class ComponentCenterViewModel
     partial void OnTaskRecoveryChanged(TaskRecoveryView? value)
     {
         RecoveryAttempts.Clear();
-        if (value is not null) foreach (var attempt in value.Attempts.Reverse()) RecoveryAttempts.Add(new(attempt));
+        if (value is not null) foreach (var attempt in value.Attempts.Reverse()) RecoveryAttempts.Add(new ComponentRecoveryAttemptItem(attempt));
         RecoveryProperties();
     }
     private void RecoveryProperties()

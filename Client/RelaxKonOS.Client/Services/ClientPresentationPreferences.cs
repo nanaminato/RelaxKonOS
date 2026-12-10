@@ -85,7 +85,7 @@ public sealed class ClientPresentationPreferences : IDisposable, IRegistryAppear
     private void CancelReadRetry()
     {
         ++_retryGeneration; _retryScheduled = false;
-        _readRetry.Cancel(); _readRetry.Dispose(); _readRetry = new();
+        _readRetry.Cancel(); _readRetry.Dispose(); _readRetry = new CancellationTokenSource();
     }
     private async void OnRefresh(object? sender, EventArgs args)
     {
@@ -312,7 +312,7 @@ public sealed class ClientPresentationPreferences : IDisposable, IRegistryAppear
             var client = _client.ForUser(user.Value);
             var fields = await client.ListValuesAsync(RegistryScope.Device, ClientPresentationPaths.Registry);
             var field = fields.Single(value => value.Name == "sidebarWidth");
-            await client.SaveAsync(new(RegistryScope.Device, field.Path, field.Name, field.ValueType,
+            await client.SaveAsync(new PutRegistryEntryRequest(RegistryScope.Device, field.Path, field.Name, field.ValueType,
                 JsonSerializer.SerializeToElement(Math.Clamp(width, 180, 600)), field.Revision));
         }
         finally { _writes.Release(); }

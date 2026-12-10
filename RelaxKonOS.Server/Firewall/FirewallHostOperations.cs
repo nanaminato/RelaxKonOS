@@ -26,30 +26,30 @@ internal sealed class FirewallHostOperations(IPrivilegedOperationTransport trans
             FirewallHostOperation.WindowsDeleteRule => PrivilegedOperationKind.FirewallWindowsDeleteRule,
             _ => throw new InvalidOperationException("Unsupported Firewall Host operation."),
         };
-        if (!ValidShape(request)) return new(false, ProblemCode: PrivilegedProblemCode.InvalidRequest);
-        var result = await transport.ExecuteAsync(new(operation,
+        if (!ValidShape(request)) return new FirewallHostResult(false, ProblemCode: PrivilegedProblemCode.InvalidRequest);
+        var result = await transport.ExecuteAsync(new PrivilegedOperationRequest(operation,
             FirewallEnabled: request.FirewallEnabled, FirewallNumberedStatus: request.FirewallNumberedStatus,
             FirewallIncomingPolicy: request.FirewallIncomingPolicy, FirewallOutgoingPolicy: request.FirewallOutgoingPolicy,
             FirewallRuleAction: request.FirewallRuleAction, FirewallRuleDirection: request.FirewallRuleDirection,
             FirewallRuleProtocol: request.FirewallRuleProtocol, FirewallSource: request.FirewallSource,
             FirewallDestination: request.FirewallDestination, FirewallPort: request.FirewallPort,
             FirewallRuleNumber: request.FirewallRuleNumber, FirewallCompanionRuleNumber: request.FirewallCompanionRuleNumber), cancellationToken);
-        return new(result.Success, result.OutputBase64, result.ProblemCode);
+        return new FirewallHostResult(result.Success, result.OutputBase64, result.ProblemCode);
     }
     private static bool ValidShape(FirewallHostRequest request)
     {
         FirewallHostRequest? shape = request.Operation switch
         {
-            FirewallHostOperation.UfwStatus => new(request.Operation, FirewallNumberedStatus: request.FirewallNumberedStatus),
-            FirewallHostOperation.WindowsStatus or FirewallHostOperation.WindowsRules => new(request.Operation),
+            FirewallHostOperation.UfwStatus => new FirewallHostRequest(request.Operation, FirewallNumberedStatus: request.FirewallNumberedStatus),
+            FirewallHostOperation.WindowsStatus or FirewallHostOperation.WindowsRules => new FirewallHostRequest(request.Operation),
             FirewallHostOperation.UfwSetEnabled or FirewallHostOperation.WindowsSetEnabled when request.FirewallEnabled is not null
-                => new(request.Operation, FirewallEnabled: request.FirewallEnabled),
+                => new FirewallHostRequest(request.Operation, FirewallEnabled: request.FirewallEnabled),
             FirewallHostOperation.UfwSetDefaults or FirewallHostOperation.WindowsSetDefaults when request.FirewallIncomingPolicy is not null && request.FirewallOutgoingPolicy is not null
-                => new(request.Operation, FirewallIncomingPolicy: request.FirewallIncomingPolicy, FirewallOutgoingPolicy: request.FirewallOutgoingPolicy),
+                => new FirewallHostRequest(request.Operation, FirewallIncomingPolicy: request.FirewallIncomingPolicy, FirewallOutgoingPolicy: request.FirewallOutgoingPolicy),
             FirewallHostOperation.UfwCreateRule or FirewallHostOperation.WindowsCreateRule => Rule(request, false),
             FirewallHostOperation.UfwReplaceRule or FirewallHostOperation.WindowsReplaceRule when request.FirewallRuleNumber is > 0 and <= 10000 => Rule(request, true),
             FirewallHostOperation.UfwDeleteRule or FirewallHostOperation.WindowsDeleteRule when request.FirewallRuleNumber is > 0 and <= 10000
-                => new(request.Operation, FirewallRuleNumber: request.FirewallRuleNumber, FirewallCompanionRuleNumber: request.Operation == FirewallHostOperation.UfwDeleteRule ? request.FirewallCompanionRuleNumber : null),
+                => new FirewallHostRequest(request.Operation, FirewallRuleNumber: request.FirewallRuleNumber, FirewallCompanionRuleNumber: request.Operation == FirewallHostOperation.UfwDeleteRule ? request.FirewallCompanionRuleNumber : null),
             _ => null,
         };
         return shape is not null && shape == request

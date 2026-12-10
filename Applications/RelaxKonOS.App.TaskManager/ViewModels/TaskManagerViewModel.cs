@@ -372,10 +372,10 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             : (SelectedPerformanceItem.Kind, SelectedPerformanceItem.Id);
         PerformanceItems.Clear();
         if (Info is null) return;
-        PerformanceItems.Add(new(PerformanceResourceKind.Cpu, "cpu", "CPU", Info.Cpu.Model ?? _text.Get("task_manager.processor"), Color.Parse("#0078D4"), _text.Ref("task_manager.metric.collecting")));
-        PerformanceItems.Add(new(PerformanceResourceKind.Memory, "memory", _text.Get("task_manager.memory"), FormatBytes(Info.Memory.TotalBytes), Color.Parse("#8A2BE2"), _text.Ref("task_manager.metric.collecting")));
-        foreach (var disk in Info.Disks.OrderBy(DiskSortKey, StringComparer.OrdinalIgnoreCase)) PerformanceItems.Add(new(PerformanceResourceKind.Disk, disk.Id, DiskTitle(disk), disk.Model ?? _text.Get("task_manager.disk_io"), Color.Parse("#A65E00"), _text.Ref("task_manager.metric.collecting")));
-        foreach (var network in Info.Networks) PerformanceItems.Add(new(PerformanceResourceKind.Network, network.Id, network.Name, _text.Get("task_manager.network_adapter"), Color.Parse("#C45A00"), _text.Ref("task_manager.metric.collecting")));
+        PerformanceItems.Add(new PerformanceResourceItem(PerformanceResourceKind.Cpu, "cpu", "CPU", Info.Cpu.Model ?? _text.Get("task_manager.processor"), Color.Parse("#0078D4"), _text.Ref("task_manager.metric.collecting")));
+        PerformanceItems.Add(new PerformanceResourceItem(PerformanceResourceKind.Memory, "memory", _text.Get("task_manager.memory"), FormatBytes(Info.Memory.TotalBytes), Color.Parse("#8A2BE2"), _text.Ref("task_manager.metric.collecting")));
+        foreach (var disk in Info.Disks.OrderBy(DiskSortKey, StringComparer.OrdinalIgnoreCase)) PerformanceItems.Add(new PerformanceResourceItem(PerformanceResourceKind.Disk, disk.Id, DiskTitle(disk), disk.Model ?? _text.Get("task_manager.disk_io"), Color.Parse("#A65E00"), _text.Ref("task_manager.metric.collecting")));
+        foreach (var network in Info.Networks) PerformanceItems.Add(new PerformanceResourceItem(PerformanceResourceKind.Network, network.Id, network.Name, _text.Get("task_manager.network_adapter"), Color.Parse("#C45A00"), _text.Ref("task_manager.metric.collecting")));
         SelectedPerformanceItem = selected is null ? PerformanceItems.FirstOrDefault() : PerformanceItems.FirstOrDefault(x => x.Kind == selected.Value.Kind && x.Id == selected.Value.Id) ?? PerformanceItems.FirstOrDefault();
     }
 

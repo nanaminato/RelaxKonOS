@@ -134,7 +134,7 @@ public static partial class PrivilegedOperationExecutor
             {
                 var identity = (await PgScalar(ledger, "postgres", $"SELECT d.oid||'|'||r.oid FROM pg_database d JOIN pg_roles r ON r.oid=d.datdba WHERE d.datname={PgLiteral(command.Database)} AND r.rolname={PgLiteral(owner)} AND NOT d.datallowconn AND shobj_description(r.oid,'pg_authid')='RelaxKonOS:{pending.Id}';")).Split('|');
                 if (identity.Length != 2 || !uint.TryParse(identity[0], out var oid) || !uint.TryParse(identity[1], out var ownerOid)) throw new PgFailure("database.accounts_recovery_required");
-                ledger = ledger with { Databases = [.. ledger.Databases, new(command.Database, oid, owner, ownerOid)] };
+                ledger = ledger with { Databases = [.. ledger.Databases, new PostgreSqlDatabase(command.Database, oid, owner, ownerOid)] };
                 ledger = PgPhase(ledger, "DatabaseCreated");
             }
             if (ledger.Pending!.Phase == "DatabaseCreated")

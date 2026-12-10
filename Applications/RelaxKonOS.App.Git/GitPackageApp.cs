@@ -79,7 +79,7 @@ public sealed class GitPackageApp : IExternalRemoteApplication
             if (context.Permissions.GetStatus(AppPermissions.ServerFilesRead) == AppPermissionStatus.Undecided)
                 await context.Permissions.RequestAsync(AppPermissions.ServerFilesRead, closed);
             var result = await context.ServerFiles.PickAsync(owner,
-                new(Label("git.dialog.select_folder.title"), ServerFilePickerMode.SelectFolder));
+                new ServerFilePickerOptions(Label("git.dialog.select_folder.title"), ServerFilePickerMode.SelectFolder));
             return result.Status == AppCapabilityResult.Succeeded ? result.Path : null;
         };
         project.RequestDraftActionAsync = documents => owner.ShowDialogAsync<EditorDraftAction>(

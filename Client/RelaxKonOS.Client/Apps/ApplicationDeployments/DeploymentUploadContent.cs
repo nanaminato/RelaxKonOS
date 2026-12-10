@@ -23,7 +23,7 @@ internal sealed class DeploymentUploadContent(Stream source, IProgress<Deploymen
         var elapsed = Stopwatch.StartNew();
         var lastReport = TimeSpan.Zero;
         var buffer = new byte[81920];
-        progress?.Report(new(0, total, elapsed.Elapsed));
+        progress?.Report(new DeploymentUploadProgress(0, total, elapsed.Elapsed));
         int read;
         while ((read = await source.ReadAsync(buffer, token)) > 0)
         {
@@ -31,8 +31,8 @@ internal sealed class DeploymentUploadContent(Stream source, IProgress<Deploymen
             sent += read;
             if (elapsed.Elapsed - lastReport < TimeSpan.FromMilliseconds(100)) continue;
             lastReport = elapsed.Elapsed;
-            progress?.Report(new(sent, total, lastReport));
+            progress?.Report(new DeploymentUploadProgress(sent, total, lastReport));
         }
-        progress?.Report(new(sent, total ?? sent, elapsed.Elapsed));
+        progress?.Report(new DeploymentUploadProgress(sent, total ?? sent, elapsed.Elapsed));
     }
 }

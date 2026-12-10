@@ -47,7 +47,7 @@ public static class RegistryJsonProjection
         return document with
         {
             Name = name, ValueType = type, DesiredValue = value,
-            Schema = new(document.Schema.ValueId, document.Schema.CanWrite, false, false, null)
+            Schema = new RegistryValueSchemaDto(document.Schema.ValueId, document.Schema.CanWrite, false, false, null)
             {
                 Editor = type switch
                 {
@@ -73,6 +73,6 @@ public static class RegistryJsonProjection
             if (current is JsonArray list) list[int.Parse(path[^1], CultureInfo.InvariantCulture)] = replacement;
             else current[path[^1]] = replacement;
         }
-        return new(document.Scope, document.Path, document.Name, document.ValueType, JsonSerializer.SerializeToElement(root), document.Revision);
+        return new PutRegistryEntryRequest(document.Scope, document.Path, document.Name, document.ValueType, JsonSerializer.SerializeToElement(root), document.Revision);
     }
 }

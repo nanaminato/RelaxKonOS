@@ -157,13 +157,13 @@ internal sealed class DockerStackOperationStore
                 throw new DockerStackException(DockerStackProblem.OperationConflict);
 
             var entry = new StackOperationEntry(
-                new(Guid.NewGuid(), project, kind, DockerStackOperationState.Queued, DockerStackOperationStage.Queued,
+                new DockerStackOperationDto(Guid.NewGuid(), project, kind, DockerStackOperationState.Queued, DockerStackOperationStage.Queued,
                     null, null, DockerStackValidation.Reference(actor), DateTimeOffset.UtcNow, null, null,
                     !IsManagedProject(project), []),
                 DockerStackValidation.Reference(actor),
                 DockerStackValidation.Reference(DockerStackValidation.Reference(actor) + "\n" + key),
                 requestReference, projectReference, ExecutionPending: false);
-            Commit(new([.. ledger.Entries, entry], [.. ledger.Audit, Audit(entry, "created")]));
+            Commit(new Ledger([.. ledger.Entries, entry], [.. ledger.Audit, Audit(entry, "created")]));
             created = true;
             return entry;
         }
@@ -196,7 +196,7 @@ internal sealed class DockerStackOperationStore
                 || after.CleanupPending != before.CleanupPending
                 || after.ExecutionPending != before.ExecutionPending
                 || eventName is "cancel-requested" or "recovered" or "completed" or "failed";
-            Commit(new(
+            Commit(new Ledger(
                 [.. ledger.Entries.Select(x => x.Operation.OperationId == operationId ? after : x)],
                 audit ? [.. ledger.Audit, Audit(after, eventName)] : ledger.Audit));
             return after.Operation;
@@ -272,7 +272,7 @@ internal sealed class DockerStackOperationStore
         var audit = next.Audit.Where(x => identifiers.Contains(x.OperationId)).ToArray();
         if (audit.Length > RetainedAuditRecords)
             audit = [.. audit.OrderByDescending(x => x.At).Take(RetainedAuditRecords).OrderBy(x => x.At)];
-        return new(entries, audit);
+        return new Ledger(entries, audit);
     }
 
     private static bool IsManagedProject(string project) =>

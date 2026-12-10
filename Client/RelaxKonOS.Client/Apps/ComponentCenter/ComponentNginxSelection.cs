@@ -113,7 +113,7 @@ internal sealed partial class ComponentNginxSelection(IServerWebServers client, 
         IsBusy = true;
         try
         {
-            await client.SelectCurrentNginxAsync(new(server.Id));
+            await client.SelectCurrentNginxAsync(new CurrentNginxDto(server.Id));
             if (connection.IsCurrent) StatusText = LocalizedStatus.Key("webservers.current.saved");
         }
         catch (Exception) { StatusText = LocalizedStatus.Key("webservers.current.failed"); }

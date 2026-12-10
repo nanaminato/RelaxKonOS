@@ -31,7 +31,7 @@ public sealed class ProxyServerService(
     {
         var supported = mode.Mode == RelaxKonOS.Protocol.Common.ServerMode.System
             && mode.Supports(ServerHostFeature.Proxy) && SingBoxManifest.Current is not null;
-        return new(supported, SingBoxManifest.PlatformName, SingBoxManifest.ArchitectureName, SingBoxManifest.Version,
+        return new ProxyServerCapabilities(supported, SingBoxManifest.PlatformName, SingBoxManifest.ArchitectureName, SingBoxManifest.Version,
             supported ? SingBoxManifest.ProtocolCapabilities : [],
             Statistics: false, Logs: false, ServiceControl: supported, BootAutostart: supported,
             Uninstall: supported, SubscriptionHosting: supported);
@@ -54,7 +54,7 @@ public sealed class ProxyServerService(
                 credentials.Count(c => c.PrincipalId == p.Id))).ToArray();
             var subscriptions = state.Subscriptions.Select(s => new ProxyServerSubscription(s.Id, s.CredentialId,
                 s.Formats, s.CreatedAt, s.ExpiresAt, s.Revoked)).ToArray();
-            return new(state.Configuration, principals, credentials, subscriptions,
+            return new ProxyServerSnapshot(state.Configuration, principals, credentials, subscriptions,
                 status with { Applied = applied }, Capabilities(), state.Published?.Configuration.Revision,
                 state.PreviousPublished?.Configuration.Revision);
         }
@@ -165,7 +165,7 @@ public sealed class ProxyServerService(
 
     public async Task<string?> RotateCredentialAsync(Guid id, ProxyServerCredentialRotation? rotation, CancellationToken ct)
     {
-        rotation ??= new();
+        rotation ??= new ProxyServerCredentialRotation();
         await store.Gate.WaitAsync(ct);
         try
         {
@@ -222,14 +222,14 @@ public sealed class ProxyServerService(
                 problems.Add(ex.Message);
                 preview = SingBoxConfiguration.Projection(state.Configuration);
             }
-            if (problems.Count > 0) return new(false, problems.Distinct().ToArray(), preview);
-            if (!(await StatusAsync(ct)).Installed) return new(true, [], preview);
+            if (problems.Count > 0) return new ProxyServerValidation(false, problems.Distinct().ToArray(), preview);
+            if (!(await StatusAsync(ct)).Installed) return new ProxyServerValidation(true, [], preview);
             try
             {
-                var native = await CallAsync<ProxyServerValidation>(PrivilegedOperationKind.ProxyServerValidate, new(Material: material), ct);
+                var native = await CallAsync<ProxyServerValidation>(PrivilegedOperationKind.ProxyServerValidate, new ProxyServerHelperRequest(Material: material), ct);
                 return native with { Preview = preview };
             }
-            catch (ProxyServerException ex) { return new(false, [ex.Message], preview); }
+            catch (ProxyServerException ex) { return new ProxyServerValidation(false, [ex.Message], preview); }
         }
         finally { store.Gate.Release(); }
     }
@@ -277,7 +277,7 @@ public sealed class ProxyServerService(
                 return null;
             }
             var status = await CallAsync<ProxyServerStatus>(PrivilegedOperationKind.ProxyServerAction,
-                new(Action: ProxyServerAction.Recover), ct);
+                new ProxyServerHelperRequest(Action: ProxyServerAction.Recover), ct);
             if (!status.RecoveryRequired) await publication.ReadStateAsync(ct);
             return status.RecoveryRequired ? "proxy_server.recovery_required" : null;
         }
@@ -321,7 +321,7 @@ public sealed class ProxyServerService(
                 if (problem is not null) return problem;
                 await CheckNetworkAsync(ct);
             }
-            await CallAsync<ProxyServerStatus>(PrivilegedOperationKind.ProxyServerAction, new(Action: action), ct);
+            await CallAsync<ProxyServerStatus>(PrivilegedOperationKind.ProxyServerAction, new ProxyServerHelperRequest(Action: action), ct);
             return null;
         }
         finally { store.Gate.Release(); }
@@ -345,7 +345,7 @@ public sealed class ProxyServerService(
         {
             var state = await publication.ReadStateAsync(ct);
             var status = await CallAsync<ProxyServerStatus>(PrivilegedOperationKind.ProxyServerAction,
-                new(Action: ProxyServerAction.Uninstall, KeepData: keepData), ct);
+                new ProxyServerHelperRequest(Action: ProxyServerAction.Uninstall, KeepData: keepData), ct);
             if (status.Installed) return "proxy_server.uninstall_failed";
             if (!keepData) await store.WriteAsync(ProxyServerState.Empty, ct);
             else if (state.Published is not null) await store.WriteAsync(state with { Published = null, PreviousPublished = null }, ct);
@@ -359,7 +359,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var status = await CallAsync<ProxyServerStatus>(PrivilegedOperationKind.ProxyServerAction, new(Action: action), ct);
+            var status = await CallAsync<ProxyServerStatus>(PrivilegedOperationKind.ProxyServerAction, new ProxyServerHelperRequest(Action: action), ct);
             return status.Installed && status.Version == SingBoxManifest.Version ? null : "proxy_server.runtime_unavailable";
         }
         finally { store.Gate.Release(); }
@@ -419,7 +419,7 @@ public sealed class ProxyServerService(
                     throw new ProxyServerException("proxy_server.idempotency_conflict");
                 var prior = state.Subscriptions.SingleOrDefault(s => s.Id == receipt.ResourceId)
                     ?? throw new ProxyServerException("proxy_server.subscription_not_found");
-                return new(new(prior.Id, prior.CredentialId, prior.Formats, prior.CreatedAt, prior.ExpiresAt, prior.Revoked), "", []);
+                return new ProxyServerSubscriptionIssued(new ProxyServerSubscription(prior.Id, prior.CredentialId, prior.Formats, prior.CreatedAt, prior.ExpiresAt, prior.Revoked), "", []);
             }
             if (state.Receipts.Count >= 10000) throw new ProxyServerException("proxy_server.operation_limit");
             if (!SingBoxConfiguration.BaseUrl(state.Configuration.SubscriptionBaseUrl) || state.Configuration.SubscriptionBaseUrl is null)
@@ -435,11 +435,11 @@ public sealed class ProxyServerService(
             var subscription = new StoredSubscription(Guid.NewGuid(), credential.Id, Hash(token), formats, now,
                 request.ExpiresAt?.ToUniversalTime(), false);
             if (state.Subscriptions.Length >= 1024) throw new ProxyServerException("proxy_server.subscription_limit");
-            state.Receipts.Add(scope, new(fingerprint, Guid.Empty, now, subscription.Id));
+            state.Receipts.Add(scope, new ProxyServerReceipt(fingerprint, Guid.Empty, now, subscription.Id));
             await store.WriteAsync(state with { Subscriptions = state.Subscriptions.Append(subscription).ToArray() }, ct);
             var baseUrl = state.Configuration.SubscriptionBaseUrl.TrimEnd('/');
             var urls = formats.Select(format => $"{baseUrl}{ProxyServerRoutes.PublicSubscriptionRoot}/{token}/{format}").ToArray();
-            return new(new ProxyServerSubscription(subscription.Id, subscription.CredentialId, subscription.Formats,
+            return new ProxyServerSubscriptionIssued(new ProxyServerSubscription(subscription.Id, subscription.CredentialId, subscription.Formats,
                 subscription.CreatedAt, subscription.ExpiresAt, false), token, urls);
         }
         finally { store.Gate.Release(); }
@@ -514,7 +514,7 @@ public sealed class ProxyServerService(
         foreach (var inbound in state.Configuration.Inbounds.Where(i => i.Enabled && ProxyServerPresets.RequiresCertificate(i.Protocol)))
             tls.Add(await (certificates ?? throw new ProxyServerException("proxy_server.certificate_invalid")).ReadAsync(inbound, ct));
         var now = DateTimeOffset.UtcNow;
-        return new(state.Configuration, state.Credentials
+        return new ProxyServerMaterial(state.Configuration, state.Credentials
             .Where(c => c.Enabled && (c.ExpiresAt is null || c.ExpiresAt > now))
             .Select(c => new ProxyServerSecret(c.Id, c.InboundIds, c.Value)).ToArray(), state.Keys, tls);
     }
@@ -540,7 +540,7 @@ public sealed class ProxyServerService(
     {
         if (mode.Mode != RelaxKonOS.Protocol.Common.ServerMode.System || !mode.Supports(ServerHostFeature.Proxy))
             throw new ProxyServerException("proxy_server.platform_unsupported");
-        var result = await helper.ExecuteAsync(new(operation, ProxyServer: request), ct);
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(operation, ProxyServer: request), ct);
         if (!result.Success || result.OutputBase64 is null) throw new ProxyServerException(result.Error?.StartsWith("proxy_server.", StringComparison.Ordinal) == true
             ? result.Error : "proxy_server.helper_unavailable");
         try { return JsonSerializer.Deserialize<T>(Convert.FromBase64String(result.OutputBase64), RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)

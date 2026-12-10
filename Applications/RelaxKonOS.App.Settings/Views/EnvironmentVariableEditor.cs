@@ -180,7 +180,7 @@ internal sealed partial class EnvironmentPathEditor : ObservableObject
     public EnvironmentPathEditor(string value, bool isPath, string separator)
     {
         _separator = separator;
-        Entries = new(isPath
+        Entries = new ObservableCollection<EnvironmentPathEntry>(isPath
             ? value.Split(separator, StringSplitOptions.None).Select(entry => new EnvironmentPathEntry(entry))
             : Array.Empty<EnvironmentPathEntry>());
     }

@@ -30,7 +30,7 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
         var now = Now;
         var operation = new TailscaleLoginOperation(request.OperationId, TailscaleLoginState.Prepared, observation.Revision,
             now.Add(PlanLifetime), now);
-        journal.Save(new(actor, session, HostId(), operation, observation));
+        journal.Save(new StoredTailscaleLoginOperation(actor, session, HostId(), operation, observation));
         return operation;
     }
 
@@ -53,7 +53,7 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
             return SaveState(stored, TailscaleLoginState.Rejected, "tailscale.plan_expired").Operation;
         stored = SaveState(stored, TailscaleLoginState.Applying);
         TailscaleLoginReceipt receipt;
-        try { receipt = await host.BeginAsync(new(Intent(stored), true), CancellationToken.None); }
+        try { receipt = await host.BeginAsync(new TailscaleLoginCommand(Intent(stored), true), CancellationToken.None); }
         catch { return SaveState(stored, TailscaleLoginState.Unknown, "tailscale.login.outcome_unknown").Operation; }
         if (receipt.OperationId != operationId || receipt.State is not (TailscaleLoginState.Issued or TailscaleLoginState.Completed or TailscaleLoginState.ApprovalRequired))
             return SaveState(stored, TailscaleLoginState.Unknown, "tailscale.login.outcome_unknown").Operation;
@@ -87,7 +87,7 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
             || !Valid(challenge.Observation) || challenge.Observation.BackendState != "NeedsLogin"
             || challenge.Observation.PreferencesRevision != stored.Baseline.PreferencesRevision)
             throw new TailscaleControlException(409, "tailscale.login.challenge_unavailable");
-        return new(operationId, challenge.AuthenticationUrl, stored.Operation.ExpiresAt);
+        return new TailscaleLoginChallengeResponse(operationId, challenge.AuthenticationUrl, stored.Operation.ExpiresAt);
     }
 
     public async Task<TailscaleLoginRecoverySnapshot> ReadRecoveryAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct)
@@ -96,7 +96,7 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
         var stored = await ReconcileAsync(Normalize(Owned(actor, session, operationId, sameSession: false)), ct);
-        if (stored.Operation.Closure is { } closed) return new(operationId, closed.Observation, false, closed);
+        if (stored.Operation.Closure is { } closed) return new TailscaleLoginRecoverySnapshot(operationId, closed.Observation, false, closed);
         if (stored.Operation.State is not (TailscaleLoginState.Unknown or TailscaleLoginState.Issued or TailscaleLoginState.ApprovalRequired))
             throw new TailscaleControlException(409, "tailscale.login.recovery.state_invalid");
         var observation = await host.ReadRecoveryAsync(Intent(stored), ct);
@@ -104,7 +104,7 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
         if (!Valid(observation)) throw new TailscaleControlException(409, "tailscale.login.recovery.receipt_mismatch");
         var plan = new TailscaleLoginRecoveryPlan(observation.Revision, Now.Add(PlanLifetime));
         journal.Save(stored with { RecoveryPlan = plan });
-        return new(operationId, observation, true, ExpiresAt: plan.ExpiresAt);
+        return new TailscaleLoginRecoverySnapshot(operationId, observation, true, ExpiresAt: plan.ExpiresAt);
     }
 
     public async Task<TailscaleLoginOperation> CloseAsync(ClaimsPrincipal principal, TailscaleLoginCloseRequest request, CancellationToken ct)

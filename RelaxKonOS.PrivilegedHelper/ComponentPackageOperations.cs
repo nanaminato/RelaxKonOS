@@ -73,7 +73,7 @@ public static partial class PrivilegedOperationExecutor
             return (Fail(64, PrivilegedProblemCode.UnsupportedOperation, "component package host is unsupported"), null);
         var policyRun = await RunFixedCommandWithOutputAsync("/usr/bin/apt-cache", ["policy", definition.PackageName], "package policy unavailable");
         if (policyRun.Success && policyRun.OutputBase64 is not null && string.IsNullOrWhiteSpace(DecodeUtf8(policyRun.OutputBase64)))
-            return (null, new(definition.PackageName, null, null));
+            return (null, new ComponentPackageResolution(definition.PackageName, null, null));
         if (!policyRun.Success || !AptPackageResolution.TryParsePolicy(DecodeUtf8(policyRun.OutputBase64), definition.PackageName, out var policy)
             || policy is null) return (Fail(65, PrivilegedProblemCode.InternalError, "component package policy unavailable"), null);
         ComponentPackageTarget? target = null;
@@ -91,7 +91,7 @@ public static partial class PrivilegedOperationExecutor
         }
         var updateAvailable = policy.InstalledVersion is { } installedVersion && target is not null
             && (await RunFixedCommandAsync("/usr/bin/dpkg", ["--compare-versions", target.Version, "gt", installedVersion], TimeSpan.FromSeconds(30), "package update comparison unavailable")).Success;
-        return (null, new(definition.PackageName, policy.InstalledVersion, target, CandidateVersion: policy.CandidateVersion, UpdateAvailable: updateAvailable));
+        return (null, new ComponentPackageResolution(definition.PackageName, policy.InstalledVersion, target, CandidateVersion: policy.CandidateVersion, UpdateAvailable: updateAvailable));
     }
     private static async Task<PrivilegedOperationResult> QueryComponentPackageAsync(string? componentId, Guid? receiptOperationId = null)
     {
@@ -124,9 +124,9 @@ public static partial class PrivilegedOperationExecutor
             var managed = ownership.Managed;
             var externalChange = ownership.ExternalChange;
             var exactCommit = receipt is { Committed: true, ExecutableSha256: not null }
-                && PackageIdentityPolicy.ProvesOriginalCommit(new(definition.PackageName, receipt.Target.Version, receipt.Target.Architecture, receipt.ExecutableSha256), identity);
+                && PackageIdentityPolicy.ProvesOriginalCommit(new ComponentInstalledPackage(definition.PackageName, receipt.Target.Version, receipt.Target.Architecture, receipt.ExecutableSha256), identity);
             if (receiptOperationId is { } registrationId && registration?.OperationId == registrationId)
-                recovered = new(registrationId, Guid.Empty, ComponentRecoveryAction.RegisterPackage);
+                recovered = new ComponentRecoveryReceipt(registrationId, Guid.Empty, ComponentRecoveryAction.RegisterPackage);
             // A binary outside the selected package is external, never an absence proof.
             if (resolution!.InstalledVersion is null && File.Exists(definition.Executable))
                 resolution = resolution with { InstalledVersion = "external" };
@@ -137,7 +137,7 @@ public static partial class PrivilegedOperationExecutor
                 || definition.ComponentId == ComponentIds.SingBox && !SingBoxPackagePolicyReady()
                 || definition.ComponentId == ComponentIds.Tailscale && (!TailscalePackagePolicyReady()
                     || resolution.Candidate is { } candidate && !TailscalePackageCandidateAllowed(candidate));
-            return new(true, ComponentPackage: resolution with {
+            return new PrivilegedOperationResult(true, ComponentPackage: resolution with {
                 Candidate = policyMissing ? null : resolution.Candidate,
                 BlockingProblem = policyMissing ? ComponentProblemCodes.HostPolicyRequired : null,
                 InstalledTarget = exactCommit ? receipt!.Target : null,
@@ -390,7 +390,7 @@ public static partial class PrivilegedOperationExecutor
         if (File.Exists(receiptPath))
         {
             var original = JsonSerializer.Deserialize<ComponentRecoveryReceipt>(await File.ReadAllBytesAsync(receiptPath));
-            return original == result ? new(true) : Fail(65, PrivilegedProblemCode.Conflict, "component recovery identity changed");
+            return original == result ? new PrivilegedOperationResult(true) : Fail(65, PrivilegedProblemCode.Conflict, "component recovery identity changed");
         }
         var pendingChange = ReadPackageChange(definition);
         if (pendingChange is { Committed: false } && pendingChange.OperationId == request.OperationId)
@@ -423,7 +423,7 @@ public static partial class PrivilegedOperationExecutor
             using var changeProof = new FileStream(receiptPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             File.SetUnixFileMode(receiptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             JsonSerializer.Serialize(changeProof, result); changeProof.Flush(true);
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         var registered = ReadPackageRegistration(definition);
         if (ReadPackageReceipt(definition) is null && registered?.OperationId == request.OperationId)
@@ -444,7 +444,7 @@ public static partial class PrivilegedOperationExecutor
             using var proof = new FileStream(receiptPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             File.SetUnixFileMode(receiptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             JsonSerializer.Serialize(proof, result); proof.Flush(true);
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         var pending = ReadPackageReceipt(definition);
         if (pending is null || pending.OperationId != request.OperationId)
@@ -477,7 +477,7 @@ public static partial class PrivilegedOperationExecutor
             File.SetUnixFileMode(receiptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             JsonSerializer.Serialize(stream, result); stream.Flush(true);
         }
-        return new(true);
+        return new PrivilegedOperationResult(true);
     }
 
 }

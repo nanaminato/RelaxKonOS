@@ -43,7 +43,7 @@ internal static class WindowsEnvironmentOperations
             using var existing = machine ? root.OpenSubKey(MachineKey, writable: write) : userHive!.OpenSubKey("Environment", writable: write);
             if (machine && existing is null) return Failure(PrivilegedProblemCode.NotFound);
             var baseline = Read(existing, target);
-            if (!write) return new(true, HostEnvironment: baseline);
+            if (!write) return new PrivilegedOperationResult(true, HostEnvironment: baseline);
             if (baseline.Revision != request.ExpectedRevision) return Failure(PrivilegedProblemCode.Conflict);
             using var created = !machine && existing is null ? userHive!.CreateSubKey("Environment", writable: true) : null;
             var destination = existing ?? created!;
@@ -65,7 +65,7 @@ internal static class WindowsEnvironmentOperations
                     return Failure(PrivilegedProblemCode.Conflict);
             }
             var notified = SendMessageTimeout(new IntPtr(0xffff), 0x001a, UIntPtr.Zero, "Environment", 0x0002, 2000, out _) != IntPtr.Zero;
-            return new(true, HostEnvironment: observed with { NotificationDelivered = notified });
+            return new PrivilegedOperationResult(true, HostEnvironment: observed with { NotificationDelivered = notified });
         }
         finally { if (held) mutex.ReleaseMutex(); }
     }
@@ -87,13 +87,13 @@ internal static class WindowsEnvironmentOperations
                     throw new InvalidDataException("settings.environment.registry_value_unsupported");
                 totalCharacters += name.Length + value.Length;
                 if (totalCharacters > 256 * 1024) throw new InvalidDataException("settings.environment.snapshot_too_large");
-                values.Add(new(name, value, kind == RegistryValueKind.String ? EnvironmentValueKind.String : EnvironmentValueKind.ExpandString));
+                values.Add(new PrivilegedEnvironmentValue(name, value, kind == RegistryValueKind.String ? EnvironmentValueKind.String : EnvironmentValueKind.ExpandString));
                 if (values.Count > 4096) throw new InvalidDataException("settings.environment.snapshot_too_large");
             }
         }
         var canonical = JsonSerializer.Serialize(new { target, values }, RelaxKonOSJsonOptions.Default);
         if (canonical.Length > 1024 * 1024) throw new InvalidDataException("settings.environment.snapshot_too_large");
-        return new(target, SettingsRevisions.Hash(canonical), "windows-registry", values);
+        return new PrivilegedEnvironmentState(target, SettingsRevisions.Hash(canonical), "windows-registry", values);
     }
 
     private static bool ValidUserTarget(SettingsTarget target)

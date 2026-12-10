@@ -33,13 +33,13 @@ internal sealed class PostgreSqlRemoteAccessInstallationService(IPrivilegedOpera
             var metadata=await certificates.GetAsync(command.CertificateId!.Value,ct);
             var paths=await certificates.GetNginxPathsAsync(command.CertificateId.Value,ct);
             if(metadata is null || metadata.Status is CertificateStatus.Revoked or CertificateStatus.Expired || paths is null) throw new InstallationException("database.tls_invalid");
-            material=new(await File.ReadAllTextAsync(paths.Value.FullChainPath,ct),await File.ReadAllTextAsync(paths.Value.PrivateKeyPath,ct));
+            material=new PostgreSqlTlsMaterial(await File.ReadAllTextAsync(paths.Value.FullChainPath,ct),await File.ReadAllTextAsync(paths.Value.PrivateKeyPath,ct));
             using var certificate=X509Certificate2.CreateFromPem(material.CertificatePem,material.PrivateKeyPem);
             if(certificate.GetCertHashString(HashAlgorithmName.SHA256)!=command.CertificateFingerprint?.ToUpperInvariant()) throw new InstallationException("database.tls_invalid");
         }
-        await progress.ReportAsync(new(InstallationStage.Configuring,Cancellable:false),ct);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.Configuring,Cancellable:false),ct);
         var original=request.RecoverOperationId??progress.OperationId;
-        await helper.ExecuteAsync(new(request.RecoverOperationId is null?PrivilegedOperationKind.PostgreSqlExecute:PrivilegedOperationKind.PostgreSqlRecover,
+        await helper.ExecuteAsync(new PrivilegedOperationRequest(request.RecoverOperationId is null?PrivilegedOperationKind.PostgreSqlExecute:PrivilegedOperationKind.PostgreSqlRecover,
             OperationId:progress.OperationId,PostgreSql:request,PostgreSqlTls:material),CancellationToken.None);
         var after=await component.ReadAsync(CancellationToken.None,original);
         if(after.CommittedOperationId!=original || after.PendingOperationId is not null) throw new InstallationInterruptedException("database.remote_recovery_required");
@@ -47,7 +47,7 @@ internal sealed class PostgreSqlRemoteAccessInstallationService(IPrivilegedOpera
     public override async Task<InstallationRecovery> RecoverAsync(InstallationOperationDto operation,CancellationToken ct)
     {
         try { var state=await component.ReadAsync(ct,operation.OperationId);return state.CommittedOperationId==operation.OperationId && state.PendingOperationId is null
-            ?new(InstallationOperationState.Succeeded):new(InstallationOperationState.Interrupted,"database.remote_recovery_required"); }
-        catch(ComponentLifecycleException){return new(InstallationOperationState.Interrupted,"database.remote_recovery_required");}
+            ?new InstallationRecovery(InstallationOperationState.Succeeded):new InstallationRecovery(InstallationOperationState.Interrupted,"database.remote_recovery_required"); }
+        catch(ComponentLifecycleException){return new InstallationRecovery(InstallationOperationState.Interrupted,"database.remote_recovery_required");}
     }
 }

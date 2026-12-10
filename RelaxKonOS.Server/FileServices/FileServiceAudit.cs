@@ -27,7 +27,7 @@ public sealed class FileServiceAudit(IConfiguration configuration, IHostEnvironm
         var actorName = actor.FindFirstValue(JwtRegisteredClaimNames.Name) ?? actor.Identity?.Name;
         if (!string.Equals(_options.Provider, "sqlite", StringComparison.OrdinalIgnoreCase))
         {
-            _fallback.Enqueue(new(operationId, action, resourceHash, succeeded, problemCode, DateTimeOffset.UtcNow));
+            _fallback.Enqueue(new AuditFallback(operationId, action, resourceHash, succeeded, problemCode, DateTimeOffset.UtcNow));
             while (_fallback.Count > 10_000) _fallback.TryDequeue(out _);
             return;
         }

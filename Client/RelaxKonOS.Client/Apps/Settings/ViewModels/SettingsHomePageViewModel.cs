@@ -13,7 +13,7 @@ public sealed class SettingsHomePageViewModel : SettingsPageViewModel
         : base(settings, null)
     {
         _preferences = preferences;
-        Content = new(pages, () => preferences.Value.PinnedSettings, key => T(key, key));
+        Content = new SettingsHomePageContent(pages, () => preferences.Value.PinnedSettings, key => T(key, key));
         preferences.Changed += OnPinnedChanged;
     }
 

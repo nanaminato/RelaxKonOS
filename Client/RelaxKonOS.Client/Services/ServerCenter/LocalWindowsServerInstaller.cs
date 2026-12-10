@@ -65,7 +65,7 @@ public sealed class LocalWindowsServerInstaller(
             SelfSignedIdentities: regenerateSelfSignedCertificate ? selfSignedIdentities!.Trim() : null,
             StagedPackageName: repairArchive is null ? null : "server.zip",
             AddFirewallRule: kind == ServerDeploymentKind.Firewall ? !removeFirewallRules : repairFirewall, RemoveFirewallRules: kind == ServerDeploymentKind.Firewall && removeFirewallRules);
-        var completed = await ExecuteRecordedAsync(session, new(ServerDeploymentProtocol.Version, Guid.NewGuid(), kind, options), cancellationToken, repairArchive)
+        var completed = await ExecuteRecordedAsync(session, new ServerDeploymentRequest(ServerDeploymentProtocol.Version, Guid.NewGuid(), kind, options), cancellationToken, repairArchive)
             .ConfigureAwait(false);
         LastFirewallStatus = completed.Result?.FirewallStatus;
         var after = await ReadStatusAsync(session, cancellationToken).ConfigureAwait(false);
@@ -97,7 +97,7 @@ public sealed class LocalWindowsServerInstaller(
             ExpectedInstallationId: current.InstallationId, ServerPort: port, Confirmed: true,
             Language: language, InstallRoot: current.InstallRoot, DataRoot: current.DataRoot,
             GuardianEnabled: guardianEnabled, AutoStart: autoStart, FileAccess: fileAccess, FileRoots: fileAccess == ServerFileAccessScope.Whitelist ? fileRoots : null);
-        await ExecuteRecordedAsync(session, new(ServerDeploymentProtocol.Version, Guid.NewGuid(),
+        await ExecuteRecordedAsync(session, new ServerDeploymentRequest(ServerDeploymentProtocol.Version, Guid.NewGuid(),
             ServerDeploymentKind.Configure, options), cancellationToken).ConfigureAwait(false);
         var after = await ReadStatusAsync(session, cancellationToken).ConfigureAwait(false);
         if (!after.Installed || !after.Healthy || after.InstallationId != current.InstallationId ||
@@ -112,8 +112,8 @@ public sealed class LocalWindowsServerInstaller(
 
     private async Task<ServerHostSnapshotDto> ReadStatusAsync(ILocalWindowsDeploymentSession session, CancellationToken ct)
     {
-        var receipt = await ExecuteRecordedAsync(session, new(ServerDeploymentProtocol.Version, Guid.NewGuid(),
-            ServerDeploymentKind.Status, new(ServerPackageSourceKind.OfficialStable, ServerNetworkProfile.Loopback,
+        var receipt = await ExecuteRecordedAsync(session, new ServerDeploymentRequest(ServerDeploymentProtocol.Version, Guid.NewGuid(),
+            ServerDeploymentKind.Status, new ServerDeploymentOptions(ServerPackageSourceKind.OfficialStable, ServerNetworkProfile.Loopback,
                 Mode: Mode)), ct).ConfigureAwait(false);
         var snapshot = receipt.Snapshot ?? throw new InvalidDataException("Missing local installation status.");
         if (snapshot.Installed && (snapshot.Mode != Mode ||
@@ -127,7 +127,7 @@ public sealed class LocalWindowsServerInstaller(
     {
         LastOperationId = request.OperationId;
         var now = DateTimeOffset.UtcNow;
-        await journal.RecordAsync(new(request.OperationId, JournalHostId, request.Kind, ServerDeploymentState.Queued,
+        await journal.RecordAsync(new ServerCenterOperationRecord(request.OperationId, JournalHostId, request.Kind, ServerDeploymentState.Queued,
             ServerDeploymentPhase.Queued, 0, null, null, null, now, null, now), ct).ConfigureAwait(false);
         var receipt = await session.ExecuteAsync(request, archive, null, null, null, ct).ConfigureAwait(false);
         await journal.RecordAsync(ServerCenterOperationRecord.From(JournalHostId, receipt), ct).ConfigureAwait(false);
@@ -159,7 +159,7 @@ public sealed class LocalWindowsServerInstaller(
             // Index the id before dispatch so an interrupted connection leaves a recoverable operation reference.
             LastOperationId = request.OperationId;
             var now = DateTimeOffset.UtcNow;
-            await journal.RecordAsync(new(request.OperationId, JournalHostId, request.Kind, ServerDeploymentState.Queued,
+            await journal.RecordAsync(new ServerCenterOperationRecord(request.OperationId, JournalHostId, request.Kind, ServerDeploymentState.Queued,
                 ServerDeploymentPhase.Queued, 0, null, null, null, now, null, now), cancellationToken).ConfigureAwait(false);
             var receipt = await session.ExecuteAsync(request, bundle, certificate, password, transfer, cancellationToken).ConfigureAwait(false);
             await journal.RecordAsync(ServerCenterOperationRecord.From(JournalHostId, receipt), cancellationToken).ConfigureAwait(false);
@@ -168,8 +168,8 @@ public sealed class LocalWindowsServerInstaller(
         }
 
         stage?.Report("checking");
-        var probeReceipt = await Execute(new(ServerDeploymentProtocol.Version, Guid.NewGuid(), ServerDeploymentKind.Probe,
-            new(ServerPackageSourceKind.OfficialStable, ServerNetworkProfile.Loopback, Mode: Mode)));
+        var probeReceipt = await Execute(new ServerDeploymentRequest(ServerDeploymentProtocol.Version, Guid.NewGuid(), ServerDeploymentKind.Probe,
+            new ServerDeploymentOptions(ServerPackageSourceKind.OfficialStable, ServerNetworkProfile.Loopback, Mode: Mode)));
         var probe = probeReceipt.Probe ?? throw new InvalidDataException("Missing local preflight.");
         if (probe.HostPlatform != HostPlatformKind.Windows || Mode == ServerInstallMode.WindowsSystem && !probe.Elevated ||
             Mode == ServerInstallMode.WindowsUser && probe.Elevated || !probe.OsSupported ||
@@ -196,15 +196,15 @@ public sealed class LocalWindowsServerInstaller(
             AddFirewallRule: installation.Network == ServerNetworkProfile.Lan && installation.AddFirewallRule,
             GuardianEnabled: kind == ServerDeploymentKind.Install ? installation.GuardianEnabled && Mode != ServerInstallMode.WindowsUser : null);
         stage?.Report(kind == ServerDeploymentKind.Upgrade ? "upgrading" : "installing");
-        var installed = await Execute(new(ServerDeploymentProtocol.Version, Guid.NewGuid(), kind, options), archive,
+        var installed = await Execute(new ServerDeploymentRequest(ServerDeploymentProtocol.Version, Guid.NewGuid(), kind, options), archive,
             preparedCertificate, installation.CertificatePassword);
         if (installed.Result is not { Healthy: true } result || result.Mode != Mode ||
             !ServerInstallationId.IsValid(result.InstallationId))
             throw new InvalidDataException("The installation receipt has no healthy managed result.");
 
         stage?.Report("verifying");
-        var status = await Execute(new(ServerDeploymentProtocol.Version, Guid.NewGuid(), ServerDeploymentKind.Status,
-            new(ServerPackageSourceKind.OfficialStable, ServerNetworkProfile.Loopback, Mode: Mode)));
+        var status = await Execute(new ServerDeploymentRequest(ServerDeploymentProtocol.Version, Guid.NewGuid(), ServerDeploymentKind.Status,
+            new ServerDeploymentOptions(ServerPackageSourceKind.OfficialStable, ServerNetworkProfile.Loopback, Mode: Mode)));
         var endpoint = VerifiedLocalEndpoint(result.InstallationId!, status.Snapshot);
         LastVerifiedSnapshot = status.Snapshot;
         return endpoint;

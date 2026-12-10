@@ -16,7 +16,7 @@ public static class SingBoxConfiguration
     {
         if (configuration is null || configuration.Revision < 0 || configuration.Inbounds is null
             || configuration.Inbounds.Count > MaximumInbounds || !BaseUrl(configuration.SubscriptionBaseUrl))
-            return new(false, [configuration is not null && !BaseUrl(configuration.SubscriptionBaseUrl)
+            return new ProxyServerValidation(false, [configuration is not null && !BaseUrl(configuration.SubscriptionBaseUrl)
                 ? "proxy_server.subscription_base_invalid" : "proxy_server.config_invalid"]);
 
         var problems = new List<string>();
@@ -46,7 +46,7 @@ public static class SingBoxConfiguration
                 problems.Add("proxy_server.handshake_address_forbidden");
             }
         }
-        return new(problems.Count == 0, problems.Distinct().ToArray());
+        return new ProxyServerValidation(problems.Count == 0, problems.Distinct().ToArray());
     }
 
     public static bool Host(string? value) => value is { Length: > 0 and <= 253 }

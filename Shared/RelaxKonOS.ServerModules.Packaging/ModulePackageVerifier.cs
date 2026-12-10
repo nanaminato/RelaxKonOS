@@ -116,7 +116,7 @@ public static class ModulePackageVerifier
         }
         Require(releases.Count <= 10000 && versions.Count <= 10000 && digests.Count <= 10000
             && keys.Count <= 256 && retired.Length <= 256 && revokedIds.Count <= 10000 && revokedDigests.Count <= 10000, "history-capacity");
-        return new(catalog, new(policy.SourceId, context.ServiceId, policy.Purpose, policy.Revision, policyHash, keys,
+        return new VerifiedModulePackageCatalog(catalog, new ModulePackageTrustHistory(policy.SourceId, context.ServiceId, policy.Purpose, policy.Revision, policyHash, keys,
             retired.Order(StringComparer.Ordinal).ToArray(), catalog.Sequence, payloadHash, releases, versions, digests,
             revokedIds.Order(StringComparer.Ordinal).ToArray(), revokedDigests.Order(StringComparer.Ordinal).ToArray()), payloadHash);
     }
@@ -134,7 +134,7 @@ public static class ModulePackageVerifier
         Require(m.Rid == context.Rid, "rid-mismatch");
         Require(SupportsHostApi(m, context.HostApiVersion), "host-api-incompatible");
         await VerifyArchiveContentAsync(archive, release, cancellationToken);
-        return new(m, release.ArchiveSha256, archive.Length, policy.SourceId, verified.Catalog.Sequence,
+        return new VerifiedModulePackageCandidate(m, release.ArchiveSha256, archive.Length, policy.SourceId, verified.Catalog.Sequence,
             ModulePackageJson.Read<SignedModulePackageCatalog>(envelope, 6 * 1024 * 1024).KeyId, true);
     }
 

@@ -70,7 +70,7 @@ public partial class ComponentCenterViewModel
                     installation.Installation.StateRevision)), [])
         };
         if (Runtime.CatalogSnapshot is { Catalog: { } catalog } snapshot)
-            steps.Add(new("catalog", "runtime.verifyCatalog", 1, "sing-box-read-1",
+            steps.Add(new TaskStepIntent("catalog", "runtime.verifyCatalog", 1, "sing-box-read-1",
                 JsonSerializer.SerializeToElement(new VerifyRuntimeCatalogInput(snapshot.Source.Identity.SourceId,
                     catalog.Revision, snapshot.Source.Identity.TrustRevision)), ["installation"]));
         var intent = new TaskPlanIntent("app", "relaxkonos.component-center", 1, [.. steps]);
@@ -82,7 +82,7 @@ public partial class ComponentCenterViewModel
             var plan = await _previews!.PreviewAsync(intent, installation.Installation.HostId, _inspectionLifetime.Token);
             Runtime.SynchronizeAccess();
             if (generation != _inspectionGeneration || Runtime.IsInvalidated || !Runtime.CanRead || _inspectionLifetime.IsCancellationRequested) return;
-            foreach (var step in plan.Semantics.Steps) InspectionSteps.Add(new(step));
+            foreach (var step in plan.Semantics.Steps) InspectionSteps.Add(new ComponentInspectionStep(step));
             InspectionNotice = LocalizedStatus.Key(steps.Count > 1
                 ? "component_center.inspection_complete" : "component_center.inspection_no_catalog");
         }

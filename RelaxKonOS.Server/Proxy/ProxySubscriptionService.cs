@@ -74,20 +74,20 @@ internal sealed class ProxySubscriptionActions(IProxySubscriptionRepository subs
     {
         var record = await subscriptions.GetAsync(subscriptionId, ct);
         if (record is null) return null;
-        return new(record.Subscription.ProfileId, record.Subscription.IsActive, async (normalizer, token) =>
+        return new ProxySubscriptionTarget(record.Subscription.ProfileId, record.Subscription.IsActive, async (normalizer, token) =>
             (await downloader.DownloadAsync(record.Url, record.DownloadRoute, token, normalizer)).Content);
     }
 
     public Task<string?> StoreAsync(Guid profileId, string content, ProxySubscriptionRefresh? refresh, CancellationToken ct) =>
         configurations.StoreAsync(profileId, content, ct, refresh is { } draft
-            ? new(draft.SubscriptionId, draft.OperationId, draft.RetrievedAt) : null);
+            ? new ProxyQueuedDraftRefresh(draft.SubscriptionId, draft.OperationId, draft.RetrievedAt) : null);
 
     public Task<string?> ActivateAsync(Guid profileId, Guid subscriptionId, Guid operationId, CancellationToken ct) =>
-        configurations.ActivateStoredAsync(profileId, ct, activation: new(operationId, subscriptionId));
+        configurations.ActivateStoredAsync(profileId, ct, activation: new ProxyQueuedSubscriptionActivation(operationId, subscriptionId));
 
     public Task<string?> PublishRefreshAsync(Guid profileId, string content, ProxySubscriptionRefresh refresh, CancellationToken ct) =>
         configurations.ActivateStoredAsync(profileId, ct,
-            new(refresh.OperationId, new(refresh.SubscriptionId, refresh.RetrievedAt), content));
+            new ProxyQueuedSubscriptionRefresh(refresh.OperationId, new MihomoSubscriptionRefresh(refresh.SubscriptionId, refresh.RetrievedAt), content));
 }
 
 public interface IProxySubscriptionDownloader

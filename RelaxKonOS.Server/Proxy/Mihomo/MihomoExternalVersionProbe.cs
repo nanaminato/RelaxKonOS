@@ -31,7 +31,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
     internal async Task<ProxyRuntimeDto> DetectAsync(string engineId, string executable, CancellationToken ct)
     {
         if (engineId != MihomoEngine.Id)
-            return new(engineId, ProxyRuntimeMode.None, ProxyRuntimeState.Failed, null, null, false, false, ProxyProblemCodes.NotSupported);
+            return new ProxyRuntimeDto(engineId, ProxyRuntimeMode.None, ProxyRuntimeState.Failed, null, null, false, false, ProxyProblemCodes.NotSupported);
         if (!MihomoVersionWorker.TryResolveExternalExecutable(executable, out var path)) return Invalid();
         ct.ThrowIfCancellationRequested();
         if (!await Admission.WaitAsync(0, ct)) return Invalid(ProxyProblemCodes.RecoveryRequired);
@@ -46,7 +46,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
             ct.ThrowIfCancellationRequested();
             if (startReplyLost) return Invalid(ProxyProblemCodes.RecoveryRequired);
             return string.IsNullOrEmpty(version) ? Invalid()
-                : new(MihomoEngine.Id, ProxyRuntimeMode.External, ProxyRuntimeState.Stopped, version, null, false, true);
+                : new ProxyRuntimeDto(MihomoEngine.Id, ProxyRuntimeMode.External, ProxyRuntimeState.Stopped, version, null, false, true);
         }
         finally { Admission.Release(); }
     }
@@ -58,7 +58,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
         listener.Listen(1);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(7));
-        var started = await helper.ExecuteAsync(new(PrivilegedOperationKind.MihomoProbeHostStart, OperationId: operationId), budget.Token);
+        var started = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoProbeHostStart, OperationId: operationId), budget.Token);
         if (!started.Success || started.MihomoProbeHost is not { } original || original.OperationId != operationId
             || original.Pid <= 1 || original.BootId == Guid.Empty || original.InvocationId == Guid.Empty || original.StartTicks == 0)
         {
@@ -67,7 +67,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
             await FinishHostedAsync(original: null);
             return (null, true);
         }
-        PersistDispatch(new(operationId, original.Pid, Host: original));
+        PersistDispatch(new Dispatch(operationId, original.Pid, Host: original));
 
         using var socket = await listener.AcceptAsync(budget.Token);
         var peer = MihomoVersionWorker.HostPeer(socket);
@@ -128,7 +128,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
     private async Task<bool> TryCloseHostedAsync(Guid id, MihomoProbeHostIdentity? original, CancellationToken ct)
     {
         var kind = original is null ? PrivilegedOperationKind.MihomoProbeHostConfirmUndispatched : PrivilegedOperationKind.MihomoProbeHostComplete;
-        var result = await helper.ExecuteAsync(new(kind, OperationId: id), ct);
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(kind, OperationId: id), ct);
         if (!result.Success || result.MihomoProbeExit is not { } exit || exit.OperationId != id
             || exit.BootId == Guid.Empty || exit.InvocationId == Guid.Empty || exit.Pid <= 1 || exit.StartTicks == 0
             || (original is not null && (exit.BootId != original.BootId || exit.InvocationId != original.InvocationId
@@ -176,7 +176,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
         try
         {
             if (OperatingSystem.IsWindows()) WindowsProcessTreeJob.Attach(job!, process);
-            PersistDispatch(new(operationId, process.Id, process.StartTime.ToUniversalTime()));
+            PersistDispatch(new Dispatch(operationId, process.Id, process.StartTime.ToUniversalTime()));
             var request = new MihomoVersionWorker.Request(operationId, executable);
             await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request).AsMemory(), budget.Token);
             await process.StandardInput.FlushAsync(budget.Token);
@@ -213,7 +213,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
         {
             using var stream = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             ownsMarker = true;
-            WriteRecord(stream, new(operationId));
+            WriteRecord(stream, new Dispatch(operationId));
             SyncDirectory();
             return true;
         }

@@ -15,7 +15,7 @@ public static class MihomoYaml
     public static YamlMappingNode Parse(string yaml)
     {
         if (yaml.Length > MaximumBytes || Encoding.UTF8.GetByteCount(yaml) > MaximumBytes || yaml.Contains('\0')) Fail();
-        if (string.IsNullOrWhiteSpace(yaml)) return new();
+        if (string.IsNullOrWhiteSpace(yaml)) return new YamlMappingNode();
         try
         {
             var parser = new Parser(new StringReader(yaml));
@@ -53,13 +53,13 @@ public static class MihomoYaml
                 }
             }
             var stream = new YamlStream(); stream.Load(new StringReader(yaml));
-            if (stream.Documents.Count == 0 && documents == 0) return new();
+            if (stream.Documents.Count == 0 && documents == 0) return new YamlMappingNode();
             if (stream.Documents.Count != 1) Fail();
-            if (IsNull(stream.Documents[0].RootNode)) return new();
+            if (IsNull(stream.Documents[0].RootNode)) return new YamlMappingNode();
             if (stream.Documents[0].RootNode is not YamlMappingNode) Fail();
             var budget = MaximumNodes;
             var bytes = MaximumBytes;
-            var normalized = (YamlMappingNode)Clone(stream.Documents[0].RootNode, new(ReferenceEqualityComparer.Instance), 0, ref budget, ref bytes);
+            var normalized = (YamlMappingNode)Clone(stream.Documents[0].RootNode, new HashSet<YamlNode>(ReferenceEqualityComparer.Instance), 0, ref budget, ref bytes);
             normalized.Style = MappingStyle.Block;
             return normalized;
         }

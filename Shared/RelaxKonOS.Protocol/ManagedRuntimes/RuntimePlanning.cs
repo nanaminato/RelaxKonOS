@@ -68,7 +68,7 @@ public static class RuntimePlanning
         return Result(release);
 
         RuntimePlanResult Result(RuntimeRelease? release) => problems.Count == 0
-            ? new(new(request, installation.RuntimeId, release, installation.ActiveReleaseId), [], dependencies)
-            : new(null, problems.ToArray(), dependencies);
+            ? new RuntimePlanResult(new RuntimeChangePlan(request, installation.RuntimeId, release, installation.ActiveReleaseId), [], dependencies)
+            : new RuntimePlanResult(null, problems.ToArray(), dependencies);
     }
 }

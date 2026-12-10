@@ -3,6 +3,7 @@ using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Server.Components;
 using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.Protocol.Tunnels;
+using RelaxKonOS.Server.Observability;
 using RelaxKonOS.Server.Proxy;
 using RelaxKonOS.Server.Proxy.Mihomo;
 using RelaxKonOS.Server.Runtimes;
@@ -47,7 +48,7 @@ internal sealed class NginxInstallationService(NginxWebServerManager manager, In
         catch (Exception error)
         {
             var diagnostic = sanitizer.SanitizeException(error);
-            events.Write(new(RelaxKonOS.Protocol.Observability.ObservabilityEventCatalog.InstallationFailed,
+            events.Write(new ObservabilityEvent(RelaxKonOS.Protocol.Observability.ObservabilityEventCatalog.InstallationFailed,
                 RelaxKonOS.Protocol.Observability.ObservabilitySeverity.Error,
                 RelaxKonOS.Protocol.Observability.ObservabilityOutcome.Failed, "server",
                 "Nginx installation failed: " + diagnostic.Summary,
@@ -66,13 +67,13 @@ internal sealed class NginxInstallationService(NginxWebServerManager manager, In
         }
         if (options.FrozenPackage is { } frozen)
         {
-            await progress.ReportAsync(new(InstallationStage.Preflight, Cancellable: false), ct);
+            await progress.ReportAsync(new InstallationProgress(InstallationStage.Preflight, Cancellable: false), ct);
             // The ledger holds service:Nginx and linux:apt-dpkg for the full worker lifetime.
-            await progress.ReportAsync(new(InstallationStage.Installing, Cancellable: false), ct);
+            await progress.ReportAsync(new InstallationProgress(InstallationStage.Installing, Cancellable: false), ct);
             var result = await components.ExecuteAsync(frozen, CancellationToken.None);
             Check(result.Outcome == ComponentExecutionOutcome.Succeeded,
                 result.Detail ?? result.Problems.FirstOrDefault() ?? ComponentProblemCodes.InstallFailed);
-            await progress.ReportAsync(new(InstallationStage.HealthChecking), CancellationToken.None);
+            await progress.ReportAsync(new InstallationProgress(InstallationStage.HealthChecking), CancellationToken.None);
             Check(await manager.CheckInstallationAsync(kind == InstallationOperationKind.Uninstall, CancellationToken.None), "nginx.install_verification_failed");
             return;
         }
@@ -80,7 +81,7 @@ internal sealed class NginxInstallationService(NginxWebServerManager manager, In
         using var source = kind == InstallationOperationKind.Install && !string.IsNullOrWhiteSpace(options.FileReferenceId) ? references.Open(Id, actor, options.FileReferenceId) : null;
         var problem = await manager.ExecuteInstallationAsync(kind, options, source, progress, ct);
         Check(string.IsNullOrEmpty(problem), problem);
-        await progress.ReportAsync(new(InstallationStage.HealthChecking));
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.HealthChecking));
         Check(await manager.CheckInstallationAsync(kind == InstallationOperationKind.Uninstall, CancellationToken.None), "nginx.install_verification_failed");
     }
     // Current health is not proof that this interrupted operation committed. Never replay APT here.
@@ -91,16 +92,16 @@ internal sealed class NginxInstallationService(NginxWebServerManager manager, In
             var view = await components.Require(ComponentIds.Nginx).StateAsync(ct);
             if (view.CommittedOperationId == operation.OperationId && view.State is { Ownership: RuntimeOwnership.Managed, RecoveryRequired: false }
                 && await manager.CheckInstallationAsync(false, ct))
-                return new(InstallationOperationState.Succeeded);
+                return new InstallationRecovery(InstallationOperationState.Succeeded);
         }
         if (OperatingSystem.IsLinux())
         {
             var recovery = await ComponentPackageInstallations.RecoverAsync(ComponentIds.Nginx, operation.OperationId, helper, ct, operation.Kind);
             if (recovery.State == InstallationOperationState.Succeeded && operation.Kind is InstallationOperationKind.Install or InstallationOperationKind.Upgrade
-                && !await manager.CheckInstallationAsync(false, ct)) return new(InstallationOperationState.Interrupted, InstallationProblemCodes.Interrupted);
+                && !await manager.CheckInstallationAsync(false, ct)) return new InstallationRecovery(InstallationOperationState.Interrupted, InstallationProblemCodes.Interrupted);
             return recovery;
         }
-        return new(InstallationOperationState.Interrupted, InstallationProblemCodes.Interrupted);
+        return new InstallationRecovery(InstallationOperationState.Interrupted, InstallationProblemCodes.Interrupted);
     }
 }
 
@@ -128,7 +129,7 @@ public sealed class FrpInstallationService(IRuntimeManager runtime, ITunnelProvi
     {
         if (options.FrozenArchive is { } frozen)
         {
-            await progress.ReportAsync(new(InstallationStage.Preflight, Cancellable: false), ct);
+            await progress.ReportAsync(new InstallationProgress(InstallationStage.Preflight, Cancellable: false), ct);
             var planned = await components.PlanAsync(frozen.Request, ct);
             if (kind == InstallationOperationKind.Uninstall)
             {
@@ -153,7 +154,7 @@ public sealed class FrpInstallationService(IRuntimeManager runtime, ITunnelProvi
             }
             var installed = await runtime.InstallManagedFrpcAsync(expected.Version, progress, ct);
             Check(installed.Succeeded, installed.ProblemCode);
-            await progress.ReportAsync(new(InstallationStage.HealthChecking, Cancellable: false), CancellationToken.None);
+            await progress.ReportAsync(new InstallationProgress(InstallationStage.HealthChecking, Cancellable: false), CancellationToken.None);
             var client = await runtime.GetManagedFrpcStatusAsync(CancellationToken.None);
             var server = await runtime.GetManagedFrpsStatusAsync(CancellationToken.None);
             Check(client.IntegrityVerified && server.IntegrityVerified && client.Version == expected.Version && server.Version == expected.Version,
@@ -167,7 +168,7 @@ public sealed class FrpInstallationService(IRuntimeManager runtime, ITunnelProvi
         TunnelOperationResultDto result;
         if (kind == InstallationOperationKind.Uninstall || options.Rollback)
         {
-            await progress.ReportAsync(new(options.Rollback ? InstallationStage.RollingBack : InstallationStage.Preparing), ct);
+            await progress.ReportAsync(new InstallationProgress(options.Rollback ? InstallationStage.RollingBack : InstallationStage.Preparing), ct);
             await provider.StopManagedProcessesAsync(CancellationToken.None);
             await frps.StopAsync(actor, CancellationToken.None);
             result = options.Rollback ? await runtime.RollbackManagedFrpcAsync(CancellationToken.None)
@@ -180,7 +181,7 @@ public sealed class FrpInstallationService(IRuntimeManager runtime, ITunnelProvi
             result = await runtime.InstallManagedFrpcFromArchiveAsync(options.Version!, source.Stream, source.Length, progress, ct);
         }
         Check(result.Succeeded, result.ProblemCode);
-        await progress.ReportAsync(new(InstallationStage.HealthChecking));
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.HealthChecking));
         Check(await HealthyAsync(kind == InstallationOperationKind.Uninstall, CancellationToken.None), "tunnel.runtime_health_check_failed");
     }
     private async Task<bool> HealthyAsync(bool absent, CancellationToken ct)

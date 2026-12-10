@@ -27,14 +27,14 @@ internal static class TailscaleInstallerOperations
 
     internal static async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request)
     {
-        if (!OperatingSystem.IsWindows()) return new(false, 64, ProblemCode: PrivilegedProblemCode.UnsupportedOperation);
+        if (!OperatingSystem.IsWindows()) return new PrivilegedOperationResult(false, 64, ProblemCode: PrivilegedProblemCode.UnsupportedOperation);
         var clean = new PrivilegedOperationRequest(request.Operation, OperationId: request.OperationId, Correlation: request.Correlation,
             Version: request.Version, TailscaleInstaller: request.Operation == PrivilegedOperationKind.TailscaleInstallerExecute ? request.TailscaleInstaller : null,
             PackageRecovery: request.Operation == PrivilegedOperationKind.TailscaleInstallerRecover ? request.PackageRecovery : null,
             DownloadProxy: request.Operation == PrivilegedOperationKind.TailscaleInstallerExecute ? request.DownloadProxy : null);
         if (clean != request || request.OperationId is not { } id || id == Guid.Empty || request.Version != PrivilegedOperationProtocol.Version
             || request.Correlation?.IsValid() != true || request.Correlation.OperationId != id)
-            return new(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest);
+            return new PrivilegedOperationResult(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest);
         try
         {
             TailscaleControlProtection.PrepareRoot(TailscaleControlProtection.Root);
@@ -52,18 +52,18 @@ internal static class TailscaleInstallerOperations
                     var snapshot = await ObserveAsync(current, pending, id, lifetime.Token);
                     if (Read<Maintenance>("maintenance-" + id.ToString("N") + ".json") is { OperationId: var maintained } && maintained == id)
                         snapshot = snapshot with { VerifiedOperationId = id };
-                    return new(true, TailscaleInstallerSnapshot: snapshot);
+                    return new PrivilegedOperationResult(true, TailscaleInstallerSnapshot: snapshot);
                 }
                 case PrivilegedOperationKind.TailscaleInstallerRecover:
                     return await RecoverAsync(request, current, pending, lifetime.Token);
             }
 
             if (request.Operation != PrivilegedOperationKind.TailscaleInstallerExecute || request.TailscaleInstaller is not { } frozen)
-                return new(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest);
+                return new PrivilegedOperationResult(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest);
             var before = await ObserveAsync(current, pending, id, lifetime.Token);
             if (Read<Commit>(ReceiptName(id)) is { } original)
                 return original.Request == frozen && before.VerifiedOperationId == id
-                    ? new(true, TailscaleInstallerSnapshot: before) : Conflict(before);
+                    ? new PrivilegedOperationResult(true, TailscaleInstallerSnapshot: before) : Conflict(before);
             if (pending is not null || before.View.State is not { } state || state.RecoveryRequired
                 || TailscaleControlOperations.HasPendingOperations()
                 || !Valid(frozen, state) || frozen.Request.Change == RuntimeChange.Install && state.Ownership != RuntimeOwnership.Absent
@@ -115,7 +115,7 @@ internal static class TailscaleInstallerOperations
                 Write(ReceiptName(id), commit, overwrite: false); // Publish immutable proof before the active pointer.
                 Write("current.json", commit);
                 Delete("pending.json");
-                return new(true, TailscaleInstallerSnapshot: await ObserveAsync(commit, null, id, lifetime.Token));
+                return new PrivilegedOperationResult(true, TailscaleInstallerSnapshot: await ObserveAsync(commit, null, id, lifetime.Token));
             }
             finally
             {
@@ -125,7 +125,7 @@ internal static class TailscaleInstallerOperations
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException
             or System.ComponentModel.Win32Exception or OperationCanceledException or RuntimePolicyException or System.Security.SecurityException)
-        { return new(false, 65, ProblemCode: PrivilegedProblemCode.Conflict); }
+        { return new PrivilegedOperationResult(false, 65, ProblemCode: PrivilegedProblemCode.Conflict); }
     }
 
     private static bool Valid(ComponentExecuteRequest frozen, ComponentState state)
@@ -158,8 +158,8 @@ internal static class TailscaleInstallerOperations
             string.Join('|', ownership.ToString(), version, current?.OperationId.ToString(), pending?.OperationId.ToString(), recovery.ToString()))), 0) & long.MaxValue;
         if (revision == 0) revision = 1;
         var state = new ComponentState(ComponentIds.Tailscale, Environment.MachineName, revision, ownership, ComponentSourceMode.NativeInstaller,
-            new("windows", Rid[4..], null, null, RuntimeInstallMode.NativeInstaller, "scm"), version, recovery);
-        return new(new(ComponentIds.Tailscale, state, [new(ComponentSourceMode.NativeInstaller, "windows", true, null, "msi")],
+            new RuntimeTarget("windows", Rid[4..], null, null, RuntimeInstallMode.NativeInstaller, "scm"), version, recovery);
+        return new TailscaleInstallerSnapshot(new ComponentStateView(ComponentIds.Tailscale, state, [new ComponentModeSupport(ComponentSourceMode.NativeInstaller, "windows", true, null, "msi")],
             physical.ProblemCode is { } problem ? [problem] : [], CommittedOperationId: verified ? current!.OperationId : null,
             PendingOperationId: recovery ? pending?.OperationId ?? current?.OperationId : null),
             verified && current!.OperationId == operation ? operation : null, verified && !current!.Removed ? current.Release : null);
@@ -205,7 +205,7 @@ internal static class TailscaleInstallerOperations
         {
             if (original.OperationId != request.OperationId || original.Request != request.PackageRecovery) return Conflict(null);
             if (original.Request.Action == ComponentRecoveryAction.Close && pending?.OperationId == original.Request.OperationId) Delete("pending.json");
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         if (pending is null || request.PackageRecovery is not { ComponentId: ComponentIds.Tailscale } recovery
             || recovery.OperationId != pending.OperationId || recovery.Action is not (ComponentRecoveryAction.Stop or ComponentRecoveryAction.Close)) return Conflict(null);
@@ -219,7 +219,7 @@ internal static class TailscaleInstallerOperations
             if (!permitted) return Conflict(null);
             await StopAsync(ct);
             Write(maintenanceName, new Maintenance(request.OperationId.Value, recovery, DateTimeOffset.UtcNow), overwrite: false);
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         if (!IsAbsent() && IsRunning()) return Conflict(null);
         var observed = await ObserveAsync(current, pending, request.OperationId!.Value, ct);
@@ -227,7 +227,7 @@ internal static class TailscaleInstallerOperations
         if (current is not null && observed.View.State?.Ownership != RuntimeOwnership.Managed) Write("current.json", current with { Disowned = true });
         if (current is null) Write("current.json", new Commit(pending.OperationId, pending.Request, pending.Request.Expected!.Installer!, "", "", "", false, null, true));
         Write(maintenanceName, new Maintenance(request.OperationId.Value, recovery, DateTimeOffset.UtcNow), overwrite: false);
-        Delete("pending.json"); return new(true);
+        Delete("pending.json"); return new PrivilegedOperationResult(true);
     }
     private static async Task<FileStream> AcquireAsync(CancellationToken ct)
     {
@@ -280,7 +280,7 @@ internal static class TailscaleInstallerOperations
     }
     private static async Task<int> RunAsync(string executable, IReadOnlyList<string> arguments, CancellationToken ct)
     {
-        using var process = new Process { StartInfo = new(executable) { UseShellExecute = false, CreateNoWindow = true } };
+        using var process = new Process { StartInfo = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true } };
         foreach (var argument in arguments) process.StartInfo.ArgumentList.Add(argument);
         process.Start(); await process.WaitForExitAsync(ct); return process.ExitCode;
     }

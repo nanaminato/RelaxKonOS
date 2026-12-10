@@ -8,7 +8,7 @@ public sealed class AccessibilityPageViewModel : SettingsPageViewModel
 {
     public AccessibilityPageViewModel(ShellSettings settings, DesktopDevicePreferences preferences) : base(settings, null)
     {
-        Content = new(preferences, T);
+        Content = new AccessibilityPageContent(preferences, T);
     }
 
     public override string Route => "accessibility";
@@ -31,7 +31,7 @@ public sealed class DailySettingsPageViewModel : SettingsPageViewModel
     public DailySettingsPageViewModel(ShellSettings settings, DesktopDevicePreferences preferences,
         DesktopDevicePreferences? sshPreferences = null) : base(settings, null)
     {
-        Content = new(preferences, sshPreferences, T);
+        Content = new DailySettingsPageContent(preferences, sshPreferences, T);
     }
 
     public override string Route => "system/preferences";

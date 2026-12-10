@@ -70,7 +70,7 @@ public sealed partial class DailySettingsPageContent : ObservableObject, IDispos
     [RelayCommand]
     private void ResetDailySettings()
     {
-        _preferences.DailySettings = new(true, false, true, false);
+        _preferences.DailySettings = new DailySettingsOptions(true, false, true, false);
         if (IsSshDesktop) OpenTerminalOnSshLogin = true;
     }
 

@@ -39,7 +39,7 @@ public sealed class ComponentLifecycleRegistry
 
     public ComponentLifecycleRegistry(IEnumerable<IComponentLifecycleAdapter> adapters)
     {
-        _adapters = new(StringComparer.Ordinal);
+        _adapters = new Dictionary<string, IComponentLifecycleAdapter>(StringComparer.Ordinal);
         foreach (var adapter in adapters)
         {
             if (!ComponentIds.Known(adapter.ComponentId))
@@ -62,17 +62,17 @@ public sealed class ComponentLifecycleRegistry
     {
         var domain = Require(request.ComponentId);
         var (provider, problem) = ComponentInstallerProviderRegistry.Host.Resolve(domain, request);
-        return provider is null ? new(request, null, null, [problem!], [])
+        return provider is null ? new ComponentPlanResult(request, null, null, [problem!], [])
             : await provider.PlanAsync(domain, request, ct);
     }
 
     public async Task<ComponentExecutionResult> ExecuteAsync(ComponentExecuteRequest frozen, CancellationToken ct)
     {
         if (frozen.ComponentId != frozen.Request.ComponentId)
-            return new(frozen.ComponentId, ComponentExecutionOutcome.Refused, [ComponentProblemCodes.RequestInvalid], [], null, null);
+            return new ComponentExecutionResult(frozen.ComponentId, ComponentExecutionOutcome.Refused, [ComponentProblemCodes.RequestInvalid], [], null, null);
         var domain = Require(frozen.ComponentId);
         var (provider, problem) = ComponentInstallerProviderRegistry.Host.Resolve(domain, frozen.Request);
-        return provider is null ? new(frozen.ComponentId, ComponentExecutionOutcome.Refused, [problem!], [], null, null)
+        return provider is null ? new ComponentExecutionResult(frozen.ComponentId, ComponentExecutionOutcome.Refused, [problem!], [], null, null)
             : await provider.ExecuteAsync(domain, frozen, ct);
     }
 }

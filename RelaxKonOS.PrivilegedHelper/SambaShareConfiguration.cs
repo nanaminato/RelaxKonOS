@@ -31,8 +31,8 @@ internal static class SambaShareConfiguration
         {
             if (id is null && name is null) return;
             if (requestedReadOnly is null || configuredReadOnly != (requestedReadOnly.Value || guest)) throw new InvalidDataException();
-            if (id is null || name is null || path is null || !isValid(new(id, name, path, description, readOnly, enabled, guest, permissions.Select(x => new SmbSharePermissionRequest(x.Principal, x.Access.ToString())).ToArray()))) throw new InvalidDataException();
-            shares.Add(new(id, name, path, description, readOnly, enabled, guest, permissions.ToArray(), true)); id = name = path = description = null; readOnly = true; enabled = true; guest = false; configuredReadOnly = requestedReadOnly = null; permissions.Clear();
+            if (id is null || name is null || path is null || !isValid(new SmbManagedShareRequest(id, name, path, description, readOnly, enabled, guest, permissions.Select(x => new SmbSharePermissionRequest(x.Principal, x.Access.ToString())).ToArray()))) throw new InvalidDataException();
+            shares.Add(new FileShareDto(id, name, path, description, readOnly, enabled, guest, permissions.ToArray(), true)); id = name = path = description = null; readOnly = true; enabled = true; guest = false; configuredReadOnly = requestedReadOnly = null; permissions.Clear();
         }
         foreach (var raw in lines)
         {

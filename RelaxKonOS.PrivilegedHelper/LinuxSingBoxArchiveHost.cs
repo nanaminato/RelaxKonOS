@@ -99,7 +99,7 @@ internal sealed class LinuxSingBoxArchiveHost : ISingBoxArchiveHost
             || !string.Equals(await DigestAsync(proc + "/root" + Credential, ct), registration.ConfigurationHash, StringComparison.OrdinalIgnoreCase)) Fail("configuration_drift");
         using var after = Process.GetProcessById(processId);
         if (after.StartTime != started) Fail("state_unknown");
-        return new(processId, started, registration.ConfigurationHash);
+        return new Verified(processId, started, registration.ConfigurationHash);
     }
 
     public async Task<SingBoxServiceObservation> ObserveAsync(CancellationToken ct)
@@ -110,12 +110,12 @@ internal sealed class LinuxSingBoxArchiveHost : ISingBoxArchiveHost
             // A vendor unit or transient service is still an external installation.
             var load = (await SingBoxOperations.RunAsync("/usr/bin/systemctl", ["show", Unit, "--property=LoadState", "--value"])).Trim();
             if (load != "not-found") Fail("external_installation");
-            return new(false, true, false, false, null, null);
+            return new SingBoxServiceObservation(false, true, false, false, null, null);
         }
         var state = await StateAsync(ct);
         bool? boot = state.GetValueOrDefault("UnitFileState") switch { "enabled" => true, "disabled" => false, _ => null };
         var process = await VerifyProcessAsync(registration, state, ct);
-        return new(true, true, process is not null, boot, registration.Binary, process?.Identity, registration.ConfigurationHash);
+        return new SingBoxServiceObservation(true, true, process is not null, boot, registration.Binary, process?.Identity, registration.ConfigurationHash);
     }
 
     public async Task ConfigureAsync(string verifiedBinary, string protectedConfiguration, string configurationIdentity, bool bootEnabled, CancellationToken ct)

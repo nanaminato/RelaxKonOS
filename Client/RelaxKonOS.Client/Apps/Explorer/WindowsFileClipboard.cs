@@ -15,7 +15,7 @@ public static class WindowsFileClipboard
     internal static Action<string>? Trace;
     private static VirtualFiles? _current;
     private static IntPtr _owner;
-    private static readonly Lazy<ClipboardApartment> Apartment = new(() => new());
+    private static readonly Lazy<ClipboardApartment> Apartment = new(() => new ClipboardApartment());
     // Delayed rendering can change the sequence number; the dedicated OLE owner
     // remains stable until another application replaces the clipboard.
     public static bool IsCurrent => _current is not null && _owner != IntPtr.Zero && _owner == GetClipboardOwner();
@@ -70,7 +70,7 @@ public static class WindowsFileClipboard
             if (depth > 128 || files.Count >= 100000) throw new IOException("The clipboard selection is too large.");
             ValidateName(name);
             if (!names.Add(name)) throw new IOException("The selection contains duplicate Windows file names.");
-            files.Add(new(path, name, directory, size));
+            files.Add(new VirtualFile(path, name, directory, size));
             if (!directory) return;
             var listing = await client.GetDirectoryAsync(path);
             foreach (var child in listing.Directories)
@@ -172,8 +172,8 @@ public static class WindowsFileClipboard
                     return result.Value.Stream;
                 }).GetAwaiter().GetResult(), _valid, () => _beginTransfer?.Invoke(file.Path, file.Size));
                 _streams.RemoveAll(reference => !reference.TryGetTarget(out _));
-                _streams.Add(new(stream));
-                medium = new() { tymed = TYMED.TYMED_ISTREAM, unionmember = Marshal.GetComInterfaceForObject(stream, typeof(IStream)) };
+                _streams.Add(new WeakReference<ContentStream>(stream));
+                medium = new STGMEDIUM { tymed = TYMED.TYMED_ISTREAM, unionmember = Marshal.GetComInterfaceForObject(stream, typeof(IStream)) };
                 return;
             }
             byte[] bytes;
@@ -201,7 +201,7 @@ public static class WindowsFileClipboard
             var pointer = GlobalLock(handle);
             if (pointer == IntPtr.Zero) { GlobalFree(handle); throw new OutOfMemoryException(); }
             try { Marshal.Copy(bytes, 0, pointer, bytes.Length); } finally { GlobalUnlock(handle); }
-            medium = new() { tymed = TYMED.TYMED_HGLOBAL, unionmember = handle };
+            medium = new STGMEDIUM { tymed = TYMED.TYMED_HGLOBAL, unionmember = handle };
         }
         public IEnumFORMATETC EnumFormatEtc(DATADIR direction)
         {
@@ -332,7 +332,7 @@ public static class WindowsFileClipboard
                 if (position != IntPtr.Zero) Marshal.WriteInt64(position, next);
             }
         }
-        public void Stat(out STATSTG stat, int flags) => stat = new() { type = 2, cbSize = length, grfMode = 0 };
+        public void Stat(out STATSTG stat, int flags) => stat = new STATSTG { type = 2, cbSize = length, grfMode = 0 };
         public void CopyTo(IStream target, long count, IntPtr read, IntPtr written)
         {
             long total = 0;

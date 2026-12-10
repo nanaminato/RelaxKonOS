@@ -38,7 +38,7 @@ internal sealed class WindowsModuleHostClient(PrivilegedHelperOptions options, A
             throw new ModulePackageException("module-host-response-invalid");
         _nonce = hello.Payload;
         _launchMayHaveStarted = true;
-        await ModuleHostPipeProtocol.WriteAsync(_pipe, new(0, "launch", JsonSerializer.Serialize(request, ModuleHostPipeProtocol.Json)),
+        await ModuleHostPipeProtocol.WriteAsync(_pipe, new ModuleHostPipeFrame(0, "launch", JsonSerializer.Serialize(request, ModuleHostPipeProtocol.Json)),
             _secret, _nonce, ModuleHostPipeProtocol.ClientDirection, setup.Token);
         _sequence = 1;
         _reader = ReadFramesAsync();
@@ -90,7 +90,7 @@ internal sealed class WindowsModuleHostClient(PrivilegedHelperOptions options, A
         await _write.WaitAsync(cancellationToken);
         try
         {
-            await ModuleHostPipeProtocol.WriteAsync(_pipe!, new(_sequence++, "command", command), _secret,
+            await ModuleHostPipeProtocol.WriteAsync(_pipe!, new ModuleHostPipeFrame(_sequence++, "command", command), _secret,
                 _nonce, ModuleHostPipeProtocol.ClientDirection, cancellationToken);
         }
         finally { _write.Release(); }

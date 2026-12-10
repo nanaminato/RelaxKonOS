@@ -17,7 +17,7 @@ internal sealed class ModuleManagementExecutor(ModuleManagementStore store, ISer
         var plan = store.PlanStatus(actor, planId).Plan;
         if (!ModuleManagementStore.IsRuntimeAction(plan.Target.Action)) return store.Apply(actor, planId, inventory);
         var result = store.BeginRuntime(actor, planId, inventory);
-        if (result.Created && !_work.Writer.TryWrite(new(result.Operation, result.Plan)))
+        if (result.Created && !_work.Writer.TryWrite(new Work(result.Operation, result.Plan)))
         {
             store.UpdateRuntime(result.Operation.OperationId, ServerModuleOperationState.Failed, "module-wake-overloaded");
             return store.Operation(actor, result.Operation.OperationId);
@@ -50,7 +50,7 @@ internal sealed class ModuleManagementExecutor(ModuleManagementStore store, ISer
                             leases.Add(await residency!.AcquireAsync(id, stoppingToken).ConfigureAwait(false));
                         else if (await residency!.TrySleepAsync(id, stoppingToken).ConfigureAwait(false) is { } problem)
                             throw new ModuleManagementException(problem);
-                        results.Add(new(id, true));
+                        results.Add(new ServerModuleActionResult(id, true));
                         store.UpdateRuntime(work.Operation.OperationId, ServerModuleOperationState.Applying, results: results);
                         currentModule = null;
                     }
@@ -66,7 +66,7 @@ internal sealed class ModuleManagementExecutor(ModuleManagementStore store, ISer
                         RelaxKonOS.ModulePackaging.ModulePackageException package => package.ProblemCode,
                         _ => "module-runtime-operation-failed"
                     };
-                    if (currentModule is not null && !results.Any(x => x.ModuleId == currentModule)) results.Add(new(currentModule, false, code));
+                    if (currentModule is not null && !results.Any(x => x.ModuleId == currentModule)) results.Add(new ServerModuleActionResult(currentModule, false, code));
                     try { store.UpdateRuntime(work.Operation.OperationId, ServerModuleOperationState.Failed, code, results); }
                     catch (Exception persistence)
                     { logger.LogError(persistence, "Module operation {OperationId} requires recovery after receipt persistence failed", work.Operation.OperationId); }

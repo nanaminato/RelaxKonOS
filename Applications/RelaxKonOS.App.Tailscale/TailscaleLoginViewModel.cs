@@ -89,7 +89,7 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
     public void Activate()
     {
         if (_lifetime is not null) return;
-        _lifetime = new(); client.SessionChanged += SessionChanged; language.LanguageChanged += LanguageChanged;
+        _lifetime = new CancellationTokenSource(); client.SessionChanged += SessionChanged; language.LanguageChanged += LanguageChanged;
         try { _connection = client.CaptureConnection(); Reload(); }
         catch (TailscaleRequestException) { _message = "tailscale.session_changed"; }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -125,7 +125,7 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
     private void Reload()
     {
         Operations.Clear();
-        foreach (var id in references.Read(_connection!)) Operations.Add(new(id));
+        foreach (var id in references.Read(_connection!)) Operations.Add(new TailscaleOperationItem(id));
         Selected = Operations.FirstOrDefault();
     }
     partial void OnSelectedChanged(TailscaleOperationItem? value)
@@ -295,7 +295,7 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
                 || !Current(generation, connection, ct) || Selected?.Id != preview.OperationId) return;
             if (preview.ExpiresAt <= DateTimeOffset.UtcNow) { _recovery = null; _message = "tailscale.plan_expired"; return; }
             _pending = preview.OperationId; _closingPending = true; _recovery = null; HostMayHaveChanged?.Invoke(); Notify();
-            var result = await client.CloseAsync(connection, new(preview.OperationId, preview.Observation!.Revision, true), ct);
+            var result = await client.CloseAsync(connection, new TailscaleLoginCloseRequest(preview.OperationId, preview.Observation!.Revision, true), ct);
             if (!Current(generation, connection, ct) || Selected?.Id != preview.OperationId) return;
             Verify(result, preview.OperationId, connection);
             if (result.Closure?.Observation.Revision != preview.Observation!.Revision) throw new InvalidDataException("tailscale.invalid_response");

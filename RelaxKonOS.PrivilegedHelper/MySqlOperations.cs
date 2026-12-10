@@ -26,7 +26,7 @@ public static partial class PrivilegedOperationExecutor
             || !File.ReadAllLines("/etc/os-release").Contains("VERSION_ID=\"24.04\"")
             || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64
             || !Directory.Exists("/run/systemd/system"))
-            return MyReply(new(false, 0, false, null, false, false, null, null, "database.platform_unsupported"));
+            return MyReply(new MySqlState(false, 0, false, null, false, false, null, null, "database.platform_unsupported"));
 
         await MyGate.WaitAsync();
         try
@@ -87,7 +87,7 @@ public static partial class PrivilegedOperationExecutor
                     await MyAccountPreflight(ledger, intent.Action!.Value, account, request.MySqlSecrets);
                 else if (intent.Action == MySqlAction.RecoverAdministrator) await MyAdminPreflight(ledger, intent.AdministratorInstanceId!.Value);
                 else await MyPreflight(ledger, intent.Action!.Value);
-                ledger = MySave(ledger with { Version = intent.InstallVersion ?? ledger.Version, Pending = new(id, intent,
+                ledger = MySave(ledger with { Version = intent.InstallVersion ?? ledger.Version, Pending = new MyIntent(id, intent,
                     intent.Action == MySqlAction.Initialize ? Guid.NewGuid() : ledger.Instance, "Prepared") });
             }
             if (ledger.Pending is not null)
@@ -121,7 +121,7 @@ public static partial class PrivilegedOperationExecutor
             or JsonException or HttpRequestException or InvalidOperationException or OperationCanceledException
             or System.ComponentModel.Win32Exception)
         {
-            return new(false, 65, Error: error is PgFailure ? error.Message : "database.operation_unavailable",
+            return new PrivilegedOperationResult(false, 65, Error: error is PgFailure ? error.Message : "database.operation_unavailable",
                 ProblemCode: PrivilegedProblemCode.RecoveryRequired);
         }
         finally { MyGate.Release(); }
@@ -384,7 +384,7 @@ public static partial class PrivilegedOperationExecutor
         }
         var receipt = ledger.Receipts.GetValueOrDefault(operation);
         var committedMaintenance = receipt?.RecoverOperationId is { } original ? ledger.Receipts.GetValueOrDefault(original)?.Maintenance : receipt?.Maintenance;
-        return new(true, ledger.Revision, ledger.Installed, ledger.Instance, running, verified,
+        return new MySqlState(true, ledger.Revision, ledger.Installed, ledger.Instance, running, verified,
             ledger.Pending?.Id, ledger.Receipts.ContainsKey(operation) ? operation : null, problem, ledger.Databases, ledger.Accounts, ledger.Pending?.Request.Account,
             ledger.Pending?.Request.Action == MySqlAction.RecoverAdministrator, ledger.RemoteAccess, ledger.Pending?.Request.Remote,
             ledger.Installed || ledger.Retained ? ledger.Version : null, ledger.Pending?.Request.Maintenance, ledger.Backups?.Select(x => x.Backup).ToArray(),

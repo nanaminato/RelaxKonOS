@@ -23,7 +23,7 @@ internal static class HostNetworkOperations
             || request.Operation == PrivilegedOperationKind.HostNetworkConfirm
             && (request.NetworkChange is not null || request.ExpectedRevision is not null)) return Fail(PrivilegedProblemCode.InvalidRequest);
         if (request.Operation == PrivilegedOperationKind.HostNetworkRead)
-            return new(true, HostNetwork: OperatingSystem.IsLinux() ? await LinuxHostNetworkOperations.ReadAsync(Read()) : Read());
+            return new PrivilegedOperationResult(true, HostNetwork: OperatingSystem.IsLinux() ? await LinuxHostNetworkOperations.ReadAsync(Read()) : Read());
         if (OperatingSystem.IsLinux()) return await LinuxHostNetworkOperations.ExecuteAsync(request);
         if (!OperatingSystem.IsWindows()) return Fail(PrivilegedProblemCode.UnsupportedOperation);
         if (request.NetworkCheckpoint is not null) return Fail(PrivilegedProblemCode.InvalidRequest);
@@ -35,7 +35,7 @@ internal static class HostNetworkOperations
             {
                 // A missing/running recovery task cannot be cancelled as a successful confirmation.
                 await PowerShellAsync($"$t=Get-ScheduledTask -TaskName '{taskName}' -ErrorAction Stop; if($t.State -eq 'Running'){{throw 'recovery started'}}; Unregister-ScheduledTask -TaskName '{taskName}' -Confirm:$false -ErrorAction Stop");
-                return new(true);
+                return new PrivilegedOperationResult(true);
             }
             if (request.NetworkChange is not { } change || !HostNetworkValidation.IsValid(change)) return Fail(PrivilegedProblemCode.InvalidRequest);
             if (!Guid.TryParse(change.AdapterId, out var adapterId)) return Fail(PrivilegedProblemCode.InvalidRequest);
@@ -63,7 +63,7 @@ internal static class HostNetworkOperations
                 try { await PowerShellAsync(rollback); } catch { }
                 throw;
             }
-            return new(true);
+            return new PrivilegedOperationResult(true);
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         { return Fail(PrivilegedProblemCode.InternalError); }
@@ -96,12 +96,12 @@ internal static class HostNetworkOperations
                 && (dhcp || addresses.Any(a => a.Address.Contains('.')))
                 && (automaticDns || dns.Any(a => a.Contains('.')));
             var revision = SettingsRevisions.Hash(JsonSerializer.Serialize(new { nic.Id, Index = ipv4?.Index, dhcp, automaticDns, addresses, gateways, dns }));
-            adapters.Add(new(nic.Id, ipv4?.Index ?? 0, nic.Name, nic.Description, kind,
+            adapters.Add(new HostNetworkAdapter(nic.Id, ipv4?.Index ?? 0, nic.Name, nic.Description, kind,
                 nic.OperationalStatus == OperationalStatus.Up, nic.Speed, nic.GetPhysicalAddress().ToString(),
                 dhcp, automaticDns, addresses, gateways, dns, revision, supported,
                 supported ? null : OperatingSystem.IsWindows() ? "settings.network.complex_configuration" : "settings.network.read_only_platform"));
         }
-        return new(adapters.OrderByDescending(a => a.Connected).ThenBy(a => a.Name).ToArray(),
+        return new HostNetworkSnapshot(adapters.OrderByDescending(a => a.Connected).ThenBy(a => a.Name).ToArray(),
             OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : "other");
     }
 
@@ -133,7 +133,7 @@ internal static class HostNetworkOperations
     private static async Task PowerShellAsync(string script)
     {
         var executable = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
-        using var process = new Process { StartInfo = new(executable) { UseShellExecute = false, CreateNoWindow = true,
+        using var process = new Process { StartInfo = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true } };
         TrustedProcessEnvironment.Apply(process.StartInfo);
         foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) })

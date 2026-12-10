@@ -78,7 +78,7 @@ public sealed partial class ServerModulesViewModel
         try
         {
             var result = await client.ApprovePrivilegeAsync(plan.PlanId,
-                new(plan.PlanHash, plan.ConfirmationToken, PrivilegeAdministrator, PrivilegePassword));
+                new ModulePrivilegeApproval(plan.PlanHash, plan.ConfirmationToken, PrivilegeAdministrator, PrivilegePassword));
             PrivilegeText += $"\n{result.State} · {result.ProblemCode}";
             PrivilegePlan = null;
         }

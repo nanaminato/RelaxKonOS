@@ -11,7 +11,7 @@ internal class TailscaleModule : IServerModule, IServerModuleResidency
     public string Id => ModuleId;
     public IReadOnlyList<string> Capabilities => [ServerCapabilities.Tailscale];
     public virtual IReadOnlyList<string> Requires => [];
-    public virtual IServerModuleRuntimeFactory RuntimeFactory { get; } = new TailscaleModuleRuntimeFactory(static () => new());
+    public virtual IServerModuleRuntimeFactory RuntimeFactory { get; } = new TailscaleModuleRuntimeFactory(static () => new CollectibleTailscaleExecution());
     public virtual void ConfigureServices(WebApplicationBuilder builder, ServerModuleContext context)
     {
         builder.Services.AddSingleton<ITailscaleManager>(services =>

@@ -82,7 +82,7 @@ public sealed class WebsitePublicationExecutor(IWebsitePublicationPorts ports) :
             var fingerprint = bootstrapPending ? await ReadBootstrapFingerprintAsync(certificateId, request.Domain, stopping) : null;
             var site = await ApplySiteAsync(server.Id, siteId, application.Name, request.Domain, hostPort, certificateId,
                 existingSite?.UpdatedAt, bootstrapPending ? operationId : null, stopping,
-                fingerprint is null ? null : (planned, digest) => ports.RecordBootstrapBinding(operationId, new(planned, digest, fingerprint)));
+                fingerprint is null ? null : (planned, digest) => ports.RecordBootstrapBinding(operationId, new WebsiteBootstrapBinding(planned, digest, fingerprint)));
 
             try
             {
@@ -180,7 +180,7 @@ public sealed class WebsitePublicationExecutor(IWebsitePublicationPorts ports) :
             var fingerprint = await ReadBootstrapFingerprintAsync(certificateId, operation.Domain, ct);
             await ApplySiteAsync(operation.WebServerId, operation.SiteId, application.Name, operation.Domain, hostPort,
                 certificateId, null, operationId, ct,
-                (site, digest) => ports.RecordBootstrapBinding(operationId, new(site, digest, fingerprint)));
+                (site, digest) => ports.RecordBootstrapBinding(operationId, new WebsiteBootstrapBinding(site, digest, fingerprint)));
             operation = ports.Get(operationId)!;
             plan = ports.GetBootstrapBinding(operationId)!;
         }

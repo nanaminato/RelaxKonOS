@@ -53,7 +53,7 @@ public sealed class TaskApprovalPolicyReader(IServiceScopeFactory scopes, ITaskR
         try
         {
             var local = ReadLocal(principal);
-            return new(new(local.Subject, local.Session, boundHostId, local.Revision), local.ValidUntil);
+            return new TaskExecutionPolicyObservation(new TaskExecutionIdentity(local.Subject, local.Session, boundHostId, local.Revision), local.ValidUntil);
         }
         catch (AliasAuthenticationException ex) { throw new TaskApprovalException("task.identity_unavailable", ex.Status == 503 ? 503 : 403); }
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or DbException or IOException)
@@ -69,7 +69,7 @@ public sealed class TaskApprovalPolicyReader(IServiceScopeFactory scopes, ITaskR
                 throw new TaskApprovalException("task.observation_unavailable", 503);
             var after = ReadLocal(principal);
             if (before.Revision != after.Revision) throw new TaskApprovalException("task.policy_changed", 409);
-            return new(new(after.Subject, after.Session, runtime.HostId, after.Revision), after.Requester,
+            return new TaskApprovalObservation(new TaskExecutionIdentity(after.Subject, after.Session, runtime.HostId, after.Revision), after.Requester,
                 after.Privilege, before.ValidUntil < after.ValidUntil ? before.ValidUntil : after.ValidUntil, installation);
         }
         catch (AliasAuthenticationException ex) { throw new TaskApprovalException("task.identity_unavailable", ex.Status == 503 ? 503 : 403); }
@@ -125,7 +125,7 @@ public sealed class TaskApprovalPolicyReader(IServiceScopeFactory scopes, ITaskR
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()
         }))));
         var tokenUntil = DateTimeOffset.FromUnixTimeSeconds(expires);
-        return new(userId.ToString("D"), sessionId.ToString("D"), revision, requester, privilege,
+        return new LocalPolicy(userId.ToString("D"), sessionId.ToString("D"), revision, requester, privilege,
             tokenUntil < leaseUntil ? tokenUntil : leaseUntil);
     }
 

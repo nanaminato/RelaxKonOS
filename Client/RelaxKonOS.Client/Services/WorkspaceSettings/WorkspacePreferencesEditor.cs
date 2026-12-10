@@ -51,7 +51,7 @@ public sealed class WorkspacePreferencesEditor : ObservableObject, IDisposable
         var frozen = JsonSerializer.Deserialize<WorkspacePreferencesDto>(
             JsonSerializer.Serialize(preferences, RelaxKonOSJsonOptions.Default), RelaxKonOSJsonOptions.Default)!;
         LanguageSwitchDiagnostics.Record("save.schedule", new { language = frozen.Language, frozen.Revision, workspaceId = workspace.Id });
-        _draft = new(serviceId, _session.CurrentSession?.Id, workspace.Id, frozen);
+        _draft = new Draft(serviceId, _session.CurrentSession?.Id, workspace.Id, frozen);
         OnPropertyChanged(nameof(HasDraft));
         _registry.SetMappings(frozen.DefaultApps);
         BeginSave(_draft, debounce: true);

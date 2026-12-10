@@ -26,15 +26,15 @@ public sealed partial class DeveloperPackageManager
             try { record = await StageAsync(ExtractDirectAsync, PackageOrigin.DirectDeploy, cancellationToken); }
             catch (PackageStorageUnavailableException exception)
             {
-                return new(exception.ProblemCode, Message: exception.Message);
+                return new DeveloperOperationResult(exception.ProblemCode, Message: exception.Message);
             }
             catch (Exception exception) when (exception is InvalidDataException or EndOfStreamException)
             {
-                return new("invalid_payload", Message: exception.Message);
+                return new DeveloperOperationResult("invalid_payload", Message: exception.Message);
             }
             catch (Exception exception) when (exception is InvalidOperationException or JsonException)
             {
-                return new("invalid_manifest", Message: exception.Message);
+                return new DeveloperOperationResult("invalid_manifest", Message: exception.Message);
             }
 
             try { return await PromoteAsync(record, launch, writePointer: true, cancellationToken); }
@@ -106,14 +106,14 @@ public sealed partial class DeveloperPackageManager
         await _mutations.WaitAsync(cancellationToken);
         try
         {
-            if (!_catalog.TryGetValue(appId, out var current)) return new("app_not_found", appId);
-            if (IsDesktopShellPackage(current.Path)) return new("unsupported_package_type", appId);
+            if (!_catalog.TryGetValue(appId, out var current)) return new DeveloperOperationResult("app_not_found", appId);
+            if (IsDesktopShellPackage(current.Path)) return new DeveloperOperationResult("unsupported_package_type", appId);
             if (!rollback) return await PromoteAsync(current, launch, writePointer: false, cancellationToken);
 
             var pointer = await ReadPointerAsync(appId, cancellationToken);
-            if (pointer.PreviousVersionId is not { } previous) return new("rollback_unavailable", appId);
+            if (pointer.PreviousVersionId is not { } previous) return new DeveloperOperationResult("rollback_unavailable", appId);
             var record = await ReadVersionAsync(appId, previous, cancellationToken);
-            if (IsDesktopShellPackage(record.Path)) return new("unsupported_package_type", appId);
+            if (IsDesktopShellPackage(record.Path)) return new DeveloperOperationResult("unsupported_package_type", appId);
             return await PromoteAsync(record, launch, writePointer: true, cancellationToken, restoreDependency: true);
         }
         finally { _mutations.Release(); }

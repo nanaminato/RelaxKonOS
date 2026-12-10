@@ -33,16 +33,16 @@ public sealed class MihomoRemovalPublicationService(MihomoPublicationStore store
                     throw new RuntimePolicyException("runtime.recovery_required");
                 if (completed.NotStarted && observed.Receipt is null && IsRestored(state, plan, observed)
                     && observed.Installation.StateRevision == plan.Request.ExpectedStateRevision)
-                    return new(operationId, MihomoPublicationOutcome.NotStarted, null);
+                    return new MihomoPublicationResult(operationId, MihomoPublicationOutcome.NotStarted, null);
                 switch (completed.Confirmed)
                 {
                     case true when observed.Receipt is { Outcome: RuntimeSwitchOutcome.Succeeded }
                                    && IsAbsent(observed) && observed.ConfigurationIdentity == state.Identity
                                    && (plan.Request.KeepData ? state.Published is not null : state.Published is null):
-                        return new(operationId, MihomoPublicationOutcome.Confirmed, observed.Receipt);
+                        return new MihomoPublicationResult(operationId, MihomoPublicationOutcome.Confirmed, observed.Receipt);
                     case false when IsRestored(state, plan, observed)
                                     && observed.Receipt is { Outcome: RuntimeSwitchOutcome.Failed or RuntimeSwitchOutcome.Interrupted or RuntimeSwitchOutcome.Cancelled }:
-                        return new(operationId, MihomoPublicationOutcome.Compensated, observed.Receipt);
+                        return new MihomoPublicationResult(operationId, MihomoPublicationOutcome.Compensated, observed.Receipt);
                     default:
                         throw new RuntimePolicyException("runtime.publication_unconfirmed");
                 }
@@ -99,7 +99,7 @@ public sealed class MihomoRemovalPublicationService(MihomoPublicationStore store
         {
             if (result is not { Outcome: RuntimeSwitchOutcome.RecoveryRequired } || !observed.Installation.RecoveryRequired)
                 throw new RuntimePolicyException("runtime.publication_unconfirmed");
-            return new(pending.OperationId, MihomoPublicationOutcome.RecoveryRequired, result);
+            return new MihomoPublicationResult(pending.OperationId, MihomoPublicationOutcome.RecoveryRequired, result);
         }
         if (observed.PendingOperationId is not null || observed.Installation.RecoveryRequired)
             throw new RuntimePolicyException("runtime.recovery_required");
@@ -129,7 +129,7 @@ public sealed class MihomoRemovalPublicationService(MihomoPublicationStore store
                 throw new RuntimePolicyException("runtime.publication_unconfirmed");
             if (!plan.Request.KeepData) await files.DeleteRemovedAsync(state, ct);
             await store.CompleteRemovalAsync(pending.OperationId, observed.ConfigurationIdentity, ct);
-            return new(pending.OperationId, MihomoPublicationOutcome.Confirmed, receipt);
+            return new MihomoPublicationResult(pending.OperationId, MihomoPublicationOutcome.Confirmed, receipt);
         }
         var notStarted = noHelperTransaction && receipt is null
             && observed.Installation.StateRevision == plan.Request.ExpectedStateRevision;
@@ -137,7 +137,7 @@ public sealed class MihomoRemovalPublicationService(MihomoPublicationStore store
             && IsRestored(state, plan, observed) && await files.IdentityAsync(ct) == state.Identity)
         {
             await store.AbortAsync(pending.OperationId, observed.ConfigurationIdentity, notStarted, ct);
-            return new(pending.OperationId, notStarted ? MihomoPublicationOutcome.NotStarted : MihomoPublicationOutcome.Compensated, receipt);
+            return new MihomoPublicationResult(pending.OperationId, notStarted ? MihomoPublicationOutcome.NotStarted : MihomoPublicationOutcome.Compensated, receipt);
         }
         throw new RuntimePolicyException("runtime.publication_unconfirmed");
     }

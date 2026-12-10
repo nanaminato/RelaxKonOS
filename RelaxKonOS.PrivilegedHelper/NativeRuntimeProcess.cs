@@ -16,7 +16,7 @@ internal static class NativeRuntimeProcess
     {
         using var process = new Process
         {
-            StartInfo = new(binary)
+            StartInfo = new ProcessStartInfo(binary)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,

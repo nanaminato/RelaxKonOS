@@ -23,7 +23,7 @@ internal partial class ProxyOverviewView : UserControl
         {
             UpdateOverviewContentWidth();
             UpdateResponsiveColumns();
-            _trafficLifetime = new();
+            _trafficLifetime = new CancellationTokenSource();
             _trafficTimer.Start();
             _ = RefreshTrafficAsync();
         };

@@ -34,9 +34,9 @@ public sealed class PostgreSqlInstallationService(IPrivilegedOperationTransport 
     {
         if (request.RecoverOperationId is not null && (await component.ReadAsync(ct, request.RecoverOperationId, null)) is var pending && (pending.PendingAccount is not null || pending.PendingAdminRecovery is not null || pending.PendingRemoteAccess is not null || pending.PendingMaintenance is not null))
             throw new InstallationException("database.accounts_authorization_required", 403);
-        await progress.ReportAsync(new(kind == InstallationOperationKind.Install ? InstallationStage.Installing : InstallationStage.Configuring, Cancellable: false), ct);
+        await progress.ReportAsync(new InstallationProgress(kind == InstallationOperationKind.Install ? InstallationStage.Installing : InstallationStage.Configuring, Cancellable: false), ct);
         var operation = request.RecoverOperationId ?? progress.OperationId;
-        var result = await helper.ExecuteAsync(new(request.RecoverOperationId is null ? PrivilegedOperationKind.PostgreSqlExecute : PrivilegedOperationKind.PostgreSqlRecover,
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(request.RecoverOperationId is null ? PrivilegedOperationKind.PostgreSqlExecute : PrivilegedOperationKind.PostgreSqlRecover,
             OperationId: progress.OperationId, PostgreSql: request), CancellationToken.None);
         // The native operation might have committed before its response was lost. Always ask the original receipt.
         PostgreSqlState state;
@@ -55,7 +55,7 @@ public sealed class PostgreSqlInstallationService(IPrivilegedOperationTransport 
                     throw new InstallationException("database.operation_unverified");
             }
         }
-        await progress.ReportAsync(new(InstallationStage.HealthChecking, Cancellable: false), CancellationToken.None);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.HealthChecking, Cancellable: false), CancellationToken.None);
     }
     public override async Task<InstallationRecovery> RecoverAsync(InstallationOperationDto operation, CancellationToken ct)
     {
@@ -63,8 +63,8 @@ public sealed class PostgreSqlInstallationService(IPrivilegedOperationTransport 
         {
             var state = await component.ReadAsync(ct, operation.OperationId);
             return state.CommittedOperationId == operation.OperationId && state.PendingOperationId is null
-                ? new(InstallationOperationState.Succeeded) : new(InstallationOperationState.Interrupted, "database.recovery_required");
+                ? new InstallationRecovery(InstallationOperationState.Succeeded) : new InstallationRecovery(InstallationOperationState.Interrupted, "database.recovery_required");
         }
-        catch (ComponentLifecycleException) { return new(InstallationOperationState.Interrupted, "database.recovery_required"); }
+        catch (ComponentLifecycleException) { return new InstallationRecovery(InstallationOperationState.Interrupted, "database.recovery_required"); }
     }
 }

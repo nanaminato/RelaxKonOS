@@ -279,7 +279,7 @@ internal sealed class ModuleHostProcessClient(string packageRoot, string moduleI
 
     public ValueTask DisposeAsync()
     {
-        lock (_closeGate) return new(_dispose ??= DisposeCoreAsync());
+        lock (_closeGate) return new ValueTask(_dispose ??= DisposeCoreAsync());
     }
     private async Task DisposeCoreAsync()
     {

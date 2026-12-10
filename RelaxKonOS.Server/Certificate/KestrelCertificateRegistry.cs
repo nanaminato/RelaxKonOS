@@ -34,9 +34,9 @@ internal sealed class KestrelCertificateRegistry
     {
         lock (_gate)
         {
-            if (!_certificates.TryGetValue(certificateId, out var context)) return new(false, false, [], null, null, null);
+            if (!_certificates.TryGetValue(certificateId, out var context)) return new KestrelCertificateSelectorSnapshot(false, false, [], null, null, null);
             var certificate = context.TargetCertificate;
-            return new(true, _defaultCertificateId == certificateId,
+            return new KestrelCertificateSelectorSnapshot(true, _defaultCertificateId == certificateId,
                 _hostBindings.Where(item => item.Value == certificateId).Select(item => item.Key).Order(StringComparer.Ordinal).ToArray(),
                 certificate.GetCertHashString(HashAlgorithmName.SHA256), new DateTimeOffset(certificate.NotBefore.ToUniversalTime()),
                 new DateTimeOffset(certificate.NotAfter.ToUniversalTime()));

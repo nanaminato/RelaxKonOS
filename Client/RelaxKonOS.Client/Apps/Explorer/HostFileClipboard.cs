@@ -44,15 +44,15 @@ public static class HostFileClipboard
 
     public static async Task<HostFileClipboardSnapshot> ReadAsync(IClipboard? clipboard)
     {
-        if (Backend.IsCurrentRemoteCopy) return new(true, []);
-        if (clipboard is null) return new(false, []);
+        if (Backend.IsCurrentRemoteCopy) return new HostFileClipboardSnapshot(true, []);
+        if (clipboard is null) return new HostFileClipboardSnapshot(false, []);
         var transfer = await clipboard.TryGetDataAsync();
-        if (transfer is null) return new(false, []);
+        if (transfer is null) return new HostFileClipboardSnapshot(false, []);
         try
         {
             var marker = await transfer.TryGetValueAsync(RemoteCopyFormat);
             var files = await transfer.TryGetFilesAsync();
-            return new(marker == ProcessMarker,
+            return new HostFileClipboardSnapshot(marker == ProcessMarker,
                 files?.Select(file => file.TryGetLocalPath()).OfType<string>()
                     .Select(path => new LocalUploadSource(path)).ToArray() ?? []);
         }

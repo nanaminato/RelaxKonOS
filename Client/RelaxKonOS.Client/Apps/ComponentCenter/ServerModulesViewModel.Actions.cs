@@ -111,18 +111,18 @@ public sealed partial class ServerModulesViewModel
         var targets = Targets;
         ActionRows =
         [
-            new(ServerModuleAction.Enable, ActionText(ServerModuleAction.Enable), ActionHint(ServerModuleAction.Enable, CanEnable, targets), CanEnable, EnableCommand),
-            new(ServerModuleAction.Disable, ActionText(ServerModuleAction.Disable), ActionHint(ServerModuleAction.Disable, CanDisable, targets), CanDisable, DisableCommand),
-            new(ServerModuleAction.Remove, ActionText(ServerModuleAction.Remove), ActionHint(ServerModuleAction.Remove, CanRemove, targets), CanRemove, RemoveCommand),
-            new(ServerModuleAction.Wake, ActionText(ServerModuleAction.Wake), ActionHint(ServerModuleAction.Wake, CanWake, targets), CanWake, WakeCommand),
-            new(ServerModuleAction.TrySleep, ActionText(ServerModuleAction.TrySleep), ActionHint(ServerModuleAction.TrySleep, CanSleep, targets), CanSleep, SleepCommand),
+            new ServerModuleActionRow(ServerModuleAction.Enable, ActionText(ServerModuleAction.Enable), ActionHint(ServerModuleAction.Enable, CanEnable, targets), CanEnable, EnableCommand),
+            new ServerModuleActionRow(ServerModuleAction.Disable, ActionText(ServerModuleAction.Disable), ActionHint(ServerModuleAction.Disable, CanDisable, targets), CanDisable, DisableCommand),
+            new ServerModuleActionRow(ServerModuleAction.Remove, ActionText(ServerModuleAction.Remove), ActionHint(ServerModuleAction.Remove, CanRemove, targets), CanRemove, RemoveCommand),
+            new ServerModuleActionRow(ServerModuleAction.Wake, ActionText(ServerModuleAction.Wake), ActionHint(ServerModuleAction.Wake, CanWake, targets), CanWake, WakeCommand),
+            new ServerModuleActionRow(ServerModuleAction.TrySleep, ActionText(ServerModuleAction.TrySleep), ActionHint(ServerModuleAction.TrySleep, CanSleep, targets), CanSleep, SleepCommand),
         ];
         if (targets.Any(module => module.ResourceReleaseLevel == "process"))
             ActionRows =
             [
                 .. ActionRows,
-                new(ServerModuleAction.Stop, ActionText(ServerModuleAction.Stop), ActionHint(ServerModuleAction.Stop, CanStop, targets), CanStop, StopCommand),
-                new(ServerModuleAction.Restart, ActionText(ServerModuleAction.Restart), ActionHint(ServerModuleAction.Restart, CanRestart, targets), CanRestart, RestartCommand),
+                new ServerModuleActionRow(ServerModuleAction.Stop, ActionText(ServerModuleAction.Stop), ActionHint(ServerModuleAction.Stop, CanStop, targets), CanStop, StopCommand),
+                new ServerModuleActionRow(ServerModuleAction.Restart, ActionText(ServerModuleAction.Restart), ActionHint(ServerModuleAction.Restart, CanRestart, targets), CanRestart, RestartCommand),
             ];
         StopCommand.NotifyCanExecuteChanged();
         RestartCommand.NotifyCanExecuteChanged();
@@ -189,7 +189,7 @@ public sealed partial class ServerModulesViewModel
     {
         var targets = Targets;
         if (targets.Count != 1 || targets[0] is not { ServiceId: { } service, DesiredRevision: { } revision } target) return;
-        Plan = await client.PreviewAsync(new(service, ServerModuleAction.Remove, [target.Id],
+        Plan = await client.PreviewAsync(new ServerModulePlanRequest(service, ServerModuleAction.Remove, [target.Id],
             Modules.Where(module => module.DesiredEnabled && module.Id != target.Id).Select(module => module.Id).Order(StringComparer.Ordinal).ToArray(),
             revision, Guid.NewGuid().ToString("N")));
     });
@@ -201,7 +201,7 @@ public sealed partial class ServerModulesViewModel
     {
         var targets = Targets;
         if (targets.FirstOrDefault() is not { ServiceId: { } service, DesiredRevision: { } revision }) return;
-        Plan = await client.PreviewAsync(new(service, ServerModuleAction.SetResidencyPolicy,
+        Plan = await client.PreviewAsync(new ServerModulePlanRequest(service, ServerModuleAction.SetResidencyPolicy,
             targets.Select(x => x.Id).Order(StringComparer.Ordinal).ToArray(),
             Modules.Where(x => x.DesiredEnabled).Select(x => x.Id).Order(StringComparer.Ordinal).ToArray(), revision, Guid.NewGuid().ToString("N"),
             Strategy: PolicyChoice.Value, IdleGraceSeconds: decimal.ToInt32(IdleGraceSeconds)));
@@ -210,7 +210,7 @@ public sealed partial class ServerModulesViewModel
     {
         var targets = Targets;
         if (targets.FirstOrDefault() is not { ServiceId: { } service, DesiredRevision: { } revision }) return;
-        Plan = await client.PreviewAsync(new(service, action, targets.Select(x => x.Id).Order(StringComparer.Ordinal).ToArray(),
+        Plan = await client.PreviewAsync(new ServerModulePlanRequest(service, action, targets.Select(x => x.Id).Order(StringComparer.Ordinal).ToArray(),
             Modules.Where(x => x.DesiredEnabled).Select(x => x.Id).Order(StringComparer.Ordinal).ToArray(), revision, Guid.NewGuid().ToString("N")));
     });
     [RelayCommand(CanExecute = nameof(CanRestoreAll))] private Task RestoreAllAsync() => ReviewPreviewAsync(async () =>
@@ -218,7 +218,7 @@ public sealed partial class ServerModulesViewModel
         var modules = RecoveryCandidates.ToArray();
         if (modules.FirstOrDefault() is not { } first) return;
         var ids = modules.Select(module => module.Id).Order(StringComparer.Ordinal).ToArray();
-        Plan = await client.PreviewAsync(new(first.ServiceId!, ServerModuleAction.Enable, ids, ids, first.DesiredRevision!, Guid.NewGuid().ToString("N")));
+        Plan = await client.PreviewAsync(new ServerModulePlanRequest(first.ServiceId!, ServerModuleAction.Enable, ids, ids, first.DesiredRevision!, Guid.NewGuid().ToString("N")));
     });
     private Task PreviewAsync(bool enabled) => ReviewPreviewAsync(async () =>
     {
@@ -228,7 +228,7 @@ public sealed partial class ServerModulesViewModel
         if (targets.FirstOrDefault() is not { ServiceId: { } service, DesiredRevision: { } revision }) return;
         var desired = Modules.Where(x => x.DesiredEnabled).Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var module in targets) { if (enabled) desired.Add(module.Id); else desired.Remove(module.Id); }
-        Plan = await client.PreviewAsync(new(service, enabled ? ServerModuleAction.Enable : ServerModuleAction.Disable,
+        Plan = await client.PreviewAsync(new ServerModulePlanRequest(service, enabled ? ServerModuleAction.Enable : ServerModuleAction.Disable,
             targets.Select(x => x.Id).Order(StringComparer.Ordinal).ToArray(), desired.Order(StringComparer.Ordinal).ToArray(), revision, Guid.NewGuid().ToString("N")));
     });
     /// <summary>

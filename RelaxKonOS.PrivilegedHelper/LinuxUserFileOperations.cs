@@ -668,7 +668,7 @@ public static class LinuxUserFileOperations
                 || destinationName is "." or ".."
                 || destinationName != Path.GetFileName(destinationName)) return false;
             var destination = Path.Combine(reportedDirectory, destinationName);
-            transaction = new(rootName, destination, processId, processStartUtcTicks,
+            transaction = new Transaction(rootName, destination, processId, processStartUtcTicks,
                 parentHandle, rootHandle);
             parentHandle = null;
             rootHandle = null;
@@ -1110,7 +1110,7 @@ public static class LinuxUserFileOperations
             : ToDateTimeUtc(stat.ChangeTime);
         var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
         if (string.IsNullOrEmpty(name)) name = path;
-        return new(path, name,
+        return new LinuxPathMetadata(path, name,
             IsDirectory(stat), stat.Size, created, ToDateTimeUtc(stat.ModificationTime),
             ToDateTimeUtc(stat.AccessTime), attributes,
             (UnixFileMode)(stat.Mode & PermissionMask), stat.Owner, stat.Group);

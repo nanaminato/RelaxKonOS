@@ -136,7 +136,7 @@ public static class UserExecutionExecutor
         };
         var json = JsonSerializer.SerializeToUtf8Bytes(result, RelaxKonOSJsonOptions.Default);
         if (json.Length > UserExecutionProtocol.MaximumResultBytes) return Fail(UserExecutionProblemCode.ContentTooLarge, "user-execution result is too large");
-        return new(true, Convert.ToBase64String(json));
+        return new UserExecutionResult(true, Convert.ToBase64String(json));
     }
 
     private static DirectoryDto List(string path)
@@ -154,7 +154,7 @@ public static class UserExecutionExecutor
             var files = d.EnumerateFiles().Select(x => FileEntry(x, Path.Combine(fullPath, x.Name))).ToArray();
             var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(fullPath));
             if (string.IsNullOrEmpty(name)) name = fullPath;
-            return new(fullPath, name, FileSystemEntryType.Directory, directories, files,
+            return new DirectoryDto(fullPath, name, FileSystemEntryType.Directory, directories, files,
                 d.CreationTimeUtc, d.LastWriteTimeUtc);
         });
     }
@@ -185,7 +185,7 @@ public static class UserExecutionExecutor
     {
         await using var stream = LinuxUserFileOperations.OpenRead(path);
         var bytes = await RelaxKonOS.Protocol.Files.TextFileCodec.ReadBytesAsync(stream);
-        return new(Convert.ToBase64String(bytes), Path.GetFileName(path), "text/plain");
+        return new FileRead(Convert.ToBase64String(bytes), Path.GetFileName(path), "text/plain");
     }
 
     private static async Task<UserExecutionFileRead> ReadAsync(string path, long offset, long count)
@@ -231,7 +231,7 @@ public static class UserExecutionExecutor
         var stdout = ReadBoundedTextAsync(process.StandardOutput.BaseStream, budget);
         var stderr = ReadBoundedTextAsync(process.StandardError.BaseStream, budget);
         await Task.WhenAll(stdout, stderr, process.WaitForExitAsync());
-        return new(process.ExitCode == 0, process.ExitCode, await stdout, await stderr);
+        return new GitResult(process.ExitCode == 0, process.ExitCode, await stdout, await stderr);
     }
     private static FilePropertiesDto? Properties(string path)
     {
@@ -258,7 +258,7 @@ public static class UserExecutionExecutor
     {
         var mode = (int)metadata.UnixMode;
         var info = ToInfo(metadata);
-        return new(info.Path, info.Name, info.Type, info.Size, info.Created, info.Modified, info.Accessed,
+        return new FilePropertiesDto(info.Path, info.Name, info.Type, info.Size, info.Created, info.Modified, info.Accessed,
             Convert.ToString(mode, 8).PadLeft(4, '0'), metadata.Attributes.ToString(), mode, metadata.Owner, metadata.Group);
     }
     private static FileSystemEntryDto ToInfo(FileEntryDto f) => new(f.Path, f.Name, f.Size, FileSystemEntryType.File, f.Created, f.Modified, f.Accessed, f.IsHidden, f.IsSystem, f.MimeType);
@@ -345,7 +345,7 @@ public static class UserExecutionExecutor
     {
         account = default; if (expected.Platform != HostPlatformKind.Linux || !uint.TryParse(expected.StableIdentity, out var uid)
             || !UserExecutionProtocol.IsEligibleLinuxUserId(uid)) return false;
-        var buffer = Marshal.AllocHGlobal(1_048_576); try { if (getpwuid_r(uid, out var entry, buffer, 1_048_576, out var found) != 0 || found == IntPtr.Zero) return false; var name = Text(entry.Name); var home = Text(entry.Home); if (name != expected.CanonicalAccount || home != expected.HomeDirectory || !Path.IsPathFullyQualified(home!)) return false; account = new(name!, home!, entry.Uid, entry.Gid); return true; } finally { Marshal.FreeHGlobal(buffer); }
+        var buffer = Marshal.AllocHGlobal(1_048_576); try { if (getpwuid_r(uid, out var entry, buffer, 1_048_576, out var found) != 0 || found == IntPtr.Zero) return false; var name = Text(entry.Name); var home = Text(entry.Home); if (name != expected.CanonicalAccount || home != expected.HomeDirectory || !Path.IsPathFullyQualified(home!)) return false; account = new Account(name!, home!, entry.Uid, entry.Gid); return true; } finally { Marshal.FreeHGlobal(buffer); }
     }
     private static bool TryAssumeIdentity(Account account, bool preventPrivilegeGain)
     {

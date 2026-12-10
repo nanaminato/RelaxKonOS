@@ -22,7 +22,7 @@ internal sealed class LinuxUfwFirewallService : IHostFirewallService
 
     public async Task<FirewallStatusDto> GetStatusAsync(CancellationToken cancellationToken)
     {
-        var status = await ExecuteAsync(new(FirewallHostOperation.UfwStatus), cancellationToken);
+        var status = await ExecuteAsync(new FirewallHostRequest(FirewallHostOperation.UfwStatus), cancellationToken);
         if (!status.Success) return new(false, false, "ufw", null, null, null, status.ProblemCode);
 
         var enabled = status.Output.Contains("Status: active", StringComparison.OrdinalIgnoreCase);
@@ -187,8 +187,8 @@ internal sealed class LinuxUfwFirewallService : IHostFirewallService
         var normalized = target.Trim();
         var isIpv6 = normalized.EndsWith(" (v6)", StringComparison.OrdinalIgnoreCase);
         if (isIpv6) normalized = normalized[..^5].TrimEnd();
-        if (normalized.Equals("anywhere", StringComparison.OrdinalIgnoreCase)) return new("any", "any", "any", isIpv6);
-        if (TryNormalizeEndpoint(normalized, out var endpoint)) return new(endpoint, "any", "any", isIpv6);
+        if (normalized.Equals("anywhere", StringComparison.OrdinalIgnoreCase)) return new ParsedTarget("any", "any", "any", isIpv6);
+        if (TryNormalizeEndpoint(normalized, out var endpoint)) return new ParsedTarget(endpoint, "any", "any", isIpv6);
 
         var parts = normalized.Split(' ', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         var portAndProtocol = parts[^1];
@@ -196,7 +196,7 @@ internal sealed class LinuxUfwFirewallService : IHostFirewallService
         var port = slash > 0 ? portAndProtocol[..slash] : portAndProtocol;
         var protocol = slash > 0 ? portAndProtocol[(slash + 1)..].ToLowerInvariant() : "any";
         var destination = parts.Length > 1 ? string.Join(' ', parts[..^1]) : "any";
-        return new(destination.Equals("anywhere", StringComparison.OrdinalIgnoreCase) ? "any" : destination, port, protocol, isIpv6);
+        return new ParsedTarget(destination.Equals("anywhere", StringComparison.OrdinalIgnoreCase) ? "any" : destination, port, protocol, isIpv6);
     }
 
     private static string NormalizeStatusEndpoint(string source, out bool isIpv6)

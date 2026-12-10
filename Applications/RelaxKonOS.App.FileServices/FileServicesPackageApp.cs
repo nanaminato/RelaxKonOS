@@ -96,7 +96,7 @@ public sealed class FileServicesPackageApp : IExternalRemoteApplication
                             await context.Permissions.RequestAsync(AppPermissions.ServerFilesRead, closed);
                         if (dialog.Window is not { } modal) return null;
                         var picked = await context.ServerFiles.PickAsync(owner,
-                            new(Label("file_services.select_folder"), ServerFilePickerMode.SelectFolder), modal);
+                            new ServerFilePickerOptions(Label("file_services.select_folder"), ServerFilePickerMode.SelectFolder), modal);
                         return picked.Status == AppCapabilityResult.Succeeded ? picked.Path : null;
                     };
                     return new FileServicesShareDialogView(model, dialog, editing, (draft, busy, changed) =>

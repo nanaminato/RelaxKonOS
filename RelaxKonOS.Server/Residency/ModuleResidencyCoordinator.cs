@@ -268,7 +268,7 @@ internal sealed class ModuleResidencyCoordinator : IAsyncDisposable
                 throw new ModuleUnavailableException("module-runtime-generation-mismatch", 30, "The work owner is not the active module generation.");
             if (FailedDependencyLocked(entry) is { } failedDependency) throw Unavailable(failedDependency);
             entry.Leases++; entry.IdleSince = null; entry.ReleaseRequested = false;
-            if (entry.WorkLeases++ == 0) entry.WorkDrained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (entry.WorkLeases++ == 0) entry.WorkDrained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             return new ModuleLease(this, runtime, backgroundWork: true);
         }
     }
@@ -289,7 +289,7 @@ internal sealed class ModuleResidencyCoordinator : IAsyncDisposable
     private Entry? FailedDependencyLocked(Entry entry, HashSet<string>? visited = null)
     {
         if (entry.Dependencies.Length == 0) return null;
-        visited ??= new(StringComparer.Ordinal);
+        visited ??= new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in entry.Dependencies)
         {
             if (!visited.Add(id)) continue;

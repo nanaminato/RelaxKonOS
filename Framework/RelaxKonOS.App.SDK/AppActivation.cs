@@ -1,4 +1,5 @@
 using RelaxKonOS.Core.Applications;
+using RelaxKonOS.Protocol.Observability;
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.AppSDK;
@@ -125,7 +126,7 @@ public static class RelaxKonOSActivationUris
             uri.Query.AsSpan(1, split - 1), out var source) || !Enum.IsDefined(source)) return false;
         var id = Uri.UnescapeDataString(uri.Query[(split + 1)..]);
         if (id.Length is < 1 or > 128 || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')) return false;
-        target = new(source, id);
+        target = new LogsTimelineTarget(source, id);
         return true;
     }
 

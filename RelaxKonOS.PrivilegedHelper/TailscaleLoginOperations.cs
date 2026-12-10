@@ -30,7 +30,7 @@ internal sealed partial class TailscaleControlOperations
         {
             if (existing != target) throw LoginConflict();
             // Missing original result is unknown, even if the daemon is now Running. Never replay.
-            return ReadLoginReceipt(target.OperationId) ?? new(target.OperationId, TailscaleLoginState.Unknown, LoginNow);
+            return ReadLoginReceipt(target.OperationId) ?? new TailscaleLoginReceipt(target.OperationId, TailscaleLoginState.Unknown, LoginNow);
         }
         // Orphaned evidence for this id is never overwritten or reused, even when its intent is missing.
         if (target.ExpiresAt <= LoginNow || target.ExpiresAt > LoginNow.AddMinutes(5)
@@ -51,7 +51,7 @@ internal sealed partial class TailscaleControlOperations
             var url = result.TakeAuthenticationUrl();
             var fingerprint = result.State == "awaiting-browser"
                 ? TailscaleNativeLogin.FingerprintChallenge(url ?? throw LoginConflict()) : null;
-            receipt = new(target.OperationId, result.State switch
+            receipt = new TailscaleLoginReceipt(target.OperationId, result.State switch
             {
                 "awaiting-browser" => TailscaleLoginState.Issued,
                 "completed" => TailscaleLoginState.Completed,
@@ -61,7 +61,7 @@ internal sealed partial class TailscaleControlOperations
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or JsonException or OperationCanceledException
             or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        { receipt = new(target.OperationId, TailscaleLoginState.Unknown, LoginNow); }
+        { receipt = new TailscaleLoginReceipt(target.OperationId, TailscaleLoginState.Unknown, LoginNow); }
         Write(target.OperationId, "login-result", receipt);
         return receipt;
     }
@@ -75,7 +75,7 @@ internal sealed partial class TailscaleControlOperations
         var intent = ReadLoginIntent(identity.OperationId);
         if (intent is null) return null;
         if (intent != identity) throw LoginConflict();
-        return ReadLoginReceipt(identity.OperationId) ?? new(identity.OperationId, TailscaleLoginState.Unknown, LoginNow);
+        return ReadLoginReceipt(identity.OperationId) ?? new TailscaleLoginReceipt(identity.OperationId, TailscaleLoginState.Unknown, LoginNow);
     }
 
     internal async Task<TailscaleLoginNativeResult> ReadLoginChallengeAsync(TailscaleLoginIntent identity, CancellationToken ct)

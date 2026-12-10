@@ -152,7 +152,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
                 permission = await context.Permissions.RequestAsync(AppPermissions.ServerComponentsRead, lifetime.Token);
             if (!Current()) return null;
             if (permission != AppPermissionStatus.Granted)
-                result = new(context.AppId, null, gate.ComponentIds[0], ComponentAvailabilityKind.NoPermission);
+                result = new ApplicationAvailability(context.AppId, null, gate.ComponentIds[0], ComponentAvailabilityKind.NoPermission);
             else
             {
                 // Resolve the typed client after authentication, so it binds this login rather than process startup.
@@ -171,7 +171,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or FormatException
             or HttpRequestException or System.Text.Json.JsonException)
         {
-            result = new(context.AppId, server, gate.ComponentIds[0], ComponentAvailabilityKind.Unknown);
+            result = new ApplicationAvailability(context.AppId, server, gate.ComponentIds[0], ComponentAvailabilityKind.Unknown);
         }
         finally { session.StateChanged -= changed; }
         if (!Current()) return null;
@@ -221,7 +221,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
                     ComponentAvailabilityKind.NotRequired }
                 .Select(kind => readings.FirstOrDefault(reading => reading.State == kind))
                 .First(reading => reading is not null)!;
-        return new(app, server, chosen.ComponentId, chosen.State, chosen.ActualHostId, chosen.InstallationId);
+        return new ApplicationAvailability(app, server, chosen.ComponentId, chosen.State, chosen.ActualHostId, chosen.InstallationId);
     }
 
     public void Clear()
@@ -245,21 +245,21 @@ public static class ComponentAvailabilityProbe
         try
         {
             var view = await lifecycle.StateAsync(componentId, ct);
-            return new(componentId, ApplicationAvailabilityService.Classify(view), view.State?.HostId, view.CommittedOperationId);
+            return new ComponentAvailabilityReading(componentId, ApplicationAvailabilityService.Classify(view), view.State?.HostId, view.CommittedOperationId);
         }
         catch (HttpRequestException ex)
         {
-            return new(componentId, ex.StatusCode is System.Net.HttpStatusCode.Forbidden
+            return new ComponentAvailabilityReading(componentId, ex.StatusCode is System.Net.HttpStatusCode.Forbidden
                 or System.Net.HttpStatusCode.Unauthorized ? ComponentAvailabilityKind.NoPermission : ComponentAvailabilityKind.Unknown);
         }
         catch (InvalidOperationException ex) when (ex.Message == "component.permission_denied")
         {
-            return new(componentId, ComponentAvailabilityKind.NoPermission);
+            return new ComponentAvailabilityReading(componentId, ComponentAvailabilityKind.NoPermission);
         }
         catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException
             or InvalidDataException or FormatException or System.Text.Json.JsonException)
         {
-            return new(componentId, ComponentAvailabilityKind.Unknown);
+            return new ComponentAvailabilityReading(componentId, ComponentAvailabilityKind.Unknown);
         }
     }
 }

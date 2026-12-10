@@ -21,7 +21,7 @@ internal sealed class ModuleDeploymentExecutor(ServerModuleManagementClient clie
             cancellationToken.ThrowIfCancellationRequested();
             await RequireServerAsync(plan.Target.ServerIdentity, cancellationToken);
             var installer = await client.PreparePackageAsync(snapshot.Store[release.ArtifactIdentity], cancellationToken);
-            prepared.Add(new(release.Package, installer.PlanId, installer.ExpiresAt,
+            prepared.Add(new PreparedDeploymentStep(release.Package, installer.PlanId, installer.ExpiresAt,
                 [.. installer.Privileges.Select(permission => new DeploymentPermission(permission.Kind,
                     [.. permission.Platforms], [.. permission.Resources], permission.Executable))],
                 installer.PublisherId, installer.ManifestSha256, installer.Runtime));
@@ -125,7 +125,7 @@ internal sealed class ModuleDeploymentExecutor(ServerModuleManagementClient clie
             .Append(module.Id).Order(StringComparer.Ordinal).ToArray();
         // Preview is disposable. A retry observes the durable desired state first, then asks for
         // a fresh preview if an earlier one was blocked, expired, or never reached apply.
-        var preview = await client.PreviewAsync(new(plan.Target.ServerIdentity, ServerModuleAction.Enable,
+        var preview = await client.PreviewAsync(new ServerModulePlanRequest(plan.Target.ServerIdentity, ServerModuleAction.Enable,
             [module.Id], desired, module.DesiredRevision!, Guid.NewGuid().ToString("N")), cancellationToken);
         if (preview.BlockedBy.Count > 0)
             throw new InvalidOperationException(preview.BlockedBy[0].ProblemCode);
@@ -167,7 +167,7 @@ internal sealed class ModuleDeploymentExecutor(ServerModuleManagementClient clie
     {
         await RequireServerAsync(plan.Target.ServerIdentity, cancellationToken);
         await client.RegisterDesktopDependencyAsync(plan.Id,
-            new(plan.Target.ServerIdentity, plan.OrderedReleases[^1].Package.Id, modules), cancellationToken);
+            new ServerDesktopDependencyRequest(plan.Target.ServerIdentity, plan.OrderedReleases[^1].Package.Id, modules), cancellationToken);
     }
 
     private static bool HasPlannedCapabilities(ServerModuleDto module, DeploymentRelease release)

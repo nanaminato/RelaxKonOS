@@ -43,7 +43,7 @@ public sealed class ComponentCatalogSourceStore : IDisposable
             _fileLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             var hasState = File.Exists(_path); var hasMarker = File.Exists(_marker);
             if (!hasState && !hasMarker)
-                _state = new(1, owner, Guid.NewGuid().ToString("N"), 0, new(StringComparer.Ordinal), new(StringComparer.Ordinal));
+                _state = new Document(1, owner, Guid.NewGuid().ToString("N"), 0, new Dictionary<string, Saved>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.Ordinal));
             else
             {
                 if (!hasState || !hasMarker || Encoding.UTF8.GetString(ReadFile(_marker, 512)) != owner) throw RemoteCatalogRules.Error("recovery_required");
@@ -58,7 +58,7 @@ public sealed class ComponentCatalogSourceStore : IDisposable
             _fileLock?.Dispose();
             _fileLock = null;
             RecoveryProblem = "component.catalog_recovery_required";
-            _state = new(1, owner, Guid.NewGuid().ToString("N"), 0, new(StringComparer.Ordinal), new(StringComparer.Ordinal));
+            _state = new Document(1, owner, Guid.NewGuid().ToString("N"), 0, new Dictionary<string, Saved>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.Ordinal));
         }
         catch { _fileLock?.Dispose(); throw; }
     }
@@ -100,9 +100,9 @@ public sealed class ComponentCatalogSourceStore : IDisposable
             catch (PackageCatalogVerificationException error) { throw RemoteCatalogRules.Error(error.Code.Replace('-', '_')); }
             var revision = checked(_state.Revision + 1);
             var saved = old is null ? new Saved(policy, revision, false, keys, 0, null, 0, null,
-                new(StringComparer.Ordinal), new(StringComparer.Ordinal), [], [], null)
+                new Dictionary<string, byte[]>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.Ordinal), [], [], null)
                 : old with { Policy = policy, PolicyRevision = revision, Removed = false, Keys = keys, ProblemCode = null };
-            Save(_state with { Revision = revision, Sources = new(_state.Sources, StringComparer.Ordinal) { [policy.SourceId] = saved } });
+            Save(_state with { Revision = revision, Sources = new Dictionary<string, Saved>(_state.Sources, StringComparer.Ordinal) { [policy.SourceId] = saved } });
         }
         finally { _gate.Release(); }
         Changed?.Invoke(this, EventArgs.Empty);
@@ -117,7 +117,7 @@ public sealed class ComponentCatalogSourceStore : IDisposable
             var old = Require(sourceId);
             if (old.Removed || enabled) throw RemoteCatalogRules.Error("confirmation_required");
             var next = old with { Policy = old.Policy with { Enabled = false }, PolicyRevision = checked(_state.Revision + 1) };
-            Save(_state with { Revision = _state.Revision + 1, Sources = new(_state.Sources, StringComparer.Ordinal) { [sourceId] = next } });
+            Save(_state with { Revision = _state.Revision + 1, Sources = new Dictionary<string, Saved>(_state.Sources, StringComparer.Ordinal) { [sourceId] = next } });
         }
         finally { _gate.Release(); }
         Changed?.Invoke(this, EventArgs.Empty);
@@ -130,7 +130,7 @@ public sealed class ComponentCatalogSourceStore : IDisposable
         {
             CheckRevision(expectedRevision); CheckNoInstall(); var old = Require(sourceId);
             var next = old with { Removed = true, Policy = old.Policy with { Enabled = false }, PolicyRevision = checked(_state.Revision + 1) };
-            Save(_state with { Revision = _state.Revision + 1, Sources = new(_state.Sources, StringComparer.Ordinal) { [sourceId] = next } });
+            Save(_state with { Revision = _state.Revision + 1, Sources = new Dictionary<string, Saved>(_state.Sources, StringComparer.Ordinal) { [sourceId] = next } });
         }
         finally { _gate.Release(); }
         Changed?.Invoke(this, EventArgs.Empty);
@@ -191,7 +191,7 @@ public sealed class ComponentCatalogSourceStore : IDisposable
                     AcceptedPolicyRevision = current.PolicyRevision, Metadata = metadata, ReleaseDigests = releaseDigests,
                     RevokedReleaseIds = current.RevokedReleaseIds.Union(publication.RevokedReleaseIds, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
                     RevokedDigests = current.RevokedDigests.Union(publication.RevokedDigests, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(), ProblemCode = null };
-                Save(_state with { Revision = checked(_state.Revision + 1), Sources = new(_state.Sources, StringComparer.Ordinal) { [sourceId] = next }, VersionIdentities = versions });
+                Save(_state with { Revision = checked(_state.Revision + 1), Sources = new Dictionary<string, Saved>(_state.Sources, StringComparer.Ordinal) { [sourceId] = next }, VersionIdentities = versions });
             }
             finally { _gate.Release(); }
         }
@@ -202,7 +202,7 @@ public sealed class ComponentCatalogSourceStore : IDisposable
             {
                 CheckUnchanged();
                 if (_state.Sources.TryGetValue(sourceId, out var current) && current.PolicyRevision == old.PolicyRevision)
-                    Save(_state with { Revision = checked(_state.Revision + 1), Sources = new(_state.Sources, StringComparer.Ordinal)
+                    Save(_state with { Revision = checked(_state.Revision + 1), Sources = new Dictionary<string, Saved>(_state.Sources, StringComparer.Ordinal)
                     { [sourceId] = current with { ProblemCode = error is RuntimePolicyException policy ? policy.ProblemCode : "component.catalog_refresh_failed" } } });
             }
             finally { _gate.Release(); }
@@ -229,7 +229,7 @@ public sealed class ComponentCatalogSourceStore : IDisposable
         var metadata = saved.Metadata.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray(), StringComparer.Ordinal);
         var catalog = ParseCatalog(publication, metadata);
         RemoteCatalogRules.ValidateCatalog(saved.Policy, publication, catalog, metadata);
-        return new(Clone(saved.Policy), saved.PolicyRevision, publication, catalog, metadata);
+        return new ComponentCatalogSourceSnapshot(Clone(saved.Policy), saved.PolicyRevision, publication, catalog, metadata);
     }
 
     public ComponentCatalogInstallAuthorization Authorize(string sourceId, string componentId, ComponentHostEnvironment host)
@@ -452,7 +452,7 @@ public sealed class ComponentCatalogSourceStore : IDisposable
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         return new FileStream(path, options);
     }
-    private static FileStream OpenChecked(string path) { CheckPath(path); return new(path, FileMode.Open, FileAccess.Read, FileShare.Read); }
+    private static FileStream OpenChecked(string path) { CheckPath(path); return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read); }
     private static byte[] ReadFile(string path, int limit)
     {
         using var input = OpenChecked(path);

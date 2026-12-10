@@ -47,7 +47,7 @@ public partial class ComponentCenterViewModel
             if (_taskDisposed || Runtime.IsInvalidated || !Runtime.CanRead || SelectedTask != selected || CurrentTaskRun != run) return;
             CurrentTaskRun = evidence.Run;
             _evidenceRun = evidence.Run;
-            foreach (var observation in evidence.Observations) TaskEvidence.Add(new(observation));
+            foreach (var observation in evidence.Observations) TaskEvidence.Add(new ComponentTaskEvidenceItem(observation));
             TaskNotice = LocalizedStatus.Key(evidence.Observations.IsEmpty ? "component_center.evidence_empty" : "component_center.evidence_history_hint");
         }
         catch (Exception ex) when (TaskFailure(ex)) { TaskError(ex); }

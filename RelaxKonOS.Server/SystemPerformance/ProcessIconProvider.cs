@@ -19,7 +19,7 @@ internal sealed partial class ProcessIconProvider : IDisposable
         LazyThreadSafetyMode.ExecutionAndPublication);
     private readonly ProcessIconWorkQueue _work;
 
-    internal ProcessIconProvider() => _work = new(() =>
+    internal ProcessIconProvider() => _work = new ProcessIconWorkQueue(() =>
     { _cache.Dispose(); Interlocked.Exchange(ref _desktopIcons, null); });
 
     internal (int Entries, int Bytes, int OrderEntries) CacheSnapshot => _cache.Describe();
@@ -77,7 +77,7 @@ internal sealed partial class ProcessIconProvider : IDisposable
     {
         try
         {
-            if (OperatingSystem.IsWindows()) return new(ReadWindowsExecutableIcon(executablePath), "image/png");
+            if (OperatingSystem.IsWindows()) return new ProcessIconContent(ReadWindowsExecutableIcon(executablePath), "image/png");
             if (OperatingSystem.IsLinux()) return ReadLinuxDesktopIcon(executablePath);
         }
         catch { /* Icon lookup is optional; a generic client icon is used when it fails. */ }
@@ -102,7 +102,7 @@ internal sealed partial class ProcessIconProvider : IDisposable
             using var file = new FileStream(iconPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var bytes = ReadIconBytes(file, svg ? MaximumSvgBytes : MaximumPngBytes);
             if (bytes is null) return EmptyIcon;
-            if (svg) return new(bytes, "image/svg+xml");
+            if (svg) return new ProcessIconContent(bytes, "image/svg+xml");
             using var encoded = new MemoryStream(bytes, writable: false);
             using var codec = SKCodec.Create(encoded);
             if (codec is null || codec.EncodedFormat != SKEncodedImageFormat.Png

@@ -46,14 +46,14 @@ internal static partial class WindowsManagedRuntimeHost
             var installed = Directory.Exists(policy.NginxRoot) || File.Exists(policy.NginxRoot);
             var managed = installed && await VerifyIntegrityAsync(policy.NginxRoot, "nginx.exe");
             if (request.Operation == PrivilegedOperationKind.NginxArchiveQuery)
-                return new(true, ComponentArchive: new(installed, managed, managed ? await ReadNginxVersionAsync(policy.NginxRoot) : null,
+                return new PrivilegedOperationResult(true, ComponentArchive: new ComponentArchiveHostSnapshot(installed, managed, managed ? await ReadNginxVersionAsync(policy.NginxRoot) : null,
                     pins, managed ? receipt?.OperationId : null, receipt is not null && !managed));
             if (request.ArchiveExpectation is not { } expected || request.OperationId is not { } operationId || operationId == Guid.Empty
                 || !pins.Any(pin => SamePin(expected, pin))) return Failure(PrivilegedProblemCode.AccessDenied);
             if (installed)
                 return managed && receipt is not null && receipt.OperationId == operationId && SamePin(receipt.Pin, expected)
-                    && await VerifyPinnedNginxAsync(policy.NginxRoot, expected) ? new(true) : Failure(PrivilegedProblemCode.Conflict);
-            return await NginxAsync(new(ManagedRuntime.Nginx, ManagedRuntimeAction.Install, Version: expected.Version), policy, expected, operationId, request.DownloadProxy);
+                    && await VerifyPinnedNginxAsync(policy.NginxRoot, expected) ? new PrivilegedOperationResult(true) : Failure(PrivilegedProblemCode.Conflict);
+            return await NginxAsync(new ManagedRuntimeRequest(ManagedRuntime.Nginx, ManagedRuntimeAction.Install, Version: expected.Version), policy, expected, operationId, request.DownloadProxy);
         }
         catch (RelaxKonOS.ManagedRuntimes.RuntimePolicyException) { return Failure(PrivilegedProblemCode.AccessDenied); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)

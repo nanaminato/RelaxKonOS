@@ -21,7 +21,7 @@ public sealed class PerformanceHubConnections : IHostedService, IDisposable
     public PerformanceHubConnections(ISystemPerformanceWorkLeaseSource leases, PerformanceSubscriptionRegistry subscriptions)
     {
         _leases = leases; _subscriptions = subscriptions; _shutdownToken = _shutdown.Token;
-        _requests = new(_shutdown.Dispose);
+        _requests = new SystemPerformanceRequestLifetime(_shutdown.Dispose);
     }
 
     public Task StartAsync(CancellationToken ct) => Task.CompletedTask;

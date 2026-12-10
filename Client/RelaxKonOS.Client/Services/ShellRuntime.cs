@@ -489,7 +489,7 @@ internal sealed class DesktopShellStateAdapter : IDisposable
     }
 
     private static ShellApplicationAvailability? ToAvailability(AppEntryViewModel app) => app.HasAvailabilityBadge
-        ? new(app.AvailabilityState!, app.AvailabilityText.Resolve(), app.IsReady) : null;
+        ? new ShellApplicationAvailability(app.AvailabilityState!, app.AvailabilityText.Resolve(), app.IsReady) : null;
 
     private ShellDesktopEntry? ToEntry(object item) => item switch
     {

@@ -35,8 +35,8 @@ public abstract class InstallationService<T> : IInstallationService where T : cl
     public virtual bool CooperativeCancel => false;
     public virtual Task RequestCancelAsync(InstallationOperationDto operation, CancellationToken ct) => Task.CompletedTask;
     protected static InstallationRecovery Recovery(bool healthy) => healthy
-        ? new(InstallationOperationState.Succeeded)
-        : new(InstallationOperationState.Interrupted, InstallationProblemCodes.Interrupted);
+        ? new InstallationRecovery(InstallationOperationState.Succeeded)
+        : new InstallationRecovery(InstallationOperationState.Interrupted, InstallationProblemCodes.Interrupted);
     protected static void Check(bool success, string? code)
     {
         if (!success) throw new InstallationException(string.IsNullOrEmpty(code) ? InstallationProblemCodes.Failed : code);
@@ -109,10 +109,10 @@ public sealed class SmbInstallationService(IFileServiceManager manager,
             return;
         }
         Check((await manager.GetCapabilitiesAsync(ct)).InstallSupported, "smb.install_not_supported");
-        await progress.ReportAsync(new(InstallationStage.Installing, Cancellable: false), ct);
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.Installing, Cancellable: false), ct);
         var result = await manager.InstallAsync(CancellationToken.None);
         Check(result.Succeeded, result.ProblemCode);
-        await progress.ReportAsync(new(InstallationStage.HealthChecking));
+        await progress.ReportAsync(new InstallationProgress(InstallationStage.HealthChecking));
         if (kind != InstallationOperationKind.Uninstall) Check(Healthy(await manager.GetStatusAsync(CancellationToken.None)), "smb.install_verification_failed");
     }
     private static bool Healthy(FileServiceStatusDto status) => status.State is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped

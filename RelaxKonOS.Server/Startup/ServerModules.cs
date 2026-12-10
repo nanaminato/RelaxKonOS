@@ -212,14 +212,14 @@ internal sealed partial class ServerModules
                     var installed = module as IInstalledModuleInfo;
                     var quarantined = installed?.TrustState == "quarantined";
                     var blocked = QuarantinedDependencies.Contains(module.Id);
-                    modules.Add(new(module.Id, enabled.Contains(module.Id), installed is not null, installed?.InstalledVersion,
+                    modules.Add(new ServerModuleHealthModuleDto(module.Id, enabled.Contains(module.Id), installed is not null, installed?.InstalledVersion,
                         installed?.SourceId, quarantined ? "quarantined" : blocked ? "blocked" : "host",
                         quarantined ? "module-package-quarantined" : blocked ? "module-package-dependency-quarantined" : null));
                     break;
                 }
             }
         }
-        return new(modules.All(module => module.Status is "host" or "loaded" or "healthy"), DateTimeOffset.UtcNow, modules);
+        return new ServerModuleHealthPageDto(modules.All(module => module.Status is "host" or "loaded" or "healthy"), DateTimeOffset.UtcNow, modules);
     }
 
     /// <summary>One line for the startup log: operators must be able to see the effective set.</summary>

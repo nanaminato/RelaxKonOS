@@ -117,7 +117,7 @@ internal static class MihomoManagedConfiguration
     {
         var root = Parse(yaml);
         var node = MihomoYaml.Get(root, "tun");
-        if (node is null) return new(false, []);
+        if (node is null) return new MihomoTunActivation(false, []);
         if (node is not YamlMappingNode tun) throw new ArgumentException("Invalid TUN configuration.");
         var enable = MihomoYaml.Scalar(MihomoYaml.Get(tun, "enable"));
         if (enable is not null && !bool.TryParse(enable, out _)) throw new ArgumentException("Invalid TUN flag.");
@@ -126,7 +126,7 @@ internal static class MihomoManagedConfiguration
         var routes = excluded is YamlSequenceNode list
             ? list.Children.Select(child => MihomoYaml.Scalar(child) ?? throw new ArgumentException("Invalid route exclusion.")).ToArray()
             : [];
-        return new(enable is not null && bool.Parse(enable), routes);
+        return new MihomoTunActivation(enable is not null && bool.Parse(enable), routes);
     }
     /// <summary>
     /// Managed Mihomo always uses the versioned GEO files staged in its <c>-d</c> directory.

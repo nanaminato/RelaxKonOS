@@ -19,7 +19,7 @@ public sealed class PostgreSqlBackupScheduleHost(IPrivilegedOperationTransport h
     public async Task<PostgreSqlBackupSlot?> ReadDueSlotAsync(CancellationToken cancellationToken)
     {
         var due = await ReadDueScheduleAsync(cancellationToken);
-        return due is { } current ? new(current.Instance, current.Schedule.Id, current.Schedule.NextDueAt) : null;
+        return due is { } current ? new PostgreSqlBackupSlot(current.Instance, current.Schedule.Id, current.Schedule.NextDueAt) : null;
     }
 
     private async Task<(Guid Instance, PostgreSqlBackupSchedule Schedule)?> ReadDueScheduleAsync(
@@ -28,7 +28,7 @@ public sealed class PostgreSqlBackupScheduleHost(IPrivilegedOperationTransport h
         try
         {
             var state = PostgreSqlComponentAdapter.Decode(await helper.ExecuteAsync(
-                new(PrivilegedOperationKind.PostgreSqlBackupScheduleQuery), cancellationToken));
+                new PrivilegedOperationRequest(PrivilegedOperationKind.PostgreSqlBackupScheduleQuery), cancellationToken));
             if (!state.Supported || state.PendingOperationId is not null || state.InstanceId is not { } instance
                 || state.BackupSchedule is not { Enabled: true } schedule
                 || schedule.NextDueAt > (time ?? TimeProvider.System).GetUtcNow())

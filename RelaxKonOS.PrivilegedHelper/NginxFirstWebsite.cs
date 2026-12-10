@@ -16,7 +16,7 @@ public static partial class PrivilegedOperationExecutor
         var configuration = await RunFixedCommandWithOutputAsync("/usr/sbin/nginx", ["-T"], "Nginx configuration could not be inspected");
         if (!configuration.Success || configuration.OutputBase64 is null) return UnknownReload();
         var dump = Encoding.UTF8.GetString(Convert.FromBase64String(configuration.OutputBase64));
-        return HasOnlyExplicitNonWebListeners(dump) ? new(true)
+        return HasOnlyExplicitNonWebListeners(dump) ? new PrivilegedOperationResult(true)
             : Fail(73, PrivilegedProblemCode.ResourceNotAllowed, "The existing Nginx listeners could not be excluded");
     }
 

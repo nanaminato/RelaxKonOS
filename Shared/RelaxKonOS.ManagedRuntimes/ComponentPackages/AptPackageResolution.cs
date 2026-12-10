@@ -68,7 +68,7 @@ public static class AptPackageResolution
             if (repository.Success)
             {
                 if (pendingVersion is not null)
-                    repositories.Add(new(pendingVersion, pendingPriority, repository.Groups["uri"].Value,
+                    repositories.Add(new AptRepositoryLine(pendingVersion, pendingPriority, repository.Groups["uri"].Value,
                         repository.Groups["suite"].Value, repository.Groups["area"].Value, repository.Groups["arch"].Value));
                 continue;
             }
@@ -78,7 +78,7 @@ public static class AptPackageResolution
             pendingPriority = long.Parse(version.Groups["priority"].Value, CultureInfo.InvariantCulture);
         }
         if (!seenHeader) return false;
-        policy = new(packageName, installed, candidate, repositories);
+        policy = new AptPolicy(packageName, installed, candidate, repositories);
         return true;
     }
 
@@ -122,13 +122,13 @@ public static class AptPackageResolution
                 && name.Contains("_" + version + "_", StringComparison.Ordinal)
                 && long.TryParse(match.Groups["size"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var bytes))
             {
-                main = new(name, uri, bytes, sha, md5);
+                main = new AptUriLine(name, uri, bytes, sha, md5);
                 continue;
             }
             if (!long.TryParse(match.Groups["size"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var dependencyBytes)
                 || dependencyBytes is <= 0 or > 512L * 1024 * 1024)
                 return false;
-            rest.Add(new(name, uri, dependencyBytes, sha, md5));
+            rest.Add(new AptUriLine(name, uri, dependencyBytes, sha, md5));
             if (rest.Count > 64) return false;
         }
         others = rest;
@@ -163,7 +163,7 @@ public static class AptPackageResolution
                 || item.Bytes is <= 0 or > 512L * 1024 * 1024 || !item.HasDigest))
         { problemCode = ComponentProblemCodes.PackageUnresolved; return false; }
         var alsoInstalls = dependencies.Select(item => new ComponentPackageArtifact(item.FileName, item.Uri, item.Bytes, item.Sha256, item.Md5)).ToArray();
-        target = new(policy.PackageName, version, repository.Architecture,
+        target = new ComponentPackageTarget(policy.PackageName, version, repository.Architecture,
             RepositoryId(repository), repository.BaseUri, repository.Suite, repository.Area,
             main.Uri, main.Sha256, main.Bytes, alsoInstalls, main.Md5);
         if (!IsUsableExpectation(target)) { target = null; problemCode = ComponentProblemCodes.PackageUnresolved; return false; }

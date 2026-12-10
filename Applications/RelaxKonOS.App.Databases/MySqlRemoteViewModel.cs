@@ -53,7 +53,7 @@ public sealed partial class MySqlViewModel
                 Notice = DatabaseStatus.Key("database.remote_request_invalid");
                 return;
             }
-            policy = new(id, RemoteListenAddress.Trim(), RemoteSourceAddress.Trim(), account.Database, account.User, account.Grant,
+            policy = new MySqlRemotePolicy(id, RemoteListenAddress.Trim(), RemoteSourceAddress.Trim(), account.Database, account.User, account.Grant,
                 RemoteServerName.Trim(), certificate.Id, fingerprint);
             if (!policy.Valid)
             {
@@ -65,7 +65,7 @@ public sealed partial class MySqlViewModel
         try
         {
             if (ConfirmRemoteAsync is null || !await ConfirmRemoteAsync() || invalid || !connection.IsCurrent) return;
-            submission = new(true, MySqlAction.ConfigureRemote, state.Revision, Remote: new(id, policy));
+            submission = new MySqlRequest(true, MySqlAction.ConfigureRemote, state.Revision, Remote: new MySqlRemoteChange(id, policy));
             submissionTask = RemoteInstallation;
             await SendAsync();
         }

@@ -18,13 +18,13 @@ public sealed class ObservationHubFilter(ICorrelationContextAccessor accessor, I
         try
         {
             var result = await next(invocationContext);
-            events.Write(new(ObservabilityEventCatalog.RequestCompleted, ObservabilitySeverity.Debug, ObservabilityOutcome.Succeeded,
+            events.Write(new ObservabilityEvent(ObservabilityEventCatalog.RequestCompleted, ObservabilitySeverity.Debug, ObservabilityOutcome.Succeeded,
                 "server", "SignalR invocation completed.", DurationMs: timer.ElapsedMilliseconds));
             return result;
         }
         catch
         {
-            events.Write(new(ObservabilityEventCatalog.RequestUnhandledException, ObservabilitySeverity.Error, ObservabilityOutcome.Failed,
+            events.Write(new ObservabilityEvent(ObservabilityEventCatalog.RequestUnhandledException, ObservabilitySeverity.Error, ObservabilityOutcome.Failed,
                 "server", "SignalR invocation failed.", "signalr.invocation_failed", DurationMs: timer.ElapsedMilliseconds));
             throw;
         }
