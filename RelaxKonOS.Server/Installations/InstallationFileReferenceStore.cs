@@ -14,8 +14,8 @@ public sealed class InstallationFileReferenceStore(IHostEnvironment environment,
     // Every currently supported managed runtime has a 128 MiB archive limit. Keep the shared
     // transport cap at that boundary so a malformed upload cannot consume host disk first.
     public const long MaximumUploadedPackageBytes = 128L * 1024 * 1024;
-    private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
-    private readonly string uploadRoot = Path.Combine(environment.ContentRootPath, "data", "installation-packages");
+    private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly string _uploadRoot = Path.Combine(environment.ContentRootPath, "data", "installation-packages");
 
     public InstallationFileReferenceDto Create(InstallationServiceId service, string actor, string path)
     {
@@ -24,7 +24,7 @@ public sealed class InstallationFileReferenceStore(IHostEnvironment environment,
             throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 400);
         var id = Guid.NewGuid().ToString("N");
         var expires = DateTimeOffset.UtcNow.Add(Lifetime);
-        entries[id] = new Entry(service, InstallationOperationStore.Reference(actor), fullPath, info.Name, info.Length, expires, null);
+        _entries[id] = new Entry(service, InstallationOperationStore.Reference(actor), fullPath, info.Name, info.Length, expires, null);
         return new InstallationFileReferenceDto(id, info.Name, info.Length, expires);
     }
 
@@ -39,7 +39,7 @@ public sealed class InstallationFileReferenceStore(IHostEnvironment environment,
         }
         var id = Guid.NewGuid().ToString("N");
         var expires = DateTimeOffset.UtcNow.Add(Lifetime);
-        entries[id] = new Entry(service, InstallationOperationStore.Reference(actor), fullPath, Path.GetFileName(fileName), info.Length, expires, cleanup);
+        _entries[id] = new Entry(service, InstallationOperationStore.Reference(actor), fullPath, Path.GetFileName(fileName), info.Length, expires, cleanup);
         return new InstallationFileReferenceDto(id, Path.GetFileName(fileName), info.Length, expires);
     }
 
@@ -56,9 +56,9 @@ public sealed class InstallationFileReferenceStore(IHostEnvironment environment,
         if (string.IsNullOrWhiteSpace(safeFileName) || safeFileName.Length > 128 || declaredLength is > MaximumUploadedPackageBytes)
             throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 400);
 
-        Directory.CreateDirectory(uploadRoot);
+        Directory.CreateDirectory(_uploadRoot);
         var id = Guid.NewGuid().ToString("N");
-        var destination = Path.Combine(uploadRoot, id + ".package");
+        var destination = Path.Combine(_uploadRoot, id + ".package");
         try
         {
             await using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920,
@@ -90,7 +90,7 @@ public sealed class InstallationFileReferenceStore(IHostEnvironment environment,
     public InstallationFileSource Open(InstallationServiceId service, string actor, string id)
     {
         PurgeExpired();
-        if (string.IsNullOrWhiteSpace(id) || !entries.TryRemove(id, out var entry))
+        if (string.IsNullOrWhiteSpace(id) || !_entries.TryRemove(id, out var entry))
         {
             throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 409);
         }
@@ -115,8 +115,8 @@ public sealed class InstallationFileReferenceStore(IHostEnvironment environment,
     private void PurgeExpired()
     {
         var now = DateTimeOffset.UtcNow;
-        foreach (var pair in entries.Where(pair => pair.Value.ExpiresAt <= now))
-            if (entries.TryRemove(pair.Key, out var entry)) entry.Cleanup?.Invoke();
+        foreach (var pair in _entries.Where(pair => pair.Value.ExpiresAt <= now))
+            if (_entries.TryRemove(pair.Key, out var entry)) entry.Cleanup?.Invoke();
     }
 
     private void DeleteStaged(string path)

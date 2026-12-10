@@ -15,23 +15,23 @@ public sealed class DockerImageMirrorClient(HttpClient http, IAuthSession sessio
         using var request = CreateRequest(HttpMethod.Get, ImageMirrorApiRoutes.Target.Replace("{target}", "docker"));
         using var response = await http.SendAsync(request, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<IReadOnlyList<ImageMirrorDto>>(RelaxKonOSJsonOptions.Default, cancellationToken) ?? [];
+        return await response.Content.ReadFromJsonAsync<IReadOnlyList<ImageMirrorDto>>(RelaxKonOsJsonOptions.Default, cancellationToken) ?? [];
     }
 
     public async Task<ImageMirrorDto> CreateAsync(CreateImageMirrorRequest body, CancellationToken cancellationToken = default)
     {
         using var request = CreateRequest(HttpMethod.Post, ImageMirrorApiRoutes.Target.Replace("{target}", "docker"));
-        request.Content = JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default);
+        request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<ImageMirrorDto>(RelaxKonOSJsonOptions.Default, cancellationToken)
+        return await response.Content.ReadFromJsonAsync<ImageMirrorDto>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException("The server returned an empty image mirror.");
     }
 
     public async Task SelectAsync(Guid? mirrorId, CancellationToken cancellationToken = default)
     {
         using var request = CreateRequest(HttpMethod.Put, ImageMirrorApiRoutes.Selection.Replace("{target}", "docker"));
-        request.Content = JsonContent.Create(new SelectImageMirrorRequest(mirrorId), options: RelaxKonOSJsonOptions.Default);
+        request.Content = JsonContent.Create(new SelectImageMirrorRequest(mirrorId), options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
     }

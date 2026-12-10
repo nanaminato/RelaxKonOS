@@ -39,7 +39,7 @@ public sealed class ServerCenterDeploymentClient(IServerCenterSshTransport trans
         if (request.SchemaVersion != ServerDeploymentProtocol.Version || request.OperationId == Guid.Empty)
             throw new ArgumentException("The deployment request is invalid.", nameof(request));
 
-        var requestBytes = JsonSerializer.SerializeToUtf8Bytes(request, RelaxKonOSJsonOptions.Default);
+        var requestBytes = JsonSerializer.SerializeToUtf8Bytes(request, RelaxKonOsJsonOptions.Default);
         if (!ServerDeploymentRequestWireValidation.IsStrictRequest(requestBytes))
             throw new ArgumentException("The deployment request is not a strict wire request.", nameof(request));
 

@@ -44,7 +44,7 @@ public sealed partial class ExplorerViewModel
         {
             bool navigated;
             try { navigated = await NavigateToAsyncCore(tab.Path, tabSwitch: true); }
-            catch (RelaxKonOSAuthException ex) when (tab.Path is not null && ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
+            catch (RelaxKonOsAuthException ex) when (tab.Path is not null && ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
             {
                 if (RequestFileElevationAsync is null || !await RequestFileElevationAsync(tab.Path, FileElevationCapability.Read)) return false;
                 navigated = await NavigateToAsyncCore(tab.Path, tabSwitch: true);

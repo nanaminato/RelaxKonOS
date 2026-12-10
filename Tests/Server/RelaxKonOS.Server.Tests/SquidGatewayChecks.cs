@@ -250,7 +250,7 @@ internal static class SquidGatewayChecks
             Check(policy.Any(item => item.Policy == (isStatus ? "ProxyRead" : "ProxyManage")), "Gateway endpoint has an incorrect authorization boundary.");
         }
         var invalidPreview = await InvokeAsync(GatewayProxyRoutes.Preview, new SquidConfiguration { Port = 1 });
-        Check(invalidPreview.Status == 200 && !JsonSerializer.Deserialize<SquidConfigurationPreview>(invalidPreview.Body, RelaxKonOSJsonOptions.Default)!.Valid,
+        Check(invalidPreview.Status == 200 && !JsonSerializer.Deserialize<SquidConfigurationPreview>(invalidPreview.Body, RelaxKonOsJsonOptions.Default)!.Valid,
             "Invalid previews must retain their structured HTTP 200 outcome for both clients.");
         helper.Result = new(false, Error: "squid.configuration.parse_failed", OutputBase64: Convert.ToBase64String(Encoding.UTF8.GetBytes("native parse error")));
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -269,14 +269,14 @@ internal static class SquidGatewayChecks
         helper.AwaitReply = null;
         Check(coordinator.Describe(ServerModules.ProxyId) is { ActiveLeases: 0 },
             "Squid native validation must release the management lease after the response and scope cleanup.");
-        Check(native.Status == 200 && JsonSerializer.Deserialize<SquidNativeValidation>(native.Body, RelaxKonOSJsonOptions.Default) is { Valid: false, Diagnostics: "native parse error" },
+        Check(native.Status == 200 && JsonSerializer.Deserialize<SquidNativeValidation>(native.Body, RelaxKonOsJsonOptions.Default) is { Valid: false, Diagnostics: "native parse error" },
             "Native parse failure must preserve structured diagnostics for client editors.");
         helper.Result = new(true);
         var request = new ApplySquidConfigurationRequest(new SquidConfiguration());
         Check((await InvokeAsync(GatewayProxyRoutes.Apply, request)).Status == 400, "Mutations require a request key.");
         var first = await InvokeAsync(GatewayProxyRoutes.Apply, request, "same-key");
         var second = await InvokeAsync(GatewayProxyRoutes.Apply, request, "same-key");
-        var accepted = JsonSerializer.Deserialize<ProxyOperationAcceptedDto>(first.Body, RelaxKonOSJsonOptions.Default)!;
+        var accepted = JsonSerializer.Deserialize<ProxyOperationAcceptedDto>(first.Body, RelaxKonOsJsonOptions.Default)!;
         Check(first.Status == 202 && second.Status == 202 && first.Body == second.Body, "Replaying a request key must return the original operation.");
         var changed = await InvokeAsync(GatewayProxyRoutes.Apply, request with { AdoptExistingConfiguration = true }, "same-key");
         Check(changed.Status == 400 && changed.Body.Contains(ProxyProblemCodes.IdempotencyConflict),
@@ -296,7 +296,7 @@ internal static class SquidGatewayChecks
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(SquidConfigurationRenderer.Preview(request.Configuration).Configuration!))).ToLowerInvariant();
         helper.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new SquidStatus(true, true, false, false, true, hash, true))));
         var read = await InvokeAsync(GatewayProxyRoutes.Configuration, null);
-        Check(read.Status == 200 && JsonSerializer.Deserialize<SquidConfigurationSnapshot>(read.Body, RelaxKonOSJsonOptions.Default) is { MatchesPublishedConfiguration: true, State.DesiredRevision: 1 },
+        Check(read.Status == 200 && JsonSerializer.Deserialize<SquidConfigurationSnapshot>(read.Body, RelaxKonOsJsonOptions.Default) is { MatchesPublishedConfiguration: true, State.DesiredRevision: 1 },
             "Configuration reads must expose the queued publication receipt and matching disk state.");
         helper.Result = new(true);
         var accountRequest = new SquidAccountMutation(SquidAccountAction.Create, "test-proxy", "test-only-Password!92");
@@ -312,7 +312,7 @@ internal static class SquidGatewayChecks
             "A different password under the original key must conflict without a second mutation.");
         Check(created.Status == 202 && created.Body == replayAccount.Body && !created.Body.Contains(accountRequest.Password!),
             "Account retries return one operation without echoing the secret.");
-        var accountId = JsonSerializer.Deserialize<ProxyOperationAcceptedDto>(created.Body, RelaxKonOSJsonOptions.Default)!.OperationId;
+        var accountId = JsonSerializer.Deserialize<ProxyOperationAcceptedDto>(created.Body, RelaxKonOsJsonOptions.Default)!.OperationId;
         for (var attempt = 0; attempt < 200; attempt++)
         {
             operation = await operations.GetAsync(accountId, default);
@@ -337,7 +337,7 @@ internal static class SquidGatewayChecks
             context.Request.Path = route;
             if (body is not null)
             {
-                var bytes = JsonSerializer.SerializeToUtf8Bytes(body, RelaxKonOSJsonOptions.Default);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(body, RelaxKonOsJsonOptions.Default);
                 context.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>(new SquidBodyDetection());
                 context.Request.Body = new MemoryStream(bytes); context.Request.ContentLength = bytes.Length; context.Request.ContentType = "application/json";
             }

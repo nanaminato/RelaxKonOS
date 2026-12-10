@@ -26,7 +26,7 @@ internal static class ModulePackageStartupGuard
         try
         {
             var bytes = JsonSerializer.SerializeToUtf8Bytes(new Marker(1, processGeneration, DateTimeOffset.UtcNow),
-                RelaxKonOSJsonOptions.Default);
+                RelaxKonOsJsonOptions.Default);
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                        4096, FileOptions.WriteThrough))
             {

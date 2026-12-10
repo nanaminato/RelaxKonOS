@@ -36,7 +36,7 @@ internal static class ModuleMaintenanceCommand
             if (args[1] == "diagnose")
             {
                 if (values.Count != 1) throw new ModuleManagementException("module-maintenance-command-invalid", 400);
-                Console.WriteLine(JsonSerializer.Serialize(ModuleManagementStore.ReadRecoveryReport(root), RelaxKonOSJsonOptions.Default));
+                Console.WriteLine(JsonSerializer.Serialize(ModuleManagementStore.ReadRecoveryReport(root), RelaxKonOsJsonOptions.Default));
                 return 0;
             }
             if (!AuthMaintenanceCommand.IsAdministrator()) throw new ModuleManagementException("module-local-administrator-required", 403);
@@ -62,7 +62,7 @@ internal static class ModuleMaintenanceCommand
             facts = facts.Select(module => available.Contains(module.Id) ? module with { OrphanedWork = ["module-offline-work-unknown"] } : module).ToArray();
             var operation = RecoverAll(store, serviceId, revision, catalog.EnabledIds.Where(available.Contains).ToHashSet(StringComparer.Ordinal), facts,
                 "local-recovery:" + localIdentity);
-            Console.WriteLine(JsonSerializer.Serialize(operation, RelaxKonOSJsonOptions.Default));
+            Console.WriteLine(JsonSerializer.Serialize(operation, RelaxKonOsJsonOptions.Default));
             return 0;
         }
         catch (Exception exception)

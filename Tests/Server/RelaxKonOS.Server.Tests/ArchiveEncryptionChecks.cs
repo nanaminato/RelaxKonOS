@@ -20,8 +20,8 @@ public static class ArchiveEncryptionChecks
         Check(!credentials.ToString().Contains(credentials.Password), "Credentials redact their string representation");
         var request = new StartFileOperationRequest(Guid.NewGuid(), FileOperationKind.Extract, [new("source", "target")], credentials);
         Check(!request.ToString().Contains(credentials.Password), "Request ToString redacts passwords");
-        var json = JsonSerializer.Serialize(request, RelaxKonOSJsonOptions.Default);
-        Check(JsonSerializer.Deserialize<StartFileOperationRequest>(json, RelaxKonOSJsonOptions.Default)!.Credentials!.Password == credentials.Password,
+        var json = JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default);
+        Check(JsonSerializer.Deserialize<StartFileOperationRequest>(json, RelaxKonOsJsonOptions.Default)!.Credentials!.Password == credentials.Password,
             "Credentials roundtrip through request bodies without whitespace or Unicode loss");
         var source = Path.Combine(root, "encrypted-source"); Directory.CreateDirectory(source);
         Directory.CreateDirectory(Path.Combine(source, "empty"));

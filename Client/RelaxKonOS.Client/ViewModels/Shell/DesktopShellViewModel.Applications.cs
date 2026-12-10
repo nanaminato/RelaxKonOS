@@ -157,7 +157,7 @@ public partial class DesktopShellViewModel
     private void ShowDesktopAppDetails(AppEntryViewModel? app)
     {
         if (app is not null)
-            _applications.Activate(new AppActivationRequest(RelaxKonOSActivationUris.SettingsAppPermissions(app.Id)));
+            _applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.SettingsAppPermissions(app.Id)));
     }
 
     [RelayCommand]
@@ -175,7 +175,7 @@ public partial class DesktopShellViewModel
     /// <summary>Opens Settings directly on its Personalization page.</summary>
     [RelayCommand]
     private void OpenPersonalization() =>
-        _applications.Activate(new AppActivationRequest(RelaxKonOSActivationUris.SettingsPersonalization));
+        _applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.SettingsPersonalization));
 
     [RelayCommand]
     private void OpenTaskManager() => LaunchApplication("relaxkonos.taskmanager");
@@ -213,7 +213,7 @@ public partial class DesktopShellViewModel
             if (generation != _shortcutLoadGeneration || _sshDesktop.IsConnected) return;
             DesktopShortcuts.Clear();
             foreach (var shortcut in shortcuts.Where(item =>
-                item.Kind != RelaxKonOSShortcutKind.Application ||
+                item.Kind != RelaxKonOsShortcutKind.Application ||
                 item.Target is not ("relaxkonos.server-center" or "relaxkonos.ssh-files")))
                 DesktopShortcuts.Add(new ShortcutEntryViewModel(shortcut, _shortcutRouter));
             RefreshDesktopItems();

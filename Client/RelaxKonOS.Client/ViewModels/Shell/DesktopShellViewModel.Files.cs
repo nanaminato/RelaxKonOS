@@ -30,7 +30,7 @@ public partial class DesktopShellViewModel
     private void OpenDesktopFolder()
     {
         if (!string.IsNullOrWhiteSpace(_desktopPath))
-            _applications.Activate(new AppActivationRequest(RelaxKonOSActivationUris.ExplorerPath(_desktopPath)));
+            _applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.ExplorerPath(_desktopPath)));
     }
 
     [RelayCommand]
@@ -94,7 +94,7 @@ public partial class DesktopShellViewModel
 
         if (item.IsDirectory)
         {
-            var folderResult = _applications.Activate(new AppActivationRequest(RelaxKonOSActivationUris.ExplorerPath(item.Entry.Path)));
+            var folderResult = _applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.ExplorerPath(item.Entry.Path)));
             RecordDesktopFileMenuDiagnostic($"folder open result: entry={item.DisplayName}, result={folderResult.Status}, target={folderResult.TargetAppId?.Value ?? "<none>"}.");
             return;
         }
@@ -140,7 +140,7 @@ public partial class DesktopShellViewModel
         }
         if (opener is not null)
         {
-            var result = _applications.Activate(new AppActivationRequest(RelaxKonOSActivationUris.OpenFile(opener.Value, item.Entry.Path)));
+            var result = _applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.OpenFile(opener.Value, item.Entry.Path)));
             RecordDesktopFileMenuDiagnostic($"file open result: entry={item.DisplayName}, result={result.Status}, target={result.TargetAppId?.Value ?? "<none>"}.");
             return;
         }
@@ -233,7 +233,7 @@ public partial class DesktopShellViewModel
                 ? new AppActivationResult(AppActivationStatus.Activated, appId)
                 : new AppActivationResult(AppActivationStatus.Unavailable, appId))
             : _applications.Activate(new AppActivationRequest(
-                RelaxKonOSActivationUris.OpenFile(appId, item.Entry.Path)));
+                RelaxKonOsActivationUris.OpenFile(appId, item.Entry.Path)));
         RecordDesktopFileMenuDiagnostic($"open-with result: entry={item.DisplayName}, app={selectedApplication}, textFallback={isTextFallbackChoice}, result={result.Status}.");
     }
 
@@ -302,7 +302,7 @@ public partial class DesktopShellViewModel
         if (item is null) return;
         var path = item.IsDirectory ? item.Entry.Path : Path.GetDirectoryName(item.Entry.Path);
         if (!string.IsNullOrWhiteSpace(path))
-            _applications.Activate(new AppActivationRequest(RelaxKonOSActivationUris.ExplorerPath(path)));
+            _applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.ExplorerPath(path)));
     }
 
     private string? _desktopPath;

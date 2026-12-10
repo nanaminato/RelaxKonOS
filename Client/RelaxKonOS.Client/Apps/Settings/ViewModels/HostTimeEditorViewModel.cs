@@ -197,7 +197,7 @@ public sealed partial class HostTimeEditorViewModel : ObservableObject, IDisposa
         catch (Exception error)
         {
             if (lifetime != _lifetime || _disposed) return;
-            ProblemCode = error is RelaxKonOSAuthException auth ? $"{auth.Status} · {auth.Type} · {auth.Title}" : error.Message;
+            ProblemCode = error is RelaxKonOsAuthException auth ? $"{auth.Status} · {auth.Type} · {auth.Title}" : error.Message;
             SetStatus(_submitted ? "settings.host_time.outcome_unknown" : "settings.host_time.failed");
             await ReportProblemAsync();
         }

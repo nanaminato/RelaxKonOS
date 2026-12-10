@@ -91,7 +91,7 @@ internal static class WindowsEnvironmentOperations
                 if (values.Count > 4096) throw new InvalidDataException("settings.environment.snapshot_too_large");
             }
         }
-        var canonical = JsonSerializer.Serialize(new { target, values }, RelaxKonOSJsonOptions.Default);
+        var canonical = JsonSerializer.Serialize(new { target, values }, RelaxKonOsJsonOptions.Default);
         if (canonical.Length > 1024 * 1024) throw new InvalidDataException("settings.environment.snapshot_too_large");
         return new PrivilegedEnvironmentState(target, SettingsRevisions.Hash(canonical), "windows-registry", values);
     }

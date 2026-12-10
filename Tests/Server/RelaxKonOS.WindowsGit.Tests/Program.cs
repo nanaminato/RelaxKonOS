@@ -64,7 +64,7 @@ if (args.Length == 4 && args[0] == "--s4u")
     var response = await WindowsUserExecutionExecutor.ExecuteAsync(new(identity, UserExecutionOperationKind.GitExecute,
         Path: identity.HomeDirectory, GitArguments: ["--version"], OperationId: Guid.NewGuid()), default);
     Check(response.Success, $"LocalSystem/S4U dispatch succeeds: {response.ProblemCode}");
-    var result = JsonSerializer.Deserialize<WindowsUserGit.Result>(Convert.FromBase64String(response.OutputBase64!), RelaxKonOSJsonOptions.Default)!;
+    var result = JsonSerializer.Deserialize<WindowsUserGit.Result>(Convert.FromBase64String(response.OutputBase64!), RelaxKonOsJsonOptions.Default)!;
     Check(result.Success && result.Output.StartsWith("git version"), "S4U Git returns a real version result");
     Console.WriteLine($"Windows Git S4U checks passed: {count}.");
     return;

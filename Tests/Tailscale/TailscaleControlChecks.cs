@@ -62,7 +62,7 @@ internal static class TailscaleControlChecks
             var request = Request();
             var prepared = await coordinator.PrepareAsync(principal, request, default);
             var persisted = journal.Read(request.OperationId)!;
-            Check(JsonSerializer.SerializeToUtf8Bytes(persisted, RelaxKonOSJsonOptions.Default)
+            Check(JsonSerializer.SerializeToUtf8Bytes(persisted, RelaxKonOsJsonOptions.Default)
                 .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(persisted, TailscaleJournalJsonContext.Format.StoredTailscaleOperation)));
             Check(prepared.State == TailscaleOperationState.Prepared && host.Executions == 0);
             Check(await coordinator.PrepareAsync(principal, request, default) == prepared);

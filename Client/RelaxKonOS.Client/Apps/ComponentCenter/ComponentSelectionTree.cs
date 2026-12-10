@@ -33,20 +33,20 @@ public partial class ComponentTreeNode : ObservableObject, IComponentCenterTreeI
     public ObservableCollection<ComponentTreeNode> VisibleChildren { get; } = [];
     public bool IsGroup => Children.Count != 0;
     public Action<ComponentTreeNode, bool>? SelectionRequested { get; set; }
-    [ObservableProperty] private bool? isChecked = false;
-    [ObservableProperty] private LocalizedStatus status = LocalizedStatus.Literal("");
-    [ObservableProperty] private string version = "";
-    [ObservableProperty] private bool canSelect = true;
+    [ObservableProperty] private bool? _isChecked = false;
+    [ObservableProperty] private LocalizedStatus _status = LocalizedStatus.Literal("");
+    [ObservableProperty] private string _version = "";
+    [ObservableProperty] private bool _canSelect = true;
     /// <summary>Component rows carry the measured state; category and workload rows stay plain.</summary>
-    [ObservableProperty] private bool showStatus;
-    [ObservableProperty] private bool showVersion;
+    [ObservableProperty] private bool _showStatus;
+    [ObservableProperty] private bool _showVersion;
     /// <summary>Exactly one tone is visible, so the badge never mixes two host facts.</summary>
-    [ObservableProperty] private bool statusOk;
-    [ObservableProperty] private bool statusWarning;
-    [ObservableProperty] private bool statusDanger;
-    [ObservableProperty] private bool statusIdle = true;
+    [ObservableProperty] private bool _statusOk;
+    [ObservableProperty] private bool _statusWarning;
+    [ObservableProperty] private bool _statusDanger;
+    [ObservableProperty] private bool _statusIdle = true;
     /// <summary>True only while a verified catalog release is newer than the measured version.</summary>
-    [ObservableProperty] private bool hasUpdate;
+    [ObservableProperty] private bool _hasUpdate;
     public ComponentTreeNode(string id, LocalizedStatus label, string? componentId = null,
         string? workloadId = null, bool optional = false, bool showRequirement = false)
     { Id = id; Label = label; ComponentId = componentId; WorkloadId = workloadId; IsOptional = optional; ShowRequirement = showRequirement; }

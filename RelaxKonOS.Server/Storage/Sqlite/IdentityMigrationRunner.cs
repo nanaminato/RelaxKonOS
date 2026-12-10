@@ -54,7 +54,7 @@ public static class IdentityMigrationRunner
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(machine)));
     }
 
-    public static void Migrate(RelaxKonOSDbContext db, IIdentityProvider provider)
+    public static void Migrate(RelaxKonOsDbContext db, IIdentityProvider provider)
     {
         var connection = db.Database.GetDbConnection();
         if (connection.State != ConnectionState.Open) connection.Open();
@@ -110,7 +110,7 @@ public static class IdentityMigrationRunner
         tx.Commit();
     }
 
-    private static void MigrateDeviceDisplayNameIndex(RelaxKonOSDbContext db)
+    private static void MigrateDeviceDisplayNameIndex(RelaxKonOsDbContext db)
     {
         // Older databases made this label pair unique. Owner invitations generate a distinct
         // device Id, so identical manufacturer/model labels must be allowed.
@@ -118,7 +118,7 @@ public static class IdentityMigrationRunner
         db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_devices_Name_Platform ON devices(Name, Platform)");
     }
 
-    private static void AddColumn(RelaxKonOSDbContext db, string table, string column, string type)
+    private static void AddColumn(RelaxKonOsDbContext db, string table, string column, string type)
     {
         using var command = db.Database.GetDbConnection().CreateCommand();
         command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();

@@ -30,7 +30,7 @@ internal static class TaskExecutionClientChecks
             calls++; Check(request.RequestUri!.AbsolutePath == path && request.Headers.Authorization?.Parameter == "token", "uses exact route and current bearer token");
             if (path.EndsWith("/recovery", StringComparison.Ordinal) && request.Method == HttpMethod.Post)
             {
-                var recoveryBody = System.Text.Json.JsonSerializer.Deserialize<TaskRecoveryRequest>(request.Content!.ReadAsByteArrayAsync().GetAwaiter().GetResult(), RelaxKonOSJsonOptions.Default)!;
+                var recoveryBody = System.Text.Json.JsonSerializer.Deserialize<TaskRecoveryRequest>(request.Content!.ReadAsByteArrayAsync().GetAwaiter().GetResult(), RelaxKonOsJsonOptions.Default)!;
                 Check(request.Headers.GetValues("Idempotency-Key").Single() == "recover" && recoveryBody.Confirmed
                     && recoveryBody.Action == TaskRecoveryAction.EmergencyStop && recoveryBody.ExpectedRevision == 4,
                     "recovery POST carries explicit action, confirmation, observed revision and stable key");
@@ -57,7 +57,7 @@ internal static class TaskExecutionClientChecks
                     Check(request.Method == HttpMethod.Post && TaskPlanJson.ReadRunRevision(request.Content!.ReadAsByteArrayAsync().GetAwaiter().GetResult()).ExpectedRevision
                         == (path.EndsWith("/recheck-recovery", StringComparison.Ordinal) ? 4 : path.EndsWith("/cancel", StringComparison.Ordinal) ? 3 : 1), "advance/cancel/recovery check sends the caller's exact observed revision");
             }
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(returned, returned.GetType(), options: RelaxKonOSJsonOptions.Default) };
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(returned, returned.GetType(), options: RelaxKonOsJsonOptions.Default) };
         }));
         var client = new TaskExecutionClient(http, session);
         var command = new ApproveTaskPlanRequest { PlanDigest = plan.PlanDigest, Confirmed = true, AdministratorUsername = "administrator", Password = "fixture-secret" };
@@ -180,7 +180,7 @@ internal static class TaskExecutionClientChecks
             try { await client.ReadEvidenceAsync(plan, uncertain, default); throw new Exception("Accepted substituted commit witness"); }
             catch (InvalidDataException) { Check(true, "commit evidence rejects operation, host, future revision and invalid configuration identity"); }
         }
-        var missingMember = JsonSerializer.Serialize(savedEvidence, RelaxKonOSJsonOptions.Default).Replace("\"commitWitness\":null,", "", StringComparison.Ordinal)
+        var missingMember = JsonSerializer.Serialize(savedEvidence, RelaxKonOsJsonOptions.Default).Replace("\"commitWitness\":null,", "", StringComparison.Ordinal)
             .Replace(",\"commitWitness\":null", "", StringComparison.Ordinal);
         using (var oldWire = new HttpClient(new Handler(_ => new(HttpStatusCode.OK) { Content = new StringContent(missingMember) })))
         {
@@ -231,7 +231,7 @@ internal static class TaskExecutionClientChecks
         using var switched = new HttpClient(new Handler(_ =>
         {
             auth.Login = auth.Login with { Id = Guid.NewGuid() };
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(queued, options: RelaxKonOSJsonOptions.Default) };
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(queued, options: RelaxKonOsJsonOptions.Default) };
         }));
         try { await new TaskExecutionClient(switched, session).ReadAsync(plan, queued.RunId, default); throw new Exception("Accepted old-session reply"); }
         catch (InvalidOperationException ex) { Check(ex.Message == "task.session_changed", "session change while awaiting transport discards the reply"); }

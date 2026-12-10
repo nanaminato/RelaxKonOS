@@ -46,29 +46,29 @@ internal sealed class DockerStackOperationStore
     /// the same way.</summary>
     private const int MaximumDiagnosticsLineLength = 512;
 
-    private readonly object gate = new();
-    private readonly string path;
-    private Ledger ledger = new([], []);
-    private bool unavailable;
+    private readonly object _gate = new();
+    private readonly string _path;
+    private Ledger _ledger = new([], []);
+    private bool _unavailable;
 
-    private static readonly JsonSerializerOptions Json = new(RelaxKonOSJsonOptions.Default)
+    private static readonly JsonSerializerOptions Json = new(RelaxKonOsJsonOptions.Default)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
     public DockerStackOperationStore(IHostEnvironment environment, IOptions<DockerComposeOptions> options)
     {
-        path = DockerComposePaths.LedgerPath(environment, options.Value.DataDirectory);
+        _path = DockerComposePaths.LedgerPath(environment, options.Value.DataDirectory);
         try
         {
-            if (!File.Exists(path)) return;
-            ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(path), Json) ?? throw new JsonException();
-            if (ledger.Entries is null || ledger.Audit is null
-                || ledger.Entries.Select(x => x.Operation.OperationId).Distinct().Count() != ledger.Entries.Length
-                || ledger.Entries.Any(x => !Valid(x))
-                || ledger.Audit.Any(x => !Valid(x, ledger.Entries))) throw new JsonException();
+            if (!File.Exists(_path)) return;
+            _ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(_path), Json) ?? throw new JsonException();
+            if (_ledger.Entries is null || _ledger.Audit is null
+                || _ledger.Entries.Select(x => x.Operation.OperationId).Distinct().Count() != _ledger.Entries.Length
+                || _ledger.Entries.Any(x => !Valid(x))
+                || _ledger.Audit.Any(x => !Valid(x, _ledger.Entries))) throw new JsonException();
         }
-        catch { unavailable = true; }
+        catch { _unavailable = true; }
     }
 
     public static bool Active(DockerStackOperationDto operation) =>
@@ -76,17 +76,17 @@ internal sealed class DockerStackOperationStore
 
     public StackOperationEntry[] Read()
     {
-        lock (gate) { EnsureAvailable(); return [.. ledger.Entries]; }
+        lock (_gate) { EnsureAvailable(); return [.. _ledger.Entries]; }
     }
 
     /// <summary>Most recent operations of one project, newest first. The project name is matched
     /// case-sensitively because Compose project names are case-sensitive resource identifiers.</summary>
     public StackOperationEntry[] History(string project, int maximum)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            return [.. ledger.Entries.Where(x => x.Operation.ProjectName == project)
+            return [.. _ledger.Entries.Where(x => x.Operation.ProjectName == project)
                 .OrderByDescending(x => x.Operation.CreatedAt)
                 .Take(Math.Clamp(maximum, 1, 100))];
         }
@@ -110,7 +110,7 @@ internal sealed class DockerStackOperationStore
     /// <summary>Read an existing record for the exact actor and request key without creating work.</summary>
     public StackOperationEntry? FindRequest(string actor, string key)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
             return Find(key, actor);
@@ -121,7 +121,7 @@ internal sealed class DockerStackOperationStore
     /// original operation while the concurrency ceiling happens to be saturated.</summary>
     public StackOperationEntry? FindIdempotent(DockerStackOperationKind kind, string actor, string key, string requestReference)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
             var existing = Find(key, actor);
@@ -140,7 +140,7 @@ internal sealed class DockerStackOperationStore
     public StackOperationEntry Create(string project, DockerStackOperationKind kind, string actor, string key,
         string requestReference, out bool created)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
             var existing = Find(key, actor);
@@ -153,7 +153,7 @@ internal sealed class DockerStackOperationStore
             }
 
             var projectReference = DockerStackValidation.Reference(project);
-            if (ledger.Entries.Any(x => Active(x.Operation) && x.ProjectReference == projectReference))
+            if (_ledger.Entries.Any(x => Active(x.Operation) && x.ProjectReference == projectReference))
                 throw new DockerStackException(DockerStackProblem.OperationConflict);
 
             var entry = new StackOperationEntry(
@@ -163,7 +163,7 @@ internal sealed class DockerStackOperationStore
                 DockerStackValidation.Reference(actor),
                 DockerStackValidation.Reference(DockerStackValidation.Reference(actor) + "\n" + key),
                 requestReference, projectReference, ExecutionPending: false);
-            Commit(new Ledger([.. ledger.Entries, entry], [.. ledger.Audit, Audit(entry, "created")]));
+            Commit(new Ledger([.. _ledger.Entries, entry], [.. _ledger.Audit, Audit(entry, "created")]));
             created = true;
             return entry;
         }
@@ -173,10 +173,10 @@ internal sealed class DockerStackOperationStore
         string eventName, IReadOnlyList<string>? diagnostics = null, bool diagnosticsTruncated = false,
         bool? cleanupPending = null, bool? executionPending = null)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            var before = ledger.Entries.Single(x => x.Operation.OperationId == operationId);
+            var before = _ledger.Entries.Single(x => x.Operation.OperationId == operationId);
             var operation = update(before.Operation);
             var after = before with
             {
@@ -197,8 +197,8 @@ internal sealed class DockerStackOperationStore
                 || after.ExecutionPending != before.ExecutionPending
                 || eventName is "cancel-requested" or "recovered" or "completed" or "failed";
             Commit(new Ledger(
-                [.. ledger.Entries.Select(x => x.Operation.OperationId == operationId ? after : x)],
-                audit ? [.. ledger.Audit, Audit(after, eventName)] : ledger.Audit));
+                [.. _ledger.Entries.Select(x => x.Operation.OperationId == operationId ? after : x)],
+                audit ? [.. _ledger.Audit, Audit(after, eventName)] : _ledger.Audit));
             return after.Operation;
         }
     }
@@ -206,7 +206,7 @@ internal sealed class DockerStackOperationStore
     private StackOperationEntry? Find(string key, string actor)
     {
         var keyReference = DockerStackValidation.Reference(DockerStackValidation.Reference(actor) + "\n" + key);
-        return ledger.Entries.FirstOrDefault(x => x.IdempotencyReference == keyReference);
+        return _ledger.Entries.FirstOrDefault(x => x.IdempotencyReference == keyReference);
     }
 
     /// <summary>A line that sanitizes away entirely is dropped rather than stored blank, and a dropped
@@ -233,19 +233,19 @@ internal sealed class DockerStackOperationStore
         try
         {
             var bounded = Bound(next);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(bounded, Json);
-            using (var stream = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var stream = new FileStream(_path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 stream.Write(bytes);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(path + ".tmp", path, overwrite: true);
-            ledger = bounded;
+            File.Move(_path + ".tmp", _path, overwrite: true);
+            _ledger = bounded;
         }
         catch
         {
-            unavailable = true;
+            _unavailable = true;
             throw new DockerStackException(DockerStackProblem.StoreUnavailable, 503);
         }
     }
@@ -280,7 +280,7 @@ internal sealed class DockerStackOperationStore
 
     private void EnsureAvailable()
     {
-        if (unavailable) throw new DockerStackException(DockerStackProblem.StoreUnavailable, 503);
+        if (_unavailable) throw new DockerStackException(DockerStackProblem.StoreUnavailable, 503);
     }
 
     private static bool Valid(StackOperationEntry entry) => entry.Operation is { } operation

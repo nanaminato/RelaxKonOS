@@ -398,7 +398,7 @@ internal static class DatabaseWorkspaceChecks
             }
             return new(HttpStatusCode.Accepted) { Content = JsonContent.Create(new InstallationOperationDto(Guid.NewGuid(),
                 service, InstallationOperationKind.Configure, InstallationOperationState.Succeeded,
-                InstallationStage.Completed, null, null, DateTimeOffset.UtcNow, null, DateTimeOffset.UtcNow, false), options: RelaxKonOSJsonOptions.Default) };
+                InstallationStage.Completed, null, null, DateTimeOffset.UtcNow, null, DateTimeOffset.UtcNow, false), options: RelaxKonOsJsonOptions.Default) };
         }
     }
     private sealed class Client:IServerPostgreSql

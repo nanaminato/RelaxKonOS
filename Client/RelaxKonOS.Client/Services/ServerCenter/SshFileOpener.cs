@@ -13,7 +13,7 @@ internal sealed class SshFileOpener(ApplicationManager applications, Func<bool> 
     public bool CanOpen(string path) => FindHandler(path) is not null;
 
     public bool Open(string path) => FindHandler(path) is { } handler
-        && applications.Activate(new AppActivationRequest(RelaxKonOSActivationUris.OpenFile(handler, path), Source)).Succeeded;
+        && applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.OpenFile(handler, path), Source)).Succeeded;
 
     private AppId? FindHandler(string path)
     {

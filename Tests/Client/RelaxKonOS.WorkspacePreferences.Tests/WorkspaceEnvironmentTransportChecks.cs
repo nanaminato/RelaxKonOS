@@ -16,7 +16,7 @@ internal static class WorkspaceEnvironmentTransportChecks
         using var http = new HttpClient(new ResponseHandler(request =>
         {
             calls++;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new WorkspaceEnvironmentSnapshot(stub.Workspace.Id, "1", DateTimeOffset.UtcNow, [], EnvironmentPathMode.Append), options: RelaxKonOSJsonOptions.Default) });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new WorkspaceEnvironmentSnapshot(stub.Workspace.Id, "1", DateTimeOffset.UtcNow, [], EnvironmentPathMode.Append), options: RelaxKonOsJsonOptions.Default) });
         }));
         var client = new WorkspaceEnvironmentClient(http, session);
         var target = client.CaptureConnection();
@@ -24,7 +24,7 @@ internal static class WorkspaceEnvironmentTransportChecks
         if (calls != 1) throw new Exception("Workspace read was not dispatched once.");
         stub.OnAcquire = () => stub.Workspace = stub.Workspace with { Id = Guid.NewGuid() };
         try { await client.SaveAsync(target, new("1", new([]), EnvironmentPathMode.Replace)); }
-        catch (RelaxKonOSAuthException error) when (error.Status == 409)
+        catch (RelaxKonOsAuthException error) when (error.Status == 409)
         {
             if (calls != 1) throw new Exception("Workspace change during token acquisition dispatched a stale write.");
             Console.WriteLine("PASS: Workspace environment connection target is rechecked after token acquisition; stale writes are not sent.");

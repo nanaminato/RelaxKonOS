@@ -57,7 +57,7 @@ internal sealed class GuardianPipeServer(GuardianAgentOptions options, WorkloadS
         GuardianAgentResponse response;
         try
         {
-            var request = JsonSerializer.Deserialize<GuardianAgentRequest>(line ?? string.Empty, RelaxKonOSJsonOptions.Default);
+            var request = JsonSerializer.Deserialize<GuardianAgentRequest>(line ?? string.Empty, RelaxKonOsJsonOptions.Default);
             if (request is null || !CryptographicEquals(request.SharedSecret, options.SharedSecret))
             {
                 logger.LogWarning(new EventId(1301, "privileged.transport.rejected"), "Guardian IPC authentication was rejected. CorrelationId={CorrelationId}", Guid.NewGuid());
@@ -83,7 +83,7 @@ internal sealed class GuardianPipeServer(GuardianAgentOptions options, WorkloadS
             }
         }
         catch (JsonException) { response = new GuardianAgentResponse(false, "guardian.ipc_invalid_request"); }
-        await writer.WriteLineAsync(JsonSerializer.Serialize(response, RelaxKonOSJsonOptions.Default));
+        await writer.WriteLineAsync(JsonSerializer.Serialize(response, RelaxKonOsJsonOptions.Default));
     }
 
     private static bool CryptographicEquals(string left, string right)

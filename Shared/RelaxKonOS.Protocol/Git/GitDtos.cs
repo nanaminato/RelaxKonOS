@@ -178,12 +178,16 @@ public sealed record GitBranchCreateRequest(
     [property: JsonPropertyName("resetExisting")] bool ResetExisting = false);
 
 /// <summary>Pull strategy request.</summary>
+/// <remarks>
+/// <para>
+/// <c>Branch</c> — Optional local branch to update without checking it out. When supplied and it is not HEAD, the
+/// server fetches its upstream then advances it only when the update is fast-forward.
+/// </para>
+/// </remarks>
 public sealed record GitPullRequest(
     [property: JsonPropertyName("strategy")] string Strategy = "merge",
     [property: JsonPropertyName("remote")] string? Remote = null,
     [property: JsonPropertyName("refspec")] string? Refspec = null,
-    /// <summary>Optional local branch to update without checking it out. When supplied and it is not
-    /// HEAD, the server fetches its upstream then advances it only when the update is fast-forward.</summary>
     [property: JsonPropertyName("branch")] string? Branch = null,
     [property: JsonPropertyName("credentials")] GitCredentialRequest? Credentials = null);
 
@@ -195,14 +199,23 @@ public sealed record GitCredentialRequest(
     [property: JsonPropertyName("saveCredentials")] bool SaveCredentials = true);
 
 /// <summary>Push options. Credentials are used through a temporary askpass helper rather than command-line arguments.</summary>
+/// <remarks>
+/// <para>
+/// <c>LocalBranch</c> — Local branch to push. Defaults to the checked-out branch.
+/// </para>
+/// <para>
+/// <c>Remote</c> — Remote to push to. Defaults to the selected local branch's push remote/upstream remote.
+/// </para>
+/// <para>
+/// <c>RemoteBranch</c> — Destination branch on <c>Remote</c>. Defaults to the local branch's upstream name, then
+/// its own name.
+/// </para>
+/// </remarks>
 public sealed record GitPushRequest(
     [property: JsonPropertyName("credentials")] GitCredentialRequest? Credentials = null,
     [property: JsonPropertyName("saveCredentials")] bool SaveCredentials = true,
-    /// <summary>Local branch to push. Defaults to the checked-out branch.</summary>
     [property: JsonPropertyName("localBranch")] string? LocalBranch = null,
-    /// <summary>Remote to push to. Defaults to the selected local branch's push remote/upstream remote.</summary>
     [property: JsonPropertyName("remote")] string? Remote = null,
-    /// <summary>Destination branch on <see cref="Remote"/>. Defaults to the local branch's upstream name, then its own name.</summary>
     [property: JsonPropertyName("remoteBranch")] string? RemoteBranch = null);
 
 /// <summary>What a push of <see cref="LocalBranch"/> to <see cref="Remote"/>/<see cref="RemoteBranch"/>

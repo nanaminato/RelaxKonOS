@@ -85,10 +85,10 @@ public sealed class DatabaseModuleHostEntry : IModuleHostEntry, IModuleHostHttp
             if (kind == DatabaseObservationKind.PostgreSqlState && response.IsSuccessStatusCode)
             {
                 var snapshot = await response.Content.ReadFromJsonAsync<PostgreSqlObservationSnapshot>(
-                    RelaxKonOSJsonOptions.Default, http.RequestAborted);
+                    RelaxKonOsJsonOptions.Default, http.RequestAborted);
                 if (snapshot?.State is null)
                     throw new JsonException("Missing PostgreSQL observation state.");
-                await http.Response.WriteAsJsonAsync(snapshot.ToPublicState(), RelaxKonOSJsonOptions.Default, http.RequestAborted);
+                await http.Response.WriteAsJsonAsync(snapshot.ToPublicState(), RelaxKonOsJsonOptions.Default, http.RequestAborted);
                 return;
             }
             http.Response.StatusCode = (int)response.StatusCode;

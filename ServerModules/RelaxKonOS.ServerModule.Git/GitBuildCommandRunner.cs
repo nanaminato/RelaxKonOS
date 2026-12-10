@@ -21,11 +21,11 @@ internal sealed class GitBuildCommandRunner : IGitBuildCommandRunner
         catch (System.ComponentModel.Win32Exception) { throw new GitBuildProblem("git-build.tool-unavailable", 503); }
         var lines = new List<string>();
         var pending = new List<string>();
-        async Task drain(StreamReader reader)
+        async Task Drain(StreamReader reader)
         {
             var buffer = new char[4096];
             var current = new StringBuilder(1024);
-            void emit()
+            void Emit()
             {
                 var line = current.ToString();
                 current.Clear();
@@ -45,14 +45,14 @@ internal sealed class GitBuildCommandRunner : IGitBuildCommandRunner
             while ((count = await reader.ReadAsync(buffer.AsMemory(), limit.Token)) != 0)
                 for (var index = 0; index < count; index++)
                 {
-                    if (buffer[index] == '\n') emit();
+                    if (buffer[index] == '\n') Emit();
                     else if (buffer[index] != '\r' && current.Length < 1024) current.Append(buffer[index]);
                 }
-            if (current.Length != 0) emit();
+            if (current.Length != 0) Emit();
         }
         try
         {
-            await Task.WhenAll(drain(process.StandardOutput), drain(process.StandardError), process.WaitForExitAsync(limit.Token));
+            await Task.WhenAll(Drain(process.StandardOutput), Drain(process.StandardError), process.WaitForExitAsync(limit.Token));
             if (pending.Count != 0) onOutput?.Invoke([.. pending]);
         }
         catch

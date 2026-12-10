@@ -50,7 +50,7 @@ internal static class TailscaleLoginCoordinatorChecks
             var request = Request();
             var prepared = await coordinator.PrepareAsync(principal, request, default);
             var persisted = journal.Read(request.OperationId)!;
-            Check(JsonSerializer.SerializeToUtf8Bytes(persisted, RelaxKonOSJsonOptions.Default)
+            Check(JsonSerializer.SerializeToUtf8Bytes(persisted, RelaxKonOsJsonOptions.Default)
                 .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(persisted, TailscaleJournalJsonContext.Format.StoredTailscaleLoginOperation)));
             Check(prepared.State == TailscaleLoginState.Prepared && prepared.OperationId == request.OperationId
                 && prepared.ExpectedRevision == host.Observation.Revision && host.Observes == observes + 1);

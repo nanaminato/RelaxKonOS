@@ -35,7 +35,7 @@ internal static class DockerResourceChecks
         var bounded = DockerCliEngineService.ContainerLogs("2026-09-30T00:00:01.000000000Z old\n", "2026-09-30T00:00:02.000000000Z " + new string('x', 600), 1);
         TestAssert.Assert(bounded.Lines.Count == 1 && bounded.Lines[0].Length == 512 && bounded.Truncated, "Container log tails and line lengths must be bounded with an explicit truncation flag.");
         var labels = new Dictionary<string, string> { ["com.docker.compose.project"] = "stack" };
-        var networkJson = JsonSerializer.Serialize(new DockerNetworkDetailsDto("abc123", "custom", "bridge", "local", [], labels), RelaxKonOSJsonOptions.Default);
+        var networkJson = JsonSerializer.Serialize(new DockerNetworkDetailsDto("abc123", "custom", "bridge", "local", [], labels), RelaxKonOsJsonOptions.Default);
         using (var json = JsonDocument.Parse(networkJson))
             TestAssert.Assert(json.RootElement.GetProperty("labels").GetProperty("com.docker.compose.project").GetString() == "stack", "Network details lost ownership labels.");
         // This guaranteed-missing executable makes every CLI operation safe on a developer host.

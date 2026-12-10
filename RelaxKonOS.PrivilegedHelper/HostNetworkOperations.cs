@@ -101,7 +101,7 @@ internal static class HostNetworkOperations
                 dhcp, automaticDns, addresses, gateways, dns, revision, supported,
                 supported ? null : OperatingSystem.IsWindows() ? "settings.network.complex_configuration" : "settings.network.read_only_platform"));
         }
-        return new HostNetworkSnapshot(adapters.OrderByDescending(a => a.Connected).ThenBy(a => a.Name).ToArray(),
+        return new HostNetworkSnapshot(adapters.OrderByDescending(a => a.Connected).ThenBy(a => a.Name, StringComparer.CurrentCulture).ToArray(),
             OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : "other");
     }
 

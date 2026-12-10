@@ -28,12 +28,12 @@ public sealed class ApplicationManager : IAppActivationService
 
     /// <summary>Metadata for every registered application (desktop / start menu).</summary>
     public IReadOnlyList<ApplicationInfo> Registered =>
-        _apps.Values.Select(a => a.Manifest.ToInfo()).OrderBy(i => i.DisplayName).ToList();
+        _apps.Values.Select(a => a.Manifest.ToInfo()).OrderBy(i => i.DisplayName, StringComparer.CurrentCulture).ToList();
 
     /// <summary>Applications that explicitly declare one or more supported file rules.</summary>
     public IReadOnlyList<ApplicationInfo> FileOpeners =>
         _apps.Values.Where(a => a is IFileOpenApplication && a.Manifest.SupportsFiles).Select(a => a.Manifest.ToInfo())
-            .OrderBy(i => i.DisplayName).ToList();
+            .OrderBy(i => i.DisplayName, StringComparer.CurrentCulture).ToList();
 
     /// <summary>Applications eligible to open the specified file extension.</summary>
     public IReadOnlyList<ApplicationInfo> FileOpenersForExtension(string extension) =>
@@ -44,7 +44,7 @@ public sealed class ApplicationManager : IAppActivationService
         _apps.Values
             .Where(app => app is IFileOpenApplication && app.Manifest.SupportsFile(path))
             .OrderByDescending(app => app.Manifest.GetFileMatchPriority(path))
-            .ThenBy(app => app.Manifest.DisplayName)
+            .ThenBy(app => app.Manifest.DisplayName, StringComparer.CurrentCulture)
             .Select(app => app.Manifest.ToInfo())
             .ToList();
 
@@ -57,7 +57,7 @@ public sealed class ApplicationManager : IAppActivationService
         _apps.Values
             .Where(app => app is IFileOpenApplication && app.Manifest.SupportsTextFiles)
             .Select(app => app.Manifest.ToInfo())
-            .OrderBy(info => info.DisplayName)
+            .OrderBy(info => info.DisplayName, StringComparer.CurrentCulture)
             .ToList();
 
     /// <summary>
@@ -180,7 +180,7 @@ public sealed class ApplicationManager : IAppActivationService
 
         var terminal = _apps.Values
             .Where(app => app is IOpenTerminalApplication)
-            .OrderBy(app => app.Manifest.DisplayName)
+            .OrderBy(app => app.Manifest.DisplayName, StringComparer.CurrentCulture)
             .FirstOrDefault();
         if (terminal is not IOpenTerminalApplication terminalOpener)
             return false;

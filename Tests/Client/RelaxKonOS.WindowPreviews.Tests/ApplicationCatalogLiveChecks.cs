@@ -26,7 +26,7 @@ internal static class ApplicationCatalogLiveChecks
         var password = Environment.GetEnvironmentVariable("RK_CA_DESKTOP_PASSWORD");
         Check(!string.IsNullOrWhiteSpace(user) && !string.IsNullOrWhiteSpace(password), "Provide the dedicated PAM fixture credentials.");
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
-        var session = new AuthSession(new RelaxKonOSClient(http), null!, null!);
+        var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
         Wait(session.LoginAsync(ServerConnectionIdentityRules.Direct(serverUrl),
             new(user!, password!, ClientPlatformKind.Linux, "ca-desktop-live", "0.1.0"), false, false));
         var client = new RemoteApplicationDeploymentClient(http, session);

@@ -482,7 +482,7 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
                 };
         }
 
-        try { return JsonSerializer.Deserialize<T>(Convert.FromBase64String(response.OutputBase64!), RelaxKonOSJsonOptions.Default)!; }
+        try { return JsonSerializer.Deserialize<T>(Convert.FromBase64String(response.OutputBase64!), RelaxKonOsJsonOptions.Default)!; }
         catch (Exception exception) when (exception is FormatException or JsonException)
         {
             throw new InvalidOperationException("User-execution Helper returned an invalid result.");

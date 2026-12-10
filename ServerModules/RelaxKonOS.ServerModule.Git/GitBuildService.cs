@@ -17,41 +17,41 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
     private static readonly Regex Sha = new("\\A[a-fA-F0-9]{40}\\z", RegexOptions.Compiled);
     private static readonly Regex Ref = new("\\A(refs/(heads|tags)/)?[A-Za-z0-9][A-Za-z0-9._/-]{0,199}\\z", RegexOptions.Compiled);
     private static readonly Regex Builder = new("\\A[a-z][a-z0-9-]{0,39}\\z", RegexOptions.Compiled);
-    private readonly object gate = new();
-    private readonly Dictionary<Guid, CancellationTokenSource> active = new();
-    private readonly string path;
-    private readonly IDataProtector protector;
-    private readonly GitBuildOptions options;
-    private Ledger ledger = new([], []);
-    private bool unavailable;
-    private bool recoveryRequired;
-    private readonly IModuleWorkLeaseSource workLeases;
-    private readonly IGitBuildCommandRunner commands;
-    private readonly ILogger<GitBuildService> logger;
+    private readonly object _gate = new();
+    private readonly Dictionary<Guid, CancellationTokenSource> _active = new();
+    private readonly string _path;
+    private readonly IDataProtector _protector;
+    private readonly GitBuildOptions _options;
+    private Ledger _ledger = new([], []);
+    private bool _unavailable;
+    private bool _recoveryRequired;
+    private readonly IModuleWorkLeaseSource _workLeases;
+    private readonly IGitBuildCommandRunner _commands;
+    private readonly ILogger<GitBuildService> _logger;
 
     public GitBuildService(string contentRootPath, IDataProtectionProvider protection, GitBuildOptions options,
         IModuleWorkLeaseSource workLeases, IGitBuildCommandRunner commands, ILogger<GitBuildService> logger)
     {
-        this.options = options;
-        this.workLeases = workLeases; this.commands = commands; this.logger = logger;
-        path = Path.Combine(contentRootPath, options.RootDirectory, "builds.json");
-        protector = protection.CreateProtector("RelaxKonOS.GitBuild.Credentials.v1");
+        this._options = options;
+        this._workLeases = workLeases; this._commands = commands; this._logger = logger;
+        _path = Path.Combine(contentRootPath, options.RootDirectory, "builds.json");
+        _protector = protection.CreateProtector("RelaxKonOS.GitBuild.Credentials.v1");
         try
         {
-            ledger = ReadLedger(path);
-            var interrupted = ledger.Builds.Select(entry => entry.Operation.State is "queued" or "running"
+            _ledger = ReadLedger(_path);
+            var interrupted = _ledger.Builds.Select(entry => entry.Operation.State is "queued" or "running"
                 ? entry with { Operation = entry.Operation with
                     { State = "interrupted", ProblemCode = "git-build.interrupted", FinishedAt = DateTimeOffset.UtcNow } }
                 : entry).ToArray();
-            if (!interrupted.SequenceEqual(ledger.Builds)) Save(new Ledger(ledger.Credentials, interrupted));
-            recoveryRequired = interrupted.Any(NeedsRecovery);
+            if (!interrupted.SequenceEqual(_ledger.Builds)) Save(new Ledger(_ledger.Credentials, interrupted));
+            _recoveryRequired = interrupted.Any(NeedsRecovery);
         }
-        catch { unavailable = true; }
+        catch { _unavailable = true; }
     }
 
     public GitBuildCredentialDto[] Credentials(Guid owner)
     {
-        lock (gate) { Ensure(); return [.. ledger.Credentials.Where(x => x.Owner == owner).Select(x => new GitBuildCredentialDto(x.Id, x.Name))]; }
+        lock (_gate) { Ensure(); return [.. _ledger.Credentials.Where(x => x.Owner == owner).Select(x => new GitBuildCredentialDto(x.Id, x.Name))]; }
     }
 
     public GitBuildCredentialDto SetCredential(Guid owner, GitBuildCredentialRequest request)
@@ -60,13 +60,13 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             || request.Token is not { Length: >= 1 and <= 4096 }
             || request.Name.Any(char.IsControl) || request.Token.Any(char.IsControl))
             throw new GitBuildProblem("git-build.invalid-credential", 400);
-        lock (gate)
+        lock (_gate)
         {
             Ensure();
-            if (ledger.Credentials.Any(x => x.Owner == owner && x.Name == request.Name.Trim()))
+            if (_ledger.Credentials.Any(x => x.Owner == owner && x.Name == request.Name.Trim()))
                 throw new GitBuildProblem("git-build.credential-name-conflict");
-            var entry = new Credential(Guid.NewGuid(), owner, request.Name.Trim(), protector.Protect(request.Token));
-            Save(new Ledger([.. ledger.Credentials, entry], ledger.Builds));
+            var entry = new Credential(Guid.NewGuid(), owner, request.Name.Trim(), _protector.Protect(request.Token));
+            Save(new Ledger([.. _ledger.Credentials, entry], _ledger.Builds));
             return new GitBuildCredentialDto(entry.Id, entry.Name);
         }
     }
@@ -114,13 +114,13 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
 
     public GitBuildOperationDto[] Builds(Guid owner)
     {
-        lock (gate) { Ensure(); return [.. ledger.Builds.Where(x => x.Owner == owner).Select(x => x.Operation)
+        lock (_gate) { Ensure(); return [.. _ledger.Builds.Where(x => x.Owner == owner).Select(x => x.Operation)
             .OrderByDescending(x => x.CreatedAt).Take(200)]; }
     }
 
     public GitBuildOperationDto? Get(Guid owner, Guid id)
     {
-        lock (gate) { Ensure(); return ledger.Builds.FirstOrDefault(x => x.Owner == owner && x.Operation.Id == id)?.Operation; }
+        lock (_gate) { Ensure(); return _ledger.Builds.FirstOrDefault(x => x.Owner == owner && x.Operation.Id == id)?.Operation; }
     }
 
     public GitBuildOperationDto Artifact(Guid owner, Guid id)
@@ -145,16 +145,16 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
         var canonical = request with { RepositoryUrl = url, Reference = reference, CommitSha = request.CommitSha.ToLowerInvariant(), ContextDirectory = context, Dockerfile = dockerfile };
         var requestHash = Hash(JsonSerializer.Serialize(canonical, Json));
         var keyHash = Hash(owner.ToString("D") + "\n" + key);
-        lock (gate)
+        lock (_gate)
         {
             Ensure();
-            var replay = ledger.Builds.FirstOrDefault(x => x.KeyHash == keyHash);
+            var replay = _ledger.Builds.FirstOrDefault(x => x.KeyHash == keyHash);
             if (replay is not null)
             {
                 if (replay.Owner != owner || replay.RequestHash != requestHash) throw new GitBuildProblem("git-build.idempotency-conflict");
                 return replay.Operation;
             }
-            if (recoveryRequired) throw new GitBuildProblem("git-build.recovery-required");
+            if (_recoveryRequired) throw new GitBuildProblem("git-build.recovery-required");
         }
         await CheckBuilderAsync(ct);
         var resolved = await ResolveAsync(owner, new GitBuildResolveRequest(url, reference, canonical.CredentialId), ct);
@@ -162,28 +162,28 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             throw new GitBuildProblem("git-build.ref-moved");
         GitBuildOperationDto operation;
         IModuleWorkLease? workLease = null;
-        lock (gate)
+        lock (_gate)
         {
             Ensure();
-            var previous = ledger.Builds.FirstOrDefault(x => x.KeyHash == keyHash);
+            var previous = _ledger.Builds.FirstOrDefault(x => x.KeyHash == keyHash);
             if (previous is not null)
             {
                 if (previous.Owner != owner || previous.RequestHash != requestHash) throw new GitBuildProblem("git-build.idempotency-conflict");
                 return previous.Operation;
             }
-            if (recoveryRequired) throw new GitBuildProblem("git-build.recovery-required");
-            if (active.Count != 0) throw new GitBuildProblem("git-build.busy");
+            if (_recoveryRequired) throw new GitBuildProblem("git-build.recovery-required");
+            if (_active.Count != 0) throw new GitBuildProblem("git-build.busy");
             _ = Token(owner, canonical.CredentialId);
             operation = new GitBuildOperationDto(Guid.NewGuid(), url, reference, canonical.CommitSha, context, dockerfile,
                 "queued", null, null, null, DateTimeOffset.UtcNow, null, []);
             // Keep minimal old entries so a delayed retry can never allocate a second build.
-            var old = ledger.Builds.Select((entry, index) => index < ledger.Builds.Length - 199
+            var old = _ledger.Builds.Select((entry, index) => index < _ledger.Builds.Length - 199
                 ? entry with { Operation = entry.Operation with { Logs = [] } } : entry);
-            workLease = workLeases.Acquire();
+            workLease = _workLeases.Acquire();
             try
             {
-                Save(new Ledger(ledger.Credentials, [.. old, new BuildEntry(owner, keyHash, requestHash, operation, DispatchStarted: false)]));
-                active.Add(operation.Id, CancellationTokenSource.CreateLinkedTokenSource(workLease.Stopping));
+                Save(new Ledger(_ledger.Credentials, [.. old, new BuildEntry(owner, keyHash, requestHash, operation, DispatchStarted: false)]));
+                _active.Add(operation.Id, CancellationTokenSource.CreateLinkedTokenSource(workLease.Stopping));
             }
             catch { workLease.Dispose(); throw; }
         }
@@ -193,14 +193,14 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             catch (Exception error)
             {
                 workLease.RequireRecovery();
-                logger.LogError("Git build {BuildId} could not persist or clean up its execution. ExceptionType={ExceptionType}", operation.Id, error.GetType().Name);
+                _logger.LogError("Git build {BuildId} could not persist or clean up its execution. ExceptionType={ExceptionType}", operation.Id, error.GetType().Name);
             }
             finally
             {
                 // A durable recovery receipt must remain readable through the current generation.
-                lock (gate)
+                lock (_gate)
                 {
-                    if (unavailable) workLease.RequireRecovery();
+                    if (_unavailable) workLease.RequireRecovery();
                 }
                 workLease.Dispose();
             }
@@ -210,12 +210,12 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
 
     public GitBuildOperationDto Cancel(Guid owner, Guid id)
     {
-        lock (gate)
+        lock (_gate)
         {
             Ensure();
-            var entry = ledger.Builds.FirstOrDefault(x => x.Owner == owner && x.Operation.Id == id)
+            var entry = _ledger.Builds.FirstOrDefault(x => x.Owner == owner && x.Operation.Id == id)
                 ?? throw new GitBuildProblem("git-build.not-found", 404);
-            if (active.TryGetValue(id, out var source)) source.Cancel();
+            if (_active.TryGetValue(id, out var source)) source.Cancel();
             return entry.Operation;
         }
     }
@@ -232,8 +232,8 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             // Builder preflight itself can own a CLI process. Until it has drained, even a
             // pre-dispatch crash is uncertain and cannot be used to release the old operation.
             UpdateEntry(id, entry => entry with { Operation = entry.Operation with { State = "running" }, DispatchStarted = null });
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(Math.Clamp(options.TimeoutMinutes, 1, 120)));
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, active[id].Token);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(Math.Clamp(_options.TimeoutMinutes, 1, 120)));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, _active[id].Token);
             var ct = linked.Token;
             await CheckBuilderAsync(ct);
             UpdateEntry(id, entry => entry with { DispatchStarted = false });
@@ -241,7 +241,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             var uri = request.RepositoryUrl + "?ref=" + Uri.EscapeDataString(request.CommitSha)
                 + "&checksum=" + request.CommitSha;
             if (request.ContextDirectory != ".") uri += "&subdir=" + Uri.EscapeDataString(request.ContextDirectory);
-            var args = new List<string> { "buildx", "build", "--builder", options.BuilderName, "--progress", "plain",
+            var args = new List<string> { "buildx", "build", "--builder", _options.BuilderName, "--progress", "plain",
                 "--pull", "--load", "--tag", image, "--file", request.Dockerfile };
             var env = new Dictionary<string, string>();
             if (token is not null)
@@ -253,7 +253,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             ct.ThrowIfCancellationRequested();
             UpdateEntry(id, entry => entry with { DispatchStarted = true });
             buildDispatched = true;
-            var output = await RunAsync("docker", args, env, TimeSpan.FromMinutes(Math.Clamp(options.TimeoutMinutes, 1, 120)), ct,
+            var output = await RunAsync("docker", args, env, TimeSpan.FromMinutes(Math.Clamp(_options.TimeoutMinutes, 1, 120)), ct,
                 batch => Append(id, batch, token));
             if (output.ExitCode != 0) throw new GitBuildProblem("git-build.build-failed");
             var inspect = await RunAsync("docker", ["image", "inspect", "--format", "{{.Id}}", image], new Dictionary<string, string>(), TimeSpan.FromSeconds(20), ct);
@@ -264,7 +264,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
         }
         catch (OperationCanceledException)
         {
-            var cancelled = active.TryGetValue(id, out var source) && source.IsCancellationRequested;
+            var cancelled = _active.TryGetValue(id, out var source) && source.IsCancellationRequested;
             state = hostStopping.IsCancellationRequested ? "interrupted" : cancelled ? "cancelled" : "failed";
             problemCode = "git-build." + (state == "failed" ? "timeout" : state);
         }
@@ -294,7 +294,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
                 }
                 catch (Exception error)
                 {
-                    lock (gate) recoveryRequired = true;
+                    lock (_gate) _recoveryRequired = true;
                     state = "interrupted";
                     problemCode = error is GitBuildProblem { Code: "git-build.process-cleanup-failed" }
                         ? "git-build.process-cleanup-failed" : "git-build.image-cleanup-unverified";
@@ -315,49 +315,49 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
         }
         finally
         {
-            lock (gate) { if (active.Remove(id, out var source)) source.Dispose(); }
+            lock (_gate) { if (_active.Remove(id, out var source)) source.Dispose(); }
         }
     }
 
     private async Task CheckBuilderAsync(CancellationToken ct)
     {
-        if (!OperatingSystem.IsLinux() || string.IsNullOrWhiteSpace(options.BuilderName)
-            || string.IsNullOrWhiteSpace(options.BuilderContainer) || !Builder.IsMatch(options.BuilderName)
-            || !Builder.IsMatch(options.BuilderContainer) || string.IsNullOrWhiteSpace(options.BuilderNetwork)
-            || !Builder.IsMatch(options.BuilderNetwork)
-            || options.BuilderNetwork is "host" or "bridge" or "none" or "default")
+        if (!OperatingSystem.IsLinux() || string.IsNullOrWhiteSpace(_options.BuilderName)
+            || string.IsNullOrWhiteSpace(_options.BuilderContainer) || !Builder.IsMatch(_options.BuilderName)
+            || !Builder.IsMatch(_options.BuilderContainer) || string.IsNullOrWhiteSpace(_options.BuilderNetwork)
+            || !Builder.IsMatch(_options.BuilderNetwork)
+            || _options.BuilderNetwork is "host" or "bridge" or "none" or "default")
             throw new GitBuildProblem("git-build.builder-unconfigured", 503);
-        var details = await RunAsync("docker", ["buildx", "inspect", options.BuilderName], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
-        if (details.ExitCode != 0 || !HasExpectedBuilderEndpoint(details.Lines, options.BuilderContainer))
+        var details = await RunAsync("docker", ["buildx", "inspect", _options.BuilderName], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
+        if (details.ExitCode != 0 || !HasExpectedBuilderEndpoint(details.Lines, _options.BuilderContainer))
             throw new GitBuildProblem("git-build.builder-unavailable", 503);
         // The command runner bounds each line. Project only the policy fields, reducing collections to presence flags.
         const string hostPolicy = "{\"Privileged\":{{json .HostConfig.Privileged}},\"Memory\":{{json .HostConfig.Memory}},\"PidsLimit\":{{json .HostConfig.PidsLimit}},"
             + "\"NanoCpus\":{{json .HostConfig.NanoCpus}},\"CpuQuota\":{{json .HostConfig.CpuQuota}},\"CpuPeriod\":{{json .HostConfig.CpuPeriod}},"
             + "\"NetworkMode\":{{json .HostConfig.NetworkMode}},\"Binds\":{{if index .HostConfig \"Binds\"}}true{{else}}false{{end}},\"Mounts\":{{if index .HostConfig \"Mounts\"}}true{{else}}false{{end}},"
             + "\"VolumesFrom\":{{if index .HostConfig \"VolumesFrom\"}}true{{else}}false{{end}},\"CapAdd\":{{if index .HostConfig \"CapAdd\"}}true{{else}}false{{end}},\"PidMode\":{{json (index .HostConfig \"PidMode\")}}}";
-        var inspect = await RunAsync("docker", ["inspect", "--format", hostPolicy, options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
+        var inspect = await RunAsync("docker", ["inspect", "--format", hostPolicy, _options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
         if (inspect.ExitCode != 0 || inspect.Lines.Count != 1) throw new GitBuildProblem("git-build.builder-unavailable", 503);
-        var identity = await RunAsync("docker", ["inspect", "--format", "{{.Config.User}}", options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
+        var identity = await RunAsync("docker", ["inspect", "--format", "{{.Config.User}}", _options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
         var user = identity.Lines.FirstOrDefault()?.Trim();
         if (identity.ExitCode != 0 || string.IsNullOrWhiteSpace(user) || user.Split(':', 2)[0] is "0" or "root")
             throw new GitBuildProblem("git-build.builder-unrestricted", 503);
-        var running = await RunAsync("docker", ["inspect", "--format", "{{.State.Running}}", options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
+        var running = await RunAsync("docker", ["inspect", "--format", "{{.State.Running}}", _options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
         if (running.ExitCode != 0 || running.Lines.FirstOrDefault()?.Trim() != "true")
             throw new GitBuildProblem("git-build.builder-unavailable", 503);
         try
         {
             using var document = JsonDocument.Parse(inspect.Lines[0]);
             var host = document.RootElement;
-            long number(string name) => host.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt64() : 0;
-            var memory = number("Memory");
-            var pids = number("PidsLimit");
-            var nanoCpus = number("NanoCpus");
-            var quota = number("CpuQuota");
-            var period = number("CpuPeriod");
+            long Number(string name) => host.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt64() : 0;
+            var memory = Number("Memory");
+            var pids = Number("PidsLimit");
+            var nanoCpus = Number("NanoCpus");
+            var quota = Number("CpuQuota");
+            var period = Number("CpuPeriod");
             var cpu = nanoCpus > 0 ? nanoCpus / 1_000_000_000d : period > 0 && quota > 0 ? (double)quota / period : 0;
-            if (host.GetProperty("Privileged").GetBoolean() || memory <= 0 || memory > options.MaximumMemoryBytes
-                || pids <= 0 || pids > options.MaximumPids || cpu <= 0 || cpu > options.MaximumCpuCores
-                || host.GetProperty("NetworkMode").GetString() != options.BuilderNetwork
+            if (host.GetProperty("Privileged").GetBoolean() || memory <= 0 || memory > _options.MaximumMemoryBytes
+                || pids <= 0 || pids > _options.MaximumPids || cpu <= 0 || cpu > _options.MaximumCpuCores
+                || host.GetProperty("NetworkMode").GetString() != _options.BuilderNetwork
                 || host.GetProperty("Binds").GetBoolean() || host.GetProperty("Mounts").GetBoolean()
                 || host.GetProperty("VolumesFrom").GetBoolean() || host.GetProperty("CapAdd").GetBoolean()
                 || host.TryGetProperty("PidMode", out var pidMode) && pidMode.GetString() == "host")
@@ -387,7 +387,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             || uri.Port != 443 || !string.IsNullOrEmpty(uri.UserInfo) || uri.Query.Length != 0 || uri.Fragment.Length != 0
             || Uri.CheckHostName(uri.Host) != UriHostNameType.Dns || uri.Host is "localhost" or "local"
             || uri.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
-            || options.AllowedHosts?.Contains(uri.Host, StringComparer.OrdinalIgnoreCase) != true
+            || _options.AllowedHosts?.Contains(uri.Host, StringComparer.OrdinalIgnoreCase) != true
             || !uri.AbsolutePath.EndsWith(".git", StringComparison.Ordinal)
             || uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Length < 2)
             throw new GitBuildProblem("git-build.invalid-repository-url", 400);
@@ -414,12 +414,12 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
     private string? Token(Guid owner, Guid? id)
     {
         if (id is null) return null;
-        lock (gate)
+        lock (_gate)
         {
             Ensure();
-            var entry = ledger.Credentials.FirstOrDefault(x => x.Owner == owner && x.Id == id)
+            var entry = _ledger.Credentials.FirstOrDefault(x => x.Owner == owner && x.Id == id)
                 ?? throw new GitBuildProblem("git-build.credential-not-found", 404);
-            try { return protector.Unprotect(entry.ProtectedToken); }
+            try { return _protector.Unprotect(entry.ProtectedToken); }
             catch (CryptographicException) { throw new GitBuildProblem("git-build.credential-unavailable", 503); }
         }
     }
@@ -448,10 +448,10 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
         IReadOnlyDictionary<string, string> environment, TimeSpan timeout, CancellationToken cancellationToken,
         Action<IReadOnlyList<string>>? onOutput = null)
     {
-        try { return await commands.RunAsync(file, args, environment, timeout, cancellationToken, onOutput); }
+        try { return await _commands.RunAsync(file, args, environment, timeout, cancellationToken, onOutput); }
         catch (GitBuildProcessCleanupException)
         {
-            lock (gate) recoveryRequired = true;
+            lock (_gate) _recoveryRequired = true;
             throw new GitBuildProblem("git-build.process-cleanup-failed", 503);
         }
     }
@@ -482,14 +482,14 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
 
     private void UpdateEntry(Guid id, Func<BuildEntry, BuildEntry> update)
     {
-        lock (gate)
+        lock (_gate)
         {
             Ensure();
-            var index = Array.FindIndex(ledger.Builds, entry => entry.Operation.Id == id);
+            var index = Array.FindIndex(_ledger.Builds, entry => entry.Operation.Id == id);
             if (index < 0) throw new GitBuildProblem("git-build.store-unavailable", 503);
-            var builds = (BuildEntry[])ledger.Builds.Clone();
+            var builds = (BuildEntry[])_ledger.Builds.Clone();
             builds[index] = update(builds[index]);
-            Save(new Ledger(ledger.Credentials, builds));
+            Save(new Ledger(_ledger.Credentials, builds));
         }
     }
 
@@ -497,22 +497,22 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(next, Json);
             if (bytes.Length > MaximumLedgerBytes) throw new IOException("Git build ledger exceeds capacity.");
-            using (var file = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var file = new FileStream(_path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
             { file.Write(bytes); file.Flush(flushToDisk: true); }
-            File.Move(path + ".tmp", path, overwrite: true);
-            ledger = next;
+            File.Move(_path + ".tmp", _path, overwrite: true);
+            _ledger = next;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            unavailable = true;
+            _unavailable = true;
             throw new GitBuildProblem("git-build.store-unavailable", 503);
         }
     }
 
-    private void Ensure() { if (unavailable) throw new GitBuildProblem("git-build.store-unavailable", 503); }
+    private void Ensure() { if (_unavailable) throw new GitBuildProblem("git-build.store-unavailable", 503); }
     private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     /// <summary>
@@ -520,11 +520,11 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
     /// before releasing the module: cancelling an in-flight build to save idle memory would be a
     /// silent failure, so the release waits instead.
     /// </summary>
-    public bool HasActiveWork { get { lock (gate) return active.Count > 0; } }
+    public bool HasActiveWork { get { lock (_gate) return _active.Count > 0; } }
 
-    public bool RequiresRecovery { get { lock (gate) return unavailable || recoveryRequired; } }
+    public bool RequiresRecovery { get { lock (_gate) return _unavailable || _recoveryRequired; } }
 
-    public int ActiveBuildCount { get { lock (gate) return active.Count; } }
+    public int ActiveBuildCount { get { lock (_gate) return _active.Count; } }
 
-    public void Dispose() { lock (gate) { foreach (var source in active.Values) source.Cancel(); } }
+    public void Dispose() { lock (_gate) { foreach (var source in _active.Values) source.Cancel(); } }
 }

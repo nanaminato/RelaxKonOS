@@ -124,7 +124,7 @@ internal static class ProxyObservationLeaseChecks
         scenario = new Scenario(holdController: false) { Status = HttpStatusCode.Unauthorized };
         scenario.ReleaseResponse.TrySetResult();
         scenario.ReleaseCleanup.TrySetResult();
-        var groups = await http.GetFromJsonAsync<ProxyGroupDto[]>(ProxyApiRoutes.Groups, RelaxKonOSJsonOptions.Default, ct);
+        var groups = await http.GetFromJsonAsync<ProxyGroupDto[]>(ProxyApiRoutes.Groups, RelaxKonOsJsonOptions.Default, ct);
         await scenario.RequestExited.Task.WaitAsync(ct);
         TestAssert.Assert(groups is { Length: 0 } && !HasLease(), "An unauthorized controller must still return an empty group list.");
 
@@ -133,7 +133,7 @@ internal static class ProxyObservationLeaseChecks
             scenario = new Scenario(holdController: false) { Status = status, RoutingMode = mode };
             scenario.ReleaseResponse.TrySetResult();
             scenario.ReleaseCleanup.TrySetResult();
-            var reply = await http.GetFromJsonAsync<ProxyControllerConfigurationDto>(ProxyApiRoutes.ControllerConfiguration, RelaxKonOSJsonOptions.Default, ct);
+            var reply = await http.GetFromJsonAsync<ProxyControllerConfigurationDto>(ProxyApiRoutes.ControllerConfiguration, RelaxKonOsJsonOptions.Default, ct);
             var expected = status == HttpStatusCode.OK
                 ? new ProxyControllerConfigurationDto(mode == "direct" ? new(ProxyRoutingMode.Direct)
                     : new(ProxyRoutingMode.Rule, ProxyProblemCodes.ControllerResponseInvalid), new(true, false, "fake-ip"))
@@ -196,7 +196,7 @@ internal static class ProxyObservationLeaseChecks
         {
             var first = http.GetAsync(ProxyApiRoutes.Overview, firstCaller.Token);
             await scenario.ControllerEntered.Task.WaitAsync(ct);
-            var remaining = http.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOSJsonOptions.Default, ct);
+            var remaining = http.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOsJsonOptions.Default, ct);
             try
             {
                 while (coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 4) await Task.Delay(10, ct);
@@ -223,7 +223,7 @@ internal static class ProxyObservationLeaseChecks
         {
             var runtime = http.GetAsync(ProxyApiRoutes.Runtime, runtimeCaller.Token);
             await scenario.ControllerEntered.Task.WaitAsync(ct);
-            var overview = http.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOSJsonOptions.Default, ct);
+            var overview = http.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOsJsonOptions.Default, ct);
             try
             {
                 while (coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 4) await Task.Delay(10, ct);
@@ -250,7 +250,7 @@ internal static class ProxyObservationLeaseChecks
         {
             var first = http.GetAsync(ProxyApiRoutes.Traffic, firstCaller.Token);
             await scenario.ControllerEntered.Task.WaitAsync(ct);
-            var second = http.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOSJsonOptions.Default, ct);
+            var second = http.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOsJsonOptions.Default, ct);
             try
             {
                 while (coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 3) await Task.Delay(10, ct);
@@ -284,7 +284,7 @@ internal static class ProxyObservationLeaseChecks
             catch (OperationCanceledException) when (lastCaller.IsCancellationRequested) { }
             scenario.ReleaseController.TrySetResult();
             await scenario.CleanupEntered.Task.WaitAsync(ct);
-            var next = http.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOSJsonOptions.Default, ct);
+            var next = http.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOsJsonOptions.Default, ct);
             try
             {
                 while (coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 3) await Task.Delay(10, ct);
@@ -392,7 +392,7 @@ internal static class ProxyObservationLeaseChecks
                         && (problem is null || (await reply.Content.ReadAsStringAsync(ct)).Contains(problem, StringComparison.Ordinal)),
                         $"The scoped {workload} route must preserve the original success and validation responses.");
                     if (problem is null && success == HttpStatusCode.OK)
-                        TestAssert.Assert(await reply.Content.ReadFromJsonAsync<ProxyProfileDto>(RelaxKonOSJsonOptions.Default, ct) == profile,
+                        TestAssert.Assert(await reply.Content.ReadFromJsonAsync<ProxyProfileDto>(RelaxKonOsJsonOptions.Default, ct) == profile,
                             "Profile activation must return the original active profile response.");
                 }
             }

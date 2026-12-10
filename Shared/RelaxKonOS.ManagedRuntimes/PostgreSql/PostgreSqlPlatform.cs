@@ -11,9 +11,9 @@ public sealed class PostgreSqlPlatform
         "/usr/share/keyrings/debian-archive-trixie-automatic.gpg,/usr/share/keyrings/debian-archive-trixie-stable.gpg";
     private const string DebianSecurityKey = "/usr/share/keyrings/debian-archive-trixie-security-automatic.gpg";
 
-    private readonly string versionPattern;
-    private readonly string minimumVersion;
-    private readonly string commonVersionPattern;
+    private readonly string _versionPattern;
+    private readonly string _minimumVersion;
+    private readonly string _commonVersionPattern;
 
     private PostgreSqlPlatform(string distribution, string codename, int major,
         string versionPattern, string minimumVersion, string commonVersionPattern)
@@ -21,9 +21,9 @@ public sealed class PostgreSqlPlatform
         Distribution = distribution;
         Codename = codename;
         Major = major;
-        this.versionPattern = versionPattern;
-        this.minimumVersion = minimumVersion;
-        this.commonVersionPattern = commonVersionPattern;
+        this._versionPattern = versionPattern;
+        this._minimumVersion = minimumVersion;
+        this._commonVersionPattern = commonVersionPattern;
     }
 
     public static PostgreSqlPlatform Noble { get; } = new("ubuntu", "noble", 16,
@@ -76,11 +76,11 @@ public sealed class PostgreSqlPlatform
     }
 
     public bool SupportsPackageVersion(string? version) => version is { Length: <= 128 }
-        && Regex.IsMatch(version, @"\A" + versionPattern + @"\z", RegexOptions.CultureInvariant)
-        && DebianVersion.Compare(version, minimumVersion) >= 0;
+        && Regex.IsMatch(version, @"\A" + _versionPattern + @"\z", RegexOptions.CultureInvariant)
+        && DebianVersion.Compare(version, _minimumVersion) >= 0;
 
     internal bool IsCommonPackage(string file, string package) => Regex.IsMatch(file,
-        @"\A" + Regex.Escape(package) + "_" + commonVersionPattern + @"_all\.deb\z", RegexOptions.CultureInvariant);
+        @"\A" + Regex.Escape(package) + "_" + _commonVersionPattern + @"_all\.deb\z", RegexOptions.CultureInvariant);
 
     public string? RepositorySigningKeys(string value, string suite)
     {

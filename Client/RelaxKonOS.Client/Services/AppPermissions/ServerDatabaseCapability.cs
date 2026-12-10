@@ -88,7 +88,7 @@ internal sealed class ServerDatabaseCapability(AppId appId, IAppPermissionManage
             VerifyAccess(manage: true);
             return granted;
         }
-        catch (RelaxKonOSAuthException error)
+        catch (RelaxKonOsAuthException error)
         {
             cancellation.Token.ThrowIfCancellationRequested();
             VerifyAccess(manage: true);

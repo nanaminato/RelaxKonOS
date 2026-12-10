@@ -11,8 +11,8 @@ namespace RelaxKonOS.ManagedRuntimes;
 /// <summary>An operation-scoped local callback. No grant or channel key is persisted.</summary>
 public sealed class RuntimeAuthorizationServer<T> : IAsyncDisposable where T : class, IRuntimeAuthorizationGrant
 {
-    private readonly CancellationTokenSource stopped = new();
-    private readonly Task serving;
+    private readonly CancellationTokenSource _stopped = new();
+    private readonly Task _serving;
     public RuntimeAuthorizationChannel Channel { get; }
 
     public RuntimeAuthorizationServer(Guid operationId, Func<CancellationToken, Task<T>> read)
@@ -22,7 +22,7 @@ public sealed class RuntimeAuthorizationServer<T> : IAsyncDisposable where T : c
         Channel = new RuntimeAuthorizationChannel(Guid.NewGuid(), operationId, T.RuntimeId, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
         // Create the first listener before the descriptor can be handed to Helper.
         var first = CreatePipe();
-        serving = ServeAsync(first, read);
+        _serving = ServeAsync(first, read);
     }
 
     private NamedPipeServerStream CreatePipe() => new(RuntimeAuthorizationWire.Name(Channel.ChannelId),
@@ -35,18 +35,18 @@ public sealed class RuntimeAuthorizationServer<T> : IAsyncDisposable where T : c
         var acceptedNonces = new HashSet<string>(StringComparer.Ordinal);
         try
         {
-            while (!stopped.IsCancellationRequested)
+            while (!_stopped.IsCancellationRequested)
             {
                 await using (var pipe = next ?? throw new InvalidOperationException("Missing authorization listener."))
                 {
                     next = null;
-                    await (connection ?? pipe.WaitForConnectionAsync(stopped.Token));
+                    await (connection ?? pipe.WaitForConnectionAsync(_stopped.Token));
                     // Arm the next listener before replying. Otherwise a fast client can reconnect to
                     // the Unix pipe listener being disposed after its previous response and lose a valid
                     // authenticated challenge. Providers remain strictly serialized below.
                     next = CreatePipe();
-                    connection = next.WaitForConnectionAsync(stopped.Token);
-                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stopped.Token);
+                    connection = next.WaitForConnectionAsync(_stopped.Token);
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_stopped.Token);
                     deadline.CancelAfter(TimeSpan.FromSeconds(10));
                     try
                     {
@@ -58,7 +58,7 @@ public sealed class RuntimeAuthorizationServer<T> : IAsyncDisposable where T : c
                         RuntimeAuthorizationWire.Content<T> content;
                         try { content = new RuntimeAuthorizationWire.Content<T>(await read(deadline.Token), null); }
                         catch (RuntimePolicyException ex) { content = new RuntimeAuthorizationWire.Content<T>(null, RuntimeAuthorizationWire.PublicProblem(ex.ProblemCode)); }
-                        catch (Exception) when (!stopped.IsCancellationRequested) { content = new RuntimeAuthorizationWire.Content<T>(null, "runtime.authorization_unavailable"); }
+                        catch (Exception) when (!_stopped.IsCancellationRequested) { content = new RuntimeAuthorizationWire.Content<T>(null, "runtime.authorization_unavailable"); }
                         var bytes = JsonSerializer.SerializeToUtf8Bytes(content);
                         var response = new RuntimeAuthorizationWire.Response(Convert.ToBase64String(bytes),
                             RuntimeAuthorizationWire.Proof(Channel, "server", request.Nonce, bytes));
@@ -76,9 +76,9 @@ public sealed class RuntimeAuthorizationServer<T> : IAsyncDisposable where T : c
 
     public async ValueTask DisposeAsync()
     {
-        await stopped.CancelAsync();
-        try { await serving; }
-        finally { stopped.Dispose(); }
+        await _stopped.CancelAsync();
+        try { await _serving; }
+        finally { _stopped.Dispose(); }
     }
 }
 

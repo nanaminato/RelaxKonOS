@@ -89,13 +89,13 @@ internal sealed class TailscaleMsiStaging(
     internal sealed class Lease(string path,ComponentDownloadRelease release,TailscaleMsiSignature.Evidence evidence,
         FileStream held,FileStream gate,Action cleanup) : IDisposable
     {
-        private int disposed;
-        internal string Path => Volatile.Read(ref disposed) == 0 ? path : throw new ObjectDisposedException(nameof(Lease));
-        internal ComponentDownloadRelease Release => Volatile.Read(ref disposed) == 0 ? release : throw new ObjectDisposedException(nameof(Lease));
-        internal TailscaleMsiSignature.Evidence Evidence => Volatile.Read(ref disposed) == 0 ? evidence : throw new ObjectDisposedException(nameof(Lease));
+        private int _disposed;
+        internal string Path => Volatile.Read(ref _disposed) == 0 ? path : throw new ObjectDisposedException(nameof(Lease));
+        internal ComponentDownloadRelease Release => Volatile.Read(ref _disposed) == 0 ? release : throw new ObjectDisposedException(nameof(Lease));
+        internal TailscaleMsiSignature.Evidence Evidence => Volatile.Read(ref _disposed) == 0 ? evidence : throw new ObjectDisposedException(nameof(Lease));
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref disposed,1) != 0) return;
+            if (Interlocked.Exchange(ref _disposed,1) != 0) return;
             try { held.Dispose(); cleanup(); }
             finally { gate.Dispose(); }
         }

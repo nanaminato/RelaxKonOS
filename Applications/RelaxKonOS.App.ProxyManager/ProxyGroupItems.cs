@@ -45,14 +45,14 @@ public sealed partial class ProxyGroupItem : ObservableObject
 
 public sealed partial class ProxyNodeItem : ObservableObject
 {
-    private static int nextDefaultIndex;
+    private static int _nextDefaultIndex;
 
     public ProxyNodeItem(string groupName, string name, bool isSelected)
     {
         GroupName = groupName;
         Name = name;
         IsSelected = isSelected;
-        DefaultIndex = Interlocked.Increment(ref nextDefaultIndex);
+        DefaultIndex = Interlocked.Increment(ref _nextDefaultIndex);
     }
 
     public string GroupName { get; }

@@ -80,9 +80,9 @@ internal static class ModuleManagementChecks
                 var operation = store.Apply("actor", planId, facts);
                 foreach (var wire in new[] { "0", "\"0\"", "\"disable\"" })
                 {
-                    var invalidWire = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(request, RelaxKonOSJsonOptions.Default))!.AsObject();
+                    var invalidWire = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default))!.AsObject();
                     invalidWire["action"] = System.Text.Json.Nodes.JsonNode.Parse(wire);
-                    try { System.Text.Json.JsonSerializer.Deserialize<ServerModulePlanRequest>(invalidWire.ToJsonString(), RelaxKonOSJsonOptions.Default); throw new Exception("Accepted enum alias"); }
+                    try { System.Text.Json.JsonSerializer.Deserialize<ServerModulePlanRequest>(invalidWire.ToJsonString(), RelaxKonOsJsonOptions.Default); throw new Exception("Accepted enum alias"); }
                     catch (System.Text.Json.JsonException) { check(true, "module action wire rejects numeric or noncanonical alias " + wire); }
                 }
                 operationId = operation.OperationId;

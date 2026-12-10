@@ -37,7 +37,7 @@ public sealed record SettingsOperation(Guid OperationId, string SettingId, Setti
 
 public static class SettingsApiRoutes
 {
-    private const string Root = "/" + RelaxKonOSEndpoints.ApiVersionPrefix;
+    private const string Root = "/" + RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Catalog = Root + "/settings/catalog";
     public const string Environment = Root + "/host-settings/environment";
     public const string EnvironmentTarget = Environment + "/target";

@@ -95,7 +95,7 @@ internal static partial class ProxyAuthenticatedPublicationChecks
                 catch (OperationCanceledException) when (caller.IsCancellationRequested) { }
                 await outboundCancelled.Task.WaitAsync(ct);
                 while (await ReadLeasesAsync() != 0) await Task.Delay(25, ct);
-                var connections = await client.GetFromJsonAsync<ProxyConnectionDto[]>(ProxyApiRoutes.Connections, RelaxKonOSJsonOptions.Default, ct);
+                var connections = await client.GetFromJsonAsync<ProxyConnectionDto[]>(ProxyApiRoutes.Connections, RelaxKonOsJsonOptions.Default, ct);
                 if (connections?.SingleOrDefault(item => item.Destination == destination)?.Id != original
                     || guard.RuntimePid != pid || nativeState().Installation.StateRevision != revision)
                     throw new InvalidOperationException("Cancelling an observation changed the original connection or native authority.");
@@ -105,7 +105,7 @@ internal static partial class ProxyAuthenticatedPublicationChecks
                 {
                     var module = await client.GetFromJsonAsync<ServerModuleDto>(
                         ServerModuleManagementRoutes.Detail.Replace("{moduleId}", "relaxkonos.proxy", StringComparison.Ordinal),
-                        RelaxKonOSJsonOptions.Default, ct);
+                        RelaxKonOsJsonOptions.Default, ct);
                     return module?.Residency?.ActiveLeases
                         ?? throw new InvalidOperationException("Proxy residency did not expose its work count.");
                 }
@@ -132,9 +132,9 @@ internal static partial class ProxyAuthenticatedPublicationChecks
                 using var rejectedConnections = await anonymous.GetAsync(ProxyApiRoutes.Connections, ct);
                 if (rejected.StatusCode != HttpStatusCode.Unauthorized || rejectedConnections.StatusCode != HttpStatusCode.Unauthorized)
                     throw new InvalidOperationException("Anonymous clients must not see the Mihomo overview or connection details.");
-                var overview = await client.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOSJsonOptions.Default, ct);
-                var runtime = await client.GetFromJsonAsync<ProxyRuntimeDto>(ProxyApiRoutes.Runtime, RelaxKonOSJsonOptions.Default, ct);
-                var connections = await client.GetFromJsonAsync<ProxyConnectionDto[]>(ProxyApiRoutes.Connections, RelaxKonOSJsonOptions.Default, ct);
+                var overview = await client.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOsJsonOptions.Default, ct);
+                var runtime = await client.GetFromJsonAsync<ProxyRuntimeDto>(ProxyApiRoutes.Runtime, RelaxKonOsJsonOptions.Default, ct);
+                var connections = await client.GetFromJsonAsync<ProxyConnectionDto[]>(ProxyApiRoutes.Connections, RelaxKonOsJsonOptions.Default, ct);
                 var target = connections?.SingleOrDefault(item => item.Destination == $"93.184.216.34:{port}");
                 if (overview is null || !overview.Health.ControllerReachable || overview.Recovery.RecoveryRequired
                     || runtime != overview.Runtime

@@ -9,20 +9,20 @@ namespace RelaxKonOS.App.Databases;
 
 public sealed partial class DatabaseViewModel(IServerPostgreSql client) : ObservableObject, IDisposable
 {
-    private readonly CancellationTokenSource lifetime = new();
-    private bool invalid;
-    private bool reading;
-    private Guid? activeInstance;
-    [ObservableProperty] private PostgreSqlInstanceSummary? selectedInstance;
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _invalid;
+    private bool _reading;
+    private Guid? _activeInstance;
+    [ObservableProperty] private PostgreSqlInstanceSummary? _selectedInstance;
     public IReadOnlyList<PostgreSqlInstanceSummary> Instances => Snapshot?.Instances ?? [];
-    public bool CanSwitchInstance => !invalid && !reading && !Busy && !MaintenanceBusy && submission is null
-        && adminSubmission is null && Installation?.IsActive != true && AdminRecoveryInstallation?.IsActive != true
+    public bool CanSwitchInstance => !_invalid && !_reading && !Busy && !MaintenanceBusy && _submission is null
+        && _adminSubmission is null && Installation?.IsActive != true && AdminRecoveryInstallation?.IsActive != true
         && AccountManager?.Busy != true && AccountManager?.HasPendingRequest != true && AccountManager?.Installation.IsActive != true
         && RemoteManager?.Busy != true && RemoteManager?.HasPending != true && RemoteManager?.Installation.IsActive != true;
     [RelayCommand] private async Task SwitchInstanceAsync()
     {
         if (!CanSwitchInstance || SelectedInstance is not { } selected || selected.Id == Snapshot?.InstanceId) return;
-        activeInstance = selected.Id;
+        _activeInstance = selected.Id;
         Busy = true;
         try
         {
@@ -32,8 +32,8 @@ public sealed partial class DatabaseViewModel(IServerPostgreSql client) : Observ
         finally { Busy = false; }
     }
 
-    private PostgreSqlInstallationRequest? submission;
-    private InstallationOperationKind submissionKind;
+    private PostgreSqlInstallationRequest? _submission;
+    private InstallationOperationKind _submissionKind;
     private void ClearInstanceDrafts()
     {
         if (AccountManager is { } accounts)
@@ -55,14 +55,14 @@ public sealed partial class DatabaseViewModel(IServerPostgreSql client) : Observ
         }
         Snapshot = null;
     }
-    [ObservableProperty] private PostgreSqlState? snapshot;
-    [ObservableProperty] private bool busy;
-    [ObservableProperty] private DatabaseStatus notice = DatabaseStatus.Literal("");
+    [ObservableProperty] private PostgreSqlState? _snapshot;
+    [ObservableProperty] private bool _busy;
+    [ObservableProperty] private DatabaseStatus _notice = DatabaseStatus.Literal("");
     public MySqlViewModel? MySql { get; set; }
     public InstallationTaskViewModel Installation { get; set; } = null!;
     public InstallationTaskViewModel? AdminRecoveryInstallation { get; set; }
     public Func<Task<bool>>? ConfirmAdminRecoveryAsync { get; set; }
-    private PostgreSqlInstallationRequest? adminSubmission;
+    private PostgreSqlInstallationRequest? _adminSubmission;
     public Control? DependencySettings { get; set; }
     public bool CanManage { get; set; }
     public PostgreSqlAccountsViewModel? AccountManager { get; set; }
@@ -79,14 +79,14 @@ public sealed partial class DatabaseViewModel(IServerPostgreSql client) : Observ
     public string Version => Snapshot?.Version ?? "—";
     public string Instance => Snapshot?.InstanceId?.ToString() ?? "—";
     public string Port => Snapshot?.Port.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? "—";
-    private bool Writable => !MaintenanceBusy && RemoteManager?.Busy != true && RemoteManager?.HasPending != true && RemoteManager?.Installation.IsActive != true && adminSubmission is null && AdminRecoveryInstallation?.IsActive != true && AccountManager?.HasPendingRequest != true && AccountManager?.Busy != true && AccountManager?.Installation.IsActive != true && submission is null && !invalid && !Busy && Installation?.IsActive != true && CanManage && Snapshot is { Supported: true, Managed: true, PendingOperationId: null, ProblemCode: null };
+    private bool Writable => !MaintenanceBusy && RemoteManager?.Busy != true && RemoteManager?.HasPending != true && RemoteManager?.Installation.IsActive != true && _adminSubmission is null && AdminRecoveryInstallation?.IsActive != true && AccountManager?.HasPendingRequest != true && AccountManager?.Busy != true && AccountManager?.Installation.IsActive != true && _submission is null && !_invalid && !Busy && Installation?.IsActive != true && CanManage && Snapshot is { Supported: true, Managed: true, PendingOperationId: null, ProblemCode: null };
     public bool CanInitialize => Writable && Snapshot is { Installed: true, RemoteAccess: null } state
         && (state.InstanceId is null || state.Instances?.Count == 1);
     public bool CanStart => Writable && Snapshot is { InstanceId: not null, Running: false };
     public bool CanStop => Writable && Snapshot?.Running == true;
     public bool CanVerify => CanStop;
-    public bool CanResume => !invalid && !Busy && CanManage && Installation?.IsActive != true && submission is not null;
-    public bool CanRecover => !MaintenanceBusy && Snapshot?.PendingMaintenance is null && Snapshot?.PendingRemoteAccess is null && Snapshot?.PendingAdminRecovery is null && Snapshot?.PendingAccount is null && submission is null && !invalid && !Busy && CanManage && Installation?.IsActive != true && Snapshot?.PendingOperationId is not null;
+    public bool CanResume => !_invalid && !Busy && CanManage && Installation?.IsActive != true && _submission is not null;
+    public bool CanRecover => !MaintenanceBusy && Snapshot?.PendingMaintenance is null && Snapshot?.PendingRemoteAccess is null && Snapshot?.PendingAdminRecovery is null && Snapshot?.PendingAccount is null && _submission is null && !_invalid && !Busy && CanManage && Installation?.IsActive != true && Snapshot?.PendingOperationId is not null;
     partial void OnSnapshotChanged(PostgreSqlState? value) { if(MaintenanceManager is not null)MaintenanceManager.Snapshot=value; if (AccountManager is not null) AccountManager.Snapshot = value; if (RemoteManager is not null) RemoteManager.Snapshot = value; NotifyState(); }
     partial void OnBusyChanged(bool value) => NotifyState();
     public void NotifyState()
@@ -94,20 +94,20 @@ public sealed partial class DatabaseViewModel(IServerPostgreSql client) : Observ
         foreach (var name in new[] { nameof(StateText), nameof(ConnectionText), nameof(Version), nameof(Instance), nameof(Port),
             nameof(Instances), nameof(CanSwitchInstance), nameof(CanAdminRecovery), nameof(CanResumeAdminRecovery), nameof(CanInitialize), nameof(CanStart), nameof(CanStop), nameof(CanVerify), nameof(CanRecover), nameof(CanResume) }) OnPropertyChanged(name);
     }
-    public bool CanAdminRecovery => !MaintenanceBusy && RemoteManager?.Busy != true && RemoteManager?.HasPending != true && RemoteManager?.Installation.IsActive != true && Snapshot?.RemoteAccess is null && !invalid && !Busy && CanManage && Installation?.IsActive != true
+    public bool CanAdminRecovery => !MaintenanceBusy && RemoteManager?.Busy != true && RemoteManager?.HasPending != true && RemoteManager?.Installation.IsActive != true && Snapshot?.RemoteAccess is null && !_invalid && !Busy && CanManage && Installation?.IsActive != true
         && AccountManager?.Busy != true && AccountManager?.Installation.IsActive != true && AccountManager?.HasPendingRequest != true
-        && submission is null && adminSubmission is null && AdminRecoveryInstallation is { IsActive: false }
+        && _submission is null && _adminSubmission is null && AdminRecoveryInstallation is { IsActive: false }
         && Snapshot is { Supported: true, Installed: true, InstanceId: not null } s
         && (s.PendingOperationId is null || s.PendingAdminRecovery is not null);
-    public bool CanResumeAdminRecovery => !invalid && !Busy && CanManage && adminSubmission is not null && AdminRecoveryInstallation is { IsActive: false };
+    public bool CanResumeAdminRecovery => !_invalid && !Busy && CanManage && _adminSubmission is not null && AdminRecoveryInstallation is { IsActive: false };
     [RelayCommand] private async Task AdminRecoveryAsync()
     {
         if (!CanAdminRecovery || Snapshot is not { InstanceId: { } instance } before) return;
         Busy = true;
         try
         {
-            if (ConfirmAdminRecoveryAsync is null || !await ConfirmAdminRecoveryAsync() || invalid) return;
-            adminSubmission = before.PendingAdminRecovery is not null
+            if (ConfirmAdminRecoveryAsync is null || !await ConfirmAdminRecoveryAsync() || _invalid) return;
+            _adminSubmission = before.PendingAdminRecovery is not null
                 ? new PostgreSqlInstallationRequest(true, RecoverOperationId: before.PendingOperationId)
                 : new PostgreSqlInstallationRequest(true, AdminRecovery: new PostgreSqlAdminRecoveryCommand(instance, before.Revision));
             await SendAdminRecoveryAsync();
@@ -124,28 +124,28 @@ public sealed partial class DatabaseViewModel(IServerPostgreSql client) : Observ
     private async Task SendAdminRecoveryAsync()
     {
         var previous = AdminRecoveryInstallation!.Operation?.OperationId;
-        await AdminRecoveryInstallation.SubmitAsync(adminSubmission!.RecoverOperationId is null ? InstallationOperationKind.Configure : InstallationOperationKind.Repair, adminSubmission);
-        if (!AdminRecoveryInstallation.HasPendingSubmission || AdminRecoveryInstallation.Operation?.OperationId is { } accepted && accepted != previous) adminSubmission = null;
+        await AdminRecoveryInstallation.SubmitAsync(_adminSubmission!.RecoverOperationId is null ? InstallationOperationKind.Configure : InstallationOperationKind.Repair, _adminSubmission);
+        if (!AdminRecoveryInstallation.HasPendingSubmission || AdminRecoveryInstallation.Operation?.OperationId is { } accepted && accepted != previous) _adminSubmission = null;
         NotifyState();
     }
     [RelayCommand] public async Task RefreshAsync()
     {
-        if (invalid || reading) return;
-        reading = true;
+        if (_invalid || _reading) return;
+        _reading = true;
         try { Snapshot = await ReadCurrentInstanceAsync(); Notice = Snapshot.ProblemCode is { } code ? DatabaseStatus.Key(code) : DatabaseStatus.Literal(""); }
         catch (OperationCanceledException) { }
         catch { Snapshot = null; Notice = DatabaseStatus.Key("database.state_unavailable"); }
-        finally { reading = false; NotifyState(); }
+        finally { _reading = false; NotifyState(); }
     }
     private async Task<PostgreSqlState> ReadCurrentInstanceAsync()
     {
-        try { return await client.ReadAsync(lifetime.Token, activeInstance); }
-        catch (InstallationApiException error) when (activeInstance is not null && error.ProblemCode == "database.instance_invalid")
+        try { return await client.ReadAsync(_lifetime.Token, _activeInstance); }
+        catch (InstallationApiException error) when (_activeInstance is not null && error.ProblemCode == "database.instance_invalid")
         {
-            activeInstance = null;
+            _activeInstance = null;
             SelectedInstance = null;
             ClearInstanceDrafts();
-            return await client.ReadAsync(lifetime.Token);
+            return await client.ReadAsync(_lifetime.Token);
         }
     }
     [RelayCommand] private Task InitializeAsync() => SubmitAsync(PostgreSqlAction.Initialize);
@@ -161,8 +161,8 @@ public sealed partial class DatabaseViewModel(IServerPostgreSql client) : Observ
         try
         {
             var port = action == PostgreSqlAction.Initialize ? await (ChoosePortAsync?.Invoke() ?? Task.FromResult<int?>(null)) : before.Port;
-            if (port is null || invalid) return;
-            if (ConfirmAsync is null || !await ConfirmAsync(action, before) || invalid) return;
+            if (port is null || _invalid) return;
+            if (ConfirmAsync is null || !await ConfirmAsync(action, before) || _invalid) return;
             await SendAsync(InstallationOperationKind.Configure, new PostgreSqlInstallationRequest(true,
                 Command: new PostgreSqlCommand(action, action == PostgreSqlAction.Initialize ? Guid.NewGuid() : before.InstanceId!.Value, before.Revision, port.Value)));
         }
@@ -174,26 +174,26 @@ public sealed partial class DatabaseViewModel(IServerPostgreSql client) : Observ
         Busy = true;
         try
         {
-            if (ConfirmRecoveryAsync is null || !await ConfirmRecoveryAsync(id) || invalid) return;
+            if (ConfirmRecoveryAsync is null || !await ConfirmRecoveryAsync(id) || _invalid) return;
             await SendAsync(InstallationOperationKind.Repair, new PostgreSqlInstallationRequest(true, RecoverOperationId: id));
         }
         finally { Busy = false; }
     }
     private async Task SendAsync(InstallationOperationKind kind, PostgreSqlInstallationRequest request)
     {
-        submission = request; submissionKind = kind; NotifyState();
+        _submission = request; _submissionKind = kind; NotifyState();
         var previous = Installation.Operation?.OperationId;
         await Installation.SubmitAsync(kind, request);
-        if (!Installation.HasPendingSubmission || Installation.Operation?.OperationId is { } accepted && accepted != previous) submission = null;
+        if (!Installation.HasPendingSubmission || Installation.Operation?.OperationId is { } accepted && accepted != previous) _submission = null;
         NotifyState();
     }
     [RelayCommand] private async Task ResumeAsync()
     {
-        if (!CanResume || submission is not { } request) return;
+        if (!CanResume || _submission is not { } request) return;
         Busy = true;
-        try { await SendAsync(submissionKind, request); }
+        try { await SendAsync(_submissionKind, request); }
         finally { Busy = false; }
     }
-    public void Invalidate() { MySql?.Invalidate(); invalid = true; lifetime.Cancel(); MaintenanceManager?.Invalidate(); AccountManager?.Invalidate(); RemoteManager?.Invalidate(); Snapshot = null; Notice = DatabaseStatus.Key("database.session_changed"); NotifyState(); }
-    public void Dispose() { Invalidate(); MySql?.Dispose(); lifetime.Dispose(); Installation?.Dispose(); AdminRecoveryInstallation?.Dispose(); MaintenanceManager?.Dispose(); AccountManager?.Dispose(); RemoteManager?.Dispose(); }
+    public void Invalidate() { MySql?.Invalidate(); _invalid = true; _lifetime.Cancel(); MaintenanceManager?.Invalidate(); AccountManager?.Invalidate(); RemoteManager?.Invalidate(); Snapshot = null; Notice = DatabaseStatus.Key("database.session_changed"); NotifyState(); }
+    public void Dispose() { Invalidate(); MySql?.Dispose(); _lifetime.Dispose(); Installation?.Dispose(); AdminRecoveryInstallation?.Dispose(); MaintenanceManager?.Dispose(); AccountManager?.Dispose(); RemoteManager?.Dispose(); }
 }

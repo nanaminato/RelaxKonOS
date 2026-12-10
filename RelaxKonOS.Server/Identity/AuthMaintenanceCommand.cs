@@ -45,7 +45,7 @@ public static class AuthMaintenanceCommand
                 || !options.TryGetValue("--user-id", out var rawId) || !Guid.TryParse(rawId, out var id))
                 throw new InvalidOperationException("Recovery requires --user-id <GUID> --enable-system-login --remove-alias.");
             using var maintenanceLock = AcquireLock(path);
-            using var db = new RelaxKonOSDbContext(new DbContextOptionsBuilder<RelaxKonOSDbContext>()
+            using var db = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
                 .UseSqlite(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWrite }.ToString()).Options);
             // Recovery does not upgrade an old database or guess ownership.
             await db.Database.OpenConnectionAsync();

@@ -14,7 +14,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
     IReadOnlyList<MihomoGeoDataFile>? resourceFiles = null)
 {
     // Requirements are measured by the Host, never declared by the catalog publisher.
-    private readonly IRuntimeDependencyEnvironment environment = environment ?? new HostDependencyEnvironment();
+    private readonly IRuntimeDependencyEnvironment _environment = environment ?? new HostDependencyEnvironment();
 
     internal static MihomoRuntimeLifecycle Create()
     {
@@ -100,7 +100,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
                     action.Outcome == RuntimeSwitchOutcome.Succeeded ? null
                         : stop is null ? "runtime.network_start_unconfirmed" : "runtime.network_stop_unconfirmed"),
             state.Revisions.Select(r => new RuntimeInstalledRelease(r.RevisionId, r.Release.ReleaseId, r.MeasuredVersion)).ToArray(),
-            includeEnvironment ? RuntimeDependencyProbe.Environment(environment, root) : null, states.ReadCommittedWitness(state, receipt),
+            includeEnvironment ? RuntimeDependencyProbe.Environment(_environment, root) : null, states.ReadCommittedWitness(state, receipt),
             verified && !HasPending(state) ? state.ActiveMihomoTun?.OperationId : null, observation.Item3, action);
     }
 
@@ -233,7 +233,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         // Measure the requested release itself; an unresolved release id must not silently skip the probe.
         var requested = catalog.Releases.SingleOrDefault(r => r.ReleaseId == request.ReleaseId);
         var dependencies = requested is null ? null
-            : RuntimeDependencyProbe.For(MihomoArchiveAdapter.Requirements(requested), environment, root);
+            : RuntimeDependencyProbe.For(MihomoArchiveAdapter.Requirements(requested), _environment, root);
         var result = RuntimePlanning.Create(request, state.Installation,
             new RuntimeSourceIdentity(source.Source.SourceId, source.Source.Publisher, source.Source.Enabled, RuntimeTrust.Confirmed, source.Source.TrustRevision),
             catalog, source.History.HighWater, DateTimeOffset.UtcNow, dependencies);
@@ -663,7 +663,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         new(states, new MihomoRemovalAdapter(root, host, new Authorization(channel), sources, protect), progress);
 
     private RuntimeArchiveConfiguration Configuration(RuntimeAuthorizationChannel channel, RuntimeStageReporter? progress) =>
-        new(states, new MihomoConfigurationAdapter(root, states, sources, host, new ConfigurationAuthorization(channel), protect, environment), progress);
+        new(states, new MihomoConfigurationAdapter(root, states, sources, host, new ConfigurationAuthorization(channel), protect, _environment), progress);
 
     private sealed class ConfigurationAuthorization(RuntimeAuthorizationChannel channel) : IMihomoConfigurationAuthorization
     {
@@ -675,7 +675,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         RuntimeChangePlan? installationPlan, RuntimeDownloadProxy? downloadProxy) => new(states,
         new MihomoArchiveAdapter(root, states, sources, transport ?? new RuntimeArchiveTransport(), downloadProxy, host,
             installationPlan is null ? new Authorization(channel) : new MihomoInstallationAuthorizationReader(states, installationPlan,
-                ct => RuntimeAuthorizationClient.ReadAsync<MihomoInstallationAuthorization>(channel, channel.OperationId, ct)), protect, progress, environment), progress);
+                ct => RuntimeAuthorizationClient.ReadAsync<MihomoInstallationAuthorization>(channel, channel.OperationId, ct)), protect, progress, _environment), progress);
 
     private async Task<RuntimeArchiveState> EnsureStateAsync(CancellationToken ct)
     {

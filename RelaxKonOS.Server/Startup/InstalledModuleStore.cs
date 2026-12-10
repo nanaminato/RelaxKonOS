@@ -45,7 +45,7 @@ internal static class InstalledModuleStore
         var info = new FileInfo(path);
         if (!info.Exists || info.Length is <= 0 or > Limit) throw Invalid();
         InstalledModuleDocument? document;
-        try { document = JsonSerializer.Deserialize<InstalledModuleDocument>(File.ReadAllBytes(path), RelaxKonOSJsonOptions.Default); }
+        try { document = JsonSerializer.Deserialize<InstalledModuleDocument>(File.ReadAllBytes(path), RelaxKonOsJsonOptions.Default); }
         catch (JsonException) { throw Invalid(); }
         if (document is null || document.SchemaVersion != 2 || document.Modules is not { Length: <= MaximumModules })
             throw Invalid();
@@ -66,7 +66,7 @@ internal static class InstalledModuleStore
         var info = new FileInfo(path);
         if (info.Length is <= 0 or > 64 * 1024) throw new ModulePackageException("module-package-install-metadata-invalid");
         InstalledModuleRecord? record;
-        try { record = JsonSerializer.Deserialize<InstalledModuleRecord>(File.ReadAllBytes(path), RelaxKonOSJsonOptions.Default); }
+        try { record = JsonSerializer.Deserialize<InstalledModuleRecord>(File.ReadAllBytes(path), RelaxKonOsJsonOptions.Default); }
         catch (JsonException) { throw new ModulePackageException("module-package-install-metadata-invalid"); }
         if (record is null || !Valid(record) || record.PackagePath != packagePath)
             throw new ModulePackageException("module-package-install-metadata-invalid");
@@ -77,7 +77,7 @@ internal static class InstalledModuleStore
     {
         if (!Valid(record)) throw Invalid();
         File.WriteAllBytes(Path.Combine(packageRoot, "install.json"),
-            JsonSerializer.SerializeToUtf8Bytes(record, RelaxKonOSJsonOptions.Default));
+            JsonSerializer.SerializeToUtf8Bytes(record, RelaxKonOsJsonOptions.Default));
     }
 
     /// <summary>Lists installed versions for one module by reading only their metadata, never an assembly.</summary>
@@ -108,7 +108,7 @@ internal static class InstalledModuleStore
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(new InstalledModuleDocument(2, modules.ToArray()), RelaxKonOSJsonOptions.Default);
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(new InstalledModuleDocument(2, modules.ToArray()), RelaxKonOsJsonOptions.Default);
             if (bytes.Length > Limit) throw Invalid();
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                        65536, FileOptions.WriteThrough))

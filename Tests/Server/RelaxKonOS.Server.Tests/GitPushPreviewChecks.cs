@@ -12,7 +12,7 @@ public static class GitPushPreviewChecks
     {
         var git = new HostGitCli().ResolveGitPath() ?? throw new Exception("Git is required for push preview checks.");
         var dbPath = Path.Combine(root, databaseFile);
-        var options = new DbContextOptionsBuilder<RelaxKonOSDbContext>().UseSqlite($"Data Source={dbPath};Pooling=False").Options;
+        var options = new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite($"Data Source={dbPath};Pooling=False").Options;
         var factory = new Factory(options);
         await using (var db = factory.CreateDbContext()) await db.Database.EnsureCreatedAsync();
         using var executionScopeProvider = new ServiceCollection()
@@ -125,6 +125,6 @@ public static class GitPushPreviewChecks
         Console.WriteLine($"Git push preview checks passed: {count}");
     }
 
-    private sealed class Factory(DbContextOptions<RelaxKonOSDbContext> options) : IDbContextFactory<RelaxKonOSDbContext>
-    { public RelaxKonOSDbContext CreateDbContext() => new(options); }
+    private sealed class Factory(DbContextOptions<RelaxKonOsDbContext> options) : IDbContextFactory<RelaxKonOsDbContext>
+    { public RelaxKonOsDbContext CreateDbContext() => new(options); }
 }

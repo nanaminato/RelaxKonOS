@@ -22,10 +22,10 @@ public sealed class EventAlertCenterApp : IExternalRemoteApplication, IExternalA
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default) =>
         OpenAsync(context, null, cancellationToken);
 
-    public bool CanHandleActivation(Uri uri) => RelaxKonOSActivationUris.TryReadLogsTimeline(uri, out _);
+    public bool CanHandleActivation(Uri uri) => RelaxKonOsActivationUris.TryReadLogsTimeline(uri, out _);
 
     public Task HandleActivationAsync(IExternalAppContext context, Uri uri, CancellationToken cancellationToken = default) =>
-        RelaxKonOSActivationUris.TryReadLogsTimeline(uri, out var target)
+        RelaxKonOsActivationUris.TryReadLogsTimeline(uri, out var target)
             ? OpenAsync(context, target, cancellationToken) : Task.CompletedTask;
 
     private Task OpenAsync(IExternalAppContext context, LogsTimelineTarget? target, CancellationToken cancellationToken)

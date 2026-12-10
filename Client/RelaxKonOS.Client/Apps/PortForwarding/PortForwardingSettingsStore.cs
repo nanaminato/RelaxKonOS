@@ -7,13 +7,13 @@ namespace RelaxKonOS.Client.Apps.PortForwarding;
 public sealed class PortForwardingSettingsStore(string settingsPath)
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-    private readonly string SettingsPath = Path.GetFullPath(settingsPath);
+    private readonly string _settingsPath = Path.GetFullPath(settingsPath);
 
     public PortForwardingSettings Load()
     {
         try
         {
-            return JsonSerializer.Deserialize<PortForwardingSettings>(File.ReadAllText(SettingsPath))?.Normalize()
+            return JsonSerializer.Deserialize<PortForwardingSettings>(File.ReadAllText(_settingsPath))?.Normalize()
                 ?? new PortForwardingSettings();
         }
         catch (IOException) { return new PortForwardingSettings(); }
@@ -23,12 +23,12 @@ public sealed class PortForwardingSettingsStore(string settingsPath)
 
     public void Save(PortForwardingSettings settings)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-        var temporary = SettingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
+        var temporary = _settingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             File.WriteAllText(temporary, JsonSerializer.Serialize(settings.Normalize(), JsonOptions));
-            File.Move(temporary, SettingsPath, overwrite: true);
+            File.Move(temporary, _settingsPath, overwrite: true);
         }
         finally
         {

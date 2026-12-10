@@ -238,7 +238,7 @@ internal partial class SshFileBrowserView : UserControl
         OpenMenuItem.IsEnabled = !_busy && selected.Length == 1
             && (selected[0].IsDirectory || _canOpenFile(selected[0].Path));
         CopyMenuItem.IsEnabled = CutMenuItem.IsEnabled = DeleteMenuItem.IsEnabled = !IsPackagePicker && !_busy && selected.Length > 0;
-        PasteMenuItem.IsEnabled = !IsPackagePicker && !_busy && _clipboard.Count > 0;
+        PasteMenuItem.IsEnabled = !IsPackagePicker && !_busy && Clipboard.Count > 0;
         RenameMenuItem.IsEnabled = PropertiesMenuItem.IsEnabled = !IsPackagePicker && !_busy && selected.Length == 1;
         DownloadMenuItem.IsEnabled = !IsPackagePicker && !_busy && selected.Length > 0;
         NewFolderMenuItem.IsEnabled = UploadMenuItem.IsEnabled = !IsPackagePicker && !_busy;
@@ -347,7 +347,7 @@ internal partial class SshFileBrowserView : UserControl
         RenameButton.IsEnabled = !IsPackagePicker && !_busy && selected.Length == 1;
         DeleteButton.IsEnabled = DownloadButton.IsEnabled = !IsPackagePicker && !_busy && selected.Length > 0;
         CopyButton.IsEnabled = CutButton.IsEnabled = PasteButton.IsEnabled = !IsPackagePicker && !_busy && selected.Length > 0;
-        if (!IsPackagePicker) PasteButton.IsEnabled = !_busy && _clipboard.Count > 0;
+        if (!IsPackagePicker) PasteButton.IsEnabled = !_busy && Clipboard.Count > 0;
         PickerEntryName.Text = IsPackagePicker && Selection() is [var picked] ? picked.Name : string.Empty;
         ConfirmPickerButton.IsEnabled = CanConfirmPackage();
         NavigationTree.IsEnabled = !_busy;

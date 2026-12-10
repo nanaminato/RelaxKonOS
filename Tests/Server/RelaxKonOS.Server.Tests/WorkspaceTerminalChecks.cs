@@ -82,18 +82,18 @@ internal static class WorkspaceTerminalChecks
         Check(!WorkspaceEndpoints.TryNormalize(defaults with { Backend = "xtermjs" }, out _),
             "An unknown backend token is refused instead of silently falling back.");
 
-        var document = JsonSerializer.Serialize(defaults with { Backend = TerminalBackends.XtermJs }, RelaxKonOSJsonOptions.Default);
+        var document = JsonSerializer.Serialize(defaults with { Backend = TerminalBackends.XtermJs }, RelaxKonOsJsonOptions.Default);
         var normalized = RegistryConfigurationFields.Normalize(WorkspaceConfigurationRegistry.TerminalPath, document);
         Check(normalized is not null
-              && JsonSerializer.Deserialize<TerminalSettingsDto>(normalized, RelaxKonOSJsonOptions.Default) is { } stored
+              && JsonSerializer.Deserialize<TerminalSettingsDto>(normalized, RelaxKonOsJsonOptions.Default) is { } stored
               && stored.Backend == TerminalBackends.XtermJs,
             "The registry keeps a selected backend verbatim.");
         Check(RegistryConfigurationFields.Normalize(WorkspaceConfigurationRegistry.TerminalPath,
-                JsonSerializer.Serialize(defaults with { Backend = "xtermjs" }, RelaxKonOSJsonOptions.Default)) is null,
+                JsonSerializer.Serialize(defaults with { Backend = "xtermjs" }, RelaxKonOsJsonOptions.Default)) is null,
             "The registry refuses a document naming an unknown backend.");
 
         var field = new RegistryEntryDto(RegistryScope.Workspace, WorkspaceConfigurationRegistry.TerminalPath, "backend",
-            RegistryValueType.String, JsonSerializer.SerializeToElement(TerminalBackends.BuiltIn, RelaxKonOSJsonOptions.Default),
+            RegistryValueType.String, JsonSerializer.SerializeToElement(TerminalBackends.BuiltIn, RelaxKonOsJsonOptions.Default),
             Revision: 0, RegistryEntryState.Synced, DateTimeOffset.UtcNow, AppliedAt: null,
             RegistryApplyMode.RestartApplication, RestartTarget: "relaxkonos.terminal", LastErrorCode: null, LastErrorMessage: null);
         var schema = RegistryConfigurationFields.Describe(field, defaultValue: null, managed: true);

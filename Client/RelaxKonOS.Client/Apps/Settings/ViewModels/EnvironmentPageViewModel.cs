@@ -305,7 +305,7 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
         catch (OperationCanceledException) { }
         catch (Exception error)
         {
-            if (lifetime == _lifetime && !_disposed) ProblemCode = error is RelaxKonOSAuthException auth ? $"{auth.Status} · {auth.Type} · {auth.Title}" : error.Message;
+            if (lifetime == _lifetime && !_disposed) ProblemCode = error is RelaxKonOsAuthException auth ? $"{auth.Status} · {auth.Type} · {auth.Title}" : error.Message;
         }
         finally { IsBusy = false; Update(); }
     }

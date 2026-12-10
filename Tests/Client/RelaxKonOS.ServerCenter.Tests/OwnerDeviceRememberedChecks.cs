@@ -31,7 +31,7 @@ static class OwnerDeviceRememberedChecks
         {
             var store = new RememberedSessionStore(directory);
             var keys = DispatchProxy.Create<IOwnerDeviceKeyStore, OwnerDeviceKeyStub>();
-            var client = DispatchProxy.Create<IRelaxKonOSClient, OwnerDeviceClientStub>();
+            var client = DispatchProxy.Create<IRelaxKonOsClient, OwnerDeviceClientStub>();
             var session = new AuthSession(client, store, new OwnerDeviceAuthenticationService(client, keys));
 
             // 第一条不预置任何数据：记录只能是这次登录自己写下的，否则检查会在「修复缺失」时照样变绿。
@@ -113,10 +113,10 @@ class OwnerDeviceClientStub : DispatchProxy
 {
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
     {
-        nameof(IRelaxKonOSClient.CreateOwnerDeviceChallengeAsync) => Task.FromResult(
+        nameof(IRelaxKonOsClient.CreateOwnerDeviceChallengeAsync) => Task.FromResult(
             new OwnerDeviceChallenge(Guid.NewGuid(), Nonce(), DateTimeOffset.UtcNow.AddMinutes(5))),
-        nameof(IRelaxKonOSClient.SignInWithOwnerDeviceAsync) => Task.FromResult(Login()),
-        nameof(IRelaxKonOSClient.BootstrapWindowsOwnerDeviceAsync) => Task.FromResult(Login()),
+        nameof(IRelaxKonOsClient.SignInWithOwnerDeviceAsync) => Task.FromResult(Login()),
+        nameof(IRelaxKonOsClient.BootstrapWindowsOwnerDeviceAsync) => Task.FromResult(Login()),
         _ => throw new NotSupportedException(method?.Name),
     };
 

@@ -14,7 +14,7 @@ public static class FileArchiveChecks
         void Check(bool condition, string message) { if (!condition) throw new Exception(message); Console.WriteLine($"PASS ARCHIVE {++count}: {message}"); }
         var sampledFrames = new[] { 1, 30, 70, 100 }.Select(n => new UserExecutionResult(true, ArchiveProgress: new(n, 100, n, 100))).ToArray();
         var terminalFrame = new UserExecutionResult(true, Convert.ToBase64String(Encoding.UTF8.GetBytes("{}")));
-        string Wire(UserExecutionResult frame) => JsonSerializer.Serialize(frame, RelaxKonOSJsonOptions.Default);
+        string Wire(UserExecutionResult frame) => JsonSerializer.Serialize(frame, RelaxKonOsJsonOptions.Default);
         var sampledWire = string.Join('\n', sampledFrames.Select(Wire).Append(Wire(terminalFrame)));
         var sampledCounts = new List<int>();
         var terminal = await UserExecutionArchiveStream.ReadAsync(new MemoryStream(Encoding.UTF8.GetBytes(sampledWire)), s => sampledCounts.Add(s.Entries), default);
@@ -235,7 +235,7 @@ public static class FileArchiveChecks
         var decrypted = await Wait(encryptedJob.Id);
         check(decrypted.State == FileOperationState.Completed && File.ReadAllText(Path.Combine(encryptedOutput, "encrypted-source", "中文.txt")) == "encrypted 内容",
             "Password retry decrypts through captured identity writes");
-        var snapshotJson = JsonSerializer.Serialize(decrypted, RelaxKonOSJsonOptions.Default);
+        var snapshotJson = JsonSerializer.Serialize(decrypted, RelaxKonOsJsonOptions.Default);
         check(!snapshotJson.Contains("password", StringComparison.OrdinalIgnoreCase) && !snapshotJson.Contains("credentials", StringComparison.OrdinalIgnoreCase),
             "Terminal operation snapshots exclude credentials and password errors");
         var privateRequest = encryptedRequest with { RequestId = Guid.NewGuid(), Items = [new(encryptedPath, Path.Combine(root, "identity-encrypted-direct"))], Credentials = secret };
@@ -313,6 +313,6 @@ public sealed class ArchiveTestTransport(UserExecutionIdentity identity) : IUser
             case UserExecutionOperationKind.FileDelete: await fs.Delete(request.Path!, cancellationToken); result = true; break;
             default: throw new NotSupportedException(request.Operation.ToString());
         }
-        return new(true, Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(result, RelaxKonOSJsonOptions.Default)));
+        return new(true, Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(result, RelaxKonOsJsonOptions.Default)));
     }
 }

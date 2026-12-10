@@ -10,7 +10,7 @@ namespace RelaxKonOS.PrivilegedHelper;
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsSingBoxArchiveHost(string protectedRoot) : ISingBoxArchiveHost
 {
-    private readonly string root = ValidRoot(protectedRoot);
+    private readonly string _root = ValidRoot(protectedRoot);
 
     private static string ValidRoot(string path)
     {
@@ -26,9 +26,9 @@ internal sealed class WindowsSingBoxArchiveHost(string protectedRoot) : ISingBox
         ct.ThrowIfCancellationRequested();
         try
         {
-            var registration = WindowsComponentService.ReadOwnedRegistration(ComponentKind.SingBox, root);
+            var registration = WindowsComponentService.ReadOwnedRegistration(ComponentKind.SingBox, _root);
             if (registration is null) return Task.FromResult(new SingBoxServiceObservation(false, true, false, false, null, null));
-            var process = WindowsComponentService.ReadVerifiedProcess(ComponentKind.SingBox, root);
+            var process = WindowsComponentService.ReadVerifiedProcess(ComponentKind.SingBox, _root);
             using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + registration.Name);
             bool? boot = key?.GetValue("Start") switch { 2 => true, 3 or 4 => false, _ => null };
             return Task.FromResult(new SingBoxServiceObservation(true, true, process is not null, boot,
@@ -38,25 +38,25 @@ internal sealed class WindowsSingBoxArchiveHost(string protectedRoot) : ISingBox
     }
 
     public Task StopAsync(CancellationToken ct)
-    { ct.ThrowIfCancellationRequested(); return WindowsComponentService.StopAsync(ComponentKind.SingBox, root); }
+    { ct.ThrowIfCancellationRequested(); return WindowsComponentService.StopAsync(ComponentKind.SingBox, _root); }
     public Task SetBootAsync(bool enabled, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return WindowsComponentService.SetStartupAsync(ComponentKind.SingBox, root, enabled);
+        return WindowsComponentService.SetStartupAsync(ComponentKind.SingBox, _root, enabled);
     }
     public Task StartAsync(CancellationToken ct)
-    { ct.ThrowIfCancellationRequested(); return WindowsComponentService.StartAsync(ComponentKind.SingBox, root); }
+    { ct.ThrowIfCancellationRequested(); return WindowsComponentService.StartAsync(ComponentKind.SingBox, _root); }
     public Task RemoveOwnedRegistrationAsync(CancellationToken ct)
-    { ct.ThrowIfCancellationRequested(); return WindowsComponentService.RemoveAsync(ComponentKind.SingBox, root); }
+    { ct.ThrowIfCancellationRequested(); return WindowsComponentService.RemoveAsync(ComponentKind.SingBox, _root); }
 
     public async Task ConfigureAsync(string verifiedBinary, string protectedConfiguration, string configurationIdentity, bool bootEnabled, CancellationToken ct)
     {
-        ValidatePaths(root, verifiedBinary, protectedConfiguration, configurationIdentity);
+        ValidatePaths(_root, verifiedBinary, protectedConfiguration, configurationIdentity);
         ct.ThrowIfCancellationRequested();
         await using var input = File.OpenRead(protectedConfiguration);
         if (!Convert.ToHexString(await SHA256.HashDataAsync(input, ct))
             .Equals(configurationIdentity, StringComparison.OrdinalIgnoreCase)) throw new RuntimePolicyException("runtime.configuration_drift");
-        await WindowsComponentService.InstallAsync(ComponentKind.SingBox, root, verifiedBinary, protectedConfiguration,
+        await WindowsComponentService.InstallAsync(ComponentKind.SingBox, _root, verifiedBinary, protectedConfiguration,
             bootEnabled, appliedIdentity: configurationIdentity);
     }
 
@@ -80,14 +80,14 @@ internal sealed class WindowsSingBoxArchiveHost(string protectedRoot) : ISingBox
     public Task<bool> ListenersHealthyAsync(ProxyServerConfiguration published, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var process = WindowsComponentService.ReadVerifiedProcess(ComponentKind.SingBox, root);
+        var process = WindowsComponentService.ReadVerifiedProcess(ComponentKind.SingBox, _root);
         if (process is null) return Task.FromResult(false);
         var endpoints = WindowsOwnedListeners.Read();
         var healthy = published.Inbounds.Where(i => i.Enabled).All(inbound => endpoints.Any(endpoint =>
             endpoint.ProcessId == process.ProcessId && endpoint.Udp == ProxyServerPresets.IsUdp(inbound.Protocol)
             && endpoint.Port == inbound.ListenPort && endpoint.Address.Equals(IPAddress.Parse(inbound.ListenAddress))));
         // Recheck creation time after reading tables so a replaced PID cannot satisfy the observation.
-        var after = WindowsComponentService.ReadVerifiedProcess(ComponentKind.SingBox, root);
+        var after = WindowsComponentService.ReadVerifiedProcess(ComponentKind.SingBox, _root);
         return Task.FromResult(healthy && after?.ProcessId == process.ProcessId && after.StartedAt == process.StartedAt);
     }
 }

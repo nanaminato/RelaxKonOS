@@ -18,11 +18,11 @@ namespace RelaxKonOS.Server.Files;
 public sealed class SevenZipArchiveProvider : IArchiveReader
 {
     private static readonly SemaphoreSlim Workers = new(2);
-    private readonly string workspace, archivePath, executable, type;
-    private ArchiveCredentials? credentials;
-    private bool IsSingleStream => type is "xz" or "bzip2" or "zstd";
+    private readonly string _workspace, _archivePath, _executable, _type;
+    private ArchiveCredentials? _credentials;
+    private bool IsSingleStream => _type is "xz" or "bzip2" or "zstd";
     private SevenZipArchiveProvider(string workspace, string executable, string type, string fileName)
-    { this.workspace = workspace; archivePath = Path.Combine(workspace, fileName); this.executable = executable; this.type = type; }
+    { this._workspace = workspace; _archivePath = Path.Combine(workspace, fileName); this._executable = executable; this._type = type; }
     public IReadOnlyList<ArchiveEntryDto> Entries { get; private set; } = [];
 
     public static async Task<IArchiveReader> OpenAsync(Stream input, FileArchiveFormat format, CancellationToken ct, string fileName,
@@ -42,11 +42,11 @@ public sealed class SevenZipArchiveProvider : IArchiveReader
         var executable = await ResolveExecutableAsync(ct);
         var workspace = CreateWorkspace();
         var result = new SevenZipArchiveProvider(workspace, executable, type, fileName);
-        result.credentials = credentials;
+        result._credentials = credentials;
         try
         {
             input.Position = 0;
-            await using (var snapshot = new FileStream(result.archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
+            await using (var snapshot = new FileStream(result._archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
                 await CopyBoundedAsync(input, snapshot, input.Length, ct);
             if (result.IsSingleStream)
             {
@@ -137,7 +137,7 @@ public sealed class SevenZipArchiveProvider : IArchiveReader
         var executable = await ResolveExecutableAsync(ct);
         var workspace = CreateWorkspace();
         await using var provider = new SevenZipArchiveProvider(workspace, executable, format == FileArchiveFormat.Zip ? "zip" : "7z",
-            "result" + FileArchiveFormats.Extension(format)) { credentials = credentials };
+            "result" + FileArchiveFormats.Extension(format)) { _credentials = credentials };
         var sources = Path.Combine(workspace, "sources"); Directory.CreateDirectory(sources);
         await prepare(sources, ct);
         var arguments = new List<string> { "a", "-bd", "-bb0", "-mx=5", "-mmt=2" };
@@ -147,7 +147,7 @@ public sealed class SevenZipArchiveProvider : IArchiveReader
             arguments.Add(format == FileArchiveFormat.Zip ? "-mem=AES256" : "-mhe=on");
         }
         await provider.RunAsync(arguments.ToArray(), Stream.Null, FileArchiveService.MaximumMetadataBytes, false, ct, creating: true);
-        await using var archive = File.OpenRead(provider.archivePath);
+        await using var archive = File.OpenRead(provider._archivePath);
         if (archive.Length > FileArchiveService.MaximumArchiveBytes) throw new InvalidDataException("Archive output exceeds limits.");
         await CopyBoundedAsync(archive, output, archive.Length, ct);
     }
@@ -161,22 +161,22 @@ public sealed class SevenZipArchiveProvider : IArchiveReader
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromMinutes(2));
             var token = timeout.Token;
-            var start = new ProcessStartInfo(executable)
+            var start = new ProcessStartInfo(_executable)
             {
-                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = creating ? Path.Combine(workspace, "sources") : workspace,
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = creating ? Path.Combine(_workspace, "sources") : _workspace,
                 RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
                 StandardInputEncoding = new UTF8Encoding(false)
             };
             start.Environment.Clear();
             if (OperatingSystem.IsWindows()) start.Environment["SystemRoot"] = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-            start.Environment["TMPDIR"] = workspace; start.Environment["TEMP"] = workspace; start.Environment["TMP"] = workspace;
+            start.Environment["TMPDIR"] = _workspace; start.Environment["TEMP"] = _workspace; start.Environment["TMP"] = _workspace;
             foreach (var argument in arguments) start.ArgumentList.Add(argument);
             start.ArgumentList.Add("-sccUTF-8");
-            start.ArgumentList.Add("-t" + type);
+            start.ArgumentList.Add("-t" + _type);
             // A positional @name is a CLI listfile even after --. The explicit ! selector
             // forces literal member selection and prevents reads outside the snapshot.
             if (entry is not null) start.ArgumentList.Add("-i!" + entry);
-            start.ArgumentList.Add("--"); start.ArgumentList.Add(archivePath);
+            start.ArgumentList.Add("--"); start.ArgumentList.Add(_archivePath);
             if (creating) start.ArgumentList.Add(".");
             using var process = Process.Start(start) ?? throw new IOException("Could not start the archive decoder.");
             using var killed = token.Register(() => Kill(process));
@@ -185,7 +185,7 @@ public sealed class SevenZipArchiveProvider : IArchiveReader
             {
                 try
                 {
-                    if (credentials is not null) await process.StandardInput.WriteLineAsync(credentials.Password.AsMemory(), token);
+                    if (_credentials is not null) await process.StandardInput.WriteLineAsync(_credentials.Password.AsMemory(), token);
                 }
                 catch (IOException) { } // The decoder may reject a header before requesting input.
                 finally { try { process.StandardInput.Close(); } catch (IOException) { } }
@@ -197,7 +197,7 @@ public sealed class SevenZipArchiveProvider : IArchiveReader
                 if (!creating) return;
                 while (!process.HasExited)
                 {
-                    if (File.Exists(archivePath) && new FileInfo(archivePath).Length > FileArchiveService.MaximumArchiveBytes)
+                    if (File.Exists(_archivePath) && new FileInfo(_archivePath).Length > FileArchiveService.MaximumArchiveBytes)
                     { Kill(process); throw new InvalidDataException("Archive output exceeds limits."); }
                     await Task.Delay(100, monitorCancellation.Token);
                 }
@@ -212,7 +212,7 @@ public sealed class SevenZipArchiveProvider : IArchiveReader
                 if (process.ExitCode != 0)
                 {
                     var prompted = output is MemoryStream metadata && Encoding.UTF8.GetString(metadata.ToArray()).Contains("Enter password", StringComparison.Ordinal);
-                    if (passwordError || prompted) throw new ArchivePasswordException(credentials is not null);
+                    if (passwordError || prompted) throw new ArchivePasswordException(_credentials is not null);
                     throw new InvalidDataException("7-Zip rejected the archive (exit " + process.ExitCode + ").");
                 }
                 if (exact && length != maximum) throw new InvalidDataException("Archive content length mismatch.");
@@ -298,8 +298,8 @@ public sealed class SevenZipArchiveProvider : IArchiveReader
 
     public ValueTask DisposeAsync()
     {
-        credentials = null;
-        if (Directory.Exists(workspace)) Directory.Delete(workspace, recursive: true);
+        _credentials = null;
+        if (Directory.Exists(_workspace)) Directory.Delete(_workspace, recursive: true);
         return ValueTask.CompletedTask;
     }
 }

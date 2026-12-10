@@ -5,7 +5,7 @@ namespace RelaxKonOS.Protocol.TaskOrchestration;
 /// <summary>Single strict input reader for future task boundaries; no legacy or permissive parsing.</summary>
 public static class TaskPlanJson
 {
-    private static readonly JsonSerializerOptions WireOptions = new(Common.RelaxKonOSJsonOptions.Default)
+    private static readonly JsonSerializerOptions WireOptions = new(Common.RelaxKonOsJsonOptions.Default)
         { PropertyNameCaseInsensitive = false, UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow };
     public static JsonElement FreezeInputs<T>(T value) => JsonSerializer.SerializeToElement(value, WireOptions);
     public static T ReadInputs<T>(JsonElement value)

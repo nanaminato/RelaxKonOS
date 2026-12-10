@@ -112,7 +112,7 @@ public sealed partial class DeveloperPackageManager
     }
 
     public IReadOnlyList<DeveloperAppInfo> Installed => _catalog.Values
-        .OrderBy(record => record.DisplayName)
+        .OrderBy(record => record.DisplayName, StringComparer.CurrentCulture)
         .Select(record => new DeveloperAppInfo(record.Id, record.DisplayName, record.Version, record.Path))
         .ToArray();
 

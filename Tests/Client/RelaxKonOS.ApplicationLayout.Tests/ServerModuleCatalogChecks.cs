@@ -85,16 +85,16 @@ internal static class ServerModuleCatalogChecks
         var consent = new ModulePrivilegeConsent(id, "fixture", "1.0.0", "publisher", new string('a', 64), request.Kind,
             request.Action, request.Target, request.Reason, "administrator", now, request.ExpiresAt, "AwaitingConfirmation",
             new string('b', 64), "");
-        var payload = System.Text.Json.JsonSerializer.Serialize(consent, RelaxKonOSJsonOptions.Default); var calls = 0;
+        var payload = System.Text.Json.JsonSerializer.Serialize(consent, RelaxKonOsJsonOptions.Default); var calls = 0;
         using var handler = new ManagementHandler(_ => { calls++; return new(HttpStatusCode.OK) { Content = new StringContent(payload) }; });
         var client = new ServerModuleManagementClient(new HttpClient(handler), session);
         Check((await client.PrepareConsentAsync(request)).ConsentId == id, "Standing consent preview preserves the exact requested action, target and deadline.");
-        payload = System.Text.Json.JsonSerializer.Serialize(consent with { Target = "other.service" }, RelaxKonOSJsonOptions.Default);
+        payload = System.Text.Json.JsonSerializer.Serialize(consent with { Target = "other.service" }, RelaxKonOsJsonOptions.Default);
         try { await client.PrepareConsentAsync(request); throw new Exception("Scope substitution accepted"); }
         catch (InvalidOperationException) { Check(true, "Standing consent UI client rejects server scope substitution before approval."); }
-        payload = System.Text.Json.JsonSerializer.Serialize(consent with { ConfirmationToken = new string('c', 64) }, RelaxKonOSJsonOptions.Default);
+        payload = System.Text.Json.JsonSerializer.Serialize(consent with { ConfirmationToken = new string('c', 64) }, RelaxKonOsJsonOptions.Default);
         Check((await client.ReadConsentAsync(id)).ConfirmationToken.Length == 64, "Only explicit standing-consent review accepts a confirmation token.");
-        payload = System.Text.Json.JsonSerializer.Serialize(new[] { consent with { ConfirmationToken = new string('c', 64) } }, RelaxKonOSJsonOptions.Default);
+        payload = System.Text.Json.JsonSerializer.Serialize(new[] { consent with { ConfirmationToken = new string('c', 64) } }, RelaxKonOsJsonOptions.Default);
         try { await client.ReadConsentsAsync(); throw new Exception("List token disclosure accepted"); }
         catch (InvalidOperationException) { Check(true, "Standing consent list responses cannot expose review tokens."); }
         var before = calls; control.SignIn("another-connection", "https://another.test");
@@ -108,7 +108,7 @@ internal static class ServerModuleCatalogChecks
         var id = Guid.NewGuid(); var planId = Guid.NewGuid();
         var operation = new ServerModuleOperationDto(id, planId, "host-a", ServerModuleOperationState.Succeeded,
             DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "revision", ["relaxkonos.git"]);
-        var payload = System.Text.Json.JsonSerializer.Serialize(operation, RelaxKonOSJsonOptions.Default);
+        var payload = System.Text.Json.JsonSerializer.Serialize(operation, RelaxKonOsJsonOptions.Default);
         using var handler = new ManagementHandler(request => request.RequestUri!.AbsolutePath == ServerApiRoutes.Modules
             ? Inventory(new ServerModuleDto("relaxkonos.git", true, [], [], [], [], ServiceId: "host-a", DesiredRevision: "revision", ProcessGeneration: "process"))
             : new(HttpStatusCode.OK) { Content = new StringContent(payload) });
@@ -121,9 +121,9 @@ internal static class ServerModuleCatalogChecks
             try { await client.OperationAsync(id); throw new Exception(message); }
             catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException) { Check(true, message); }
         }
-        await Rejected(System.Text.Json.JsonSerializer.Serialize(operation with { ServiceId = "other" }, RelaxKonOSJsonOptions.Default), "A receipt from another server cannot become a completed operation.");
-        await Rejected(System.Text.Json.JsonSerializer.Serialize(operation with { OperationId = Guid.NewGuid() }, RelaxKonOSJsonOptions.Default), "A receipt for another operation cannot satisfy the requested operation.");
-        var original = System.Text.Json.JsonSerializer.Serialize(operation, RelaxKonOSJsonOptions.Default);
+        await Rejected(System.Text.Json.JsonSerializer.Serialize(operation with { ServiceId = "other" }, RelaxKonOsJsonOptions.Default), "A receipt from another server cannot become a completed operation.");
+        await Rejected(System.Text.Json.JsonSerializer.Serialize(operation with { OperationId = Guid.NewGuid() }, RelaxKonOsJsonOptions.Default), "A receipt for another operation cannot satisfy the requested operation.");
+        var original = System.Text.Json.JsonSerializer.Serialize(operation, RelaxKonOsJsonOptions.Default);
         var missing = System.Text.Json.Nodes.JsonNode.Parse(original)!.AsObject(); missing.Remove("state");
         await Rejected(missing.ToJsonString(), "Missing operation state is unknown rather than a default success or progress state.");
         foreach (var value in new[] { "0", "\"0\"", "\"succeeded\"" })
@@ -131,11 +131,11 @@ internal static class ServerModuleCatalogChecks
             var malformed = System.Text.Json.Nodes.JsonNode.Parse(original)!.AsObject(); malformed["state"] = System.Text.Json.Nodes.JsonNode.Parse(value);
             await Rejected(malformed.ToJsonString(), "Module operation enums reject numeric and noncanonical wire values: " + value);
         }
-        await Rejected(System.Text.Json.JsonSerializer.Serialize(operation with { ModuleResults = [new("relaxkonos.git", false, "module-active-work")] }, RelaxKonOSJsonOptions.Default),
+        await Rejected(System.Text.Json.JsonSerializer.Serialize(operation with { ModuleResults = [new("relaxkonos.git", false, "module-active-work")] }, RelaxKonOsJsonOptions.Default),
             "A successful receipt cannot contain an unsuccessful member result.");
         var request = new ServerModulePlanRequest("host-a", ServerModuleAction.Enable, ["relaxkonos.git"], ["relaxkonos.git"], "revision", "key");
         payload = System.Text.Json.JsonSerializer.Serialize(new ServerModulePlanDto(planId, "host-a", request with { EnabledModuleIds = [] }, "revision",
-            DateTimeOffset.UtcNow.AddMinutes(5), true, [], [], []), RelaxKonOSJsonOptions.Default);
+            DateTimeOffset.UtcNow.AddMinutes(5), true, [], [], []), RelaxKonOsJsonOptions.Default);
         try { await client.PreviewAsync(request); throw new Exception("Accepted altered plan membership"); }
         catch (InvalidOperationException) { Check(true, "A preview cannot silently replace the exact requested collection."); }
     }
@@ -173,23 +173,23 @@ internal static class ServerModuleCatalogChecks
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == ServerApiRoutes.Modules) return Inventory(facts);
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == ServerModuleManagementRoutes.Plans)
             {
-                captured = request.Content!.ReadFromJsonAsync<ServerModulePlanRequest>(RelaxKonOSJsonOptions.Default).GetAwaiter().GetResult()!;
+                captured = request.Content!.ReadFromJsonAsync<ServerModulePlanRequest>(RelaxKonOsJsonOptions.Default).GetAwaiter().GetResult()!;
                 frozen = new(Guid.NewGuid(), "host-a", captured, "revision", DateTimeOffset.UtcNow.AddMinutes(5), true, [], captured.ModuleIds, []);
-                return new(HttpStatusCode.OK) { Content = JsonContent.Create(frozen, options: RelaxKonOSJsonOptions.Default) };
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(frozen, options: RelaxKonOsJsonOptions.Default) };
             }
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath.EndsWith("/apply", StringComparison.Ordinal))
             {
                 applies++;
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ServerModuleOperationDto(Guid.NewGuid(), frozen!.PlanId,
-                    "host-a", ServerModuleOperationState.AwaitingRestart, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "next", captured!.EnabledModuleIds), options: RelaxKonOSJsonOptions.Default) };
+                    "host-a", ServerModuleOperationState.AwaitingRestart, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "next", captured!.EnabledModuleIds), options: RelaxKonOsJsonOptions.Default) };
             }
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == ServerModuleManagementRoutes.InstalledPackages)
-                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ServerInstalledModulePageDto([]), options: RelaxKonOSJsonOptions.Default) };
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ServerInstalledModulePageDto([]), options: RelaxKonOsJsonOptions.Default) };
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == ServerModuleManagementRoutes.PackageOperations)
-                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ServerPackageOperationPageDto([]), options: RelaxKonOSJsonOptions.Default) };
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ServerPackageOperationPageDto([]), options: RelaxKonOsJsonOptions.Default) };
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath.EndsWith("/versions", StringComparison.Ordinal))
-                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ServerInstalledModulePageDto([]), options: RelaxKonOSJsonOptions.Default) };
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ServerModuleOperationPage([], null), options: RelaxKonOSJsonOptions.Default) };
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ServerInstalledModulePageDto([]), options: RelaxKonOsJsonOptions.Default) };
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ServerModuleOperationPage([], null), options: RelaxKonOsJsonOptions.Default) };
         });
         var client = new ServerModuleManagementClient(new HttpClient(handler), session);
         var root = Path.Combine(AppContext.BaseDirectory, "module-reference-test-" + Guid.NewGuid().ToString("N"));
@@ -779,7 +779,7 @@ internal static class ServerModuleCatalogChecks
 
     private static HttpResponseMessage Inventory(params ServerModuleDto[] modules) => new(HttpStatusCode.OK)
     {
-        Content = JsonContent.Create(modules, options: RelaxKonOSJsonOptions.Default),
+        Content = JsonContent.Create(modules, options: RelaxKonOsJsonOptions.Default),
     };
 
     private static (IAuthSession Session, ModuleCatalogSessionProxy Control) NewSession()

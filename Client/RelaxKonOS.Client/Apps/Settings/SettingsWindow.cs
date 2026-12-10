@@ -53,7 +53,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
         var session = context.Services.GetRequiredService<IAuthSession>();
         var settingsClient = context.Services.GetRequiredService<IWorkspaceSettingsService>();
         var apps = context.Services.GetRequiredService<ApplicationManager>();
-        var remote = context.Services.GetRequiredService<IRelaxKonOSClient>();
+        var remote = context.Services.GetRequiredService<IRelaxKonOsClient>();
         var system = context.Services.GetRequiredService<ITaskManagerClient>();
         var registry = context.Services.GetRequiredService<DefaultAppRegistry>();
         var permissions = context.Services.GetRequiredService<IAppPermissionManager>();
@@ -130,7 +130,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
             Func<string?, string?, Task<RelaxKonOS.Protocol.Privileged.HostElevationResult>> authorize)
         {
             try { return (await authorize(null, null)).Elevated; }
-            catch (RelaxKonOSAuthException error) when (error.Type.EndsWith("/elevation-password-required", StringComparison.Ordinal))
+            catch (RelaxKonOsAuthException error) when (error.Type.EndsWith("/elevation-password-required", StringComparison.Ordinal))
             {
                 var usageMemory = UsageMemoryStore.Capture(context);
                 var defaultAdministrator = usageMemory.Administrator ?? string.Empty;
@@ -189,11 +189,11 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
                                 if (result.Elevated) { usageMemory.RememberAdministrator(selectedAdministrator); dialog.Close(true); return; }
                                 errorText.Text = LocalizedText.Get("settings.host_time.password_invalid");
                             }
-                            catch (RelaxKonOSAuthException retry) when (retry.Type.EndsWith("/elevation-account-not-administrator", StringComparison.Ordinal))
+                            catch (RelaxKonOsAuthException retry) when (retry.Type.EndsWith("/elevation-account-not-administrator", StringComparison.Ordinal))
                             {
                                 errorText.Text = LocalizedText.Get("settings.host_time.administrator_required");
                             }
-                            catch (RelaxKonOSAuthException)
+                            catch (RelaxKonOsAuthException)
                             {
                                 errorText.Text = LocalizedText.Get("settings.host_time.password_invalid");
                             }
@@ -455,7 +455,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
             try
             {
                 await using var stream = await file.OpenReadAsync();
-                var palette = await JsonSerializer.DeserializeAsync<ThemePaletteDto>(stream, RelaxKonOSJsonOptions.Default);
+                var palette = await JsonSerializer.DeserializeAsync<ThemePaletteDto>(stream, RelaxKonOsJsonOptions.Default);
                 if (!personalizationPage.TryImportCustomPalette(palette, out var error))
                 {
                     await ShowThemeMessageAsync(context, window, error!);
@@ -491,7 +491,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
             try
             {
                 await using var stream = await file.OpenWriteAsync();
-                await JsonSerializer.SerializeAsync(stream, palette, RelaxKonOSJsonOptions.Default);
+                await JsonSerializer.SerializeAsync(stream, palette, RelaxKonOsJsonOptions.Default);
             }
             catch (OperationCanceledException)
             {

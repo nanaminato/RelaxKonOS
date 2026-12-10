@@ -157,7 +157,7 @@ internal static class ProxyConnectionBenchmark
                                 {
                                     var watch = Stopwatch.StartNew();
                                     var responses = await Task.WhenAll(Enumerable.Range(0, readers).Select(_ =>
-                                        client.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOSJsonOptions.Default, ct)));
+                                        client.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOsJsonOptions.Default, ct)));
                                     timings.Add(watch.Elapsed.TotalMilliseconds);
                                     if (responses.Any(traffic => traffic is not { ProblemCode: "", MemoryBytes: >= 0, UploadTotalBytes: > 0 }
                                             || traffic.UploadTotalBytes < uploaded || traffic.DownloadTotalBytes < downloaded)
@@ -188,7 +188,7 @@ internal static class ProxyConnectionBenchmark
                         async Task ObserveConnectionBurstAsync()
                         {
                             var values = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
-                                client.GetFromJsonAsync<ProxyConnectionDto[]>(ProxyApiRoutes.Connections, RelaxKonOSJsonOptions.Default, ct)));
+                                client.GetFromJsonAsync<ProxyConnectionDto[]>(ProxyApiRoutes.Connections, RelaxKonOsJsonOptions.Default, ct)));
                             foreach (var details in values)
                             {
                                 if (details?.Length != ConnectionCount || details.Any(item => item.Destination != destination))
@@ -203,9 +203,9 @@ internal static class ProxyConnectionBenchmark
                         async Task ObserveOverviewBurstAsync()
                         {
                             var values = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
-                                client.GetFromJsonAsync<JsonElement>(ProxyApiRoutes.Overview, RelaxKonOSJsonOptions.Default, ct)));
+                                client.GetFromJsonAsync<JsonElement>(ProxyApiRoutes.Overview, RelaxKonOsJsonOptions.Default, ct)));
                             originalOverview ??= values[0];
-                            if (values[0].Deserialize<ProxyOverviewDto>(RelaxKonOSJsonOptions.Default)
+                            if (values[0].Deserialize<ProxyOverviewDto>(RelaxKonOsJsonOptions.Default)
                                     is not { ActiveConnections: ConnectionCount, Health.ControllerReachable: true,
                                         Runtime: { Mode: ProxyRuntimeMode.Managed, State: ProxyRuntimeState.Running, IntegrityVerified: true } }
                                 || values.Any(value => !JsonElement.DeepEquals(value, originalOverview.Value)))
@@ -214,13 +214,13 @@ internal static class ProxyConnectionBenchmark
 
                         async Task ObserveMixedRuntimeAsync()
                         {
-                            var overview = client.GetFromJsonAsync<JsonElement>(ProxyApiRoutes.Overview, RelaxKonOSJsonOptions.Default, ct);
+                            var overview = client.GetFromJsonAsync<JsonElement>(ProxyApiRoutes.Overview, RelaxKonOsJsonOptions.Default, ct);
                             var runtime = Task.WhenAll(Enumerable.Range(0, 3).Select(_ =>
-                                client.GetFromJsonAsync<ProxyRuntimeDto>(ProxyApiRoutes.Runtime, RelaxKonOSJsonOptions.Default, ct)));
+                                client.GetFromJsonAsync<ProxyRuntimeDto>(ProxyApiRoutes.Runtime, RelaxKonOsJsonOptions.Default, ct)));
                             await Task.WhenAll(overview, runtime);
                             var value = await overview;
                             originalOverview ??= value;
-                            if (value.Deserialize<ProxyOverviewDto>(RelaxKonOSJsonOptions.Default)
+                            if (value.Deserialize<ProxyOverviewDto>(RelaxKonOsJsonOptions.Default)
                                     is not { ActiveConnections: ConnectionCount, Health.ControllerReachable: true,
                                         Runtime: { Mode: ProxyRuntimeMode.Managed, State: ProxyRuntimeState.Running, IntegrityVerified: true } measured }
                                 || (await runtime).Any(item => item != measured)
@@ -235,28 +235,28 @@ internal static class ProxyConnectionBenchmark
                                 await ReadAsync(ProxyApiRoutes.Runtime), await ReadAsync(ProxyApiRoutes.Groups),
                                 await ReadConfigurationAsync(),
                             ];
-                            if (values[0].Deserialize<ProxyRuntimeDto>(RelaxKonOSJsonOptions.Default)
+                            if (values[0].Deserialize<ProxyRuntimeDto>(RelaxKonOsJsonOptions.Default)
                                     is not { Mode: ProxyRuntimeMode.Managed, State: ProxyRuntimeState.Running, IntegrityVerified: true, ProblemCode: "" }
                                 || values[1].ValueKind != JsonValueKind.Array
-                                || values[2].Deserialize<ProxyControllerConfigurationDto>(RelaxKonOSJsonOptions.Default)
+                                || values[2].Deserialize<ProxyControllerConfigurationDto>(RelaxKonOsJsonOptions.Default)
                                     is not { Routing.ProblemCode: "", Dns.ProblemCode: "" })
                                 throw new InvalidOperationException("The control workload did not observe the real running Mihomo and its configuration.");
                             originalControl ??= values;
                             if (!values.Zip(originalControl, JsonElement.DeepEquals).All(equal => equal))
                                 throw new InvalidOperationException("The paired read workload returned different control observations.");
 
-                            Task<JsonElement> ReadAsync(string route) => client.GetFromJsonAsync<JsonElement>(route, RelaxKonOSJsonOptions.Default, ct);
+                            Task<JsonElement> ReadAsync(string route) => client.GetFromJsonAsync<JsonElement>(route, RelaxKonOsJsonOptions.Default, ct);
 
                             async Task<JsonElement> ReadConfigurationAsync()
                             {
                                 if (!splitConfiguration) return await ReadAsync(ProxyApiRoutes.ControllerConfiguration);
                                 // This workload intentionally drives the previous Release's two reads in parallel.
-                                var routing = client.GetFromJsonAsync<ProxyRoutingModeDto>(ProxyApiRoutes.Routing, RelaxKonOSJsonOptions.Default, ct);
-                                var dns = client.GetFromJsonAsync<ProxyDnsStatusDto>(ProxyApiRoutes.Proxy + "/dns", RelaxKonOSJsonOptions.Default, ct);
+                                var routing = client.GetFromJsonAsync<ProxyRoutingModeDto>(ProxyApiRoutes.Routing, RelaxKonOsJsonOptions.Default, ct);
+                                var dns = client.GetFromJsonAsync<ProxyDnsStatusDto>(ProxyApiRoutes.Proxy + "/dns", RelaxKonOsJsonOptions.Default, ct);
                                 await Task.WhenAll(routing, dns);
                                 return JsonSerializer.SerializeToElement(new ProxyControllerConfigurationDto(
                                     await routing ?? throw new InvalidOperationException("The baseline returned no routing result."),
-                                    await dns ?? throw new InvalidOperationException("The baseline returned no DNS result.")), RelaxKonOSJsonOptions.Default);
+                                    await dns ?? throw new InvalidOperationException("The baseline returned no DNS result.")), RelaxKonOsJsonOptions.Default);
                             }
                         }
                     }
@@ -282,8 +282,8 @@ internal static class ProxyConnectionBenchmark
 
     private static async Task<string[]> ObserveAsync(HttpClient client, string destination, bool requireManaged, CancellationToken ct)
     {
-        var overview = await client.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOSJsonOptions.Default, ct);
-        var connections = await client.GetFromJsonAsync<ProxyConnectionDto[]>(ProxyApiRoutes.Connections, RelaxKonOSJsonOptions.Default, ct);
+        var overview = await client.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOsJsonOptions.Default, ct);
+        var connections = await client.GetFromJsonAsync<ProxyConnectionDto[]>(ProxyApiRoutes.Connections, RelaxKonOsJsonOptions.Default, ct);
         if (overview is not { ActiveConnections: ConnectionCount, Health.ControllerReachable: true } || connections?.Length != ConnectionCount
             || (requireManaged && overview.Runtime is not { Mode: ProxyRuntimeMode.Managed, State: ProxyRuntimeState.Running, IntegrityVerified: true })
             || connections.Any(connection => connection.Destination != destination))

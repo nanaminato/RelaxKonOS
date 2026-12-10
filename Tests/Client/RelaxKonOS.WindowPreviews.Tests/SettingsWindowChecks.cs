@@ -185,7 +185,7 @@ internal static class SettingsWindowChecks
         var preferenceService = new SettingsWindowPreferences();
         using var editor = new WorkspacePreferencesEditor(preferenceService, session, registry);
         using var model = new SettingsViewModel(settings, preferenceService, session, editor, apps,
-            DispatchProxy.Create<IRelaxKonOSClient, UnusedPreviewServices>(),
+            DispatchProxy.Create<IRelaxKonOsClient, UnusedPreviewServices>(),
             DispatchProxy.Create<ITaskManagerClient, UnusedPreviewServices>(), registry, developer, null,
             DispatchProxy.Create<IBrowserData, UnusedPreviewServices>(), inspector, localization);
         var view = new SettingsWorkspaceView { DataContext = model };
@@ -599,7 +599,7 @@ internal static class SettingsWindowChecks
                     .AddSingleton(session)
                     .AddSingleton<IWorkspaceSettingsService>(preferenceService)
                     .AddSingleton(apps)
-                    .AddSingleton(DispatchProxy.Create<IRelaxKonOSClient, UnusedPreviewServices>())
+                    .AddSingleton(DispatchProxy.Create<IRelaxKonOsClient, UnusedPreviewServices>())
                     .AddSingleton(DispatchProxy.Create<ITaskManagerClient, UnusedPreviewServices>())
                     .AddSingleton(registry)
                     .AddSingleton<IAppPermissionManager>(new RoappCatalogChecks.Permissions())
@@ -881,7 +881,7 @@ internal static class SettingsWindowChecks
         install.GetAwaiter().GetResult();
         try
         {
-            var result = applications.Activate(new AppActivationRequest(RelaxKonOSActivationUris.ExplorerPath("/documents")));
+            var result = applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.ExplorerPath("/documents")));
             Check(result.Status == AppActivationStatus.Activated, "Installed Explorer did not claim its directory route.");
             PumpUntil(() => windows.Windows.Count > 0);
             Pump();
@@ -895,7 +895,7 @@ internal static class SettingsWindowChecks
             windows.ForceClose(window);
             auth.State = AuthSessionState.Authenticated;
             const string directoryPath = "/documents/project files";
-            Check(applications.Activate(new AppActivationRequest(RelaxKonOSActivationUris.ExplorerPath(directoryPath))).IsAccepted,
+            Check(applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.ExplorerPath(directoryPath))).IsAccepted,
                 "Installed Explorer did not accept an authenticated directory route.");
             PumpUntil(() => windows.Windows.Any(item => item.View.Content is Control { DataContext: ExplorerViewModel }));
             var explorer = (ExplorerViewModel)((Control)windows.Windows.Single().View.Content!).DataContext!;

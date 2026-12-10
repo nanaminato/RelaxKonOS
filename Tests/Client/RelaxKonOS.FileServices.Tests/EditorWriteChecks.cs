@@ -18,7 +18,7 @@ internal static class EditorWriteChecks
                 calls++;
                 if (request.Method != HttpMethod.Put || request.RequestUri!.AbsolutePath != FileApiRoutes.ConditionalContent)
                     throw new Exception("Editor must use the current conditional write route.");
-                var body = await request.Content!.ReadFromJsonAsync<ConditionalFileWriteRequest>(RelaxKonOSJsonOptions.Default);
+                var body = await request.Content!.ReadFromJsonAsync<ConditionalFileWriteRequest>(RelaxKonOsJsonOptions.Default);
                 if (body is null || body.Path != "C:/project/new.cs" || body.Content.Length != 0 || body.ExpectedVersion is not null)
                     throw new Exception("New file must submit empty bytes and an explicit null version.");
                 return kind switch
@@ -37,7 +37,7 @@ internal static class EditorWriteChecks
                 var version = await client.WriteEditorFileAsync("C:/project/new.cs", [], null);
                 if (kind != "success" || version != new string('a', 64)) throw new Exception("Unexpected write success.");
             }
-            catch (RelaxKonOSAuthException error)
+            catch (RelaxKonOsAuthException error)
             {
                 var expected = kind switch { "route" => "editor-endpoint-unavailable", "parent" => "not-found", "permission" => "access-denied", _ => "unexpected" };
                 if (!error.Type.EndsWith("/" + expected) || (kind == "route" && !error.Message.Contains(FileApiRoutes.ConditionalContent)))

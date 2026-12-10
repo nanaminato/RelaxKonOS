@@ -559,22 +559,22 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
 
     internal sealed partial class OperationProgress(WebServerOperationStore owner, Guid operationId) : IWebServerOperationProgress, IDisposable
     {
-        private IDisposable? execution;
+        private IDisposable? _execution;
 
         public Guid OperationId => operationId;
 
         // The durable owner outlives both the executor call and its DI scope.
         internal void HoldExecution(IDisposable lease)
         {
-            if (execution is not null)
+            if (_execution is not null)
             {
                 lease.Dispose();
                 throw new InvalidOperationException("This WebServer operation already holds execution code.");
             }
-            execution = lease;
+            _execution = lease;
         }
 
-        public void Dispose() => execution?.Dispose();
+        public void Dispose() => _execution?.Dispose();
 
         public Task ReportAsync(string stage, CancellationToken cancellationToken)
         {

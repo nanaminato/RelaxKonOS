@@ -157,14 +157,14 @@ public sealed class ClientPresentationPreferences : IDisposable, IRegistryAppear
         var values = await client.ListValuesAsync(scope, path);
         if (values.Count == 0) throw new InvalidOperationException($"No presentation settings at {path}.");
         revision?.Invoke(values[0].Revision);
-        return JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(values.ToDictionary(entry => entry.Name, entry => entry.DesiredValue)), RelaxKonOSJsonOptions.Default)
+        return JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(values.ToDictionary(entry => entry.Name, entry => entry.DesiredValue)), RelaxKonOsJsonOptions.Default)
             ?? throw new InvalidOperationException("Missing presentation settings.");
     }
     private static T Patch<T>(T baseline, RegistryEntryDto field)
     {
-        var json = JsonSerializer.SerializeToNode(baseline, RelaxKonOSJsonOptions.Default)!;
+        var json = JsonSerializer.SerializeToNode(baseline, RelaxKonOsJsonOptions.Default)!;
         json[field.Name] = JsonNode.Parse(field.DesiredValue.GetRawText());
-        return json.Deserialize<T>(RelaxKonOSJsonOptions.Default)!;
+        return json.Deserialize<T>(RelaxKonOsJsonOptions.Default)!;
     }
     private bool IsCurrent(RegistryAddress address) => _session.State == AuthSessionState.Authenticated
         && address.OwnerUserId == _session.CurrentUser?.Id && SameOrigin(address.ServerId, _session.EffectiveBaseUrl);
@@ -259,18 +259,18 @@ public sealed class ClientPresentationPreferences : IDisposable, IRegistryAppear
                 switch (readingPath)
                 {
                     case ClientPresentationPaths.Registry:
-                        var registry = JsonSerializer.Deserialize<RegistryAppearanceSettings>(json, RelaxKonOSJsonOptions.Default)!;
+                        var registry = JsonSerializer.Deserialize<RegistryAppearanceSettings>(json, RelaxKonOsJsonOptions.Default)!;
                         if (!registry.IsValid) throw new InvalidOperationException("Invalid registry appearance.");
                         Registry = registry; break;
                     case ClientPresentationPaths.Terminal:
-                        var padding = JsonSerializer.Deserialize<TerminalPaddingSettings>(json, RelaxKonOSJsonOptions.Default)!;
+                        var padding = JsonSerializer.Deserialize<TerminalPaddingSettings>(json, RelaxKonOsJsonOptions.Default)!;
                         if (!padding.IsValid) throw new InvalidOperationException("Invalid terminal padding.");
                         TerminalPadding = padding; break;
                     case ClientPresentationPaths.Synchronization:
-                        var synchronization = JsonSerializer.Deserialize<ClientSynchronizationSettings>(json, RelaxKonOSJsonOptions.Default)!;
+                        var synchronization = JsonSerializer.Deserialize<ClientSynchronizationSettings>(json, RelaxKonOsJsonOptions.Default)!;
                         if (!synchronization.IsValid) throw new InvalidOperationException("Invalid synchronization policy.");
                         Synchronization = synchronization; ConfigurePolling(); break;
-                    default: Terminal = JsonSerializer.Deserialize<TerminalSettingsDto>(json, RelaxKonOSJsonOptions.Default)!; break;
+                    default: Terminal = JsonSerializer.Deserialize<TerminalSettingsDto>(json, RelaxKonOsJsonOptions.Default)!; break;
                 }
                 if (scopeId is { } id) _revisions[(scope, id, readingPath)] = fields[0].Revision;
                 ReadError = null; _retrySeconds = 1;

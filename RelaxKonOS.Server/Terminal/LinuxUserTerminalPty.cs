@@ -51,8 +51,8 @@ public sealed class LinuxUserTerminalPty(UserExecutionContext context, Privilege
             TerminalWidthPixels: 0, TerminalHeightPixels: 0, OperationId: operationId,
             Correlation: CorrelationContext.Create(operationId, "user.execution"));
         var line = (_localWorker
-            ? System.Text.Json.JsonSerializer.Serialize(new LinuxTerminalWorker.LocalRequest(request, arguments), RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)
-            : System.Text.Json.JsonSerializer.Serialize(request, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)) + "\n";
+            ? System.Text.Json.JsonSerializer.Serialize(new LinuxTerminalWorker.LocalRequest(request, arguments), RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default)
+            : System.Text.Json.JsonSerializer.Serialize(request, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default)) + "\n";
         try { p.Start(); }
         catch { p.Dispose(); throw; }
         _process = p; _ownedProcess = p; IsRunning = true; ChildPid = p.Id;

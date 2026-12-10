@@ -25,8 +25,8 @@ public sealed class ConfigurationBackupRecoveryKeyProvider : IBackupRecoveryKeyP
     private const int KeyBytes = 32;
     private const int NonceBytes = 12;
     private const int TagBytes = 16;
-    private readonly byte[]? key;
-    private readonly string? keyId;
+    private readonly byte[]? _key;
+    private readonly string? _keyId;
 
     public ConfigurationBackupRecoveryKeyProvider(BackupRecoveryOptions options)
     {
@@ -35,13 +35,13 @@ public sealed class ConfigurationBackupRecoveryKeyProvider : IBackupRecoveryKeyP
         {
             var decoded = Convert.FromBase64String(options.KeyEncryptionKeyBase64);
             if (decoded.Length != KeyBytes) { CryptographicOperations.ZeroMemory(decoded); return; }
-            key = decoded;
-            keyId = options.KeyId;
+            _key = decoded;
+            _keyId = options.KeyId;
         }
         catch (FormatException) { }
     }
 
-    public BackupRecoveryAvailabilityDto Availability => new(key is not null, keyId);
+    public BackupRecoveryAvailabilityDto Availability => new(_key is not null, _keyId);
 
     public BackupDataKeyEnvelope Wrap(Guid backupId, ReadOnlySpan<byte> dataKey)
     {
@@ -55,7 +55,7 @@ public sealed class ConfigurationBackupRecoveryKeyProvider : IBackupRecoveryKeyP
         {
             using var cipher = new AesGcm(activeKey, TagBytes);
             cipher.Encrypt(nonce, dataKey, ciphertext, tag, AdditionalData(backupId));
-            return new BackupDataKeyEnvelope(keyId!, Convert.ToBase64String(nonce), Convert.ToBase64String(ciphertext), Convert.ToBase64String(tag));
+            return new BackupDataKeyEnvelope(_keyId!, Convert.ToBase64String(nonce), Convert.ToBase64String(ciphertext), Convert.ToBase64String(tag));
         }
         finally
         {
@@ -68,7 +68,7 @@ public sealed class ConfigurationBackupRecoveryKeyProvider : IBackupRecoveryKeyP
     public byte[] Unwrap(Guid backupId, BackupDataKeyEnvelope envelope)
     {
         var activeKey = RequireKey();
-        if (backupId == Guid.Empty || !string.Equals(keyId, envelope.KeyId, StringComparison.Ordinal))
+        if (backupId == Guid.Empty || !string.Equals(_keyId, envelope.KeyId, StringComparison.Ordinal))
             throw new BackupRecoveryException(BackupRecoveryProblemCodes.RecoveryKeyUnknown);
         try
         {
@@ -95,7 +95,7 @@ public sealed class ConfigurationBackupRecoveryKeyProvider : IBackupRecoveryKeyP
         catch (FormatException) { throw new BackupRecoveryException(BackupRecoveryProblemCodes.BackupCorrupt); }
     }
 
-    private byte[] RequireKey() => key ?? throw new BackupRecoveryException(BackupRecoveryProblemCodes.RecoveryKeyUnavailable);
+    private byte[] RequireKey() => _key ?? throw new BackupRecoveryException(BackupRecoveryProblemCodes.RecoveryKeyUnavailable);
     private static byte[] AdditionalData(Guid backupId) => Encoding.UTF8.GetBytes($"RelaxKonOS.BackupRecovery.Envelope.v1:{backupId:D}");
     private static bool ValidKeyId(string? value) => value is { Length: >= 1 and <= 128 }
         && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');

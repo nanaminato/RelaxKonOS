@@ -76,25 +76,25 @@ internal static partial class JointDeploymentAcceptance
     {
         using var businessClient = new HttpClient { BaseAddress = new Uri(host.Url) };
         businessClient.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
-        var engine = await businessClient.GetFromJsonAsync<GitEngineStatusDto>(GitApiRoutes.EngineStatus, RelaxKonOSJsonOptions.Default);
+        var engine = await businessClient.GetFromJsonAsync<GitEngineStatusDto>(GitApiRoutes.EngineStatus, RelaxKonOsJsonOptions.Default);
         Require(engine is { IsAvailable: true, Version.Length: > 0 },
             "the Git endpoint invokes the real local Git CLI through the installed signed execution package");
         var worktree = Directory.CreateDirectory(Path.Combine(root, "checkout")).FullName;
         using var initialized = await businessClient.PostAsync(GitApiRoutes.Init + "?path=" + Uri.EscapeDataString(worktree), null);
         initialized.EnsureSuccessStatusCode();
-        Require((await initialized.Content.ReadFromJsonAsync<GitOperationResult>(RelaxKonOSJsonOptions.Default))?.Success == true,
+        Require((await initialized.Content.ReadFromJsonAsync<GitOperationResult>(RelaxKonOsJsonOptions.Default))?.Success == true,
             "the installed Git package initializes a real temporary worktree through HTTP");
         using var registration = await businessClient.PostAsJsonAsync(GitApiRoutes.Repositories,
-            new GitRepositoryRegistration("Signed Git", worktree), RelaxKonOSJsonOptions.Default);
+            new GitRepositoryRegistration("Signed Git", worktree), RelaxKonOsJsonOptions.Default);
         registration.EnsureSuccessStatusCode();
-        var repository = (await registration.Content.ReadFromJsonAsync<GitRepositoryDto>(RelaxKonOSJsonOptions.Default))!;
+        var repository = (await registration.Content.ReadFromJsonAsync<GitRepositoryDto>(RelaxKonOsJsonOptions.Default))!;
         await File.WriteAllTextAsync(Path.Combine(worktree, "joint.txt"), "signed Git deployment");
         using var staged = await businessClient.PostAsJsonAsync(GitApiRoutes.Stage.Replace("{id}", repository.Id),
-            new GitStageRequest(["joint.txt"]), RelaxKonOSJsonOptions.Default);
+            new GitStageRequest(["joint.txt"]), RelaxKonOsJsonOptions.Default);
         staged.EnsureSuccessStatusCode();
         var worktreeStatus = await businessClient.GetFromJsonAsync<GitStatusDto>(GitApiRoutes.Status.Replace("{id}", repository.Id),
-            RelaxKonOSJsonOptions.Default);
-        Require((await staged.Content.ReadFromJsonAsync<GitOperationResult>(RelaxKonOSJsonOptions.Default))?.Success == true
+            RelaxKonOsJsonOptions.Default);
+        Require((await staged.Content.ReadFromJsonAsync<GitOperationResult>(RelaxKonOsJsonOptions.Default))?.Success == true
             && worktreeStatus?.Staged is [{ Path: "joint.txt" }], "the joint-installed Git package stages and reads the real Git index");
     }
 
@@ -106,28 +106,28 @@ internal static partial class JointDeploymentAcceptance
         client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
         using var profileResponse = await client.PostAsJsonAsync(TunnelApiRoutes.Profiles,
             new UpsertTunnelServerProfileRequest("edge", "frps.example.test", 7000, TunnelAuthKind.None,
-                TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null), RelaxKonOSJsonOptions.Default);
+                TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null), RelaxKonOsJsonOptions.Default);
         profileResponse.EnsureSuccessStatusCode();
-        var profile = (await profileResponse.Content.ReadFromJsonAsync<TunnelServerProfileDto>(RelaxKonOSJsonOptions.Default))!;
+        var profile = (await profileResponse.Content.ReadFromJsonAsync<TunnelServerProfileDto>(RelaxKonOsJsonOptions.Default))!;
         var request = new UpsertTunnelDefinitionRequest(profile.Id, "app",
             TunnelProtocol.Http, "127.0.0.1", 8080, null, null, true, false, false);
-        using var rejected = await client.PostAsJsonAsync(TunnelApiRoutes.Tunnels, request, RelaxKonOSJsonOptions.Default);
+        using var rejected = await client.PostAsJsonAsync(TunnelApiRoutes.Tunnels, request, RelaxKonOsJsonOptions.Default);
         using var problem = JsonDocument.Parse(await rejected.Content.ReadAsStringAsync());
         Require(rejected.StatusCode == System.Net.HttpStatusCode.BadRequest
             && problem.RootElement.GetProperty("problemCode").GetString() == "tunnel.domain_required",
             "the joint-installed signed Tunnels executor rejects a missing domain through authenticated HTTP");
         using var accepted = await client.PostAsJsonAsync(TunnelApiRoutes.Tunnels,
-            request with { Domain = "app.example.test" }, RelaxKonOSJsonOptions.Default);
+            request with { Domain = "app.example.test" }, RelaxKonOsJsonOptions.Default);
         accepted.EnsureSuccessStatusCode();
-        var saved = (await accepted.Content.ReadFromJsonAsync<TunnelDefinitionDto>(RelaxKonOSJsonOptions.Default))!;
-        var ownerProfiles = await client.GetFromJsonAsync<TunnelServerProfileDto[]>(TunnelApiRoutes.Profiles, RelaxKonOSJsonOptions.Default);
+        var saved = (await accepted.Content.ReadFromJsonAsync<TunnelDefinitionDto>(RelaxKonOsJsonOptions.Default))!;
+        var ownerProfiles = await client.GetFromJsonAsync<TunnelServerProfileDto[]>(TunnelApiRoutes.Profiles, RelaxKonOsJsonOptions.Default);
         Require(ownerProfiles is [var owned] && owned.Id == profile.Id, "the signed Tunnels route reports the saved profile to its owner");
         var applyPath = TunnelApiRoutes.ApplyProfile.Replace("{profileId}", profile.Id.ToString("D"));
         if (OperatingSystem.IsLinux())
         {
             using var apply = await client.PostAsync(applyPath, null);
             apply.EnsureSuccessStatusCode();
-            var result = await apply.Content.ReadFromJsonAsync<TunnelOperationResultDto>(RelaxKonOSJsonOptions.Default);
+            var result = await apply.Content.ReadFromJsonAsync<TunnelOperationResultDto>(RelaxKonOsJsonOptions.Default);
             Require(result is { Succeeded: false, State: TunnelConnectionState.RuntimeUnavailable,
                     ProblemCode: "tunnel.managed_runtime_not_installed" },
                 "the signed Tunnels route reports a missing managed FRP runtime before starting a service");
@@ -142,10 +142,10 @@ internal static partial class JointDeploymentAcceptance
 
         client.DefaultRequestHeaders.Remove("test-user");
         client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Observer);
-        var observerProfiles = await client.GetFromJsonAsync<TunnelServerProfileDto[]>(TunnelApiRoutes.Profiles, RelaxKonOSJsonOptions.Default);
+        var observerProfiles = await client.GetFromJsonAsync<TunnelServerProfileDto[]>(TunnelApiRoutes.Profiles, RelaxKonOsJsonOptions.Default);
         Require(observerProfiles is [], "the observer can read profiles but cannot see a different account's profile");
         using var forbidden = await client.PostAsJsonAsync(TunnelApiRoutes.Tunnels,
-            request with { Domain = "observer.example.test" }, RelaxKonOSJsonOptions.Default);
+            request with { Domain = "observer.example.test" }, RelaxKonOsJsonOptions.Default);
         Require(forbidden.StatusCode == System.Net.HttpStatusCode.Forbidden, "the observer cannot write a tunnel definition");
         using var forbiddenApply = await client.PostAsync(applyPath, null);
         Require(forbiddenApply.StatusCode == System.Net.HttpStatusCode.Forbidden, "the observer cannot apply a tunnel profile");
@@ -155,7 +155,7 @@ internal static partial class JointDeploymentAcceptance
         using var hidden = await client.GetAsync($"{TunnelApiRoutes.Tunnels}/{saved.Id}");
         Require(hidden.StatusCode == System.Net.HttpStatusCode.NotFound, "a different controller cannot read the owner's definition by ID");
         await using var scope = host.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
         Require(await db.TunnelDefinitions.AnyAsync(row => row.Id == saved.Id && row.Domain == "app.example.test")
             && await db.TunnelDefinitions.CountAsync() == 1,
             "the signed Tunnels path saves only the valid definition to SQLite");
@@ -244,14 +244,14 @@ internal static partial class JointDeploymentAcceptance
         var profileRequest = new UpsertTunnelServerProfileRequest("local-live", "127.0.0.1", port,
             managedHelper is null ? TunnelAuthKind.None : TunnelAuthKind.Token, TunnelTlsMode.Default, mode,
             executable is null ? null : Path.GetFullPath(executable));
-        using var response = await client.PostAsJsonAsync(TunnelApiRoutes.Profiles, profileRequest, RelaxKonOSJsonOptions.Default);
+        using var response = await client.PostAsJsonAsync(TunnelApiRoutes.Profiles, profileRequest, RelaxKonOsJsonOptions.Default);
         response.EnsureSuccessStatusCode();
-        var profile = (await response.Content.ReadFromJsonAsync<TunnelServerProfileDto>(RelaxKonOSJsonOptions.Default))!;
+        var profile = (await response.Content.ReadFromJsonAsync<TunnelServerProfileDto>(RelaxKonOsJsonOptions.Default))!;
         if (managedHelper is not null)
         {
             var secretPath = TunnelApiRoutes.ProfileSecret.Replace("{profileId}", profile.Id.ToString("D"));
             using var secret = await client.PutAsJsonAsync(secretPath, new SetTunnelProfileTokenRequest(fixtureToken),
-                RelaxKonOSJsonOptions.Default);
+                RelaxKonOsJsonOptions.Default);
             secret.EnsureSuccessStatusCode();
         }
         using var backend = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
@@ -270,7 +270,7 @@ internal static partial class JointDeploymentAcceptance
         }
         using var definition = await client.PostAsJsonAsync(TunnelApiRoutes.Tunnels,
             new UpsertTunnelDefinitionRequest(profile.Id, "loopback-probe", TunnelProtocol.Tcp, "127.0.0.1",
-                localPort, remotePort, null, true, false, false), RelaxKonOSJsonOptions.Default);
+                localPort, remotePort, null, true, false, false), RelaxKonOsJsonOptions.Default);
         definition.EnsureSuccessStatusCode();
         var applyPath = TunnelApiRoutes.ApplyProfile.Replace("{profileId}", profile.Id.ToString("D"));
         var stopPath = TunnelApiRoutes.StopProfile.Replace("{profileId}", profile.Id.ToString("D"));
@@ -283,7 +283,7 @@ internal static partial class JointDeploymentAcceptance
             {
                 using var applied = await client.PostAsync(applyPath, null);
                 applied.EnsureSuccessStatusCode();
-                var result = await applied.Content.ReadFromJsonAsync<TunnelOperationResultDto>(RelaxKonOSJsonOptions.Default);
+                var result = await applied.Content.ReadFromJsonAsync<TunnelOperationResultDto>(RelaxKonOsJsonOptions.Default);
                 Require(result?.Succeeded == true, $"the signed Tunnels route starts real {mode} frpc: {result?.ProblemCode}");
             }
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -291,7 +291,7 @@ internal static partial class JointDeploymentAcceptance
             {
                 while (true)
                 {
-                    var logs = await client.GetFromJsonAsync<TunnelLogEntryDto[]>(logPath, RelaxKonOSJsonOptions.Default, timeout.Token);
+                    var logs = await client.GetFromJsonAsync<TunnelLogEntryDto[]>(logPath, RelaxKonOsJsonOptions.Default, timeout.Token);
                     if (logs?.Any(log => log.Message.Contains("start proxy success", StringComparison.OrdinalIgnoreCase)) == true) break;
                     await Task.Delay(100, timeout.Token);
                 }
@@ -329,7 +329,7 @@ internal static partial class JointDeploymentAcceptance
             {
                 using var stopped = await client.PostAsync(stopPath, null);
                 stopped.EnsureSuccessStatusCode();
-                var result = await stopped.Content.ReadFromJsonAsync<TunnelOperationResultDto>(RelaxKonOSJsonOptions.Default);
+                var result = await stopped.Content.ReadFromJsonAsync<TunnelOperationResultDto>(RelaxKonOsJsonOptions.Default);
                 Require(result is { Succeeded: true, State: TunnelConnectionState.Disconnected }, $"Core stops the {mode} FRP session");
             }
         }

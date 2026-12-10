@@ -22,21 +22,21 @@ internal sealed class LinuxMihomoTunDescriptor : IDisposable
     private const int ControlTruncated = 0x8, PayloadTruncated = 0x20, ReceiveCloseOnExec = 0x40000000;
     private const int OperationIdLength = 16, PayloadSize = 1 + OperationIdLength, AlignedPayloadSize = 24;
     private const int SingleDescriptorLength = 20;
-    private readonly SafeFileHandle handle;
-    private readonly Guid operationId;
-    private int dispatched;
+    private readonly SafeFileHandle _handle;
+    private readonly Guid _operationId;
+    private int _dispatched;
 
     private LinuxMihomoTunDescriptor(SafeFileHandle handle, Guid operationId, string name, uint interfaceIndex)
     {
-        this.handle = handle;
-        this.operationId = operationId;
+        this._handle = handle;
+        this._operationId = operationId;
         Name = name;
         InterfaceIndex = interfaceIndex;
     }
 
     internal string Name { get; }
     internal uint InterfaceIndex { get; }
-    internal Guid Owner => operationId;
+    internal Guid Owner => _operationId;
 
     internal static bool ValidName(string name) => name.Length is >= 1 and < InterfaceNameSize
         && char.IsAsciiLetterOrDigit(name[0])
@@ -79,27 +79,27 @@ internal sealed class LinuxMihomoTunDescriptor : IDisposable
 
     internal void SendTo(Socket connection, Guid owner, int expectedProcessId, uint expectedUserId)
     {
-        if (owner != operationId) throw new RuntimePolicyException("runtime.recovery_target_conflict");
+        if (owner != _operationId) throw new RuntimePolicyException("runtime.recovery_target_conflict");
         RequirePeer(connection, expectedProcessId, expectedUserId, "runtime.network_recipient_mismatch");
-        if (Interlocked.Exchange(ref dispatched, 1) != 0)
+        if (Interlocked.Exchange(ref _dispatched, 1) != 0)
             throw new RuntimePolicyException("runtime.network_descriptor_already_dispatched");
 
         var buffer = AllocateMessage(out var message);
         var reference = false;
         try
         {
-            handle.DangerousAddRef(ref reference);
+            _handle.DangerousAddRef(ref reference);
             Marshal.WriteByte(buffer, (byte)'T');
-            Marshal.Copy(operationId.ToByteArray(), 0, buffer + 1, OperationIdLength);
+            Marshal.Copy(_operationId.ToByteArray(), 0, buffer + 1, OperationIdLength);
             Marshal.StructureToPtr(new DescriptorControl(SingleDescriptorLength, SocketLevel, DescriptorRights,
-                handle.DangerousGetHandle().ToInt32()), message.Control, false);
+                _handle.DangerousGetHandle().ToInt32()), message.Control, false);
             Marshal.WriteInt32(message.Control, SingleDescriptorLength, 0);
             if (SendMessage(connection.SafeHandle, ref message, NoSignal) != PayloadSize)
                 throw new RuntimePolicyException("runtime.network_descriptor_unconfirmed");
         }
         finally
         {
-            if (reference) handle.DangerousRelease();
+            if (reference) _handle.DangerousRelease();
             Marshal.FreeHGlobal(buffer);
         }
     }
@@ -174,7 +174,7 @@ internal sealed class LinuxMihomoTunDescriptor : IDisposable
         return buffer;
     }
 
-    public void Dispose() => handle.Dispose();
+    public void Dispose() => _handle.Dispose();
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct IoVector(nint Data, nuint Length);

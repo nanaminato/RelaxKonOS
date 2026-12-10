@@ -11,7 +11,7 @@ namespace RelaxKonOS.Client.Apps.ComponentCenter;
 /// </summary>
 public static class ComponentCenterEntry
 {
-    private static readonly Uri Recovery = RelaxKonOSActivationUris.LaunchApplication(new AppId("relaxkonos.appinstaller"));
+    private static readonly Uri Recovery = RelaxKonOsActivationUris.LaunchApplication(new AppId("relaxkonos.appinstaller"));
 
     public static AppActivationResult OpenManagement(Uri target, Func<Uri, AppActivationResult> activate)
     {

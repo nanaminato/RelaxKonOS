@@ -150,7 +150,7 @@ internal static class QueueRecoveryChecks
 
     private static async Task<ProxyOperationDto> ReadAsync(HttpClient client, Guid id, CancellationToken ct) =>
         (await client.GetFromJsonAsync<ProxyOperationDto>($"{ProxyServerRoutes.Root}/operations/{id:D}",
-            RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default, ct))!;
+            RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default, ct))!;
 
     private static void Require(bool condition, string message)
     {

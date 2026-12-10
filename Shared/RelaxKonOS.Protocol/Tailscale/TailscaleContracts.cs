@@ -4,14 +4,14 @@ namespace RelaxKonOS.Protocol.Tailscale;
 
 public static class TailscaleEndpoints
 {
-    public const string Control = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/tailscale/control";
-    public const string Operations = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/tailscale/operations";
+    public const string Control = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/tailscale/control";
+    public const string Operations = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/tailscale/operations";
     public const string Operation = Operations + "/{operationId:guid}";
     public const string Execute = Operation + "/execute";
     public const string Recovery = Operation + "/recovery";
     public const string Close = Recovery + "/close";
-    public const string Status = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/tailscale/status";
-    public const string Login = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/tailscale/login";
+    public const string Status = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/tailscale/status";
+    public const string Login = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/tailscale/login";
     public const string LoginOperations = Login + "/operations";
     public const string LoginOperation = LoginOperations + "/{operationId:guid}";
     public const string LoginExecute = LoginOperation + "/execute";

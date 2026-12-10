@@ -5,7 +5,7 @@ namespace RelaxKonOS.Protocol.WebServers;
 /// <summary>Host-global Web Server API routes. Consumers must not duplicate these strings.</summary>
 public static class WebServerApiRoutes
 {
-    private const string V1 = RelaxKonOSEndpoints.ApiVersionPrefix;
+    private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string WebServers = $"/{V1}/webservers";
     public const string CurrentNginx = $"{WebServers}/current-nginx";
     public const string CurrentNginxPattern = "/current-nginx";

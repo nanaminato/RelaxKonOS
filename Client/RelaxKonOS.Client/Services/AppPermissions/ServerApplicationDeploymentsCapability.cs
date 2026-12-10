@@ -136,11 +136,11 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
 
     private sealed class LogSubscription(IAsyncDisposable stream, IDisposable observation, CancellationTokenSource tokens) : IAsyncDisposable
     {
-        private int disposed;
+        private int _disposed;
 
         public async ValueTask DisposeAsync()
         {
-            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
             try { await stream.DisposeAsync(); }
             finally
             {

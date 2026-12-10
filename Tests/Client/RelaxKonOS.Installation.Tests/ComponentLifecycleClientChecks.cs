@@ -31,7 +31,7 @@ internal static class ComponentLifecycleClientChecks
             Check(request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == ComponentRoutes.State(ComponentIds.Nginx),
                 "Component state reads the shared state route for that component only");
             Check(request.Headers.Authorization?.Parameter == "token", "Component reads carry the session token");
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(state, options: RelaxKonOSJsonOptions.Default) };
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(state, options: RelaxKonOsJsonOptions.Default) };
         })))
         {
             var view = await new ComponentLifecycleClient(http, session).StateAsync(ComponentIds.Nginx, default);
@@ -48,7 +48,7 @@ internal static class ComponentLifecycleClientChecks
             InstalledPackage = installed, ExternalPackageChange = true, RecordedPackageVersion = "1.26.3-3+deb13u1"
         };
         using (var http = new HttpClient(new Handler(_ => new(HttpStatusCode.OK)
-            { Content = JsonContent.Create(external, options: RelaxKonOSJsonOptions.Default) })))
+            { Content = JsonContent.Create(external, options: RelaxKonOsJsonOptions.Default) })))
         {
             var view = await new ComponentLifecycleClient(http, session).StateAsync(ComponentIds.Nginx, default);
             Check(view.InstalledPackage == installed && view.ExternalPackageChange
@@ -61,7 +61,7 @@ internal static class ComponentLifecycleClientChecks
             {
                 Content = JsonContent.Create(new ComponentPlanResult(removalRequest, state.State,
                     new ComponentFrozenTarget(ComponentSourceMode.SystemPackage, null, null, InstalledPackage: installed), [], []),
-                    options: RelaxKonOSJsonOptions.Default)
+                    options: RelaxKonOsJsonOptions.Default)
             })))
         {
             var result = await new ComponentLifecycleClient(http, session).PlanAsync(removalRequest, default);
@@ -73,12 +73,12 @@ internal static class ComponentLifecycleClientChecks
             Check(message.Method == HttpMethod.Post && message.RequestUri!.AbsolutePath == ComponentRoutes.Plan(ComponentIds.Nginx),
                 "A freeze posts to the same component's plan route");
             var sent = JsonSerializer.Deserialize<ComponentPlanRequest>(message.Content!.ReadAsByteArrayAsync().Result,
-                RelaxKonOSJsonOptions.Default);
+                RelaxKonOsJsonOptions.Default);
             Check(sent == request, "The freeze request travels unchanged, including the expected revision");
             return new(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(new ComponentPlanResult(request, state?.State, ComponentFrozenTarget.FromPackage(package),
-                    [ComponentProblemCodes.ExecutionUnavailable], []), options: RelaxKonOSJsonOptions.Default)
+                    [ComponentProblemCodes.ExecutionUnavailable], []), options: RelaxKonOsJsonOptions.Default)
             };
         })))
         {
@@ -123,7 +123,7 @@ internal static class ComponentLifecycleClientChecks
         using (var http = new HttpClient(new Handler(_ =>
         {
             sentAfterLogin = true;
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(state, options: RelaxKonOSJsonOptions.Default) };
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(state, options: RelaxKonOsJsonOptions.Default) };
         })))
         {
             var staleClient = new ComponentLifecycleClient(http, session);

@@ -80,7 +80,7 @@
 
 ## 5. 表结构
 
-数据库文件默认 `{ContentRoot}/data/relaxkonos.db`（见 §7）。表名小写复数，由 `RelaxKonOSDbContext.OnModelCreating` 定义。
+数据库文件默认 `{ContentRoot}/data/relaxkonos.db`（见 §7）。表名小写复数，由 `RelaxKonOsDbContext.OnModelCreating` 定义。
 
 ### 5.1 users
 
@@ -440,9 +440,9 @@
 ### 6.2 新增 EF 实现
 
 [`RelaxKonOS.Server/Storage/Sqlite/`](../../RelaxKonOS.Server/Storage/Sqlite)：
-- [`RelaxKonOSDbContext`](../../RelaxKonOS.Server/Storage/Sqlite/RelaxKonOSDbContext.cs)：`DbSet<User/Workspace/Device/Bookmark/HistoryEntry/AppSetting/ImageMirror/GitRepository/RegistryEntry/TunnelDefinition/TunnelSecret/TunnelServerProfile/TunnelAuditEntry/AccountFailureState/AuthenticationSecurityEvent>` + `OnModelCreating`
-- 各 `Sqlite*Repository`：注入 DbContext，用 EF 查询实现接口。`RelaxKonOSDbContext` 还保存 Workspace 拥有的 `TerminalSettings` / `BrowserSettings` / `Preferences`（含 `DesktopExperience` / `DesktopDisplay` / 文本编码）/ `WindowLayouts`，全部用 `OwnsOne + ToJson` JSON 列。`DesktopExperience` 内的 `Appearance`（颜色）与 `SystemStyleId`（形状）由同一次保存写入，但语义上相互独立；详见 [`RelaxKonOS.SystemStyle.md`](../desktop/RelaxKonOS.SystemStyle.md)。
-- HostGlobal 库：由 `HostGlobalMigrationRunner` 在 `Program.cs` 启动时独立执行 Migrations（`MigrateAsync()`），使用 `HostGlobalDbContext`（单独 EF Context，不与业务 `RelaxKonOSDbContext` 混用）。Certificate / WebServer / Operation / 审计 Repository 只操作 HostGlobal 库。
+- [`RelaxKonOsDbContext`](../../RelaxKonOS.Server/Storage/Sqlite/RelaxKonOSDbContext.cs)：`DbSet<User/Workspace/Device/Bookmark/HistoryEntry/AppSetting/ImageMirror/GitRepository/RegistryEntry/TunnelDefinition/TunnelSecret/TunnelServerProfile/TunnelAuditEntry/AccountFailureState/AuthenticationSecurityEvent>` + `OnModelCreating`
+- 各 `Sqlite*Repository`：注入 DbContext，用 EF 查询实现接口。`RelaxKonOsDbContext` 还保存 Workspace 拥有的 `TerminalSettings` / `BrowserSettings` / `Preferences`（含 `DesktopExperience` / `DesktopDisplay` / 文本编码）/ `WindowLayouts`，全部用 `OwnsOne + ToJson` JSON 列。`DesktopExperience` 内的 `Appearance`（颜色）与 `SystemStyleId`（形状）由同一次保存写入，但语义上相互独立；详见 [`RelaxKonOS.SystemStyle.md`](../desktop/RelaxKonOS.SystemStyle.md)。
+- HostGlobal 库：由 `HostGlobalMigrationRunner` 在 `Program.cs` 启动时独立执行 Migrations（`MigrateAsync()`），使用 `HostGlobalDbContext`（单独 EF Context，不与业务 `RelaxKonOsDbContext` 混用）。Certificate / WebServer / Operation / 审计 Repository 只操作 HostGlobal 库。
 
 实现要点：
 - **查询**用 `AsNoTracking()` 返回 detached 实体（避免跨请求 stale tracking）。
@@ -454,7 +454,7 @@
 
 ### 6.3 生命周期
 
-业务仓储与 `RelaxKonOSDbContext` 均为 **Scoped**（每请求一个 DbContext）。Minimal API `[FromServices]` 每请求创建 scope，兼容。Singleton 服务不能直接持有 Scoped 仓储或 DbContext；需要访问它们的长期服务（如 `TerminalSessionManager`）通过 `IServiceScopeFactory` 在操作期间创建短生命周期 scope。
+业务仓储与 `RelaxKonOsDbContext` 均为 **Scoped**（每请求一个 DbContext）。Minimal API `[FromServices]` 每请求创建 scope，兼容。Singleton 服务不能直接持有 Scoped 仓储或 DbContext；需要访问它们的长期服务（如 `TerminalSessionManager`）通过 `IServiceScopeFactory` 在操作期间创建短生命周期 scope。
 
 HostGlobal 库的 Repository 与 `HostGlobalDbContext` 也是 Scoped；后台长期运行的 Worker（`CertificateRenewalWorker` 等）通过 `IServiceScopeFactory` 为每个迭代周期创建独立 scope。
 
@@ -477,7 +477,7 @@ HostGlobal 库的 Repository 与 `HostGlobalDbContext` 也是 Scoped；后台长
 | DatabasePath | `data/relaxkonos.db` | SQLite 文件相对路径（相对 ContentRoot）；启动时自动建目录 |
 
 绑定到 [`StorageOptions`](../../RelaxKonOS.Server/Storage/StorageOptions.cs)。`Program.cs` 按 Provider 注册：
-- `sqlite`：`AddDbContext<RelaxKonOSDbContext>(UseSqlite)` + `AddScoped<I*Repository, Sqlite*Repository>` + 启动建库
+- `sqlite`：`AddDbContext<RelaxKonOsDbContext>(UseSqlite)` + `AddScoped<I*Repository, Sqlite*Repository>` + 启动建库
 - `memory`：`AddSingleton<I*Repository, InMemory*Repository>`（开发回退，重启丢失）
 
 ---
@@ -491,7 +491,7 @@ HostGlobal 库的 Repository 与 `HostGlobalDbContext` 也是 Scoped；后台长
 // 2) 安全防护：account_failure_states / authentication_security_events
 // 3) HostGlobal：证书/WebServer 等宿主级资源走独立版本化迁移
 using var scope = app.Services.CreateScope();
-var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>();
+var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
 db.Database.EnsureCreated();
 db.Database.ExecuteSqlRaw("""
     CREATE TABLE IF NOT EXISTS "bookmarks" (...);
@@ -515,13 +515,13 @@ await HostGlobalMigrationRunner.MigrateAsync(
 
 ### 8.1 业务库（User/Workspace 域）
 
-- **`EnsureCreated()`**：库不存在时按 `RelaxKonOSDbContext.OnModelCreating` 一次性建表；库已存在则跳过。
+- **`EnsureCreated()`**：库不存在时按 `RelaxKonOsDbContext.OnModelCreating` 一次性建表；库已存在则跳过。
 - **增量补齐**：`EnsureCreated` 不会为既有库追加新表（例如新增的 `bookmarks` / `history_entries` / `app_settings` / `image_mirrors` / `git_repositories` / `tunnel_*` / `registry_*` / 安全防护表），因此紧接着以 `CREATE TABLE IF NOT EXISTS` 方式补齐。每批次 DDL 与 `OnModelCreating` 的列、类型、索引保持一致，保证「首次部署」和「升级部署」都能落到同一 schema。
 - **新增列演进**：若后续需要给旧表加列，遵循相同模式——在 `ExecuteSqlRaw` 中追加 `ALTER TABLE ... ADD COLUMN ... IF NOT EXISTS` 风格的补丁（SQLite 原生支持 IF NOT EXISTS 加列需自行封装 `HasColumnAsync` 判断）。
 
 ### 8.2 HostGlobal 域（证书 / WebServer 宿主资源）
 
-证书记录、WebServer 实例、操作流水、审计日志等**不属于**某个 User/Workspace，是宿主机器级资源；且对「可恢复性/幂等性」要求高于普通用户表（例如签发流程必须能跨进程续跑）。因此不放进 `RelaxKonOSDbContext` 的 `EnsureCreated` 路径，改用 [`HostGlobalMigrationRunner`](../../RelaxKonOS.Server/Storage/Sqlite/HostGlobalMigrationRunner.cs) 提供**独立版本化迁移**：
+证书记录、WebServer 实例、操作流水、审计日志等**不属于**某个 User/Workspace，是宿主机器级资源；且对「可恢复性/幂等性」要求高于普通用户表（例如签发流程必须能跨进程续跑）。因此不放进 `RelaxKonOsDbContext` 的 `EnsureCreated` 路径，改用 [`HostGlobalMigrationRunner`](../../RelaxKonOS.Server/Storage/Sqlite/HostGlobalMigrationRunner.cs) 提供**独立版本化迁移**：
 
 - 元数据表：`relaxkonos_host_schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT)`，每个版本仅执行一次。
 - 迁移版本（截至当前代码）：

@@ -12,11 +12,11 @@ namespace RelaxKonOS.Client.Services.Installation;
 
 public sealed class InstallationClient(HttpClient http, IAuthSession session, IHttpClientFactory? httpClients = null) : IInstallationPackageOperations
 {
-    private readonly object? login = session.CurrentSession;
-    private readonly string? baseUrl = session.EffectiveBaseUrl;
+    private readonly object? _login = session.CurrentSession;
+    private readonly string? _baseUrl = session.EffectiveBaseUrl;
     private void VerifySession()
     {
-        if (login is null || baseUrl is null || !ReferenceEquals(login, session.CurrentSession) || session.EffectiveBaseUrl != baseUrl
+        if (_login is null || _baseUrl is null || !ReferenceEquals(_login, session.CurrentSession) || session.EffectiveBaseUrl != _baseUrl
             || session.State != AuthSessionState.Authenticated)
             throw new InstallationApiException("installation.signed_out", HttpStatusCode.Unauthorized);
     }
@@ -39,7 +39,7 @@ public sealed class InstallationClient(HttpClient http, IAuthSession session, IH
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: ct));
         using var response = await http.SendAsync(request, ct);
         if (!response.IsSuccessStatusCode) throw await ReadExceptionAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<InstallationFileReferenceDto>(RelaxKonOSJsonOptions.Default, ct);
+        return await response.Content.ReadFromJsonAsync<InstallationFileReferenceDto>(RelaxKonOsJsonOptions.Default, ct);
     }
     public async Task<InstallationFileReferenceDto?> DownloadAndUploadPackageAsync(InstallationServiceId service, string url,
         string fileName, CancellationToken ct)
@@ -116,11 +116,11 @@ public sealed class InstallationClient(HttpClient http, IAuthSession session, IH
     private async Task<T?> SendAsync<T>(HttpMethod method, string route, object? body, string? key, CancellationToken ct)
     {
         VerifySession();
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(baseUrl!), route.TrimStart('/')));
+        using var request = new HttpRequestMessage(method, new Uri(new Uri(_baseUrl!), route.TrimStart('/')));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: ct));
         VerifySession();
         if (key is not null) request.Headers.Add("Idempotency-Key", key);
-        if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default);
+        if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, ct);
         VerifySession();
         if (response.StatusCode == HttpStatusCode.NotFound && method == HttpMethod.Get) return default;
@@ -128,7 +128,7 @@ public sealed class InstallationClient(HttpClient http, IAuthSession session, IH
         {
             throw await ReadExceptionAsync(response, ct);
         }
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, ct);
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct);
     }
     private static async Task<InstallationApiException> ReadExceptionAsync(HttpResponseMessage response, CancellationToken ct)
     {

@@ -18,7 +18,7 @@ public sealed class ProxyTunSafetyService(
     IMihomoRuntimeReceiptReader? managedReceipts = null) : IProxyTunSafetyService
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private Guid? currentSession;
+    private Guid? _currentSession;
     private readonly IProxyTunRuntimeController _runtime = runtime ?? new UnavailableProxyTunRuntimeController();
     public async Task<string?> EnableAsync(Guid profileId, System.Net.IPAddress? managementAddress, CancellationToken cancellationToken)
     {
@@ -54,7 +54,7 @@ public sealed class ProxyTunSafetyService(
             // that must be torn down if the Server restarts.  Keeping those two meanings
             // distinct lets the overview report the active mode without masking recovery.
             await WriteMarkerAsync(marker with { ActivationCompleted = true }, cancellationToken);
-            currentSession = marker.OperationId;
+            _currentSession = marker.OperationId;
             logger?.LogInformation("TUN activation completed and the protected management route is reachable. OperationId={OperationId} ProfileId={ProfileId}", marker.OperationId, profileId);
             return null;
         }
@@ -78,7 +78,7 @@ public sealed class ProxyTunSafetyService(
         try
         {
             var marker = await ReadMarkerAsync(paths, cancellationToken);
-            return marker is null || marker.ActivationCompleted && marker.OperationId == currentSession && !includeCurrentSession
+            return marker is null || marker.ActivationCompleted && marker.OperationId == _currentSession && !includeCurrentSession
                 ? null : new ProxyTunRecoveryReference(marker.OperationId, marker.CreatedAt);
         }
         finally { _gate.Release(); }
@@ -160,7 +160,7 @@ public sealed class ProxyTunSafetyService(
             return ProxyProblemCodes.RecoveryRequired;
         }
         DeleteMarker();
-        currentSession = null;
+        _currentSession = null;
         logger?.LogWarning("TUN was disabled and the protected management route was restored. OperationId={OperationId} Cause={Cause}", marker.OperationId, failedCode);
         return failedCode == ProxyProblemCodes.RecoveryFailed ? null : failedCode;
     }

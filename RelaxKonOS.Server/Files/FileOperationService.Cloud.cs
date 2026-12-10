@@ -128,9 +128,9 @@ public sealed partial class FileOperationService
         var length = stream.Length;
         lock (job.Gate) job.TotalBytes = length;
         using var create = await client.PostAsJsonAsync($"{route}/uploads?key={Guid.NewGuid():N}&replace={(replace ? "true" : "false")}",
-            new CreateUploadRequest(reference ?? "", name, length), RelaxKonOSJsonOptions.Default, ct);
+            new CreateUploadRequest(reference ?? "", name, length), RelaxKonOsJsonOptions.Default, ct);
         create.EnsureSuccessStatusCode();
-        var session = await create.Content.ReadFromJsonAsync<UploadSessionDto>(RelaxKonOSJsonOptions.Default, ct)
+        var session = await create.Content.ReadFromJsonAsync<UploadSessionDto>(RelaxKonOsJsonOptions.Default, ct)
             ?? throw new IOException("Missing cloud upload session.");
         if (!Guid.TryParseExact(session.UploadId, "N", out _) || session.Offset != 0 || session.Length != length
             || session.ChunkSize is <= 0 or > FileUploadProtocol.DefaultChunkSize)
@@ -158,7 +158,7 @@ public sealed partial class FileOperationService
             while (true)
             {
                 using var response = await client.PostAsJsonAsync(target + "/commit", new CommitUploadRequest(),
-                    RelaxKonOSJsonOptions.Default, ct);
+                    RelaxKonOsJsonOptions.Default, ct);
                 switch (response.StatusCode)
                 {
                     case HttpStatusCode.Accepted:
@@ -264,7 +264,7 @@ public sealed partial class FileOperationService
         {
             try
             {
-                var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default, ct);
+                var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, ct);
                 if (problem?.Type == CloudStorageApi.CredentialsRejectedProblem)
                     throw new CloudTransferCredentialsException();
             }

@@ -705,7 +705,7 @@ internal static class OfficialRoappChecks
             if (isEventAlerts)
             {
                 windows.Attach(new Canvas { Width = 1100, Height = 800 });
-                var route = RelaxKonOSActivationUris.LogsTimeline(
+                var route = RelaxKonOsActivationUris.LogsTimeline(
                     RelaxKonOS.Protocol.Observability.LogsTimelineSource.Guardian, "guardian-fixture");
                 Check(applications.Activate(new AppActivationRequest(route)).IsAccepted,
                     "The installed official package owns the timeline deep link.");

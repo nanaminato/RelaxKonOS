@@ -84,7 +84,7 @@ public sealed class RemoteCertificateClient(HttpClient http, IAuthSession sessio
             throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
         using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')))
         {
-            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default),
+            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
         if (idempotencyKey is not null)
@@ -99,7 +99,7 @@ public sealed class RemoteCertificateClient(HttpClient http, IAuthSession sessio
             throw new CertificateApiException(await ReadProblemCodeAsync(response, cancellationToken)
                 ?? FallbackProblemCode(response.StatusCode), response.StatusCode);
         }
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, cancellationToken)
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
     }
 
@@ -107,7 +107,7 @@ public sealed class RemoteCertificateClient(HttpClient http, IAuthSession sessio
     {
         var payload = await response.Content.ReadAsStringAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(payload)) return null;
-        try { return JsonSerializer.Deserialize<CertificateProblemDetails>(payload, RelaxKonOSJsonOptions.Default)?.ProblemCode; }
+        try { return JsonSerializer.Deserialize<CertificateProblemDetails>(payload, RelaxKonOsJsonOptions.Default)?.ProblemCode; }
         catch (JsonException) { return null; }
     }
 

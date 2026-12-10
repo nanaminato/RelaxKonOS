@@ -153,7 +153,7 @@ public sealed record ComponentModeSupport(ComponentSourceMode Mode, string Platf
 
 public static class ComponentRoutes
 {
-    public const string Root = "/" + Common.RelaxKonOSEndpoints.ApiVersionPrefix + "/components";
+    public const string Root = "/" + Common.RelaxKonOsEndpoints.ApiVersionPrefix + "/components";
     public const string StatePattern = Root + "/{componentId}/state";
     public const string PlanPattern = Root + "/{componentId}/plan";
     public const string ReleasesPattern = Root + "/{componentId}/releases";

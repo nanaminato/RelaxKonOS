@@ -7,14 +7,14 @@ namespace RelaxKonOS.App.ProxyManager.Views;
 
 public partial class ProxySubscriptionContentDialogView : UserControl
 {
-    private readonly ModalDialog<bool> dialog;
+    private readonly ModalDialog<bool> _dialog;
 
     public ProxySubscriptionContentDialogView(ProxyManagerViewModel viewModel, ModalDialog<bool> dialog)
     {
-        this.dialog = dialog;
+        this._dialog = dialog;
         InitializeComponent();
         DataContext = viewModel;
     }
 
-    private void Close_Click(object? sender, RoutedEventArgs e) => dialog.Close(true);
+    private void Close_Click(object? sender, RoutedEventArgs e) => _dialog.Close(true);
 }

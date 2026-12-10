@@ -81,7 +81,7 @@ public sealed class TaskApprovalPolicyReader(IServiceScopeFactory scopes, ITaskR
     private LocalPolicy ReadLocal(ClaimsPrincipal principal)
     {
         if (principal.Identity?.IsAuthenticated != true
-            || principal.HasClaim(RelaxKonOSAuthSchemes.TokenTypeClaim, RelaxKonOSAuthSchemes.FileCapabilityTokenType)
+            || principal.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType)
             || !InstallationEndpoints.CanInstall(principal, InstallationServiceId.SingBox))
             throw new TaskApprovalException("task.permission_denied");
         var subject = Claim(principal, "sub", ClaimTypes.NameIdentifier);

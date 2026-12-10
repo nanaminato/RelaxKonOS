@@ -62,14 +62,14 @@ public sealed class LinuxUserExecutionTransport(PrivilegedHelperOptions options,
             try
             {
                 await JsonSerializer.SerializeAsync(process.StandardInput.BaseStream, request,
-                    RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default, execution.Token);
+                    RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default, execution.Token);
                 await process.StandardInput.DisposeAsync();
                 async Task<UserExecutionResult> ReadResult()
                 {
                     if (request.Operation == UserExecutionOperationKind.FileExtractArchive)
                         return await UserExecutionArchiveStream.ReadAsync(process.StandardOutput.BaseStream, progress, execution.Token);
                     var json = await ReadBoundedTextAsync(process.StandardOutput.BaseStream, UserExecutionProtocol.MaximumResponseBytes, execution.Token);
-                    return JsonSerializer.Deserialize<UserExecutionResult>(json, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)
+                    return JsonSerializer.Deserialize<UserExecutionResult>(json, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default)
                         ?? new UserExecutionResult(false, Error: "user-execution Helper returned no result", ProblemCode: UserExecutionProblemCode.InternalError);
                 }
                 var output = ReadResult();

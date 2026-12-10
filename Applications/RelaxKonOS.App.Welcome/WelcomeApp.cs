@@ -23,9 +23,9 @@ public sealed class WelcomeApp : IExternalRemoteApplication
         var closed = window.Closed;
         view.NotebookButton.Click += (_, _) =>
         {
-            var opened = context.Activations.Activate(RelaxKonOSActivationUris.LaunchApplication(new AppId("relaxkonos.notepad")));
+            var opened = context.Activations.Activate(RelaxKonOsActivationUris.LaunchApplication(new AppId("relaxkonos.notepad")));
             if (!opened.IsAccepted)
-                context.Activations.Activate(RelaxKonOSActivationUris.LaunchApplication(new AppId("relaxkonos.appinstaller")));
+                context.Activations.Activate(RelaxKonOsActivationUris.LaunchApplication(new AppId("relaxkonos.appinstaller")));
         };
 
         void LanguageChanged(object? sender, SystemLanguageChangedEventArgs args)

@@ -19,19 +19,19 @@ namespace RelaxKonOS.App.ApplicationDeployments;
 public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservableObject
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1.5);
-    private readonly IServerApplicationDeployments client;
-    private readonly IAppPermissionScope permissions;
-    private CancellationTokenSource? polling;
+    private readonly IServerApplicationDeployments _client;
+    private readonly IAppPermissionScope _permissions;
+    private CancellationTokenSource? _polling;
     /// <summary>Set while this view model rewrites the selection itself, so the change handler does not reload twice.</summary>
-    private bool suppressSelectionReload;
+    private bool _suppressSelectionReload;
     /// <summary>The application whose snapshot is on screen, so a refresh of the same row does not
     /// blank the detail before the new snapshot arrives.</summary>
-    private Guid? loadedApplicationId;
+    private Guid? _loadedApplicationId;
 
     public ApplicationDeploymentsViewModel(IServerApplicationDeployments client, IAppPermissionScope permissions, Func<string, string> localize) : base(localize)
     {
-        this.client = client;
-        this.permissions = permissions;
+        this._client = client;
+        this._permissions = permissions;
         // The empty states and counts are computed from the collections, so they have to follow them.
         Applications.CollectionChanged += (_, _) => RefreshCollections();
         Revisions.CollectionChanged += (_, _) => RefreshCollections();
@@ -83,8 +83,8 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
     /// <summary>Assigned by the app shell to hand a URL to the default browser.</summary>
     public Func<string, Task>? OpenInBrowserAsync { get; set; }
 
-    public bool CanRead => permissions.IsGranted(AppPermissions.ServerApplicationDeploymentsRead);
-    public bool CanManage => permissions.IsGranted(AppPermissions.ServerApplicationDeploymentsManage);
+    public bool CanRead => _permissions.IsGranted(AppPermissions.ServerApplicationDeploymentsRead);
+    public bool CanManage => _permissions.IsGranted(AppPermissions.ServerApplicationDeploymentsManage);
     public bool HasSelection => SelectedApplication is not null;
     public bool HasActiveOperation => ActiveOperation is not null;
     public bool HasLog => LogLines.Count > 0;
@@ -271,8 +271,8 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         try
         {
             StatusText = Message(DeploymentText.Prefix + ".status.loading");
-            var templatesTask = client.ListTemplatesAsync();
-            var applicationsTask = client.ListApplicationsAsync();
+            var templatesTask = _client.ListTemplatesAsync();
+            var applicationsTask = _client.ListApplicationsAsync();
             Templates = await templatesTask;
             Replace(await applicationsTask, queuedApplicationId ?? SelectedApplication?.Id);
 
@@ -297,7 +297,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
 
     private async Task LoadSnapshotAsync(Guid applicationId, bool observeOperation = true)
     {
-        var snapshot = await client.GetSnapshotAsync(applicationId);
+        var snapshot = await _client.GetSnapshotAsync(applicationId);
         if (snapshot is null) return;
 
         Revisions.Clear();
@@ -329,7 +329,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         ErrorText = DeploymentMessage.Literal(string.Empty);
         try
         {
-            var receipt = await ShowCatalogAsync(await client.ListCatalogAsync());
+            var receipt = await ShowCatalogAsync(await _client.ListCatalogAsync());
             if (receipt is null) return;
 
             await LoadAsync(receipt.Application.Id);
@@ -351,7 +351,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         ErrorText = DeploymentMessage.Literal(string.Empty);
         try
         {
-            var releases = await client.ListCatalogAsync();
+            var releases = await _client.ListCatalogAsync();
             var candidates = releases.Where(release => release is { Trusted: true, Withdrawn: false, SchemaVersion: "2", Source: "built-in" }
                 && release.Id == application.Model.CatalogTemplateId && release.Version != application.Model.CatalogTemplateVersion).ToArray();
             if (await ShowCatalogUpgradeAsync(application.Model, candidates) is { } operation)
@@ -377,7 +377,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
     private async Task RunWizardAsync(DeploymentWizardIntent intent, ApplicationDto? existing)
     {
         if (!CanManage || ShowWizardAsync is null) return;
-        var wizard = new DeploymentWizardViewModel(client, intent, Templates, Localize, existing)
+        var wizard = new DeploymentWizardViewModel(_client, intent, Templates, Localize, existing)
         {
             PickLocalArchiveAsync = PickLocalArchiveAsync,
             PickServerArchiveAsync = PickServerArchiveAsync,
@@ -387,9 +387,9 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         if (!wizard.ErrorText.IsEmpty) ErrorText = wizard.ErrorText;
 
         var queued = wizard.Operation;
-        suppressSelectionReload = true;
+        _suppressSelectionReload = true;
         try { await LoadAsync(); }
-        finally { suppressSelectionReload = false; }
+        finally { _suppressSelectionReload = false; }
 
         if (queued is not null && SelectedApplication is { } selected)
         {
@@ -407,7 +407,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         if (!await ConfirmAsync(Message(DeploymentText.Prefix + ".confirm_rollback",
                 application.Name, revision.NumberText))) return;
 
-        await QueueAsync(application.Id, key => client.RollbackAsync(application.Id,
+        await QueueAsync(application.Id, key => _client.RollbackAsync(application.Id,
             new RollbackApplicationRequest(revision.Id, Confirmed: true), key));
     }
 
@@ -433,7 +433,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
     private async Task ApplyLifecycleAsync(string action, ApplicationLifecycleRequest request)
     {
         if (!CanManage || SelectedApplication is not { } application) return;
-        await QueueAsync(application.Id, key => client.LifecycleAsync(application.Id, action, request, key));
+        await QueueAsync(application.Id, key => _client.LifecycleAsync(application.Id, action, request, key));
     }
 
     /// <summary>
@@ -450,7 +450,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
                 (retained ? ".catalog.confirm_uninstall" : ".confirm_delete"), application.Name))) return;
 
         await QueueAsync(application.Id,
-            key => client.DeleteAsync(application.Id, new DeleteApplicationRequest(DeleteVolumes: false, Confirmed: true), key),
+            key => _client.DeleteAsync(application.Id, new DeleteApplicationRequest(DeleteVolumes: false, Confirmed: true), key),
             deleting: !retained);
     }
 
@@ -460,7 +460,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         if (!CanAct || !ShowReinstallAction || ConfirmAsync is null || SelectedApplication is not { } application
             || application.Model.CurrentRevisionId is not { } revisionId) return;
         if (!await ConfirmAsync(Message(DeploymentText.Prefix + ".catalog.confirm_reinstall", application.Name))) return;
-        await QueueAsync(application.Id, key => client.ReinstallCatalogAsync(application.Id,
+        await QueueAsync(application.Id, key => _client.ReinstallCatalogAsync(application.Id,
             new ReinstallCatalogApplicationRequest(revisionId, Confirmed: true), key));
     }
 
@@ -492,7 +492,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         if (!CanManage || ActiveOperation is not { CanCancel: true } operation) return;
         try
         {
-            var cancelled = await client.CancelOperationAsync(operation.Id, Guid.NewGuid().ToString("N"));
+            var cancelled = await _client.CancelOperationAsync(operation.Id, Guid.NewGuid().ToString("N"));
             ActiveOperation = Row(cancelled);
             StatusText = Message(DeploymentText.Prefix + ".status.cancel_requested");
         }
@@ -506,14 +506,14 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
     /// Follows a durable operation to a terminal state. Cancellation is offered by the server only
     /// before its critical section, so a cancel can legitimately arrive after the operation finished.
     /// </summary>
-    public void StopObserving() => polling?.Cancel();
+    public void StopObserving() => _polling?.Cancel();
 
     private async Task PollAsync(Guid applicationId, DeploymentOperationDto operation, bool deleting = false)
     {
-        polling?.Cancel();
-        polling?.Dispose();
-        polling = new CancellationTokenSource();
-        var token = polling.Token;
+        _polling?.Cancel();
+        _polling?.Dispose();
+        _polling = new CancellationTokenSource();
+        var token = _polling.Token;
         var current = operation;
         while (current.State is DeploymentOperationState.Queued or DeploymentOperationState.Running)
         {
@@ -523,7 +523,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
             catch (OperationCanceledException) { return; }
             try
             {
-                var refreshed = await client.GetOperationAsync(current.OperationId, token);
+                var refreshed = await _client.GetOperationAsync(current.OperationId, token);
                 if (refreshed is null) break;
                 current = refreshed;
             }
@@ -541,9 +541,9 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         // A deleted application no longer exists, so the selection is dropped before reloading.
         if (deleting && current.State == DeploymentOperationState.Succeeded)
         {
-            suppressSelectionReload = true;
+            _suppressSelectionReload = true;
             try { SelectedApplication = null; }
-            finally { suppressSelectionReload = false; }
+            finally { _suppressSelectionReload = false; }
             Revisions.Clear();
             Operations.Clear();
             LogLines.Clear();
@@ -557,7 +557,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
     /// from the history list too — not only from the wizard, whose error disappears when it closes.
     /// </summary>
     private OperationRowViewModel Row(DeploymentOperationDto operation) =>
-        new(operation, Localize, client.GetOperationDiagnosticsAsync);
+        new(operation, Localize, _client.GetOperationDiagnosticsAsync);
 
     /// <summary>
     /// The address is the one field an operator routinely needs elsewhere (a browser, a curl, a log
@@ -610,7 +610,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         LogTailText = tail.ToString(System.Globalization.CultureInfo.CurrentCulture);
         try
         {
-            var logs = await client.GetLogsAsync(application.Id, tail);
+            var logs = await _client.GetLogsAsync(application.Id, tail);
             LogLines.Clear();
             // The server already sanitized and length-limited every line; the client adds no framing.
             foreach (var line in logs.Lines) LogLines.Add(line);
@@ -630,8 +630,8 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         // A refresh rebuilds the rows, so the selection is a new instance with the same id. Clearing
         // the detail then would replace loaded revisions with "none yet" until the snapshot returns —
         // and a refused snapshot would leave that false statement on screen.
-        var sameApplication = value is not null && loadedApplicationId == value.Id;
-        loadedApplicationId = value?.Id;
+        var sameApplication = value is not null && _loadedApplicationId == value.Id;
+        _loadedApplicationId = value?.Id;
         SelectedRevision = null;
         if (!sameApplication)
         {
@@ -642,7 +642,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
             ActiveOperation = null;
         }
         RefreshDerived();
-        if (value is null || suppressSelectionReload || sameApplication) return;
+        if (value is null || _suppressSelectionReload || sameApplication) return;
         _ = SelectAsync(value.Id);
     }
 
@@ -688,7 +688,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
 
     private void Replace(IReadOnlyList<ApplicationDto> applications, Guid? preferred)
     {
-        suppressSelectionReload = true;
+        _suppressSelectionReload = true;
         try
         {
             Applications.Clear();
@@ -699,7 +699,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         }
         finally
         {
-            suppressSelectionReload = false;
+            _suppressSelectionReload = false;
         }
     }
 

@@ -5,7 +5,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class InstallationWireTest {
-    // Verified against InstallationContracts + RelaxKonOSJsonOptions.Default, not enum ToString().
+    // Verified against InstallationContracts + RelaxKonOsJsonOptions.Default, not enum ToString().
     private val operation = """{"operationId":"00112233-4455-6677-8899-aabbccddeeff","service":"nginx","kind":"install","state":"running","stage":"updatingPackageLists","progress":42,"problemCode":null,"createdAt":"2026-09-30T00:00:00+00:00","startedAt":null,"completedAt":null,"cancellable":true}"""
 
     @Test fun `current operation retains stage progress and nullable facts`() {

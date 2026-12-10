@@ -3,10 +3,10 @@ internal static partial class ServerCoreChecks
 internal static async Task VerifyRegistryRuntimeCacheAsync(string root)
 {
     var path = Path.Combine(root, "registry-cache.db");
-    var options = new DbContextOptionsBuilder<RelaxKonOSDbContext>().UseSqlite($"Data Source={path}").Options;
+    var options = new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite($"Data Source={path}").Options;
     var userId = Guid.NewGuid();
     var workspaceId = Guid.NewGuid();
-    await using (var db = new RelaxKonOSDbContext(options))
+    await using (var db = new RelaxKonOsDbContext(options))
     {
         await db.Database.EnsureCreatedAsync();
         db.RegistryEntries.Add(new RegistryEntry
@@ -20,7 +20,7 @@ internal static async Task VerifyRegistryRuntimeCacheAsync(string root)
         await db.SaveChangesAsync();
     }
 
-    var factory = new PooledDbContextFactory<RelaxKonOSDbContext>(options);
+    var factory = new PooledDbContextFactory<RelaxKonOsDbContext>(options);
     var cache = new CachedSqliteRegistryRepository(factory);
     await cache.StartAsync(CancellationToken.None);
     TestAssert.Assert(cache.Find(userId, RegistryScope.Workspace, workspaceId, "Workspace\\Custom\\Appearance", "(Default)")?.ValueJson == "14",
@@ -41,12 +41,12 @@ internal static async Task VerifyRegistryRuntimeCacheAsync(string root)
     });
     TestAssert.Assert(updated.ValueJson == "12" && updated.State == RegistryEntryState.PendingSync && updated.Revision == 2,
         "Registry writes must update the in-memory source before durable synchronization.");
-    await using (var db = new RelaxKonOSDbContext(options))
+    await using (var db = new RelaxKonOsDbContext(options))
         TestAssert.Assert((await db.RegistryEntries.FindAsync(userId, RegistryScope.Workspace, workspaceId, "Workspace\\Custom\\Appearance", "(Default)"))?.ValueJson == "14",
             "Registry cache unexpectedly wrote through instead of batching durable synchronization.");
 
     await cache.StopAsync(CancellationToken.None);
-    await using (var db = new RelaxKonOSDbContext(options))
+    await using (var db = new RelaxKonOsDbContext(options))
     {
         var persisted = await db.RegistryEntries.FindAsync(userId, RegistryScope.Workspace, workspaceId, "Workspace\\Custom\\Appearance", "(Default)");
         TestAssert.Assert(persisted?.ValueJson == "12" && persisted.State == RegistryEntryState.Synced,

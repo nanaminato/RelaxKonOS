@@ -37,8 +37,8 @@ internal static class EventAlertChecks
         using var anonymous = await client.GetAsync(EventAlertApiRoutes.Summary);
         TestAssert.Assert(anonymous.StatusCode == HttpStatusCode.Unauthorized, "An anonymous request read the alert summary.");
         client.DefaultRequestHeaders.Add("X-Test-Role", "observer");
-        var summary = await client.GetFromJsonAsync<EventAlertSummaryDto>(EventAlertApiRoutes.Summary, RelaxKonOSJsonOptions.Default);
-        var alerts = await client.GetFromJsonAsync<EventAlertPageDto<OperationalAlertDto>>(EventAlertApiRoutes.Alerts, RelaxKonOSJsonOptions.Default);
+        var summary = await client.GetFromJsonAsync<EventAlertSummaryDto>(EventAlertApiRoutes.Summary, RelaxKonOsJsonOptions.Default);
+        var alerts = await client.GetFromJsonAsync<EventAlertPageDto<OperationalAlertDto>>(EventAlertApiRoutes.Alerts, RelaxKonOsJsonOptions.Default);
         TestAssert.Assert(summary is { OpenCount: 1 } && alerts?.Items is [{ Status: OperationalAlertStatus.Open, ProblemCode: "deployment.build_failed" }],
             "The observer did not receive the published alert from the desktop read routes.");
         using var denied = await client.PostAsJsonAsync(EventAlertApiRoutes.Alerts + "/" + alerts!.Items[0].AlertId + "/acknowledgement",

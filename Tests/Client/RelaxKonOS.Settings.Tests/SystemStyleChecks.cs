@@ -189,7 +189,7 @@ internal static class SystemStyleChecks
     /// </summary>
     private static void VerifyPreferencesRoundTrip()
     {
-        var options = RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default;
+        var options = RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default;
         var preferences = new WorkspacePreferencesDto(
             WorkspacePreferencesDto.BuiltInWallpaperPrefix + "bloom",
             WorkspacePreferencesDto.TimeFormat24H, "yyyy/M/d", WorkspacePreferencesDto.LanguageFollowSystem, "en-US", [],

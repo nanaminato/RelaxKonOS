@@ -42,14 +42,14 @@ internal sealed class MihomoArchiveAdapter(string protectedRoot, RuntimeArchiveS
     Action<string> protectDirectory, RuntimeStageReporter? progress = null, IRuntimeDependencyEnvironment? environment = null)
     : IRuntimeArchiveSwitchAdapter
 {
-    private readonly IRuntimeDependencyEnvironment environment = environment ?? new HostDependencyEnvironment();
-    private readonly string root = ValidateRoot(protectedRoot);
-    private string Configuration => Path.Combine(root, "active.yaml");
-    private string Operations => Path.Combine(root, "operations");
-    private string Versions => Path.Combine(root, "versions");
-    private string Staging => Path.Combine(root, "staging");
-    private string DataRoot => Path.Combine(root, "data");
-    private string SeedData => Path.Combine(root, "seed-data");
+    private readonly IRuntimeDependencyEnvironment _environment = environment ?? new HostDependencyEnvironment();
+    private readonly string _root = ValidateRoot(protectedRoot);
+    private string Configuration => Path.Combine(_root, "active.yaml");
+    private string Operations => Path.Combine(_root, "operations");
+    private string Versions => Path.Combine(_root, "versions");
+    private string Staging => Path.Combine(_root, "staging");
+    private string DataRoot => Path.Combine(_root, "data");
+    private string SeedData => Path.Combine(_root, "seed-data");
 
     public async Task PreflightAsync(RuntimeChangePlan plan, RuntimeArchiveState current, CancellationToken ct)
     {
@@ -61,7 +61,7 @@ internal sealed class MihomoArchiveAdapter(string protectedRoot, RuntimeArchiveS
             && MihomoNativeValidation.UpdateProblem(active.MeasuredVersion, release.OriginalVersion) is { } problem)
             throw new RuntimePolicyException(problem);
         Authorize(plan);
-        foreach (var directory in new[] { root, Operations, Versions, Staging, DataRoot, SeedData }) Protect(directory);
+        foreach (var directory in new[] { _root, Operations, Versions, Staging, DataRoot, SeedData }) Protect(directory);
         var service = await host.ObserveAsync(ct);
         switch (service.Exists)
         {
@@ -79,11 +79,11 @@ internal sealed class MihomoArchiveAdapter(string protectedRoot, RuntimeArchiveS
             if (!Directory.Exists(Data(current.Active.RevisionId))) throw new RuntimePolicyException("runtime.data_snapshot_missing");
         }
         await CurrentAsync(ct);
-        if (plan.Request.Change == RuntimeChange.Install) MihomoRuntimeData.RetainedSource(root, release);
+        if (plan.Request.Change == RuntimeChange.Install) MihomoRuntimeData.RetainedSource(_root, release);
         // The design checks dependencies and the published configuration together before anything is
         // downloaded. Reserve space for a bounded, independent data revision as well as the archive.
         var requirements = Requirements(release);
-        var report = RuntimeDependencyProbe.For(requirements, environment, root);
+        var report = RuntimeDependencyProbe.For(requirements, _environment, _root);
         if (!report.Satisfies(requirements)) throw new RuntimePolicyException("runtime.dependencies_unsatisfied");
     }
 
@@ -117,7 +117,7 @@ internal sealed class MihomoArchiveAdapter(string protectedRoot, RuntimeArchiveS
         var rendered = Encoding.UTF8.GetBytes(current.Yaml);
         await WriteNewAsync(candidate, rendered, ct);
         var dataSource = RollbackDataSource(plan, operationId)
-            ?? (plan.Request.Change == RuntimeChange.Install ? MihomoRuntimeData.RetainedSource(root, plan.Release!) : null);
+            ?? (plan.Request.Change == RuntimeChange.Install ? MihomoRuntimeData.RetainedSource(_root, plan.Release!) : null);
         await MihomoRuntimeData.CopyAsync(dataSource ?? SeedData, Data(operationId), protectDirectory, ct);
         var preparedRuntime = await new MihomoRuntimePreparation(sources, transport, downloadProxy, progress)
             .PrepareAsync(plan, operationStaging, Data(operationId), candidate, ct);
@@ -336,7 +336,7 @@ internal sealed class MihomoArchiveAdapter(string protectedRoot, RuntimeArchiveS
     private void PrepareProgramReadAccess(RuntimeStoredRevision revision)
     {
         if (OperatingSystem.IsWindows()) return;
-        File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+        File.SetUnixFileMode(_root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
         File.SetUnixFileMode(Versions, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
         foreach (var file in revision.Release.Artifact.Layout.Files)
         {
@@ -401,7 +401,7 @@ internal sealed class MihomoArchiveAdapter(string protectedRoot, RuntimeArchiveS
     }
     internal async Task ReplaceConfigurationAsync(byte[] bytes, CancellationToken ct)
     {
-        var path = Path.Combine(root, Guid.NewGuid().ToString("N") + ".configuration");
+        var path = Path.Combine(_root, Guid.NewGuid().ToString("N") + ".configuration");
         try { await WriteNewAsync(path, bytes, ct); RuntimeSourceStore.RequireNoLinks(Configuration); File.Move(path, Configuration, true); }
         finally { File.Delete(path); }
     }

@@ -20,12 +20,12 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
         MihomoProbeHostIdentity? Host = null);
 
     private static readonly SemaphoreSlim Admission = new(1, 1);
-    private readonly string marker = Marker(paths);
-    private readonly Guid operationId = Guid.NewGuid();
-    private Process? worker;
-    private SafeFileHandle? job;
-    private Task? drain;
-    private bool ownsMarker;
+    private readonly string _marker = Marker(paths);
+    private readonly Guid _operationId = Guid.NewGuid();
+    private Process? _worker;
+    private SafeFileHandle? _job;
+    private Task? _drain;
+    private bool _ownsMarker;
     private bool UsesHost => OperatingSystem.IsLinux() && mode.Mode == ServerMode.System;
 
     internal async Task<ProxyRuntimeDto> DetectAsync(string engineId, string executable, CancellationToken ct)
@@ -54,12 +54,12 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
     private async Task<(string? Version, bool StartReplyLost)> ProbeHostedAsync(string executable, CancellationToken ct)
     {
         using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        listener.Bind(MihomoVersionWorker.HostEndpoint(operationId));
+        listener.Bind(MihomoVersionWorker.HostEndpoint(_operationId));
         listener.Listen(1);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(7));
-        var started = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoProbeHostStart, OperationId: operationId), budget.Token);
-        if (!started.Success || started.MihomoProbeHost is not { } original || original.OperationId != operationId
+        var started = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoProbeHostStart, OperationId: _operationId), budget.Token);
+        if (!started.Success || started.MihomoProbeHost is not { } original || original.OperationId != _operationId
             || original.Pid <= 1 || original.BootId == Guid.Empty || original.InvocationId == Guid.Empty || original.StartTicks == 0)
         {
             // Closing the listener allows the original worker to exit without receiving an executable.
@@ -67,7 +67,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
             await FinishHostedAsync(original: null);
             return (null, true);
         }
-        PersistDispatch(new Dispatch(operationId, original.Pid, Host: original));
+        PersistDispatch(new Dispatch(_operationId, original.Pid, Host: original));
 
         using var socket = await listener.AcceptAsync(budget.Token);
         var peer = MihomoVersionWorker.HostPeer(socket);
@@ -81,7 +81,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
         var cancelled = false;
         try
         {
-            var request = JsonSerializer.Serialize(new MihomoVersionWorker.Request(operationId, executable));
+            var request = JsonSerializer.Serialize(new MihomoVersionWorker.Request(_operationId, executable));
             await output.WriteLineAsync(request.AsMemory(), budget.Token);
             await response.WaitAsync(budget.Token);
         }
@@ -101,7 +101,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         for (var attempt = 0; attempt < 30; attempt++)
         {
-            if (await TryCloseHostedAsync(operationId, original, cleanup.Token)) return;
+            if (await TryCloseHostedAsync(_operationId, original, cleanup.Token)) return;
             await Task.Delay(75, cleanup.Token);
         }
         throw new IOException("The fixed external probe exit and unit cleanup remain unverified.");
@@ -111,7 +111,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
     {
         try
         {
-            using var input = File.OpenRead(marker);
+            using var input = File.OpenRead(_marker);
             var dispatch = input.Length <= 1024 ? JsonSerializer.Deserialize<Dispatch>(input) : null;
             if (dispatch is null || dispatch.OperationId == Guid.Empty) return;
             if (dispatch.Host is { } original)
@@ -133,7 +133,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
             || exit.BootId == Guid.Empty || exit.InvocationId == Guid.Empty || exit.Pid <= 1 || exit.StartTicks == 0
             || (original is not null && (exit.BootId != original.BootId || exit.InvocationId != original.InvocationId
                 || exit.Pid != original.Pid || exit.StartTicks != original.StartTicks))) return false;
-        if (original is null) File.Delete(marker + ".dispatch");
+        if (original is null) File.Delete(_marker + ".dispatch");
         ClearMarker();
         return true;
     }
@@ -154,14 +154,14 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
         if (Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             start.ArgumentList.Add(typeof(MihomoVersionWorker).Assembly.Location);
         start.ArgumentList.Add("mihomo-version-worker");
-        if (OperatingSystem.IsWindows()) job = WindowsProcessTreeJob.Create();
+        if (OperatingSystem.IsWindows()) _job = WindowsProcessTreeJob.Create();
         var candidate = new Process { StartInfo = start };
         try
         {
             if (!candidate.Start()) { candidate.Dispose(); ClearMarker(); return null; }
         }
         catch (Win32Exception) { candidate.Dispose(); ClearMarker(); return null; }
-        worker = candidate;
+        _worker = candidate;
         return await DrainWorkerAsync(candidate, executable, ct);
     }
 
@@ -169,25 +169,25 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
     {
         var output = process.StandardOutput.ReadToEndAsync();
         var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
-        drain = Task.WhenAll(process.WaitForExitAsync(), output, errors);
+        _drain = Task.WhenAll(process.WaitForExitAsync(), output, errors);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(5));
         var cancelled = false;
         try
         {
-            if (OperatingSystem.IsWindows()) WindowsProcessTreeJob.Attach(job!, process);
-            PersistDispatch(new Dispatch(operationId, process.Id, process.StartTime.ToUniversalTime()));
-            var request = new MihomoVersionWorker.Request(operationId, executable);
+            if (OperatingSystem.IsWindows()) WindowsProcessTreeJob.Attach(_job!, process);
+            PersistDispatch(new Dispatch(_operationId, process.Id, process.StartTime.ToUniversalTime()));
+            var request = new MihomoVersionWorker.Request(_operationId, executable);
             await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request).AsMemory(), budget.Token);
             await process.StandardInput.FlushAsync(budget.Token);
-            await drain.WaitAsync(budget.Token);
+            await _drain.WaitAsync(budget.Token);
         }
         catch (OperationCanceledException) when (budget.IsCancellationRequested) { cancelled = true; }
         finally { process.StandardInput.Close(); }
 
         if (OperatingSystem.IsWindows())
-            await WindowsProcessTreeJob.ConfirmExitAsync(job!, CancellationToken.None);
-        await drain.WaitAsync(TimeSpan.FromSeconds(12));
+            await WindowsProcessTreeJob.ConfirmExitAsync(_job!, CancellationToken.None);
+        await _drain.WaitAsync(TimeSpan.FromSeconds(12));
         if (!OperatingSystem.IsWindows() && process.ExitCode is not (0 or MihomoVersionWorker.NoDispatch))
             throw new IOException("The external Mihomo worker did not confirm process tree cleanup.");
         var version = cancelled || process.ExitCode != 0 ? null : ReadWorkerVersion(await output);
@@ -200,7 +200,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
         try
         {
             var result = JsonSerializer.Deserialize<MihomoVersionWorker.Result>(output, MihomoVersionWorker.WireJson);
-            if (result?.OperationId == operationId) return result.Version;
+            if (result?.OperationId == _operationId) return result.Version;
         }
         catch (JsonException error) { throw new IOException("The external Mihomo worker reply is invalid.", error); }
         throw new IOException("The external Mihomo worker reply does not match the original operation.");
@@ -208,31 +208,31 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
 
     private bool TryReserve()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(_marker)!);
         try
         {
-            using var stream = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
-            ownsMarker = true;
-            WriteRecord(stream, new Dispatch(operationId));
+            using var stream = new FileStream(_marker, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+            _ownsMarker = true;
+            WriteRecord(stream, new Dispatch(_operationId));
             SyncDirectory();
             return true;
         }
-        catch (IOException) when (!ownsMarker && InspectResponsibility(paths) is not null) { return false; }
+        catch (IOException) when (!_ownsMarker && InspectResponsibility(paths) is not null) { return false; }
     }
 
     private void ClearMarker()
     {
-        File.Delete(marker);
+        File.Delete(_marker);
         SyncDirectory();
-        ownsMarker = false;
+        _ownsMarker = false;
     }
 
     private void PersistDispatch(Dispatch dispatch)
     {
-        var staging = marker + ".dispatch";
+        var staging = _marker + ".dispatch";
         using (var stream = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             WriteRecord(stream, dispatch);
-        File.Move(staging, marker, overwrite: true);
+        File.Move(staging, _marker, overwrite: true);
         SyncDirectory();
     }
 
@@ -244,7 +244,7 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
 
     private void SyncDirectory()
     {
-        if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(Path.GetDirectoryName(marker)!);
+        if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(Path.GetDirectoryName(_marker)!);
     }
 
     internal static string? InspectResponsibility(IProxyPlatformPaths paths)
@@ -269,9 +269,9 @@ internal sealed class MihomoExternalVersionProbe(IProxyPlatformPaths paths, ISer
 
     public ValueTask DisposeAsync()
     {
-        if (ownsMarker) throw new IOException("External Mihomo probe cleanup remains unverified.");
-        worker?.Dispose();
-        job?.Dispose();
+        if (_ownsMarker) throw new IOException("External Mihomo probe cleanup remains unverified.");
+        _worker?.Dispose();
+        _job?.Dispose();
         return ValueTask.CompletedTask;
     }
 }

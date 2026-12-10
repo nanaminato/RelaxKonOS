@@ -21,7 +21,7 @@ public sealed class SettingsOperationCoordinator(SettingsOperationJournal journa
         if (request.ExpectedRevision.Length != 64 || request.IdempotencyKey is not { Length: > 0 and <= 128 }
             || request.IdempotencyKey.Any(char.IsControl) || request.Change?.TimeZoneId is not { Length: > 0 and <= 256 })
             throw new SettingsException(400, "settings.invalid_request");
-        var requestHash = SettingsRevisions.Hash(JsonSerializer.Serialize(request, RelaxKonOSJsonOptions.Default));
+        var requestHash = SettingsRevisions.Hash(JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default));
         var id = new Guid(Convert.FromHexString(SettingsRevisions.Hash(actor + "\n" + TimeResource + "\n" + request.IdempotencyKey))[..16]);
         using var lease = await journal.AcquireAsync(ct);
         if (journal.Read(id) is { } existing)

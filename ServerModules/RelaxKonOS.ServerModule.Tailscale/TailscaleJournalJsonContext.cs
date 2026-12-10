@@ -9,5 +9,5 @@ namespace RelaxKonOS.Server.Tailscale;
 [JsonSerializable(typeof(StoredTailscaleLoginOperation))]
 internal sealed partial class TailscaleJournalJsonContext : JsonSerializerContext
 {
-    internal static TailscaleJournalJsonContext Format { get; } = new(new JsonSerializerOptions(RelaxKonOSJsonOptions.Default));
+    internal static TailscaleJournalJsonContext Format { get; } = new(new JsonSerializerOptions(RelaxKonOsJsonOptions.Default));
 }

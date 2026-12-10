@@ -71,7 +71,7 @@ public sealed record RuntimeCatalogSnapshot(RuntimeSourceView Source, RuntimeCat
 
 public static class RuntimeRoutes
 {
-    public const string Root = "/" + Common.RelaxKonOSEndpoints.ApiVersionPrefix + "/managed-runtimes";
+    public const string Root = "/" + Common.RelaxKonOsEndpoints.ApiVersionPrefix + "/managed-runtimes";
     public const string Sources = Root + "/sources";
     public const string Catalog = Sources + "/{sourceId}/catalog";
     public const string Refresh = Sources + "/{sourceId}/refresh";

@@ -114,7 +114,7 @@ internal static class TaskPlanningHttpChecks
             string planDigest = "";
             using (var response = await http.PostAsync(TaskPlanningRoutes.Preview, Body()))
             {
-                var plan = await response.Content.ReadFromJsonAsync<TaskPlan>(RelaxKonOSJsonOptions.Default);
+                var plan = await response.Content.ReadFromJsonAsync<TaskPlan>(RelaxKonOsJsonOptions.Default);
                 Check(response.IsSuccessStatusCode && service.Calls == 1 && plan is not null
                     && plan.Semantics.CanonicalSubject == Authentication.Subject && plan.Semantics.HostId == "host"
                     && plan.PlanDigest == TaskPlanCanonicalizer.Digest(plan.Semantics), "Preview binds the authenticated actor and observed host and returns verifiable semantics");
@@ -124,27 +124,27 @@ internal static class TaskPlanningHttpChecks
             var callsBeforeHistory = service.Calls;
             using (var response = await http.GetAsync(TaskPlanningRoutes.Plan(planId)))
             {
-                var record = await response.Content.ReadFromJsonAsync<TaskPlanRecord>(RelaxKonOSJsonOptions.Default);
+                var record = await response.Content.ReadFromJsonAsync<TaskPlanRecord>(RelaxKonOsJsonOptions.Default);
                 Check(response.IsSuccessStatusCode && record is { Validity: TaskPlanValidity.Resolved, Revision: 1 }
                     && record.Plan.PlanDigest == planDigest, "The actor can retrieve the same persisted plan by ID");
             }
             http.DefaultRequestHeaders.Authorization = new("Bearer", "other");
             using (var response = await http.GetAsync(TaskPlanningRoutes.Plan(planId)))
                 Check(response.StatusCode == HttpStatusCode.NotFound, "Knowing the plan ID cannot reveal another actor's frozen plan");
-            using (var response = await http.PostAsJsonAsync(TaskPlanningRoutes.Invalidate(planId), new InvalidateTaskPlanRequest(planDigest, 1), RelaxKonOSJsonOptions.Default))
+            using (var response = await http.PostAsJsonAsync(TaskPlanningRoutes.Invalidate(planId), new InvalidateTaskPlanRequest(planDigest, 1), RelaxKonOsJsonOptions.Default))
                 Check(response.StatusCode == HttpStatusCode.NotFound, "An actor cannot invalidate another actor's plan");
             http.DefaultRequestHeaders.Authorization = new("Bearer", "read");
             mode.Enabled = false;
             using (var response = await http.GetAsync(TaskPlanningRoutes.Plan(planId)))
                 Check(response.IsSuccessStatusCode, "Stored plan history remains readable when host mutation features are unavailable");
             mode.Enabled = true;
-            using (var response = await http.PostAsJsonAsync(TaskPlanningRoutes.Invalidate(planId), new InvalidateTaskPlanRequest(new string('0', 64), 1), RelaxKonOSJsonOptions.Default))
+            using (var response = await http.PostAsJsonAsync(TaskPlanningRoutes.Invalidate(planId), new InvalidateTaskPlanRequest(new string('0', 64), 1), RelaxKonOsJsonOptions.Default))
                 Check(response.StatusCode == HttpStatusCode.Conflict, "Invalidation requires the exact frozen digest");
             using (var response = await http.PostAsync(TaskPlanningRoutes.Invalidate(planId), new StringContent("{\"expectedRevision\":1,\"expectedRevision\":2}", Encoding.UTF8, "application/json")))
                 Check(response.StatusCode == HttpStatusCode.BadRequest, "Invalidation rejects duplicate contract fields");
-            using (var response = await http.PostAsJsonAsync(TaskPlanningRoutes.Invalidate(planId), new InvalidateTaskPlanRequest(planDigest, 1), RelaxKonOSJsonOptions.Default))
+            using (var response = await http.PostAsJsonAsync(TaskPlanningRoutes.Invalidate(planId), new InvalidateTaskPlanRequest(planDigest, 1), RelaxKonOsJsonOptions.Default))
             {
-                var record = await response.Content.ReadFromJsonAsync<TaskPlanRecord>(RelaxKonOSJsonOptions.Default);
+                var record = await response.Content.ReadFromJsonAsync<TaskPlanRecord>(RelaxKonOsJsonOptions.Default);
                 Check(response.IsSuccessStatusCode && record is { Validity: TaskPlanValidity.Invalidated, Revision: 2 }
                     && record.Plan.PlanDigest == planDigest && service.Calls == callsBeforeHistory,
                     "Invalidation persists separate validity without changing content or touching domain services");
@@ -170,12 +170,12 @@ internal static class TaskPlanningHttpChecks
             mode.InstallationEnabled = true;
             using (var response = await http.PostAsync(TaskPlanningRoutes.Create, ChangeBody()))
             {
-                var proposed = await response.Content.ReadFromJsonAsync<TaskPlan>(RelaxKonOSJsonOptions.Default);
+                var proposed = await response.Content.ReadFromJsonAsync<TaskPlan>(RelaxKonOsJsonOptions.Default);
                 Check(response.IsSuccessStatusCode && changeService.Calls == 1 && proposed is not null
                     && proposed.Semantics.Steps.Single() is { Disposition: TaskStepDisposition.Ready, RiskClass: "host-management" },
                     "An authorized controller can freeze and persist a component-change proposal without execution");
                 using var storedResponse = await http.GetAsync(TaskPlanningRoutes.Plan(proposed!.PlanId));
-                var storedChange = await storedResponse.Content.ReadFromJsonAsync<TaskPlanRecord>(RelaxKonOSJsonOptions.Default);
+                var storedChange = await storedResponse.Content.ReadFromJsonAsync<TaskPlanRecord>(RelaxKonOsJsonOptions.Default);
                 Check(storedResponse.IsSuccessStatusCode && storedChange?.Plan.PlanDigest == proposed.PlanDigest,
                     "The exact proposed component change is retrievable by its immutable plan identity");
             }

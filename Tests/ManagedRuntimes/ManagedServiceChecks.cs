@@ -649,7 +649,7 @@ internal static class ManagedServiceChecks
     }
 
     private static T Read<T>(PrivilegedOperationResult result) =>
-        JsonSerializer.Deserialize<T>(Convert.FromBase64String(result.OutputBase64!), RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)!;
+        JsonSerializer.Deserialize<T>(Convert.FromBase64String(result.OutputBase64!), RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default)!;
 
     private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 

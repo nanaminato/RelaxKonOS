@@ -75,7 +75,7 @@ public sealed class WorkspaceEnvironmentService
         // Bound the entire stored snapshot, not only the current request.
         var next = new Document(values.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(), request.PathMode);
         ValidateDocument(next);
-        var protectedBytes = Protector(workspace).Protect(JsonSerializer.SerializeToUtf8Bytes(next, RelaxKonOSJsonOptions.Default));
+        var protectedBytes = Protector(workspace).Protect(JsonSerializer.SerializeToUtf8Bytes(next, RelaxKonOsJsonOptions.Default));
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "INSERT INTO environments VALUES ($workspace, $owner, $revision, $document) ON CONFLICT(workspace) DO UPDATE SET revision = excluded.revision, document = excluded.document WHERE owner = excluded.owner";
@@ -99,7 +99,7 @@ public sealed class WorkspaceEnvironmentService
         if (reader.GetString(0) != workspace.UserId.ToString("D")) throw new SettingsException(404, "settings.workspace_not_found");
         try
         {
-            var document = JsonSerializer.Deserialize<Document>(Protector(workspace).Unprotect((byte[])reader[2]), RelaxKonOSJsonOptions.Default)
+            var document = JsonSerializer.Deserialize<Document>(Protector(workspace).Unprotect((byte[])reader[2]), RelaxKonOsJsonOptions.Default)
                 ?? throw new JsonException();
             ValidateDocument(document);
             return (reader.GetInt64(1), document);

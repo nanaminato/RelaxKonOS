@@ -228,7 +228,7 @@ public sealed partial class SettingsViewModel
         catch (Exception error)
         {
             if (_navigationDisposed || lifetime != _catalogLifetime) return;
-            CatalogProblem = error is RelaxKonOSAuthException auth ? auth.Title : error.Message;
+            CatalogProblem = error is RelaxKonOsAuthException auth ? auth.Title : error.Message;
         }
     }
 

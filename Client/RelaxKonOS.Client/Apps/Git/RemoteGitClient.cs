@@ -234,14 +234,14 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
         using var response = await http.SendAsync(request, cancellationToken);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
         await ThrowIfFailedAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken);
     }
 
     private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, CancellationToken cancellationToken)
     {
         var response = await SendRawAsync(method, route, body, cancellationToken);
         await ThrowIfFailedAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, cancellationToken)
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
     }
 
@@ -256,17 +256,17 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
         ProblemDetails? problem = null;
         try
         {
-            problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default, cancellationToken);
+            problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, cancellationToken);
         }
         catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException)
         {
             // A proxy page or an empty body: fall back to the status code below.
         }
         throw problem is null
-            ? new RelaxKonOSAuthException(new ProblemDetails(
+            ? new RelaxKonOsAuthException(new ProblemDetails(
                 "https://relaxkonos.app/problems/http-error", $"HTTP {(int)response.StatusCode}",
                 (int)response.StatusCode, response.ReasonPhrase, null))
-            : new RelaxKonOSAuthException(problem);
+            : new RelaxKonOsAuthException(problem);
     }
 
     private async Task<HttpResponseMessage> SendRawAsync(HttpMethod method, string route, object? body, CancellationToken cancellationToken)
@@ -275,7 +275,7 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
             throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
         using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')))
         {
-            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default),
+            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
         return await http.SendAsync(request, cancellationToken);

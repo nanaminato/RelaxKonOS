@@ -12,13 +12,13 @@ public sealed partial class MySqlViewModel
 {
     public InstallationTaskViewModel? AccountInstallation { get; set; }
     public Func<Task<bool>>? AuthorizeAccountsAsync { get; set; }
-    private InstallationTaskViewModel? submissionTask;
-    [ObservableProperty] private string databaseName = "";
-    [ObservableProperty] private string userName = "";
-    [ObservableProperty] private string accountPassword = "";
-    [ObservableProperty] private string? selectedDatabase;
-    [ObservableProperty] private MySqlAccount? selectedAccount;
-    [ObservableProperty] private MySqlGrantChoice selectedGrant = new(MySqlGrant.ReadOnly, DatabaseStatus.Key("database.permission.ReadOnly"));
+    private InstallationTaskViewModel? _submissionTask;
+    [ObservableProperty] private string _databaseName = "";
+    [ObservableProperty] private string _userName = "";
+    [ObservableProperty] private string _accountPassword = "";
+    [ObservableProperty] private string? _selectedDatabase;
+    [ObservableProperty] private MySqlAccount? _selectedAccount;
+    [ObservableProperty] private MySqlGrantChoice _selectedGrant = new(MySqlGrant.ReadOnly, DatabaseStatus.Key("database.permission.ReadOnly"));
     public IReadOnlyList<string> Databases => State?.Databases ?? [];
     public IReadOnlyList<MySqlAccount> Accounts => State?.Accounts ?? [];
     public IReadOnlyList<MySqlGrantChoice> Grants { get; } = Enum.GetValues<MySqlGrant>()
@@ -51,11 +51,11 @@ public sealed partial class MySqlViewModel
         Busy = true;
         try
         {
-            if (ConfirmAccountAsync is null || !await ConfirmAccountAsync(action, account) || invalid) return;
+            if (ConfirmAccountAsync is null || !await ConfirmAccountAsync(action, account) || _invalid) return;
             if (reference is { } id && !await StageAccountSecretAsync(new PostgreSqlCredentialRequest(id, instance, secret!))) return;
-            if (invalid || !connection.IsCurrent) return;
-            submission = new MySqlRequest(true, action, snapshot.Revision, Account: account);
-            submissionTask = AccountInstallation;
+            if (_invalid || !connection.IsCurrent) return;
+            _submission = new MySqlRequest(true, action, snapshot.Revision, Account: account);
+            _submissionTask = AccountInstallation;
             await SendAsync();
         }
         catch (Exception error) when (error is HttpRequestException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException)
@@ -71,9 +71,9 @@ public sealed partial class MySqlViewModel
 
     private async Task<bool> StageAccountSecretAsync(PostgreSqlCredentialRequest value)
     {
-        Task<HttpStatusCode> Stage() => invalid || !connection.IsCurrent
+        Task<HttpStatusCode> Stage() => _invalid || !connection.IsCurrent
             ? Task.FromResult(HttpStatusCode.Unauthorized)
-            : client.StageCredentialAsync(value, lifetime.Token);
+            : client.StageCredentialAsync(value, _lifetime.Token);
         var status = await Stage();
         if (status == HttpStatusCode.Forbidden && AuthorizeAccountsAsync is not null && await AuthorizeAccountsAsync())
             status = await Stage();

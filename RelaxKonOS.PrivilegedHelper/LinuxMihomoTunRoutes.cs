@@ -13,11 +13,11 @@ namespace RelaxKonOS.PrivilegedHelper;
 [SupportedOSPlatform("linux")]
 internal sealed class LinuxMihomoTunRoutes
 {
-    private readonly string address;
-    private readonly string target;
-    private readonly IPAddress management;
-    private readonly uint managementUserId;
-    private readonly string table;
+    private readonly string _address;
+    private readonly string _target;
+    private readonly IPAddress _management;
+    private readonly uint _managementUserId;
+    private readonly string _table;
     private const uint Priority = 11000;
     private const string Protocol = "186";
     private const string LinkScope = "253"; // RT_SCOPE_LINK, rendered numerically by ip -N.
@@ -27,11 +27,11 @@ internal sealed class LinuxMihomoTunRoutes
         if (!IsUnicast(address) || !IsUnicast(target) || !IsUnicast(management)
             || address.Equals(target) || address.Equals(management) || target.Equals(management))
             throw new RuntimePolicyException("runtime.network_route_invalid");
-        this.address = address.ToString();
-        this.target = target.ToString();
-        this.management = management;
-        this.managementUserId = managementUserId;
-        table = routingTable.ToString(CultureInfo.InvariantCulture);
+        this._address = address.ToString();
+        this._target = target.ToString();
+        this._management = management;
+        this._managementUserId = managementUserId;
+        _table = routingTable.ToString(CultureInfo.InvariantCulture);
     }
 
     internal static uint TableFor(Guid operation) =>
@@ -45,14 +45,14 @@ internal sealed class LinuxMihomoTunRoutes
         // Verify absence before writing and use only exclusive adds. An existing route is never replaced.
         var link = await ReadLinkAsync(device.Name, device.InterfaceIndex);
         if (link.TryGetProperty("ifalias", out _) || (await ReadTableAsync()).Length != 0
-            || (await JsonAsync("-j", "-4", "route", "show", "table", "main", "exact", target + "/32")).GetArrayLength() != 0
-            || (await JsonAsync("-j", "-4", "address", "show", "to", address + "/32")).GetArrayLength() != 0)
+            || (await JsonAsync("-j", "-4", "route", "show", "table", "main", "exact", _target + "/32")).GetArrayLength() != 0
+            || (await JsonAsync("-j", "-4", "address", "show", "to", _address + "/32")).GetArrayLength() != 0)
             throw new RuntimePolicyException("runtime.network_route_conflict");
         await RequireRuleAsync(present: false);
         await IpAsync("link", "set", "dev", device.Name, "alias", device.Owner.ToString("N"));
-        await IpAsync("-4", "address", "add", address + "/32", "dev", device.Name, "noprefixroute");
+        await IpAsync("-4", "address", "add", _address + "/32", "dev", device.Name, "noprefixroute");
         await IpAsync("link", "set", "dev", device.Name, "up");
-        await IpAsync("-4", "route", "add", "table", table, target + "/32", "dev", device.Name, "src", address, "scope", "link");
+        await IpAsync("-4", "route", "add", "table", _table, _target + "/32", "dev", device.Name, "src", _address, "scope", "link");
         await IpAsync(RuleCommand("add"));
         await VerifyAsync(device.Owner, device.Name, device.InterfaceIndex);
     }
@@ -65,14 +65,14 @@ internal sealed class LinuxMihomoTunRoutes
             throw new RuntimePolicyException("runtime.network_device_identity_unknown");
         await RequireRuleAsync(present: true);
         var routes = await ReadTableAsync();
-        if (routes.Length != 1 || !HasString(routes[0], "dst", target)
-            || !HasString(routes[0], "dev", device) || !HasString(routes[0], "prefsrc", address)
+        if (routes.Length != 1 || !HasString(routes[0], "dst", _target)
+            || !HasString(routes[0], "dev", device) || !HasString(routes[0], "prefsrc", _address)
             || !HasString(routes[0], "scope", LinkScope) || routes[0].TryGetProperty("gateway", out _)
             || routes[0].TryGetProperty("metric", out _) || routes[0].TryGetProperty("nexthops", out _))
             throw new RuntimePolicyException("runtime.network_route_conflict");
         var addresses = await JsonAsync("-j", "-4", "address", "show", "dev", device);
         if (addresses.GetArrayLength() != 1 || !addresses[0].TryGetProperty("addr_info", out var entries)
-            || entries.GetArrayLength() != 1 || !HasString(entries[0], "local", address)
+            || entries.GetArrayLength() != 1 || !HasString(entries[0], "local", _address)
             || !entries[0].TryGetProperty("prefixlen", out var prefix) || prefix.GetInt32() != 32)
             throw new RuntimePolicyException("runtime.network_route_conflict");
     }
@@ -90,11 +90,11 @@ internal sealed class LinuxMihomoTunRoutes
 
     private async Task<JsonElement[]> ReadTableAsync() =>
         (await JsonAsync("-j", "-N", "-4", "route", "show", "table", "all")).EnumerateArray()
-            .Where(entry => HasString(entry, "table", table)).ToArray();
+            .Where(entry => HasString(entry, "table", _table)).ToArray();
 
     internal async Task RequireManagementAsync(string expected, bool ownedRulePresent = false)
     {
-        var measured = await MihomoLinuxManagementBaseline.ReadAsync(management, managementUserId,
+        var measured = await MihomoLinuxManagementBaseline.ReadAsync(_management, _managementUserId,
             async (arguments, _) => await IpAsync(arguments), CancellationToken.None,
             ownedRulePresent ? rules => RequireRule(rules, present: true) : null);
         if (measured != expected)
@@ -107,7 +107,7 @@ internal sealed class LinuxMihomoTunRoutes
         return !links.EnumerateArray().Any(link => HasString(link, "ifname", device)
                 || link.TryGetProperty("ifindex", out var actual) && actual.GetUInt32() == index)
             && (await ReadTableAsync()).Length == 0
-            && (await JsonAsync("-j", "-4", "address", "show", "to", address + "/32")).GetArrayLength() == 0;
+            && (await JsonAsync("-j", "-4", "address", "show", "to", _address + "/32")).GetArrayLength() == 0;
     }
 
     internal async Task RequireRuleAsync(bool present) =>
@@ -115,18 +115,18 @@ internal sealed class LinuxMihomoTunRoutes
 
     internal async Task<bool> HasScopedRuleAsync() =>
         (await JsonAsync("-j", "-N", "-4", "rule", "show")).EnumerateArray()
-            .Any(rule => HasPriority(rule) || HasString(rule, "table", table));
+            .Any(rule => HasPriority(rule) || HasString(rule, "table", _table));
 
     internal Task RemoveRuleAsync() => IpAsync(RuleCommand("del"));
 
     private string[] RuleCommand(string action) =>
-        ["-4", "rule", action, "priority", Priority.ToString(CultureInfo.InvariantCulture), "to", target + "/32",
-            "lookup", table, "protocol", Protocol];
+        ["-4", "rule", action, "priority", Priority.ToString(CultureInfo.InvariantCulture), "to", _target + "/32",
+            "lookup", _table, "protocol", Protocol];
 
     private JsonElement[] RequireRule(JsonElement rules, bool present)
     {
         var all = rules.EnumerateArray().ToArray();
-        var scoped = all.Where(rule => HasPriority(rule) || HasString(rule, "table", table)).ToArray();
+        var scoped = all.Where(rule => HasPriority(rule) || HasString(rule, "table", _table)).ToArray();
         switch (present)
         {
             case false when scoped.Length == 0:
@@ -139,7 +139,7 @@ internal sealed class LinuxMihomoTunRoutes
     }
 
     private bool IsOwnedRule(JsonElement rule) => HasPriority(rule) && HasString(rule, "src", "all")
-        && HasString(rule, "dst", target) && HasString(rule, "table", table) && HasString(rule, "protocol", Protocol)
+        && HasString(rule, "dst", _target) && HasString(rule, "table", _table) && HasString(rule, "protocol", Protocol)
         && rule.EnumerateObject().Count() == 5;
 
     private static bool HasPriority(JsonElement rule) => rule.TryGetProperty("priority", out var value)

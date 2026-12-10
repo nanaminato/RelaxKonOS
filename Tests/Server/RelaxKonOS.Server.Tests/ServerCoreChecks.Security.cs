@@ -21,7 +21,7 @@ internal static void VerifyFileElevationSessionScope(string root)
     TestAssert.Assert(!store.IsElevated(principal, FileElevationCapability.Write, Path.Combine(exactFile, "child")), "An exact file elevation grant unexpectedly covered descendants.");
 
     var request = new RelaxKonOS.Protocol.Files.FileElevationRequest(directory, "password", [Path.Combine(root, "second")], IncludeDescendants: true);
-    var json = JsonSerializer.Serialize(request, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default);
+    var json = JsonSerializer.Serialize(request, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default);
     TestAssert.Assert(json.Contains("includeDescendants", StringComparison.Ordinal) && json.Contains("relatedPaths", StringComparison.Ordinal),
         "File elevation request lost its multi-directory grant contract.");
 }
@@ -47,7 +47,7 @@ internal static void VerifyHostElevationCapabilityScope(string root)
     TestAssert.Assert(nonFileDescendantRejected, "A non-file capability must not receive a descendant scope.");
 
     var request = new FileElevationRequest(directory, "password", Capability: FileElevationCapability.Copy);
-    var json = JsonSerializer.Serialize(request, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default);
+    var json = JsonSerializer.Serialize(request, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default);
     TestAssert.Assert(json.Contains("capability", StringComparison.Ordinal), "File elevation request did not serialize its operation capability.");
 }
 
@@ -174,7 +174,7 @@ internal static void VerifySmbProtocolAndElevationContract()
         && FileServiceApiRoutes.UserPassword.EndsWith("/password", StringComparison.Ordinal), "SMB API routes changed unexpectedly.");
     var properties = typeof(FileShareDto).GetProperties().Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
     TestAssert.Assert(!properties.Contains("password"), "A share response must never contain a password.");
-    var secretRequest = JsonSerializer.Serialize(new SetSambaPasswordRequest("not-a-real-password"), RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default);
+    var secretRequest = JsonSerializer.Serialize(new SetSambaPasswordRequest("not-a-real-password"), RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default);
     TestAssert.Assert(secretRequest.Contains("password", StringComparison.Ordinal) && !typeof(FileServiceOperationResultDto).GetProperties().Any(x => x.Name.Contains("password", StringComparison.OrdinalIgnoreCase)),
         "Samba passwords must be write-only protocol input.");
     var securitySnapshotProperties = typeof(SmbWindowsServerSecuritySnapshot).GetProperties().Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);

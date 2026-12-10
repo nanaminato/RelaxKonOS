@@ -393,7 +393,7 @@ public class ExplorerFake : DispatchProxy
             var path = (string)args![0]!;
             if (path == "/denied" || path == Denied) return Task.FromException<DirectoryDto>(new IOException("Denied"));
             if (path == ProtectedDirectory && path != ElevatedDirectory)
-                return Task.FromException<DirectoryDto>(new RelaxKonOS.Client.Services.Auth.RelaxKonOSAuthException(
+                return Task.FromException<DirectoryDto>(new RelaxKonOS.Client.Services.Auth.RelaxKonOsAuthException(
                     new RelaxKonOS.Protocol.Common.ProblemDetails("test/elevation-required", "Elevation", 403, "Denied", null)));
             if (path == "/slow" && Pending is not null) return Pending.Task;
             return Task.FromResult(Directory(path));
@@ -425,7 +425,7 @@ public class ExplorerFake : DispatchProxy
             if (RequireElevation)
             {
                 RequireElevation = false;
-                return Task.FromException(new RelaxKonOS.Client.Services.Auth.RelaxKonOSAuthException(
+                return Task.FromException(new RelaxKonOS.Client.Services.Auth.RelaxKonOsAuthException(
                     new RelaxKonOS.Protocol.Common.ProblemDetails("test/elevation-required", "Elevation", 403, "Denied", null)));
             }
             return Task.CompletedTask;

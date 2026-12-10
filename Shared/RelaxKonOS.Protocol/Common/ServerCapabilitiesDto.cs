@@ -25,11 +25,15 @@ public sealed record ServerAuthenticationDto(string Kind, string PamTransport);
 /// <see cref="PrivilegedFilesAvailable"/> is true. <see cref="Reason"/> is a stable kebab-case
 /// code, never a description: text belongs to the client's localization packs.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <c>PrivilegedFilesAvailable</c> — Root System Mode uses closed privileged file operations without entering the
+/// ordinary user-execution worker. This is false for alias and User Mode sessions.
+/// </para>
+/// </remarks>
 public sealed record ServerExecutionEligibilityDto(
     [property: JsonPropertyName("available")] bool Available,
     [property: JsonPropertyName("reason")] string? Reason,
-    /// <summary>Root System Mode uses closed privileged file operations without entering the
-    /// ordinary user-execution worker. This is false for alias and User Mode sessions.</summary>
     [property: JsonPropertyName("privilegedFilesAvailable")] bool PrivilegedFilesAvailable);
 
 /// <summary>
@@ -48,6 +52,12 @@ public static class ServerExecutionEligibilityReasons
 }
 
 /// <summary>Frozen booleans allow clients to remove unsafe entry points before they are opened.</summary>
+/// <remarks>
+/// <para>
+/// <c>ApplicationDeployments</c> — Containerized application deployment depends on host Docker access, so it
+/// follows the same boundary instead of introducing a second privileged path.
+/// </para>
+/// </remarks>
 public sealed record ServerHostCapabilitiesDto(
     bool Files,
     bool Terminal,
@@ -63,13 +73,11 @@ public sealed record ServerHostCapabilitiesDto(
     bool Tunnels,
     bool Proxy,
     bool PrivilegedOperations,
-    /// <summary>Containerized application deployment depends on host Docker access, so it follows
-    /// the same boundary instead of introducing a second privileged path.</summary>
     bool ApplicationDeployments = false);
 
 public static class ServerApiRoutes
 {
-    public const string Capabilities = $"/{RelaxKonOSEndpoints.ApiVersionPrefix}/server/capabilities";
+    public const string Capabilities = $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/server/capabilities";
 
     /// <summary>
     /// 本进程实际启用的官方模块清单，以及「现在能不能停用它」的两个依据。
@@ -77,7 +85,7 @@ public static class ServerApiRoutes
     /// 只读：模块的启停仍然只能通过配置 + 重启决定，这条路由绝不改变运行状态。它存在的理由是让操作者
     /// 在改配置之前就能看到会被拒绝的原因（未收尾的持久操作、依赖它的启用模块），而不是改完重启才发现。
     /// </summary>
-    public const string Modules = $"/{RelaxKonOSEndpoints.ApiVersionPrefix}/server/modules";
+    public const string Modules = $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/server/modules";
 
     /// <summary>
     /// 宿主系统类别（<see cref="HostOperatingSystemDto"/>）。
@@ -87,5 +95,5 @@ public static class ServerApiRoutes
     /// 版本、配置、路径或主机身份；任何新字段都必须先通过这条标准，否则请放到
     /// <see cref="Capabilities"/> 后面。
     /// </summary>
-    public const string HostOperatingSystem = $"/{RelaxKonOSEndpoints.ApiVersionPrefix}/server/host-operating-system";
+    public const string HostOperatingSystem = $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/server/host-operating-system";
 }

@@ -18,7 +18,7 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options)
         Directory.CreateDirectory(options.DataDirectory);
         ProtectDataDirectory();
         if (!File.Exists(TasksPath)) return;
-        var snapshots = JsonSerializer.Deserialize<ScriptTaskDto[]>(await File.ReadAllTextAsync(TasksPath, cancellationToken), RelaxKonOSJsonOptions.Default) ?? [];
+        var snapshots = JsonSerializer.Deserialize<ScriptTaskDto[]>(await File.ReadAllTextAsync(TasksPath, cancellationToken), RelaxKonOsJsonOptions.Default) ?? [];
         foreach (var snapshot in snapshots)
         {
             var recovered = snapshot.State is "queued" or "running" or "cancelling"
@@ -191,7 +191,7 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options)
             ProtectDataDirectory();
             var file = TasksPath + ".tmp";
             var snapshots = _tasks.Values.Select(run => run.Snapshot()).OrderByDescending(task => task.CreatedAt).ToArray();
-            await File.WriteAllTextAsync(file, JsonSerializer.Serialize(snapshots, RelaxKonOSJsonOptions.Default), cancellationToken);
+            await File.WriteAllTextAsync(file, JsonSerializer.Serialize(snapshots, RelaxKonOsJsonOptions.Default), cancellationToken);
             if (OperatingSystem.IsLinux()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             File.Move(file, TasksPath, overwrite: true);
         }

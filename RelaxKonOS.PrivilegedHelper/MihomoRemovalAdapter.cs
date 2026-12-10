@@ -13,14 +13,14 @@ namespace RelaxKonOS.PrivilegedHelper;
 internal sealed class MihomoRemovalAdapter(string protectedRoot, IMihomoArchiveHost host,
     IMihomoArchiveAuthorization authorization, RuntimeSourceStore sources, Action<string> protectDirectory) : IRuntimeArchiveRemovalAdapter
 {
-    private readonly string root = ValidateRoot(protectedRoot);
-    private string Configuration => Path.Combine(root, "active.yaml");
-    private string PreviousConfiguration => Path.Combine(root, "active.yaml.previous");
-    private string Operations => Path.Combine(root, "operations");
-    private string Versions => Path.Combine(root, "versions");
-    private string Staging => Path.Combine(root, "staging");
-    private string DataRoot => Path.Combine(root, "data");
-    private string RetainedData => Path.Combine(root, "retained-data.json");
+    private readonly string _root = ValidateRoot(protectedRoot);
+    private string Configuration => Path.Combine(_root, "active.yaml");
+    private string PreviousConfiguration => Path.Combine(_root, "active.yaml.previous");
+    private string Operations => Path.Combine(_root, "operations");
+    private string Versions => Path.Combine(_root, "versions");
+    private string Staging => Path.Combine(_root, "staging");
+    private string DataRoot => Path.Combine(_root, "data");
+    private string RetainedData => Path.Combine(_root, "retained-data.json");
 
     public async Task PreflightAsync(RuntimeChangePlan plan, RuntimeArchiveState current, CancellationToken ct)
     {
@@ -32,7 +32,7 @@ internal sealed class MihomoRemovalAdapter(string protectedRoot, IMihomoArchiveH
             throw new RuntimePolicyException("runtime.installation_mismatch");
         if (current.ActiveMihomoTun is { } tun)
             await TunHost().ReadCommittedTunIntentAsync(tun, current.Installation, current.CurrentMihomoTunExecution!.Value, stopped: true, ct);
-        foreach (var directory in new[] { root, Operations, Versions, Staging }) Protect(directory);
+        foreach (var directory in new[] { _root, Operations, Versions, Staging }) Protect(directory);
         await VerifyFilesAsync(active, ct);
         var service = await host.ObserveAsync(ct);
         switch (service.Exists)
@@ -151,7 +151,7 @@ internal sealed class MihomoRemovalAdapter(string protectedRoot, IMihomoArchiveH
             var active = current.Active ?? throw new RuntimePolicyException("runtime.not_managed");
             RuntimeSourceStore.RequireNoLinks(Data(active));
             if (!Directory.Exists(Data(active))) throw new RuntimePolicyException("runtime.data_snapshot_missing");
-            await MihomoRuntimeData.RetainAsync(root, active, ct);
+            await MihomoRuntimeData.RetainAsync(_root, active, ct);
         }
         if (Directory.Exists(Versions))
         {
@@ -171,7 +171,7 @@ internal sealed class MihomoRemovalAdapter(string protectedRoot, IMihomoArchiveH
     }
 
     private LinuxMihomoArchiveHost TunHost() => OperatingSystem.IsLinux() && host is LinuxMihomoArchiveHost linux
-        && root == LinuxMihomoArchiveHost.Root ? linux : throw new RuntimePolicyException("runtime.network_platform_unsupported");
+        && _root == LinuxMihomoArchiveHost.Root ? linux : throw new RuntimePolicyException("runtime.network_platform_unsupported");
 
     private HashSet<string> TunEvidenceDirectories(RuntimeArchiveState current)
     {
@@ -238,8 +238,8 @@ internal sealed class MihomoRemovalAdapter(string protectedRoot, IMihomoArchiveH
             && (await File.ReadAllBytesAsync(RetainedData, ct)).AsSpan().SequenceEqual(expected);
     }
 
-    private string[] DataFiles() => [Configuration, PreviousConfiguration, Path.Combine(root, "candidate.yaml"), RetainedData];
-    private string[] DataDirectories() => [DataRoot, Path.Combine(root, "seed-data")];
+    private string[] DataFiles() => [Configuration, PreviousConfiguration, Path.Combine(_root, "candidate.yaml"), RetainedData];
+    private string[] DataDirectories() => [DataRoot, Path.Combine(_root, "seed-data")];
 
     /// <summary>Only executed after explicit data deletion; the publication identity leaves the state with it.</summary>
     public Task DeleteDataAsync(CancellationToken ct)

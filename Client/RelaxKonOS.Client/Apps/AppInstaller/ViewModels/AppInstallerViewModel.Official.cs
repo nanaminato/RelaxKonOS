@@ -127,7 +127,7 @@ public sealed partial class AppInstallerViewModel
                 };
             })
             .OrderByDescending(item => item.SelectedByProfile).ThenBy(item => item.ProfileReleaseUnavailable)
-            .ThenBy(item => item.DisplayName).ToArray();
+            .ThenBy(item => item.DisplayName, StringComparer.CurrentCulture).ToArray();
         SelectedOfficialApp = OfficialApps.FirstOrDefault(item => item.Id == current) ?? OfficialApps.FirstOrDefault();
     }
 

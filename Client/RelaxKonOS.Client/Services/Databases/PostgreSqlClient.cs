@@ -9,7 +9,7 @@ namespace RelaxKonOS.Client.Services.Databases;
 
 public sealed class PostgreSqlClient(HttpClient http, IAuthSession session) : IServerPostgreSql
 {
-    private readonly object? login = session.CurrentSession;
+    private readonly object? _login = session.CurrentSession;
     public Task<PostgreSqlState> ReadAsync(CancellationToken ct, Guid? instance = null) => ReadStateAsync(instance is { } id ? PostgreSqlRoutes.State + "?instance=" + id.ToString("D") : PostgreSqlRoutes.State,ct);
     public Task<PostgreSqlState> MaintenancePlanAsync(CancellationToken ct) => ReadStateAsync(PostgreSqlRoutes.MaintenancePlan,ct);
     public Task<PostgreSqlState> MigrationPlanAsync(CancellationToken ct) => ReadStateAsync(PostgreSqlRoutes.MigrationPlan,ct);
@@ -33,7 +33,7 @@ public sealed class PostgreSqlClient(HttpClient http, IAuthSession session) : IS
             catch (System.Text.Json.JsonException) { }
             throw new InstallationApiException(code, response.StatusCode);
         }
-        var state = await response.Content.ReadFromJsonAsync<PostgreSqlState>(RelaxKonOSJsonOptions.Default, ct)
+        var state = await response.Content.ReadFromJsonAsync<PostgreSqlState>(RelaxKonOsJsonOptions.Default, ct)
             ?? throw new InvalidDataException("database.state_unavailable");
         Verify(); return state;
     }
@@ -43,7 +43,7 @@ public sealed class PostgreSqlClient(HttpClient http, IAuthSession session) : IS
         var token = await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: ct); Verify();
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(session.EffectiveBaseUrl!), PostgreSqlRoutes.Credentials.TrimStart('/')));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        request.Content = JsonContent.Create(value, options: RelaxKonOSJsonOptions.Default);
+        request.Content = JsonContent.Create(value, options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, ct); Verify();
         if (!response.IsSuccessStatusCode)
         {
@@ -53,12 +53,12 @@ public sealed class PostgreSqlClient(HttpClient http, IAuthSession session) : IS
             catch (System.Text.Json.JsonException) { }
             throw new InstallationApiException(code, response.StatusCode);
         }
-        var reference = await response.Content.ReadFromJsonAsync<PostgreSqlCredentialReference>(RelaxKonOSJsonOptions.Default, ct);
+        var reference = await response.Content.ReadFromJsonAsync<PostgreSqlCredentialReference>(RelaxKonOsJsonOptions.Default, ct);
         if (reference?.Reference != value.Reference) throw new InvalidDataException("database.credential_unavailable");
     }
     private void Verify()
     {
-        if (login is null || !ReferenceEquals(login, session.CurrentSession) || session.State != AuthSessionState.Authenticated)
+        if (_login is null || !ReferenceEquals(_login, session.CurrentSession) || session.State != AuthSessionState.Authenticated)
             throw new InvalidOperationException("database.session_changed");
     }
 }

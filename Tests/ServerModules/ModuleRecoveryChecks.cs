@@ -42,7 +42,7 @@ internal static class ModuleRecoveryChecks
                 exit = await ModuleMaintenanceCommand.RunAsync(["modules", "diagnose", "--content-root", root]);
             }
             finally { Console.SetOut(previous); }
-            var parsed = JsonSerializer.Deserialize<ServerModuleRecoveryReportDto>(output.ToString(), RelaxKonOSJsonOptions.Default);
+            var parsed = JsonSerializer.Deserialize<ServerModuleRecoveryReportDto>(output.ToString(), RelaxKonOsJsonOptions.Default);
             check(exit == 0 && parsed?.ServiceId == store.ServiceId && before.SequenceEqual(File.ReadAllBytes(path)),
                 "maintenance diagnose command is a read-only entry independent of the web host");
             var serverAssembly = typeof(ModuleMaintenanceCommand).Assembly.Location;
@@ -75,7 +75,7 @@ internal static class ModuleRecoveryChecks
                 var nativeOutput = await standardOutput;
                 var nativeError = await standardError;
                 check(process.ExitCode == 0, "native Server maintenance exits successfully: " + nativeError);
-                var nativeReport = JsonSerializer.Deserialize<ServerModuleRecoveryReportDto>(nativeOutput, RelaxKonOSJsonOptions.Default);
+                var nativeReport = JsonSerializer.Deserialize<ServerModuleRecoveryReportDto>(nativeOutput, RelaxKonOsJsonOptions.Default);
                 check(string.IsNullOrWhiteSpace(nativeError) && nativeReport?.ServiceId == store.ServiceId
                     && before.SequenceEqual(File.ReadAllBytes(path)), "native Server command dispatch diagnoses state without starting web services or mutating it");
             }

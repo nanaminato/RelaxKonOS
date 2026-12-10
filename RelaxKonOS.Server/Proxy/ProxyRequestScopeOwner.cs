@@ -7,8 +7,8 @@ namespace RelaxKonOS.Server.Proxy;
 /// <summary>Owns foreground requests and retains failed management scopes for the original generation.</summary>
 internal sealed class ProxyRequestScopeOwner(IServiceScopeFactory scopes, IModuleWorkLeaseSource leases)
 {
-    private readonly List<IAsyncDisposable> failedScopes = [];
-    internal int FailedScopeCount { get { lock (failedScopes) return failedScopes.Count; } }
+    private readonly List<IAsyncDisposable> _failedScopes = [];
+    internal int FailedScopeCount { get { lock (_failedScopes) return _failedScopes.Count; } }
 
     internal static async Task ExecuteAsync(HttpContext context, ModuleResidencyCoordinator coordinator,
         Func<IServiceProvider, CancellationToken, Task<IResult>> execute)
@@ -44,6 +44,6 @@ internal sealed class ProxyRequestScopeOwner(IServiceScopeFactory scopes, IModul
 
     private void RetainFailedResource(IAsyncDisposable resource)
     {
-        lock (failedScopes) failedScopes.Add(resource);
+        lock (_failedScopes) _failedScopes.Add(resource);
     }
 }

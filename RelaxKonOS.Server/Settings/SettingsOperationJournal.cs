@@ -51,14 +51,14 @@ public sealed class SettingsOperationJournal
         command.CommandText = "SELECT document FROM operations WHERE id = $id";
         command.Parameters.AddWithValue("$id", id.ToString("D"));
         return command.ExecuteScalar() is byte[] bytes
-            ? JsonSerializer.Deserialize<StoredTimeOperation>(_protector.Unprotect(bytes), RelaxKonOSJsonOptions.Default)
+            ? JsonSerializer.Deserialize<StoredTimeOperation>(_protector.Unprotect(bytes), RelaxKonOsJsonOptions.Default)
                 ?? throw new InvalidDataException("settings.operation.invalid_record")
             : null;
     }
 
     public void Save(StoredTimeOperation operation)
     {
-        var bytes = _protector.Protect(JsonSerializer.SerializeToUtf8Bytes(operation, RelaxKonOSJsonOptions.Default));
+        var bytes = _protector.Protect(JsonSerializer.SerializeToUtf8Bytes(operation, RelaxKonOsJsonOptions.Default));
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO operations(id, document) VALUES ($id, $document) ON CONFLICT(id) DO UPDATE SET document = excluded.document";
@@ -74,13 +74,13 @@ public sealed class SettingsOperationJournal
         command.CommandText = "SELECT document FROM environment_operations WHERE id = $id";
         command.Parameters.AddWithValue("$id", id.ToString("D"));
         return command.ExecuteScalar() is byte[] bytes
-            ? JsonSerializer.Deserialize<StoredEnvironmentOperation>(_protector.Unprotect(bytes), RelaxKonOSJsonOptions.Default)
+            ? JsonSerializer.Deserialize<StoredEnvironmentOperation>(_protector.Unprotect(bytes), RelaxKonOsJsonOptions.Default)
                 ?? throw new InvalidDataException("settings.operation.invalid_record") : null;
     }
 
     public void Save(StoredEnvironmentOperation operation)
     {
-        var bytes = _protector.Protect(JsonSerializer.SerializeToUtf8Bytes(operation, RelaxKonOSJsonOptions.Default));
+        var bytes = _protector.Protect(JsonSerializer.SerializeToUtf8Bytes(operation, RelaxKonOsJsonOptions.Default));
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO environment_operations(id, document) VALUES ($id, $document) ON CONFLICT(id) DO UPDATE SET document = excluded.document";
@@ -96,13 +96,13 @@ public sealed class SettingsOperationJournal
         command.CommandText = "SELECT document FROM identity_operations WHERE id = $id";
         command.Parameters.AddWithValue("$id", id.ToString("D"));
         return command.ExecuteScalar() is byte[] bytes
-            ? JsonSerializer.Deserialize<StoredIdentityOperation>(_protector.Unprotect(bytes), RelaxKonOSJsonOptions.Default)
+            ? JsonSerializer.Deserialize<StoredIdentityOperation>(_protector.Unprotect(bytes), RelaxKonOsJsonOptions.Default)
                 ?? throw new InvalidDataException("settings.operation.invalid_record") : null;
     }
 
     public void Save(StoredIdentityOperation operation)
     {
-        var bytes = _protector.Protect(JsonSerializer.SerializeToUtf8Bytes(operation, RelaxKonOSJsonOptions.Default));
+        var bytes = _protector.Protect(JsonSerializer.SerializeToUtf8Bytes(operation, RelaxKonOsJsonOptions.Default));
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO identity_operations(id, document) VALUES ($id, $document) ON CONFLICT(id) DO UPDATE SET document = excluded.document";

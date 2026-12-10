@@ -92,7 +92,7 @@ public static class HostOperatingSystemChecks
     }
 
     private static string Payload(HostOperatingSystemKind kind) =>
-        JsonSerializer.Serialize(new HostOperatingSystemDto(kind), RelaxKonOSJsonOptions.Default);
+        JsonSerializer.Serialize(new HostOperatingSystemDto(kind), RelaxKonOsJsonOptions.Default);
 
     private static void CheckWindowsFactsAndPredicateAreOneAnswer()
     {

@@ -82,7 +82,7 @@ internal static class MihomoIpcStartupAcceptance
                     throw new InvalidOperationException("Close accepted an unconfirmed request.");
                 using var stop = await client.PostAsJsonAsync(RuntimeRoutes.MihomoRecoveryStop, new RuntimeRecoveryActionRequest(operation), ct);
                 stop.EnsureSuccessStatusCode();
-                var stopped = await stop.Content.ReadFromJsonAsync<RuntimeRecoverySnapshot>(RelaxKonOSJsonOptions.Default, ct);
+                var stopped = await stop.Content.ReadFromJsonAsync<RuntimeRecoverySnapshot>(RelaxKonOsJsonOptions.Default, ct);
                 if (stopped?.OperationId != operation || stopped.Service is not { Running: false, BootEnabled: false })
                     throw new InvalidOperationException("The HTTP stop did not return the original stopped service.");
                 Volatile.Write(ref armed, true);
@@ -112,7 +112,7 @@ internal static class MihomoIpcStartupAcceptance
                 await ElevateAsync(client);
                 using var replay = await client.PostAsJsonAsync(RuntimeRoutes.MihomoRecoveryClose, close, ct);
                 replay.EnsureSuccessStatusCode();
-                var actual = await replay.Content.ReadFromJsonAsync<RuntimeSwitchResult>(RelaxKonOSJsonOptions.Default, ct);
+                var actual = await replay.Content.ReadFromJsonAsync<RuntimeSwitchResult>(RelaxKonOsJsonOptions.Default, ct);
                 var reopened = await File.ReadAllBytesAsync(archiveLedger, ct);
                 if (actual != expected || !closedLedger.SequenceEqual(reopened))
                     throw new InvalidOperationException("Restarted HTTP close did not read the original receipt without rewriting the ledger.");
@@ -584,17 +584,17 @@ internal static class MihomoIpcStartupAcceptance
                     if (profileWrite)
                     {
                         using var created = await client.PostAsJsonAsync(ProxyApiRoutes.Profiles,
-                            new UpsertProxyProfileRequest("Profile publication fixture", MihomoEngine.Id), RelaxKonOSJsonOptions.Default, ct);
+                            new UpsertProxyProfileRequest("Profile publication fixture", MihomoEngine.Id), RelaxKonOsJsonOptions.Default, ct);
                         created.EnsureSuccessStatusCode();
-                        profile = await created.Content.ReadFromJsonAsync<ProxyProfileDto>(RelaxKonOSJsonOptions.Default, ct)
+                        profile = await created.Content.ReadFromJsonAsync<ProxyProfileDto>(RelaxKonOsJsonOptions.Default, ct)
                             ?? throw new InvalidOperationException("The production profile route did not create the fixture.");
                         profileRoute = ProxyApiRoutes.Proxy + ProxyApiRoutes.ProfilePattern.Replace("{profileId:guid}", profile.Id.ToString("D"), StringComparison.Ordinal);
                     }
                     using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     var write = profileRoute is null
-                        ? client.PutAsJsonAsync(ProxyApiRoutes.Settings, payload, RelaxKonOSJsonOptions.Default, caller.Token)
+                        ? client.PutAsJsonAsync(ProxyApiRoutes.Settings, payload, RelaxKonOsJsonOptions.Default, caller.Token)
                         : client.PostAsJsonAsync(profileRoute + "/configuration/apply",
-                            new ApplyProxyConfigurationRequest("mode: direct\nrules:\n  - MATCH,DIRECT\n"), RelaxKonOSJsonOptions.Default, caller.Token);
+                            new ApplyProxyConfigurationRequest("mode: direct\nrules:\n  - MATCH,DIRECT\n"), RelaxKonOsJsonOptions.Default, caller.Token);
                     if (await Task.WhenAny(relay.Committed.Task, write).WaitAsync(ct) == write)
                     {
                         using var early = await write;
@@ -617,13 +617,13 @@ internal static class MihomoIpcStartupAcceptance
                     nativeRevision = applied.Installation.StateRevision;
                     nativePid = await ReadRuntimePidAsync();
                     var originalOwner = (await client.GetFromJsonAsync<ServerModuleDto>(ServerApiRoutes.Modules + "/relaxkonos.proxy",
-                        RelaxKonOSJsonOptions.Default, ct))?.Residency;
+                        RelaxKonOsJsonOptions.Default, ct))?.Residency;
                     if (originalOwner is not { ActiveLeases: 1 })
                         throw new InvalidOperationException("The original write did not hold exactly one generation-bound work lease.");
                     caller.Cancel();
                     try { using var unexpected = await write; throw new InvalidOperationException("Expected the original caller to disconnect."); }
                     catch (OperationCanceledException) when (caller.IsCancellationRequested) { }
-                    var module = await client.GetFromJsonAsync<ServerModuleDto>(ServerApiRoutes.Modules + "/relaxkonos.proxy", RelaxKonOSJsonOptions.Default, ct);
+                    var module = await client.GetFromJsonAsync<ServerModuleDto>(ServerApiRoutes.Modules + "/relaxkonos.proxy", RelaxKonOsJsonOptions.Default, ct);
                     if (module?.Residency is not { ActiveLeases: 1 } owner || owner.State != originalOwner.State
                         || (await startupStore.ReadAsync(ct)).Pending?.OperationId != operation
                         || await new ProxySettingsReader(tunPaths).GetAsync(ct) != previous
@@ -653,12 +653,12 @@ internal static class MihomoIpcStartupAcceptance
                     || state.Revision != before.Revision + 2 || observed.Receipt != originalReceipt
                     || observed.Installation.StateRevision != nativeRevision
                     || state.Identity != observed.ConfigurationIdentity || await ReadRuntimePidAsync() != nativePid || !await probe(desired.MixedPort)
-                    || await client.GetFromJsonAsync<ProxySettingsDto>(ProxyApiRoutes.Settings, RelaxKonOSJsonOptions.Default, ct) != desired)
+                    || await client.GetFromJsonAsync<ProxySettingsDto>(ProxyApiRoutes.Settings, RelaxKonOsJsonOptions.Default, ct) != desired)
                     throw new InvalidOperationException("Restart lost the original write receipt, terminal state or runtime.");
                 if (profile is not null && (await ReadProfileAsync(client) is not { IsActive: true } activeProfile
                     || activeProfile.Id != profile.Id || activeProfile.Revision != profile.Revision + 1
                     || await client.GetFromJsonAsync<ProxyControllerConfigurationDto>(ProxyApiRoutes.ControllerConfiguration,
-                        RelaxKonOSJsonOptions.Default, ct) is not { Routing: { Mode: ProxyRoutingMode.Direct, ProblemCode: "" } }))
+                        RelaxKonOsJsonOptions.Default, ct) is not { Routing: { Mode: ProxyRoutingMode.Direct, ProblemCode: "" } }))
                     throw new InvalidOperationException("Restart did not commit the original profile selection exactly once or lost the actual routing mode.");
             }
             finally { await ProxyAuthenticatedPublicationChecks.StopAsync(restart); }
@@ -670,7 +670,7 @@ internal static class MihomoIpcStartupAcceptance
             Console.WriteLine($"PASS MIHOMO {workload} DISCONNECT RECOVERY: {operation}; lease held, one native configure, original receipt and live traffic");
 
             Task<ProxyProfileDto?> ReadProfileAsync(HttpClient client) =>
-                client.GetFromJsonAsync<ProxyProfileDto>(profileRoute!, RelaxKonOSJsonOptions.Default, ct);
+                client.GetFromJsonAsync<ProxyProfileDto>(profileRoute!, RelaxKonOsJsonOptions.Default, ct);
         }
 
         async Task VerifyPublicationShutdownAsync()
@@ -805,7 +805,7 @@ internal static class MihomoIpcStartupAcceptance
 
                 async Task<string> ObserveConnectionAsync()
                 {
-                    var connections = await client.GetFromJsonAsync<ProxyConnectionDto[]>(ProxyApiRoutes.Connections, RelaxKonOSJsonOptions.Default, ct);
+                    var connections = await client.GetFromJsonAsync<ProxyConnectionDto[]>(ProxyApiRoutes.Connections, RelaxKonOsJsonOptions.Default, ct);
                     return connections?.SingleOrDefault(item => item.Destination == destination)?.Id
                         ?? throw new InvalidOperationException("The held native connection was absent from the production read route.");
                 }
@@ -822,8 +822,8 @@ internal static class MihomoIpcStartupAcceptance
                     || process.HasExited || (await startupStore.ReadAsync(ct)).Pending?.OperationId != drainId
                     || await ReadRuntimePidAsync() != nativePid || forwarding.IsCompleted)
                     throw new InvalidOperationException("The new parser generation did not observe the original connection during recovery.");
-                var logRead = client.GetFromJsonAsync<ProxyLogEntryDto[]>(ProxyApiRoutes.Logs + "?limit=1", RelaxKonOSJsonOptions.Default, ct);
-                var trafficRead = client.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOSJsonOptions.Default, ct);
+                var logRead = client.GetFromJsonAsync<ProxyLogEntryDto[]>(ProxyApiRoutes.Logs + "?limit=1", RelaxKonOsJsonOptions.Default, ct);
+                var trafficRead = client.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOsJsonOptions.Default, ct);
                 for (var attempt = 0; attempt < 8 && !logRead.IsCompleted; attempt++)
                 {
                     if (!await probe(port)) throw new InvalidOperationException("Mihomo did not forward while the controller logs were sampled.");
@@ -863,7 +863,7 @@ internal static class MihomoIpcStartupAcceptance
                 await CancelObservationAsync(client, ProxyApiRoutes.Traffic, "/traffic", expectedLeases: 2);
                 Console.WriteLine($"PASS MIHOMO NATIVE TRAFFIC CANCELLATION: {drainId}; held native sample drained and a fresh request completed");
                 var beforeUnverifiedRuntime = controllerRelay.VersionRequests;
-                var runtime = await client.GetFromJsonAsync<ProxyRuntimeDto>(ProxyApiRoutes.Runtime, RelaxKonOSJsonOptions.Default, ct);
+                var runtime = await client.GetFromJsonAsync<ProxyRuntimeDto>(ProxyApiRoutes.Runtime, RelaxKonOsJsonOptions.Default, ct);
                 if (runtime is not { State: ProxyRuntimeState.Failed, ProblemCode: ProxyProblemCodes.RuntimeStateUnknown }
                     || controllerRelay.VersionRequests != beforeUnverifiedRuntime)
                     throw new InvalidOperationException("Runtime observation did not retain the pending publication authority.");
@@ -873,12 +873,12 @@ internal static class MihomoIpcStartupAcceptance
                 if (controllerRelay.ConfigurationRequests != requestsBefore + 2)
                     throw new InvalidOperationException("Cancellation and the fresh configuration request must use one controller read each.");
                 var configuration = await client.GetFromJsonAsync<ProxyControllerConfigurationDto>(
-                    ProxyApiRoutes.ControllerConfiguration, RelaxKonOSJsonOptions.Default, ct);
+                    ProxyApiRoutes.ControllerConfiguration, RelaxKonOsJsonOptions.Default, ct);
                 if (controllerRelay.ConfigurationRequests != requestsBefore + 3
                     || configuration is not { Routing.ProblemCode: "", Dns.ProblemCode: "" })
                     throw new InvalidOperationException("Routing and DNS did not come from one real Mihomo configuration read.");
                 Console.WriteLine($"PASS MIHOMO SINGLE CONTROLLER CONFIGURATION: {drainId}; one native /configs per request and both results returned");
-                if (await client.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOSJsonOptions.Default, ct) is not { ProblemCode: "" }
+                if (await client.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOsJsonOptions.Default, ct) is not { ProblemCode: "" }
                     || await ObserveConnectionAsync() != originalConnection || (await startupStore.ReadAsync(ct)).Pending?.OperationId != drainId)
                     throw new InvalidOperationException("A fresh request did not recover the live controller and original publication.");
                 await DrainAsync();
@@ -890,7 +890,7 @@ internal static class MihomoIpcStartupAcceptance
             }
 
             async Task<int> ActiveLeasesAsync(HttpClient client) => (await client.GetFromJsonAsync<ServerModuleDto>(
-                ServerApiRoutes.Modules + "/relaxkonos.proxy", RelaxKonOSJsonOptions.Default, ct))?.Residency?.ActiveLeases
+                ServerApiRoutes.Modules + "/relaxkonos.proxy", RelaxKonOsJsonOptions.Default, ct))?.Residency?.ActiveLeases
                 ?? throw new InvalidOperationException("The original Proxy residency state is unavailable.");
 
             async Task ShareTrafficAsync(HttpClient client, Guid operationId)
@@ -902,7 +902,7 @@ internal static class MihomoIpcStartupAcceptance
                 using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var first = client.GetAsync(ProxyApiRoutes.Traffic, caller.Token);
                 await held.Received.Task.WaitAsync(ct);
-                var second = client.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOSJsonOptions.Default, ct);
+                var second = client.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOsJsonOptions.Default, ct);
                 try
                 {
                     while (await ActiveLeasesAsync(client) != 3) await Task.Delay(25, ct);
@@ -949,7 +949,7 @@ internal static class MihomoIpcStartupAcceptance
                 using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var first = client.GetAsync(ProxyApiRoutes.Overview, caller.Token);
                 await held.Received.Task.WaitAsync(ct);
-                var second = client.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOSJsonOptions.Default, ct);
+                var second = client.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOsJsonOptions.Default, ct);
                 try
                 {
                     while (await ActiveLeasesAsync(client) != 3) await Task.Delay(25, ct);
@@ -975,7 +975,7 @@ internal static class MihomoIpcStartupAcceptance
                 using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var runtime = client.GetAsync(ProxyApiRoutes.Runtime, caller.Token);
                 await held.Received.Task.WaitAsync(ct);
-                var overview = client.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOSJsonOptions.Default, ct);
+                var overview = client.GetFromJsonAsync<ProxyOverviewDto>(ProxyApiRoutes.Overview, RelaxKonOsJsonOptions.Default, ct);
                 try
                 {
                     while (await ActiveLeasesAsync(client) != 4) await Task.Delay(25, ct);

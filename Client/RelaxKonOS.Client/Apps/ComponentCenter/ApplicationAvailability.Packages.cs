@@ -13,7 +13,7 @@ namespace RelaxKonOS.Client.Apps.ComponentCenter;
 public sealed partial class ApplicationAvailabilityService
 {
     private IReadOnlyList<DeploymentRequirement> InstalledRequiredDependencies(AppId id) =>
-        services.GetService<DeveloperPackageManager>()?.RequiredDependencies(id) ?? [];
+        _services.GetService<DeveloperPackageManager>()?.RequiredDependencies(id) ?? [];
 
     private ApplicationAvailability? ReadOfflinePackageAvailability(AppId id)
     {
@@ -33,9 +33,9 @@ public sealed partial class ApplicationAvailabilityService
     {
         var root = PackageRoot(id, required);
         var rootKey = root.Package;
-        var login = session.CurrentSession;
-        var user = session.CurrentUser?.Id;
-        var server = session.ServiceId;
+        var login = _session.CurrentSession;
+        var user = _session.CurrentUser?.Id;
+        var server = _session.ServiceId;
         long generation;
         lock (_cacheLock) generation = _generation;
 
@@ -46,10 +46,10 @@ public sealed partial class ApplicationAvailabilityService
 
         if (result.ProblemPackage is { Kind: DeploymentPackageKind.ServerModule } missing)
         {
-            if (login is null || server is null || user is null || session.State != AuthSessionState.Authenticated)
+            if (login is null || server is null || user is null || _session.State != AuthSessionState.Authenticated)
                 return new ApplicationAvailability(id, server, missing.Id, ComponentAvailabilityKind.Unknown, PackageKind: missing.Kind);
-            var http = services.GetRequiredService<IHttpClientFactory>();
-            var client = new ServerModuleManagementClient(http.CreateClient(ServerModuleCatalog.HttpClientName), session);
+            var http = _services.GetRequiredService<IHttpClientFactory>();
+            var client = new ServerModuleManagementClient(http.CreateClient(ServerModuleCatalog.HttpClientName), _session);
             if (!HasOriginalLogin()) return null;
             usedServer = true;
             try
@@ -108,8 +108,8 @@ public sealed partial class ApplicationAvailabilityService
         if (changed) Changed?.Invoke(this, EventArgs.Empty);
         return availability;
 
-        bool HasOriginalLogin() => session.State == AuthSessionState.Authenticated
-            && ReferenceEquals(login, session.CurrentSession) && server == session.ServiceId && user == session.CurrentUser?.Id;
+        bool HasOriginalLogin() => _session.State == AuthSessionState.Authenticated
+            && ReferenceEquals(login, _session.CurrentSession) && server == _session.ServiceId && user == _session.CurrentUser?.Id;
     }
 
     private static DeploymentRelease PackageRoot(AppId id, IReadOnlyList<DeploymentRequirement> required) =>
@@ -118,8 +118,8 @@ public sealed partial class ApplicationAvailabilityService
 
     private IEnumerable<DeploymentRelease> ReadInstalledApplications(DeploymentPackageKey root)
     {
-        var applications = services.GetService<ApplicationManager>();
-        var installed = services.GetService<DeveloperPackageManager>()?.InstalledRecords ?? [];
+        var applications = _services.GetService<ApplicationManager>();
+        var installed = _services.GetService<DeveloperPackageManager>()?.InstalledRecords ?? [];
         return installed.Where(record => record.Id != root.Id
                 && RuntimeSemanticVersion.TryParse(record.Version, out _)
                 && applications?.GetManifest(new AppId(record.Id))?.Version == record.Version)

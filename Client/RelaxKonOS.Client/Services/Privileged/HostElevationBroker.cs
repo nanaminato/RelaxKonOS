@@ -55,7 +55,7 @@ public sealed class HostElevationBroker(HttpClient http, IAuthSession session, I
     private async Task<bool> EnsureGrantAsync(ExternalServerConnection connection, HostElevationCapability capability, string target, CancellationToken cancellationToken)
     {
         try { return (await GrantAsync(connection, capability, target, null, null, cancellationToken)).Elevated && connection.IsCurrent; }
-        catch (RelaxKonOSAuthException exception) when (HasProblem(exception, "elevation-password-required"))
+        catch (RelaxKonOsAuthException exception) when (HasProblem(exception, "elevation-password-required"))
         {
             if (!connection.IsCurrent) return false;
             return await RequestPasswordAsync((account, password) => GrantAsync(connection, capability, target, password, account, cancellationToken))
@@ -68,25 +68,25 @@ public sealed class HostElevationBroker(HttpClient http, IAuthSession session, I
         CancellationToken cancellationToken)
     {
         if (!connection.IsCurrent || session.EffectiveBaseUrl is not { } baseUrl)
-            throw new RelaxKonOSAuthException(new ProblemDetails("https://relaxkonos.app/problems/elevation-session-unavailable", "Elevation", 401, null, null));
+            throw new RelaxKonOsAuthException(new ProblemDetails("https://relaxkonos.app/problems/elevation-session-unavailable", "Elevation", 401, null, null));
         var token = await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: cancellationToken);
         if (!connection.IsCurrent || session.EffectiveBaseUrl != baseUrl || string.IsNullOrWhiteSpace(token))
-            throw new RelaxKonOSAuthException(new ProblemDetails("https://relaxkonos.app/problems/elevation-session-unavailable", "Elevation", 401, null, null));
+            throw new RelaxKonOsAuthException(new ProblemDetails("https://relaxkonos.app/problems/elevation-session-unavailable", "Elevation", 401, null, null));
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(baseUrl), PrivilegedApiRoutes.Elevation.TrimStart('/')))
         {
-            Content = JsonContent.Create(new HostElevationRequest(capability, target, password, administratorUsername), options: RelaxKonOSJsonOptions.Default),
+            Content = JsonContent.Create(new HostElevationRequest(capability, target, password, administratorUsername), options: RelaxKonOsJsonOptions.Default),
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
         };
         using var response = await http.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             ProblemDetails? problem = null;
-            try { problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default, cancellationToken); }
+            try { problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, cancellationToken); }
             catch (System.Text.Json.JsonException) { }
-            throw new RelaxKonOSAuthException(problem ?? new ProblemDetails("https://relaxkonos.app/problems/elevation-request-failed", "Elevation", (int)response.StatusCode, null, null));
+            throw new RelaxKonOsAuthException(problem ?? new ProblemDetails("https://relaxkonos.app/problems/elevation-request-failed", "Elevation", (int)response.StatusCode, null, null));
         }
-        return await response.Content.ReadFromJsonAsync<HostElevationResult>(RelaxKonOSJsonOptions.Default, cancellationToken)
-            ?? throw new RelaxKonOSAuthException(new ProblemDetails("https://relaxkonos.app/problems/elevation-empty-response", "Elevation", 502, null, null));
+        return await response.Content.ReadFromJsonAsync<HostElevationResult>(RelaxKonOsJsonOptions.Default, cancellationToken)
+            ?? throw new RelaxKonOsAuthException(new ProblemDetails("https://relaxkonos.app/problems/elevation-empty-response", "Elevation", 502, null, null));
     }
 
     private async Task<bool> RequestPasswordAsync(Func<string, string, Task<HostElevationResult>> authorize)
@@ -119,11 +119,11 @@ public sealed class HostElevationBroker(HttpClient http, IAuthSession session, I
                     if ((await authorize(username, secret)).Elevated && usageMemory.IsCurrent) { usageMemory.RememberAdministrator(username); dialog.Close(true); return; }
                     error.Text = LocalizedText.Get("settings.host_time.password_invalid");
                 }
-                catch (RelaxKonOSAuthException exception) when (HasProblem(exception, "elevation-password-invalid"))
+                catch (RelaxKonOsAuthException exception) when (HasProblem(exception, "elevation-password-invalid"))
                 {
                     error.Text = LocalizedText.Get("settings.host_time.password_invalid");
                 }
-                catch (RelaxKonOSAuthException exception) when (HasProblem(exception, "elevation-account-not-administrator"))
+                catch (RelaxKonOsAuthException exception) when (HasProblem(exception, "elevation-account-not-administrator"))
                 {
                     error.Text = LocalizedText.Get("settings.host_time.administrator_required");
                 }
@@ -145,9 +145,9 @@ public sealed class HostElevationBroker(HttpClient http, IAuthSession session, I
 
     private static bool IsGrantRequired(Exception exception) => exception switch
     {
-        RelaxKonOSAuthException error => error.Status == (int)HttpStatusCode.Forbidden && HasProblem(error, "elevation-required"),
+        RelaxKonOsAuthException error => error.Status == (int)HttpStatusCode.Forbidden && HasProblem(error, "elevation-required"),
         HttpRequestException { StatusCode: HttpStatusCode.Forbidden } error => error.Message is "webserver.elevation_required" or "elevation-required",
         _ => false,
     };
-    private static bool HasProblem(RelaxKonOSAuthException exception, string suffix) => exception.Type.EndsWith('/' + suffix, StringComparison.Ordinal);
+    private static bool HasProblem(RelaxKonOsAuthException exception, string suffix) => exception.Type.EndsWith('/' + suffix, StringComparison.Ordinal);
 }

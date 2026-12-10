@@ -58,13 +58,13 @@ internal static class TransportChecks
         Check(paths.TakeLast(2).SequenceEqual(new[]{TailscaleEndpoints.Operations+"/"+operationId.ToString("D")+"/recovery",TailscaleEndpoints.Operations+"/"+operationId.ToString("D")+"/recovery/close"}));
         mode="denied";
         try { await client.GetControlAsync(connection,default); throw new Exception("Denied request accepted"); }
-        catch(RelaxKonOSAuthException ex) { Check(ex.Status==403 && ex.Type.EndsWith("/elevation-required")); }
+        catch(RelaxKonOsAuthException ex) { Check(ex.Status==403 && ex.Type.EndsWith("/elevation-required")); }
         mode="switch";
         try { await client.GetStatusAsync(connection,default); throw new Exception("Stale response accepted"); }
-        catch(RelaxKonOSAuthException ex) { Check(ex.Type.EndsWith("/settings.connection_changed")); }
+        catch(RelaxKonOsAuthException ex) { Check(ex.Type.EndsWith("/settings.connection_changed")); }
         var before=requests;
         try { await client.ExecuteAsync(connection,operationId,default); throw new Exception("Stale write accepted"); }
-        catch(RelaxKonOSAuthException) { Check(requests==before); }
+        catch(RelaxKonOsAuthException) { Check(requests==before); }
         return count;
     }
     private sealed class Handler(Func<HttpRequestMessage,Task<HttpResponseMessage>> handle):HttpMessageHandler

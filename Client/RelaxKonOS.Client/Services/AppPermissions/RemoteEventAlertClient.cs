@@ -24,7 +24,7 @@ public sealed class RemoteEventAlertClient(HttpClient http, IAuthSession session
 
     public Task<LogsTimelinePage> QueryTimelineAsync(UsageMemoryScope connection, LogsTimelineQuery query, CancellationToken cancellationToken) =>
         SendAsync<LogsTimelinePage>(connection, LogsTimelineRoutes.Query,
-            JsonContent.Create(query, options: RelaxKonOSJsonOptions.Default), cancellationToken);
+            JsonContent.Create(query, options: RelaxKonOsJsonOptions.Default), cancellationToken);
 
     private Task<T> GetAsync<T>(UsageMemoryScope connection, string route, CancellationToken cancellationToken) =>
         SendAsync<T>(connection, route, null, cancellationToken);
@@ -41,7 +41,7 @@ public sealed class RemoteEventAlertClient(HttpClient http, IAuthSession session
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
         using var response = await http.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, cancellationToken)
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException("The Event & Alert Center returned an empty response.");
     }
 }

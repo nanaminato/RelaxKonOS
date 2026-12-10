@@ -26,7 +26,7 @@ internal static class GitRepositoryAssemblyChecks
         try
         {
             var owner = Guid.NewGuid();
-            var database = new Database(new DbContextOptionsBuilder<RelaxKonOSDbContext>()
+            var database = new Database(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
                 .UseSqlite($"Data Source={Path.Combine(root, "repositories.sqlite")};Pooling=False").Options);
             await using (var db = database.CreateDbContext()) await db.Database.EnsureCreatedAsync();
             var protection = new EphemeralDataProtectionProvider();
@@ -132,7 +132,7 @@ internal static class GitRepositoryAssemblyChecks
             {
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
                 builder.Logging.ClearProviders();
-                builder.Services.AddSingleton<IDbContextFactory<RelaxKonOSDbContext>>(database);
+                builder.Services.AddSingleton<IDbContextFactory<RelaxKonOsDbContext>>(database);
                 builder.Services.AddSingleton<IDataProtectionProvider>(protection);
                 builder.Services.AddSingleton<IServerModeResolver>(mode);
                 builder.Services.AddSingleton(new UserExecutionBackendSelection(UserExecutionBackend.Helper));
@@ -203,10 +203,10 @@ internal static class GitRepositoryAssemblyChecks
             if (!code.IsAlive) return;
         }
     }
-    private sealed class Database(DbContextOptions<RelaxKonOSDbContext> options) : IDbContextFactory<RelaxKonOSDbContext>
+    private sealed class Database(DbContextOptions<RelaxKonOsDbContext> options) : IDbContextFactory<RelaxKonOsDbContext>
     {
-        internal RelaxKonOSDbContext? Last { get; private set; }
-        public RelaxKonOSDbContext CreateDbContext() => Last = new(options);
+        internal RelaxKonOsDbContext? Last { get; private set; }
+        public RelaxKonOsDbContext CreateDbContext() => Last = new(options);
     }
     private sealed class UserMode(Database database) : IServerModeResolver
     {

@@ -225,7 +225,7 @@ internal static class MihomoDirectSubscriptionAcceptance
                         revision = await ReadRevisionAsync(subscription.ProfileId, trafficCt);
                         var state = await store.ReadAsync(trafficCt);
                         var content = await client.GetFromJsonAsync<ProxySubscriptionContentDto>(
-                            SubscriptionRoute(ProxyApiRoutes.SubscriptionContentPattern, subscription.Id), RelaxKonOSJsonOptions.Default, trafficCt);
+                            SubscriptionRoute(ProxyApiRoutes.SubscriptionContentPattern, subscription.Id), RelaxKonOsJsonOptions.Default, trafficCt);
                         if (activated.State != ProxyOperationState.Succeeded || activated.CompletedAt is null
                             || await SubmitAsync(client, activationRoute, activationKey, trafficCt) != activationId
                             || await ReadOperationAsync(client, activationId, trafficCt) != activated
@@ -280,7 +280,7 @@ internal static class MihomoDirectSubscriptionAcceptance
                         await Task.Delay(30, trafficCt);
                     } while (true);
                     var content = await client.GetFromJsonAsync<ProxySubscriptionContentDto>(
-                        SubscriptionRoute(ProxyApiRoutes.SubscriptionContentPattern, subscription.Id), RelaxKonOSJsonOptions.Default, trafficCt);
+                        SubscriptionRoute(ProxyApiRoutes.SubscriptionContentPattern, subscription.Id), RelaxKonOsJsonOptions.Default, trafficCt);
                     var state = await store.ReadAsync(trafficCt);
                     var steps = await ReadBatchAsync(operation, trafficCt);
                     if (receipt.State != ProxyOperationState.Interrupted || receipt.CompletedAt is null
@@ -359,10 +359,10 @@ internal static class MihomoDirectSubscriptionAcceptance
                     using var fresh = new HttpRequestMessage(HttpMethod.Post, unknownRoute);
                     fresh.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
                     using var denied = await client.SendAsync(fresh, trafficCt);
-                    var status = await client.GetFromJsonAsync<RuntimeRecoverySnapshot>(RuntimeRoutes.MihomoRecovery, RelaxKonOSJsonOptions.Default, trafficCt);
+                    var status = await client.GetFromJsonAsync<RuntimeRecoverySnapshot>(RuntimeRoutes.MihomoRecovery, RelaxKonOsJsonOptions.Default, trafficCt);
                     var state = await store.ReadAsync(trafficCt);
                     var content = await client.GetFromJsonAsync<ProxySubscriptionContentDto>(
-                        SubscriptionRoute(ProxyApiRoutes.SubscriptionContentPattern, subscription.Id), RelaxKonOSJsonOptions.Default, trafficCt);
+                        SubscriptionRoute(ProxyApiRoutes.SubscriptionContentPattern, subscription.Id), RelaxKonOsJsonOptions.Default, trafficCt);
                     if (pending.State != ProxyOperationState.Interrupted || pending.Stage != (activationUnknown ? "publication_pending" : "batch_pending")
                         || pending.CompletedAt is not null || pending.ProblemCode != ProxyProblemCodes.OperationInterrupted
                         || saved.GetProperty(nameof(ProxyOperationDto.Stage)).GetString() != pending.Stage
@@ -385,7 +385,7 @@ internal static class MihomoDirectSubscriptionAcceptance
                     if (activationUnknown)
                     {
                         var subscriptions = await client.GetFromJsonAsync<ProxySubscriptionDto[]>(
-                            ProxyApiRoutes.Subscriptions, RelaxKonOSJsonOptions.Default, trafficCt);
+                            ProxyApiRoutes.Subscriptions, RelaxKonOsJsonOptions.Default, trafficCt);
                         if (state.SubscriptionActivationCompletions?.ContainsKey(unknown) == true
                             || subscriptions?.Single(item => item.Id == skipped.Id) != skipped)
                             throw new InvalidOperationException("The unknown activation altered the original inactive subscription.");
@@ -483,7 +483,7 @@ internal static class MihomoDirectSubscriptionAcceptance
                     using var client = await ProxyAuthenticatedPublicationChecks.ConnectAsync(restarted, login, token);
                     var terminal = await ReadOperationAsync(client, operation, token);
                     var content = await client.GetFromJsonAsync<ProxySubscriptionContentDto>(
-                        SubscriptionRoute(ProxyApiRoutes.SubscriptionContentPattern, subscription.Id), RelaxKonOSJsonOptions.Default, token);
+                        SubscriptionRoute(ProxyApiRoutes.SubscriptionContentPattern, subscription.Id), RelaxKonOsJsonOptions.Default, token);
                     if (terminal.State != ProxyOperationState.Interrupted || terminal.Stage != "batch_interrupted"
                         || await SubmitAsync(client, ProxyApiRoutes.SubscriptionsRefresh, key, token) != operation
                         || await ReadOperationAsync(client, operation, token) != terminal
@@ -604,10 +604,10 @@ internal static class MihomoDirectSubscriptionAcceptance
         async Task<ProxySubscriptionDto> ImportAsync(HttpClient client, string path, string name, CancellationToken token)
         {
             using var imported = await client.PostAsJsonAsync(ProxyApiRoutes.Subscriptions,
-                new ImportProxySubscriptionRequest(Address(origin) + path, name), RelaxKonOSJsonOptions.Default, token);
+                new ImportProxySubscriptionRequest(Address(origin) + path, name), RelaxKonOsJsonOptions.Default, token);
             if (imported.StatusCode != HttpStatusCode.Created)
                 throw new InvalidOperationException($"Direct subscription import returned HTTP {(int)imported.StatusCode}: {await imported.Content.ReadAsStringAsync(token)}");
-            return (await imported.Content.ReadFromJsonAsync<ProxySubscriptionDto>(RelaxKonOSJsonOptions.Default, token))!;
+            return (await imported.Content.ReadFromJsonAsync<ProxySubscriptionDto>(RelaxKonOsJsonOptions.Default, token))!;
         }
 
         async Task<ProxyOperationStore.RefreshStep[]> ReadBatchAsync(Guid batchId, CancellationToken token)
@@ -628,7 +628,7 @@ internal static class MihomoDirectSubscriptionAcceptance
     private static async Task<int> ReadLeasesAsync(HttpClient client, CancellationToken ct) =>
         (await client.GetFromJsonAsync<ServerModuleDto>(
             ServerModuleManagementRoutes.Detail.Replace("{moduleId}", "relaxkonos.proxy", StringComparison.Ordinal),
-            RelaxKonOSJsonOptions.Default, ct))?.Residency?.ActiveLeases
+            RelaxKonOsJsonOptions.Default, ct))?.Residency?.ActiveLeases
         ?? throw new InvalidOperationException("Missing Proxy work lease count.");
 
     private static async Task<Guid> SubmitAsync(HttpClient client, string route, string key, CancellationToken ct)
@@ -637,13 +637,13 @@ internal static class MihomoDirectSubscriptionAcceptance
         request.Headers.Add("Idempotency-Key", key);
         using var response = await client.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<ProxyOperationAcceptedDto>(RelaxKonOSJsonOptions.Default, ct))!.OperationId;
+        return (await response.Content.ReadFromJsonAsync<ProxyOperationAcceptedDto>(RelaxKonOsJsonOptions.Default, ct))!.OperationId;
     }
 
     private static async Task<ProxyOperationDto> ReadOperationAsync(HttpClient client, Guid id, CancellationToken ct) =>
         await client.GetFromJsonAsync<ProxyOperationDto>(ProxyApiRoutes.Proxy +
             ProxyApiRoutes.OperationsPattern.Replace("{operationId:guid}", id.ToString("D"), StringComparison.Ordinal),
-            RelaxKonOSJsonOptions.Default, ct) ?? throw new InvalidOperationException("Missing original direct subscription operation.");
+            RelaxKonOsJsonOptions.Default, ct) ?? throw new InvalidOperationException("Missing original direct subscription operation.");
 
     private static async Task<ProxyOperationDto> WaitForTerminalAsync(HttpClient client, Guid id, CancellationToken ct)
     {

@@ -2,7 +2,7 @@ package app.relaxkonos.mobile.core.net
 
 /**
  * Client-side models of the RelaxKonOS wire contract. Field names and enum values must stay in sync
- * with `RelaxKonOS.Protocol`; enums travel as camelCase strings (`RelaxKonOSJsonOptions.Default`).
+ * with `RelaxKonOS.Protocol`; enums travel as camelCase strings (`RelaxKonOsJsonOptions.Default`).
  */
 data class AuthTokens(
     val accessToken: String,

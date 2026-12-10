@@ -369,6 +369,56 @@ public enum PrivilegedProblemCode
 /// Local-only, strongly shaped Helper request. This is intentionally not an HTTP contract and
 /// contains no host credential or generic process-execution fields.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <c>Offset</c> — Byte offset for FileUploadChunk or FileRead; other operations leave it null.
+/// </para>
+/// <para>
+/// <c>PackageExpectation</c> — The frozen package identity an install must honour. Only the frozen install kind reads it.
+/// </para>
+/// <para>
+/// <c>ModulePackageQuery</c> — Read-only module package resolution question. Only the query verb reads it.
+/// </para>
+/// <para>
+/// <c>ModulePackageApply</c> — Frozen module package transaction. Only the apply verb reads it.
+/// </para>
+/// <para>
+/// <c>ModuleFileQuery</c> — Read-only module file question. Only the query verb reads it.
+/// </para>
+/// <para>
+/// <c>ModuleFileApply</c> — Frozen module configuration publication. Only the apply verb reads it.
+/// </para>
+/// <para>
+/// <c>ModuleDataQuery</c> — Read-only module data question. Only the query verb reads it.
+/// </para>
+/// <para>
+/// <c>ModuleDataApply</c> — Frozen module data-lifecycle action. Only the apply verb reads it.
+/// </para>
+/// <para>
+/// <c>ModuleApplicationQuery</c> — Read-only application-management question. Only the query verb reads it.
+/// </para>
+/// <para>
+/// <c>ModuleApplicationApply</c> — Frozen application-management action. Only the apply verb reads it.
+/// </para>
+/// <para>
+/// <c>DockerServiceAction</c> — Lifecycle action for the fixed Docker daemon unit. The unit name is a Helper
+/// constant, so a caller cannot aim this at another service.
+/// </para>
+/// <para>
+/// <c>TailscaleLogin</c> — Confirmed first-login plan. Only the begin verb reads it.
+/// </para>
+/// <para>
+/// <c>TailscaleLoginIdentity</c> — Original login identity for receipt, challenge and recovery verbs.
+/// </para>
+/// <para>
+/// <c>TailscaleLoginClose</c> — Confirmed login closure request. Only the close verb reads it.
+/// </para>
+/// <para>
+/// <c>DownloadProxy</c> — Host download route for the operations that fetch bytes (catalog refresh, runtime
+/// execution). The Server resolves it from the saved host preference; the Helper validates it again and it is
+/// never stored in a frozen plan, a ledger, or the runtime's own outbound proxy configuration.
+/// </para>
+/// </remarks>
 public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("operation")] PrivilegedOperationKind Operation,
     [property: JsonPropertyName("path")] string? Path = null,
@@ -382,7 +432,6 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("recursive")] bool Recursive = false,
     [property: JsonPropertyName("unixOwner")] string? UnixOwner = null,
     [property: JsonPropertyName("unixGroup")] string? UnixGroup = null,
-    /// <summary>Byte offset for FileUploadChunk or FileRead; other operations leave it null.</summary>
     [property: JsonPropertyName("offset")] long? Offset = null,
     [property: JsonPropertyName("readCount")] int? ReadCount = null,
     [property: JsonPropertyName("serviceId")] string? ServiceId = null,
@@ -393,23 +442,14 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("packageRecovery")] RelaxKonOS.Protocol.ManagedRuntimes.ComponentRecoveryRequest? PackageRecovery = null,
     [property: JsonPropertyName("archiveExpectation")] RelaxKonOS.Protocol.ManagedRuntimes.ComponentPinnedArchive? ArchiveExpectation = null,
     [property: JsonPropertyName("packageVersion")] string? PackageVersion = null,
-    /// <summary>The frozen package identity an install must honour. Only the frozen install kind reads it.</summary>
     [property: JsonPropertyName("packageExpectation")] RelaxKonOS.Protocol.ManagedRuntimes.ComponentPackageTarget? PackageExpectation = null,
-    /// <summary>Read-only module package resolution question. Only the query verb reads it.</summary>
     [property: JsonPropertyName("modulePackageQuery")] ModulePackageQuery? ModulePackageQuery = null,
-    /// <summary>Frozen module package transaction. Only the apply verb reads it.</summary>
     [property: JsonPropertyName("modulePackageApply")] ModulePackageTransaction? ModulePackageApply = null,
-    /// <summary>Read-only module file question. Only the query verb reads it.</summary>
     [property: JsonPropertyName("moduleFileQuery")] ModuleFileQuery? ModuleFileQuery = null,
-    /// <summary>Frozen module configuration publication. Only the apply verb reads it.</summary>
     [property: JsonPropertyName("moduleFileApply")] ModuleFileTransaction? ModuleFileApply = null,
-    /// <summary>Read-only module data question. Only the query verb reads it.</summary>
     [property: JsonPropertyName("moduleDataQuery")] ModuleDataQuery? ModuleDataQuery = null,
-    /// <summary>Frozen module data-lifecycle action. Only the apply verb reads it.</summary>
     [property: JsonPropertyName("moduleDataApply")] ModuleDataTransaction? ModuleDataApply = null,
-    /// <summary>Read-only application-management question. Only the query verb reads it.</summary>
     [property: JsonPropertyName("moduleApplicationQuery")] ModuleApplicationQuery? ModuleApplicationQuery = null,
-    /// <summary>Frozen application-management action. Only the apply verb reads it.</summary>
     [property: JsonPropertyName("moduleApplicationApply")] ModuleApplicationTransaction? ModuleApplicationApply = null,
     [property: JsonPropertyName("proxyMihomoServiceAction")] ProxyMihomoServiceAction? ProxyMihomoServiceAction = null,
     [property: JsonPropertyName("linuxSystemProxy")] LinuxSystemProxyConfiguration? LinuxSystemProxy = null,
@@ -426,8 +466,6 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("firewallRuleNumber")] int? FirewallRuleNumber = null,
     [property: JsonPropertyName("firewallCompanionRuleNumber")] int? FirewallCompanionRuleNumber = null,
     [property: JsonPropertyName("dockerProxy")] DockerProxyConfiguration? DockerProxy = null,
-    /// <summary>Lifecycle action for the fixed Docker daemon unit. The unit name is a Helper
-    /// constant, so a caller cannot aim this at another service.</summary>
     [property: JsonPropertyName("dockerServiceAction")] PrivilegedServiceAction? DockerServiceAction = null,
     [property: JsonPropertyName("smbServiceAction")] SmbServiceAction? SmbServiceAction = null,
     [property: JsonPropertyName("smbUsername")] string? SmbUsername = null,
@@ -452,11 +490,8 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("managedRuntime")] ManagedRuntimeRequest? ManagedRuntime = null,
     [property: JsonPropertyName("tailscaleRecovery")] RelaxKonOS.Protocol.Tailscale.TailscaleRecoveryCommand? TailscaleRecovery = null,
     [property: JsonPropertyName("tailscaleChange")] RelaxKonOS.Protocol.Tailscale.TailscalePrepareRequest? TailscaleChange = null,
-    /// <summary>Confirmed first-login plan. Only the begin verb reads it.</summary>
     [property: JsonPropertyName("tailscaleLogin")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginCommand? TailscaleLogin = null,
-    /// <summary>Original login identity for receipt, challenge and recovery verbs.</summary>
     [property: JsonPropertyName("tailscaleLoginIdentity")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginIntent? TailscaleLoginIdentity = null,
-    /// <summary>Confirmed login closure request. Only the close verb reads it.</summary>
     [property: JsonPropertyName("tailscaleLoginClose")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginCloseRequest? TailscaleLoginClose = null,
     [property: JsonPropertyName("tailscaleInstaller")] RelaxKonOS.Protocol.ManagedRuntimes.ComponentExecuteRequest? TailscaleInstaller = null,
     [property: JsonPropertyName("networkChange")] HostNetworkChange? NetworkChange = null,
@@ -476,11 +511,6 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("squidAccountRequestIdentity")] string? SquidAccountRequestIdentity = null,
     [property: JsonPropertyName("proxyServer")] RelaxKonOS.Protocol.ProxyServer.ProxyServerHelperRequest? ProxyServer = null,
     [property: JsonPropertyName("runtimeSourceId")] string? RuntimeSourceId = null,
-    /// <summary>
-    /// Host download route for the operations that fetch bytes (catalog refresh, runtime execution).
-    /// The Server resolves it from the saved host preference; the Helper validates it again and it is
-    /// never stored in a frozen plan, a ledger, or the runtime's own outbound proxy configuration.
-    /// </summary>
     [property: JsonPropertyName("downloadProxy")] RelaxKonOS.Protocol.ManagedRuntimes.RuntimeDownloadProxy? DownloadProxy = null,
     [property: JsonPropertyName("runtimeLifecycle")] RelaxKonOS.Protocol.ManagedRuntimes.RuntimeLifecycleRequest? RuntimeLifecycle = null);
 
@@ -490,22 +520,41 @@ public sealed record MihomoProbeExitWitness(Guid OperationId, Guid BootId, Guid 
 public sealed record MihomoProbeHostIdentity(Guid OperationId, Guid BootId, Guid InvocationId, int Pid, ulong StartTicks);
 
 /// <summary>Versioned structured result returned by the local Helper.</summary>
+/// <remarks>
+/// <para>
+/// <c>Offset</c> — Resulting length of an upload-session staging file after an append. Only
+/// <see cref="PrivilegedOperationKind.FileUploadChunk"/> sets it.
+/// </para>
+/// <para>
+/// <c>ModulePackage</c> — Exact frozen artifact identity resolved by a read-only module package query.
+/// </para>
+/// <para>
+/// <c>ModuleFile</c> — Exact frozen configuration-file observation resolved by a read-only module file query.
+/// </para>
+/// <para>
+/// <c>ModuleData</c> — Exact frozen data-root observation resolved by a read-only module data query.
+/// </para>
+/// <para>
+/// <c>ModuleApplication</c> — Exact frozen application instance observation resolved by a read-only query.
+/// </para>
+/// <para>
+/// <c>TailscaleLoginChallenge</c> — Transient browser challenge. The URL is delivered only by the dedicated challenge verb.
+/// </para>
+/// <para>
+/// <c>PinnedArchives</c> — Read-only package facts. Only
+/// <see cref="PrivilegedOperationKind.ComponentPackageQuery"/> sets it.
+/// </para>
+/// </remarks>
 public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("success")] bool Success,
     [property: JsonPropertyName("exitCode")] int ExitCode = 0,
     [property: JsonPropertyName("outputBase64")] string? OutputBase64 = null,
-    /// <summary>Resulting length of an upload-session staging file after an append. Only
-    /// <see cref="PrivilegedOperationKind.FileUploadChunk"/> sets it.</summary>
     [property: JsonPropertyName("offset")] long? Offset = null,
     [property: JsonPropertyName("error")] string? Error = null,
     [property: JsonPropertyName("problemCode")] PrivilegedProblemCode ProblemCode = PrivilegedProblemCode.None,
-    /// <summary>Exact frozen artifact identity resolved by a read-only module package query.</summary>
     [property: JsonPropertyName("modulePackage")] ModulePackageResolution? ModulePackage = null,
-    /// <summary>Exact frozen configuration-file observation resolved by a read-only module file query.</summary>
     [property: JsonPropertyName("moduleFile")] ModuleFileState? ModuleFile = null,
-    /// <summary>Exact frozen data-root observation resolved by a read-only module data query.</summary>
     [property: JsonPropertyName("moduleData")] ModuleDataState? ModuleData = null,
-    /// <summary>Exact frozen application instance observation resolved by a read-only query.</summary>
     [property: JsonPropertyName("moduleApplication")] ModuleApplicationState? ModuleApplication = null,
     [property: JsonPropertyName("hostEnvironment")] PrivilegedEnvironmentState? HostEnvironment = null,
     [property: JsonPropertyName("systemProxyCapabilities")] ProxySystemProxyCapabilities? SystemProxyCapabilities = null,
@@ -517,7 +566,6 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("tailscaleResult")] RelaxKonOS.Protocol.Tailscale.TailscaleControlResult? TailscaleResult = null,
     [property: JsonPropertyName("tailscaleLoginReceipt")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginReceipt? TailscaleLoginReceipt = null,
     [property: JsonPropertyName("tailscaleLoginObservation")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginObservation? TailscaleLoginObservation = null,
-    /// <summary>Transient browser challenge. The URL is delivered only by the dedicated challenge verb.</summary>
     [property: JsonPropertyName("tailscaleLoginChallenge")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginChallenge? TailscaleLoginChallenge = null,
     [property: JsonPropertyName("tailscaleLoginRecovery")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginRecoverySnapshot? TailscaleLoginRecovery = null,
     [property: JsonPropertyName("tailscaleLoginClosure")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginClosure? TailscaleLoginClosure = null,
@@ -529,7 +577,6 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("hostAdministratorEligible")] bool? HostAdministratorEligible = null,
     [property: JsonPropertyName("nginxRunning")] bool? NginxRunning = null,
     [property: JsonPropertyName("nginxReloadReceipt")] NginxNativeReloadReceipt? NginxReloadReceipt = null,
-    /// <summary>Read-only package facts. Only <see cref="PrivilegedOperationKind.ComponentPackageQuery"/> sets it.</summary>
     [property: JsonPropertyName("pinnedArchives")] IReadOnlyList<RelaxKonOS.Protocol.ManagedRuntimes.ComponentPinnedArchive>? PinnedArchives = null,
     [property: JsonPropertyName("componentArchive")] RelaxKonOS.Protocol.ManagedRuntimes.ComponentArchiveHostSnapshot? ComponentArchive = null,
     [property: JsonPropertyName("componentPackage")] RelaxKonOS.Protocol.ManagedRuntimes.ComponentPackageResolution? ComponentPackage = null,

@@ -54,10 +54,10 @@ public static class ProcessTerminationChecks
         catch (OperationCanceledException) { canceledBeforeAction = true; }
         Check(canceledBeforeAction, "Cancellation rejected before opening or terminating a process");
         var request = new TerminateProcessRequest(DateTimeOffset.Parse("2026-10-01T00:00:00.1234567Z"));
-        var json = JsonSerializer.Serialize(request, RelaxKonOSJsonOptions.Default);
-        Check(JsonSerializer.Deserialize<TerminateProcessRequest>(json, RelaxKonOSJsonOptions.Default) == request && json.Contains("1234567"), "Current request retains all timestamp ticks");
+        var json = JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default);
+        Check(JsonSerializer.Deserialize<TerminateProcessRequest>(json, RelaxKonOsJsonOptions.Default) == request && json.Contains("1234567"), "Current request retains all timestamp ticks");
         var receipt = new KillProcessResultDto(false, true, "process.permission_denied", null);
-        Check(JsonSerializer.Deserialize<KillProcessResultDto>(JsonSerializer.Serialize(receipt, RelaxKonOSJsonOptions.Default), RelaxKonOSJsonOptions.Default) == receipt,
+        Check(JsonSerializer.Deserialize<KillProcessResultDto>(JsonSerializer.Serialize(receipt, RelaxKonOsJsonOptions.Default), RelaxKonOsJsonOptions.Default) == receipt,
             "Current unsuccessful receipt retains permission and problem facts");
         if (OperatingSystem.IsWindows())
         {
@@ -171,10 +171,10 @@ public static class ProcessTerminationChecks
         app.UseAuthorization(); app.MapSystemMonitorEndpoints(); await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>()
             .Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
-        var ordinary = await http.GetFromJsonAsync<ProcessPageDto>(SystemMonitorApiRoutes.ProcessQuery + "?pageSize=500&elevated=false", RelaxKonOSJsonOptions.Default);
+        var ordinary = await http.GetFromJsonAsync<ProcessPageDto>(SystemMonitorApiRoutes.ProcessQuery + "?pageSize=500&elevated=false", RelaxKonOsJsonOptions.Default);
         check(ordinary is { TotalCount: > 0 } && ordinary.Items.Any(item => item.Id == currentId) && transport.Operations.Count == 0,
             "Windows User HTTP ordinary process query returns live rows without helper access");
-        var elevated = await http.GetFromJsonAsync<ProcessPageDto>(SystemMonitorApiRoutes.ProcessQuery + "?pageSize=500&elevated=true", RelaxKonOSJsonOptions.Default);
+        var elevated = await http.GetFromJsonAsync<ProcessPageDto>(SystemMonitorApiRoutes.ProcessQuery + "?pageSize=500&elevated=true", RelaxKonOsJsonOptions.Default);
         check(elevated?.TotalCount == snapshot.Items.Count && transport.Operations.Count == 1,
             "Windows User HTTP administrator query returns helper measurements through the actual sampler");
     }

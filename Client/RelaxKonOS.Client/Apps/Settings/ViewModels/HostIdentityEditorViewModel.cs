@@ -204,7 +204,7 @@ public sealed partial class HostIdentityEditorViewModel : ObservableObject, IDis
         catch (Exception error)
         {
             if (lifetime != _lifetime || _disposed) return;
-            ProblemCode = error is RelaxKonOSAuthException auth ? $"{auth.Status} · {auth.Type} · {auth.Title}" : error.Message;
+            ProblemCode = error is RelaxKonOsAuthException auth ? $"{auth.Status} · {auth.Type} · {auth.Title}" : error.Message;
             SetStatus(_submitted ? "settings.hostname.outcome_unknown" : "settings.hostname.failed");
             await ReportProblemAsync();
         }

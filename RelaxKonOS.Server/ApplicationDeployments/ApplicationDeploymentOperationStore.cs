@@ -44,10 +44,10 @@ internal sealed class ApplicationDeploymentOperationStore
     /// chatty failing build define the size of the file.</summary>
     private const int MaximumDiagnosticsLines = 120;
 
-    private readonly object gate = new();
-    private readonly string path;
-    private Ledger ledger = new([], []);
-    private bool unavailable;
+    private readonly object _gate = new();
+    private readonly string _path;
+    private Ledger _ledger = new([], []);
+    private bool _unavailable;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
@@ -56,17 +56,17 @@ internal sealed class ApplicationDeploymentOperationStore
     public ApplicationDeploymentOperationStore(IHostEnvironment environment, ApplicationDeploymentOptions options)
     {
         var root = Path.Combine(environment.ContentRootPath, options.RootDirectory);
-        path = Path.Combine(root, "operations.json");
+        _path = Path.Combine(root, "operations.json");
         try
         {
-            if (!File.Exists(path)) return;
-            ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(path), Json) ?? throw new JsonException();
-            if (ledger.Entries is null || ledger.Audit is null
-                || ledger.Entries.Select(x => x.Operation.OperationId).Distinct().Count() != ledger.Entries.Length
-                || ledger.Entries.Any(x => !Valid(x))
-                || ledger.Audit.Any(x => !Valid(x, ledger.Entries))) throw new JsonException();
+            if (!File.Exists(_path)) return;
+            _ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(_path), Json) ?? throw new JsonException();
+            if (_ledger.Entries is null || _ledger.Audit is null
+                || _ledger.Entries.Select(x => x.Operation.OperationId).Distinct().Count() != _ledger.Entries.Length
+                || _ledger.Entries.Any(x => !Valid(x))
+                || _ledger.Audit.Any(x => !Valid(x, _ledger.Entries))) throw new JsonException();
         }
-        catch { unavailable = true; }
+        catch { _unavailable = true; }
     }
 
     public static string Reference(string value) => ApplicationDeploymentValidation.Reference(value);
@@ -75,15 +75,15 @@ internal sealed class ApplicationDeploymentOperationStore
 
     public DeploymentEntry[] Read()
     {
-        lock (gate) { EnsureAvailable(); return [.. ledger.Entries]; }
+        lock (_gate) { EnsureAvailable(); return [.. _ledger.Entries]; }
     }
 
     public DeploymentAudit[] ReadAudit(Guid applicationId, int maximum)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            return [.. ledger.Audit.Where(x => x.ApplicationId == applicationId).OrderByDescending(x => x.At).Take(Math.Clamp(maximum, 1, 500))];
+            return [.. _ledger.Audit.Where(x => x.ApplicationId == applicationId).OrderByDescending(x => x.At).Take(Math.Clamp(maximum, 1, 500))];
         }
     }
 
@@ -98,12 +98,12 @@ internal sealed class ApplicationDeploymentOperationStore
     /// operation even when the global worker limit is currently saturated.</summary>
     public DeploymentEntry? FindIdempotent(Guid applicationId, DeploymentOperationKind kind, string actor, string key, string requestReference)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
             var actorReference = Reference(actor);
             var keyReference = Reference(actorReference + "\n" + key);
-            var existing = ledger.Entries.FirstOrDefault(x => x.IdempotencyReference == keyReference);
+            var existing = _ledger.Entries.FirstOrDefault(x => x.IdempotencyReference == keyReference);
             if (existing is null) return null;
             if (existing.Operation.ApplicationId != applicationId || existing.Operation.Kind != kind
                 || existing.RequestReference != requestReference)
@@ -120,12 +120,12 @@ internal sealed class ApplicationDeploymentOperationStore
     public DeploymentEntry Create(Guid applicationId, string applicationName, DeploymentOperationKind kind, string actor,
         string key, string requestReference, IReadOnlyList<string> resources, out bool created)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
             var actorReference = Reference(actor);
             var keyReference = Reference(actorReference + "\n" + key);
-            var existing = ledger.Entries.FirstOrDefault(x => x.IdempotencyReference == keyReference);
+            var existing = _ledger.Entries.FirstOrDefault(x => x.IdempotencyReference == keyReference);
             if (existing is not null)
             {
                 if (existing.Operation.ApplicationId != applicationId || existing.Operation.Kind != kind
@@ -136,7 +136,7 @@ internal sealed class ApplicationDeploymentOperationStore
             }
 
             var locks = resources.Select(Reference).Distinct().Order(StringComparer.Ordinal).ToArray();
-            if (ledger.Entries.Any(x => BlocksMutation(x.Operation) && x.Resources.Intersect(locks, StringComparer.Ordinal).Any()))
+            if (_ledger.Entries.Any(x => BlocksMutation(x.Operation) && x.Resources.Intersect(locks, StringComparer.Ordinal).Any()))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
 
             var entry = new DeploymentEntry(
@@ -144,7 +144,7 @@ internal sealed class ApplicationDeploymentOperationStore
                     DeploymentOperationState.Queued, DeploymentStage.Queued, null, null, null,
                     actorReference, DateTimeOffset.UtcNow, null, null, true),
                 actorReference, keyReference, requestReference, locks);
-            Commit(new Ledger([.. ledger.Entries, entry], [.. ledger.Audit, Audit(entry, "created")]));
+            Commit(new Ledger([.. _ledger.Entries, entry], [.. _ledger.Audit, Audit(entry, "created")]));
             created = true;
             return entry;
         }
@@ -156,10 +156,10 @@ internal sealed class ApplicationDeploymentOperationStore
     public DeploymentOperationDto Update(Guid operationId, Func<DeploymentOperationDto, DeploymentOperationDto> update, string eventName,
         IReadOnlyList<string>? diagnostics = null, bool diagnosticsTruncated = false)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            var before = ledger.Entries.Single(x => x.Operation.OperationId == operationId);
+            var before = _ledger.Entries.Single(x => x.Operation.OperationId == operationId);
             var after = before with { Operation = update(before.Operation) };
             if (diagnostics is { Count: > 0 })
             {
@@ -172,15 +172,15 @@ internal sealed class ApplicationDeploymentOperationStore
                 || after.Operation.Stage != before.Operation.Stage
                 || eventName is "cancel-requested" or "recovered" or "completed" or "failed";
             Commit(new Ledger(
-                [.. ledger.Entries.Select(x => x.Operation.OperationId == operationId ? after : x)],
-                audit ? [.. ledger.Audit, Audit(after, eventName)] : ledger.Audit));
+                [.. _ledger.Entries.Select(x => x.Operation.OperationId == operationId ? after : x)],
+                audit ? [.. _ledger.Audit, Audit(after, eventName)] : _ledger.Audit));
             return after.Operation;
         }
     }
 
     internal bool PrepareComposeDispatch(Guid operationId, Guid applicationId, Guid revisionId, ManagedComposeIntent intent)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
             var entry = RequireEntry(operationId);
@@ -208,7 +208,7 @@ internal sealed class ApplicationDeploymentOperationStore
 
     internal void BindComposeReceipt(Guid operationId, Guid receiptId)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
             var entry = RequireEntry(operationId);
@@ -222,14 +222,14 @@ internal sealed class ApplicationDeploymentOperationStore
     }
 
     private DeploymentEntry RequireEntry(Guid operationId) =>
-        ledger.Entries.FirstOrDefault(entry => entry.Operation.OperationId == operationId)
+        _ledger.Entries.FirstOrDefault(entry => entry.Operation.OperationId == operationId)
         ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.OperationNotFound, 404);
 
     private void SaveComposeEntry(DeploymentEntry entry, string eventName)
     {
         if (!Valid(entry)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
-        Commit(new Ledger([.. ledger.Entries.Select(prior => prior.Operation.OperationId == entry.Operation.OperationId ? entry : prior)],
-            [.. ledger.Audit, Audit(entry, eventName)]));
+        Commit(new Ledger([.. _ledger.Entries.Select(prior => prior.Operation.OperationId == entry.Operation.OperationId ? entry : prior)],
+            [.. _ledger.Audit, Audit(entry, eventName)]));
     }
 
     /// <summary>
@@ -254,19 +254,19 @@ internal sealed class ApplicationDeploymentOperationStore
         try
         {
             var bounded = Bound(next);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(bounded, Json);
-            using (var stream = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var stream = new FileStream(_path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 stream.Write(bytes);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(path + ".tmp", path, overwrite: true);
-            ledger = bounded;
+            File.Move(_path + ".tmp", _path, overwrite: true);
+            _ledger = bounded;
         }
         catch
         {
-            unavailable = true;
+            _unavailable = true;
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
         }
     }
@@ -307,7 +307,7 @@ internal sealed class ApplicationDeploymentOperationStore
 
     private void EnsureAvailable()
     {
-        if (unavailable) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
+        if (_unavailable) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
     }
 
     private static bool Valid(DeploymentEntry entry) => entry.Operation is { } operation

@@ -8,13 +8,13 @@ namespace RelaxKonOS.Client.Services;
 public sealed class SettingsNavigationService : ISettingsNavigation
 {
     private readonly IAppActivationService _activations;
-    private static readonly Uri Recovery = RelaxKonOSActivationUris.LaunchApplication(new AppId("relaxkonos.appinstaller"));
+    private static readonly Uri Recovery = RelaxKonOsActivationUris.LaunchApplication(new AppId("relaxkonos.appinstaller"));
 
     public SettingsNavigationService(IAppActivationService activations) => _activations = activations;
 
-    public Task OpenApplicationsAsync() => OpenAsync(RelaxKonOSActivationUris.SettingsApplications);
+    public Task OpenApplicationsAsync() => OpenAsync(RelaxKonOsActivationUris.SettingsApplications);
 
-    public Task OpenEnvironmentAsync() => OpenAsync(RelaxKonOSActivationUris.SettingsEnvironment);
+    public Task OpenEnvironmentAsync() => OpenAsync(RelaxKonOsActivationUris.SettingsEnvironment);
 
     private Task OpenAsync(Uri uri) => Dispatcher.UIThread.InvokeAsync(() =>
     {

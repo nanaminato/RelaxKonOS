@@ -106,7 +106,7 @@ public sealed class ServerModuleCatalog : IServerModuleCatalog, IDisposable
             }
 
             var modules = await response.Content
-                .ReadFromJsonAsync<List<ServerModuleDto>>(RelaxKonOSJsonOptions.Default, cancellationToken)
+                .ReadFromJsonAsync<List<ServerModuleDto>>(RelaxKonOsJsonOptions.Default, cancellationToken)
                 .ConfigureAwait(false);
             if (modules is null)
             {

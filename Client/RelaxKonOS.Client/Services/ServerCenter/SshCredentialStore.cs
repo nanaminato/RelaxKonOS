@@ -239,7 +239,7 @@ public sealed class SshCredentialStore : ISshCredentialStore
         try
         {
             return JsonSerializer.Deserialize<SshCredentialCollection>(
-                Convert.FromBase64String(payload), RelaxKonOSJsonOptions.Default)?.Records ?? [];
+                Convert.FromBase64String(payload), RelaxKonOsJsonOptions.Default)?.Records ?? [];
         }
         catch (FormatException)
         {
@@ -257,7 +257,7 @@ public sealed class SshCredentialStore : ISshCredentialStore
         if (records.Count == 0) return await ClearAndReportAsync(cancellationToken).ConfigureAwait(false);
 
         var payload = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
-            new SshCredentialCollection([.. records]), RelaxKonOSJsonOptions.Default));
+            new SshCredentialCollection([.. records]), RelaxKonOsJsonOptions.Default));
 
         try
         {

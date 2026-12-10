@@ -8,11 +8,11 @@ namespace RelaxKonOS.Client.Apps.ComponentCenter;
 
 public sealed partial class ServerModulesViewModel
 {
-    [ObservableProperty] private string privilegePlanId = "";
-    [ObservableProperty] private string privilegeAdministrator = "";
-    [ObservableProperty] private string privilegePassword = "";
-    [ObservableProperty] private string privilegeText = "";
-    [ObservableProperty] private ModulePrivilegePlan? privilegePlan;
+    [ObservableProperty] private string _privilegePlanId = "";
+    [ObservableProperty] private string _privilegeAdministrator = "";
+    [ObservableProperty] private string _privilegePassword = "";
+    [ObservableProperty] private string _privilegeText = "";
+    [ObservableProperty] private ModulePrivilegePlan? _privilegePlan;
     partial void OnPrivilegePlanIdChanged(string value)
     {
         PrivilegePlan = null; PrivilegeText = "";
@@ -93,8 +93,8 @@ public sealed partial class ServerModulesViewModel
         PrivilegePassword = "";
     });
 
-    [ObservableProperty] private ServerModuleHealthPageDto? healthReport;
-    [ObservableProperty] private IReadOnlyList<ServerModuleHealthRow> healthRows = [];
+    [ObservableProperty] private ServerModuleHealthPageDto? _healthReport;
+    [ObservableProperty] private IReadOnlyList<ServerModuleHealthRow> _healthRows = [];
 
     [RelayCommand] private async Task CheckHealthAsync() => await Run(async () =>
     {

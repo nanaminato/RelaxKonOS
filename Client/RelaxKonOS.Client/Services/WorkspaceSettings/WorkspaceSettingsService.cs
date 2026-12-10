@@ -10,7 +10,7 @@ namespace RelaxKonOS.Client.Services.WorkspaceSettings;
 
 /// <summary><see cref="IWorkspaceSettingsService"/> 的 typed HttpClient 实现。
 /// 不 mutate <c>HttpClient.BaseAddress</c>，每个请求用绝对 URI（避免共享实例并发竞态）。
-/// 失败读 ProblemDetails 抛 <see cref="RelaxKonOSAuthException"/>（与 BrowserClient/ExplorerClient 同源）。</summary>
+/// 失败读 ProblemDetails 抛 <see cref="RelaxKonOsAuthException"/>（与 BrowserClient/ExplorerClient 同源）。</summary>
 public sealed class WorkspaceSettingsService : IWorkspaceSettingsService
 {
     private readonly HttpClient _http;
@@ -54,7 +54,7 @@ public sealed class WorkspaceSettingsService : IWorkspaceSettingsService
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", accessToken) },
         };
         if (body is not null)
-            req.Content = JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default);
+            req.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         Guid? correlationId = null;
         try
         {
@@ -64,13 +64,13 @@ public sealed class WorkspaceSettingsService : IWorkspaceSettingsService
             TaskbarPreviewDiagnostics.Record("pin.http.completed", new { requestId, status = (int)resp.StatusCode, correlationId });
             LanguageSwitchDiagnostics.Record("http.completed", new { requestId, status = (int)resp.StatusCode, correlationId });
             if (!resp.IsSuccessStatusCode) await EnsureSuccessAsync(resp, ct);
-            return await resp.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, ct)
-                ?? throw new RelaxKonOSAuthException(NoBodyProblem());
+            return await resp.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct)
+                ?? throw new RelaxKonOsAuthException(NoBodyProblem());
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception exception)
         {
-            TaskbarPreviewDiagnostics.Record("pin.http.failed", new { requestId, correlationId, failure = WorkspacePreferencesDiagnostics.Classify(exception).ToString(), exceptionType = exception.GetType().Name, httpStatus = (exception as RelaxKonOSAuthException)?.Status });
+            TaskbarPreviewDiagnostics.Record("pin.http.failed", new { requestId, correlationId, failure = WorkspacePreferencesDiagnostics.Classify(exception).ToString(), exceptionType = exception.GetType().Name, httpStatus = (exception as RelaxKonOsAuthException)?.Status });
             WorkspacePreferencesDiagnostics.Record(method == HttpMethod.Put ? "save" : "load",
                 workspaceId, (body as WorkspacePreferencesDto)?.Revision, exception, correlationId);
             throw;
@@ -80,15 +80,15 @@ public sealed class WorkspaceSettingsService : IWorkspaceSettingsService
     private static async Task EnsureSuccessAsync(HttpResponseMessage resp, CancellationToken ct)
     {
         ProblemDetails? problem = null;
-        try { problem = await resp.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default, ct); }
+        try { problem = await resp.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, ct); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (System.Text.Json.JsonException) { /* 非 JSON 错误体回退通用错误 */ }
         catch (NotSupportedException) { /* 非 JSON 错误体回退通用错误 */ }
         throw problem is null || string.IsNullOrWhiteSpace(problem.Title)
-            ? new RelaxKonOSAuthException(new ProblemDetails(
+            ? new RelaxKonOsAuthException(new ProblemDetails(
                 "https://relaxkonos.app/problems/http-error", $"HTTP {(int)resp.StatusCode}",
                 (int)resp.StatusCode, resp.ReasonPhrase, null))
-            : new RelaxKonOSAuthException(problem with { Status = (int)resp.StatusCode });
+            : new RelaxKonOsAuthException(problem with { Status = (int)resp.StatusCode });
     }
 
     private static ProblemDetails NoBodyProblem()

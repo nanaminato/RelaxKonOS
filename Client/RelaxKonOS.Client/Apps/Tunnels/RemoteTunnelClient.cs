@@ -54,7 +54,7 @@ public sealed class RemoteTunnelClient(HttpClient http, IAuthSession session, IH
     {
         using var response = await SendRawAsync(method, path, payload, ct);
         await EnsureSuccessAsync(response, ct);
-        var result = await response.Content.ReadFromJsonAsync<TunnelOperationResultDto>(RelaxKonOSJsonOptions.Default, ct);
+        var result = await response.Content.ReadFromJsonAsync<TunnelOperationResultDto>(RelaxKonOsJsonOptions.Default, ct);
         if (result is not null) return result;
         throw new HttpRequestException("Tunnel operation response was empty.");
     }
@@ -66,7 +66,7 @@ public sealed class RemoteTunnelClient(HttpClient http, IAuthSession session, IH
     {
         using var response = await SendRawAsync(method, path, payload, ct);
         await EnsureSuccessAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, ct);
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct);
     }
     private async Task SendNoContentAsync(HttpMethod method, string path, object? payload = null, CancellationToken ct = default)
     {
@@ -78,7 +78,7 @@ public sealed class RemoteTunnelClient(HttpClient http, IAuthSession session, IH
         if (session.State != AuthSessionState.Authenticated || session.EffectiveBaseUrl is null)
             throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
         using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), path.TrimStart('/')));
-        if (payload is not null) request.Content = JsonContent.Create(payload, options: RelaxKonOSJsonOptions.Default);
+        if (payload is not null) request.Content = JsonContent.Create(payload, options: RelaxKonOsJsonOptions.Default);
         return await http.SendAsync(request, ct);
     }
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken ct)
@@ -86,12 +86,12 @@ public sealed class RemoteTunnelClient(HttpClient http, IAuthSession session, IH
         if (response.IsSuccessStatusCode) return;
         try
         {
-            var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default, ct);
-            if (problem?.Type == "https://relaxkonos.app/problems/elevation-required") throw new RelaxKonOSAuthException(problem);
+            var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, ct);
+            if (problem?.Type == "https://relaxkonos.app/problems/elevation-required") throw new RelaxKonOsAuthException(problem);
             if (!string.IsNullOrWhiteSpace(problem?.Title)) throw new TunnelRequestException(problem.Title);
         }
         catch (TunnelRequestException) { throw; }
-        catch (RelaxKonOSAuthException) { throw; }
+        catch (RelaxKonOsAuthException) { throw; }
         catch { }
         throw new TunnelRequestException($"tunnel.http_{(int)response.StatusCode}");
     }

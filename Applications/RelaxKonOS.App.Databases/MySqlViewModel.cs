@@ -8,19 +8,19 @@ namespace RelaxKonOS.App.Databases;
 
 public sealed partial class MySqlViewModel(IServerMySql client, IExternalServerConnection connection) : ObservableObject, IDisposable
 {
-    private readonly CancellationTokenSource lifetime = new();
-    private bool invalid;
-    private bool reading;
-    private MySqlRequest? submission;
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _invalid;
+    private bool _reading;
+    private MySqlRequest? _submission;
     public InstallationTaskViewModel Installation { get; set; } = null!;
     public bool CanManage { get; init; }
     public InstallationTaskViewModel? AdministratorInstallation { get; set; }
     public Func<Task<bool>>? ConfirmAdministratorAsync { get; set; }
     public Func<Task<bool>>? ConfirmAsync { get; set; }
 
-    [ObservableProperty] private MySqlState? state;
-    [ObservableProperty] private bool busy;
-    [ObservableProperty] private DatabaseStatus notice = DatabaseStatus.Literal("");
+    [ObservableProperty] private MySqlState? _state;
+    [ObservableProperty] private bool _busy;
+    [ObservableProperty] private DatabaseStatus _notice = DatabaseStatus.Literal("");
 
     public DatabaseStatus Status => DatabaseStatus.Key(State switch
     {
@@ -32,17 +32,17 @@ public sealed partial class MySqlViewModel(IServerMySql client, IExternalServerC
         { Running: true } => "database.connection_unverified",
         _ => "database.stopped"
     });
-    private bool Writable => !invalid && !Busy && CanManage && !Installation.IsActive && AccountInstallation?.IsActive != true && AdministratorInstallation?.IsActive != true && RemoteInstallation?.IsActive != true && MaintenanceInstallation?.IsActive != true && submission is null
+    private bool Writable => !_invalid && !Busy && CanManage && !Installation.IsActive && AccountInstallation?.IsActive != true && AdministratorInstallation?.IsActive != true && RemoteInstallation?.IsActive != true && MaintenanceInstallation?.IsActive != true && _submission is null
         && State is { Supported: true, PendingOperationId: null, ProblemCode: null, RemoteAccess: null };
     public bool CanInstall => Writable && State is { Installed: false, InstanceId: null };
     public bool CanInitialize => Writable && State is { Installed: true, InstanceId: null };
     public bool CanStart => Writable && State is { Installed: true, InstanceId: not null, Running: false };
     public bool CanStop => Writable && State is { Running: true };
-    public bool CanRecover => !invalid && !Busy && CanManage && !Installation.IsActive && AccountInstallation?.IsActive != true && AdministratorInstallation?.IsActive != true && RemoteInstallation?.IsActive != true && MaintenanceInstallation?.IsActive != true && submission is null && State?.PendingOperationId is not null;
-    public bool CanRecoverAdministrator => !invalid && !Busy && CanManage && !Installation.IsActive && RemoteInstallation?.IsActive != true
-        && AccountInstallation?.IsActive != true && MaintenanceInstallation?.IsActive != true && AdministratorInstallation is { IsActive: false } && submission is null
+    public bool CanRecover => !_invalid && !Busy && CanManage && !Installation.IsActive && AccountInstallation?.IsActive != true && AdministratorInstallation?.IsActive != true && RemoteInstallation?.IsActive != true && MaintenanceInstallation?.IsActive != true && _submission is null && State?.PendingOperationId is not null;
+    public bool CanRecoverAdministrator => !_invalid && !Busy && CanManage && !Installation.IsActive && RemoteInstallation?.IsActive != true
+        && AccountInstallation?.IsActive != true && MaintenanceInstallation?.IsActive != true && AdministratorInstallation is { IsActive: false } && _submission is null
         && State is { Supported: true, Installed: true, InstanceId: not null, PendingOperationId: null, Verified: false, RemoteAccess: null };
-    public bool CanResume => !invalid && !Busy && CanManage && !Installation.IsActive && AccountInstallation?.IsActive != true && AdministratorInstallation?.IsActive != true && RemoteInstallation?.IsActive != true && MaintenanceInstallation?.IsActive != true && submission is not null;
+    public bool CanResume => !_invalid && !Busy && CanManage && !Installation.IsActive && AccountInstallation?.IsActive != true && AdministratorInstallation?.IsActive != true && RemoteInstallation?.IsActive != true && MaintenanceInstallation?.IsActive != true && _submission is not null;
 
     partial void OnStateChanged(MySqlState? value)
     {
@@ -61,12 +61,12 @@ public sealed partial class MySqlViewModel(IServerMySql client, IExternalServerC
 
     [RelayCommand] public async Task RefreshAsync()
     {
-        if (invalid || reading) return;
-        reading = true;
+        if (_invalid || _reading) return;
+        _reading = true;
         try
         {
-            var current = await client.ReadAsync(lifetime.Token);
-            if (!invalid && connection.IsCurrent)
+            var current = await client.ReadAsync(_lifetime.Token);
+            if (!_invalid && connection.IsCurrent)
             {
                 State = current;
                 Notice = DatabaseStatus.Literal("");
@@ -78,7 +78,7 @@ public sealed partial class MySqlViewModel(IServerMySql client, IExternalServerC
             Notice = DatabaseStatus.Key("database.state_unavailable");
         }
         catch (OperationCanceledException) { }
-        finally { reading = false; }
+        finally { _reading = false; }
     }
 
     [RelayCommand] private Task InstallAsync() => SubmitAsync(MySqlAction.Install, CanInstall);
@@ -106,10 +106,10 @@ public sealed partial class MySqlViewModel(IServerMySql client, IExternalServerC
             var maintenance = action is null && snapshot.PendingMaintenance is not null;
             Func<Task<bool>>? confirm = maintenance ? ConfirmMaintenanceAsync is { } ask ? () => ask(null) : null
                 : remote ? ConfirmRemoteAsync : administrator ? ConfirmAdministratorAsync : ConfirmAsync;
-            if (confirm is null || !await confirm() || invalid || !connection.IsCurrent) return;
-            submission = action is null ? new MySqlRequest(true, RecoverOperationId: snapshot.PendingOperationId)
+            if (confirm is null || !await confirm() || _invalid || !connection.IsCurrent) return;
+            _submission = action is null ? new MySqlRequest(true, RecoverOperationId: snapshot.PendingOperationId)
                 : new MySqlRequest(true, action, snapshot.Revision, AdministratorInstanceId: administrator ? snapshot.InstanceId : null);
-            submissionTask = maintenance ? MaintenanceInstallation : remote ? RemoteInstallation : administrator ? AdministratorInstallation : action is null && snapshot.PendingAccount is not null ? AccountInstallation : Installation;
+            _submissionTask = maintenance ? MaintenanceInstallation : remote ? RemoteInstallation : administrator ? AdministratorInstallation : action is null && snapshot.PendingAccount is not null ? AccountInstallation : Installation;
             await SendAsync();
         }
         finally { Busy = false; }
@@ -117,22 +117,22 @@ public sealed partial class MySqlViewModel(IServerMySql client, IExternalServerC
 
     private async Task SendAsync()
     {
-        var kind = submission!.RecoverOperationId is not null ? InstallationOperationKind.Repair
-            : submission.Action == MySqlAction.Install ? InstallationOperationKind.Install : InstallationOperationKind.Configure;
-        var task = submissionTask ?? Installation;
+        var kind = _submission!.RecoverOperationId is not null ? InstallationOperationKind.Repair
+            : _submission.Action == MySqlAction.Install ? InstallationOperationKind.Install : InstallationOperationKind.Configure;
+        var task = _submissionTask ?? Installation;
         var previous = task.Operation?.OperationId;
-        await task.SubmitAsync(kind, submission);
+        await task.SubmitAsync(kind, _submission);
         if (!task.HasPendingSubmission || task.Operation?.OperationId is { } accepted && accepted != previous)
-            submission = null;
+            _submission = null;
         Notify();
     }
 
     public void Invalidate()
     {
-        invalid = true;
-        lifetime.Cancel();
+        _invalid = true;
+        _lifetime.Cancel();
         State = null;
-        submission = null;
+        _submission = null;
         AccountPassword = "";
     }
 
@@ -144,6 +144,6 @@ public sealed partial class MySqlViewModel(IServerMySql client, IExternalServerC
         AdministratorInstallation?.Dispose();
         RemoteInstallation?.Dispose();
         MaintenanceInstallation?.Dispose();
-        lifetime.Dispose();
+        _lifetime.Dispose();
     }
 }

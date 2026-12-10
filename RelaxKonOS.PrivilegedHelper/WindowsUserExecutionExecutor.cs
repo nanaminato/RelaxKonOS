@@ -124,7 +124,7 @@ internal static class WindowsUserExecutionExecutor
 
     private static UserExecutionResult SerializeResult(object? output)
     {
-        var json = JsonSerializer.SerializeToUtf8Bytes(output, RelaxKonOSJsonOptions.Default);
+        var json = JsonSerializer.SerializeToUtf8Bytes(output, RelaxKonOsJsonOptions.Default);
         return json.Length > UserExecutionProtocol.MaximumResultBytes
             ? Fail(UserExecutionProblemCode.ContentTooLarge, "user-execution result is too large")
             : new UserExecutionResult(true, Convert.ToBase64String(json));

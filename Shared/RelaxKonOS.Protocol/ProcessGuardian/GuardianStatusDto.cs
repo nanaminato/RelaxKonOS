@@ -35,6 +35,11 @@ public sealed record GuardianInstallationPlanDto(bool CanProceed, string Problem
 public sealed record GuardianOperationResult(bool Success, string ProblemCode);
 
 /// <summary>Versioned, shell-free workload declaration accepted by the Guardian Agent.</summary>
+/// <remarks>
+/// <para>
+/// <c>RunAsIdentity</c> — Stable OS identity (Linux UID or Windows SID) bound when RunAs is authorized.
+/// </para>
+/// </remarks>
 public sealed record ProcessDefinitionDto(
     string Id,
     string Name,
@@ -46,7 +51,6 @@ public sealed record ProcessDefinitionDto(
     int MaxRestartAttempts = 3,
     GuardianHealthCheckDto? HealthCheck = null,
     string? RunAs = null,
-    /// <summary>Stable OS identity (Linux UID or Windows SID) bound when RunAs is authorized.</summary>
     string? RunAsIdentity = null);
 
 /// <summary>One-time administrator credential used only to approve a cross-account RunAs change.</summary>

@@ -29,11 +29,11 @@ public sealed class RemoteFileServicesClient(HttpClient http, IAuthSession sessi
         var usageMemory = memory.Capture(session);
         if (session.State != AuthSessionState.Authenticated || session.EffectiveBaseUrl is null) throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(session.EffectiveBaseUrl), PrivilegedApiRoutes.Elevation.TrimStart('/')))
-        { Content = JsonContent.Create(new HostElevationRequest(HostElevationCapability.SmbManage, "smb:managed", credentials.Password, credentials.Username), options: RelaxKonOSJsonOptions.Default) };
+        { Content = JsonContent.Create(new HostElevationRequest(HostElevationCapability.SmbManage, "smb:managed", credentials.Password, credentials.Username), options: RelaxKonOsJsonOptions.Default) };
         AuthenticatedHttpHandler.BindLogin(request, session);
         using var response = await http.SendAsync(request, ct);
         if (!response.IsSuccessStatusCode) throw await CreateApiExceptionAsync(response, ct);
-        var elevated = (await response.Content.ReadFromJsonAsync<HostElevationResult>(RelaxKonOSJsonOptions.Default, ct))?.Elevated == true;
+        var elevated = (await response.Content.ReadFromJsonAsync<HostElevationResult>(RelaxKonOsJsonOptions.Default, ct))?.Elevated == true;
         if (elevated) usageMemory.RememberAdministrator(credentials.Username);
         return elevated;
     }
@@ -41,11 +41,11 @@ public sealed class RemoteFileServicesClient(HttpClient http, IAuthSession sessi
     {
         if (session.State != AuthSessionState.Authenticated || session.EffectiveBaseUrl is null) throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
         using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')))
-        { Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default) };
+        { Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
         AuthenticatedHttpHandler.BindLogin(request, session);
         using var response = await http.SendAsync(request, ct);
         if (!response.IsSuccessStatusCode) throw await CreateApiExceptionAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, ct) ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct) ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
     }
 
     private static async Task<HttpRequestException> CreateApiExceptionAsync(HttpResponseMessage response, CancellationToken ct)

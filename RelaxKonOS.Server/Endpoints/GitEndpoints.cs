@@ -14,7 +14,7 @@ public static class GitEndpoints
 
     public static IEndpointRouteBuilder MapGitEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup($"/{RelaxKonOS.Protocol.Common.RelaxKonOSEndpoints.ApiVersionPrefix}/git").RequireAuthorization().WithTags("Git");
+        var group = app.MapGroup($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/git").RequireAuthorization().WithTags("Git");
 
         app.MapGitWorkspaceEndpoints();
 

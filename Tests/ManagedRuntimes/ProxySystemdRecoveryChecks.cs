@@ -193,7 +193,7 @@ internal static class ProxySystemdRecoveryChecks
                 if (!response.Success || response.OutputBase64 is null)
                     throw new InvalidOperationException("The production Helper did not return the original receipt.");
                 return JsonSerializer.Deserialize<ProxyServerPublicationReceipt>(Convert.FromBase64String(response.OutputBase64),
-                    RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default) ?? throw new InvalidOperationException("Invalid publication receipt.");
+                    RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default) ?? throw new InvalidOperationException("Invalid publication receipt.");
             }
 
             async Task<Process> StartHelper()
@@ -336,7 +336,7 @@ internal static class ProxySystemdRecoveryChecks
             throw new InvalidOperationException("Compensation must restore old bytes while preserving the stopped security state.");
         var replay = await transport.ExecuteAsync(new(PrivilegedOperationKind.ProxyServerRecoverPublication, OperationId: operationId));
         if (!replay.Success || replay.OutputBase64 is null || JsonSerializer.Deserialize<ProxyServerPublicationReceipt>(
-                Convert.FromBase64String(replay.OutputBase64), RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default) is not
+                Convert.FromBase64String(replay.OutputBase64), RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default) is not
                 { Outcome: ProxyServerPublicationOutcome.Compensated } original || original.OperationId != operationId
             || (await host.ObserveAsync(default)).Running || revision() != before)
             throw new InvalidOperationException("Repeating recovery must return the original receipt without starting the runtime.");

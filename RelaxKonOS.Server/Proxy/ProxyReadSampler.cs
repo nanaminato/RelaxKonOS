@@ -7,9 +7,9 @@ namespace RelaxKonOS.Server.Proxy;
 internal sealed class ProxyReadSampler<T>(IServiceScopeFactory scopes, IModuleWorkLeaseSource leases,
     Func<IServiceProvider, CancellationToken, Task<T>> readSample)
 {
-    private readonly object gate = new();
-    private Sample? current;
-    private AsyncServiceScope? failedScope;
+    private readonly object _gate = new();
+    private Sample? _current;
+    private AsyncServiceScope? _failedScope;
 
     internal static void Register(IServiceCollection services,
         Func<IServiceProvider, IServerModuleRuntime, CancellationToken, Task<T>> readSample) =>
@@ -35,16 +35,16 @@ internal sealed class ProxyReadSampler<T>(IServiceScopeFactory scopes, IModuleWo
             ct.ThrowIfCancellationRequested();
             Sample sample;
             Task<T>? read = null;
-            lock (gate)
+            lock (_gate)
             {
-                if (failedScope.HasValue)
+                if (_failedScope.HasValue)
                     throw new ModuleUnavailableException("module-recovery-blocked", 30, "Proxy read scope cleanup requires recovery.");
-                if (current is null)
+                if (_current is null)
                 {
-                    current = new Sample();
-                    current.Read = RunAsync(current);
+                    _current = new Sample();
+                    _current.Read = RunAsync(_current);
                 }
-                sample = current;
+                sample = _current;
                 if (!sample.Closing)
                 {
                     sample.Waiters++;
@@ -65,7 +65,7 @@ internal sealed class ProxyReadSampler<T>(IServiceScopeFactory scopes, IModuleWo
 
     private void CancelWaiter(Sample sample)
     {
-        lock (gate)
+        lock (_gate)
         {
             if (sample.Closing || --sample.Waiters != 0) return;
             sample.Closing = true;
@@ -98,7 +98,7 @@ internal sealed class ProxyReadSampler<T>(IServiceScopeFactory scopes, IModuleWo
                 {
                     cleanupFailed = true;
                     // Disposal can stop partway through the scope. Keep the original owner and resources.
-                    lock (gate) failedScope = scope;
+                    lock (_gate) _failedScope = scope;
                     lease.RequireRecovery();
                     throw;
                 }
@@ -107,7 +107,7 @@ internal sealed class ProxyReadSampler<T>(IServiceScopeFactory scopes, IModuleWo
         finally
         {
             Task cancelling;
-            lock (gate)
+            lock (_gate)
             {
                 sample.Closing = true;
                 cancelling = sample.Cancelling;
@@ -117,7 +117,7 @@ internal sealed class ProxyReadSampler<T>(IServiceScopeFactory scopes, IModuleWo
             {
                 cancellation.Dispose();
                 if (!cleanupFailed) lease?.Dispose();
-                lock (gate) current = null;
+                lock (_gate) _current = null;
                 sample.Drained.SetResult();
             }
         }

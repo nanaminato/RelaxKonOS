@@ -32,7 +32,7 @@ public sealed class RemoteSquidClient(HttpClient http, IAuthSession session) : I
         var token = await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: ct);
         Verify();
         using var request = new HttpRequestMessage(method, new Uri(new Uri(_baseUrl!), route.TrimStart('/')))
-        { Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default) };
+        { Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (key is not null) request.Headers.Add("Idempotency-Key", key);
         using var response = await http.SendAsync(request, ct);
@@ -49,7 +49,7 @@ public sealed class RemoteSquidClient(HttpClient http, IAuthSession session) : I
             catch (JsonException) { }
             throw new HttpRequestException(code, null, response.StatusCode);
         }
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, ct) ?? throw new InvalidDataException("squid.response.invalid");
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct) ?? throw new InvalidDataException("squid.response.invalid");
     }
     private void Verify()
     {

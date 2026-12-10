@@ -8,9 +8,9 @@ namespace RelaxKonOS.Server.Certificate;
 internal sealed class AnvilAcmeService : IAcmeService, IAcmeRenewalInfoProvider
 {
     private static readonly SocketsHttpHandler AccountTransport = new();
-    private readonly AcmeExecutionPorts ports;
-    private readonly ILogger logger;
-    private readonly AcmeExecution execution;
+    private readonly AcmeExecutionPorts _ports;
+    private readonly ILogger _logger;
+    private readonly AcmeExecution _execution;
 
     public AnvilAcmeService(FileHttp01ChallengeStore webRoot, DirectHttp01ChallengeStore direct, CertificateOptions options,
         CertificateMetadataRepository metadata, ILogger<AnvilAcmeService> logger, Func<Uri, HttpClient>? createHttpClient = null)
@@ -19,9 +19,9 @@ internal sealed class AnvilAcmeService : IAcmeService, IAcmeRenewalInfoProvider
     public AnvilAcmeService(FileHttp01ChallengeStore webRoot, DirectHttp01ChallengeStore direct, CertificateOptions options,
         CertificateMetadataRepository metadata, ILogger<AnvilAcmeService> logger, AcmeExecution execution, Func<Uri, HttpClient>? createHttpClient = null)
     {
-        this.execution = execution;
-        this.logger = logger;
-        ports = new AcmeExecutionPorts(options.DirectoryUrl, options.StorageRoot, new SemaphoreSlim(1, 1), metadata.UpsertAcmeAccountAsync, webRoot.RequireVacant,
+        this._execution = execution;
+        this._logger = logger;
+        _ports = new AcmeExecutionPorts(options.DirectoryUrl, options.StorageRoot, new SemaphoreSlim(1, 1), metadata.UpsertAcmeAccountAsync, webRoot.RequireVacant,
             (isDirect, token, value, ct) => Store(isDirect).PutAsync(token, value, ct),
             (isDirect, token, owned, ct) => owned is null ? Store(isDirect).RemoveAsync(token, ct) : webRoot.RemoveOwnedAsync(owned, ct),
             AccountTransport, createHttpClient);
@@ -62,7 +62,7 @@ internal sealed class AnvilAcmeService : IAcmeService, IAcmeRenewalInfoProvider
     private async Task<T> InvokeAsync<T>(Func<IAcmeService, Task<T>> run, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        using var lease = execution.Acquire(ports, logger);
+        using var lease = _execution.Acquire(_ports, _logger);
         try { return await run(lease.Executor); }
         catch (AcmeCleanupException error)
         {
@@ -74,7 +74,7 @@ internal sealed class AnvilAcmeService : IAcmeService, IAcmeRenewalInfoProvider
         catch (OperationCanceledException) { throw new OperationCanceledException(ct); }
         catch (Exception error)
         {
-            logger.LogWarning("ACME execution failed at the module boundary. ErrorType={ErrorType}", error.GetType().Name);
+            _logger.LogWarning("ACME execution failed at the module boundary. ErrorType={ErrorType}", error.GetType().Name);
             throw new CertificateOperationException("certificate.operation_failed");
         }
     }

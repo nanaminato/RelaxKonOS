@@ -24,12 +24,12 @@ public sealed class WorkspaceWallpaperClient(HttpClient http) : IWallpaperClient
         await EnsureSuccessAsync(response, ct);
         try
         {
-            return await response.Content.ReadFromJsonAsync<WorkspacePreferencesDto>(RelaxKonOSJsonOptions.Default, ct)
-                ?? throw new RelaxKonOSAuthException(EmptyResponse());
+            return await response.Content.ReadFromJsonAsync<WorkspacePreferencesDto>(RelaxKonOsJsonOptions.Default, ct)
+                ?? throw new RelaxKonOsAuthException(EmptyResponse());
         }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or NotSupportedException)
         {
-            throw new RelaxKonOSAuthException(new ProblemDetails(
+            throw new RelaxKonOsAuthException(new ProblemDetails(
                 "https://relaxkonos.app/problems/invalid-response",
                 "Invalid server response",
                 502,
@@ -64,16 +64,16 @@ public sealed class WorkspaceWallpaperClient(HttpClient http) : IWallpaperClient
         {
             try
             {
-                var problem = JsonSerializer.Deserialize<ProblemDetails>(body, RelaxKonOSJsonOptions.Default);
+                var problem = JsonSerializer.Deserialize<ProblemDetails>(body, RelaxKonOsJsonOptions.Default);
                 if (problem is not null && (!string.IsNullOrWhiteSpace(problem.Title) || !string.IsNullOrWhiteSpace(problem.Detail)))
-                    throw new RelaxKonOSAuthException(problem);
+                    throw new RelaxKonOsAuthException(problem);
 
                 using var document = JsonDocument.Parse(body);
                 if (document.RootElement.TryGetProperty("message", out var message)
                     && message.ValueKind == JsonValueKind.String
                     && !string.IsNullOrWhiteSpace(message.GetString()))
                 {
-                    throw new RelaxKonOSAuthException(new ProblemDetails(
+                    throw new RelaxKonOsAuthException(new ProblemDetails(
                         "https://relaxkonos.app/problems/wallpaper-upload-failed",
                         "Wallpaper upload failed",
                         (int)response.StatusCode,
@@ -87,7 +87,7 @@ public sealed class WorkspaceWallpaperClient(HttpClient http) : IWallpaperClient
             }
         }
 
-        throw new RelaxKonOSAuthException(new ProblemDetails("https://relaxkonos.app/problems/http-error",
+        throw new RelaxKonOsAuthException(new ProblemDetails("https://relaxkonos.app/problems/http-error",
             $"HTTP {(int)response.StatusCode}", (int)response.StatusCode, response.ReasonPhrase, null));
     }
 

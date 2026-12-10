@@ -7,13 +7,17 @@ namespace RelaxKonOS.Protocol.ApplicationDeployments;
 /// small deployment definition; they are not executable scripts and clients must not interpret
 /// arbitrary UI or shell content from them.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <c>Trusted</c> — True only after the server has verified the configured catalogue source.
+/// </para>
+/// </remarks>
 public sealed record ApplicationCatalogTemplateDto(
     [property: JsonPropertyName("schemaVersion")] string SchemaVersion,
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("version")] string Version,
     [property: JsonPropertyName("publisher")] string Publisher,
     [property: JsonPropertyName("source")] string Source,
-    /// <summary>True only after the server has verified the configured catalogue source.</summary>
     [property: JsonPropertyName("trusted")] bool Trusted,
     [property: JsonPropertyName("purpose")] string Purpose,
     [property: JsonPropertyName("description")] string Description,

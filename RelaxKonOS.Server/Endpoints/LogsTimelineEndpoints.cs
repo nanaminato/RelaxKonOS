@@ -209,9 +209,9 @@ internal static class LogsTimelineEndpoints
 
     private sealed class Sample(LogsTimelineTarget target, IObservabilitySanitizer sanitizer)
     {
-        private readonly Dictionary<string, int> duplicates = new(StringComparer.Ordinal);
-        private string? reason;
-        private bool unavailable;
+        private readonly Dictionary<string, int> _duplicates = new(StringComparer.Ordinal);
+        private string? _reason;
+        private bool _unavailable;
         internal LogsTimelineTarget Target => target;
         internal List<LogsTimelineEntry> Entries { get; } = [];
         internal bool Limited { get; set; }
@@ -220,14 +220,14 @@ internal static class LogsTimelineEndpoints
             get
             {
                 DateTimeOffset? oldest = Entries.Count == 0 ? null : Entries.Min(entry => entry.At);
-                var coverage = unavailable ? LogsTimelineCoverage.Unavailable : Entries.Count == 0
+                var coverage = _unavailable ? LogsTimelineCoverage.Unavailable : Entries.Count == 0
                     ? LogsTimelineCoverage.EmptyUnverified : Limited ? LogsTimelineCoverage.TailLimited : LogsTimelineCoverage.Sampled;
-                return new LogsTimelineSourceStatus(target, coverage, reason ?? (Limited ? "retained-tail-only" : null), oldest, Limited ? oldest : null);
+                return new LogsTimelineSourceStatus(target, coverage, _reason ?? (Limited ? "retained-tail-only" : null), oldest, Limited ? oldest : null);
             }
         }
 
-        internal void Unavailable(string code) { unavailable = true; reason = code; }
-        internal void Incomplete(string code) { Limited = true; reason = code; }
+        internal void Unavailable(string code) { _unavailable = true; _reason = code; }
+        internal void Incomplete(string code) { Limited = true; _reason = code; }
 
         internal void AddOperation(Guid id, DateTimeOffset created, DateTimeOffset? started, DateTimeOffset? completed,
             string operation, string state, string? problem)
@@ -261,8 +261,8 @@ internal static class LogsTimelineEndpoints
             var truncated = clean.Length > MaximumLineLength || raw.Length > MaximumLineLength;
             clean = ApplicationDeploymentLogSanitizer.Sanitize(clean);
             var identity = $"{target.Source}|{target.ResourceId}|{original}|{kind}|{operationId}|{channel}|{clean}";
-            var occurrence = duplicates.GetValueOrDefault(identity);
-            duplicates[identity] = occurrence + 1;
+            var occurrence = _duplicates.GetValueOrDefault(identity);
+            _duplicates[identity] = occurrence + 1;
             var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{identity}|{occurrence}")));
             Entries.Add(new LogsTimelineEntry(target, at.ToUniversalTime(), original, key, kind, clean, operationId, truncated, channel));
         }

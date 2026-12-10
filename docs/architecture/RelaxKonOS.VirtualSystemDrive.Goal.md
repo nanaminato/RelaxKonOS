@@ -342,7 +342,7 @@ V1 只允许用户从快捷方式或脚本库显式启动。登录后自动运�
 **工作**
 
 - 在 Client 新建 `VirtualSystemDrive` 服务，负责计算 Root、建立固定目录、完整路径校验和原子 JSON 读写。
-- 在 Core 或 Runtime 建立纯 DTO/validator：`ApplicationDescriptor`、`ApplicationDescriptorKind`、`ShellDescriptor`、`RelaxKonOSShortcut`、稳定问题码。
+- 在 Core 或 Runtime 建立纯 DTO/validator：`ApplicationDescriptor`、`ApplicationDescriptorKind`、`ShellDescriptor`、`RelaxKonOsShortcut`、稳定问题码。
 - 编写 `IBuiltInApplicationFactoryRegistry` 并把当前内置 App 的工厂映射从 Bootstrapper 的直接枚举中抽离。
 - 实现内置 descriptor seeder：缺失时创建，损坏/陈旧时根据 Host 固定映射恢复，且保留独立用户配置。
 

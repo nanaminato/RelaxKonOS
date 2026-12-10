@@ -12,46 +12,46 @@ internal sealed class WebServerExecutionCode
     internal const string EntryType = "RelaxKonOS.Server.WebsitePublishing.WebsitePublicationExecutor";
     internal static WebServerExecutionCode Shared { get; } = new(TimeSpan.FromSeconds(30));
     private const int MaximumGenerations = 4;
-    private readonly object gate = new();
-    private readonly List<WeakReference> generations = [];
-    private readonly TimeSpan idleDelay;
-    private readonly Func<string> resolvePath;
-    private readonly Timer timer;
-    private Generation? current;
-    private int active;
-    private long lastRelease;
+    private readonly object _gate = new();
+    private readonly List<WeakReference> _generations = [];
+    private readonly TimeSpan _idleDelay;
+    private readonly Func<string> _resolvePath;
+    private readonly Timer _timer;
+    private Generation? _current;
+    private int _active;
+    private long _lastRelease;
 
     internal WebServerExecutionCode(TimeSpan idleDelay, Func<string>? resolvePath = null)
     {
-        this.idleDelay = idleDelay;
-        this.resolvePath = resolvePath ?? ResolveBundledPath;
-        if (ExecutionContext.IsFlowSuppressed()) timer = CreateTimer();
+        this._idleDelay = idleDelay;
+        this._resolvePath = resolvePath ?? ResolveBundledPath;
+        if (ExecutionContext.IsFlowSuppressed()) _timer = CreateTimer();
         else
         {
             using var flow = ExecutionContext.SuppressFlow();
-            timer = CreateTimer();
+            _timer = CreateTimer();
         }
     }
 
     private Timer CreateTimer() => new(_ => ReleaseIdle(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
 
-    internal WeakReference? CurrentCode { get { lock (gate) return current?.Code; } }
+    internal WeakReference? CurrentCode { get { lock (_gate) return _current?.Code; } }
 
     internal Lease<T> Acquire<T>(string executorType, object ports) where T : class
     {
-        lock (gate)
+        lock (_gate)
         {
-            current ??= Load();
+            _current ??= Load();
             try
             {
-                var type = current.Assembly.GetType(executorType, throwOnError: true)!;
+                var type = _current.Assembly.GetType(executorType, throwOnError: true)!;
                 var executor = (T)Activator.CreateInstance(type, ports)!;
-                active++;
+                _active++;
                 return new Lease<T>(this, executor);
             }
             catch (Exception)
             {
-                if (active == 0) ScheduleRelease();
+                if (_active == 0) ScheduleRelease();
                 throw new InvalidDataException("WebServer execution could not be activated.");
             }
         }
@@ -59,14 +59,14 @@ internal sealed class WebServerExecutionCode
 
     private Generation Load()
     {
-        generations.RemoveAll(reference => !reference.IsAlive);
-        if (generations.Count >= MaximumGenerations)
+        _generations.RemoveAll(reference => !reference.IsAlive);
+        if (_generations.Count >= MaximumGenerations)
             throw new InvalidDataException("WebServer execution code collection is pending.");
-        var path = resolvePath();
+        var path = _resolvePath();
 
         var context = new ExecutionLoadContext();
         var code = new WeakReference(context);
-        generations.Add(code);
+        _generations.Add(code);
         try
         {
             return new Generation(context, ReadAssembly(context, path), code);
@@ -116,46 +116,46 @@ internal sealed class WebServerExecutionCode
 
     private void ScheduleRelease()
     {
-        lastRelease = Stopwatch.GetTimestamp();
-        timer.Change(idleDelay, Timeout.InfiniteTimeSpan);
+        _lastRelease = Stopwatch.GetTimestamp();
+        _timer.Change(_idleDelay, Timeout.InfiniteTimeSpan);
     }
 
     private void ReleaseIdle()
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (active != 0 || current is null) return;
-            var remaining = idleDelay - Stopwatch.GetElapsedTime(lastRelease);
+            if (_active != 0 || _current is null) return;
+            var remaining = _idleDelay - Stopwatch.GetElapsedTime(_lastRelease);
             if (remaining > TimeSpan.Zero)
             {
-                timer.Change(remaining, Timeout.InfiniteTimeSpan);
+                _timer.Change(remaining, Timeout.InfiniteTimeSpan);
                 return;
             }
-            generations.RemoveAll(reference => !reference.IsAlive);
+            _generations.RemoveAll(reference => !reference.IsAlive);
             // Retain a usable generation if older contexts have not been collected yet.
-            if (generations.Count >= MaximumGenerations)
+            if (_generations.Count >= MaximumGenerations)
             {
-                timer.Change(idleDelay, Timeout.InfiniteTimeSpan);
+                _timer.Change(_idleDelay, Timeout.InfiniteTimeSpan);
                 return;
             }
-            var idle = current;
-            current = null;
+            var idle = _current;
+            _current = null;
             idle.Context.Unload();
         }
     }
 
     internal sealed class Lease<T>(WebServerExecutionCode owner, T executor) : IDisposable where T : class
     {
-        private T? executor = executor;
-        internal T Executor => executor ?? throw new ObjectDisposedException(nameof(Lease<T>));
+        private T? _executor = executor;
+        internal T Executor => _executor ?? throw new ObjectDisposedException(nameof(Lease<T>));
 
         public void Dispose()
         {
-            lock (owner.gate)
+            lock (owner._gate)
             {
-                if (executor is null) return;
-                executor = null;
-                if (--owner.active == 0) owner.ScheduleRelease();
+                if (_executor is null) return;
+                _executor = null;
+                if (--owner._active == 0) owner.ScheduleRelease();
             }
         }
     }

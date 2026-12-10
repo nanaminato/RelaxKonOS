@@ -3,7 +3,7 @@ namespace RelaxKonOS.Server.Proxy;
 public sealed class ProxyQueuedSubscriptionExecutor(IProxySubscriptionActions actions, IProxySubscriptionBatch batch)
     : IProxyQueuedSubscriptionExecutor
 {
-    private readonly ProxySubscriptionNormalizer normalizer = new();
+    private readonly ProxySubscriptionNormalizer _normalizer = new();
 
     public Task<string?> ExecuteAsync(ProxySubscriptionOperation operation, Guid subscriptionId, Guid operationId, CancellationToken ct) =>
         operation switch
@@ -18,7 +18,7 @@ public sealed class ProxyQueuedSubscriptionExecutor(IProxySubscriptionActions ac
     {
         var target = await actions.FindAsync(subscriptionId, ct);
         if (target is null) return batch.InvalidSubscription;
-        var content = await target.FetchAsync(normalizer, ct);
+        var content = await target.FetchAsync(_normalizer, ct);
         var refresh = new ProxySubscriptionRefresh(subscriptionId, operationId, DateTimeOffset.UtcNow);
         if (!target.Active)
             return await actions.StoreAsync(target.ProfileId, content, refresh, ct);

@@ -50,7 +50,7 @@ RelaxKonOS 登录模块参考 Windows Server 远程桌面连接工具 **mstsc** 
 
 **已实现**：
 
-- 客户端：`LoginWindow` + `LoginView` + `LoginViewModel` + `IRelaxKonOSClient`（typed HttpClient）+ `IAuthSession`（可选记住设备）+ 统一 bearer 自动刷新/401 单次重试 + 启动分叉
+- 客户端：`LoginWindow` + `LoginView` + `LoginViewModel` + `IRelaxKonOsClient`（typed HttpClient）+ `IAuthSession`（可选记住设备）+ 统一 bearer 自动刷新/401 单次重试 + 启动分叉
 - 服务端：`/api/v1.0/auth/login|refresh|logout|me` 端点 + JWT 签发 + `IIdentityProvider` 抽象 + `WindowsLogonProvider`（LogonUser）+ `LinuxPamProvider`（PAM 认证与账户检查、NSS 用户信息）+ 登录端点限流、账号/IP/账号+IP 递增冷却，以及 SQLite 持久化仓储
 - 协议：`LoginRequest`、`LoginResponse`、`AuthTokens`、`AuthApiRoutes` 与 `ProblemDetails`
 
@@ -89,7 +89,7 @@ Client (LoginViewModel)         Server (AuthEndpoints)         Host OS (LogonUse
     App 关闭 LoginWindow，打开 MainWindow（桌面）
 ```
 
-失败路径：Server 返回 RFC 7807 `ProblemDetails`（错误码在 `type` URI），Client `RelaxKonOSClient` 抛 `RelaxKonOSAuthException`，`LoginViewModel` 按 `type` 映射本地化文案显示在登录窗口。
+失败路径：Server 返回 RFC 7807 `ProblemDetails`（错误码在 `type` URI），Client `RelaxKonOsClient` 抛 `RelaxKonOsAuthException`，`LoginViewModel` 按 `type` 映射本地化文案显示在登录窗口。
 
 ---
 
@@ -100,7 +100,7 @@ Client (LoginViewModel)         Server (AuthEndpoints)         Host OS (LogonUse
 ```text
 App.OnFrameworkInitializationCompleted
     |
-    Bootstrapper.Build(this)  → IServiceProvider（含 IAuthSession / IRelaxKonOSClient / LoginViewModel / DesktopShellViewModel）
+    Bootstrapper.Build(this)  → IServiceProvider（含 IAuthSession / IRelaxKonOsClient / LoginViewModel / DesktopShellViewModel）
     |
     desktop.ShutdownMode = OnExplicitShutdown
     |
@@ -138,7 +138,7 @@ IAuthSession (AuthSession, 单例；可选记住设备)
   ├── LogoutAsync()
   └── RefreshAsync()
 
-IRelaxKonOSClient (RelaxKonOSClient, typed HttpClient)
+IRelaxKonOsClient (RelaxKonOsClient, typed HttpClient)
   ├── LoginAsync(serverUrl, request)   → POST /api/v1.0/auth/login
   ├── RefreshAsync(serverUrl, refresh) → POST /api/v1.0/auth/refresh
   ├── LogoutAsync(serverUrl, access, refresh?) → POST /api/v1.0/auth/logout
@@ -160,11 +160,11 @@ Unauthenticated ──Connect──>> Connecting ──成功──>> Authentica
 - **连接与取消归属**：桌面表单从端点探测开始锁定到认证流程结束，取消探测恢复可操作状态。每次登录有独立会话版本；密码、设备密钥、首次设备设置和配对响应只在该版本仍有效且未取消时发布身份及令牌。迟到的旧响应或失败清理不能覆盖新登录。
 - **窗口生命周期**：每次显示登录窗口建立新的取消范围，用户关闭取消当前连接、探测、密钥确认和隧道测试。登录成功通过 `CloseForDesktop()` 交接，不取消已建立的桌面连接。窗口关闭解除标题语言订阅。SSH 验证在发布端点/密码前检查取消与连接版本；断开使尚未完成的握手失效。排队的桌面切换回调重新核对当前认证/SSH 状态，保存提示结束后再次核对关闭和认证状态。
 - **登出与刷新**：登出先清除本地会话，再等待远端撤销；旧登出完成不影响之后的新会话。刷新成功或 401 拒绝均核对原登录版本；登出期间已发起的刷新若返回后继令牌，撤销请求使用该后继令牌，不能只撤销已被消费的旧令牌。
-- **不 mutate `HttpClient.BaseAddress`**：`RelaxKonOSClient` 每个方法接收 `serverUrl` 构造绝对 URI（`new Uri(new Uri(serverUrl), route.TrimStart('/'))`），避免 typed HttpClient 共享实例并发竞态。
+- **不 mutate `HttpClient.BaseAddress`**：`RelaxKonOsClient` 每个方法接收 `serverUrl` 构造绝对 URI（`new Uri(new Uri(serverUrl), route.TrimStart('/'))`），避免 typed HttpClient 共享实例并发竞态。
 - **登录窗用顶层 `Window`**，不用 `RemoteWindow`（`RemoteWindow` 必须挂在 `DesktopShellView` 的 `PART_WindowHost` Canvas，登录前桌面尚未建立）。
 - **已保存连接**：客户端可保存多组 `Server URL + 用户名`，并可选择通过平台安全存储加密保存密码；登录窗保持可见，用户从下拉列表选择任意已保存项以回填凭据，再明确点击“连接”登录。不会保存 `RefreshToken` 或任何可替代密码的令牌；登出不会删除已保存连接。Linux 即使 Secret Service 暂不可用，也会保留服务器和用户名，只禁用该记录的免密码登录。
 - **回填凭据归属**：手动改变直接登录的端点或账号时解除已保存记录绑定，并清空其回填密码，保留保险箱里的原记录。标准 URI 表示的等价端点保留绑定；未绑定记录的手动密码不会因更正地址而自动删除。SSH 的迟到回填必须同时核对原记录、当前地址和账号。
-- **HTTP 调用经 `IRelaxKonOSClient` 抽象**，业务代码不直接 `new HttpClient`（Architecture.md §4.8）。
+- **HTTP 调用经 `IRelaxKonOsClient` 抽象**，业务代码不直接 `new HttpClient`（Architecture.md §4.8）。
 
 ---
 
@@ -340,12 +340,12 @@ Linux 服务端部署要求系统提供 PAM 运行库（Ubuntu 的 `libpam0g`，
 
 - 启动顺序：先 `LoginWindow`，登录成功后才创建 `MainWindow`。
 - 登录窗口用顶层 `Window`，不用 `RemoteWindow`（RemoteWindow 必须挂在 DesktopShellView 内）。
-- HTTP 调用经 `IRelaxKonOSClient` 抽象，业务代码不直接 `new HttpClient`。
+- HTTP 调用经 `IRelaxKonOsClient` 抽象，业务代码不直接 `new HttpClient`。
 - 凭据验证经 `IIdentityProvider` 抽象，平台差异封装在 Provider 实现。
 - 错误响应解析 `ProblemDetails`，用 `type` 字段做错误码映射（无 Errors 字典）。
 - 未勾选“记住此计算机和用户名”时，不新增本地记录；勾选后保存 `Server URL + 用户名`。只有额外勾选“加密保存密码”时才将密码写入操作系统安全存储；不保存 RefreshToken，且启动后由用户选择目标服务器，避免在多服务器环境中错误地自动连到上一台机器。
 - Server 领域模型与 Protocol DTO 分离，端点处手动 `ToDto()` 映射。
-- 序列化统一用 `RelaxKonOSJsonOptions.Default`（camelCase + 枚举字符串）。
+- 序列化统一用 `RelaxKonOsJsonOptions.Default`（camelCase + 枚举字符串）。
 
 **禁止**：
 

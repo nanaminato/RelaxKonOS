@@ -112,7 +112,7 @@ public static class AppCapabilityEndpoints
         .RequireAuthorization()
         .WithTags("Application capabilities");
 
-        app.MapMethods($"/{RelaxKonOS.Protocol.Common.RelaxKonOSEndpoints.ApiVersionPrefix}/media/{{leaseId}}", ["GET", "HEAD"], async (
+        app.MapMethods($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/media/{{leaseId}}", ["GET", "HEAD"], async (
             string leaseId,
             HttpContext context,
             MediaLeaseFileReader files,

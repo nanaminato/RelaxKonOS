@@ -8,12 +8,12 @@ namespace RelaxKonOS.Server.Installations;
 public sealed class InstallationCoordinator(InstallationOperationStore store, IEnumerable<IInstallationService> services,
     IHostApplicationLifetime lifetime) : IHostedService
 {
-    private readonly InstallationOperationStore operationStore = store;
-    private readonly Dictionary<InstallationServiceId, IInstallationService> registry = services.ToDictionary(x => x.Id);
-    private readonly object gate = new();
-    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> cancellations = new();
-    private readonly ConcurrentDictionary<Guid, Task> running = new();
-    private bool ready;
+    private readonly InstallationOperationStore _operationStore = store;
+    private readonly Dictionary<InstallationServiceId, IInstallationService> _registry = services.ToDictionary(x => x.Id);
+    private readonly object _gate = new();
+    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _cancellations = new();
+    private readonly ConcurrentDictionary<Guid, Task> _running = new();
+    private bool _ready;
 
     public InstallationOperationDto Start(InstallationServiceId service, InstallationOperationKind kind, JsonElement options, string actor, string key) =>
         StartCore(service, kind, options, actor, key, null);
@@ -26,7 +26,7 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
     {
         if (string.IsNullOrWhiteSpace(key) || key.Length > 128 || key.Any(c => c < 33 || c > 126))
             throw new InstallationException(InstallationProblemCodes.IdempotencyRequired, 400);
-        if (!registry.TryGetValue(service, out var domain)) throw new InstallationException(InstallationProblemCodes.NotSupported, 400);
+        if (!_registry.TryGetValue(service, out var domain)) throw new InstallationException(InstallationProblemCodes.NotSupported, 400);
         object request;
         try { request = domain.Validate(kind, options, key); }
         catch (Exception error) when (error is JsonException or InvalidOperationException or NotSupportedException)
@@ -35,9 +35,9 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
         }
         // Hash the canonical typed request, not property ordering or arbitrary client JSON.
         var fingerprint = InstallationOperationStore.Reference(JsonSerializer.Serialize(request, request.GetType()));
-        lock (gate)
+        lock (_gate)
         {
-            if (!ready || lifetime.ApplicationStopping.IsCancellationRequested)
+            if (!_ready || lifetime.ApplicationStopping.IsCancellationRequested)
                 throw new InstallationException(InstallationProblemCodes.StoreUnavailable, 503);
             var existing = FindValidated(service, kind, actor, key, fingerprint);
             if (existing is not null)
@@ -46,23 +46,23 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
                 return existing.Operation;
             }
             binding?.ValidateAcceptance();
-            var entry = operationStore.Create(service, kind, actor, key, fingerprint, domain.Resources, out var created, binding?.Owner);
+            var entry = _operationStore.Create(service, kind, actor, key, fingerprint, domain.Resources, out var created, binding?.Owner);
             if (created)
             {
                 var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
-                cancellations[entry.Operation.OperationId] = cancellation;
-                running[entry.Operation.OperationId] = Task.Run(() => RunAsync(entry.Operation, domain, request, actor, cancellation, binding));
+                _cancellations[entry.Operation.OperationId] = cancellation;
+                _running[entry.Operation.OperationId] = Task.Run(() => RunAsync(entry.Operation, domain, request, actor, cancellation, binding));
             }
             return entry.Operation;
         }
     }
 
-    public InstallationEntry? Get(Guid id) => operationStore.Read().FirstOrDefault(x => x.Operation.OperationId == id);
+    public InstallationEntry? Get(Guid id) => _operationStore.Read().FirstOrDefault(x => x.Operation.OperationId == id);
     /// <summary>Serializes no-acceptance closure with domain admission. The callback only writes the task journal.</summary>
     internal bool TryCloseUnacceptedTask(InstallationTaskOwner owner, InstallationOperationKind kind, JsonElement options,
         string actor, string key, Action closeJournal)
     {
-        lock (gate)
+        lock (_gate)
         {
             var existing = FindByKey(InstallationServiceId.SingBox, kind, options, actor, key);
             if (existing is not null)
@@ -79,7 +79,7 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
     {
         if (string.IsNullOrWhiteSpace(key) || key.Length > 128 || key.Any(c => c < 33 || c > 126))
             throw new InstallationException(InstallationProblemCodes.IdempotencyRequired, 400);
-        if (!registry.TryGetValue(service, out var domain)) throw new InstallationException(InstallationProblemCodes.NotSupported, 400);
+        if (!_registry.TryGetValue(service, out var domain)) throw new InstallationException(InstallationProblemCodes.NotSupported, 400);
         object request;
         try { request = domain.Validate(kind, options, key); }
         catch (Exception error) when (error is JsonException or InvalidOperationException or NotSupportedException)
@@ -91,13 +91,13 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
     {
         var actorReference = InstallationOperationStore.Reference(actor);
         var keyReference = InstallationOperationStore.Reference(actorReference + "\n" + key);
-        var entry = operationStore.Read().SingleOrDefault(item => item.IdempotencyReference == keyReference);
+        var entry = _operationStore.Read().SingleOrDefault(item => item.IdempotencyReference == keyReference);
         if (entry is not null && (entry.ActorReference != actorReference || entry.Operation.Service != service
             || entry.Operation.Kind != kind || entry.RequestReference != fingerprint))
             throw new InstallationException(InstallationProblemCodes.IdempotencyConflict);
         return entry;
     }
-    public InstallationEntry? GetActive(InstallationServiceId service, string actor, bool administrator) => operationStore.Read()
+    public InstallationEntry? GetActive(InstallationServiceId service, string actor, bool administrator) => _operationStore.Read()
         .Where(x => x.Operation.Service == service && InstallationOperationStore.Active(x.Operation)
             && (administrator || x.ActorReference == InstallationOperationStore.Reference(actor)))
         .OrderByDescending(x => x.Operation.CreatedAt).FirstOrDefault();
@@ -111,23 +111,23 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
         InstallationOperationDto operation;
         CancellationTokenSource source;
         IInstallationService domain;
-        lock (gate)
+        lock (_gate)
         {
             operation = Get(id)?.Operation ?? throw new InstallationException("installation.not_found", 404);
             if (!InstallationOperationStore.Active(operation)) return operation;
-            domain = registry[operation.Service];
-            if (!operation.Cancellable || !domain.Cancel(operation) || !cancellations.TryGetValue(id, out var active))
+            domain = _registry[operation.Service];
+            if (!operation.Cancellable || !domain.Cancel(operation) || !_cancellations.TryGetValue(id, out var active))
                 throw new InstallationException(InstallationProblemCodes.NotCancellable);
             source = active;
             // Withdraw the offer first so a second request cannot race the delivery below.
-            operation = operationStore.Update(id, x => x with { Cancellable = false }, "cancel-requested");
+            operation = _operationStore.Update(id, x => x with { Cancellable = false }, "cancel-requested");
         }
         if (!domain.CooperativeCancel) { source.Cancel(); return operation; }
         try { await domain.RequestCancelAsync(operation, ct); }
         catch (InstallationException)
         {
             // The request never reached the transaction, so the offer stays open instead of silently vanishing.
-            lock (gate) { operationStore.Update(id, x => x with { Cancellable = true }, "cancel-undelivered"); }
+            lock (_gate) { _operationStore.Update(id, x => x with { Cancellable = true }, "cancel-undelivered"); }
             throw;
         }
         return operation;
@@ -140,7 +140,7 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
         try
         {
             cancellation.Token.ThrowIfCancellationRequested();
-            operationStore.Update(id, x => x with { State = InstallationOperationState.Running, Stage = InstallationStage.Preflight,
+            _operationStore.Update(id, x => x with { State = InstallationOperationState.Running, Stage = InstallationStage.Preflight,
                 StartedAt = DateTimeOffset.UtcNow }, "started");
             IInstallationProgress progress = new Reporter(this, id, cancellation.Token);
             if (binding is not null) progress = binding.Attach(progress);
@@ -160,8 +160,8 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
         finally
         {
             InstallationExecutionContext.Progress.Value = null;
-            lock (gate) { cancellations.TryRemove(id, out _); cancellation.Dispose(); }
-            running.TryRemove(id, out _);
+            lock (_gate) { _cancellations.TryRemove(id, out _); cancellation.Dispose(); }
+            _running.TryRemove(id, out _);
         }
     }
 
@@ -169,7 +169,7 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
     {
         try
         {
-            operationStore.Update(id, x => x with { State = state, Stage = state switch
+            _operationStore.Update(id, x => x with { State = state, Stage = state switch
             {
                 InstallationOperationState.Succeeded => InstallationStage.Completed,
                 InstallationOperationState.Cancelled => InstallationStage.Cancelled,
@@ -183,7 +183,7 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         InstallationEntry[] entries;
-        try { entries = operationStore.Read(); }
+        try { entries = _operationStore.Read(); }
         catch (InstallationException) { return; }
         foreach (var entry in entries.Where(x => InstallationOperationStore.Active(x.Operation)))
         {
@@ -193,7 +193,7 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
             {
                 try
                 {
-                    recovery = registry.TryGetValue(entry.Operation.Service, out var domain)
+                    recovery = _registry.TryGetValue(entry.Operation.Service, out var domain)
                         ? await domain.RecoverAsync(entry.Operation, cancellationToken)
                         : new InstallationRecovery(InstallationOperationState.Failed, InstallationProblemCodes.RecoveryUnknown);
                 }
@@ -204,13 +204,13 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
                 recovery = new InstallationRecovery(InstallationOperationState.Failed, InstallationProblemCodes.RecoveryUnknown);
             Complete(entry.Operation.OperationId, recovery.State, recovery.ProblemCode, "recovered");
         }
-        lock (gate) ready = true;
+        lock (_gate) _ready = true;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        lock (gate) ready = false;
-        try { await Task.WhenAll(running.Values).WaitAsync(cancellationToken); }
+        lock (_gate) _ready = false;
+        try { await Task.WhenAll(_running.Values).WaitAsync(cancellationToken); }
         catch (OperationCanceledException) { }
     }
 
@@ -219,10 +219,10 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
         public Guid OperationId => id;
         public Task ReportAsync(InstallationProgress progress, CancellationToken cancellationToken = default)
         {
-            lock (owner.gate)
+            lock (owner._gate)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                owner.operationStore.Update(id, x => x with { Stage = progress.Stage, Progress = progress.Progress,
+                owner._operationStore.Update(id, x => x with { Stage = progress.Stage, Progress = progress.Progress,
                     Cancellable = progress.Cancellable && !workerToken.IsCancellationRequested }, "stage");
             }
             return Task.CompletedTask;

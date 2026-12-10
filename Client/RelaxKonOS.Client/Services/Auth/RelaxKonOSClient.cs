@@ -6,22 +6,22 @@ using RelaxKonOS.Protocol.Identity;
 
 namespace RelaxKonOS.Client.Services.Auth;
 
-/// <summary>IRelaxKonOSClient 的 typed HttpClient 实现。
+/// <summary>IRelaxKonOsClient 的 typed HttpClient 实现。
 /// 不 mutate HttpClient.BaseAddress，每个方法用 serverUrl 构造绝对 URI（避免共享实例并发竞态）。
-/// 序列化/反序列化统一用 RelaxKonOSJsonOptions.Default；失败读 ProblemDetails 抛 RelaxKonOSAuthException。</summary>
-public sealed class RelaxKonOSClient : IRelaxKonOSClient
+/// 序列化/反序列化统一用 RelaxKonOsJsonOptions.Default；失败读 ProblemDetails 抛 RelaxKonOsAuthException。</summary>
+public sealed class RelaxKonOsClient : IRelaxKonOsClient
 {
     private readonly HttpClient _http;
 
-    public RelaxKonOSClient(HttpClient http) => _http = http;
+    public RelaxKonOsClient(HttpClient http) => _http = http;
 
     public async Task<LoginResponse> LoginAsync(string serverUrl, LoginRequest request, CancellationToken ct = default)
     {
         using var resp = await _http.PostAsJsonAsync(
-            BuildUri(serverUrl, AuthApiRoutes.Login), request, RelaxKonOSJsonOptions.Default, ct);
+            BuildUri(serverUrl, AuthApiRoutes.Login), request, RelaxKonOsJsonOptions.Default, ct);
         await EnsureSuccessAsync(resp, ct);
-        return await resp.Content.ReadFromJsonAsync<LoginResponse>(RelaxKonOSJsonOptions.Default, ct)
-            ?? throw new RelaxKonOSAuthException(NoBodyProblem());
+        return await resp.Content.ReadFromJsonAsync<LoginResponse>(RelaxKonOsJsonOptions.Default, ct)
+            ?? throw new RelaxKonOsAuthException(NoBodyProblem());
     }
 
     public async Task<LoginResponse> BootstrapWindowsOwnerDeviceAsync(string serverUrl, OwnerDeviceBootstrapRequest request,
@@ -40,30 +40,30 @@ public sealed class RelaxKonOSClient : IRelaxKonOSClient
         };
         using var client = new HttpClient(ServerCertificateTrust.Shared.Configure(handler));
         using var response = await client.PostAsJsonAsync(BuildUri(serverUrl, OwnerDeviceKeyApiRoutes.LocalBootstrap), request,
-            RelaxKonOSJsonOptions.Default, ct);
+            RelaxKonOsJsonOptions.Default, ct);
         await EnsureSuccessAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<LoginResponse>(RelaxKonOSJsonOptions.Default, ct)
-            ?? throw new RelaxKonOSAuthException(NoBodyProblem());
+        return await response.Content.ReadFromJsonAsync<LoginResponse>(RelaxKonOsJsonOptions.Default, ct)
+            ?? throw new RelaxKonOsAuthException(NoBodyProblem());
     }
 
     public async Task<OwnerDeviceChallenge> CreateOwnerDeviceChallengeAsync(string serverUrl, OwnerDeviceChallengeRequest request,
         CancellationToken ct = default)
     {
         using var response = await _http.PostAsJsonAsync(BuildUri(serverUrl, OwnerDeviceKeyApiRoutes.Challenge), request,
-            RelaxKonOSJsonOptions.Default, ct);
+            RelaxKonOsJsonOptions.Default, ct);
         await EnsureSuccessAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<OwnerDeviceChallenge>(RelaxKonOSJsonOptions.Default, ct)
-            ?? throw new RelaxKonOSAuthException(NoBodyProblem());
+        return await response.Content.ReadFromJsonAsync<OwnerDeviceChallenge>(RelaxKonOsJsonOptions.Default, ct)
+            ?? throw new RelaxKonOsAuthException(NoBodyProblem());
     }
 
     public async Task<LoginResponse> SignInWithOwnerDeviceAsync(string serverUrl, OwnerDeviceSignInRequest request,
         CancellationToken ct = default)
     {
         using var response = await _http.PostAsJsonAsync(BuildUri(serverUrl, OwnerDeviceKeyApiRoutes.SignIn), request,
-            RelaxKonOSJsonOptions.Default, ct);
+            RelaxKonOsJsonOptions.Default, ct);
         await EnsureSuccessAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<LoginResponse>(RelaxKonOSJsonOptions.Default, ct)
-            ?? throw new RelaxKonOSAuthException(NoBodyProblem());
+        return await response.Content.ReadFromJsonAsync<LoginResponse>(RelaxKonOsJsonOptions.Default, ct)
+            ?? throw new RelaxKonOsAuthException(NoBodyProblem());
     }
 
     public async Task<OwnerDeviceInvitation> CreateOwnerDeviceInvitationAsync(string serverUrl, string accessToken,
@@ -72,32 +72,32 @@ public sealed class RelaxKonOSClient : IRelaxKonOSClient
         using var request = new HttpRequestMessage(HttpMethod.Post, BuildUri(serverUrl, OwnerDeviceKeyApiRoutes.Invitations))
         {
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", accessToken) },
-            Content = JsonContent.Create(new OwnerDeviceInvitationRequest(), options: RelaxKonOSJsonOptions.Default),
+            Content = JsonContent.Create(new OwnerDeviceInvitationRequest(), options: RelaxKonOsJsonOptions.Default),
         };
         using var response = await _http.SendAsync(request, ct);
         await EnsureSuccessAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<OwnerDeviceInvitation>(RelaxKonOSJsonOptions.Default, ct)
-            ?? throw new RelaxKonOSAuthException(NoBodyProblem());
+        return await response.Content.ReadFromJsonAsync<OwnerDeviceInvitation>(RelaxKonOsJsonOptions.Default, ct)
+            ?? throw new RelaxKonOsAuthException(NoBodyProblem());
     }
 
     public async Task<OwnerDeviceDto> AcceptOwnerDeviceInvitationAsync(string serverUrl, OwnerDeviceAcceptInvitationRequest request,
         CancellationToken ct = default)
     {
         using var response = await _http.PostAsJsonAsync(BuildUri(serverUrl, OwnerDeviceKeyApiRoutes.AcceptInvitation), request,
-            RelaxKonOSJsonOptions.Default, ct);
+            RelaxKonOsJsonOptions.Default, ct);
         await EnsureSuccessAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<OwnerDeviceDto>(RelaxKonOSJsonOptions.Default, ct)
-            ?? throw new RelaxKonOSAuthException(NoBodyProblem());
+        return await response.Content.ReadFromJsonAsync<OwnerDeviceDto>(RelaxKonOsJsonOptions.Default, ct)
+            ?? throw new RelaxKonOsAuthException(NoBodyProblem());
     }
 
     public async Task<RefreshTokenResponse> RefreshAsync(string serverUrl, string refreshToken, CancellationToken ct = default)
     {
         using var resp = await _http.PostAsJsonAsync(
             BuildUri(serverUrl, AuthApiRoutes.Refresh),
-            new RefreshTokenRequest(refreshToken), RelaxKonOSJsonOptions.Default, ct);
+            new RefreshTokenRequest(refreshToken), RelaxKonOsJsonOptions.Default, ct);
         await EnsureSuccessAsync(resp, ct);
-        return await resp.Content.ReadFromJsonAsync<RefreshTokenResponse>(RelaxKonOSJsonOptions.Default, ct)
-            ?? throw new RelaxKonOSAuthException(NoBodyProblem());
+        return await resp.Content.ReadFromJsonAsync<RefreshTokenResponse>(RelaxKonOsJsonOptions.Default, ct)
+            ?? throw new RelaxKonOsAuthException(NoBodyProblem());
     }
 
     public async Task LogoutAsync(string serverUrl, string accessToken, string? refreshToken, CancellationToken ct = default)
@@ -105,7 +105,7 @@ public sealed class RelaxKonOSClient : IRelaxKonOSClient
         using var req = new HttpRequestMessage(HttpMethod.Post, BuildUri(serverUrl, AuthApiRoutes.Logout))
         {
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", accessToken) },
-            Content = JsonContent.Create(new LogoutRequest(refreshToken), options: RelaxKonOSJsonOptions.Default),
+            Content = JsonContent.Create(new LogoutRequest(refreshToken), options: RelaxKonOsJsonOptions.Default),
         };
         using var resp = await _http.SendAsync(req, ct);
         await EnsureSuccessAsync(resp, ct);
@@ -119,8 +119,8 @@ public sealed class RelaxKonOSClient : IRelaxKonOSClient
         };
         using var resp = await _http.SendAsync(req, ct);
         await EnsureSuccessAsync(resp, ct);
-        return await resp.Content.ReadFromJsonAsync<UserDto>(RelaxKonOSJsonOptions.Default, ct)
-            ?? throw new RelaxKonOSAuthException(NoBodyProblem());
+        return await resp.Content.ReadFromJsonAsync<UserDto>(RelaxKonOsJsonOptions.Default, ct)
+            ?? throw new RelaxKonOsAuthException(NoBodyProblem());
     }
 
     public async Task<IReadOnlyList<ServerModuleDto>> GetServerModulesAsync(string serverUrl, string accessToken,
@@ -132,8 +132,8 @@ public sealed class RelaxKonOSClient : IRelaxKonOSClient
         };
         using var resp = await _http.SendAsync(req, ct);
         await EnsureSuccessAsync(resp, ct);
-        return await resp.Content.ReadFromJsonAsync<List<ServerModuleDto>>(RelaxKonOSJsonOptions.Default, ct)
-            ?? throw new RelaxKonOSAuthException(NoBodyProblem());
+        return await resp.Content.ReadFromJsonAsync<List<ServerModuleDto>>(RelaxKonOsJsonOptions.Default, ct)
+            ?? throw new RelaxKonOsAuthException(NoBodyProblem());
     }
 
     private static Uri BuildUri(string serverUrl, string route)
@@ -147,14 +147,14 @@ public sealed class RelaxKonOSClient : IRelaxKonOSClient
         if (resp.IsSuccessStatusCode) return;
 
         ProblemDetails? problem = null;
-        try { problem = await resp.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default, ct); }
+        try { problem = await resp.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, ct); }
         catch { /* 非 JSON 错误体，回退到通用错误 */ }
 
         throw problem is null
-            ? new RelaxKonOSAuthException(new ProblemDetails(
+            ? new RelaxKonOsAuthException(new ProblemDetails(
                 "https://relaxkonos.app/problems/http-error", $"HTTP {(int)resp.StatusCode}",
                 (int)resp.StatusCode, resp.ReasonPhrase, null))
-            : new RelaxKonOSAuthException(problem);
+            : new RelaxKonOsAuthException(problem);
     }
 
     private static ProblemDetails NoBodyProblem()

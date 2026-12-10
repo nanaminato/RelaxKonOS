@@ -30,15 +30,15 @@ public sealed class RemoteFirewallClient(HttpClient http, IAuthSession session, 
             throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
         using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')))
         {
-            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default),
+            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
         using var response = await http.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
-        var result = await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, cancellationToken)
+        var result = await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
         if (result is FirewallOperationResult { Success: false, ProblemCode: "firewall.elevation_required" })
-            throw new RelaxKonOSAuthException(new ProblemDetails("https://relaxkonos.app/problems/elevation-required", "Elevation", 403, null, null));
+            throw new RelaxKonOsAuthException(new ProblemDetails("https://relaxkonos.app/problems/elevation-required", "Elevation", 403, null, null));
         return result;
     }
 }

@@ -37,7 +37,7 @@ public static class WorkspaceConfigurationRegistry
         {
             try
             {
-                var value = JsonSerializer.Deserialize<T>(entry.ValueJson, RelaxKonOSJsonOptions.Default);
+                var value = JsonSerializer.Deserialize<T>(entry.ValueJson, RelaxKonOsJsonOptions.Default);
                 if (value is not null) return value;
             }
             catch (JsonException) { }
@@ -52,7 +52,7 @@ public static class WorkspaceConfigurationRegistry
         {
             UserId = workspace.UserId, Scope = RegistryScope.Workspace, ScopeId = workspace.Id,
             Path = path, Name = DefaultValueName, ValueType = RegistryValueType.Json,
-            ValueJson = JsonSerializer.Serialize(value, RelaxKonOSJsonOptions.Default),
+            ValueJson = JsonSerializer.Serialize(value, RelaxKonOsJsonOptions.Default),
             DesiredUpdatedAt = DateTimeOffset.UtcNow, DesiredUpdatedBy = updatedBy,
         });
     }
@@ -63,7 +63,7 @@ public static class WorkspaceConfigurationRegistry
         {
             UserId = workspace.UserId, Scope = RegistryScope.Workspace, ScopeId = workspace.Id,
             Path = path, Name = DefaultValueName, ValueType = RegistryValueType.Json,
-            ValueJson = JsonSerializer.Serialize(value, RelaxKonOSJsonOptions.Default),
+            ValueJson = JsonSerializer.Serialize(value, RelaxKonOsJsonOptions.Default),
             DesiredUpdatedAt = DateTimeOffset.UtcNow, DesiredUpdatedBy = updatedBy,
         }, 0);
     }

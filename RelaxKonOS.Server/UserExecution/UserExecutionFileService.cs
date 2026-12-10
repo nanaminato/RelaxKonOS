@@ -167,7 +167,7 @@ public sealed class UserExecutionFileService(LocalFileService direct, IUserExecu
                     newName, fileName, overwrite, content, unixMode, offset, expectedBytes, recursive);
         }
         Throw(result);
-        try { return JsonSerializer.Deserialize<T>(Convert.FromBase64String(result.OutputBase64!), RelaxKonOSJsonOptions.Default)!; }
+        try { return JsonSerializer.Deserialize<T>(Convert.FromBase64String(result.OutputBase64!), RelaxKonOsJsonOptions.Default)!; }
         catch (Exception exception) when (exception is FormatException or JsonException)
         { throw new InvalidOperationException("User-execution Helper returned an invalid result."); }
     }

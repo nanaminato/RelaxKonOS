@@ -9,7 +9,7 @@ public static class CloudStorageApi
     public const string ProviderUnavailable = "cloud-storage-provider-unavailable";
     public const string CredentialsRejectedProblem = "https://relaxkonos.app/problems/" + CredentialsRejected;
     public const string ModuleId = "cloud-storage";
-    public const string Route = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-hosts/" + ModuleId + "/cloud";
+    public const string Route = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-hosts/" + ModuleId + "/cloud";
 }
 
 public sealed record CloudConnectionRequest(string Name, string Protocol, string Endpoint, string? Region,

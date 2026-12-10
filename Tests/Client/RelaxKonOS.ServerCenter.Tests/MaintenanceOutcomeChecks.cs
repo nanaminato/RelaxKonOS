@@ -101,7 +101,7 @@ sealed class MaintenanceTransport(string scenario, string installationId, List<S
             failed ? "no System Mode uninstall engine is available on this host" : null,
             false, time, time, result, snapshot, probe);
         return Task.FromResult(new ServerCenterSshCommandResult(0,
-            JsonSerializer.Serialize(receipt, RelaxKonOSJsonOptions.Default), ""));
+            JsonSerializer.Serialize(receipt, RelaxKonOsJsonOptions.Default), ""));
     }
 
     public Task<ServerCenterSshCommandResult> RunWithInputAsync(string command, string? inputLine,
@@ -110,7 +110,7 @@ sealed class MaintenanceTransport(string scenario, string installationId, List<S
     {
         if (!remotePath.EndsWith("/request.json")) return;
         var request = await JsonSerializer.DeserializeAsync<ServerDeploymentRequest>(content,
-            RelaxKonOSJsonOptions.Default, cancellationToken);
+            RelaxKonOsJsonOptions.Default, cancellationToken);
         _requests[request!.OperationId] = request;
         requests.Add(request);
         if (scenario == "removed-unsupported" && request.Kind == ServerDeploymentKind.Uninstall &&

@@ -47,7 +47,7 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
             Text("webservers.integration.confirmation.message"), Text("webservers.integration.confirmation.confirm"));
         model.OpenFileBrowserAtPathAsync = path =>
         {
-            if (!context.Activations.Activate(RelaxKonOSActivationUris.ExplorerPath(path)).IsAccepted)
+            if (!context.Activations.Activate(RelaxKonOsActivationUris.ExplorerPath(path)).IsAccepted)
                 model.SiteStatusText = Text("webservers.site.file_browser_failed");
             return Task.CompletedTask;
         };

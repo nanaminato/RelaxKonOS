@@ -20,7 +20,7 @@ public static class ServerDeploymentRecordReader
         ServerDeploymentOperationDto? record;
         try
         {
-            record = JsonSerializer.Deserialize<ServerDeploymentOperationDto>(json, RelaxKonOSJsonOptions.Default);
+            record = JsonSerializer.Deserialize<ServerDeploymentOperationDto>(json, RelaxKonOsJsonOptions.Default);
         }
         catch (JsonException error)
         {
@@ -76,7 +76,7 @@ public static class ServerDeploymentRecordReader
             ServerDeploymentEventDto? current;
             try
             {
-                current = JsonSerializer.Deserialize<ServerDeploymentEventDto>(line, RelaxKonOSJsonOptions.Default);
+                current = JsonSerializer.Deserialize<ServerDeploymentEventDto>(line, RelaxKonOsJsonOptions.Default);
             }
             catch (JsonException error)
             {

@@ -9,9 +9,9 @@ public sealed class ShortcutStore
 
     public ShortcutStore(VirtualSystemDrive drive) => _drive = drive;
 
-    public async Task<IReadOnlyList<RelaxKonOSShortcut>> ListAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<RelaxKonOsShortcut>> ListAsync(CancellationToken cancellationToken = default)
     {
-        var links = new List<RelaxKonOSShortcut>();
+        var links = new List<RelaxKonOsShortcut>();
         string[] files;
         try
         {
@@ -28,8 +28,8 @@ public sealed class ShortcutStore
         {
             try
             {
-                var shortcut = await _drive.ReadJsonAsync<RelaxKonOSShortcut>(file, cancellationToken);
-                if (RelaxKonOSShortcutValidator.Validate(shortcut).IsValid)
+                var shortcut = await _drive.ReadJsonAsync<RelaxKonOsShortcut>(file, cancellationToken);
+                if (RelaxKonOsShortcutValidator.Validate(shortcut).IsValid)
                     links.Add(shortcut);
             }
             catch (VirtualSystemDriveException) { }
@@ -39,9 +39,9 @@ public sealed class ShortcutStore
         return links.OrderBy(link => link.DisplayName, StringComparer.Ordinal).ToArray();
     }
 
-    public async Task<RelaxKonOSShortcut> CreateAsync(RelaxKonOSShortcut shortcut, CancellationToken cancellationToken = default)
+    public async Task<RelaxKonOsShortcut> CreateAsync(RelaxKonOsShortcut shortcut, CancellationToken cancellationToken = default)
     {
-        if (!RelaxKonOSShortcutValidator.Validate(shortcut).IsValid)
+        if (!RelaxKonOsShortcutValidator.Validate(shortcut).IsValid)
             throw new VirtualSystemDriveException(VirtualSystemDriveProblemCode.ShortcutInvalid);
         var normalized = shortcut with { Id = shortcut.Id.ToLowerInvariant() };
         await _drive.WriteJsonAtomicallyAsync(PathFor(normalized.Id), normalized, cancellationToken);
@@ -67,7 +67,7 @@ public sealed class ShortcutStore
     private async Task RenameCoreAsync(string id, string displayName, CancellationToken cancellationToken)
     {
         var path = PathFor(id);
-        var existing = await _drive.ReadJsonAsync<RelaxKonOSShortcut>(path, cancellationToken);
+        var existing = await _drive.ReadJsonAsync<RelaxKonOsShortcut>(path, cancellationToken);
         await CreateAsync(existing with { DisplayName = displayName }, cancellationToken);
     }
 

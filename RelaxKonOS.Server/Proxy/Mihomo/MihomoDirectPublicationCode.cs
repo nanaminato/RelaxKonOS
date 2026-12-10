@@ -10,7 +10,7 @@ internal sealed class MihomoDirectPublicationCode(ProxyExecutionCodeGate.Lease c
     private static readonly DirectPublicationProblems Problems = new(ProxyProblemCodes.RecoveryRequired, ProxyProblemCodes.ConfigApplyFailed,
         ProxyProblemCodes.ControllerUnavailable, ProxyProblemCodes.PrivilegedOperationUnavailable, ProxyProblemCodes.SystemProxyConflict);
 
-    private IMihomoDirectPublicationExecutor? execution = executor;
+    private IMihomoDirectPublicationExecutor? _execution = executor;
 
     internal static MihomoDirectPublicationCode Acquire(ProxyExecutionCodeGate gate)
     {
@@ -27,7 +27,7 @@ internal sealed class MihomoDirectPublicationCode(ProxyExecutionCodeGate.Lease c
     }
 
     private IMihomoDirectPublicationExecutor Execution =>
-        execution ?? throw new ObjectDisposedException(nameof(MihomoDirectPublicationCode));
+        _execution ?? throw new ObjectDisposedException(nameof(MihomoDirectPublicationCode));
 
     internal Task<string?> PublishProfileAsync(DirectProfileExecution operation) =>
         RunAsync(() => Execution.PublishProfileAsync(operation, Problems));
@@ -37,7 +37,7 @@ internal sealed class MihomoDirectPublicationCode(ProxyExecutionCodeGate.Lease c
 
     public void Dispose()
     {
-        execution = null;
+        _execution = null;
         code.Dispose();
     }
 

@@ -29,8 +29,8 @@ public sealed record MySqlState(bool Supported, long Revision, bool Installed, G
 
 public static class MySqlRoutes
 {
-    public const string Credentials = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/databases/mysql/credentials";
-    public const string State = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/databases/mysql";
+    public const string Credentials = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/databases/mysql/credentials";
+    public const string State = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/databases/mysql";
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<MySqlGrant>))]

@@ -122,7 +122,7 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
         using var response = await http.SendAsync(request, cancellationToken);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
         await ThrowIfProblemAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken);
     }
 
     private async Task<T> SendAsync<T>(HttpMethod method, string route, HttpContent? body, string? idempotencyKey, CancellationToken cancellationToken)
@@ -140,12 +140,12 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
         }
         using var response = await http.SendAsync(request, cancellationToken);
         await ThrowIfProblemAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, cancellationToken)
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException(LocalizedText.Get("application_deployments.error.empty_response"));
     }
 
     private Task<T> SendAsync<T>(HttpMethod method, string route, object body, string? idempotencyKey, CancellationToken cancellationToken) =>
-        SendAsync<T>(method, route, JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default), idempotencyKey, cancellationToken);
+        SendAsync<T>(method, route, JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default), idempotencyKey, cancellationToken);
 
     private HttpRequestMessage CreateRequest(HttpMethod method, string route, string? idempotencyKey = null)
     {
@@ -181,7 +181,7 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
     {
         try
         {
-            var problem = await response.Content.ReadFromJsonAsync<DeploymentProblemDetails>(RelaxKonOSJsonOptions.Default, cancellationToken);
+            var problem = await response.Content.ReadFromJsonAsync<DeploymentProblemDetails>(RelaxKonOsJsonOptions.Default, cancellationToken);
             if (!string.IsNullOrWhiteSpace(problem?.ProblemCode)) return problem.ProblemCode;
             return string.IsNullOrWhiteSpace(problem?.Title) ? null : problem.Title;
         }

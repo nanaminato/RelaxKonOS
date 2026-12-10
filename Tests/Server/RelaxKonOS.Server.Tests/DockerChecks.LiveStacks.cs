@@ -381,7 +381,7 @@ internal static async Task VerifyLiveHttpDisconnectAsync(string ledgerDirectory,
             "The operation must persist its terminal receipt before releasing work.");
         using var replayRequest = StopRequest();
         using var replayResponse = await client.SendAsync(replayRequest, ct);
-        var replay = await replayResponse.Content.ReadFromJsonAsync<DockerStackOperationDto>(RelaxKonOSJsonOptions.Default, ct);
+        var replay = await replayResponse.Content.ReadFromJsonAsync<DockerStackOperationDto>(RelaxKonOsJsonOptions.Default, ct);
         TestAssert.Assert(replayResponse.StatusCode == HttpStatusCode.Accepted && replay?.OperationId == running.OperationId
             && replay.State == durable!.State, "HTTP retry must return the original terminal receipt.");
         Console.WriteLine($"PASS DOCKER LIVE HTTP DISCONNECT: operation={running.OperationId}; state={durable!.State}; production work and response leases drained");

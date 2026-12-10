@@ -123,8 +123,8 @@ internal static class ServerPipeline
         // Module-owned routes, HostedServices and Hubs come from the same frozen startup snapshot;
         // a disabled module leaves nothing behind here.
         app.Services.GetRequiredService<ServerModules>().MapEndpoints(app, moduleContext);
-        app.MapHub<GuardianLogsHub>(RelaxKonOSEndpoints.GuardianLogsHubPath, options => options.CloseOnAuthenticationExpiration = true);
-        app.MapHub<SettingsChangesHub>(RelaxKonOSEndpoints.SettingsChangesHubPath, options => options.CloseOnAuthenticationExpiration = true);
+        app.MapHub<GuardianLogsHub>(RelaxKonOsEndpoints.GuardianLogsHubPath, options => options.CloseOnAuthenticationExpiration = true);
+        app.MapHub<SettingsChangesHub>(RelaxKonOsEndpoints.SettingsChangesHubPath, options => options.CloseOnAuthenticationExpiration = true);
         if (eventAlertsOptions.Enabled)
             app.MapHub<RelaxKonOS.Server.Hubs.EventAlertsHub>("/hubs/event-alerts", options => options.CloseOnAuthenticationExpiration = true);
     }

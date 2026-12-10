@@ -127,7 +127,7 @@ public sealed class HostTargetStore : IHostTargetStore
         {
             await using var stream = File.OpenRead(_filePath);
             var payload = await JsonSerializer
-                .DeserializeAsync<HostTargetCollection>(stream, RelaxKonOSJsonOptions.Default, cancellationToken)
+                .DeserializeAsync<HostTargetCollection>(stream, RelaxKonOsJsonOptions.Default, cancellationToken)
                 .ConfigureAwait(false);
             return payload is { SchemaVersion: CurrentSchemaVersion, Targets: not null }
                 ? payload.Targets
@@ -153,7 +153,7 @@ public sealed class HostTargetStore : IHostTargetStore
         var temporary = _filePath + ".tmp";
         await using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
             await JsonSerializer.SerializeAsync(
-                stream, new HostTargetCollection(CurrentSchemaVersion, [.. targets]), RelaxKonOSJsonOptions.Default, cancellationToken)
+                stream, new HostTargetCollection(CurrentSchemaVersion, [.. targets]), RelaxKonOsJsonOptions.Default, cancellationToken)
                 .ConfigureAwait(false);
         File.Move(temporary, _filePath, overwrite: true);
     }

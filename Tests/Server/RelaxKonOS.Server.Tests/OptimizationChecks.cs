@@ -56,8 +56,8 @@ internal static class OptimizationChecks
         foreach (var entry in memory.ListBookmarks(user, 0, 500))
             TestAssert.True(memory.DeleteBookmark(user, entry.Id), "Every remaining URL index has a deletable ID after mixed writes");
 
-        var options = new DbContextOptionsBuilder<RelaxKonOSDbContext>().UseSqlite($"Data Source={Path.Combine(root, "browser.db")}").Options;
-        using var db = new RelaxKonOSDbContext(options);
+        var options = new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite($"Data Source={Path.Combine(root, "browser.db")}").Options;
+        using var db = new RelaxKonOsDbContext(options);
         db.Database.EnsureCreated();
         var sqlite = new SqliteBrowserRepository(db);
         VerifyOwnership(sqlite);

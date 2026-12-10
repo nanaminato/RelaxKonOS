@@ -11,13 +11,13 @@ namespace RelaxKonOS.Server.Databases;
 /// Neither ordinary state nor operation/audit ledgers contain passwords. There is no reveal HTTP endpoint.</summary>
 internal sealed class DatabaseCredentialStore(string root, IDataProtector protector)
 {
-    private readonly object gate = new();
+    private readonly object _gate = new();
     private sealed record Entry(Guid Reference, Guid Instance, string Actor, string ProtectedValue);
     public PostgreSqlCredentialReference Stage(PostgreSqlCredentialRequest request, string actorReference)
     {
         if (request.Reference == Guid.Empty || request.InstanceId == Guid.Empty || !PostgreSqlAccountValidation.Password(request.Password))
             throw new InstallationException("database.credential_invalid", 400);
-        lock (gate)
+        lock (_gate)
         {
             var path = PathFor(request.Reference);
             Directory.CreateDirectory(root);
@@ -43,7 +43,7 @@ internal sealed class DatabaseCredentialStore(string root, IDataProtector protec
     }
     public string Read(Guid reference, Guid instance, string? actorReference = null)
     {
-        lock (gate)
+        lock (_gate)
         {
             try
             {
@@ -58,7 +58,7 @@ internal sealed class DatabaseCredentialStore(string root, IDataProtector protec
     }
     public void DeleteInstance(Guid instance)
     {
-        lock(gate)
+        lock(_gate)
         {
             if(!Directory.Exists(root))return;
             foreach(var file in Directory.EnumerateFiles(root,"*.json"))

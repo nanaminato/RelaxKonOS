@@ -67,7 +67,7 @@ internal sealed class ModuleHealthMonitor(ServerModules modules, IHostApplicatio
                 report.Healthy,
                 report.CheckedAt,
                 report.Modules,
-            }, RelaxKonOSJsonOptions.Default), cancellationToken);
+            }, RelaxKonOsJsonOptions.Default), cancellationToken);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

@@ -527,7 +527,7 @@ public class ProjectFiles : DispatchProxy, IEditorFileWriter
     public Task<string> WriteEditorFileAsync(string path, byte[] content, string? expectedVersion, CancellationToken ct = default)
     {
         var actual = Files.TryGetValue(path, out var bytes) ? GitTextFileWrite.Version(bytes) : null;
-        if (actual != expectedVersion) throw new RelaxKonOSAuthException(new ProblemDetails(
+        if (actual != expectedVersion) throw new RelaxKonOsAuthException(new ProblemDetails(
             "https://relaxkonos.app/problems/text-file-changed", "Changed", 409, null, null));
         Files[path] = content;
         Writes++;

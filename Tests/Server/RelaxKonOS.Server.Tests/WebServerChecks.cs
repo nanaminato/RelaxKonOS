@@ -44,12 +44,12 @@ internal static void VerifySiteConcurrency()
     // Two editors saw the same version. Only the first update can use it, including sub-millisecond changes.
     Conflict(site with { UpdatedAt = timestamp.AddTicks(1) }, timestamp, "webserver.site_changed");
     var request = new UpsertWebServerSiteRequest(site.Id, site.Name, site.Bindings, Routes: site.Routes, ExpectedUpdatedAt: timestamp);
-    var wire = System.Text.Json.JsonSerializer.Serialize(request, RelaxKonOSJsonOptions.Default);
-    var roundTrip = System.Text.Json.JsonSerializer.Deserialize<UpsertWebServerSiteRequest>(wire, RelaxKonOSJsonOptions.Default)!;
+    var wire = System.Text.Json.JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default);
+    var roundTrip = System.Text.Json.JsonSerializer.Deserialize<UpsertWebServerSiteRequest>(wire, RelaxKonOsJsonOptions.Default)!;
     TestAssert.Assert(roundTrip.ExpectedUpdatedAt == timestamp, "Site version lost its timestamp precision.");
-    try { System.Text.Json.JsonSerializer.Deserialize<DeleteWebServerSiteRequest>("{}", RelaxKonOSJsonOptions.Default); throw new InvalidOperationException("Missing delete version was accepted."); }
+    try { System.Text.Json.JsonSerializer.Deserialize<DeleteWebServerSiteRequest>("{}", RelaxKonOsJsonOptions.Default); throw new InvalidOperationException("Missing delete version was accepted."); }
     catch (System.Text.Json.JsonException) { }
-    try { System.Text.Json.JsonSerializer.Deserialize<UpsertWebServerSiteRequest>(wire.TrimEnd('}') + ",\"legacyVersion\":1}", RelaxKonOSJsonOptions.Default); throw new InvalidOperationException("Unknown site request field was accepted."); }
+    try { System.Text.Json.JsonSerializer.Deserialize<UpsertWebServerSiteRequest>(wire.TrimEnd('}') + ",\"legacyVersion\":1}", RelaxKonOsJsonOptions.Default); throw new InvalidOperationException("Unknown site request field was accepted."); }
     catch (System.Text.Json.JsonException) { }
 }
 internal static async Task VerifyCurrentNginxAsync(string root)

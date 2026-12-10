@@ -67,7 +67,7 @@ public partial class CloudConnectionView : UserControl
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (OperationCanceledException) { Status.Text = Text("timeout"); }
         catch (Exception error) when (error is HttpRequestException or IOException or InvalidOperationException
-            or UnauthorizedAccessException or System.Text.Json.JsonException or RelaxKonOSAuthException)
+            or UnauthorizedAccessException or System.Text.Json.JsonException or RelaxKonOsAuthException)
         {
             if (!lifetime.IsCancellationRequested) Status.Text = Text("error");
         }

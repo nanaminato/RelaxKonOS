@@ -56,14 +56,14 @@ public enum DeploymentWizardStep
 public sealed partial class DeploymentWizardViewModel : DeploymentObservableObject
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1.5);
-    private readonly IServerApplicationDeployments client;
-    private readonly Guid? applicationId;
-    private readonly ApplicationDto? existing;
-    private readonly string definitionIdempotencyKey = Guid.NewGuid().ToString("N");
-    private readonly string deploymentIdempotencyKey = Guid.NewGuid().ToString("N");
-    private CancellationTokenSource? polling;
-    private CancellationTokenSource? upload;
-    private long liveVersion = -1;
+    private readonly IServerApplicationDeployments _client;
+    private readonly Guid? _applicationId;
+    private readonly ApplicationDto? _existing;
+    private readonly string _definitionIdempotencyKey = Guid.NewGuid().ToString("N");
+    private readonly string _deploymentIdempotencyKey = Guid.NewGuid().ToString("N");
+    private CancellationTokenSource? _polling;
+    private CancellationTokenSource? _upload;
+    private long _liveVersion = -1;
 
     public DeploymentWizardViewModel(
         IServerApplicationDeployments client,
@@ -72,9 +72,9 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         Func<string, string> localize,
         ApplicationDto? existing = null) : base(localize)
     {
-        this.client = client;
-        this.existing = existing;
-        applicationId = existing?.Id;
+        this._client = client;
+        this._existing = existing;
+        _applicationId = existing?.Id;
         Intent = intent;
         foreach (var template in templates) Templates.Add(template);
 
@@ -85,7 +85,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         // A pick-list binds the whole option object, so the three selections are resolved here and the
         // enum each one carries stays a read-only projection. The scalar fields are filled afterwards so
         // the worker rule below cannot erase a value that was read back from the stored definition.
-        initializing = true;
+        _initializing = true;
         try
         {
             SelectedSourceKind = Match(SourceKinds, existing?.SourceKind ?? ApplicationSourceKind.Image);
@@ -116,7 +116,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         }
         finally
         {
-            initializing = false;
+            _initializing = false;
         }
 
         if (intent == DeploymentWizardIntent.EditDefinition) DeployNow = false;
@@ -162,7 +162,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
 
     /// <summary>Set while the constructor fills the form, so the worker rule does not run before the
     /// stored definition has been read back.</summary>
-    private bool initializing;
+    private bool _initializing;
 
     public ApplicationSourceKind SourceKind => SelectedSourceKind?.Value ?? ApplicationSourceKind.Image;
     public ApplicationWorkloadKind WorkloadKind => SelectedWorkloadKind?.Value ?? ApplicationWorkloadKind.Web;
@@ -176,7 +176,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     [ObservableProperty] private string _imageTagLookupText = string.Empty;
     public bool HasImageTags => ImageTags.Count > 0;
     public bool HasImageTagLookupText => ImageTagLookupText.Length > 0;
-    private bool applyingImageTag;
+    private bool _applyingImageTag;
     [ObservableProperty] private string _baseImage = string.Empty;
     [ObservableProperty] private string _runtimeVersion = string.Empty;
     [ObservableProperty] private string _programEntry = string.Empty;
@@ -298,7 +298,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         OnPropertyChanged(nameof(WorkloadKind));
         OnPropertyChanged(nameof(IsWebWorkload));
         // A worker publishes no HTTP endpoint, so HTTP readiness and a host port stop applying.
-        if (!initializing && !IsWebWorkload && IsReadinessHttp)
+        if (!_initializing && !IsWebWorkload && IsReadinessHttp)
         {
             SelectedReadinessLevel = Match(ReadinessLevels, ApplicationReadinessLevel.Process);
             HealthCheckPath = string.Empty;
@@ -331,7 +331,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
 
     partial void OnImageReferenceChanged(string value)
     {
-        if (!applyingImageTag)
+        if (!_applyingImageTag)
         {
             ImageTags.Clear();
             SelectedImageTag = null;
@@ -344,9 +344,9 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     partial void OnSelectedImageTagChanged(ApplicationImageTagDto? value)
     {
         if (value is null) return;
-        applyingImageTag = true;
+        _applyingImageTag = true;
         try { ImageReference = value.ImageReference; }
-        finally { applyingImageTag = false; }
+        finally { _applyingImageTag = false; }
     }
 
     partial void OnImageTagLookupTextChanged(string value) => OnPropertyChanged(nameof(HasImageTagLookupText));
@@ -359,7 +359,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         ImageTagLookupText = Localize(DeploymentText.Prefix + ".image_tags_loading");
         try
         {
-            var result = await client.ListImageTagsAsync(ImageReference.Trim());
+            var result = await _client.ListImageTagsAsync(ImageReference.Trim());
             ImageTags.Clear();
             foreach (var tag in result.Tags) ImageTags.Add(tag);
             OnPropertyChanged(nameof(HasImageTags));
@@ -387,7 +387,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         var archive = await PickLocalArchiveAsync();
         if (archive is null) return;
         using var cancellation = new CancellationTokenSource();
-        upload = cancellation;
+        _upload = cancellation;
         IsUploading = true;
         UploadPercent = 0;
         UploadIndeterminate = true;
@@ -397,11 +397,11 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             await StageAsync(async () =>
             {
                 await using var stream = await archive.OpenReadAsync();
-                return await client.UploadArchiveAsync(archive.FileName, stream,
+                return await _client.UploadArchiveAsync(archive.FileName, stream,
                     new Progress<DeploymentUploadProgress>(ReportUpload), cancellation.Token);
             });
         }
-        finally { IsUploading = false; upload = null; }
+        finally { IsUploading = false; _upload = null; }
     }
 
     private void ReportUpload(DeploymentUploadProgress progress)
@@ -420,12 +420,12 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     private static string FormatBytes(double bytes) => bytes >= 1024 * 1024
         ? $"{bytes / (1024 * 1024):F1} MiB" : $"{bytes / 1024:F1} KiB";
 
-    [RelayCommand] private void CancelUpload() => upload?.Cancel();
+    [RelayCommand] private void CancelUpload() => _upload?.Cancel();
 
     public void StopObserving()
     {
-        upload?.Cancel();
-        polling?.Cancel();
+        _upload?.Cancel();
+        _polling?.Cancel();
     }
 
     [RelayCommand]
@@ -434,7 +434,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         if (IsBusy || PickServerArchiveAsync is null) return;
         var path = await PickServerArchiveAsync();
         if (string.IsNullOrWhiteSpace(path)) return;
-        await StageAsync(() => client.CreateFileReferenceAsync(path));
+        await StageAsync(() => _client.CreateFileReferenceAsync(path));
     }
 
     [RelayCommand]
@@ -468,19 +468,19 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         IsBusy = true;
         try
         {
-            var targetId = applicationId;
-            var expectedUpdatedAt = existing?.UpdatedAt;
+            var targetId = _applicationId;
+            var expectedUpdatedAt = _existing?.UpdatedAt;
             switch (Intent)
             {
                 case DeploymentWizardIntent.Create:
                 {
-                    var created = await client.CreateApplicationAsync(BuildCreateRequest(), definitionIdempotencyKey);
+                    var created = await _client.CreateApplicationAsync(BuildCreateRequest(), _definitionIdempotencyKey);
                     targetId = created.Id;
                     expectedUpdatedAt = created.UpdatedAt;
                     break;
                 }
                 case DeploymentWizardIntent.EditDefinition:
-                    await client.UpdateApplicationAsync(applicationId!.Value, BuildUpdateRequest(), definitionIdempotencyKey);
+                    await _client.UpdateApplicationAsync(_applicationId!.Value, BuildUpdateRequest(), _definitionIdempotencyKey);
                     break;
             }
 
@@ -496,8 +496,8 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             }
 
             OperationText = Message(DeploymentText.Prefix + ".queuing");
-            var operation = await client.DeployAsync(targetId!.Value,
-                new DeployApplicationRequest(BuildSource(), expectedUpdatedAt!.Value, Confirmed: true), deploymentIdempotencyKey);
+            var operation = await _client.DeployAsync(targetId!.Value,
+                new DeployApplicationRequest(BuildSource(), expectedUpdatedAt!.Value, Confirmed: true), _deploymentIdempotencyKey);
             Submitted = true;
             await PollAsync(operation);
         }
@@ -525,18 +525,18 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     /// </summary>
     private async Task PollAsync(DeploymentOperationDto operation)
     {
-        polling?.Cancel();
-        polling?.Dispose();
-        polling = new CancellationTokenSource();
-        var token = polling.Token;
+        _polling?.Cancel();
+        _polling?.Dispose();
+        _polling = new CancellationTokenSource();
+        var token = _polling.Token;
         var current = operation;
-        liveVersion = -1;
+        _liveVersion = -1;
         LiveLogStatus = Message(DeploymentText.Prefix + ".logs_connecting");
-        await using var live = client.WatchLogs(operation.OperationId,
+        await using var live = _client.WatchLogs(operation.OperationId,
             snapshot => Dispatcher.UIThread.Post(() =>
             {
-                if (snapshot.OperationId != operation.OperationId || snapshot.Version <= liveVersion) return;
-                liveVersion = snapshot.Version;
+                if (snapshot.OperationId != operation.OperationId || snapshot.Version <= _liveVersion) return;
+                _liveVersion = snapshot.Version;
                 LiveLogText = string.Join(Environment.NewLine, snapshot.Lines.Select(line =>
                     $"{line.Timestamp.LocalDateTime:HH:mm:ss} {(line.Stage is { } stage ? Localize(DeploymentText.Enum(DeploymentText.StagePrefix, stage)) + " " : string.Empty)}{line.Message}"));
                 IsLiveLogTruncated = snapshot.Truncated;
@@ -551,7 +551,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             catch (OperationCanceledException) { return; }
             try
             {
-                var refreshed = await client.GetOperationAsync(current.OperationId, token);
+                var refreshed = await _client.GetOperationAsync(current.OperationId, token);
                 if (refreshed is null) break;
                 current = refreshed;
                 ErrorText = DeploymentMessage.Literal(string.Empty);
@@ -602,7 +602,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     {
         try
         {
-            var diagnostics = await client.GetOperationDiagnosticsAsync(operationId, token);
+            var diagnostics = await _client.GetOperationDiagnosticsAsync(operationId, token);
             if (diagnostics is not { Lines.Count: > 0 }) return;
             // The server already sanitized and length-limited every line; the client adds no framing.
             DiagnosticsText = string.Join(Environment.NewLine, diagnostics.Lines);
@@ -635,7 +635,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             if (IsUploading) UploadProgressText = Format(DeploymentText.Prefix + ".archive_staged", staged.FileName);
             ValidateCurrentStep();
         }
-        catch (OperationCanceledException) when (upload?.IsCancellationRequested == true)
+        catch (OperationCanceledException) when (_upload?.IsCancellationRequested == true)
         {
             ErrorText = DeploymentMessage.Literal(string.Empty);
             UploadProgressText = Localize(DeploymentText.Prefix + ".upload_cancelled");
@@ -670,7 +670,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         Name.Trim(),
         WorkloadKind,
         ReadinessLevel,
-        existing!.UpdatedAt,
+        _existing!.UpdatedAt,
         IsReadinessHttp ? HealthCheckPath.Trim() : null,
         ParsePort(ContainerPort) ?? 8080,
         ParseOptionalPort(HostPort),
@@ -732,7 +732,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             var separator = line.IndexOf('=');
             var name = separator <= 0 ? line.Trim() : line[..separator].Trim();
             var value = separator <= 0 ? null : line[(separator + 1)..];
-            var version = existing?.Configuration
+            var version = _existing?.Configuration
                 .FirstOrDefault(entry => entry.IsSecret && string.Equals(entry.Name, name, StringComparison.Ordinal))?.SecretVersion;
             entries.Add(new ApplicationConfigEntryDto(name, string.IsNullOrEmpty(value) ? null : value, true, version));
         }

@@ -10,11 +10,11 @@ namespace RelaxKonOS.Server.WebsitePublishing;
 internal sealed class WebsitePublicationStore
 {
     private const int RetainedOperations = 200;
-    private readonly object gate = new();
-    private readonly string path;
-    private readonly Dictionary<Guid, Entry> entries = [];
-    private bool unavailable;
-    private static readonly JsonSerializerOptions Json = new(RelaxKonOSJsonOptions.Default)
+    private readonly object _gate = new();
+    private readonly string _path;
+    private readonly Dictionary<Guid, Entry> _entries = [];
+    private bool _unavailable;
+    private static readonly JsonSerializerOptions Json = new(RelaxKonOsJsonOptions.Default)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
@@ -25,45 +25,45 @@ internal sealed class WebsitePublicationStore
 
     public WebsitePublicationStore(IHostEnvironment environment)
     {
-        path = Path.Combine(environment.ContentRootPath, "data", "website-publications.json");
+        _path = Path.Combine(environment.ContentRootPath, "data", "website-publications.json");
         try
         {
-            if (!File.Exists(path)) return;
-            foreach (var entry in JsonSerializer.Deserialize<Entry[]>(File.ReadAllText(path), Json) ?? [])
+            if (!File.Exists(_path)) return;
+            foreach (var entry in JsonSerializer.Deserialize<Entry[]>(File.ReadAllText(_path), Json) ?? [])
             {
-                if (!Valid(entry) || !entries.TryAdd(entry.Operation.OperationId, entry)) throw new JsonException();
+                if (!Valid(entry) || !_entries.TryAdd(entry.Operation.OperationId, entry)) throw new JsonException();
             }
         }
-        catch { unavailable = true; }
+        catch { _unavailable = true; }
     }
 
     public static bool Active(WebsitePublicationOperationDto operation) => operation.State is WebsitePublicationState.Queued or WebsitePublicationState.Running;
 
     public WebsitePublicationOperationDto Start(PublishWebsiteRequest request, string actor, string idempotencyKey, Action validateNew, out bool created)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
             var actorReference = Reference(actor);
             var idempotencyReference = Reference(actorReference + "\n" + idempotencyKey);
             var requestReference = Reference(RequestIdentity(request));
-            var existing = entries.Values.FirstOrDefault(entry => entry.IdempotencyReference == idempotencyReference);
+            var existing = _entries.Values.FirstOrDefault(entry => entry.IdempotencyReference == idempotencyReference);
             if (existing is not null)
             {
                 if (existing.RequestReference != requestReference) throw new WebsitePublicationException("website.idempotency_conflict", 400);
                 created = false;
                 return existing.Operation;
             }
-            if (entries.Values.Any(entry => HasUnverifiedSite(entry.Operation) && ConflictsWith(entry.Operation, request)))
+            if (_entries.Values.Any(entry => HasUnverifiedSite(entry.Operation) && ConflictsWith(entry.Operation, request)))
                 throw new WebsitePublicationException("website.recheck_required");
-            if (entries.Values.Any(entry => Active(entry.Operation) && ConflictsWith(entry.Operation, request)))
+            if (_entries.Values.Any(entry => Active(entry.Operation) && ConflictsWith(entry.Operation, request)))
                 throw new WebsitePublicationException("website.operation_conflict");
 
             validateNew();
             var now = DateTimeOffset.UtcNow;
             var operation = new WebsitePublicationOperationDto(Guid.NewGuid(), request.ApplicationId, request.WebServerId, request.Domain,
                 null, request.CertificateId, null, WebsitePublicationState.Queued, WebsitePublicationStage.Queued, "", null, [], now, null, null);
-            entries.Add(operation.OperationId, new Entry(operation, actorReference, idempotencyReference, requestReference));
+            _entries.Add(operation.OperationId, new Entry(operation, actorReference, idempotencyReference, requestReference));
             Commit();
             created = true;
             return operation;
@@ -72,20 +72,20 @@ internal sealed class WebsitePublicationStore
 
     public WebsitePublicationOperationDto? Get(Guid operationId)
     {
-        lock (gate) { EnsureAvailable(); return entries.GetValueOrDefault(operationId)?.Operation; }
+        lock (_gate) { EnsureAvailable(); return _entries.GetValueOrDefault(operationId)?.Operation; }
     }
 
     internal WebsiteBootstrapBinding? GetBootstrapBinding(Guid operationId)
     {
-        lock (gate) { EnsureAvailable(); return entries.GetValueOrDefault(operationId)?.Binding; }
+        lock (_gate) { EnsureAvailable(); return _entries.GetValueOrDefault(operationId)?.Binding; }
     }
 
     internal Guid RecordBootstrapBinding(Guid operationId, WebsiteBootstrapBinding binding)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            var before = entries.GetValueOrDefault(operationId) ?? throw new WebsitePublicationException("website.operation_not_found", 404);
+            var before = _entries.GetValueOrDefault(operationId) ?? throw new WebsitePublicationException("website.operation_not_found", 404);
             if (before.Binding is not null || before.Operation.BootstrapResumeStartedAt is not null)
                 throw new WebsitePublicationException("website.recheck_required");
             var id = Guid.NewGuid();
@@ -97,7 +97,7 @@ internal sealed class WebsitePublicationStore
                 Binding = binding,
             };
             if (!Valid(updated)) throw new WebsitePublicationException("website.operation_store_unavailable", 503);
-            entries[operationId] = updated;
+            _entries[operationId] = updated;
             Commit();
             return id;
         }
@@ -111,24 +111,24 @@ internal sealed class WebsitePublicationStore
 
     private IReadOnlyList<WebsitePublicationOperationDto> History(Func<WebsitePublicationOperationDto, bool> match, int maximum)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            return entries.Values.Select(entry => entry.Operation).Where(match)
+            return _entries.Values.Select(entry => entry.Operation).Where(match)
                 .OrderByDescending(operation => operation.CreatedAt).Take(Math.Clamp(maximum, 1, 100)).ToArray();
         }
     }
 
     public WebsitePublicationOperationDto Update(Guid operationId, Func<WebsitePublicationOperationDto, WebsitePublicationOperationDto> update)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            var before = entries.GetValueOrDefault(operationId) ?? throw new WebsitePublicationException("website.operation_not_found", 404);
+            var before = _entries.GetValueOrDefault(operationId) ?? throw new WebsitePublicationException("website.operation_not_found", 404);
             var after = update(before.Operation);
             var updated = before with { Operation = after };
             if (!Valid(updated)) throw new WebsitePublicationException("website.operation_store_unavailable", 503);
-            entries[operationId] = updated;
+            _entries[operationId] = updated;
             Commit();
             return after;
         }
@@ -140,24 +140,24 @@ internal sealed class WebsitePublicationStore
     /// </summary>
     public IReadOnlyList<WebsitePublicationOperationDto> Pending()
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            return entries.Values.Select(entry => entry.Operation).Where(RequiresOwner).ToArray();
+            return _entries.Values.Select(entry => entry.Operation).Where(RequiresOwner).ToArray();
         }
     }
 
     public IReadOnlyList<WebsitePublicationOperationDto> InterruptActive()
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            var interrupted = entries.Values.Where(entry => Active(entry.Operation)).Select(entry => entry.Operation).ToArray();
+            var interrupted = _entries.Values.Where(entry => Active(entry.Operation)).Select(entry => entry.Operation).ToArray();
             if (interrupted.Length == 0) return [];
             var now = DateTimeOffset.UtcNow;
             foreach (var operation in interrupted)
             {
-                entries[operation.OperationId] = entries[operation.OperationId] with { Operation = operation with
+                _entries[operation.OperationId] = _entries[operation.OperationId] with { Operation = operation with
                 {
                     State = WebsitePublicationState.Interrupted, Stage = WebsitePublicationStage.Interrupted,
                     InterruptedFromStage = operation.Stage,
@@ -187,27 +187,27 @@ internal sealed class WebsitePublicationStore
     {
         try
         {
-            var obligations = entries.Values.Where(entry => RequiresOwner(entry.Operation)).ToArray();
-            var history = entries.Values.Where(entry => !RequiresOwner(entry.Operation))
+            var obligations = _entries.Values.Where(entry => RequiresOwner(entry.Operation)).ToArray();
+            var history = _entries.Values.Where(entry => !RequiresOwner(entry.Operation))
                 .OrderByDescending(entry => entry.Operation.CreatedAt).Take(Math.Max(0, RetainedOperations - obligations.Length));
             var retained = obligations.Concat(history).OrderBy(entry => entry.Operation.CreatedAt).ToArray();
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var temporary = path + ".tmp";
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            var temporary = _path + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(retained, Json));
-            File.Move(temporary, path, true);
-            entries.Clear();
-            foreach (var entry in retained) entries.Add(entry.Operation.OperationId, entry);
+            File.Move(temporary, _path, true);
+            _entries.Clear();
+            foreach (var entry in retained) _entries.Add(entry.Operation.OperationId, entry);
         }
         catch
         {
-            unavailable = true;
+            _unavailable = true;
             throw new WebsitePublicationException("website.operation_store_unavailable", 503);
         }
     }
 
     private void EnsureAvailable()
     {
-        if (unavailable) throw new WebsitePublicationException("website.operation_store_unavailable", 503);
+        if (_unavailable) throw new WebsitePublicationException("website.operation_store_unavailable", 503);
     }
 
     private static string RequestIdentity(PublishWebsiteRequest request) => string.Join('|', request.ApplicationId.ToString("D"), request.WebServerId,

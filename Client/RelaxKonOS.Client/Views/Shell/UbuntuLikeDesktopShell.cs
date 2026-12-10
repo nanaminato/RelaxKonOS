@@ -30,7 +30,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
     {
         var layout = new UbuntuShellLayoutView();
         layout.Compose(UbuntuTopBar(vm), UbuntuDock(vm), Desktop(vm), UbuntuLauncher(vm));
-        _root.Children.Add(layout);
+        Root.Children.Add(layout);
     }
 
     /// <summary>GNOME-style desktop actions prioritize display and background configuration.</summary>

@@ -13,8 +13,8 @@ public sealed class OfficialComponentReleases
 {
     private static readonly HttpClient Client = CreateClient(allowRedirect: true);
     private static readonly HttpClient MetadataClient = CreateClient(allowRedirect: false);
-    private readonly HttpClient metadataClient;
-    public OfficialComponentReleases(HttpClient? metadataClient = null) => this.metadataClient = metadataClient ?? MetadataClient;
+    private readonly HttpClient _metadataClient;
+    public OfficialComponentReleases(HttpClient? metadataClient = null) => this._metadataClient = metadataClient ?? MetadataClient;
     private static readonly ConcurrentDictionary<string, (DateTimeOffset At, ComponentDownloadRelease[] Releases)> Cache = new();
     private static HttpClient CreateClient(bool allowRedirect)
     {
@@ -162,7 +162,7 @@ public sealed class OfficialComponentReleases
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         ct = timeout.Token;
-        using var response = await metadataClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var response = await _metadataClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
         response.EnsureSuccessStatusCode();
         await using var input = await response.Content.ReadAsStreamAsync(ct);
         using var output = new MemoryStream();

@@ -2,19 +2,19 @@ namespace RelaxKonOS.Protocol.TaskOrchestration;
 
 public static class TaskPlanningRoutes
 {
-    public const string Preview = "/" + Common.RelaxKonOSEndpoints.ApiVersionPrefix + "/task-plans/preview";
-    public const string Create = "/" + Common.RelaxKonOSEndpoints.ApiVersionPrefix + "/task-plans/plan";
-    public const string PlanPattern = "/" + Common.RelaxKonOSEndpoints.ApiVersionPrefix + "/task-plans/{planId:guid}";
+    public const string Preview = "/" + Common.RelaxKonOsEndpoints.ApiVersionPrefix + "/task-plans/preview";
+    public const string Create = "/" + Common.RelaxKonOsEndpoints.ApiVersionPrefix + "/task-plans/plan";
+    public const string PlanPattern = "/" + Common.RelaxKonOsEndpoints.ApiVersionPrefix + "/task-plans/{planId:guid}";
     public const string InvalidatePattern = PlanPattern + "/invalidate";
     public const string ApprovePattern = PlanPattern + "/approve";
     public const string StartRunPattern = PlanPattern + "/run";
-    public const string RunPattern = "/" + Common.RelaxKonOSEndpoints.ApiVersionPrefix + "/task-runs/{runId:guid}";
+    public const string RunPattern = "/" + Common.RelaxKonOsEndpoints.ApiVersionPrefix + "/task-runs/{runId:guid}";
     public const string AdvancePattern = RunPattern + "/advance";
     public const string CancelRunPattern = RunPattern + "/cancel";
     public const string RecheckRecoveryPattern = RunPattern + "/recheck-recovery";
     public const string RecoveryPattern = RunPattern + "/recovery";
     public const string EvidencePattern = RunPattern + "/evidence";
-    public const string ApprovalPattern = "/" + Common.RelaxKonOSEndpoints.ApiVersionPrefix + "/task-approvals/{approvalId:guid}";
+    public const string ApprovalPattern = "/" + Common.RelaxKonOsEndpoints.ApiVersionPrefix + "/task-approvals/{approvalId:guid}";
     public static string Plan(Guid id) => PlanPattern.Replace("{planId:guid}", id.ToString("D"), StringComparison.Ordinal);
     public static string Invalidate(Guid id) => Plan(id) + "/invalidate";
     public static string Approve(Guid id) => Plan(id) + "/approve";

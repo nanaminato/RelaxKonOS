@@ -152,7 +152,7 @@ static async Task<PrivilegedOperationResult> ReadFileAsync(string? path, IReadOn
         : new FileStream(canonical, FileMode.Open, FileAccess.Read, FileShare.Read);
     var chunk = RelaxKonOS.Protocol.UserExecution.UserExecutionFileReads.Read(file,
         Path.GetFileName(canonical), "application/octet-stream", offset, count);
-    return new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(chunk, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)));
+    return new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(chunk, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default)));
 }
 
 static async Task<PrivilegedOperationResult> WriteFileAsync(string? path, string? contentBase64, IReadOnlyList<string> roots)

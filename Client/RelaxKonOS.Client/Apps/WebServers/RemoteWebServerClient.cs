@@ -78,7 +78,7 @@ public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session)
         if (session.State != AuthSessionState.Authenticated || session.Tokens is null || session.EffectiveBaseUrl is null)
             throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
         using var request = new HttpRequestMessage(HttpMethod.Delete, new Uri(new Uri(session.EffectiveBaseUrl), WebServerApiRoutes.SiteById.Replace("{id}", WebUtility.UrlEncode(id)).Replace("{siteId}", WebUtility.UrlEncode(siteId)).TrimStart('/')))
-        { Content = JsonContent.Create(deletion, options: RelaxKonOSJsonOptions.Default) };
+        { Content = JsonContent.Create(deletion, options: RelaxKonOsJsonOptions.Default) };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
         using var response = await http.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode) throw new WebServerApiException(await ReadProblemCodeAsync(response, cancellationToken) ?? FallbackProblemCode(response.StatusCode), response.StatusCode);
@@ -92,7 +92,7 @@ public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session)
             throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
         using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')))
         {
-            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default),
+            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
         if (idempotencyKey is not null)
@@ -105,7 +105,7 @@ public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session)
             throw new WebServerApiException(await ReadProblemCodeAsync(response, cancellationToken)
                 ?? FallbackProblemCode(response.StatusCode), response.StatusCode);
         }
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, cancellationToken)
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
     }
 
@@ -120,7 +120,7 @@ public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session)
         if (string.IsNullOrWhiteSpace(payload)) return null;
         try
         {
-            return JsonSerializer.Deserialize<WebServerProblemDetails>(payload, RelaxKonOSJsonOptions.Default)?.ProblemCode;
+            return JsonSerializer.Deserialize<WebServerProblemDetails>(payload, RelaxKonOsJsonOptions.Default)?.ProblemCode;
         }
         catch (JsonException)
         {

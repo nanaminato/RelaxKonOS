@@ -6,9 +6,9 @@ namespace RelaxKonOS.Client.Services.Auth;
 
 /// <summary>RelaxKonOS 认证/通信错误。封装 Server 返回的 ProblemDetails，客户端按 Type 映射 UI 文案。
 /// 见 RelaxKonOS.Login.md 错误处理矩阵。</summary>
-public sealed class RelaxKonOSAuthException : Exception
+public sealed class RelaxKonOsAuthException : Exception
 {
-    public RelaxKonOSAuthException(ProblemDetails problem) : base(problem.Detail ?? problem.Title)
+    public RelaxKonOsAuthException(ProblemDetails problem) : base(problem.Detail ?? problem.Title)
     {
         Type = problem.Type;
         Title = problem.Title;

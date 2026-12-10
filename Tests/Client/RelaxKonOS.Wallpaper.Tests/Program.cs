@@ -31,8 +31,8 @@ foreach (var preset in settings.Wallpapers)
               && photograph.Source is Bitmap { PixelSize: { Width: 2560, Height: 1440 } },
             $"Bundled photograph '{key}' failed to decode at its shipped resolution.");
     }
-    var wire = JsonSerializer.Serialize(settings.ToPreferences(), RelaxKonOSJsonOptions.Default);
-    var restored = JsonSerializer.Deserialize<WorkspacePreferencesDto>(wire, RelaxKonOSJsonOptions.Default)!;
+    var wire = JsonSerializer.Serialize(settings.ToPreferences(), RelaxKonOsJsonOptions.Default);
+    var restored = JsonSerializer.Deserialize<WorkspacePreferencesDto>(wire, RelaxKonOsJsonOptions.Default)!;
     Check(restored.WallpaperKey == key, "A built-in selection was lost during preference sync.");
 }
 Check(settings.Wallpapers.Count(preset => preset.Brush is ImageBrush) == 3

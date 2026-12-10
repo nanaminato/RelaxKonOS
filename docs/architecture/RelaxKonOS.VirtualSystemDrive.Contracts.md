@@ -49,7 +49,7 @@ SystemDrive/
 
 `ShellDescriptor`：`schemaVersion`、`id`、显示名、预览资源与受支持功能。Shell 只能由 Host 受控工厂创建；V1 不支持外置 Shell 插件。
 
-`RelaxKonOSShortcut`：`schemaVersion`、稳定 `id`、显示名、`kind` (`application`、`remote-file`、`remote-folder`、`script`、`uri`)、受限 `target` 与可选图标。不得含绝对本地路径、命令行、程序集类型、权限 grant 或 HTTP 凭据。
+`RelaxKonOsShortcut`：`schemaVersion`、稳定 `id`、显示名、`kind` (`application`、`remote-file`、`remote-folder`、`script`、`uri`)、受限 `target` 与可选图标。不得含绝对本地路径、命令行、程序集类型、权限 grant 或 HTTP 凭据。
 
 所有解析失败使用稳定问题码，而不是异常文本：`vsd.path.invalid`、`vsd.path.escape`、`vsd.schema.unsupported`、`vsd.json.invalid`、`vsd.document.too-large`、`vsd.app-id.invalid`、`vsd.app-id.duplicate`、`vsd.builtin.mismatch`、`vsd.package.layout.invalid`、`vsd.shortcut.invalid` 与 `vsd.script.invalid`。
 

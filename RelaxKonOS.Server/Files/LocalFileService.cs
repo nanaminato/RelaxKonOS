@@ -104,19 +104,19 @@ public sealed class LocalFileService(IServerModeResolver mode) : IFileService
         // Linux users may localize these folders (for example ~/桌面 rather than ~/Desktop).
         // xdg-user-dirs records the user's exact choices in ~/.config/user-dirs.dirs.
         var xdgDirectories = IsLinux ? ReadXdgUserDirectories(home) : new Dictionary<string, string>();
-        string userDirectory(string xdgName, string fallback) =>
+        string UserDirectory(string xdgName, string fallback) =>
             xdgDirectories.TryGetValue(xdgName, out var configured) ? configured : Path.Combine(home, fallback);
 
         // 候选列表：(协议枚举, 显示名, 路径)。
         var candidates = new[]
         {
             (SpecialFolderKind.Home,      "Home", home),
-            (SpecialFolderKind.Desktop,   "Desktop",   userDirectory("XDG_DESKTOP_DIR", "Desktop")),
-            (SpecialFolderKind.Documents, "Documents",   userDirectory("XDG_DOCUMENTS_DIR", "Documents")),
-            (SpecialFolderKind.Downloads, "Downloads",   userDirectory("XDG_DOWNLOAD_DIR", "Downloads")),
-            (SpecialFolderKind.Pictures,  "Pictures",   userDirectory("XDG_PICTURES_DIR", "Pictures")),
-            (SpecialFolderKind.Music,      "Music",   userDirectory("XDG_MUSIC_DIR", "Music")),
-            (SpecialFolderKind.Videos,     "Videos",   userDirectory("XDG_VIDEOS_DIR", "Videos")),
+            (SpecialFolderKind.Desktop,   "Desktop",   UserDirectory("XDG_DESKTOP_DIR", "Desktop")),
+            (SpecialFolderKind.Documents, "Documents",   UserDirectory("XDG_DOCUMENTS_DIR", "Documents")),
+            (SpecialFolderKind.Downloads, "Downloads",   UserDirectory("XDG_DOWNLOAD_DIR", "Downloads")),
+            (SpecialFolderKind.Pictures,  "Pictures",   UserDirectory("XDG_PICTURES_DIR", "Pictures")),
+            (SpecialFolderKind.Music,      "Music",   UserDirectory("XDG_MUSIC_DIR", "Music")),
+            (SpecialFolderKind.Videos,     "Videos",   UserDirectory("XDG_VIDEOS_DIR", "Videos")),
         };
 
         var list = new List<SpecialLocationDto>();

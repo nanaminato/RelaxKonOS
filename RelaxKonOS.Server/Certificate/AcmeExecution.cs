@@ -12,45 +12,45 @@ internal sealed class AcmeExecution
     internal static IReadOnlyList<string> Dependencies { get; } = ["Certify.ACME.Anvil", "BouncyCastle.Cryptography", "Newtonsoft.Json"];
     internal static AcmeExecution Shared { get; } = new(TimeSpan.FromSeconds(30));
     private const int MaximumGenerations = 4;
-    private readonly object gate = new();
-    private readonly List<WeakReference> generations = [];
-    private readonly TimeSpan idleDelay;
-    private readonly Func<string> resolvePath;
-    private readonly Timer timer;
-    private Generation? current;
-    private int active;
-    private long lastRelease;
+    private readonly object _gate = new();
+    private readonly List<WeakReference> _generations = [];
+    private readonly TimeSpan _idleDelay;
+    private readonly Func<string> _resolvePath;
+    private readonly Timer _timer;
+    private Generation? _current;
+    private int _active;
+    private long _lastRelease;
 
     internal AcmeExecution(TimeSpan idleDelay, Func<string>? resolvePath = null)
     {
-        this.idleDelay = idleDelay;
-        this.resolvePath = resolvePath ?? ResolveBundledPath;
-        if (ExecutionContext.IsFlowSuppressed()) timer = CreateTimer();
+        this._idleDelay = idleDelay;
+        this._resolvePath = resolvePath ?? ResolveBundledPath;
+        if (ExecutionContext.IsFlowSuppressed()) _timer = CreateTimer();
         else
         {
             using var flow = ExecutionContext.SuppressFlow();
-            timer = CreateTimer();
+            _timer = CreateTimer();
         }
     }
 
     private Timer CreateTimer() => new(_ => ReleaseIdle(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
 
-    internal WeakReference? CurrentCode { get { lock (gate) return current?.Code; } }
+    internal WeakReference? CurrentCode { get { lock (_gate) return _current?.Code; } }
 
     internal Lease Acquire(AcmeExecutionPorts ports, ILogger logger)
     {
-        lock (gate)
+        lock (_gate)
         {
-            current ??= Load();
+            _current ??= Load();
             try
             {
-                var executor = (IAcmeService)Activator.CreateInstance(current.Executor, ports, logger)!;
-                active++;
+                var executor = (IAcmeService)Activator.CreateInstance(_current.Executor, ports, logger)!;
+                _active++;
                 return new Lease(this, executor);
             }
             catch (Exception)
             {
-                if (active == 0) ScheduleRelease();
+                if (_active == 0) ScheduleRelease();
                 throw new InvalidDataException("Bundled ACME execution could not be activated.");
             }
         }
@@ -58,13 +58,13 @@ internal sealed class AcmeExecution
 
     private Generation Load()
     {
-        generations.RemoveAll(reference => !reference.IsAlive);
-        if (generations.Count >= MaximumGenerations)
+        _generations.RemoveAll(reference => !reference.IsAlive);
+        if (_generations.Count >= MaximumGenerations)
             throw new InvalidDataException("ACME execution code collection is pending.");
-        var path = resolvePath();
+        var path = _resolvePath();
         var context = new ExecutionLoadContext(Path.GetDirectoryName(path)!);
         var code = new WeakReference(context);
-        generations.Add(code);
+        _generations.Add(code);
         try
         {
             var executor = ReadExecutor(context, path);
@@ -111,47 +111,47 @@ internal sealed class AcmeExecution
 
     private void ScheduleRelease()
     {
-        lastRelease = Stopwatch.GetTimestamp();
-        timer.Change(idleDelay, Timeout.InfiniteTimeSpan);
+        _lastRelease = Stopwatch.GetTimestamp();
+        _timer.Change(_idleDelay, Timeout.InfiniteTimeSpan);
     }
 
     private void ReleaseIdle()
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (active != 0 || current is null) return;
-            var remaining = idleDelay - Stopwatch.GetElapsedTime(lastRelease);
+            if (_active != 0 || _current is null) return;
+            var remaining = _idleDelay - Stopwatch.GetElapsedTime(_lastRelease);
             if (remaining > TimeSpan.Zero)
             {
-                timer.Change(remaining, Timeout.InfiniteTimeSpan);
+                _timer.Change(remaining, Timeout.InfiniteTimeSpan);
                 return;
             }
-            generations.RemoveAll(reference => !reference.IsAlive);
+            _generations.RemoveAll(reference => !reference.IsAlive);
             // Retain a usable generation if older contexts have not been collected yet.
-            if (generations.Count >= MaximumGenerations)
+            if (_generations.Count >= MaximumGenerations)
             {
-                timer.Change(idleDelay, Timeout.InfiniteTimeSpan);
+                _timer.Change(_idleDelay, Timeout.InfiniteTimeSpan);
                 return;
             }
-            var idle = current;
-            current = null;
+            var idle = _current;
+            _current = null;
             idle.Context.Unload();
         }
     }
 
     internal sealed class Lease(AcmeExecution owner, IAcmeService executor) : IDisposable
     {
-        private IAcmeService? executor = executor;
-        internal IAcmeService Executor => executor ?? throw new ObjectDisposedException(nameof(Lease));
+        private IAcmeService? _executor = executor;
+        internal IAcmeService Executor => _executor ?? throw new ObjectDisposedException(nameof(Lease));
 
         public void Dispose()
         {
-            lock (owner.gate)
+            lock (owner._gate)
             {
-                if (executor is null) return;
-                ((IDisposable)executor).Dispose();
-                executor = null;
-                if (--owner.active == 0) owner.ScheduleRelease();
+                if (_executor is null) return;
+                ((IDisposable)_executor).Dispose();
+                _executor = null;
+                if (--owner._active == 0) owner.ScheduleRelease();
             }
         }
     }

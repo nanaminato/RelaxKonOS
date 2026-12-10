@@ -8,21 +8,21 @@ public sealed class MihomoConnectionSnapshotReader(Action<ProxyConnectionSnapsho
 {
     private enum Statistic { None, Upload, Download, Memory }
     private const int MaximumRecordBytes = 256 * 1024;
-    private JsonReaderState state;
-    private bool rootClosed;
-    private bool foundConnections;
-    private bool expectConnections;
-    private bool inConnections;
-    private int records;
-    private Statistic nextStatistic;
-    private long? upload, download, memory;
+    private JsonReaderState _state;
+    private bool _rootClosed;
+    private bool _foundConnections;
+    private bool _expectConnections;
+    private bool _inConnections;
+    private int _records;
+    private Statistic _nextStatistic;
+    private long? _upload, _download, _memory;
 
     public int Count { get; private set; }
-    public ProxyConnectionStatistics Statistics => new(upload!.Value, download!.Value, memory!.Value);
+    public ProxyConnectionStatistics Statistics => new(_upload!.Value, _download!.Value, _memory!.Value);
 
     public long Parse(ReadOnlySequence<byte> buffer, bool final, CancellationToken ct)
     {
-        var reader = new Utf8JsonReader(buffer, final, state);
+        var reader = new Utf8JsonReader(buffer, final, _state);
         while (true)
         {
             var before = reader;
@@ -30,40 +30,40 @@ public sealed class MihomoConnectionSnapshotReader(Action<ProxyConnectionSnapsho
             ct.ThrowIfCancellationRequested();
             if (reader.CurrentDepth == 0)
             {
-                if (reader.TokenType == JsonTokenType.EndObject) rootClosed = true;
+                if (reader.TokenType == JsonTokenType.EndObject) _rootClosed = true;
                 else if (reader.TokenType != JsonTokenType.StartObject) throw new JsonException();
             }
-            else if (nextStatistic != Statistic.None)
+            else if (_nextStatistic != Statistic.None)
             {
                 if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt64(out var value) || value < 0)
                     throw new JsonException();
-                switch (nextStatistic)
+                switch (_nextStatistic)
                 {
-                    case Statistic.Upload when upload is null: upload = value; break;
-                    case Statistic.Download when download is null: download = value; break;
-                    case Statistic.Memory when memory is null: memory = value; break;
+                    case Statistic.Upload when _upload is null: _upload = value; break;
+                    case Statistic.Download when _download is null: _download = value; break;
+                    case Statistic.Memory when _memory is null: _memory = value; break;
                     default: throw new JsonException();
                 }
-                nextStatistic = Statistic.None;
+                _nextStatistic = Statistic.None;
             }
-            else if (expectConnections)
+            else if (_expectConnections)
             {
-                expectConnections = false;
-                inConnections = reader.TokenType == JsonTokenType.StartArray;
-                if (!inConnections && reader.TokenType != JsonTokenType.Null) throw new JsonException();
+                _expectConnections = false;
+                _inConnections = reader.TokenType == JsonTokenType.StartArray;
+                if (!_inConnections && reader.TokenType != JsonTokenType.Null) throw new JsonException();
             }
             else if (reader.CurrentDepth == 1 && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("connections"u8))
             {
-                if (foundConnections) throw new JsonException();
-                foundConnections = expectConnections = true;
+                if (_foundConnections) throw new JsonException();
+                _foundConnections = _expectConnections = true;
             }
             else if (statisticsOnly && reader.CurrentDepth == 1 && reader.TokenType == JsonTokenType.PropertyName)
             {
-                if (reader.ValueTextEquals("uploadTotal"u8)) nextStatistic = Statistic.Upload;
-                else if (reader.ValueTextEquals("downloadTotal"u8)) nextStatistic = Statistic.Download;
-                else if (reader.ValueTextEquals("memory"u8)) nextStatistic = Statistic.Memory;
+                if (reader.ValueTextEquals("uploadTotal"u8)) _nextStatistic = Statistic.Upload;
+                else if (reader.ValueTextEquals("downloadTotal"u8)) _nextStatistic = Statistic.Download;
+                else if (reader.ValueTextEquals("memory"u8)) _nextStatistic = Statistic.Memory;
             }
-            else if (inConnections && reader.CurrentDepth == 2 && (statisticsOnly || records < 2_000))
+            else if (_inConnections && reader.CurrentDepth == 2 && (statisticsOnly || _records < 2_000))
             {
                 if (reader.TokenType != JsonTokenType.StartObject) throw new JsonException();
                 var complete = project is null
@@ -74,15 +74,15 @@ public sealed class MihomoConnectionSnapshotReader(Action<ProxyConnectionSnapsho
                     reader = before;
                     break;
                 }
-                records++;
+                _records++;
             }
-            else if (inConnections && reader.CurrentDepth == 1 && reader.TokenType == JsonTokenType.EndArray)
+            else if (_inConnections && reader.CurrentDepth == 1 && reader.TokenType == JsonTokenType.EndArray)
             {
-                inConnections = false;
+                _inConnections = false;
             }
         }
-        state = reader.CurrentState;
-        if (final && (!rootClosed || !foundConnections || statisticsOnly && (upload is null || download is null || memory is null)))
+        _state = reader.CurrentState;
+        if (final && (!_rootClosed || !_foundConnections || statisticsOnly && (_upload is null || _download is null || _memory is null)))
             throw new JsonException();
         return reader.BytesConsumed;
     }

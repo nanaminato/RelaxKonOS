@@ -8,7 +8,7 @@ namespace RelaxKonOS.Protocol.Identity;
 /// </summary>
 public static class OwnerDeviceKeyApiRoutes
 {
-    private const string Root = $"/{RelaxKonOS.Protocol.Common.RelaxKonOSEndpoints.ApiVersionPrefix}/auth/owner-devices";
+    private const string Root = $"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/auth/owner-devices";
 
     public const string Bootstrap = Root + "/bootstrap";
     public const string LocalBootstrap = Root + "/local-bootstrap";

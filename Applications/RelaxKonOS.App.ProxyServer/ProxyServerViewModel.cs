@@ -17,7 +17,7 @@ public sealed partial class InboundGrant(ProxyServerInbound inbound, Application
     public string Name => Inbound.Name;
     public ApplicationMessage ProtocolLabel { get; } = protocolLabel;
     public string Endpoint => $"{Inbound.ListenAddress}:{Inbound.ListenPort}";
-    [ObservableProperty] private bool isSelected;
+    [ObservableProperty] private bool _isSelected;
 }
 
 /// <summary>One client format offered by the export or subscription page.</summary>
@@ -27,7 +27,7 @@ public sealed partial class FormatChoice(string format, ApplicationMessage label
     public ApplicationMessage Label { get; } = label;
     public bool Supported { get; init; } = true;
     public ApplicationMessage Reason { get; init; } = ApplicationMessage.Literal("");
-    [ObservableProperty] private bool isSelected;
+    [ObservableProperty] private bool _isSelected;
 }
 
 /// <summary>One inbound protocol preset in the create/edit form.</summary>
@@ -60,47 +60,47 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
 
     public Func<ApplicationMessage, ApplicationMessage, Task<bool>>? ConfirmAsync { get; set; }
 
-    [ObservableProperty] private bool canRead;
-    [ObservableProperty] private bool canManage;
-    [ObservableProperty] private bool canExport;
-    [ObservableProperty] private bool isBusy;
-    [ObservableProperty] private bool hasUnsavedChanges;
-    [ObservableProperty] private ApplicationMessage statusText = ApplicationMessage.Literal("");
-    [ObservableProperty] private ApplicationMessage outcomeText = ApplicationMessage.Literal("");
-    [ObservableProperty] private ApplicationMessage operationText = ApplicationMessage.Literal("");
-    [ObservableProperty] private ApplicationMessage exportWarning = ApplicationMessage.Literal("");
+    [ObservableProperty] private bool _canRead;
+    [ObservableProperty] private bool _canManage;
+    [ObservableProperty] private bool _canExport;
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private bool _hasUnsavedChanges;
+    [ObservableProperty] private ApplicationMessage _statusText = ApplicationMessage.Literal("");
+    [ObservableProperty] private ApplicationMessage _outcomeText = ApplicationMessage.Literal("");
+    [ObservableProperty] private ApplicationMessage _operationText = ApplicationMessage.Literal("");
+    [ObservableProperty] private ApplicationMessage _exportWarning = ApplicationMessage.Literal("");
 
-    [ObservableProperty] private ProxyServerInbound? selectedInbound;
-    [ObservableProperty] private ProxyServerPrincipal? selectedPrincipal;
-    [ObservableProperty] private ProxyServerCredential? selectedCredential;
-    [ObservableProperty] private ProxyServerSubscription? selectedSubscription;
+    [ObservableProperty] private ProxyServerInbound? _selectedInbound;
+    [ObservableProperty] private ProxyServerPrincipal? _selectedPrincipal;
+    [ObservableProperty] private ProxyServerCredential? _selectedCredential;
+    [ObservableProperty] private ProxyServerSubscription? _selectedSubscription;
 
-    [ObservableProperty] private int protocolIndex;
-    [ObservableProperty] private string inboundName = "";
-    [ObservableProperty] private string listenAddress = "0.0.0.0";
-    [ObservableProperty] private string listenPort = "24443";
-    [ObservableProperty] private string publicHost = "";
-    [ObservableProperty] private string publicPort = "24443";
-    [ObservableProperty] private string serverName = "";
-    [ObservableProperty] private string certificateId = "";
-    [ObservableProperty] private string handshakeHost = "";
-    [ObservableProperty] private string handshakePort = "443";
-    [ObservableProperty] private string webSocketPath = "/proxy";
-    [ObservableProperty] private bool inboundEnabled = true;
+    [ObservableProperty] private int _protocolIndex;
+    [ObservableProperty] private string _inboundName = "";
+    [ObservableProperty] private string _listenAddress = "0.0.0.0";
+    [ObservableProperty] private string _listenPort = "24443";
+    [ObservableProperty] private string _publicHost = "";
+    [ObservableProperty] private string _publicPort = "24443";
+    [ObservableProperty] private string _serverName = "";
+    [ObservableProperty] private string _certificateId = "";
+    [ObservableProperty] private string _handshakeHost = "";
+    [ObservableProperty] private string _handshakePort = "443";
+    [ObservableProperty] private string _webSocketPath = "/proxy";
+    [ObservableProperty] private bool _inboundEnabled = true;
 
-    [ObservableProperty] private string principalName = "";
-    [ObservableProperty] private string principalUserId = "";
+    [ObservableProperty] private string _principalName = "";
+    [ObservableProperty] private string _principalUserId = "";
 
-    [ObservableProperty] private string credentialName = "";
-    [ObservableProperty] private string credentialExpiresAt = "";
-    [ObservableProperty] private bool credentialEnabled = true;
+    [ObservableProperty] private string _credentialName = "";
+    [ObservableProperty] private string _credentialExpiresAt = "";
+    [ObservableProperty] private bool _credentialEnabled = true;
 
-    [ObservableProperty] private string subscriptionBaseUrl = "";
-    [ObservableProperty] private string issuedToken = "";
-    [ObservableProperty] private string issuedUrls = "";
-    [ObservableProperty] private string exportText = "";
-    [ObservableProperty] private string previewText = "";
-    [ObservableProperty] private Bitmap? qrCode;
+    [ObservableProperty] private string _subscriptionBaseUrl = "";
+    [ObservableProperty] private string _issuedToken = "";
+    [ObservableProperty] private string _issuedUrls = "";
+    [ObservableProperty] private string _exportText = "";
+    [ObservableProperty] private string _previewText = "";
+    [ObservableProperty] private Bitmap? _qrCode;
 
     public ObservableCollection<ProxyServerInbound> Inbounds { get; } = [];
     public ObservableCollection<ProxyServerPrincipal> Principals { get; } = [];

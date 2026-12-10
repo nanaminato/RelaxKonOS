@@ -7,7 +7,7 @@ import org.junit.Test
 /**
  * Reading the host operating system a server named.
  *
- * The server serialises the enum as its camelCase name (`RelaxKonOSJsonOptions.Default`), so the two
+ * The server serialises the enum as its camelCase name (`RelaxKonOsJsonOptions.Default`), so the two
  * things worth pinning are that the name is read whatever its case, and that a name this build has no
  * mark for degrades to [HostOperatingSystemKind.Unknown] instead of throwing — a newer server must
  * still be able to answer a list that an older phone draws.

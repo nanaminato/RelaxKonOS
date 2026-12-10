@@ -119,7 +119,7 @@ internal static partial class ModulePackageRules
                 && service.Services.All(scope => scope is not null && Id(scope.ServiceId) && Actions(scope.Actions, ModuleCapabilityPolicy.ServiceActions))
                 && service.Services.Select(scope => scope.ServiceId).Distinct(StringComparer.Ordinal).Count() == service.Services.Length,
             PackageManageCapability package => package.Manager is "apt" or "windows-msi" && Id(package.SourceRef)
-                && packages(package.Packages) && Actions(package.Actions, ModuleCapabilityPolicy.PackageActions)
+                && Packages(package.Packages) && Actions(package.Actions, ModuleCapabilityPolicy.PackageActions)
                 && Version(package.Versions.Minimum) < Version(package.Versions.MaximumExclusive),
             FileManageCapability file => Rooted(file.Root) && Actions(file.Actions, ModuleCapabilityPolicy.FileActions)
                 && file.MaximumBytes is > 0 and <= 1073741824,
@@ -147,7 +147,7 @@ internal static partial class ModulePackageRules
                 && Unique(application.Instances) && Actions(application.Actions, ModuleCapabilityPolicy.ApplicationActions),
             _ => false,
         };
-        static bool packages(string[]? values) => values is { Length: > 0 and <= 64 } && values.All(Id) && Unique(values);
+        static bool Packages(string[]? values) => values is { Length: > 0 and <= 64 } && values.All(Id) && Unique(values);
     }
     private static bool Unique(string[]? values) => values is not null
         && values.Distinct(StringComparer.Ordinal).Count() == values.Length;

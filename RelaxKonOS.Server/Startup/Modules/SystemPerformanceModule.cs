@@ -54,6 +54,6 @@ internal class SystemPerformanceModule : IServerModule, IServerModuleWorkResiden
     public virtual void MapEndpoints(IEndpointRouteBuilder endpoints, ServerModuleContext context)
     {
         endpoints.MapSystemMonitorEndpoints();
-        endpoints.MapHub<PerformanceHub>(RelaxKonOSEndpoints.PerformanceHubPath, options => options.CloseOnAuthenticationExpiration = true);
+        endpoints.MapHub<PerformanceHub>(RelaxKonOsEndpoints.PerformanceHubPath, options => options.CloseOnAuthenticationExpiration = true);
     }
 }

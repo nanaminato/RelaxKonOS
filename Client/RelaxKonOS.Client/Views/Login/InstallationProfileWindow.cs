@@ -8,7 +8,7 @@ namespace RelaxKonOS.Client.Views.Login;
 
 internal sealed class InstallationProfileWindow : Window
 {
-    private readonly TaskCompletionSource<ProfileSelection> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<ProfileSelection> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     internal InstallationProfileWindow(ProfileDocument document, IReadOnlyDictionary<string, ProfileArchive> archives,
         LoginLocalizationService language)
@@ -71,12 +71,12 @@ internal sealed class InstallationProfileWindow : Window
         {
             if (picker.SelectedIndex < 0) return;
             var profile = choices[picker.SelectedIndex];
-            completion.TrySetResult(new ProfileSelection(profile, exclusions[profile].ToArray()));
+            _completion.TrySetResult(new ProfileSelection(profile, exclusions[profile].ToArray()));
             Close();
         };
         var skip = new Button { Content = Text("skip", "Skip preinstallation"), IsCancel = true };
         skip.Click += (_, _) => Close();
-        Closed += (_, _) => completion.TrySetResult(new ProfileSelection("minimal", []));
+        Closed += (_, _) => _completion.TrySetResult(new ProfileSelection("minimal", []));
         var heading = new StackPanel
         {
             Spacing = 12,
@@ -101,6 +101,6 @@ internal sealed class InstallationProfileWindow : Window
     internal Task<ProfileSelection> ShowSelectionAsync()
     {
         Show();
-        return completion.Task;
+        return _completion.Task;
     }
 }

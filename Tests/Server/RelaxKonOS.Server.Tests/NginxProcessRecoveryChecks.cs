@@ -300,15 +300,15 @@ internal static class NginxProcessRecoveryChecks
                 && inspection.AssociatedSiteId == app.SiteId && inspection.AssociatedInstanceId == app.SiteInstanceId
                 && inspection.Findings.SequenceEqual(expectedFindings),
                 $"Unexpected inspection evidence for {operationId}: {string.Join(", ", inspection.Findings)}");
-            Console.WriteLine(JsonSerializer.Serialize(new { nginxPid = nginx.Id, inspection }, RelaxKonOSJsonOptions.Default));
+            Console.WriteLine(JsonSerializer.Serialize(new { nginxPid = nginx.Id, inspection }, RelaxKonOsJsonOptions.Default));
             var publication = new PublishWebsiteRequest(app.Id, running!.WebServerId, PublicationDomain, running.CertificateId, Confirmed: true);
             var replay = await ReplayOverHttpAsync<WebsitePublicationOperationDto>(services => services.AddSingleton(restarted),
                 app => app.MapWebsitePublicationEndpoints(), WebsitePublicationApiRoutes.Root, PublicationKey,
                 HostElevationCapability.NginxConfigurationWrite, publication.WebServerId,
-                () => JsonContent.Create(publication, options: RelaxKonOSJsonOptions.Default), cancellationToken);
+                () => JsonContent.Create(publication, options: RelaxKonOsJsonOptions.Default), cancellationToken);
             TestAssert.Assert(restored.State == WebsitePublicationState.Interrupted
                 && restored.RecoveryProblemCode == (configuring ? WebsitePublicationProblems.SiteApplicationUnverified : "website.recheck_required")
-                && JsonSerializer.Serialize(replay, RelaxKonOSJsonOptions.Default) == JsonSerializer.Serialize(restored, RelaxKonOSJsonOptions.Default),
+                && JsonSerializer.Serialize(replay, RelaxKonOsJsonOptions.Default) == JsonSerializer.Serialize(restored, RelaxKonOsJsonOptions.Default),
                 "Startup and same-key retry must preserve the original interrupted publication.");
 
             TestAssert.Assert(CountReloads(root) == before && !nginx.HasExited
@@ -414,7 +414,7 @@ internal static class NginxProcessRecoveryChecks
         using var response = await client.SendAsync(retry, ct);
         TestAssert.Assert(response.StatusCode == HttpStatusCode.Accepted,
             $"Website retry returned {response.StatusCode}: {await response.Content.ReadAsStringAsync(ct)}");
-        return await response.Content.ReadFromJsonAsync<TReceipt>(RelaxKonOSJsonOptions.Default, ct)
+        return await response.Content.ReadFromJsonAsync<TReceipt>(RelaxKonOsJsonOptions.Default, ct)
             ?? throw new InvalidOperationException("Missing website replay response.");
 
         HttpRequestMessage NewRequest(bool hold)

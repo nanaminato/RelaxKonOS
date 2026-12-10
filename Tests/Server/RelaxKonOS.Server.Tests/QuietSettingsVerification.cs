@@ -36,13 +36,13 @@ internal static class QuietSettingsVerification
             "Server runtime writes must bind the actual instance.");
         var restarted = new ServerRuntimeSettingsStore(path);
         Check(restarted.Current == saved, "Durable server settings must retain the instance identity and value after restart.");
-        var stored = JsonSerializer.Deserialize<ServerRuntimeSettingsStore.StoredDocument>(File.ReadAllText(path), RelaxKonOSJsonOptions.Default)!;
+        var stored = JsonSerializer.Deserialize<ServerRuntimeSettingsStore.StoredDocument>(File.ReadAllText(path), RelaxKonOsJsonOptions.Default)!;
         Check(stored.History.Single().Actor == actor && stored.History.Single().Before == original.Settings,
             "Server settings need an audited before/after change, without a fictional owner.");
 
-        var options = new DbContextOptionsBuilder<RelaxKonOSDbContext>().UseSqlite($"Data Source={Path.Combine(root, "quiet.db")};Pooling=False").Options;
-        await using (var db = new RelaxKonOSDbContext(options)) await db.Database.EnsureCreatedAsync();
-        var factory = new CountingFactory(new PooledDbContextFactory<RelaxKonOSDbContext>(options));
+        var options = new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite($"Data Source={Path.Combine(root, "quiet.db")};Pooling=False").Options;
+        await using (var db = new RelaxKonOsDbContext(options)) await db.Database.EnsureCreatedAsync();
+        var factory = new CountingFactory(new PooledDbContextFactory<RelaxKonOsDbContext>(options));
         var cache = new CachedSqliteRegistryRepository(factory, runtime);
         await cache.StartAsync(CancellationToken.None);
         var startupReads = factory.Count;
@@ -63,7 +63,7 @@ internal static class QuietSettingsVerification
         runtime.Save(new(saved.InstanceId, "registryFlushDelayMilliseconds", JsonSerializer.SerializeToElement(30000), saved.Revision), actor);
         cache.Upsert(new RegistryEntry { UserId = owner, Scope = RegistryScope.Workspace, ScopeId = workspace, Path = "Workspace\\QuietProbe", Name = "shutdown", ValueType = RegistryValueType.String, ValueJson = "\"last\"" });
         await cache.StopAsync(CancellationToken.None);
-        await using (var db = new RelaxKonOSDbContext(options))
+        await using (var db = new RelaxKonOsDbContext(options))
             Check(await db.RegistryEntries.AnyAsync(entry => entry.Name == "shutdown"), "Graceful shutdown must force pending writes, regardless of configured delay.");
         await VerifyApiAsync(root, actor);
         await SettingsSystemVerification.VerifyQuietHttpAsync(root);
@@ -83,26 +83,26 @@ internal static class QuietSettingsVerification
         using (var denied = await http.GetAsync(ServerRuntimeRoutes.Settings))
         {
             Check(denied.StatusCode == HttpStatusCode.Forbidden, "An ordinary user cannot inspect server runtime settings.");
-            var problem = await denied.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default);
+            var problem = await denied.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default);
             Check(problem?.Type == "https://relaxkonos.app/problems/elevation-required",
                 "Runtime denial must trigger the client's administrator verification flow.");
         }
         privilege.Level = HostAccountPrivilege.HostAdministrator;
-        var snapshot = (await http.GetFromJsonAsync<ServerRuntimeSnapshot>(ServerRuntimeRoutes.Settings, RelaxKonOSJsonOptions.Default))!;
-        using (var invalid = await http.PutAsJsonAsync(ServerRuntimeRoutes.Settings, new PutServerRuntimeFieldRequest(snapshot.InstanceId, "registryFlushDelayMilliseconds", JsonSerializer.SerializeToElement(0), snapshot.Revision), RelaxKonOSJsonOptions.Default))
+        var snapshot = (await http.GetFromJsonAsync<ServerRuntimeSnapshot>(ServerRuntimeRoutes.Settings, RelaxKonOsJsonOptions.Default))!;
+        using (var invalid = await http.PutAsJsonAsync(ServerRuntimeRoutes.Settings, new PutServerRuntimeFieldRequest(snapshot.InstanceId, "registryFlushDelayMilliseconds", JsonSerializer.SerializeToElement(0), snapshot.Revision), RelaxKonOsJsonOptions.Default))
             Check(invalid.StatusCode == HttpStatusCode.BadRequest, "Unsafe write delays must be refused.");
-        using (var response = await http.PutAsJsonAsync(ServerRuntimeRoutes.Settings, new PutServerRuntimeFieldRequest(snapshot.InstanceId, "notificationCoalesceMilliseconds", JsonSerializer.SerializeToElement(20), snapshot.Revision), RelaxKonOSJsonOptions.Default))
+        using (var response = await http.PutAsJsonAsync(ServerRuntimeRoutes.Settings, new PutServerRuntimeFieldRequest(snapshot.InstanceId, "notificationCoalesceMilliseconds", JsonSerializer.SerializeToElement(20), snapshot.Revision), RelaxKonOsJsonOptions.Default))
             Check(response.IsSuccessStatusCode, "A host administrator should update the instance configuration.");
-        using (var stale = await http.PutAsJsonAsync(ServerRuntimeRoutes.Settings, new PutServerRuntimeFieldRequest(snapshot.InstanceId, "notificationCoalesceMilliseconds", JsonSerializer.SerializeToElement(30), snapshot.Revision), RelaxKonOSJsonOptions.Default))
+        using (var stale = await http.PutAsJsonAsync(ServerRuntimeRoutes.Settings, new PutServerRuntimeFieldRequest(snapshot.InstanceId, "notificationCoalesceMilliseconds", JsonSerializer.SerializeToElement(30), snapshot.Revision), RelaxKonOsJsonOptions.Default))
             Check(stale.StatusCode == HttpStatusCode.Conflict, "The server API must preserve revision conflicts.");
         Check(runtime.Current.UpdatedBy == actor, "The protected API lost the real actor.");
         await app.StopAsync();
     }
-    private sealed class CountingFactory(IDbContextFactory<RelaxKonOSDbContext> inner) : IDbContextFactory<RelaxKonOSDbContext>
+    private sealed class CountingFactory(IDbContextFactory<RelaxKonOsDbContext> inner) : IDbContextFactory<RelaxKonOsDbContext>
     {
         public int Count;
-        public RelaxKonOSDbContext CreateDbContext() { Interlocked.Increment(ref Count); return inner.CreateDbContext(); }
-        public Task<RelaxKonOSDbContext> CreateDbContextAsync(CancellationToken ct = default) { Interlocked.Increment(ref Count); return inner.CreateDbContextAsync(ct); }
+        public RelaxKonOsDbContext CreateDbContext() { Interlocked.Increment(ref Count); return inner.CreateDbContext(); }
+        public Task<RelaxKonOsDbContext> CreateDbContextAsync(CancellationToken ct = default) { Interlocked.Increment(ref Count); return inner.CreateDbContextAsync(ct); }
     }
     private static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }

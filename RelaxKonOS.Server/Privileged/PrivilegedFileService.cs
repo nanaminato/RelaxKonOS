@@ -131,7 +131,7 @@ public sealed class PrivilegedFileService(IPrivilegedOperationTransport runner) 
         try
         {
             return JsonSerializer.Deserialize<T>(Convert.FromBase64String(result.OutputBase64
-                ?? throw new IOException("Privileged Helper returned no file result.")), RelaxKonOSJsonOptions.Default)!;
+                ?? throw new IOException("Privileged Helper returned no file result.")), RelaxKonOsJsonOptions.Default)!;
         }
         catch (Exception error) when (error is FormatException or JsonException)
         {

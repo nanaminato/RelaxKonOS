@@ -17,7 +17,7 @@ public sealed class EnvironmentOperationCoordinator(SettingsOperationJournal jou
             || request.IdempotencyKey.Any(char.IsControl)) throw new SettingsException(400, "settings.invalid_request");
         if (EnvironmentValidation.Validate(request.Change, OperatingSystem.IsWindows()) is { } problem) throw new SettingsException(400, problem);
         var actor = Actor(principal);
-        var hash = SettingsRevisions.Hash(JsonSerializer.Serialize(request, RelaxKonOSJsonOptions.Default));
+        var hash = SettingsRevisions.Hash(JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default));
         var id = new Guid(Convert.FromHexString(SettingsRevisions.Hash(actor + "\n" + target.ResourceId + "\n" + request.IdempotencyKey))[..16]);
         using var lease = await journal.AcquireAsync(ct);
         if (journal.ReadEnvironment(id) is { } previous)

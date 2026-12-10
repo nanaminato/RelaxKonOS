@@ -16,7 +16,7 @@ public sealed partial class ServerModuleSelection(ServerModuleDto fact, Action c
     string IServerModuleSelection.StateText => StateText.Resolve();
 
     public ServerModuleDto Fact { get; } = fact;
-    [ObservableProperty] private bool isSelected;
+    [ObservableProperty] private bool _isSelected;
     partial void OnIsSelectedChanged(bool value) => changed();
 
     public LocalizedStatus Title => ServerModulesViewModel.ModuleDisplayName(Fact);

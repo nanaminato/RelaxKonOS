@@ -35,8 +35,8 @@ public sealed class ProcessGuardianClient(HttpClient http, IAuthSession session)
         if (session.State != AuthSessionState.Authenticated || session.Tokens is null || session.EffectiveBaseUrl is null) throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
         using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-        if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default);
+        if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, cancellationToken); response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, cancellationToken) ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken) ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
     }
 }

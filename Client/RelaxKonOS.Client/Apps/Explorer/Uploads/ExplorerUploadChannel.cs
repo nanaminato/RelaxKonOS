@@ -28,7 +28,7 @@ public sealed class ExplorerUploadChannel(HttpClient http, IAuthSession session)
     {
         using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(FileApiRoutes.Uploads))
         {
-            Content = JsonContent.Create(request, options: RelaxKonOSJsonOptions.Default),
+            Content = JsonContent.Create(request, options: RelaxKonOsJsonOptions.Default),
         };
         message.Headers.TryAddWithoutValidation(FileUploadProtocol.IdempotencyKeyHeader, idempotencyKey);
         using var response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
@@ -64,7 +64,7 @@ public sealed class ExplorerUploadChannel(HttpClient http, IAuthSession session)
     {
         using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri($"{SessionRoute(uploadId)}/commit"))
         {
-            Content = JsonContent.Create(new CommitUploadRequest(contentHash), options: RelaxKonOSJsonOptions.Default),
+            Content = JsonContent.Create(new CommitUploadRequest(contentHash), options: RelaxKonOsJsonOptions.Default),
         };
         using var response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         return await ReadAsync<FileEntryDto>(response, ct).ConfigureAwait(false);
@@ -107,7 +107,7 @@ public sealed class ExplorerUploadChannel(HttpClient http, IAuthSession session)
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken ct)
     {
         if (!response.IsSuccessStatusCode) throw await FailureAsync(response, ct).ConfigureAwait(false);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, ct).ConfigureAwait(false)
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct).ConfigureAwait(false)
             ?? throw new UploadChannelException(null, (int)response.StatusCode, null, isTransport: true,
                 LocalizedText.Get("common.error.empty_response_detail"));
     }
@@ -121,7 +121,7 @@ public sealed class ExplorerUploadChannel(HttpClient http, IAuthSession session)
         string? code = null;
         try
         {
-            var problem = await response.Content.ReadFromJsonAsync<UploadProblemBody>(RelaxKonOSJsonOptions.Default, ct)
+            var problem = await response.Content.ReadFromJsonAsync<UploadProblemBody>(RelaxKonOsJsonOptions.Default, ct)
                 .ConfigureAwait(false);
             code = problem?.ProblemCode
                 ?? (problem?.Type?.StartsWith("https://relaxkonos.app/problems/", StringComparison.Ordinal) == true

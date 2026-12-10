@@ -15,8 +15,8 @@ internal sealed partial class ModuleManagementStore
         var current = installed.SingleOrDefault(item => item.ModuleId == target.ModuleId);
         // Compare the frozen installation fact, not merely a version string. A package update does
         // not advance the management revision, so revision validation alone is insufficient.
-        if (JsonSerializer.Serialize(current, RelaxKonOSJsonOptions.Default)
-            != JsonSerializer.Serialize(target, RelaxKonOSJsonOptions.Default))
+        if (JsonSerializer.Serialize(current, RelaxKonOsJsonOptions.Default)
+            != JsonSerializer.Serialize(target, RelaxKonOsJsonOptions.Default))
             throw new ModuleManagementException("module-package-plan-target-changed");
         var operationId = Guid.NewGuid();
         var source = Path.Combine(_contentRoot, "data", "module-management", "packages", target.ModuleId);
@@ -40,7 +40,7 @@ internal sealed partial class ModuleManagementStore
         {
             Directory.CreateDirectory(archive);
             File.WriteAllBytes(Path.Combine(archive, "installed.json"),
-                JsonSerializer.SerializeToUtf8Bytes(target, RelaxKonOSJsonOptions.Default));
+                JsonSerializer.SerializeToUtf8Bytes(target, RelaxKonOsJsonOptions.Default));
             // Unregister first: after interruption, startup never tries to execute a missing package.
             // The original installation fact and all package bytes remain available for recovery.
             InstalledModuleStore.Write(_contentRoot, installed.Where(item => item.ModuleId != target.ModuleId).ToArray());

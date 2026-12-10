@@ -138,7 +138,7 @@ public class TailscaleScopeTransport : DispatchProxy
         nameof(IServerTailscale.GetStatusAsync) => Task.FromResult(new TailscaleStatusDto("observed",
             TailnetName: "tailnet-fixture", Account: new("account", "Account"))),
         nameof(IServerTailscale.GetControlAsync) when RequireGrant => Task.FromException<TailscaleControlSnapshot>(
-            new RelaxKonOSAuthException(new("https://relaxkonos.app/problems/elevation-required", "tailscale.elevation_required", 403, null, null))),
+            new RelaxKonOsAuthException(new("https://relaxkonos.app/problems/elevation-required", "tailscale.elevation_required", 403, null, null))),
         nameof(IServerTailscale.GetControlAsync) => Task.FromResult(new TailscaleControlSnapshot("fixture", true, true, new(true, true), true)),
         nameof(IServerTailscaleLogin.ChallengeAsync) => ReadChallenge((Guid)args![1]!),
         _ => throw new NotSupportedException(method?.Name),

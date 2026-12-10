@@ -95,12 +95,12 @@ activationServices.Activations = applicationManager;
 var recordingFileApp = new RecordingFileApp();
 applicationManager.RegisterBuiltIn(recordingFileApp);
 var sshFileOpenResult = applicationManager.Activate(new AppActivationRequest(
-    RelaxKonOSActivationUris.OpenFile(recordingFileApp.Manifest.Id, "/home/alice/note.txt"),
+    RelaxKonOsActivationUris.OpenFile(recordingFileApp.Manifest.Id, "/home/alice/note.txt"),
     new AppId("relaxkonos.ssh-files")));
 Check(sshFileOpenResult.Succeeded && recordingFileApp.OpenedPath == "/home/alice/note.txt",
     "SSH 文件浏览器可将 SFTP 路径交给关联的内置应用");
 var untrustedFileOpenResult = applicationManager.Activate(new AppActivationRequest(
-    RelaxKonOSActivationUris.OpenFile(recordingFileApp.Manifest.Id, "/home/alice/note.txt"),
+    RelaxKonOsActivationUris.OpenFile(recordingFileApp.Manifest.Id, "/home/alice/note.txt"),
     new AppId("example.package")));
 Check(!untrustedFileOpenResult.Succeeded,
     "普通应用仍不能把主机路径注入文件打开路由");
@@ -200,7 +200,7 @@ using var unsignedArchive = new MemoryStream();
 using (var zip = new ZipArchive(unsignedArchive, ZipArchiveMode.Create, leaveOpen: true))
 {
     using (var entry = zip.CreateEntry("manifest.json").Open())
-        entry.Write(JsonSerializer.SerializeToUtf8Bytes(manifest, RelaxKonOSJsonOptions.Default));
+        entry.Write(JsonSerializer.SerializeToUtf8Bytes(manifest, RelaxKonOsJsonOptions.Default));
     using (var entry = zip.CreateEntry(payloadPath).Open())
         entry.Write(payload);
 }
@@ -268,7 +268,7 @@ var remoteWindowsOptions = installRequest.Options! with
     RemotePackagePath = @"C:\packages\服务器包.zip", StagedPackageName = null, PackageDigest = null
 };
 Check(ServerDeploymentRequestWireValidation.IsStrictRequest(JsonSerializer.SerializeToUtf8Bytes(
-    installRequest with { Options = remoteWindowsOptions }, RelaxKonOSJsonOptions.Default)),
+    installRequest with { Options = remoteWindowsOptions }, RelaxKonOsJsonOptions.Default)),
     "服务器 Windows 路径及 Unicode 通过严格请求检查");
 var recoveryClient = new ServerCenterDeploymentClient(recovery);
 var recoveryId = Guid.NewGuid();

@@ -83,7 +83,7 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
         var token = await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: ct);
         Verify();
         using var request = new HttpRequestMessage(method, new Uri(new Uri(_baseUrl!), route.TrimStart('/')))
-        { Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default) };
+        { Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (key is not null) request.Headers.Add("Idempotency-Key", key);
         using var response = await http.SendAsync(request, ct);
@@ -103,7 +103,7 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
             throw new HttpRequestException(problem, null, response.StatusCode);
         }
         if (typeof(T) == typeof(bool)) return (T)(object)true;
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, ct)
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct)
             ?? throw new InvalidDataException("proxy_server.response_invalid");
     }
 

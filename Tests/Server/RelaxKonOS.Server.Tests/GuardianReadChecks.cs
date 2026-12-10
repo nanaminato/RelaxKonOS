@@ -35,7 +35,7 @@ public static class GuardianReadChecks
             var definition = new ProcessDefinitionDto("acceptance", workloadName, Path.GetFullPath(executable), [], root.FullName,
                 RunAs: Environment.UserName, RunAsIdentity: RelaxKonOS.Server.UserExecution.ServerProcessIdentity.CurrentStableIdentity());
             await File.WriteAllTextAsync(Path.Combine(root.FullName, "workloads.json"),
-                JsonSerializer.Serialize(new[] { definition }, RelaxKonOSJsonOptions.Default));
+                JsonSerializer.Serialize(new[] { definition }, RelaxKonOsJsonOptions.Default));
             using var agent = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("Guardian did not start.");
             try
             {
@@ -132,9 +132,9 @@ public static class GuardianReadChecks
                 await pipe.WaitForConnectionAsync(timeout.Token);
                 using var reader = new StreamReader(pipe, leaveOpen: true);
                 await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
-                var request = JsonSerializer.Deserialize<GuardianAgentRequest>((await reader.ReadLineAsync(timeout.Token))!, RelaxKonOSJsonOptions.Default)!;
+                var request = JsonSerializer.Deserialize<GuardianAgentRequest>((await reader.ReadLineAsync(timeout.Token))!, RelaxKonOsJsonOptions.Default)!;
                 if (request.Command != command || request.SharedSecret != "test-secret") throw new Exception("Unexpected isolated IPC request.");
-                await writer.WriteLineAsync(JsonSerializer.Serialize(response, RelaxKonOSJsonOptions.Default));
+                await writer.WriteLineAsync(JsonSerializer.Serialize(response, RelaxKonOsJsonOptions.Default));
             }, timeout.Token);
             await read(new NamedPipeProcessGuardianService(new GuardianAgentOptions { PipeName = pipeName, SharedSecret = "test-secret" }));
             await responder;
@@ -197,10 +197,10 @@ public static class GuardianReadChecks
                 Check(receipt.Arguments.SequenceEqual(request.Arguments) && receipt.HealthCheck == request.HealthCheck && receipt.RunAsIdentity == request.RunAsIdentity,
                     "Actual Agent receipt preserves arguments, health configuration and approved SID");
                 var readback = await agent.HandleAsync(new GuardianAgentRequest("test-secret", "definition", request.Id), CancellationToken.None);
-                Check(JsonSerializer.Serialize(receipt, RelaxKonOSJsonOptions.Default) == JsonSerializer.Serialize(readback.Definition, RelaxKonOSJsonOptions.Default),
+                Check(JsonSerializer.Serialize(receipt, RelaxKonOsJsonOptions.Default) == JsonSerializer.Serialize(readback.Definition, RelaxKonOsJsonOptions.Default),
                     "Actual Agent definition readback matches this save receipt exactly");
-                var persisted = JsonSerializer.Deserialize<ProcessDefinitionDto[]>(await File.ReadAllTextAsync(Path.Combine(root, "workloads.json")), RelaxKonOSJsonOptions.Default)!;
-                Check(persisted.Length == 1 && JsonSerializer.Serialize(persisted[0], RelaxKonOSJsonOptions.Default) == JsonSerializer.Serialize(receipt, RelaxKonOSJsonOptions.Default),
+                var persisted = JsonSerializer.Deserialize<ProcessDefinitionDto[]>(await File.ReadAllTextAsync(Path.Combine(root, "workloads.json")), RelaxKonOsJsonOptions.Default)!;
+                Check(persisted.Length == 1 && JsonSerializer.Serialize(persisted[0], RelaxKonOsJsonOptions.Default) == JsonSerializer.Serialize(receipt, RelaxKonOsJsonOptions.Default),
                     "Actual Agent persisted definition matches the receipt");
             }
             finally { Directory.Delete(root, recursive: true); }

@@ -119,7 +119,7 @@ internal static class MihomoSubscriptionQueueAcceptance
                     using var client = await ProxyAuthenticatedPublicationChecks.ConnectAsync(server, login, ct);
                     using var importer = await ProxyAuthenticatedPublicationChecks.ConnectAsync(server, login, ct);
                     var importing = importer.PostAsJsonAsync(ProxyApiRoutes.Subscriptions,
-                        new ImportProxySubscriptionRequest(endpoint + "/feed", "private-subscription-fixture"), RelaxKonOSJsonOptions.Default, ct);
+                        new ImportProxySubscriptionRequest(endpoint + "/feed", "private-subscription-fixture"), RelaxKonOsJsonOptions.Default, ct);
                     try
                     {
                         await importStarted.Task.WaitAsync(ct);
@@ -130,7 +130,7 @@ internal static class MihomoSubscriptionQueueAcceptance
                     using var imported = await importing;
                     if (imported.StatusCode != HttpStatusCode.Created)
                         throw new InvalidOperationException($"Managed subscription import returned HTTP {(int)imported.StatusCode}.");
-                    var subscription = await imported.Content.ReadFromJsonAsync<ProxySubscriptionDto>(RelaxKonOSJsonOptions.Default, ct);
+                    var subscription = await imported.Content.ReadFromJsonAsync<ProxySubscriptionDto>(RelaxKonOsJsonOptions.Default, ct);
                     if (subscription is null || subscription.IsActive)
                         throw new InvalidOperationException("The imported subscription was not stored as an inactive draft.");
                     subscriptionId = subscription.Id;
@@ -139,10 +139,10 @@ internal static class MihomoSubscriptionQueueAcceptance
                     await VerifyCollectedAsync(first);
                     refreshRoute = SubscriptionRoute(ProxyApiRoutes.SubscriptionRefreshPattern, subscription.Id);
                     contentRoute = SubscriptionRoute(ProxyApiRoutes.SubscriptionContentPattern, subscription.Id);
-                    var initial = await client.GetFromJsonAsync<ProxySubscriptionContentDto>(contentRoute, RelaxKonOSJsonOptions.Default, ct);
+                    var initial = await client.GetFromJsonAsync<ProxySubscriptionContentDto>(contentRoute, RelaxKonOsJsonOptions.Default, ct);
                     if (initial?.Content.Contains("origin-1.example.test", StringComparison.Ordinal) != true)
                         throw new InvalidOperationException("The original converted draft was not stored.");
-                    var listed = await client.GetFromJsonAsync<ProxySubscriptionDto[]>(ProxyApiRoutes.Subscriptions, RelaxKonOSJsonOptions.Default, ct);
+                    var listed = await client.GetFromJsonAsync<ProxySubscriptionDto[]>(ProxyApiRoutes.Subscriptions, RelaxKonOsJsonOptions.Default, ct);
                     using var options = await client.GetAsync(ProxyApiRoutes.SubscriptionDownloadOptions, ct);
                     if (listed?.Any(item => item.Id == subscriptionId) != true || !options.IsSuccessStatusCode || Volatile.Read(ref requests) != 1)
                         throw new InvalidOperationException("Subscription reads did not return the original draft and download options without a second download.");
@@ -168,7 +168,7 @@ internal static class MihomoSubscriptionQueueAcceptance
                         throw new InvalidOperationException("The subscription executor unloaded before the original terminal receipt.");
                     await VerifyCollectedAsync(second);
                     start.Environment.Remove("RELAXKONOS_TEST_COLLECT_SUBSCRIPTION");
-                    updated = await client.GetFromJsonAsync<ProxySubscriptionContentDto>(contentRoute, RelaxKonOSJsonOptions.Default, ct)
+                    updated = await client.GetFromJsonAsync<ProxySubscriptionContentDto>(contentRoute, RelaxKonOsJsonOptions.Default, ct)
                         ?? throw new InvalidOperationException("The refreshed draft was unavailable.");
                     if (terminal.State != ProxyOperationState.Succeeded || updated.SubscriptionId != subscription.Id
                         || !updated.Content.Contains("origin-2.example.test", StringComparison.Ordinal))
@@ -195,7 +195,7 @@ internal static class MihomoSubscriptionQueueAcceptance
             {
                 using var client = await ProxyAuthenticatedPublicationChecks.ConnectAsync(restarted, login, ct);
                 if (await SubmitAsync(client, refreshRoute, key) != operation || await ReadOperationAsync(client, operation) != terminal
-                    || await client.GetFromJsonAsync<ProxySubscriptionContentDto>(contentRoute, RelaxKonOSJsonOptions.Default, ct) != updated
+                    || await client.GetFromJsonAsync<ProxySubscriptionContentDto>(contentRoute, RelaxKonOsJsonOptions.Default, ct) != updated
                     || Volatile.Read(ref requests) != 2 || events.Reader.TryPeek(out _))
                     throw new InvalidOperationException("Restart replayed a download or changed the original receipt or profile.");
                 await verifyNative(ct);
@@ -327,7 +327,7 @@ internal static class MihomoSubscriptionQueueAcceptance
                         throw new InvalidOperationException("Recovery rebound the original refresh idempotency key.");
                     var original = await ReadOperationAsync(client, refreshId);
                     var observed = await lifecycle.QueryAsync(ct, nativeId);
-                    var draft = await client.GetFromJsonAsync<ProxySubscriptionContentDto>(contentRoute, RelaxKonOSJsonOptions.Default, ct);
+                    var draft = await client.GetFromJsonAsync<ProxySubscriptionContentDto>(contentRoute, RelaxKonOsJsonOptions.Default, ct);
                     var subscription = await ReadSubscriptionAsync(client);
                     if (recovered.Identity != committed.ConfigurationIdentity || recovered.LastConfiguration?.OperationId != nativeId
                         || recovered.LastConfiguration.Confirmed != true || observed.Receipt != committed.Receipt
@@ -355,7 +355,7 @@ internal static class MihomoSubscriptionQueueAcceptance
                         saved.AllowInsecureSubscriptionSources, saved.SystemProxyHost, saved.Tun, saved.SystemProxy);
                     await File.WriteAllTextAsync(prefix + "-arm", "armed", ct);
                     using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    var pendingWrite = client.PutAsJsonAsync(ProxyApiRoutes.Settings, payload, RelaxKonOSJsonOptions.Default, caller.Token);
+                    var pendingWrite = client.PutAsJsonAsync(ProxyApiRoutes.Settings, payload, RelaxKonOsJsonOptions.Default, caller.Token);
                     try
                     {
                         while (await ReadLeasesAsync(client) != 2)
@@ -443,7 +443,7 @@ internal static class MihomoSubscriptionQueueAcceptance
             }
 
             async Task<ProxySubscriptionDto> ReadSubscriptionAsync(HttpClient client) =>
-                (await client.GetFromJsonAsync<ProxySubscriptionDto[]>(ProxyApiRoutes.Subscriptions, RelaxKonOSJsonOptions.Default, ct))!
+                (await client.GetFromJsonAsync<ProxySubscriptionDto[]>(ProxyApiRoutes.Subscriptions, RelaxKonOsJsonOptions.Default, ct))!
                     .Single(item => item.Id == subscriptionId);
 
             async Task VerifyFailedPublicationAsync(bool activation)
@@ -465,7 +465,7 @@ internal static class MihomoSubscriptionQueueAcceptance
                         using var client = await ProxyAuthenticatedPublicationChecks.ConnectAsync(server, login, ct);
                         subscription = await ReadSubscriptionAsync(client);
                         if (activation && (await client.GetFromJsonAsync<ProxySubscriptionContentDto>(contentRoute,
-                            RelaxKonOSJsonOptions.Default, ct))?.Content.Contains("UNSUPPORTED-RULE", StringComparison.Ordinal) != true)
+                            RelaxKonOsJsonOptions.Default, ct))?.Content.Contains("UNSUPPORTED-RULE", StringComparison.Ordinal) != true)
                             throw new InvalidOperationException("Missing previously downloaded invalid draft for native activation rejection.");
                         id = await SubmitAsync(client, route, key);
                         var nativeId = await WaitForNativeCommitAsync(client, id, relay);
@@ -560,7 +560,7 @@ internal static class MihomoSubscriptionQueueAcceptance
                         using var settingsClient = await ProxyAuthenticatedPublicationChecks.ConnectAsync(server, login, ct);
                         var selectedBefore = await ReadSubscriptionAsync(client);
                         // The settings connection may receive its 204 while the Server still owns scope cleanup.
-                        var write = settingsClient.PutAsJsonAsync(ProxyApiRoutes.Settings, payload, RelaxKonOSJsonOptions.Default, ct);
+                        var write = settingsClient.PutAsJsonAsync(ProxyApiRoutes.Settings, payload, RelaxKonOsJsonOptions.Default, ct);
                         if (await Task.WhenAny(relay.Committed.Task, write).WaitAsync(ct) == write)
                         {
                             using var early = await write;
@@ -665,9 +665,9 @@ internal static class MihomoSubscriptionQueueAcceptance
                         using var client = await ProxyAuthenticatedPublicationChecks.ConnectAsync(server, login, ct);
                         originalSubscription = await ReadSubscriptionAsync(client);
                         using var imported = await client.PostAsJsonAsync(ProxyApiRoutes.Subscriptions,
-                            new ImportProxySubscriptionRequest(endpoint + "/feed", "post-switch-fault"), RelaxKonOSJsonOptions.Default, ct);
+                            new ImportProxySubscriptionRequest(endpoint + "/feed", "post-switch-fault"), RelaxKonOsJsonOptions.Default, ct);
                         imported.EnsureSuccessStatusCode();
-                        draft = await imported.Content.ReadFromJsonAsync<ProxySubscriptionDto>(RelaxKonOSJsonOptions.Default, ct)
+                        draft = await imported.Content.ReadFromJsonAsync<ProxySubscriptionDto>(RelaxKonOsJsonOptions.Default, ct)
                             ?? throw new InvalidOperationException("The valid activation draft was not created.");
                         route = SubscriptionRoute(ProxyApiRoutes.SubscriptionActivatePattern, draft.Id);
                         var originalPid = await ReadPidAsync();
@@ -762,7 +762,7 @@ internal static class MihomoSubscriptionQueueAcceptance
                     } while (true);
                     var observed = await lifecycle.QueryAsync(ct, id);
                     var state = await publication.ReadAsync(ct);
-                    var subscriptions = await client.GetFromJsonAsync<ProxySubscriptionDto[]>(ProxyApiRoutes.Subscriptions, RelaxKonOSJsonOptions.Default, ct);
+                    var subscriptions = await client.GetFromJsonAsync<ProxySubscriptionDto[]>(ProxyApiRoutes.Subscriptions, RelaxKonOsJsonOptions.Default, ct);
                     var pid = await ReadPidAsync();
                     var nativeOutcome = restartHelper is null ? RuntimeSwitchOutcome.Failed : RuntimeSwitchOutcome.Interrupted;
                     if (final.State != ProxyOperationState.Failed || final.ProblemCode != ProxyProblemCodes.ConfigApplyFailed
@@ -821,7 +821,7 @@ internal static class MihomoSubscriptionQueueAcceptance
                 using var response = await client.SendAsync(request, ct);
                 if (response.StatusCode != HttpStatusCode.Accepted)
                     throw new InvalidOperationException($"Subscription refresh returned HTTP {(int)response.StatusCode}.");
-                return (await response.Content.ReadFromJsonAsync<ProxyOperationAcceptedDto>(RelaxKonOSJsonOptions.Default, ct))!.OperationId;
+                return (await response.Content.ReadFromJsonAsync<ProxyOperationAcceptedDto>(RelaxKonOsJsonOptions.Default, ct))!.OperationId;
             }
 
             async Task<ProxyOperationDto> ReadOperationAsync(HttpClient client, Guid id)
@@ -831,7 +831,7 @@ internal static class MihomoSubscriptionQueueAcceptance
                     ct);
                 if (!response.IsSuccessStatusCode)
                     throw new InvalidOperationException($"Subscription operation {id} returned {response.StatusCode}: {await response.Content.ReadAsStringAsync(ct)}");
-                return await response.Content.ReadFromJsonAsync<ProxyOperationDto>(RelaxKonOSJsonOptions.Default, ct)
+                return await response.Content.ReadFromJsonAsync<ProxyOperationDto>(RelaxKonOsJsonOptions.Default, ct)
                     ?? throw new InvalidOperationException("Missing original subscription operation.");
             }
 
@@ -861,7 +861,7 @@ internal static class MihomoSubscriptionQueueAcceptance
             async Task<int> ReadLeasesAsync(HttpClient client) =>
                 (await client.GetFromJsonAsync<ServerModuleDto>(
                     ServerModuleManagementRoutes.Detail.Replace("{moduleId}", "relaxkonos.proxy", StringComparison.Ordinal),
-                    RelaxKonOSJsonOptions.Default, ct))?.Residency?.ActiveLeases
+                    RelaxKonOsJsonOptions.Default, ct))?.Residency?.ActiveLeases
                     ?? throw new InvalidOperationException("Missing Proxy work lease count.");
         }
     }

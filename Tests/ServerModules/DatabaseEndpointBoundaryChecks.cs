@@ -296,7 +296,7 @@ internal static class DatabaseEndpointBoundaryChecks
         success.Request.Method = "GET";
         success.Response.Body = successBody;
         await routes[PostgreSqlRoutes.State].RequestDelegate!(success);
-        var projected = JsonSerializer.Deserialize<PostgreSqlState>(successBody.ToArray(), RelaxKonOSJsonOptions.Default);
+        var projected = JsonSerializer.Deserialize<PostgreSqlState>(successBody.ToArray(), RelaxKonOsJsonOptions.Default);
         if (success.Response.StatusCode != 200 || projected?.InstanceId != instance || projected.ScheduledOperation != operation)
             throw new InvalidOperationException("The isolated entry must project the current backup slot into public PostgreSQL state.");
         await entry.StopAsync(default);
@@ -352,7 +352,7 @@ internal static class DatabaseEndpointBoundaryChecks
             if (Snapshot is { } snapshot)
                 return ValueTask.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
-                    Content = System.Net.Http.Json.JsonContent.Create(snapshot, options: RelaxKonOSJsonOptions.Default),
+                    Content = System.Net.Http.Json.JsonContent.Create(snapshot, options: RelaxKonOsJsonOptions.Default),
                 });
             var content = new ByteArrayContent((kind == DatabaseObservationKind.PostgreSqlMigrationPlan
                 ? """{"code":"database.migration_version_unsupported"}"""u8 : "{}"u8).ToArray());

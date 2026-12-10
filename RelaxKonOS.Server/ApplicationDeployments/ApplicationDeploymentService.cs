@@ -41,8 +41,8 @@ internal sealed class ApplicationDeploymentService(
     /// <summary>Read-only secret delivery path inside the workload container.</summary>
     public const string SecretsMountPath = "/run/relaxkonos/secrets";
     internal const string RetainedOutcomeUnknown = "application-deployment.retained_outcome_unknown";
-    private readonly object buildContextsGate = new();
-    private readonly HashSet<string> activeBuildContexts = new(StringComparer.Ordinal);
+    private readonly object _buildContextsGate = new();
+    private readonly HashSet<string> _activeBuildContexts = new(StringComparer.Ordinal);
 
     public static IReadOnlyList<string> Resources(Guid applicationId) => [$"application-deployment:{applicationId:D}"];
 
@@ -584,8 +584,8 @@ internal sealed class ApplicationDeploymentService(
         }
 
         secrets.RemoveApplication(application.Id);
-        lock (buildContextsGate)
-            archiveExecution.PruneBuildContexts(BuildRoot, activeBuildContexts, application.Id);
+        lock (_buildContextsGate)
+            archiveExecution.PruneBuildContexts(BuildRoot, _activeBuildContexts, application.Id);
         catalog.Delete(application.Id);
         runtime.LogOperation("delete", operationId, ("Application", application.Name), ("Containers", containers.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Completed, null, false), cancellationToken);
@@ -618,9 +618,9 @@ internal sealed class ApplicationDeploymentService(
         string actor, IApplicationDeploymentProgress progress, CancellationToken cancellationToken)
     {
         var contextDirectory = Path.Combine(BuildRoot, $"{application.Id:N}-{operationId:N}");
-        lock (buildContextsGate)
+        lock (_buildContextsGate)
         {
-            activeBuildContexts.Add(contextDirectory);
+            _activeBuildContexts.Add(contextDirectory);
         }
         try
         {
@@ -636,10 +636,10 @@ internal sealed class ApplicationDeploymentService(
         }
         finally
         {
-            lock (buildContextsGate)
+            lock (_buildContextsGate)
             {
-                activeBuildContexts.Remove(contextDirectory);
-                archiveExecution.PruneBuildContexts(BuildRoot, activeBuildContexts);
+                _activeBuildContexts.Remove(contextDirectory);
+                archiveExecution.PruneBuildContexts(BuildRoot, _activeBuildContexts);
             }
         }
     }

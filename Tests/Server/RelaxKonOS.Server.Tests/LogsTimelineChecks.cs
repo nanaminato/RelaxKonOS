@@ -46,7 +46,7 @@ internal static class LogsTimelineChecks
         builder.Services.AddSingleton(guardian);
         builder.Services.ConfigureHttpJsonOptions(options =>
         {
-            foreach (var converter in RelaxKonOSJsonOptions.Default.Converters) options.SerializerOptions.Converters.Add(converter);
+            foreach (var converter in RelaxKonOsJsonOptions.Default.Converters) options.SerializerOptions.Converters.Add(converter);
         });
         await using var app = builder.Build();
         app.MapLogsTimelineEndpoints();
@@ -60,7 +60,7 @@ internal static class LogsTimelineChecks
             new(LogsTimelineSource.Website, Guid.NewGuid().ToString("D")),
         ];
         var query = new LogsTimelineQuery(targets, Center.AddHours(-1), Center.AddHours(1), PageSize: 2);
-        using var anonymous = await client.PostAsJsonAsync(LogsTimelineRoutes.Query, query, RelaxKonOSJsonOptions.Default);
+        using var anonymous = await client.PostAsJsonAsync(LogsTimelineRoutes.Query, query, RelaxKonOsJsonOptions.Default);
         Check(anonymous.StatusCode == HttpStatusCode.Unauthorized && leases.Acquisitions == 0,
             "anonymous requests cannot reach any source");
         client.DefaultRequestHeaders.Add("Fixture", "1");
@@ -88,7 +88,7 @@ internal static class LogsTimelineChecks
         var isolated = await ReadAsync(query with { Targets = [new(LogsTimelineSource.Guardian, "missing")] });
         Check(isolated.Sources.Single() is { Coverage: LogsTimelineCoverage.Unavailable, Reason: "agent-not-installed" },
             "an interrupted Guardian source is distinct from empty observations");
-        using var invalid = await client.PostAsJsonAsync(LogsTimelineRoutes.Query, query with { PageSize = 101 }, RelaxKonOSJsonOptions.Default);
+        using var invalid = await client.PostAsJsonAsync(LogsTimelineRoutes.Query, query with { PageSize = 101 }, RelaxKonOsJsonOptions.Default);
         Check(invalid.StatusCode == HttpStatusCode.BadRequest, "out-of-budget page requests are rejected");
 
         var source = (Source)(object)docker;
@@ -109,10 +109,10 @@ internal static class LogsTimelineChecks
 
         async Task<LogsTimelinePage> ReadAsync(LogsTimelineQuery request)
         {
-            using var response = await client.PostAsJsonAsync(LogsTimelineRoutes.Query, request, RelaxKonOSJsonOptions.Default);
+            using var response = await client.PostAsJsonAsync(LogsTimelineRoutes.Query, request, RelaxKonOsJsonOptions.Default);
             response.EnsureSuccessStatusCode();
             Check(response.Headers.CacheControl?.NoStore == true, "timeline response disables caching");
-            return (await response.Content.ReadFromJsonAsync<LogsTimelinePage>(RelaxKonOSJsonOptions.Default))!;
+            return (await response.Content.ReadFromJsonAsync<LogsTimelinePage>(RelaxKonOsJsonOptions.Default))!;
         }
     }
 

@@ -32,7 +32,7 @@ public sealed class ShellCatalog : IShellCatalog
 
     public IReadOnlyList<ShellDescriptor> Available => _factories.Keys
         .Select(id => TryGet(id, out var descriptor) ? descriptor : null).Where(x => x is not null).Cast<ShellDescriptor>()
-        .Concat(_external.Values.Select(p => p.Descriptor)).OrderBy(x => x.DisplayName).ToArray();
+        .Concat(_external.Values.Select(p => p.Descriptor)).OrderBy(x => x.DisplayName, StringComparer.CurrentCulture).ToArray();
 
     public bool TryGet(string id, out ShellDescriptor descriptor)
     {

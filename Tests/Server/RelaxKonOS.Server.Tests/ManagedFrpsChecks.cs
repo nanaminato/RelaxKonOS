@@ -3,11 +3,11 @@ internal static class ManagedFrpsChecks
     internal static async Task VerifyConfigurationValuesAsync(string root)
     {
         var services = new ServiceCollection();
-        services.AddDbContext<RelaxKonOSDbContext>(options => options.UseSqlite($"Data Source={Path.Combine(root, "values-audit.db")}"));
+        services.AddDbContext<RelaxKonOsDbContext>(options => options.UseSqlite($"Data Source={Path.Combine(root, "values-audit.db")}"));
         services.AddScoped<ITunnelAudit, TunnelAudit>();
         await using var container = services.BuildServiceProvider();
         await using (var scope = container.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>().Database.EnsureCreatedAsync();
+            await scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>().Database.EnsureCreatedAsync();
         var protection = DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(root, "values-keys")));
         var environment = new TestHostEnvironment(root);
         var runtime = new FixtureRuntime(Path.Combine(root, "unused-frps"));
@@ -31,10 +31,10 @@ internal static class ManagedFrpsChecks
     {
         Directory.CreateDirectory(root);
         var services = new ServiceCollection();
-        services.AddDbContext<RelaxKonOSDbContext>(options => options.UseSqlite($"Data Source={Path.Combine(root, "audit.db")}"));
+        services.AddDbContext<RelaxKonOsDbContext>(options => options.UseSqlite($"Data Source={Path.Combine(root, "audit.db")}"));
         services.AddScoped<ITunnelAudit, TunnelAudit>();
         await using var container = services.BuildServiceProvider();
-        await using (var scope = container.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>().Database.EnsureCreatedAsync();
+        await using (var scope = container.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>().Database.EnsureCreatedAsync();
         var protector = DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(root, "keys")));
         var transport = new IndependentManagedRuntimeTransport();
         var runtime = new FixtureRuntime("independent-fixture");

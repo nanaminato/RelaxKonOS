@@ -28,7 +28,7 @@ public sealed partial class FileOperationService
         if (created.StatusCode == HttpStatusCode.Conflict && depth == 0)
             throw new CloudTransferConflictException();
         await EnsureCloudTransferSuccessAsync(created, ct);
-        var folder = await created.Content.ReadFromJsonAsync<CloudCreatedFolder>(RelaxKonOSJsonOptions.Default, ct);
+        var folder = await created.Content.ReadFromJsonAsync<CloudCreatedFolder>(RelaxKonOsJsonOptions.Default, ct);
         if (string.IsNullOrEmpty(folder?.Reference)) throw new IOException("Missing cloud folder reference.");
 
         foreach (var directory in entries.Directories)
@@ -84,7 +84,7 @@ public sealed partial class FileOperationService
             if (cursor is not null) query += $"&cursor={Uri.EscapeDataString(cursor)}";
             using var response = await client.GetAsync($"{route}/entries?{query}", ct);
             await EnsureCloudTransferSuccessAsync(response, ct);
-            var listing = await response.Content.ReadFromJsonAsync<CloudDirectoryDto>(RelaxKonOSJsonOptions.Default, ct)
+            var listing = await response.Content.ReadFromJsonAsync<CloudDirectoryDto>(RelaxKonOsJsonOptions.Default, ct)
                 ?? throw new IOException("Missing cloud directory listing.");
             foreach (var entry in listing.Entries)
             {

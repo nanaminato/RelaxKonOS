@@ -13,24 +13,24 @@ internal sealed class ProxyConnectionExecutionGate
     internal const int MaximumOutstandingGenerations = 4;
     private const int MaximumRecordBytes = 256 * 1024;
     private const int MaximumSnapshotBytes = 32 * 1024 * 1024;
-    private readonly object gate = new();
-    private readonly List<WeakReference> generations = [];
-    private readonly Timer timer;
-    private readonly TimeSpan idleDelay;
-    private readonly Func<string> resolvePath;
-    private Generation? current;
-    private int active;
-    private long lastRelease;
+    private readonly object _gate = new();
+    private readonly List<WeakReference> _generations = [];
+    private readonly Timer _timer;
+    private readonly TimeSpan _idleDelay;
+    private readonly Func<string> _resolvePath;
+    private Generation? _current;
+    private int _active;
+    private long _lastRelease;
 
     internal ProxyConnectionExecutionGate(TimeSpan idleDelay, Func<string>? resolvePath = null)
     {
-        this.idleDelay = idleDelay;
-        this.resolvePath = resolvePath ?? ProxyExecutionLoadContext.BundledAssemblyPath;
-        if (ExecutionContext.IsFlowSuppressed()) timer = CreateTimer();
+        this._idleDelay = idleDelay;
+        this._resolvePath = resolvePath ?? ProxyExecutionLoadContext.BundledAssemblyPath;
+        if (ExecutionContext.IsFlowSuppressed()) _timer = CreateTimer();
         else
         {
             using var flow = ExecutionContext.SuppressFlow();
-            timer = CreateTimer();
+            _timer = CreateTimer();
         }
     }
 
@@ -38,7 +38,7 @@ internal sealed class ProxyConnectionExecutionGate
 
     internal WeakReference? CurrentCode
     {
-        get { lock (gate) return current?.Code; }
+        get { lock (_gate) return _current?.Code; }
     }
 
     internal OverviewCode AcquireOverview() => new(this, Acquire().Overview);
@@ -85,34 +85,34 @@ internal sealed class ProxyConnectionExecutionGate
 
     private void Release()
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (--active != 0) return;
-            lastRelease = Stopwatch.GetTimestamp();
-            timer.Change(idleDelay, Timeout.InfiniteTimeSpan);
+            if (--_active != 0) return;
+            _lastRelease = Stopwatch.GetTimestamp();
+            _timer.Change(_idleDelay, Timeout.InfiniteTimeSpan);
         }
     }
 
     private Generation Acquire()
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (current is null)
+            if (_current is null)
             {
-                generations.RemoveAll(reference => !reference.IsAlive);
-                if (generations.Count >= MaximumOutstandingGenerations)
+                _generations.RemoveAll(reference => !reference.IsAlive);
+                if (_generations.Count >= MaximumOutstandingGenerations)
                     throw new InvalidDataException("Proxy connection parser code collection is pending.");
                 var context = new ProxyExecutionLoadContext("connections");
                 var code = new WeakReference(context);
-                generations.Add(code);
+                _generations.Add(code);
                 try
                 {
-                    using var stream = File.OpenRead(resolvePath());
+                    using var stream = File.OpenRead(_resolvePath());
                     var assembly = context.LoadFromStream(stream);
                     var reader = assembly.GetType(SnapshotReaderEntryType, throwOnError: true)!;
                     var overview = (IProxyOverviewExecutor)Activator.CreateInstance(
                         assembly.GetType(OverviewEntryType, throwOnError: true)!)!;
-                    current = new Generation(context, reader, overview, code);
+                    _current = new Generation(context, reader, overview, code);
                 }
                 catch (Exception)
                 {
@@ -120,32 +120,32 @@ internal sealed class ProxyConnectionExecutionGate
                     throw new InvalidDataException("Proxy connection parser could not be loaded.");
                 }
             }
-            active++;
-            return current;
+            _active++;
+            return _current;
         }
     }
 
     private void ReleaseIdle()
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (active != 0 || current is null) return;
-            var remaining = idleDelay - Stopwatch.GetElapsedTime(lastRelease);
+            if (_active != 0 || _current is null) return;
+            var remaining = _idleDelay - Stopwatch.GetElapsedTime(_lastRelease);
             if (remaining > TimeSpan.Zero)
             {
-                timer.Change(remaining, Timeout.InfiniteTimeSpan);
+                _timer.Change(remaining, Timeout.InfiniteTimeSpan);
                 return;
             }
             // Preserve a usable generation when the GC has not reclaimed older code yet.
             // Releasing the last one at the limit would make low-traffic reads depend on GC.
-            generations.RemoveAll(reference => !reference.IsAlive);
-            if (generations.Count >= MaximumOutstandingGenerations)
+            _generations.RemoveAll(reference => !reference.IsAlive);
+            if (_generations.Count >= MaximumOutstandingGenerations)
             {
-                timer.Change(idleDelay, Timeout.InfiniteTimeSpan);
+                _timer.Change(_idleDelay, Timeout.InfiniteTimeSpan);
                 return;
             }
-            var idle = current;
-            current = null;
+            var idle = _current;
+            _current = null;
             idle.Context.Unload();
         }
     }
@@ -165,11 +165,11 @@ internal sealed class ProxyConnectionExecutionGate
 
     internal sealed class OverviewCode(ProxyConnectionExecutionGate gate, IProxyOverviewExecutor executor) : IDisposable
     {
-        private IProxyOverviewExecutor? execution = executor;
+        private IProxyOverviewExecutor? _execution = executor;
 
         internal async Task<ProxyOverviewReadout> ReadAsync(ProxyOverviewReads reads, CancellationToken ct)
         {
-            var reader = execution ?? throw new ObjectDisposedException(nameof(OverviewCode));
+            var reader = _execution ?? throw new ObjectDisposedException(nameof(OverviewCode));
             try { return await reader.ReadAsync(reads, ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
             catch (Exception) { throw new InvalidOperationException("Proxy overview observation failed."); }
@@ -177,7 +177,7 @@ internal sealed class ProxyConnectionExecutionGate
 
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref execution, null) is not null) gate.Release();
+            if (Interlocked.Exchange(ref _execution, null) is not null) gate.Release();
         }
     }
 

@@ -28,7 +28,7 @@ public static class UserExecutionExecutor
         try
         {
             var json = await ReadBoundedAsync(Console.OpenStandardInput(), lineTerminated: false);
-            request = JsonSerializer.Deserialize<UserExecutionRequest>(json, RelaxKonOSJsonOptions.Default);
+            request = JsonSerializer.Deserialize<UserExecutionRequest>(json, RelaxKonOsJsonOptions.Default);
         }
         catch (Exception exception) when (exception is JsonException or InvalidDataException)
         { return await WriteAsync(Fail(UserExecutionProblemCode.InvalidRequest, "invalid user-execution request")); }
@@ -62,7 +62,7 @@ public static class UserExecutionExecutor
         try
         {
             var json = await ReadBoundedAsync(input, lineTerminated: true);
-            request = JsonSerializer.Deserialize<UserExecutionRequest>(json, RelaxKonOSJsonOptions.Default);
+            request = JsonSerializer.Deserialize<UserExecutionRequest>(json, RelaxKonOsJsonOptions.Default);
         }
         catch (Exception exception) when (exception is JsonException or InvalidDataException) { return 64; }
         if (!OperatingSystem.IsLinux() || geteuid() != 0) return 77;
@@ -87,7 +87,7 @@ public static class UserExecutionExecutor
 
     private static async Task<int> WriteAsync(UserExecutionResult result)
     {
-        await Console.Out.WriteAsync(JsonSerializer.Serialize(result, RelaxKonOSJsonOptions.Default));
+        await Console.Out.WriteAsync(JsonSerializer.Serialize(result, RelaxKonOsJsonOptions.Default));
         return result.Success ? 0 : 1;
     }
 
@@ -104,7 +104,7 @@ public static class UserExecutionExecutor
             UserExecutionOperationKind.FileExtractArchive => await FileArchiveService.ExtractContentsAsync(new LocalArchiveFileSystem(),
                 path!, destination!, (_, _, _, _) => { }, request.ArchiveCredentials, CancellationToken.None, snapshot =>
                 {
-                    Console.Out.WriteLine(JsonSerializer.Serialize(new UserExecutionResult(true, ArchiveProgress: snapshot), RelaxKonOSJsonOptions.Default));
+                    Console.Out.WriteLine(JsonSerializer.Serialize(new UserExecutionResult(true, ArchiveProgress: snapshot), RelaxKonOsJsonOptions.Default));
                     Console.Out.Flush();
                 }),
             UserExecutionOperationKind.FileListDirectory => List(path!),
@@ -134,7 +134,7 @@ public static class UserExecutionExecutor
             UserExecutionOperationKind.GitExecute => await GitAsync(path!, request.GitArguments, request.GitCredentials),
             _ => throw new ArgumentException(),
         };
-        var json = JsonSerializer.SerializeToUtf8Bytes(result, RelaxKonOSJsonOptions.Default);
+        var json = JsonSerializer.SerializeToUtf8Bytes(result, RelaxKonOsJsonOptions.Default);
         if (json.Length > UserExecutionProtocol.MaximumResultBytes) return Fail(UserExecutionProblemCode.ContentTooLarge, "user-execution result is too large");
         return new UserExecutionResult(true, Convert.ToBase64String(json));
     }

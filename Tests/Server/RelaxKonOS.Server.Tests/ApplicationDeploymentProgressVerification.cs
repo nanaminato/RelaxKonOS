@@ -70,7 +70,7 @@ internal static class ApplicationDeploymentProgressVerification
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapApplicationDeploymentEndpoints();
-        app.MapHub<ApplicationDeploymentLogsHub>(RelaxKonOSEndpoints.ApplicationDeploymentLogsHubPath);
+        app.MapHub<ApplicationDeploymentLogsHub>(RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath);
         await app.StartAsync();
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         using var http = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(30) };
@@ -133,7 +133,7 @@ internal static class ApplicationDeploymentProgressVerification
                 "A source the authenticated user cannot read must be reported as unavailable.");
 
         using var forbiddenRequest = new HttpRequestMessage(HttpMethod.Post,
-            RelaxKonOSEndpoints.ApplicationDeploymentLogsHubPath + "/negotiate?negotiateVersion=1");
+            RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath + "/negotiate?negotiateVersion=1");
         forbiddenRequest.Headers.Add("X-Test-Role", "unauthorized-role");
         using var forbidden = await http.SendAsync(forbiddenRequest);
         Check(forbidden.StatusCode == HttpStatusCode.Forbidden, "Hub must reject users without the deployment read policy.");
@@ -144,7 +144,7 @@ internal static class ApplicationDeploymentProgressVerification
         var logs = app.Services.GetRequiredService<ApplicationDeploymentLiveLogs>();
         logs.Append(operation.OperationId, "password=do-not-send", DeploymentStage.Building);
         var received = new TaskCompletionSource<DeploymentLiveLogSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var hub = new HubConnectionBuilder().WithUrl(address + RelaxKonOSEndpoints.ApplicationDeploymentLogsHubPath,
+        await using var hub = new HubConnectionBuilder().WithUrl(address + RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath,
             options => options.Headers["X-Test-Role"] = "reader").Build();
         hub.On<DeploymentLiveLogSnapshot>(nameof(IApplicationDeploymentLogsClient.OnDeploymentLogs), snapshot =>
         {

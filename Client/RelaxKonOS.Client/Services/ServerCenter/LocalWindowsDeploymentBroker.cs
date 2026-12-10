@@ -145,7 +145,7 @@ public static class LocalWindowsDeploymentBroker
 
     public static void ValidateRequest(ServerDeploymentRequest request)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(request, RelaxKonOSJsonOptions.Default);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(request, RelaxKonOsJsonOptions.Default);
         if (request.SchemaVersion != ServerDeploymentProtocol.Version || request.OperationId == Guid.Empty ||
             !ServerDeploymentRequestWireValidation.IsStrictRequest(bytes) ||
             !Enum.IsDefined(request.Kind) ||
@@ -201,7 +201,7 @@ public static class LocalWindowsDeploymentBroker
                 throw new InvalidDataException("Unexpected staged installation files.");
             if (hasCertificate) await File.WriteAllTextAsync(Path.Combine(directory, "certificate-password.txt"), password, new UTF8Encoding(false)).ConfigureAwait(false);
             await File.WriteAllBytesAsync(Path.Combine(directory, "request.json"),
-                JsonSerializer.SerializeToUtf8Bytes(request, RelaxKonOSJsonOptions.Default)).ConfigureAwait(false);
+                JsonSerializer.SerializeToUtf8Bytes(request, RelaxKonOsJsonOptions.Default)).ConfigureAwait(false);
             var tools = await new FileServerCenterReleaseSource().ResolveToolsAsync(HostPlatformKind.Windows).ConfigureAwait(false);
             await using (var launcher = tools!.OpenLauncher())
             await using (var destination = File.Create(Path.Combine(directory, tools.LauncherFileName)))
@@ -279,7 +279,7 @@ internal static class LocalDeploymentWire
 
     public static async Task WriteJsonAsync<T>(Stream destination, T value, CancellationToken ct)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, RelaxKonOSJsonOptions.Default);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, RelaxKonOsJsonOptions.Default);
         if (bytes.Length > MaximumJsonBytes) throw new InvalidDataException("Oversized local deployment message.");
         await WriteLengthAsync(destination, bytes.Length, ct).ConfigureAwait(false);
         await destination.WriteAsync(bytes, ct).ConfigureAwait(false);
@@ -294,7 +294,7 @@ internal static class LocalDeploymentWire
         await source.ReadExactlyAsync(bytes, ct).ConfigureAwait(false);
         if (typeof(T) == typeof(ServerDeploymentRequest) && !ServerDeploymentRequestWireValidation.IsStrictRequest(bytes))
             throw new InvalidDataException("Invalid deployment request wire format.");
-        return JsonSerializer.Deserialize<T>(bytes, RelaxKonOSJsonOptions.Default) ?? throw new InvalidDataException("Missing message.");
+        return JsonSerializer.Deserialize<T>(bytes, RelaxKonOsJsonOptions.Default) ?? throw new InvalidDataException("Missing message.");
     }
 
     public static async Task WriteFileAsync(Stream destination, Stream? file, long maximumBytes, CancellationToken ct)

@@ -11,17 +11,17 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 /// </summary>
 internal sealed class ApplicationDeploymentStagingStore
 {
-    private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
-    private readonly string root;
-    private readonly ApplicationDeploymentOptions options;
-    private readonly ILogger<ApplicationDeploymentStagingStore> logger;
+    private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly string _root;
+    private readonly ApplicationDeploymentOptions _options;
+    private readonly ILogger<ApplicationDeploymentStagingStore> _logger;
 
     public ApplicationDeploymentStagingStore(IHostEnvironment environment, ApplicationDeploymentOptions options,
         ILogger<ApplicationDeploymentStagingStore> logger)
     {
-        this.options = options;
-        this.logger = logger;
-        root = Path.Combine(environment.ContentRootPath, options.RootDirectory, "staging");
+        this._options = options;
+        this._logger = logger;
+        _root = Path.Combine(environment.ContentRootPath, options.RootDirectory, "staging");
     }
 
     /// <summary>Streams an upload into the staging area, enforcing the byte limit while writing.</summary>
@@ -30,12 +30,12 @@ internal sealed class ApplicationDeploymentStagingStore
         PurgeExpired();
         var safeName = SanitizeFileName(fileName);
         var id = Guid.NewGuid().ToString("N");
-        Directory.CreateDirectory(root);
-        var temporary = Path.Combine(root, id + ".uploading");
-        var destination = Path.Combine(root, id + ".archive");
+        Directory.CreateDirectory(_root);
+        var temporary = Path.Combine(_root, id + ".uploading");
+        var destination = Path.Combine(_root, id + ".archive");
         long length = 0;
-        logger.LogInformation("Application deployment archive staging started. FileName={FileName}, MaximumBytes={MaximumBytes}",
-            safeName, options.MaximumArchiveBytes);
+        _logger.LogInformation("Application deployment archive staging started. FileName={FileName}, MaximumBytes={MaximumBytes}",
+            safeName, _options.MaximumArchiveBytes);
         try
         {
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
@@ -45,10 +45,10 @@ internal sealed class ApplicationDeploymentStagingStore
                 while ((read = await content.ReadAsync(buffer, cancellationToken)) > 0)
                 {
                     length += read;
-                    if (length > options.MaximumArchiveBytes)
+                    if (length > _options.MaximumArchiveBytes)
                     {
-                        logger.LogWarning("Application deployment archive staging rejected an oversized upload. FileName={FileName}, ReceivedBytes={ReceivedBytes}, MaximumBytes={MaximumBytes}",
-                            safeName, length, options.MaximumArchiveBytes);
+                        _logger.LogWarning("Application deployment archive staging rejected an oversized upload. FileName={FileName}, ReceivedBytes={ReceivedBytes}, MaximumBytes={MaximumBytes}",
+                            safeName, length, _options.MaximumArchiveBytes);
                         throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ArchiveTooLarge, 400);
                     }
                     await stream.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
@@ -57,14 +57,14 @@ internal sealed class ApplicationDeploymentStagingStore
             }
             if (length == 0)
             {
-                logger.LogWarning("Application deployment archive staging rejected an empty upload. FileName={FileName}", safeName);
+                _logger.LogWarning("Application deployment archive staging rejected an empty upload. FileName={FileName}", safeName);
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ArchiveUnavailable, 400);
             }
             File.Move(temporary, destination);
         }
         catch (Exception exception)
         {
-            logger.LogWarning(exception, "Application deployment archive staging failed. FileName={FileName}, ReceivedBytes={ReceivedBytes}",
+            _logger.LogWarning(exception, "Application deployment archive staging failed. FileName={FileName}, ReceivedBytes={ReceivedBytes}",
                 safeName, length);
             if (File.Exists(temporary)) File.Delete(temporary);
             if (File.Exists(destination)) File.Delete(destination);
@@ -72,9 +72,9 @@ internal sealed class ApplicationDeploymentStagingStore
         }
 
         var expiresAt = Expiry();
-        entries[id] = new Entry(ApplicationDeploymentValidation.Reference(actor), safeName, destination, length, expiresAt,
+        _entries[id] = new Entry(ApplicationDeploymentValidation.Reference(actor), safeName, destination, length, expiresAt,
             DeleteOnRemoval: true);
-        logger.LogInformation("Application deployment archive staging completed. ReferenceId={ReferenceId}, FileName={FileName}, Bytes={Bytes}, ExpiresAt={ExpiresAt}",
+        _logger.LogInformation("Application deployment archive staging completed. ReferenceId={ReferenceId}, FileName={FileName}, Bytes={Bytes}, ExpiresAt={ExpiresAt}",
             id, safeName, length, expiresAt);
         return new DeploymentStagedFileDto(id, safeName, length, expiresAt);
     }
@@ -86,13 +86,13 @@ internal sealed class ApplicationDeploymentStagingStore
     public DeploymentStagedFileDto Register(string path, string actor)
     {
         PurgeExpired();
-        if (!TryInspect(path, out var fullPath, out var info) || info.Length > options.MaximumArchiveBytes)
+        if (!TryInspect(path, out var fullPath, out var info) || info.Length > _options.MaximumArchiveBytes)
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.FileReferenceUnavailable, 400);
         var id = Guid.NewGuid().ToString("N");
         var expiresAt = Expiry();
         // A registered file belongs to the operator's existing server storage, not this staging
         // area. Expiring its reference must never remove the source archive.
-        entries[id] = new Entry(ApplicationDeploymentValidation.Reference(actor), info.Name, fullPath, info.Length, expiresAt,
+        _entries[id] = new Entry(ApplicationDeploymentValidation.Reference(actor), info.Name, fullPath, info.Length, expiresAt,
             DeleteOnRemoval: false);
         return new DeploymentStagedFileDto(id, info.Name, info.Length, expiresAt);
     }
@@ -102,12 +102,12 @@ internal sealed class ApplicationDeploymentStagingStore
     public StagedArchive Open(string referenceId, string actor)
     {
         PurgeExpired();
-        if (string.IsNullOrWhiteSpace(referenceId) || !entries.TryGetValue(referenceId, out var entry))
+        if (string.IsNullOrWhiteSpace(referenceId) || !_entries.TryGetValue(referenceId, out var entry))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.FileReferenceUnavailable, 409);
         if (entry.ActorReference != ApplicationDeploymentValidation.Reference(actor) || entry.ExpiresAt <= DateTimeOffset.UtcNow
             || !TryInspect(entry.Path, out var path, out var info) || info.Length != entry.Length)
         {
-            if (entries.TryRemove(referenceId, out var removed)) RemoveOwnedFile(removed);
+            if (_entries.TryRemove(referenceId, out var removed)) RemoveOwnedFile(removed);
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.FileReferenceUnavailable, 409);
         }
         try
@@ -124,19 +124,19 @@ internal sealed class ApplicationDeploymentStagingStore
     /// <summary>Drops one staged archive. It only ever removes a file created by this store.</summary>
     public void Discard(string referenceId, string actor)
     {
-        if (string.IsNullOrWhiteSpace(referenceId) || !entries.TryGetValue(referenceId, out var entry)) return;
+        if (string.IsNullOrWhiteSpace(referenceId) || !_entries.TryGetValue(referenceId, out var entry)) return;
         if (entry.ActorReference != ApplicationDeploymentValidation.Reference(actor)) return;
-        if (entries.TryRemove(referenceId, out var removed)) RemoveOwnedFile(removed);
+        if (_entries.TryRemove(referenceId, out var removed)) RemoveOwnedFile(removed);
     }
 
     private void PurgeExpired()
     {
         var now = DateTimeOffset.UtcNow;
-        foreach (var pair in entries.Where(pair => pair.Value.ExpiresAt <= now))
-            if (entries.TryRemove(pair.Key, out var entry)) RemoveOwnedFile(entry);
+        foreach (var pair in _entries.Where(pair => pair.Value.ExpiresAt <= now))
+            if (_entries.TryRemove(pair.Key, out var entry)) RemoveOwnedFile(entry);
     }
 
-    private DateTimeOffset Expiry() => DateTimeOffset.UtcNow.AddMinutes(Math.Clamp(options.StagingLifetimeMinutes, 5, 240));
+    private DateTimeOffset Expiry() => DateTimeOffset.UtcNow.AddMinutes(Math.Clamp(_options.StagingLifetimeMinutes, 5, 240));
 
     private static void RemoveFile(string path)
     {

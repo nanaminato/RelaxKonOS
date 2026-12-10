@@ -8,7 +8,7 @@ namespace RelaxKonOS.Client.Services.Auth;
 /// <summary>Holds the current authenticated session and the locally remembered RelaxKonOS connections.</summary>
 public sealed class AuthSession : IAuthSession
 {
-    private readonly IRelaxKonOSClient _client;
+    private readonly IRelaxKonOsClient _client;
     private readonly IRememberedSessionStore _rememberedSessionStore;
     private readonly OwnerDeviceAuthenticationService _ownerDevices;
     private readonly object _gate = new();
@@ -18,7 +18,7 @@ public sealed class AuthSession : IAuthSession
     private long _loginGeneration;
     private readonly Dictionary<long, AuthTokens> _pendingSignOuts = new();
 
-    public AuthSession(IRelaxKonOSClient client, IRememberedSessionStore rememberedSessionStore,
+    public AuthSession(IRelaxKonOsClient client, IRememberedSessionStore rememberedSessionStore,
         OwnerDeviceAuthenticationService ownerDevices)
     {
         _client = client;
@@ -290,7 +290,7 @@ public sealed class AuthSession : IAuthSession
             }
             return true;
         }
-        catch (RelaxKonOSAuthException ex) when (ex.Status == 401)
+        catch (RelaxKonOsAuthException ex) when (ex.Status == 401)
         {
             lock (_gate)
             {

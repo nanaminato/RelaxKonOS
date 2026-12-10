@@ -160,7 +160,7 @@ public sealed class ServerCenterOperationJournal : IServerCenterOperationJournal
         {
             await using var stream = File.OpenRead(_filePath);
             var payload = await JsonSerializer
-                .DeserializeAsync<JournalFile>(stream, RelaxKonOSJsonOptions.Default, cancellationToken)
+                .DeserializeAsync<JournalFile>(stream, RelaxKonOsJsonOptions.Default, cancellationToken)
                 .ConfigureAwait(false);
             return payload?.Records ?? [];
         }
@@ -183,7 +183,7 @@ public sealed class ServerCenterOperationJournal : IServerCenterOperationJournal
         var temporary = _filePath + ".tmp";
         await using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
             await JsonSerializer.SerializeAsync(
-                stream, new JournalFile([.. records]), RelaxKonOSJsonOptions.Default, cancellationToken)
+                stream, new JournalFile([.. records]), RelaxKonOsJsonOptions.Default, cancellationToken)
                 .ConfigureAwait(false);
         File.Move(temporary, _filePath, overwrite: true);
     }

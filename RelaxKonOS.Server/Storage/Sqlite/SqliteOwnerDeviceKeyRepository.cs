@@ -3,7 +3,7 @@ using RelaxKonOS.Server.Domain;
 
 namespace RelaxKonOS.Server.Storage.Sqlite;
 
-public sealed class SqliteOwnerDeviceKeyRepository(RelaxKonOSDbContext db) : IOwnerDeviceKeyRepository
+public sealed class SqliteOwnerDeviceKeyRepository(RelaxKonOsDbContext db) : IOwnerDeviceKeyRepository
 {
     public OwnerDeviceKey? FindActive(Guid id)
         => db.OwnerDeviceKeys.FirstOrDefault(key => key.Id == id && key.RevokedAt == null);

@@ -327,12 +327,12 @@ public static partial class FileArchiveService
 
     private sealed class AppendStream(ArchiveFileSystem fs, string path, CancellationToken token, long maximumBytes, Action<long>? report = null) : Stream
     {
-        private long position;
+        private long _position;
         public override bool CanRead => false;
         public override bool CanSeek => false;
         public override bool CanWrite => true;
-        public override long Length => position;
-        public override long Position { get => position; set => throw new NotSupportedException(); }
+        public override long Length => _position;
+        public override long Position { get => _position; set => throw new NotSupportedException(); }
         public override void Write(byte[] buffer, int offset, int count) => WriteAsync(buffer.AsMemory(offset, count), token).AsTask().GetAwaiter().GetResult();
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
         {
@@ -340,11 +340,11 @@ public static partial class FileArchiveService
             while (!buffer.IsEmpty)
             {
                 var chunk = buffer[..Math.Min(buffer.Length, WriteBufferBytes)];
-                if (position > maximumBytes - chunk.Length) throw new InvalidDataException("Archive output size limit exceeded.");
-                var length = await fs.Append(path, position, chunk, token);
-                if (length != position + chunk.Length) throw new IOException("Archive append length mismatch.");
-                position = length; buffer = buffer[chunk.Length..];
-                report?.Invoke(position);
+                if (_position > maximumBytes - chunk.Length) throw new InvalidDataException("Archive output size limit exceeded.");
+                var length = await fs.Append(path, _position, chunk, token);
+                if (length != _position + chunk.Length) throw new IOException("Archive append length mismatch.");
+                _position = length; buffer = buffer[chunk.Length..];
+                report?.Invoke(_position);
             }
         }
         public override void Flush() => token.ThrowIfCancellationRequested();

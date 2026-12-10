@@ -26,8 +26,8 @@ public sealed class WindowsLogonProvider : IIdentityProvider
         {
             bool ok = LogonUser(
                 user, domain, password,
-                LOGON32_LOGON_NETWORK,      // 3：轻量登录，不加载用户配置
-                LOGON32_PROVIDER_DEFAULT,   // 0
+                Logon32LogonNetwork,      // 3：轻量登录，不加载用户配置
+                Logon32ProviderDefault,   // 0
                 out token);
 
             if (ok)
@@ -43,15 +43,15 @@ public sealed class WindowsLogonProvider : IIdentityProvider
             int err = Marshal.GetLastWin32Error();
             return err switch
             {
-                ERROR_LOGON_FAILURE          => CredentialVerifyResult.Failed("The user name or password is incorrect", CredentialError.BadCredentials, err),
-                ERROR_NO_SUCH_USER           => CredentialVerifyResult.Failed("The user does not exist", CredentialError.NoSuchUser, err),
-                ERROR_ACCOUNT_DISABLED       => CredentialVerifyResult.Failed("The account is disabled", CredentialError.AccountDisabled, err),
-                ERROR_ACCOUNT_LOCKED_OUT     => CredentialVerifyResult.Failed("The account is locked", CredentialError.AccountLockedOut, err),
-                ERROR_PASSWORD_EXPIRED       => CredentialVerifyResult.Failed("The password has expired", CredentialError.PasswordExpired, err),
-                ERROR_ACCOUNT_EXPIRED        => CredentialVerifyResult.Failed("The account has expired", CredentialError.AccountExpired, err),
-                ERROR_ACCOUNT_RESTRICTION    => CredentialVerifyResult.Failed("The account is restricted (for example by an empty-password policy)", CredentialError.AccountRestriction, err),
-                ERROR_INVALID_LOGON_HOURS    => CredentialVerifyResult.Failed("Sign-in is not allowed at this time", CredentialError.AccountRestriction, err),
-                ERROR_LOGON_TYPE_NOT_GRANTED => CredentialVerifyResult.Failed("The account lacks the \"Access this computer from the network\" right", CredentialError.AccountRestriction, err),
+                ErrorLogonFailure          => CredentialVerifyResult.Failed("The user name or password is incorrect", CredentialError.BadCredentials, err),
+                ErrorNoSuchUser           => CredentialVerifyResult.Failed("The user does not exist", CredentialError.NoSuchUser, err),
+                ErrorAccountDisabled       => CredentialVerifyResult.Failed("The account is disabled", CredentialError.AccountDisabled, err),
+                ErrorAccountLockedOut     => CredentialVerifyResult.Failed("The account is locked", CredentialError.AccountLockedOut, err),
+                ErrorPasswordExpired       => CredentialVerifyResult.Failed("The password has expired", CredentialError.PasswordExpired, err),
+                ErrorAccountExpired        => CredentialVerifyResult.Failed("The account has expired", CredentialError.AccountExpired, err),
+                ErrorAccountRestriction    => CredentialVerifyResult.Failed("The account is restricted (for example by an empty-password policy)", CredentialError.AccountRestriction, err),
+                ErrorInvalidLogonHours    => CredentialVerifyResult.Failed("Sign-in is not allowed at this time", CredentialError.AccountRestriction, err),
+                ErrorLogonTypeNotGranted => CredentialVerifyResult.Failed("The account lacks the \"Access this computer from the network\" right", CredentialError.AccountRestriction, err),
                 _                            => CredentialVerifyResult.Failed($"Sign-in failed, Win32 error {err}", CredentialError.Unknown, err),
             };
         }
@@ -79,7 +79,7 @@ public sealed class WindowsLogonProvider : IIdentityProvider
         LookupAccountName(null, name, IntPtr.Zero, ref sidLength, null, ref domainLength, out _);
         var error = Marshal.GetLastWin32Error();
         if (error == 1332) return new IdentityLookup(IdentityLookupStatus.NotFound);
-        if (error != ERROR_INSUFFICIENT_BUFFER || sidLength == 0) return new IdentityLookup(IdentityLookupStatus.Unavailable);
+        if (error != ErrorInsufficientBuffer || sidLength == 0) return new IdentityLookup(IdentityLookupStatus.Unavailable);
         var buffer = Marshal.AllocHGlobal((int)sidLength);
         try
         {
@@ -152,7 +152,7 @@ public sealed class WindowsLogonProvider : IIdentityProvider
         uint domainLength = 0;
         if (LookupAccountName(null, identity, IntPtr.Zero, ref sidLength, null, ref domainLength, out _)) return;
         var error = Marshal.GetLastWin32Error();
-        if (error != ERROR_INSUFFICIENT_BUFFER)
+        if (error != ErrorInsufficientBuffer)
             throw new KeyNotFoundException($"Windows account '{identity}' does not exist.");
 
         var sid = Marshal.AllocHGlobal((int)sidLength);
@@ -175,7 +175,7 @@ public sealed class WindowsLogonProvider : IIdentityProvider
         uint sidLength = 0;
         uint domainLength = 0;
         LookupAccountName(null, identity, IntPtr.Zero, ref sidLength, null, ref domainLength, out _);
-        if (Marshal.GetLastWin32Error() != ERROR_INSUFFICIENT_BUFFER || sidLength == 0)
+        if (Marshal.GetLastWin32Error() != ErrorInsufficientBuffer || sidLength == 0)
             return null;
 
         var sid = Marshal.AllocHGlobal((int)sidLength);
@@ -218,19 +218,19 @@ public sealed class WindowsLogonProvider : IIdentityProvider
     }
 
     // ---- 常量 ----
-    private const int LOGON32_LOGON_NETWORK = 3;
-    private const int LOGON32_PROVIDER_DEFAULT = 0;
+    private const int Logon32LogonNetwork = 3;
+    private const int Logon32ProviderDefault = 0;
 
-    private const int ERROR_LOGON_FAILURE = 1326;
-    private const int ERROR_ACCOUNT_RESTRICTION = 1327;
-    private const int ERROR_INVALID_LOGON_HOURS = 1328;
-    private const int ERROR_PASSWORD_EXPIRED = 1330;
-    private const int ERROR_ACCOUNT_DISABLED = 1331;
-    private const int ERROR_NO_SUCH_USER = 1317;
-    private const int ERROR_ACCOUNT_EXPIRED = 1793;
-    private const int ERROR_ACCOUNT_LOCKED_OUT = 1909;
-    private const int ERROR_LOGON_TYPE_NOT_GRANTED = 1385;
-    private const int ERROR_INSUFFICIENT_BUFFER = 122;
+    private const int ErrorLogonFailure = 1326;
+    private const int ErrorAccountRestriction = 1327;
+    private const int ErrorInvalidLogonHours = 1328;
+    private const int ErrorPasswordExpired = 1330;
+    private const int ErrorAccountDisabled = 1331;
+    private const int ErrorNoSuchUser = 1317;
+    private const int ErrorAccountExpired = 1793;
+    private const int ErrorAccountLockedOut = 1909;
+    private const int ErrorLogonTypeNotGranted = 1385;
+    private const int ErrorInsufficientBuffer = 122;
 
     // ---- P/Invoke ----
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

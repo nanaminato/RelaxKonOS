@@ -69,8 +69,8 @@ public sealed class RegistryClient(HttpClient http, IAuthSession session, IHostE
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode) return;
-        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default, cancellationToken);
-        throw new RelaxKonOSAuthException(problem ?? new ProblemDetails("https://relaxkonos.app/problems/registry-failed", "Registry", (int)response.StatusCode, null, null));
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, cancellationToken);
+        throw new RelaxKonOsAuthException(problem ?? new ProblemDetails("https://relaxkonos.app/problems/registry-failed", "Registry", (int)response.StatusCode, null, null));
     }
 
     private async Task<T> GetCoreAsync<T>(string route, CancellationToken cancellationToken)
@@ -81,17 +81,17 @@ public sealed class RegistryClient(HttpClient http, IAuthSession session, IHostE
         using var request = CreateRequest(HttpMethod.Get, route);
         using var response = await http.SendAsync(request, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, cancellationToken)
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException(LocalizedText.Get("registry.error.empty_response", "The registry server returned an empty response."));
     }
     private async Task<T> SendCoreAsync<T>(HttpMethod method, string route, object? body, CancellationToken cancellationToken)
     {
         using var request = CreateRequest(method, route);
-        if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default);
+        if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
         if (typeof(T) == typeof(object)) return (T)(object)new object();
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, cancellationToken)
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException(LocalizedText.Get("registry.error.empty_response", "The registry server returned an empty response."));
     }
     private void EnsureBoundSession()

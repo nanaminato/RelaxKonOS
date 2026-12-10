@@ -26,8 +26,8 @@ internal sealed class ProxyExecutionCodeGate(string purpose, Func<string>? resol
 
     internal sealed class Lease(ProxyExecutionLoadContext context, string path, WeakReference reference) : IDisposable
     {
-        private AssemblyLoadContext? owner = context;
-        private System.Reflection.Assembly? assembly;
+        private AssemblyLoadContext? _owner = context;
+        private System.Reflection.Assembly? _assembly;
         internal WeakReference Reference => reference;
 
         internal T Create<T>(string name, params object[] args)
@@ -46,19 +46,19 @@ internal sealed class ProxyExecutionCodeGate(string purpose, Func<string>? resol
 
         private Type LoadEntry<T>(string name)
         {
-            var code = owner ?? throw new ObjectDisposedException(nameof(Lease));
+            var code = _owner ?? throw new ObjectDisposedException(nameof(Lease));
             try
             {
-                if (assembly is null)
+                if (_assembly is null)
                 {
                     using var stream = File.OpenRead(path);
-                    assembly = code.LoadFromStream(stream);
+                    _assembly = code.LoadFromStream(stream);
                 }
             }
             catch (Exception) { throw new InvalidDataException($"Proxy execution assembly could not be loaded for entry '{name}'."); }
 
             Type type;
-            try { type = assembly.GetType(name, throwOnError: true)!; }
+            try { type = _assembly.GetType(name, throwOnError: true)!; }
             catch (Exception) { throw new InvalidDataException($"Proxy execution entry '{name}' could not be loaded."); }
             if (type.IsAbstract || !typeof(T).IsAssignableFrom(type))
                 throw new InvalidDataException($"Proxy execution entry '{name}' does not implement the required contract.");
@@ -67,8 +67,8 @@ internal sealed class ProxyExecutionCodeGate(string purpose, Func<string>? resol
 
         public void Dispose()
         {
-            assembly = null;
-            Interlocked.Exchange(ref owner, null)?.Unload();
+            _assembly = null;
+            Interlocked.Exchange(ref _owner, null)?.Unload();
         }
     }
 }

@@ -86,7 +86,7 @@ internal static class PostgreSqlAccountsWorkspaceChecks
                 if(Bodies.Count==1)throw new HttpRequestException("fixture response lost");
             }
             return new(HttpStatusCode.Accepted){Content=JsonContent.Create(new InstallationOperationDto(Guid.NewGuid(),InstallationServiceId.PostgreSqlAccounts,
-                InstallationOperationKind.Configure,InstallationOperationState.Succeeded,InstallationStage.Completed,null,null,DateTimeOffset.UtcNow,null,DateTimeOffset.UtcNow,false),options:RelaxKonOSJsonOptions.Default)};
+                InstallationOperationKind.Configure,InstallationOperationState.Succeeded,InstallationStage.Completed,null,null,DateTimeOffset.UtcNow,null,DateTimeOffset.UtcNow,false),options:RelaxKonOsJsonOptions.Default)};
         }
     }
 }

@@ -17,13 +17,13 @@ public sealed class MySqlClient(HttpClient http, IAuthSession session) : IServer
         using var request = await CreateRequestAsync(HttpMethod.Get, MySqlRoutes.State, cancellationToken);
         using var response = await http.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<MySqlState>(RelaxKonOSJsonOptions.Default, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<MySqlState>(RelaxKonOsJsonOptions.Default, cancellationToken);
     }
 
     public async Task<HttpStatusCode> StageCredentialAsync(PostgreSqlCredentialRequest value, CancellationToken cancellationToken)
     {
         using var request = await CreateRequestAsync(HttpMethod.Post, MySqlRoutes.Credentials, cancellationToken);
-        request.Content = JsonContent.Create(value, options: RelaxKonOSJsonOptions.Default);
+        request.Content = JsonContent.Create(value, options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, cancellationToken);
         return response.StatusCode;
     }

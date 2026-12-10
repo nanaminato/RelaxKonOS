@@ -7,7 +7,7 @@ public static class GitApiRoutes
 {
     public const string CapabilityContractVersion = "1.0";
 
-    private const string V1 = RelaxKonOSEndpoints.ApiVersionPrefix;
+    private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Graph = $"/{V1}/git/repositories/{{id}}/graph";
     public const string Console = $"/{V1}/git/repositories/{{id}}/console";
     public const string ListTags = $"/{V1}/git/repositories/{{id}}/tags";

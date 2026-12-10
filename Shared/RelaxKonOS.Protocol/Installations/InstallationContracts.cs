@@ -31,7 +31,7 @@ public sealed record CreateInstallationFileReferenceRequest(string Path);
 
 public static class InstallationApiRoutes
 {
-    public const string Root = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/installations";
+    public const string Root = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/installations";
     public const string StartPattern = "/{service}/{kind}";
     public const string OperationPattern = "/{operationId:guid}";
     public const string CancelPattern = OperationPattern + "/cancel";

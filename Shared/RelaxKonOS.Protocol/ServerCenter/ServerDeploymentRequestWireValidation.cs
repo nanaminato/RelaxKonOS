@@ -41,7 +41,7 @@ public static class ServerDeploymentRequestWireValidation
             if (document.RootElement.TryGetProperty("options", out options) &&
                 options.ValueKind == JsonValueKind.Object && !HasValidOptionTypes(options))
                 return false;
-            return JsonSerializer.Deserialize<ServerDeploymentRequest>(json, RelaxKonOSJsonOptions.Default) is not null;
+            return JsonSerializer.Deserialize<ServerDeploymentRequest>(json, RelaxKonOsJsonOptions.Default) is not null;
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException or OverflowException)
         {

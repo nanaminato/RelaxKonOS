@@ -11,11 +11,11 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 /// </summary>
 internal sealed class ApplicationDeploymentCatalogStore
 {
-    private readonly object gate = new();
-    private readonly string path;
-    private readonly int maximumRevisions;
-    private Ledger ledger = new([], []);
-    private bool unavailable;
+    private readonly object _gate = new();
+    private readonly string _path;
+    private readonly int _maximumRevisions;
+    private Ledger _ledger = new([], []);
+    private bool _unavailable;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
@@ -24,47 +24,47 @@ internal sealed class ApplicationDeploymentCatalogStore
     public ApplicationDeploymentCatalogStore(IHostEnvironment environment, ApplicationDeploymentOptions options)
     {
         var root = Path.Combine(environment.ContentRootPath, options.RootDirectory);
-        path = Path.Combine(root, "catalog.json");
-        maximumRevisions = Math.Max(2, options.MaximumRevisionsPerApplication);
+        _path = Path.Combine(root, "catalog.json");
+        _maximumRevisions = Math.Max(2, options.MaximumRevisionsPerApplication);
         try
         {
-            if (!File.Exists(path)) return;
-            ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(path), Json) ?? throw new JsonException();
-            if (ledger.Applications is null || ledger.Revisions is null
-                || ledger.Applications.Select(x => x.Id).Distinct().Count() != ledger.Applications.Length
-                || ledger.Applications.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() != ledger.Applications.Length
-                || ledger.Applications.Any(x => !Valid(x))
-                || ledger.Revisions.Any(x => !Valid(x, ledger.Applications))
-                || ledger.Revisions.Select(x => x.Id).Distinct().Count() != ledger.Revisions.Length
-                || ledger.Revisions.GroupBy(x => x.ApplicationId).Any(group => group.Select(x => x.Number).Distinct().Count() != group.Count()))
+            if (!File.Exists(_path)) return;
+            _ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(_path), Json) ?? throw new JsonException();
+            if (_ledger.Applications is null || _ledger.Revisions is null
+                || _ledger.Applications.Select(x => x.Id).Distinct().Count() != _ledger.Applications.Length
+                || _ledger.Applications.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() != _ledger.Applications.Length
+                || _ledger.Applications.Any(x => !Valid(x))
+                || _ledger.Revisions.Any(x => !Valid(x, _ledger.Applications))
+                || _ledger.Revisions.Select(x => x.Id).Distinct().Count() != _ledger.Revisions.Length
+                || _ledger.Revisions.GroupBy(x => x.ApplicationId).Any(group => group.Select(x => x.Number).Distinct().Count() != group.Count()))
                 throw new JsonException();
         }
-        catch { unavailable = true; }
+        catch { _unavailable = true; }
     }
 
     public ApplicationRecord[] ReadApplications()
     {
-        lock (gate) { EnsureAvailable(); return [.. ledger.Applications]; }
+        lock (_gate) { EnsureAvailable(); return [.. _ledger.Applications]; }
     }
 
     public RevisionRecord[] ReadRevisions(Guid applicationId)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            return [.. ledger.Revisions.Where(x => x.ApplicationId == applicationId).OrderByDescending(x => x.Number)];
+            return [.. _ledger.Revisions.Where(x => x.ApplicationId == applicationId).OrderByDescending(x => x.Number)];
         }
     }
 
     /// <summary>Reads an application definition and every retained revision under one catalog lock.</summary>
     public (ApplicationRecord Application, RevisionRecord[] Revisions) ReadBackupSnapshot(Guid applicationId)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            var application = ledger.Applications.FirstOrDefault(x => x.Id == applicationId)
+            var application = _ledger.Applications.FirstOrDefault(x => x.Id == applicationId)
                 ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
-            return (application, [.. ledger.Revisions.Where(x => x.ApplicationId == applicationId).OrderByDescending(x => x.Number)]);
+            return (application, [.. _ledger.Revisions.Where(x => x.ApplicationId == applicationId).OrderByDescending(x => x.Number)]);
         }
     }
 
@@ -74,18 +74,18 @@ internal sealed class ApplicationDeploymentCatalogStore
 
     public RevisionRecord[] ReadRevisionsAll()
     {
-        lock (gate) { EnsureAvailable(); return [.. ledger.Revisions]; }
+        lock (_gate) { EnsureAvailable(); return [.. _ledger.Revisions]; }
     }
 
     public ApplicationRecord Create(ApplicationRecord application)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            if (ledger.Applications.Any(x => string.Equals(x.Name, application.Name, StringComparison.Ordinal)))
+            if (_ledger.Applications.Any(x => string.Equals(x.Name, application.Name, StringComparison.Ordinal)))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NameConflict);
             if (!Valid(application)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
-            Commit(new Ledger([.. ledger.Applications, application], ledger.Revisions));
+            Commit(new Ledger([.. _ledger.Applications, application], _ledger.Revisions));
             return application;
         }
     }
@@ -93,10 +93,10 @@ internal sealed class ApplicationDeploymentCatalogStore
     /// <summary>Serializes the definition check with operation reservation, without changing intent.</summary>
     public T WithApplication<T>(Guid applicationId, Func<ApplicationRecord, T> read)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            var application = ledger.Applications.FirstOrDefault(x => x.Id == applicationId)
+            var application = _ledger.Applications.FirstOrDefault(x => x.Id == applicationId)
                 ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
             return read(application);
         }
@@ -104,30 +104,30 @@ internal sealed class ApplicationDeploymentCatalogStore
 
     public ApplicationRecord Update(Guid applicationId, Func<ApplicationRecord, ApplicationRecord> update)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            var before = ledger.Applications.FirstOrDefault(x => x.Id == applicationId)
+            var before = _ledger.Applications.FirstOrDefault(x => x.Id == applicationId)
                 ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
             var after = update(before);
             if (!Valid(after)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
             if (before == after) return before;
-            if (ledger.Applications.Any(x => x.Id != applicationId && string.Equals(x.Name, after.Name, StringComparison.Ordinal)))
+            if (_ledger.Applications.Any(x => x.Id != applicationId && string.Equals(x.Name, after.Name, StringComparison.Ordinal)))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NameConflict);
-            Commit(new Ledger([.. ledger.Applications.Select(x => x.Id == applicationId ? after : x)], ledger.Revisions));
+            Commit(new Ledger([.. _ledger.Applications.Select(x => x.Id == applicationId ? after : x)], _ledger.Revisions));
             return after;
         }
     }
 
     public ApplicationRecord Delete(Guid applicationId)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            var application = ledger.Applications.FirstOrDefault(x => x.Id == applicationId)
+            var application = _ledger.Applications.FirstOrDefault(x => x.Id == applicationId)
                 ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
-            Commit(new Ledger([.. ledger.Applications.Where(x => x.Id != applicationId)],
-                [.. ledger.Revisions.Where(x => x.ApplicationId != applicationId)]));
+            Commit(new Ledger([.. _ledger.Applications.Where(x => x.Id != applicationId)],
+                [.. _ledger.Revisions.Where(x => x.ApplicationId != applicationId)]));
             return application;
         }
     }
@@ -139,29 +139,29 @@ internal sealed class ApplicationDeploymentCatalogStore
     /// </summary>
     public RevisionRecord AddRevision(RevisionRecord revision, out Guid? evictedRevisionId)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            if (ledger.Revisions.Any(x => x.Id == revision.Id)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
-            var number = ledger.Revisions.Where(x => x.ApplicationId == revision.ApplicationId).Select(x => x.Number).DefaultIfEmpty(0).Max() + 1;
+            if (_ledger.Revisions.Any(x => x.Id == revision.Id)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
+            var number = _ledger.Revisions.Where(x => x.ApplicationId == revision.ApplicationId).Select(x => x.Number).DefaultIfEmpty(0).Max() + 1;
             var published = revision with { Number = number };
             // The number is assigned here, so validation happens on the record that will be stored
             // rather than on the caller's zero-numbered candidate.
-            if (!Valid(published, ledger.Applications)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
-            var revisions = ledger.Revisions.ToList();
+            if (!Valid(published, _ledger.Applications)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
+            var revisions = _ledger.Revisions.ToList();
             revisions.Add(published);
 
             // The current revision is retained even when it falls outside the retention window, so a
             // rollback target always exists.
-            var current = ledger.Applications.First(x => x.Id == revision.ApplicationId).CurrentRevisionId;
+            var current = _ledger.Applications.First(x => x.Id == revision.ApplicationId).CurrentRevisionId;
             var evicted = revisions
                 .Where(x => x.ApplicationId == revision.ApplicationId && x.Id != published.Id && x.Id != current)
                 .OrderByDescending(x => x.Number)
-                .Skip(Math.Max(0, maximumRevisions - 1))
+                .Skip(Math.Max(0, _maximumRevisions - 1))
                 .ToArray();
             evictedRevisionId = evicted.FirstOrDefault()?.Id;
             var retained = revisions.Where(x => evicted.All(y => y.Id != x.Id)).ToArray();
-            Commit(new Ledger(ledger.Applications, retained));
+            Commit(new Ledger(_ledger.Applications, retained));
             return published;
         }
     }
@@ -170,10 +170,10 @@ internal sealed class ApplicationDeploymentCatalogStore
     public ApplicationRecord Activate(Guid applicationId, Guid revisionId, DateTimeOffset deployedAt,
         (string Name, string Id)? managedWeb = null)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            var revision = ledger.Revisions.FirstOrDefault(x => x.Id == revisionId && x.ApplicationId == applicationId);
+            var revision = _ledger.Revisions.FirstOrDefault(x => x.Id == revisionId && x.ApplicationId == applicationId);
             if (revision is null)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.RevisionNotFound, 404);
             return Update(applicationId, application => application with
@@ -222,26 +222,26 @@ internal sealed class ApplicationDeploymentCatalogStore
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(next, Json);
-            using (var stream = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var stream = new FileStream(_path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 stream.Write(bytes);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(path + ".tmp", path, overwrite: true);
-            ledger = next;
+            File.Move(_path + ".tmp", _path, overwrite: true);
+            _ledger = next;
         }
         catch
         {
-            unavailable = true;
+            _unavailable = true;
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
         }
     }
 
     private void EnsureAvailable()
     {
-        if (unavailable) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
+        if (_unavailable) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
     }
 
     private static bool Valid(ApplicationRecord application) => application is not null

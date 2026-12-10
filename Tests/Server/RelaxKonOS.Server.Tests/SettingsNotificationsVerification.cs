@@ -32,7 +32,7 @@ internal static class SettingsNotificationsVerification
         {
             var socket = new ClientWebSocket();
             socket.Options.SetRequestHeader("X-Test-Subject", userId.ToString());
-            var uri = new UriBuilder(new Uri(new Uri(address), RelaxKonOSEndpoints.SettingsChangesHubPath)) { Scheme = "ws" }.Uri;
+            var uri = new UriBuilder(new Uri(new Uri(address), RelaxKonOsEndpoints.SettingsChangesHubPath)) { Scheme = "ws" }.Uri;
             await socket.ConnectAsync(uri, cancellationToken);
             var peer = new Peer(socket, cancellationToken);
             await peer.SendAsync(new { protocol = "json", version = 1 });

@@ -11,14 +11,14 @@ public sealed partial class MySqlViewModel
     public InstallationTaskViewModel? RemoteInstallation { get; set; }
     public IServerCertificates? RemoteCertificates { get; set; }
     public Func<Task<bool>>? ConfirmRemoteAsync { get; set; }
-    [ObservableProperty] private string remoteListenAddress = "";
-    [ObservableProperty] private string remoteSourceAddress = "";
-    [ObservableProperty] private string remoteServerName = "";
-    [ObservableProperty] private CertificateDto? remoteCertificate;
-    [ObservableProperty] private MySqlAccount? remoteAccount;
-    [ObservableProperty] private IReadOnlyList<CertificateDto> remoteCertificateChoices = [];
+    [ObservableProperty] private string _remoteListenAddress = "";
+    [ObservableProperty] private string _remoteSourceAddress = "";
+    [ObservableProperty] private string _remoteServerName = "";
+    [ObservableProperty] private CertificateDto? _remoteCertificate;
+    [ObservableProperty] private MySqlAccount? _remoteAccount;
+    [ObservableProperty] private IReadOnlyList<CertificateDto> _remoteCertificateChoices = [];
 
-    private bool RemoteReady => !invalid && !Busy && CanManage && submission is null && !Installation.IsActive
+    private bool RemoteReady => !_invalid && !Busy && CanManage && _submission is null && !Installation.IsActive
         && AccountInstallation?.IsActive != true && AdministratorInstallation?.IsActive != true && MaintenanceInstallation?.IsActive != true
         && RemoteInstallation is { IsActive: false } && State is { PendingOperationId: null, InstanceId: not null, Supported: true };
     public bool CanOpenRemote => RemoteReady && State is { RemoteAccess: null, Verified: true };
@@ -28,11 +28,11 @@ public sealed partial class MySqlViewModel
 
     [RelayCommand] private async Task LoadRemoteCertificatesAsync()
     {
-        if (invalid || RemoteCertificates is null) return;
+        if (_invalid || RemoteCertificates is null) return;
         try
         {
             var choices = await RemoteCertificates.ListAsync();
-            if (!invalid)
+            if (!_invalid)
                 RemoteCertificateChoices = choices.Where(x => (x.Status is CertificateStatus.Active or CertificateStatus.Issued)
                     && x.FingerprintSha256 is not null).ToArray();
         }
@@ -64,9 +64,9 @@ public sealed partial class MySqlViewModel
         Busy = true;
         try
         {
-            if (ConfirmRemoteAsync is null || !await ConfirmRemoteAsync() || invalid || !connection.IsCurrent) return;
-            submission = new MySqlRequest(true, MySqlAction.ConfigureRemote, state.Revision, Remote: new MySqlRemoteChange(id, policy));
-            submissionTask = RemoteInstallation;
+            if (ConfirmRemoteAsync is null || !await ConfirmRemoteAsync() || _invalid || !connection.IsCurrent) return;
+            _submission = new MySqlRequest(true, MySqlAction.ConfigureRemote, state.Revision, Remote: new MySqlRemoteChange(id, policy));
+            _submissionTask = RemoteInstallation;
             await SendAsync();
         }
         finally { Busy = false; }

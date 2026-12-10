@@ -54,7 +54,7 @@ public static class ArchiveBrowserChecks
             Attempts.Add(credentials?.Password);
             if (credentials?.Password == "correct") return Task.FromResult<IReadOnlyList<ArchiveEntryDto>>([new("note.txt", false, 1)]);
             var code = credentials is null ? "archive-password-required" : "archive-password-invalid";
-            return Task.FromException<IReadOnlyList<ArchiveEntryDto>>(new RelaxKonOS.Client.Services.Auth.RelaxKonOSAuthException(
+            return Task.FromException<IReadOnlyList<ArchiveEntryDto>>(new RelaxKonOS.Client.Services.Auth.RelaxKonOsAuthException(
                 new RelaxKonOS.Protocol.Common.ProblemDetails("https://relaxkonos.app/problems/" + code, code, 422, code, null)));
         }
         public Task<byte[]> ReadArchiveEntryAsync(string path, string entryName, ArchiveCredentials? credentials, CancellationToken ct) => throw new NotSupportedException();

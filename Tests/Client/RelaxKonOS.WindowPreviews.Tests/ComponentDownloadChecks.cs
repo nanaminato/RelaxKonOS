@@ -165,7 +165,7 @@ internal static class ComponentDownloadChecks
                 body = new[] { RelaxKonOS.ManagedRuntimes.ComponentPackages.OfficialComponentReleases.Describe("mihomo", rid, "v1.19.30") };
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
-                Content = new StringContent(JsonSerializer.Serialize(body, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)) });
+                Content = new StringContent(JsonSerializer.Serialize(body, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default)) });
         }
     }
     private sealed class InstallHandler : HttpMessageHandler

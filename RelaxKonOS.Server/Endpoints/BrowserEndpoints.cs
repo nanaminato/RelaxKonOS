@@ -49,7 +49,7 @@ public static class BrowserEndpoints
             if (string.IsNullOrWhiteSpace(req.Url))
                 return Problem(400, "invalid-input", "url is required");
             var bm = repo.UpsertBookmark(GetUserId(principal), req.Title, req.Url);
-            return Results.Created($"/{RelaxKonOS.Protocol.Common.RelaxKonOSEndpoints.ApiVersionPrefix}/browser/bookmarks/{bm.Id}", bm.ToDto());
+            return Results.Created($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/browser/bookmarks/{bm.Id}", bm.ToDto());
         })
         .RequireAuthorization()
         .WithTags("Browser");
@@ -89,7 +89,7 @@ public static class BrowserEndpoints
             if (string.IsNullOrWhiteSpace(req.Url))
                 return Problem(400, "invalid-input", "url is required");
             var h = repo.UpsertHistory(GetUserId(principal), req.Title, req.Url);
-            return Results.Created($"/{RelaxKonOS.Protocol.Common.RelaxKonOSEndpoints.ApiVersionPrefix}/browser/history/{h.Id}", h.ToDto());
+            return Results.Created($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/browser/history/{h.Id}", h.ToDto());
         })
         .RequireAuthorization()
         .WithTags("Browser");

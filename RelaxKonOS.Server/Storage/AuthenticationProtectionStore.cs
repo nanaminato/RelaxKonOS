@@ -14,7 +14,7 @@ public sealed class InMemoryAuthenticationProtectionStore : IAuthenticationProte
     public Task AddEventAsync(AuthenticationSecurityEvent entry, CancellationToken ct) => Task.CompletedTask;
 }
 
-public sealed class SqliteAuthenticationProtectionStore(RelaxKonOSDbContext db) : IAuthenticationProtectionStore
+public sealed class SqliteAuthenticationProtectionStore(RelaxKonOsDbContext db) : IAuthenticationProtectionStore
 {
     private static long _lastAnonymousSecond;
     public Task<AccountFailureState?> FindAccountAsync(string key, CancellationToken ct) => key.StartsWith("unknown:", StringComparison.Ordinal) ? Task.FromResult<AccountFailureState?>(null) : db.AccountFailureStates.FindAsync([key], ct).AsTask();

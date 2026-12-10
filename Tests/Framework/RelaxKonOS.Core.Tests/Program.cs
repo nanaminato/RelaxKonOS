@@ -53,19 +53,19 @@ static void VerifyRelativePathValidation()
 
 static void VerifyShortcutValidation()
 {
-    var valid = new RelaxKonOSShortcut(1, Guid.NewGuid().ToString(), "Terminal", RelaxKonOSShortcutKind.Application, "relaxkonos.terminal");
-    Assert(RelaxKonOSShortcutValidator.Validate(valid).IsValid, "Valid application shortcut was rejected.");
-    Assert(!RelaxKonOSShortcutValidator.Validate(valid with { Target = "/tmp/host-path" }).IsValid,
+    var valid = new RelaxKonOsShortcut(1, Guid.NewGuid().ToString(), "Terminal", RelaxKonOsShortcutKind.Application, "relaxkonos.terminal");
+    Assert(RelaxKonOsShortcutValidator.Validate(valid).IsValid, "Valid application shortcut was rejected.");
+    Assert(!RelaxKonOsShortcutValidator.Validate(valid with { Target = "/tmp/host-path" }).IsValid,
         "Shortcut accepted a local absolute path as an app id.");
-    var script = valid with { Kind = RelaxKonOSShortcutKind.Script, Target = "Scripts/hello.relaxkonos-script.json" };
-    Assert(RelaxKonOSShortcutValidator.Validate(script).IsValid, "Valid VSD-relative script shortcut was rejected.");
-    Assert(!RelaxKonOSShortcutValidator.Validate(script with { Target = "../outside.json" }).IsValid,
+    var script = valid with { Kind = RelaxKonOsShortcutKind.Script, Target = "Scripts/hello.relaxkonos-script.json" };
+    Assert(RelaxKonOsShortcutValidator.Validate(script).IsValid, "Valid VSD-relative script shortcut was rejected.");
+    Assert(!RelaxKonOsShortcutValidator.Validate(script with { Target = "../outside.json" }).IsValid,
         "Shortcut accepted a script path escape.");
-    Assert(!RelaxKonOSShortcutValidator.Validate(valid with { Kind = RelaxKonOSShortcutKind.Uri, Target = "https://example.invalid" }).IsValid,
+    Assert(!RelaxKonOsShortcutValidator.Validate(valid with { Kind = RelaxKonOsShortcutKind.Uri, Target = "https://example.invalid" }).IsValid,
         "Shortcut accepted an arbitrary HTTP URI.");
-    Assert(RelaxKonOSShortcutValidator.Validate(valid with { Kind = RelaxKonOSShortcutKind.RemoteFolder, Target = "/workspace/projects" }).IsValid,
+    Assert(RelaxKonOsShortcutValidator.Validate(valid with { Kind = RelaxKonOsShortcutKind.RemoteFolder, Target = "/workspace/projects" }).IsValid,
         "Shortcut rejected a valid remote POSIX path.");
-    Assert(!RelaxKonOSShortcutValidator.Validate(valid with { Kind = RelaxKonOSShortcutKind.RemoteFile, Target = "https://example.invalid/file" }).IsValid,
+    Assert(!RelaxKonOsShortcutValidator.Validate(valid with { Kind = RelaxKonOsShortcutKind.RemoteFile, Target = "https://example.invalid/file" }).IsValid,
         "Shortcut accepted a network URL as a remote path.");
 }
 

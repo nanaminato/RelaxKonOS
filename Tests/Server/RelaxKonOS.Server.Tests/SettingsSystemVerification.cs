@@ -34,14 +34,14 @@ internal static class SettingsSystemVerification
         await WorkspaceTerminalChecks.RunAsync(root);
         await VerifyHttpAsync(root);
         Verify(new InMemoryRegistryRepository());
-        var options = new DbContextOptionsBuilder<RelaxKonOSDbContext>()
+        var options = new DbContextOptionsBuilder<RelaxKonOsDbContext>()
             .UseSqlite($"Data Source={Path.Combine(root, "settings-concurrency.db")};Pooling=False").Options;
-        await using (var db = new RelaxKonOSDbContext(options))
+        await using (var db = new RelaxKonOsDbContext(options))
         {
             await db.Database.EnsureCreatedAsync();
             Verify(new SqliteRegistryRepository(db), concurrent: false);
         }
-        var factory = new PooledDbContextFactory<RelaxKonOSDbContext>(options);
+        var factory = new PooledDbContextFactory<RelaxKonOsDbContext>(options);
         var cache = new CachedSqliteRegistryRepository(factory);
         await cache.StartAsync(CancellationToken.None);
         var workspace = Verify(cache);
@@ -66,21 +66,21 @@ internal static class SettingsSystemVerification
         var route = WorkspaceApiRoutes.Environment.Replace("{id}", workspace.Id.ToString("D"));
         using var initial = await http.GetAsync(route);
         Check(initial.IsSuccessStatusCode && initial.Headers.CacheControl?.NoStore == true, "Environment HTTP reads prohibit cache storage.");
-        var snapshot = (await initial.Content.ReadFromJsonAsync<RelaxKonOS.Protocol.Settings.WorkspaceEnvironmentSnapshot>(RelaxKonOSJsonOptions.Default))!;
+        var snapshot = (await initial.Content.ReadFromJsonAsync<RelaxKonOS.Protocol.Settings.WorkspaceEnvironmentSnapshot>(RelaxKonOsJsonOptions.Default))!;
         var update = new RelaxKonOS.Protocol.Settings.WorkspaceEnvironmentUpdate(snapshot.Revision,
             new([new("HTTP_ENV", RelaxKonOS.Protocol.Settings.EnvironmentMutationKind.Set, "value")]), RelaxKonOS.Protocol.Settings.EnvironmentPathMode.Append);
-        using var saved = await http.PutAsJsonAsync(route, update, RelaxKonOSJsonOptions.Default);
+        using var saved = await http.PutAsJsonAsync(route, update, RelaxKonOsJsonOptions.Default);
         Check(saved.IsSuccessStatusCode && saved.Headers.CacheControl?.NoStore == true, "Environment HTTP writes use the typed service and prohibit caches.");
-        using var stale = await http.PutAsJsonAsync(route, update, RelaxKonOSJsonOptions.Default);
+        using var stale = await http.PutAsJsonAsync(route, update, RelaxKonOsJsonOptions.Default);
         Check(stale.StatusCode == HttpStatusCode.Conflict, "Stale environment HTTP writes return conflict.");
         var problem = JsonSerializer.Deserialize<JsonElement>(await stale.Content.ReadAsStringAsync());
         Check(problem.GetProperty("problemCode").GetString() == "settings.revision_conflict", "Environment errors expose stable problem codes.");
-        using var missing = await http.PutAsJsonAsync(route, update with { ExpectedRevision = "" }, RelaxKonOSJsonOptions.Default);
+        using var missing = await http.PutAsJsonAsync(route, update with { ExpectedRevision = "" }, RelaxKonOsJsonOptions.Default);
         Check((int)missing.StatusCode == 428, "Missing environment revisions are rejected.");
         foreach (var method in new[] { HttpMethod.Get, HttpMethod.Put })
         {
             using var request = new HttpRequestMessage(method, route);
-            if (method == HttpMethod.Put) request.Content = JsonContent.Create(update, options: RelaxKonOSJsonOptions.Default);
+            if (method == HttpMethod.Put) request.Content = JsonContent.Create(update, options: RelaxKonOsJsonOptions.Default);
             request.Headers.Add("X-Test-Subject", Guid.NewGuid().ToString("D"));
             using var denied = await http.SendAsync(request);
             Check(denied.StatusCode == HttpStatusCode.NotFound && denied.Headers.CacheControl?.NoStore == true, "Foreign Workspace environment cannot be read or written.");
@@ -106,7 +106,7 @@ internal static class SettingsSystemVerification
         builder.Services.AddHostedService<SettingsChangesBroadcastService>();
         builder.Services.ConfigureHttpJsonOptions(options =>
         {
-            foreach (var converter in RelaxKonOSJsonOptions.Default.Converters)
+            foreach (var converter in RelaxKonOsJsonOptions.Default.Converters)
                 options.SerializerOptions.Converters.Add(converter);
         });
         builder.Services.AddSingleton<IWorkspaceRepository>(workspaces);
@@ -143,7 +143,7 @@ internal static class SettingsSystemVerification
         app.UseAuthorization();
         app.MapWorkspaceEndpoints();
         app.MapRegistryEndpoints();
-        app.MapHub<SettingsChangesHub>(RelaxKonOSEndpoints.SettingsChangesHubPath);
+        app.MapHub<SettingsChangesHub>(RelaxKonOsEndpoints.SettingsChangesHubPath);
         await app.StartAsync();
         var rejectedRequests = new List<(string Correlation, int Status)>();
         var validationFailures = new List<(string Correlation, string Field)>();
@@ -153,37 +153,37 @@ internal static class SettingsSystemVerification
             using var http = new HttpClient { BaseAddress = new Uri(address) };
             await VerifyWorkspaceEnvironmentHttpAsync(http, workspace);
             var route = WorkspaceApiRoutes.Preferences.Replace("{id}", workspace.Id.ToString());
-            var initial = await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOSJsonOptions.Default);
+            var initial = await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default);
             Check(initial?.Revision > 0, "HTTP GET must return a preference revision.");
             Check(initial!.WallpaperKey == WorkspacePreferencesDto.DefaultWallpaperKey,
                 "A workspace without a wallpaper preference must use the bundled photograph.");
-            using var missing = await http.PutAsJsonAsync(route, initial! with { Revision = null }, RelaxKonOSJsonOptions.Default);
+            using var missing = await http.PutAsJsonAsync(route, initial! with { Revision = null }, RelaxKonOsJsonOptions.Default);
             Check((int)missing.StatusCode == 428, "HTTP PUT without revision must return 428.");
-            using var saved = await http.PutAsJsonAsync(route, WithMode(initial!, ThemeKind.Dark), RelaxKonOSJsonOptions.Default);
+            using var saved = await http.PutAsJsonAsync(route, WithMode(initial!, ThemeKind.Dark), RelaxKonOsJsonOptions.Default);
             Check(saved.IsSuccessStatusCode, "Versioned HTTP preference write failed.");
-            var pinBaseline = (await saved.Content.ReadFromJsonAsync<WorkspacePreferencesDto>(RelaxKonOSJsonOptions.Default))!;
+            var pinBaseline = (await saved.Content.ReadFromJsonAsync<WorkspacePreferencesDto>(RelaxKonOsJsonOptions.Default))!;
             var pinnedIds = new[] { "relaxkonos.tunnels", "relaxkonos.terminal" };
             using var pinResponse = await http.PutAsJsonAsync(route, pinBaseline with
             {
                 DesktopDisplay = pinBaseline.DesktopDisplay! with { PinnedAppIds = pinnedIds.ToList() }
-            }, RelaxKonOSJsonOptions.Default);
+            }, RelaxKonOsJsonOptions.Default);
             pinResponse.EnsureSuccessStatusCode();
-            var pinSaved = (await pinResponse.Content.ReadFromJsonAsync<WorkspacePreferencesDto>(RelaxKonOSJsonOptions.Default))!;
+            var pinSaved = (await pinResponse.Content.ReadFromJsonAsync<WorkspacePreferencesDto>(RelaxKonOsJsonOptions.Default))!;
             Check(pinSaved.DesktopDisplay!.PinnedAppIds.SequenceEqual(pinnedIds), "HTTP PUT must return the submitted taskbar pins in order.");
-            var pinReloaded = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOSJsonOptions.Default))!;
+            var pinReloaded = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default))!;
             Check(pinReloaded.Revision == pinSaved.Revision && pinReloaded.DesktopDisplay!.PinnedAppIds.SequenceEqual(pinnedIds),
                 "HTTP GET must retain taskbar pins at the saved revision.");
             using var unpinResponse = await http.PutAsJsonAsync(route, pinReloaded with
             {
                 DesktopDisplay = pinReloaded.DesktopDisplay! with { PinnedAppIds = [pinnedIds[1]] }
-            }, RelaxKonOSJsonOptions.Default);
+            }, RelaxKonOsJsonOptions.Default);
             unpinResponse.EnsureSuccessStatusCode();
-            var unpinReloaded = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOSJsonOptions.Default))!;
+            var unpinReloaded = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default))!;
             Check(unpinReloaded.DesktopDisplay!.PinnedAppIds.SequenceEqual(pinnedIds.Skip(1)), "Unpinning must remove only the selected taskbar pin.");
-            using var stale = await http.PutAsJsonAsync(route, initial!, RelaxKonOSJsonOptions.Default);
+            using var stale = await http.PutAsJsonAsync(route, initial!, RelaxKonOsJsonOptions.Default);
             Check(stale.StatusCode == HttpStatusCode.Conflict, "Stale HTTP PUT must return 409.");
-            using var invalid = await http.PutAsJsonAsync(route, initial! with { TimeFormat = "invalid" }, RelaxKonOSJsonOptions.Default);
-            var invalidProblem = await invalid.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default);
+            using var invalid = await http.PutAsJsonAsync(route, initial! with { TimeFormat = "invalid" }, RelaxKonOsJsonOptions.Default);
+            var invalidProblem = await invalid.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default);
             Check(invalid.StatusCode == HttpStatusCode.BadRequest && invalidProblem is { Status: 400, Title: "settings.invalid_preferences" },
                 "Invalid settings must return a structured 400 problem.");
             var invalidBody = JsonSerializer.Deserialize<JsonElement>(await invalid.Content.ReadAsStringAsync());
@@ -197,38 +197,38 @@ internal static class SettingsSystemVerification
             Check(foreign.StatusCode == HttpStatusCode.NotFound, "Cross-user HTTP reads must not reveal preferences.");
             using var foreignWrite = new HttpRequestMessage(HttpMethod.Put, route)
             {
-                Content = JsonContent.Create(initial!, options: RelaxKonOSJsonOptions.Default)
+                Content = JsonContent.Create(initial!, options: RelaxKonOsJsonOptions.Default)
             };
             foreignWrite.Headers.Add("X-Test-Subject", Guid.NewGuid().ToString());
             using var denied = await http.SendAsync(foreignWrite);
             Check(denied.StatusCode == HttpStatusCode.NotFound, "Cross-user HTTP writes must be rejected.");
 
-            var value = System.Text.Json.JsonSerializer.SerializeToElement(initial!, RelaxKonOSJsonOptions.Default);
+            var value = System.Text.Json.JsonSerializer.SerializeToElement(initial!, RelaxKonOsJsonOptions.Default);
             using var registryStale = await http.PutAsJsonAsync(RegistryApiRoutes.ForUser(RegistryApiRoutes.Values, owner),
                 new PutRegistryEntryRequest(RegistryScope.Workspace, WorkspaceConfigurationRegistry.DesktopPath,
-                    WorkspaceConfigurationRegistry.DefaultValueName, RegistryValueType.Json, value, initial!.Revision), RelaxKonOSJsonOptions.Default);
+                    WorkspaceConfigurationRegistry.DefaultValueName, RegistryValueType.Json, value, initial!.Revision), RelaxKonOsJsonOptions.Default);
             Check(registryStale.StatusCode == HttpStatusCode.Conflict, "The registry editor must not bypass preference revisions.");
             using var deleted = await http.DeleteAsync(RegistryApiRoutes.ForUser(RegistryApiRoutes.Values, owner) + "?scope=Workspace&path=Workspace%5CDesktop&name=%28Default%29");
             Check(deleted.StatusCode == HttpStatusCode.Conflict, "Deleting managed preferences must not reset their revision.");
             foreach (var preset in new[] { "alpine-lake", "ocean-waves", "desert-dunes", "bloom" })
             {
-                var current = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOSJsonOptions.Default))!;
+                var current = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default))!;
                 var key = WorkspacePreferencesDto.BuiltInWallpaperPrefix + preset;
                 using var selected = await http.PutAsJsonAsync(route,
-                    current with { WallpaperKey = key }, RelaxKonOSJsonOptions.Default);
+                    current with { WallpaperKey = key }, RelaxKonOsJsonOptions.Default);
                 selected.EnsureSuccessStatusCode();
-                var roundTrip = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOSJsonOptions.Default))!;
+                var roundTrip = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default))!;
                 Check(roundTrip.WallpaperKey == key, "The server must persist built-in wallpaper identifiers without an image blob.");
             }
             Check(!Directory.EnumerateFiles(Path.Combine(root, "data", "wallpapers"), "*", SearchOption.AllDirectories).Any(),
                 "Selecting built-in photographs or gradients must not create server image files.");
             foreach (var shellId in new[] { "relaxkonos.windows-like", "relaxkonos.macos-like", "relaxkonos.ubuntu-like" })
             {
-                var current = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOSJsonOptions.Default))!;
+                var current = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default))!;
                 using var wrongMetadata = await http.PutAsJsonAsync(route, current with
                 {
                     DesktopExperience = current.DesktopExperience! with { Shell = new ShellSelectionDto(shellId, packageVersion: "1.0.0") }
-                }, RelaxKonOSJsonOptions.Default);
+                }, RelaxKonOsJsonOptions.Default);
                 var rejectedBody = await wrongMetadata.Content.ReadFromJsonAsync<JsonElement>();
                 Check(wrongMetadata.StatusCode == HttpStatusCode.BadRequest
                     && rejectedBody.GetProperty("invalidField").GetString() == "desktopExperience.shell.packageVersion",
@@ -239,15 +239,15 @@ internal static class SettingsSystemVerification
                 using var selected = await http.PutAsJsonAsync(route, current with
                 {
                     DesktopExperience = current.DesktopExperience! with { Shell = new ShellSelectionDto(shellId) }
-                }, RelaxKonOSJsonOptions.Default);
+                }, RelaxKonOsJsonOptions.Default);
                 selected.EnsureSuccessStatusCode();
-                var restored = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOSJsonOptions.Default))!;
+                var restored = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default))!;
                 Check(restored.DesktopExperience!.Shell is { PackageId: null, PackageVersion: null }
                     && restored.DesktopExperience.Shell.ShellId == shellId, "Built-in layout selection lost its ID-only intent.");
                 using var changed = await http.PutAsJsonAsync(route, WithMode(restored, ThemeKind.Dark) with
                 {
                     WallpaperKey = "builtin:alpine-lake"
-                }, RelaxKonOSJsonOptions.Default);
+                }, RelaxKonOsJsonOptions.Default);
                 changed.EnsureSuccessStatusCode();
             }
             var exportedPalette = new ThemePaletteDto
@@ -260,21 +260,21 @@ internal static class SettingsSystemVerification
                 "The exported palette must include every current color role.");
             Check(ThemePaletteImport.TryNormalize(exportedPalette, [], null, out var importedPalette, out _),
                 "A full current palette export cannot be imported.");
-            var paletteSnapshot = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOSJsonOptions.Default))!;
+            var paletteSnapshot = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default))!;
             using var paletteSaved = await http.PutAsJsonAsync(route, paletteSnapshot with
             {
                 DesktopExperience = paletteSnapshot.DesktopExperience! with
                 {
                     Appearance = new AppearancePreferencesDto { PaletteId = "custom:" + importedPalette!.Id, CustomPalettes = [importedPalette] }
                 }
-            }, RelaxKonOSJsonOptions.Default);
+            }, RelaxKonOsJsonOptions.Default);
             Check(paletteSaved.IsSuccessStatusCode, "A full imported palette could not be saved through the preference endpoint.");
             await SettingsNotificationsVerification.RunAsync(address, owner, workspace.Id, async () =>
             {
-                var current = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOSJsonOptions.Default))!;
-                using var response = await http.PutAsJsonAsync(route, current with { Language = "ja-JP" }, RelaxKonOSJsonOptions.Default);
+                var current = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default))!;
+                using var response = await http.PutAsJsonAsync(route, current with { Language = "ja-JP" }, RelaxKonOsJsonOptions.Default);
                 response.EnsureSuccessStatusCode();
-                return (await response.Content.ReadFromJsonAsync<WorkspacePreferencesDto>(RelaxKonOSJsonOptions.Default))!.Revision!.Value;
+                return (await response.Content.ReadFromJsonAsync<WorkspacePreferencesDto>(RelaxKonOsJsonOptions.Default))!.Revision!.Value;
             });
         }
         finally { await app.StopAsync(); }

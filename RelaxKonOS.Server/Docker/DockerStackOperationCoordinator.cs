@@ -28,15 +28,15 @@ internal sealed class DockerStackOperationCoordinator(
     ILogger<DockerStackOperationCoordinator> logger, IResidentModuleWorkLeaseSource leases,
     DockerComposeExecution? execution = null) : IHostedService, IDisposable
 {
-    private readonly DockerComposeExecution outcomeExecution = execution ?? DockerComposeExecution.Shared;
-    private readonly ResidentBackgroundWorkOwner workOwner = new(leases, ServerModules.DockerId);
-    internal bool HasResponsibility => workOwner.HasResponsibility;
-    private readonly object gate = new();
-    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> cancellations = new();
-    private readonly ConcurrentDictionary<Guid, Task> running = new();
+    private readonly DockerComposeExecution _outcomeExecution = execution ?? DockerComposeExecution.Shared;
+    private readonly ResidentBackgroundWorkOwner _workOwner = new(leases, ServerModules.DockerId);
+    internal bool HasResponsibility => _workOwner.HasResponsibility;
+    private readonly object _gate = new();
+    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _cancellations = new();
+    private readonly ConcurrentDictionary<Guid, Task> _running = new();
     private static readonly TimeSpan ObservationRetryDelay = TimeSpan.FromSeconds(5);
-    private bool ready;
-    private bool stopping;
+    private bool _ready;
+    private bool _stopping;
 
     /// <summary>Queues a deployment (or an update, which is the same Compose call), or returns the
     /// operation already bound to this idempotency key.</summary>
@@ -56,7 +56,7 @@ internal sealed class DockerStackOperationCoordinator(
 
     internal async Task PreflightManagedAsync(ManagedComposePlan plan, CancellationToken ct)
     {
-        using var work = await workOwner.AdmitAsync(ct);
+        using var work = await _workOwner.AdmitAsync(ct);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, work.Token);
         try
         {
@@ -137,12 +137,12 @@ internal sealed class DockerStackOperationCoordinator(
     public DockerStackOperationDto Cancel(Guid operationId, string key)
     {
         ValidateKey(key);
-        lock (gate)
+        lock (_gate)
         {
             var entry = operations.Get(operationId) ?? throw new DockerStackException(DockerStackProblem.OperationNotFound, 404);
             DockerApplicationResourcePolicy.RequireUnmanagedProject(entry.Operation.ProjectName);
             if (!DockerStackOperationStore.Active(entry.Operation)) return entry.Operation;
-            if (!entry.Operation.Cancellable || !cancellations.TryGetValue(operationId, out var source))
+            if (!entry.Operation.Cancellable || !_cancellations.TryGetValue(operationId, out var source))
                 throw new DockerStackException(DockerStackProblem.NotCancellable);
 
             var requested = operations.Update(operationId, operation => operation with { Cancellable = false }, "cancel-requested", cleanupPending: true);
@@ -157,18 +157,18 @@ internal sealed class DockerStackOperationCoordinator(
         ValidateKey(key);
         ct.ThrowIfCancellationRequested();
         if (operations.FindIdempotent(kind, actor, key, requestReference) is { } previous) return previous.Operation;
-        using var work = await workOwner.AdmitAsync(ct);
+        using var work = await _workOwner.AdmitAsync(ct);
 
-        lock (gate)
+        lock (_gate)
         {
-            if (!ready || lifetime.ApplicationStopping.IsCancellationRequested)
+            if (!_ready || lifetime.ApplicationStopping.IsCancellationRequested)
                 throw new DockerStackException(DockerStackProblem.StoreUnavailable, 503);
             work.Token.ThrowIfCancellationRequested();
             var replay = operations.FindIdempotent(kind, actor, key, requestReference);
             if (replay is not null) return replay.Operation;
             // The ceiling is decided before the record is written, so a rejected request never leaves a
             // queued operation behind that nothing will ever run.
-            if (running.Count >= Math.Max(1, options.Value.MaximumConcurrentOperations))
+            if (_running.Count >= Math.Max(1, options.Value.MaximumConcurrentOperations))
                 throw new DockerStackException(DockerStackProblem.OperationConflict);
 
             StackOperationEntry entry;
@@ -179,8 +179,8 @@ internal sealed class DockerStackOperationCoordinator(
             if (created)
             {
                 var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping, work.Token);
-                cancellations[entry.Operation.OperationId] = cancellation;
-                running[entry.Operation.OperationId] = work.Completion;
+                _cancellations[entry.Operation.OperationId] = cancellation;
+                _running[entry.Operation.OperationId] = work.Completion;
                 work.Run(stopping => RunAsync(entry.Operation, kind, project, definition, managed, cancellation, stopping));
             }
             return entry.Operation;
@@ -231,8 +231,8 @@ internal sealed class DockerStackOperationCoordinator(
         }
         finally
         {
-            lock (gate) { cancellations.TryRemove(id, out _); cancellation.Dispose(); }
-            running.TryRemove(id, out _);
+            lock (_gate) { _cancellations.TryRemove(id, out _); cancellation.Dispose(); }
+            _running.TryRemove(id, out _);
         }
     }
 
@@ -290,7 +290,7 @@ internal sealed class DockerStackOperationCoordinator(
                 return AwaitObservation(id, messages);
             Observe(id, observed);
 
-            using var policy = outcomeExecution.Acquire<IDockerStackOutcomePolicy>(DockerComposeExecution.StackOutcomeEntryType);
+            using var policy = _outcomeExecution.Acquire<IDockerStackOutcomePolicy>(DockerComposeExecution.StackOutcomeEntryType);
             var (state, problem, recovery) = policy.Executor.Classify(kind, result, desired, observed);
             if (state == DockerStackOperationState.PartialFailed) messages.Add("some services are not in their desired state; the project was left as observed");
             return new Outcome(state, problem, recovery, messages);
@@ -327,7 +327,7 @@ internal sealed class DockerStackOperationCoordinator(
     private Outcome AwaitObservation(Guid id, List<string> messages)
     {
         messages.Add("Engine observation was unavailable after dispatch; recovery only observes the project");
-        lock (gate) operations.Update(id, current => current with
+        lock (_gate) operations.Update(id, current => current with
         {
             Stage = DockerStackOperationStage.Observing,
             Cancellable = false,
@@ -413,7 +413,7 @@ internal sealed class DockerStackOperationCoordinator(
     /// </summary>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        using var recoveryWork = await workOwner.AdmitAsync(cancellationToken);
+        using var recoveryWork = await _workOwner.AdmitAsync(cancellationToken);
         using var startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, recoveryWork.Token);
         List<StackOperationEntry> awaitingEngine;
         bool awaitingCleanup;
@@ -430,12 +430,12 @@ internal sealed class DockerStackOperationCoordinator(
             logger.LogError(error, "Compose startup recovery did not complete; its work remains quarantined.");
             return;
         }
-        lock (gate)
+        lock (_gate)
         {
-            if (stopping) return;
+            if (_stopping) return;
             startup.Token.ThrowIfCancellationRequested();
             if (awaitingEngine.Count != 0 || awaitingCleanup) recoveryWork.Run(ct => RetryRecoveryAsync(awaitingEngine, awaitingCleanup, ct));
-            ready = true;
+            _ready = true;
         }
     }
 
@@ -519,18 +519,18 @@ internal sealed class DockerStackOperationCoordinator(
 
     private string? RecoveryCode(DockerStackOperationKind kind, IReadOnlyList<DockerStackServiceDto> observed)
     {
-        using var policy = outcomeExecution.Acquire<IDockerStackOutcomePolicy>(DockerComposeExecution.StackOutcomeEntryType);
+        using var policy = _outcomeExecution.Acquire<IDockerStackOutcomePolicy>(DockerComposeExecution.StackOutcomeEntryType);
         return policy.Executor.RecoveryCode(kind, observed);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        lock (gate)
+        lock (_gate)
         {
-            stopping = true;
-            ready = false;
+            _stopping = true;
+            _ready = false;
         }
-        await workOwner.StopAsync(cancellationToken);
+        await _workOwner.StopAsync(cancellationToken);
     }
-    public void Dispose() => workOwner.Dispose();
+    public void Dispose() => _workOwner.Dispose();
 }

@@ -36,8 +36,8 @@ public partial class ComponentCenterViewModel
     private RuntimeInstallationSnapshot? _inspectionInstallation;
     private RuntimeCatalogSnapshot? _inspectionCatalog;
     private int _inspectionGeneration;
-    [ObservableProperty] private bool isInspecting;
-    [ObservableProperty] private LocalizedStatus inspectionNotice = LocalizedStatus.Literal("");
+    [ObservableProperty] private bool _isInspecting;
+    [ObservableProperty] private LocalizedStatus _inspectionNotice = LocalizedStatus.Literal("");
     public ObservableCollection<ComponentInspectionStep> InspectionSteps { get; } = [];
     /// <summary>Read-only TaskPlan verification is only implemented for the batch component (sing-box).</summary>
     public bool ShowInspection => _previews is not null && HasRuntimeDetails && SelectedUsesBatch && SelectedPage is not ComponentCenterPage.Tasks;

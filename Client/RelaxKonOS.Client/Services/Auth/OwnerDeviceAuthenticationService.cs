@@ -8,7 +8,7 @@ using RelaxKonOS.Protocol.ServerCenter;
 namespace RelaxKonOS.Client.Services.Auth;
 
 /// <summary>Coordinates key storage with the owner-device challenge protocol.</summary>
-public sealed class OwnerDeviceAuthenticationService(IRelaxKonOSClient client, IOwnerDeviceKeyStore keys)
+public sealed class OwnerDeviceAuthenticationService(IRelaxKonOsClient client, IOwnerDeviceKeyStore keys)
 {
     public async Task<LoginResponse> BootstrapWindowsAsync(ServerConnectionIdentity identity, string deviceName, string clientVersion,
         CancellationToken ct = default)
@@ -57,7 +57,7 @@ public sealed class OwnerDeviceAuthenticationService(IRelaxKonOSClient client, I
         var publicEndpoint = OwnerDevicePairingEndpointRules.Normalize(publicPairingUrl);
         var invitation = await client.CreateOwnerDeviceInvitationAsync(identity.EffectiveBaseUrl, accessToken, ct);
         return Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(
-            new OwnerDevicePairingPayload(1, publicEndpoint, invitation.Token, invitation.ExpiresAt), RelaxKonOSJsonOptions.Default)));
+            new OwnerDevicePairingPayload(1, publicEndpoint, invitation.Token, invitation.ExpiresAt), RelaxKonOsJsonOptions.Default)));
     }
 
     public async Task<LoginResponse> AcceptPairingPayloadAsync(string payload, string deviceName, string platform, string clientVersion,
@@ -88,7 +88,7 @@ public sealed class OwnerDeviceAuthenticationService(IRelaxKonOSClient client, I
     {
         try
         {
-            var parsed = JsonSerializer.Deserialize<OwnerDevicePairingPayload>(Convert.FromBase64String(payload.Trim()), RelaxKonOSJsonOptions.Default);
+            var parsed = JsonSerializer.Deserialize<OwnerDevicePairingPayload>(Convert.FromBase64String(payload.Trim()), RelaxKonOsJsonOptions.Default);
             if (parsed is null || parsed.Version != 1 || string.IsNullOrWhiteSpace(parsed.Token)
                 || parsed.ExpiresAt <= DateTimeOffset.UtcNow)
                 throw new FormatException();

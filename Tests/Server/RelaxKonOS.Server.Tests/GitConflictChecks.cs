@@ -13,7 +13,7 @@ public static class GitConflictChecks
     {
         await GitRegistrationChecks.RunAsync(root);
         var git = new HostGitCli().ResolveGitPath() ?? throw new Exception("Git is required for conflict integration tests.");
-        var options = new DbContextOptionsBuilder<RelaxKonOSDbContext>().UseSqlite($"Data Source={Path.Combine(root, "git.sqlite")};Pooling=False").Options;
+        var options = new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite($"Data Source={Path.Combine(root, "git.sqlite")};Pooling=False").Options;
         var factory = new Factory(options);
         await using (var db = factory.CreateDbContext()) await db.Database.EnsureCreatedAsync();
         using var executionScopeProvider = new ServiceCollection()
@@ -211,9 +211,9 @@ public static class GitConflictChecks
         foreach (var (dto, field) in new (object Dto, string Field)[] {
                      (await service.GetStatusAsync(id, user), "configVersion"), (branchRows[0], "sha"), (rootDiff, "version") })
         {
-            var json = System.Text.Json.JsonSerializer.SerializeToNode(dto, dto.GetType(), RelaxKonOSJsonOptions.Default)!.AsObject();
+            var json = System.Text.Json.JsonSerializer.SerializeToNode(dto, dto.GetType(), RelaxKonOsJsonOptions.Default)!.AsObject();
             json.Remove(field);
-            try { System.Text.Json.JsonSerializer.Deserialize(json.ToJsonString(), dto.GetType(), RelaxKonOSJsonOptions.Default); throw new Exception("Missing version should fail"); }
+            try { System.Text.Json.JsonSerializer.Deserialize(json.ToJsonString(), dto.GetType(), RelaxKonOsJsonOptions.Default); throw new Exception("Missing version should fail"); }
             catch (System.Text.Json.JsonException) { Check(true, "Shared DTO rejects a missing current version field without a legacy default"); }
         }
         var statusBeforeRemote = await service.GetStatusAsync(id, user);
@@ -221,7 +221,7 @@ public static class GitConflictChecks
         var statusWithRemote = await service.GetStatusAsync(id, user);
         Check(statusBeforeRemote.ConfigVersion != statusWithRemote.ConfigVersion && statusBeforeRemote.Branch == statusWithRemote.Branch,
             "Remote destinations change the config version even when branch and status do not change");
-        Check(!System.Text.Json.JsonSerializer.Serialize(statusWithRemote, RelaxKonOSJsonOptions.Default).Contains("private-token"),
+        Check(!System.Text.Json.JsonSerializer.Serialize(statusWithRemote, RelaxKonOsJsonOptions.Default).Contains("private-token"),
             "Status exposes only the config digest, never credentialed remote URLs");
         await Run(dir, "config", "--add", "remote.origin.pushurl", "https://example.invalid/first");
         await Run(dir, "config", "--add", "remote.origin.pushurl", "https://example.invalid/second");
@@ -287,6 +287,6 @@ public static class GitConflictChecks
 
         Console.WriteLine($"Git conflict checks passed: {count}");
     }
-    private sealed class Factory(DbContextOptions<RelaxKonOSDbContext> options) : IDbContextFactory<RelaxKonOSDbContext>
-    { public RelaxKonOSDbContext CreateDbContext() => new(options); }
+    private sealed class Factory(DbContextOptions<RelaxKonOsDbContext> options) : IDbContextFactory<RelaxKonOsDbContext>
+    { public RelaxKonOsDbContext CreateDbContext() => new(options); }
 }

@@ -21,11 +21,11 @@ namespace RelaxKonOS.Server.Identity;
 /// </remarks>
 public sealed class OwnerDeviceKeyService
 {
-    private readonly IServiceScopeFactory scopes;
+    private readonly IServiceScopeFactory _scopes;
     private readonly bool _workstation;
     public OwnerDeviceKeyService(IServiceScopeFactory scopes) : this(scopes, WindowsWorkstationPlatform.IsWindows10Or11Workstation()) { }
     internal OwnerDeviceKeyService(IServiceScopeFactory scopes, bool workstation)
-    { this.scopes = scopes; _workstation = workstation; }
+    { this._scopes = scopes; _workstation = workstation; }
     private static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(2);
     private readonly ConcurrentDictionary<Guid, PendingChallenge> _challenges = new();
     private readonly ConcurrentDictionary<string, PendingInvitation> _invitations = new(StringComparer.Ordinal);
@@ -201,7 +201,7 @@ public sealed class OwnerDeviceKeyService
             return 0;
         });
         // Existing hub connections must lose control immediately, as well as refresh tokens.
-        using var scope = scopes.CreateScope();
+        using var scope = _scopes.CreateScope();
         scope.ServiceProvider.GetRequiredService<AuthSessionStore>().RevokeDevice(actor.UserId, deviceId);
     }
 
@@ -244,7 +244,7 @@ public sealed class OwnerDeviceKeyService
 
     private T WithKeys<T>(Func<IOwnerDeviceKeyRepository, T> action)
     {
-        using var scope = scopes.CreateScope();
+        using var scope = _scopes.CreateScope();
         return action(scope.ServiceProvider.GetRequiredService<IOwnerDeviceKeyRepository>());
     }
 

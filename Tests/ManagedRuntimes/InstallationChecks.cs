@@ -133,7 +133,7 @@ internal static class InstallationChecks
                 "Ledger stores fingerprints and outcomes, never callback secrets or the raw frozen request");
             Check(InstallationEndpoints.Capability(InstallationServiceId.SingBox) == HostElevationCapability.SingBoxInstall
                 && InstallationEndpoints.Target(InstallationServiceId.SingBox) == "singbox", "Sing-box uses an explicit exact-resource installation capability");
-            var wire = JsonSerializer.Serialize(job with { Service = InstallationServiceId.SingBox, Kind = InstallationOperationKind.Rollback }, RelaxKonOSJsonOptions.Default);
+            var wire = JsonSerializer.Serialize(job with { Service = InstallationServiceId.SingBox, Kind = InstallationOperationKind.Rollback }, RelaxKonOsJsonOptions.Default);
             Check(wire.Contains("\"service\":\"singBox\"", StringComparison.Ordinal) && wire.Contains("\"kind\":\"rollback\"", StringComparison.Ordinal),
                 "Current REST enum spelling matches the Android sing-box/rollback observation contract");
             Reject(InstallationProblemCodes.NotSupported, () => new FrpInstallationService(null!, null!, null!, null!, null!).Validate(InstallationOperationKind.Rollback, Options(input), "install-fixture"));

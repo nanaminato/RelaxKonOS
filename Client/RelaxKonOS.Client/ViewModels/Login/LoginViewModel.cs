@@ -413,7 +413,7 @@ public partial class LoginViewModel : ObservableObject
             _verifiedTunnelCredential = null;
             StatusMessage = T("login.status.opening_desktop", "Connected. Opening desktop...");
         }
-        catch (RelaxKonOSAuthException ex)
+        catch (RelaxKonOsAuthException ex)
         {
             ErrorMessage = MapProblemToMessage(ex);
             HasError = true;
@@ -488,7 +488,7 @@ public partial class LoginViewModel : ObservableObject
                 Environment.MachineName, version, RememberServer, ct);
             StatusMessage = T("login.status.opening_desktop", "Connected. Opening desktop...");
         }
-        catch (RelaxKonOSAuthException ex) { ErrorMessage = MapProblemToMessage(ex); HasError = true; StatusMessage = string.Empty; }
+        catch (RelaxKonOsAuthException ex) { ErrorMessage = MapProblemToMessage(ex); HasError = true; StatusMessage = string.Empty; }
         catch (OperationCanceledException) { StatusMessage = string.Empty; }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException) { ErrorMessage = ex.Message; HasError = true; StatusMessage = string.Empty; }
         finally { IsConnecting = false; }
@@ -531,7 +531,7 @@ public partial class LoginViewModel : ObservableObject
             HasError = true;
             StatusMessage = string.Empty;
         }
-        catch (RelaxKonOSAuthException ex) { ErrorMessage = MapProblemToMessage(ex); HasError = true; StatusMessage = string.Empty; }
+        catch (RelaxKonOsAuthException ex) { ErrorMessage = MapProblemToMessage(ex); HasError = true; StatusMessage = string.Empty; }
         catch (OperationCanceledException) { StatusMessage = string.Empty; }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or CryptographicException) { ErrorMessage = ex.Message; HasError = true; StatusMessage = string.Empty; }
         finally { IsConnecting = false; }
@@ -563,7 +563,7 @@ public partial class LoginViewModel : ObservableObject
             HasError = true;
             StatusMessage = string.Empty;
         }
-        catch (RelaxKonOSAuthException ex) { ErrorMessage = MapProblemToMessage(ex); HasError = true; StatusMessage = string.Empty; }
+        catch (RelaxKonOsAuthException ex) { ErrorMessage = MapProblemToMessage(ex); HasError = true; StatusMessage = string.Empty; }
         catch (OperationCanceledException) { StatusMessage = string.Empty; }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or CryptographicException) { ErrorMessage = ex.Message; HasError = true; StatusMessage = string.Empty; }
         finally { IsConnecting = false; }
@@ -964,7 +964,7 @@ public partial class LoginViewModel : ObservableObject
     }
 
     /// <summary>ProblemDetails.Type → 本地化 UI 文案。错误码见 RelaxKonOS.Login.md 错误处理矩阵。</summary>
-    private string MapProblemToMessage(RelaxKonOSAuthException ex) => ex.Type switch
+    private string MapProblemToMessage(RelaxKonOsAuthException ex) => ex.Type switch
     {
         "https://relaxkonos.app/problems/invalid-credential"  => T("api.auth.invalid_credential", "The username or password is incorrect."),
         "https://relaxkonos.app/problems/account-locked"      => T("api.auth.account_locked", "This account is locked. Contact an administrator."),

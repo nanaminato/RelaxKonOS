@@ -35,8 +35,8 @@ public sealed partial class ServerModulesViewModel(ServerModuleManagementClient 
     /// <summary>Package, store and security surfaces are manager-only on the server. A read-only
     /// account sees the catalog facts, not three tabs whose actions it cannot use.</summary>
     public IReadOnlyList<ServerModulesTabItem> VisibleTabs => IsReadOnly ? [TabItems[0]] : TabItems;
-    [ObservableProperty] private ServerModuleFilterChoice selectedFilter = FilterItems[0];
-    [ObservableProperty] private ServerModulesTabItem? selectedTab = TabItems[0];
+    [ObservableProperty] private ServerModuleFilterChoice _selectedFilter = FilterItems[0];
+    [ObservableProperty] private ServerModulesTabItem? _selectedTab = TabItems[0];
     partial void OnSelectedFilterChanged(ServerModuleFilterChoice value)
     {
         OnPropertyChanged(nameof(VisibleModules));
@@ -61,18 +61,18 @@ public sealed partial class ServerModulesViewModel(ServerModuleManagementClient 
     public bool IsPackagesTab => SelectedTab?.Tab == ServerModulesTab.Packages;
     public bool IsStoreTab => SelectedTab?.Tab == ServerModulesTab.Store;
     public bool IsSecurityTab => SelectedTab?.Tab == ServerModulesTab.Security;
-    [ObservableProperty] private IReadOnlyList<ServerModuleDto> modules = [];
-    [ObservableProperty] private ServerModuleDto? selected;
-    [ObservableProperty] private ServerModuleSelection? selectedRow;
+    [ObservableProperty] private IReadOnlyList<ServerModuleDto> _modules = [];
+    [ObservableProperty] private ServerModuleDto? _selected;
+    [ObservableProperty] private ServerModuleSelection? _selectedRow;
     private IReadOnlyList<ServerModuleSelection> _rows = [];
-    [ObservableProperty] private string search = "";
-    [ObservableProperty] private string status = "";
-    [ObservableProperty] private bool busy;
-    [ObservableProperty] private ServerModulePlanDto? plan;
-    [ObservableProperty] private string operationText = "";
+    [ObservableProperty] private string _search = "";
+    [ObservableProperty] private string _status = "";
+    [ObservableProperty] private bool _busy;
+    [ObservableProperty] private ServerModulePlanDto? _plan;
+    [ObservableProperty] private string _operationText = "";
     public IReadOnlyList<ServerModulePolicyChoice> PolicyChoices { get; } = [new("KeepLoaded", LocalizedText.Get), new("IdleDelayed", LocalizedText.Get), new("ReleaseOnLogout", LocalizedText.Get)];
-    [ObservableProperty] private ServerModulePolicyChoice policyChoice = new("IdleDelayed", LocalizedText.Get);
-    [ObservableProperty] private decimal idleGraceSeconds = 300;
+    [ObservableProperty] private ServerModulePolicyChoice _policyChoice = new("IdleDelayed", LocalizedText.Get);
+    [ObservableProperty] private decimal _idleGraceSeconds = 300;
     public bool CanSetPolicy => CanPreview(ServerModuleAction.SetResidencyPolicy) && IdleGraceSeconds is >= 0 and <= 604800
         && decimal.Truncate(IdleGraceSeconds) == IdleGraceSeconds;
     public bool CanEditPolicy => CanManage

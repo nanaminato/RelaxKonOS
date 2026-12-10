@@ -233,7 +233,7 @@ internal static class ServerCenterContractChecks
             new Dictionary<string, IReadOnlyDictionary<string, string>>
             { ["linux"] = new Dictionary<string, string> { ["server"] = path } },
             DateTimeOffset.UnixEpoch, [new ServerReleaseFileDto(path, payload.Length, digest)]);
-        var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, RelaxKonOSJsonOptions.Default);
+        var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, RelaxKonOsJsonOptions.Default);
 
         static MemoryStream Archive(byte[] manifestBytes, byte[] payload, string path, bool extra = false)
         {
@@ -295,18 +295,18 @@ internal static class ServerCenterContractChecks
             ServerDeploymentProtocol.Version, Guid.NewGuid(), ServerDeploymentKind.Probe,
             new ServerDeploymentOptions(ServerPackageSourceKind.OfficialStable, ServerNetworkProfile.Loopback));
 
-        var json = JsonSerializer.Serialize(request, RelaxKonOSJsonOptions.Default);
+        var json = JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default);
         Check(ServerDeploymentRequestWireValidation.IsStrictRequest(Encoding.UTF8.GetBytes(json)),
             "Linux 启动器接受规范请求字节");
         foreach (var kind in Enum.GetValues<ServerDeploymentKind>())
         {
             var operationRequest = request with { Kind = kind, Options = request.Options! with { Mode = ServerInstallMode.LinuxSystem } };
-            var operationJson = JsonSerializer.Serialize(operationRequest, RelaxKonOSJsonOptions.Default);
+            var operationJson = JsonSerializer.Serialize(operationRequest, RelaxKonOsJsonOptions.Default);
             Check(ServerDeploymentRequestWireValidation.IsStrictRequest(Encoding.UTF8.GetBytes(operationJson)),
                 $"{kind} 接受包含默认 removeComponents 的序列化请求");
         }
         var selective = request with { Kind = ServerDeploymentKind.Uninstall, Options = request.Options! with { RemoveComponents = "frp,mihomo" } };
-        var selectiveJson = JsonSerializer.Serialize(selective, RelaxKonOSJsonOptions.Default);
+        var selectiveJson = JsonSerializer.Serialize(selective, RelaxKonOsJsonOptions.Default);
         Check(ServerDeploymentRequestWireValidation.IsStrictRequest(Encoding.UTF8.GetBytes(selectiveJson)),
             "选择性卸载组件以字符串传递");
         foreach (var invalid in new[] { "null", "true", "1", "[]", "{}" })
@@ -330,12 +330,12 @@ internal static class ServerCenterContractChecks
             Kind = ServerDeploymentKind.Install,
             Options = request.Options! with { FileAccess = ServerFileAccessScope.Full }
         };
-        var scopedJson = JsonSerializer.Serialize(scopedInstall, RelaxKonOSJsonOptions.Default);
+        var scopedJson = JsonSerializer.Serialize(scopedInstall, RelaxKonOsJsonOptions.Default);
         Check(ServerDeploymentRequestWireValidation.IsStrictRequest(Encoding.UTF8.GetBytes(scopedJson)) &&
               scopedJson.Contains("\"fileAccess\":\"full\"", StringComparison.Ordinal),
             "特权文件访问范围以严格的字符串选项传递");
 
-        var round = JsonSerializer.Deserialize<ServerDeploymentRequest>(json, RelaxKonOSJsonOptions.Default);
+        var round = JsonSerializer.Deserialize<ServerDeploymentRequest>(json, RelaxKonOsJsonOptions.Default);
         Check(round == request, "请求可无损往返序列化");
 
         var unknown = false;
@@ -343,7 +343,7 @@ internal static class ServerCenterContractChecks
         {
             JsonSerializer.Deserialize<ServerDeploymentRequest>(
                 """{"schemaVersion":1,"operationId":"00000000-0000-0000-0000-000000000000","kind":"probe","bogus":1}""",
-                RelaxKonOSJsonOptions.Default);
+                RelaxKonOsJsonOptions.Default);
         }
         catch (JsonException) { unknown = true; }
         Check(unknown, "未知字段被拒绝");
@@ -353,13 +353,13 @@ internal static class ServerCenterContractChecks
             ServerDeploymentKind.Install, ServerDeploymentPhase.HealthChecking, ServerDeploymentState.Running,
             12, DateTimeOffset.UnixEpoch, 80, null, "正在核验服务健康", Cancellable: false,
             StartedAtUtc: DateTimeOffset.UnixEpoch, CompletedAtUtc: null);
-        var opJson = JsonSerializer.Serialize(operation, RelaxKonOSJsonOptions.Default);
-        Check(JsonSerializer.Deserialize<ServerDeploymentOperationDto>(opJson, RelaxKonOSJsonOptions.Default) == operation,
+        var opJson = JsonSerializer.Serialize(operation, RelaxKonOsJsonOptions.Default);
+        Check(JsonSerializer.Deserialize<ServerDeploymentOperationDto>(opJson, RelaxKonOsJsonOptions.Default) == operation,
             "操作记录可无损往返序列化");
-        Check(JsonSerializer.Serialize(ServerRuntimeIdentifier.WinX64, RelaxKonOSJsonOptions.Default) == "\"win-x64\""
-              && JsonSerializer.Deserialize<ServerRuntimeIdentifier>("\"win-x64\"", RelaxKonOSJsonOptions.Default)
+        Check(JsonSerializer.Serialize(ServerRuntimeIdentifier.WinX64, RelaxKonOsJsonOptions.Default) == "\"win-x64\""
+              && JsonSerializer.Deserialize<ServerRuntimeIdentifier>("\"win-x64\"", RelaxKonOsJsonOptions.Default)
               == ServerRuntimeIdentifier.WinX64, "Windows 启动器的 RID 与发布包一致");
-        Check(JsonSerializer.Serialize(ServerReleasePackageKind.Server, RelaxKonOSJsonOptions.Default)
+        Check(JsonSerializer.Serialize(ServerReleasePackageKind.Server, RelaxKonOsJsonOptions.Default)
               == "\"server\"", "系统模式与用户模式共用服务端发布包");
     }
 
@@ -376,38 +376,38 @@ internal static class ServerCenterContractChecks
             ServerDeploymentKind.Install, ServerDeploymentPhase.Completed, ServerDeploymentState.Succeeded,
             4, at, 100, null, "完成", Cancellable: false,
             StartedAtUtc: at, CompletedAtUtc: at, Result: verified);
-        var json = JsonSerializer.Serialize(completed, RelaxKonOSJsonOptions.Default);
+        var json = JsonSerializer.Serialize(completed, RelaxKonOsJsonOptions.Default);
         Check(ServerDeploymentRecordReader.ReadRecord(json, operationId) == completed,
             "断线后可按 operationId 读取权威完成回执");
         Check(RejectsRecord(json, Guid.NewGuid()), "回执不属于当前操作时被拒绝");
         Check(RejectsRecord(JsonSerializer.Serialize(completed with { Result = verified with { Healthy = false } },
-            RelaxKonOSJsonOptions.Default), operationId), "安装成功回执必须有健康证据");
+            RelaxKonOsJsonOptions.Default), operationId), "安装成功回执必须有健康证据");
         Check(RejectsRecord(JsonSerializer.Serialize(completed with { Cancellable = true },
-            RelaxKonOSJsonOptions.Default), operationId), "终态不可取消");
+            RelaxKonOsJsonOptions.Default), operationId), "终态不可取消");
         Check(RejectsRecord(JsonSerializer.Serialize(completed with
             {
                 Kind = ServerDeploymentKind.Probe,
                 Result = null,
                 Probe = null
-            }, RelaxKonOSJsonOptions.Default), operationId), "预检成功回执必须包含宿主事实");
+            }, RelaxKonOsJsonOptions.Default), operationId), "预检成功回执必须包含宿主事实");
 
         var first = new ServerDeploymentEventDto(ServerDeploymentProtocol.Version, operationId,
             installationId, ServerDeploymentKind.Install, ServerDeploymentPhase.Preflight,
             ServerDeploymentState.Running, 1, at, 20, null, "预检");
         var second = first with { Phase = ServerDeploymentPhase.HealthChecking, Sequence = 2, Progress = 80 };
-        var stream = JsonSerializer.Serialize(first, RelaxKonOSJsonOptions.Default) + "\n"
-            + JsonSerializer.Serialize(second, RelaxKonOSJsonOptions.Default) + "\n";
+        var stream = JsonSerializer.Serialize(first, RelaxKonOsJsonOptions.Default) + "\n"
+            + JsonSerializer.Serialize(second, RelaxKonOsJsonOptions.Default) + "\n";
         Check(ServerDeploymentRecordReader.ReadEvents(stream, operationId).Count == 2,
             "操作事件按行解析");
         Check(ServerDeploymentRecordReader.ReadEvents(stream, operationId, afterSequence: 1)
             .Single().Sequence == 2, "重连后按 sequence 补取未见事件");
-        var reversed = stream + JsonSerializer.Serialize(first with { Sequence = 3 }, RelaxKonOSJsonOptions.Default);
+        var reversed = stream + JsonSerializer.Serialize(first with { Sequence = 3 }, RelaxKonOsJsonOptions.Default);
         var rejected = false;
         try { ServerDeploymentRecordReader.ReadEvents(reversed, operationId); }
         catch (InvalidDataException) { rejected = true; }
         Check(rejected, "阶段倒退的事件流被拒绝");
         var changedKind = stream + JsonSerializer.Serialize(second with
-            { Kind = ServerDeploymentKind.Uninstall, Sequence = 3 }, RelaxKonOSJsonOptions.Default);
+            { Kind = ServerDeploymentKind.Uninstall, Sequence = 3 }, RelaxKonOsJsonOptions.Default);
         rejected = false;
         try { ServerDeploymentRecordReader.ReadEvents(changedKind, operationId); }
         catch (InvalidDataException) { rejected = true; }

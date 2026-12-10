@@ -117,31 +117,31 @@ public sealed record ServerDesktopDependencyReceipt([property: JsonRequired] str
 public static class ServerModuleManagementRoutes
 {
     public const string Detail = ServerApiRoutes.Modules + "/{moduleId}";
-    public const string Plans = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-plans";
+    public const string Plans = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-plans";
     public const string Apply = Plans + "/{planId:guid}/apply";
     public const string Plan = Plans + "/{planId:guid}";
-    public const string DesktopDependencies = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-desktop-dependencies";
+    public const string DesktopDependencies = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-desktop-dependencies";
     public const string DesktopDependency = DesktopDependencies + "/{installationId:guid}";
-    public const string Operations = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-operations";
+    public const string Operations = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-operations";
     public const string Operation = Operations + "/{operationId:guid}";
-    public const string Releases = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-releases";
-    public const string InstalledPackages = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-packages/installed";
-    public const string PackageVersions = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-packages/{moduleId}/versions";
-    public const string PackageOperations = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-package-operations";
+    public const string Releases = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-releases";
+    public const string InstalledPackages = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-packages/installed";
+    public const string PackageVersions = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-packages/{moduleId}/versions";
+    public const string PackageOperations = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-package-operations";
     public const string PackageOperation = PackageOperations + "/{operationId:guid}";
-    public const string PackageUpload = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-packages/upload";
-    public const string PackageInstall = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-packages/install";
-    public const string PackagePlans = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-packages/plans";
+    public const string PackageUpload = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-packages/upload";
+    public const string PackageInstall = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-packages/install";
+    public const string PackagePlans = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-packages/plans";
     public const string PackagePlan = PackagePlans + "/{planId:guid}";
     public const string PackagePlanApply = PackagePlans + "/{planId:guid}/apply";
     public const string PackageAutoPlan = PackagePlans + "/auto";
-    public const string PackageRollback = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-packages/rollback";
-    public const string ModuleStoreSearch = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-store/search";
-    public const string ModuleStoreDownload = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-store/download";
-    public const string ModuleStoreSources = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-store/sources";
-    public const string ModuleStoreRefresh = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-store/refresh";
-    public const string ModuleHealth = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-health";
-    public const string ModuleHosts = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-hosts";
+    public const string PackageRollback = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-packages/rollback";
+    public const string ModuleStoreSearch = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-store/search";
+    public const string ModuleStoreDownload = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-store/download";
+    public const string ModuleStoreSources = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-store/sources";
+    public const string ModuleStoreRefresh = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-store/refresh";
+    public const string ModuleHealth = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-health";
+    public const string ModuleHosts = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-hosts";
     public const string ModuleHostProxy = ModuleHosts + "/{moduleId}/{**path}";
 }
 
@@ -154,8 +154,8 @@ public sealed record ServerModulePrivilegeDeclarationDto([property: JsonRequired
 
 public static class ServerModulePrivilegeRoutes
 {
-    public const string Plans = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-privileges/plans";
-    public const string Consents = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-privileges/consents";
-    public const string Trust = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/server/module-trust/{moduleId}";
+    public const string Plans = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-privileges/plans";
+    public const string Consents = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-privileges/consents";
+    public const string Trust = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/server/module-trust/{moduleId}";
 }
 public sealed record ServerModuleTrustRequest(string ArtifactSha256, string ManifestSha256, bool Trusted);

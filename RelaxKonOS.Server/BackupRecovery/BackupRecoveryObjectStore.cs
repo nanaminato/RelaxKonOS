@@ -21,28 +21,28 @@ public sealed class BackupRecoveryObjectStore
     private static readonly byte[] Magic = "RKBR1"u8.ToArray();
     private const int NonceBytes = 12;
     private const int TagBytes = 16;
-    private readonly string root;
-    private readonly long maximumObjectBytes;
-    private readonly long maximumStoredBytes;
-    private readonly IBackupRecoveryKeyProvider keys;
-    private readonly SemaphoreSlim writeGate = new(1, 1);
+    private readonly string _root;
+    private readonly long _maximumObjectBytes;
+    private readonly long _maximumStoredBytes;
+    private readonly IBackupRecoveryKeyProvider _keys;
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
 
     public BackupRecoveryObjectStore(IHostEnvironment environment, BackupRecoveryOptions options, IBackupRecoveryKeyProvider keys)
     {
-        root = Path.Combine(environment.ContentRootPath, options.RootDirectory);
-        maximumObjectBytes = Math.Max(1, options.MaximumObjectBytes);
-        maximumStoredBytes = Math.Max(1, options.MaximumStoredBytes);
-        this.keys = keys;
+        _root = Path.Combine(environment.ContentRootPath, options.RootDirectory);
+        _maximumObjectBytes = Math.Max(1, options.MaximumObjectBytes);
+        _maximumStoredBytes = Math.Max(1, options.MaximumStoredBytes);
+        this._keys = keys;
     }
 
     public async Task<EncryptedBackupObject> WriteAsync(Guid backupId, string objectId, Stream plaintext, CancellationToken cancellationToken)
     {
         if (backupId == Guid.Empty || !ValidObjectId(objectId)) throw new BackupRecoveryException(BackupRecoveryProblemCodes.BackupCorrupt);
-        _ = keys.Availability.Available ? 0 : throw new BackupRecoveryException(BackupRecoveryProblemCodes.RecoveryKeyUnavailable);
-        var staging = Path.Combine(root, "staging", backupId.ToString("N"), objectId + ".tmp");
+        _ = _keys.Availability.Available ? 0 : throw new BackupRecoveryException(BackupRecoveryProblemCodes.RecoveryKeyUnavailable);
+        var staging = Path.Combine(_root, "staging", backupId.ToString("N"), objectId + ".tmp");
         var destination = ObjectPath(backupId, objectId);
         byte[]? dataKey = null;
-        await writeGate.WaitAsync(cancellationToken);
+        await _writeGate.WaitAsync(cancellationToken);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(staging)!);
@@ -70,7 +70,7 @@ public sealed class BackupRecoveryObjectStore
                         output.Flush(flushToDisk: true);
                     }
                     File.Move(staging, destination, overwrite: false);
-                    return new EncryptedBackupObject(keys.Wrap(backupId, dataKey), buffer.Length, Convert.ToHexString(SHA256.HashData(buffer)));
+                    return new EncryptedBackupObject(_keys.Wrap(backupId, dataKey), buffer.Length, Convert.ToHexString(SHA256.HashData(buffer)));
                 }
                 finally
                 {
@@ -91,7 +91,7 @@ public sealed class BackupRecoveryObjectStore
         {
             if (dataKey is not null) CryptographicOperations.ZeroMemory(dataKey);
             TryDelete(staging);
-            writeGate.Release();
+            _writeGate.Release();
         }
     }
 
@@ -99,15 +99,15 @@ public sealed class BackupRecoveryObjectStore
     internal async Task DeleteBackupAsync(Guid backupId, CancellationToken cancellationToken = default)
     {
         if (backupId == Guid.Empty) return;
-        var directory = Path.Combine(root, "objects", backupId.ToString("N"));
-        await writeGate.WaitAsync(cancellationToken);
+        var directory = Path.Combine(_root, "objects", backupId.ToString("N"));
+        await _writeGate.WaitAsync(cancellationToken);
         try
         {
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
         }
         catch (IOException) { throw new BackupRecoveryException(BackupRecoveryProblemCodes.StoreUnavailable); }
         catch (UnauthorizedAccessException) { throw new BackupRecoveryException(BackupRecoveryProblemCodes.StoreUnavailable); }
-        finally { writeGate.Release(); }
+        finally { _writeGate.Release(); }
     }
 
     /// <summary>
@@ -119,13 +119,13 @@ public sealed class BackupRecoveryObjectStore
     internal async Task ReconcileAtStartupAsync(IReadOnlyCollection<Guid> verifiedBackupIds, CancellationToken cancellationToken)
     {
         var retained = verifiedBackupIds.Select(id => id.ToString("N")).ToHashSet(StringComparer.Ordinal);
-        await writeGate.WaitAsync(cancellationToken);
+        await _writeGate.WaitAsync(cancellationToken);
         try
         {
-            var staging = Path.Combine(root, "staging");
+            var staging = Path.Combine(_root, "staging");
             if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
 
-            var objects = Path.Combine(root, "objects");
+            var objects = Path.Combine(_root, "objects");
             if (!Directory.Exists(objects)) return;
             foreach (var directory in Directory.EnumerateDirectories(objects))
             {
@@ -135,7 +135,7 @@ public sealed class BackupRecoveryObjectStore
         }
         catch (IOException) { throw new BackupRecoveryException(BackupRecoveryProblemCodes.StoreUnavailable); }
         catch (UnauthorizedAccessException) { throw new BackupRecoveryException(BackupRecoveryProblemCodes.StoreUnavailable); }
-        finally { writeGate.Release(); }
+        finally { _writeGate.Release(); }
     }
 
     public async Task<byte[]> ReadAndVerifyAsync(Guid backupId, string objectId, EncryptedBackupObject metadata, CancellationToken cancellationToken)
@@ -152,9 +152,9 @@ public sealed class BackupRecoveryObjectStore
             var nonce = bytes.AsSpan(Magic.Length, NonceBytes);
             var tag = bytes.AsSpan(Magic.Length + NonceBytes, TagBytes);
             var ciphertext = bytes.AsSpan(Magic.Length + NonceBytes + TagBytes);
-            if (ciphertext.Length != metadata.PlaintextLength || ciphertext.Length > maximumObjectBytes)
+            if (ciphertext.Length != metadata.PlaintextLength || ciphertext.Length > _maximumObjectBytes)
                 throw new BackupRecoveryException(BackupRecoveryProblemCodes.BackupCorrupt);
-            dataKey = keys.Unwrap(backupId, metadata.DataKeyEnvelope);
+            dataKey = _keys.Unwrap(backupId, metadata.DataKeyEnvelope);
             var plaintext = new byte[ciphertext.Length];
             try
             {
@@ -188,7 +188,7 @@ public sealed class BackupRecoveryObjectStore
             {
                 var read = await input.ReadAsync(chunk, cancellationToken);
                 if (read == 0) break;
-                if (buffer.Length > maximumObjectBytes - read)
+                if (buffer.Length > _maximumObjectBytes - read)
                     throw new BackupRecoveryException(BackupRecoveryProblemCodes.BackupCorrupt);
                 await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
             }
@@ -201,14 +201,14 @@ public sealed class BackupRecoveryObjectStore
     {
         try
         {
-            var objects = Path.Combine(root, "objects");
+            var objects = Path.Combine(_root, "objects");
             var current = Directory.Exists(objects)
                 ? Directory.EnumerateFiles(objects, "*.rkbr", SearchOption.AllDirectories).Aggregate(0L,
                     (total, file) => checked(total + new FileInfo(file).Length))
                 : 0L;
             var projected = checked(current + incomingBytes);
-            var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(root))!);
-            if (projected > maximumStoredBytes || drive.AvailableFreeSpace < incomingBytes)
+            var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(_root))!);
+            if (projected > _maximumStoredBytes || drive.AvailableFreeSpace < incomingBytes)
                 throw new BackupRecoveryException(BackupRecoveryProblemCodes.StorageLimitExceeded);
         }
         catch (BackupRecoveryException) { throw; }
@@ -216,7 +216,7 @@ public sealed class BackupRecoveryObjectStore
         catch (UnauthorizedAccessException) { throw new BackupRecoveryException(BackupRecoveryProblemCodes.StoreUnavailable); }
     }
 
-    private string ObjectPath(Guid backupId, string objectId) => Path.Combine(root, "objects", backupId.ToString("N"), objectId + ".rkbr");
+    private string ObjectPath(Guid backupId, string objectId) => Path.Combine(_root, "objects", backupId.ToString("N"), objectId + ".rkbr");
     private static byte[] AdditionalData(Guid backupId) => Encoding.UTF8.GetBytes($"RelaxKonOS.BackupRecovery.Object.v1:{backupId:D}");
     private static bool ValidHash(string value) => value.Length == 64 && value.All(Uri.IsHexDigit);
     private static bool ValidObjectId(string? value) => value is { Length: >= 1 and <= 64 }

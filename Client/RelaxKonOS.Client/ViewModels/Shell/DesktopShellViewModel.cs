@@ -240,7 +240,7 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
     public AppId? DesktopApplicationId(object item) => item switch
     {
         AppEntryViewModel app => app.Id,
-        ShortcutEntryViewModel shortcut when shortcut.Shortcut.Kind == RelaxKonOSShortcutKind.Application => new AppId(shortcut.Shortcut.Target),
+        ShortcutEntryViewModel shortcut when shortcut.Shortcut.Kind == RelaxKonOsShortcutKind.Application => new AppId(shortcut.Shortcut.Target),
         _ => null,
     };
     [RelayCommand]
@@ -287,7 +287,7 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
         }
         catch (Exception exception)
         {
-            TaskbarPreviewDiagnostics.Record("pin.save.failed", new { saveId, failure = WorkspacePreferencesDiagnostics.Classify(exception).ToString(), exceptionType = exception.GetType().Name, httpStatus = (exception as RelaxKonOSAuthException)?.Status });
+            TaskbarPreviewDiagnostics.Record("pin.save.failed", new { saveId, failure = WorkspacePreferencesDiagnostics.Classify(exception).ToString(), exceptionType = exception.GetType().Name, httpStatus = (exception as RelaxKonOsAuthException)?.Status });
             // 保存失败不阻塞用户操作，下次同步时回退
         }
     }

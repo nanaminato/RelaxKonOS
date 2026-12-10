@@ -28,14 +28,14 @@ internal static class OfficialDesktopModuleContractChecks
             using var manifest = await JsonDocument.ParseAsync(manifestStream);
             if (offlineApps.Contains(appId) && manifest.RootElement.TryGetProperty("serverRequirements", out var serverRequirements))
             {
-                var requirements = serverRequirements.Deserialize<ApplicationServerRequirements>(RelaxKonOSJsonOptions.Default);
+                var requirements = serverRequirements.Deserialize<ApplicationServerRequirements>(RelaxKonOsJsonOptions.Default);
                 if (requirements is { RequiredCapabilities.Count: > 0 } or { SupportedPlatforms.Count: > 0 }
                     && !JointAppDeploymentService.HasSupportedBundledLaunchRequirements(appId, requirements))
                     throw new InvalidDataException($"{appId} has server launch requirements that prevent offline provisioning.");
             }
             if (!manifest.RootElement.TryGetProperty("dependencies", out var dependencies))
                 continue;
-            var declared = dependencies.Deserialize<PackageDeploymentDependencies>(RelaxKonOSJsonOptions.Default);
+            var declared = dependencies.Deserialize<PackageDeploymentDependencies>(RelaxKonOsJsonOptions.Default);
             DeveloperPackageManager.ValidateDependencies(declared?.Required, optional: false);
             DeveloperPackageManager.ValidateDependencies(declared?.Optional, optional: true);
             foreach (var requirement in (declared?.Required ?? []).Concat(declared?.Optional ?? []))

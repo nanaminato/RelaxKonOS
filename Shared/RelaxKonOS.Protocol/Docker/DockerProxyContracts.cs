@@ -120,6 +120,6 @@ public sealed record DockerProxyStatusDto(
 
 public static class DockerProxyApiRoutes
 {
-    private const string V1 = RelaxKonOSEndpoints.ApiVersionPrefix;
+    private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Proxy = $"/{V1}/docker/proxy";
 }

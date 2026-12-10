@@ -49,12 +49,12 @@ public sealed record ComponentAvailabilityReading(string ComponentId, ComponentA
 /// <summary>Fresh, permission-gated observation on every launch, including existing-window reuse.</summary>
 public sealed partial class ApplicationAvailabilityService : IApplicationLaunchGuard, IApplicationAvailabilityProvider, IDisposable
 {
-    private readonly IAuthSession session;
-    private readonly IServiceProvider services;
-    private readonly IApplicationAvailabilityUi ui;
+    private readonly IAuthSession _session;
+    private readonly IServiceProvider _services;
+    private readonly IApplicationAvailabilityUi _ui;
     public ApplicationAvailabilityService(IAuthSession session, IServiceProvider services, IApplicationAvailabilityUi ui)
     {
-        this.session = session; this.services = services; this.ui = ui;
+        this._session = session; this._services = services; this._ui = ui;
         session.StateChanged += SessionChanged;
     }
     private void SessionChanged(object? sender, AuthSessionStateChangedEventArgs e) => Clear();
@@ -67,19 +67,19 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
         || InstalledRequiredDependencies(manifest.Id).Count > 0;
     public ApplicationAvailability? GetCached(AppId app)
     {
-        if (session.State != AuthSessionState.Authenticated
-            || session.ServiceId is not { } server || session.CurrentUser is not { } user)
+        if (_session.State != AuthSessionState.Authenticated
+            || _session.ServiceId is not { } server || _session.CurrentUser is not { } user)
             return ReadOfflinePackageAvailability(app);
         lock (_cacheLock) return _observations.GetValueOrDefault((server, user.Id, app.Value));
     }
 
     public async Task<bool> CheckAsync(AppContext context, ManagedWindow? existingWindow)
     {
-        var login = session.CurrentSession;
-        var server = session.ServiceId;
-        var user = session.CurrentUser?.Id;
-        bool Current() => ReferenceEquals(login, session.CurrentSession) && session.State == AuthSessionState.Authenticated
-            && session.ServiceId == server && session.CurrentUser?.Id == user;
+        var login = _session.CurrentSession;
+        var server = _session.ServiceId;
+        var user = _session.CurrentUser?.Id;
+        bool Current() => ReferenceEquals(login, _session.CurrentSession) && _session.State == AuthSessionState.Authenticated
+            && _session.ServiceId == server && _session.CurrentUser?.Id == user;
         var required = InstalledRequiredDependencies(context.AppId);
         if (required.Count > 0)
         {
@@ -87,7 +87,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             if (dependency is null || dependency.ServerIdentity is not null && !Current()) return false;
             if (!dependency.CanOpen)
             {
-                if (await ui.ShowAsync(dependency) && (Current() || dependency.ServerIdentity is null))
+                if (await _ui.ShowAsync(dependency) && (Current() || dependency.ServerIdentity is null))
                 {
                     if (dependency.PackageKind == DeploymentPackageKind.ServerModule)
                     {
@@ -96,7 +96,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
                                 uri => context.Activations.Activate(uri));
                     }
                     else
-                        services.GetService<RelaxKonOS.Runtime.ApplicationManager>()?.Launch(new AppId("relaxkonos.appinstaller"));
+                        _services.GetService<RelaxKonOS.Runtime.ApplicationManager>()?.Launch(new AppId("relaxkonos.appinstaller"));
                 }
                 return false;
             }
@@ -105,7 +105,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
         var result = await ObserveAsync(context, requestPermission: true);
         if (result is null || !Current()) return false;
         if (result.CanOpen) return true;
-        var openCenter = await ui.ShowAsync(result);
+        var openCenter = await _ui.ShowAsync(result);
         if (openCenter && Current() && result.State is ComponentAvailabilityKind.Missing or ComponentAvailabilityKind.External
             or ComponentAvailabilityKind.Recovery or ComponentAvailabilityKind.Busy)
             ComponentCenterEntry.OpenManagement(ComponentCenterNavigation.Component(server!, context.AppId.Value, result.ComponentId,
@@ -124,24 +124,24 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             var result = await ObservePackageDependenciesAsync(manifest.Id, required);
             if (result is not { CanOpen: true } || !hasComponent) return result;
         }
-        return hasComponent ? await ObserveAsync(new AppContext(manifest.Id, services.GetRequiredService<IWindowManager>(),
-            services, manifest), requestPermission: false) : null;
+        return hasComponent ? await ObserveAsync(new AppContext(manifest.Id, _services.GetRequiredService<IWindowManager>(),
+            _services, manifest), requestPermission: false) : null;
     }
 
     private async Task<ApplicationAvailability?> ObserveAsync(AppContext context, bool requestPermission)
     {
         if (ComponentCatalog.LaunchGate(context.AppId.Value) is not { } gate) return null;
-        var login = session.CurrentSession;
-        var server = session.ServiceId;
-        var user = session.CurrentUser?.Id;
-        if (session.State != AuthSessionState.Authenticated || login is null || server is null || user is null) return null;
-        bool Current() => ReferenceEquals(login, session.CurrentSession) && session.State == AuthSessionState.Authenticated
-            && session.ServiceId == server && session.CurrentUser?.Id == user;
+        var login = _session.CurrentSession;
+        var server = _session.ServiceId;
+        var user = _session.CurrentUser?.Id;
+        if (_session.State != AuthSessionState.Authenticated || login is null || server is null || user is null) return null;
+        bool Current() => ReferenceEquals(login, _session.CurrentSession) && _session.State == AuthSessionState.Authenticated
+            && _session.ServiceId == server && _session.CurrentUser?.Id == user;
         long generation;
         lock (_cacheLock) generation = _generation;
         using var lifetime = new CancellationTokenSource();
         EventHandler<AuthSessionStateChangedEventArgs> changed = (_, _) => { if (!Current()) lifetime.Cancel(); };
-        session.StateChanged += changed;
+        _session.StateChanged += changed;
         ApplicationAvailability result;
         try
         {
@@ -157,7 +157,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             {
                 // Resolve the typed client after authentication, so it binds this login rather than process startup.
                 lifetime.CancelAfter(TimeSpan.FromSeconds(15));
-                var lifecycle = services.GetRequiredService<IComponentLifecycleClient>();
+                var lifecycle = _services.GetRequiredService<IComponentLifecycleClient>();
                 var readings = await Task.WhenAll(gate.ComponentIds.Select(componentId =>
                     ComponentAvailabilityProbe.ReadAsync(lifecycle, componentId, lifetime.Token)));
                 if (!Current() || lifetime.IsCancellationRequested) return null;
@@ -173,7 +173,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
         {
             result = new ApplicationAvailability(context.AppId, server, gate.ComponentIds[0], ComponentAvailabilityKind.Unknown);
         }
-        finally { session.StateChanged -= changed; }
+        finally { _session.StateChanged -= changed; }
         if (!Current()) return null;
         bool didChange;
         lock (_cacheLock)
@@ -229,7 +229,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
         lock (_cacheLock) { _generation++; _observations.Clear(); }
         Changed?.Invoke(this, EventArgs.Empty);
     }
-    public void Dispose() { session.StateChanged -= SessionChanged; Clear(); }
+    public void Dispose() { _session.StateChanged -= SessionChanged; Clear(); }
 }
 
 /// <summary>

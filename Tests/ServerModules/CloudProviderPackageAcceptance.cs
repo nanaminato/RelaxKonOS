@@ -462,9 +462,9 @@ internal static class CloudProviderPackageAcceptance
         async Task RequireActiveInventoryAsync(HttpClient client, ModulePackageRelease release)
         {
             var detail = await client.GetFromJsonAsync<ServerModuleDto>(ServerModuleManagementRoutes.Detail
-                .Replace("{moduleId}", release.Manifest.ModuleId), RelaxKonOSJsonOptions.Default, ct);
+                .Replace("{moduleId}", release.Manifest.ModuleId), RelaxKonOsJsonOptions.Default, ct);
             var health = await client.GetFromJsonAsync<ServerModuleHealthPageDto>(ServerModuleManagementRoutes.ModuleHealth,
-                RelaxKonOSJsonOptions.Default, ct);
+                RelaxKonOsJsonOptions.Default, ct);
             Check(detail is { Packaging: "independent", EffectiveEnabled: true, RestartRequired: false }
                 && detail.InstalledVersion == release.Manifest.Version && detail.EffectiveVersion == release.Manifest.Version
                 && detail.ArtifactDigest == release.ArchiveSha256

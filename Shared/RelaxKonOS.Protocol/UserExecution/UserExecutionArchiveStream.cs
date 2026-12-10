@@ -15,7 +15,7 @@ public static class UserExecutionArchiveStream
         void Consume()
         {
             if (frame.Length == 0) return;
-            var value = JsonSerializer.Deserialize<UserExecutionResult>(frame.GetBuffer().AsSpan(0, (int)frame.Length), RelaxKonOSJsonOptions.Default)
+            var value = JsonSerializer.Deserialize<UserExecutionResult>(frame.GetBuffer().AsSpan(0, (int)frame.Length), RelaxKonOsJsonOptions.Default)
                 ?? throw new InvalidDataException("Missing extraction result.");
             frame.SetLength(0);
             if (value.Version != UserExecutionProtocol.Version || result is not null) throw new InvalidDataException("Invalid extraction frame sequence.");

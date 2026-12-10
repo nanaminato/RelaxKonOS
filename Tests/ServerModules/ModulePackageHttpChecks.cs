@@ -318,7 +318,7 @@ internal static class ModulePackageHttpChecks
             {
                 ModuleManagement = new { Authority = "managed" },
                 ModulePackages = new { Sources = new Dictionary<string, ModulePackageTrustPolicy> { ["official"] = policy } },
-            }, RelaxKonOSJsonOptions.Default));
+            }, RelaxKonOsJsonOptions.Default));
 
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions
             {
@@ -373,7 +373,7 @@ internal static class ModulePackageHttpChecks
             if (database is not null)
             {
                 var databaseOffers = await client.GetFromJsonAsync<ServerModuleStorePageDto>(
-                    ServerModuleManagementRoutes.ModuleStoreSearch + "?q=" + ServerModules.DatabaseId, RelaxKonOSJsonOptions.Default);
+                    ServerModuleManagementRoutes.ModuleStoreSearch + "?q=" + ServerModules.DatabaseId, RelaxKonOsJsonOptions.Default);
                 var completeOffer = databaseOffers?.Items.Single(item => item.ReleaseId == database.Manifest.ReleaseId);
                 check(database.Manifest.Capabilities.Length == 0 && completeOffer is
                     { ModuleId: ServerModules.DatabaseId, Capabilities: [ServerCapabilities.Database], RidCompatible: true, BlockedBy: [] },
@@ -421,14 +421,14 @@ internal static class ModulePackageHttpChecks
                 using var incompleteUpload = await client.PostAsync(ServerModuleManagementRoutes.PackageUpload,
                     new ByteArrayContent(await File.ReadAllBytesAsync(incompleteDatabase!.ArchivePath)));
                 incompleteUpload.EnsureSuccessStatusCode();
-                var staged = (await incompleteUpload.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(RelaxKonOSJsonOptions.Default))!;
+                var staged = (await incompleteUpload.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(RelaxKonOsJsonOptions.Default))!;
                 using var rejectedPlan = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackagePlans,
-                    new ServerModulePackageInstallRequest("official", incompleteDatabase.Manifest.ReleaseId, staged.UploadId), RelaxKonOSJsonOptions.Default);
+                    new ServerModulePackageInstallRequest("official", incompleteDatabase.Manifest.ReleaseId, staged.UploadId), RelaxKonOsJsonOptions.Default);
                 check(rejectedPlan.StatusCode == HttpStatusCode.Conflict
                     && (await rejectedPlan.Content.ReadAsStringAsync()).Contains(InstalledModuleInstaller.MissingDatabaseRuntimeFiles, StringComparison.Ordinal),
                     "the HTTP install preview refuses to freeze an incomplete Databases release");
                 using var rejectedAutoPlan = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackageAutoPlan,
-                    new ServerModulePackageAutoPlanRequest(staged.UploadId), RelaxKonOSJsonOptions.Default);
+                    new ServerModulePackageAutoPlanRequest(staged.UploadId), RelaxKonOsJsonOptions.Default);
                 check(rejectedAutoPlan.StatusCode == HttpStatusCode.Conflict
                     && (await rejectedAutoPlan.Content.ReadAsStringAsync()).Contains(InstalledModuleInstaller.MissingDatabaseRuntimeFiles, StringComparison.Ordinal)
                     && !File.Exists(Path.Combine(root, "data", "module-management", "package-plans.json")),
@@ -438,14 +438,14 @@ internal static class ModulePackageHttpChecks
             foreach (var query in new[] { "fixture-http", "FixtureHttp", " sample module " })
             {
                 var store = await client.GetFromJsonAsync<ServerModuleStorePageDto>(
-                    ServerModuleManagementRoutes.ModuleStoreSearch + "?q=" + Uri.EscapeDataString(query), RelaxKonOSJsonOptions.Default);
+                    ServerModuleManagementRoutes.ModuleStoreSearch + "?q=" + Uri.EscapeDataString(query), RelaxKonOsJsonOptions.Default);
                 check(store?.Items.Count == (incompatible is null ? 1 : 2)
                     && store.Items.Any(item => item.SourceId == "official"
                         && item.ModuleId == "fixture-http" && item.ArtifactSha256 == built.ArchiveSha256),
                     $"module store search finds the accepted signed release for '{query}'");
             }
             var sources = await client.GetFromJsonAsync<ServerModuleStoreSourcePageDto>(
-                ServerModuleManagementRoutes.ModuleStoreSources, RelaxKonOSJsonOptions.Default);
+                ServerModuleManagementRoutes.ModuleStoreSources, RelaxKonOsJsonOptions.Default);
             check(sources?.Sources.Count == 1 && sources.Sources[0].SourceId == "official"
                 && sources.Sources[0].Status == "current" && sources.Sources[0].ReleaseCount == (dependent is null ? 1 : 6 + tailscale.Length + firewall.Length + git.Length + docker.Length + deployments.Length + webServer.Length + certificates.Length + proxy.Length + tunnels.Length),
                 "module store source inventory reports the accepted catalog revision");
@@ -458,7 +458,7 @@ internal static class ModulePackageHttpChecks
             if (incompatibleGit is not null)
             {
                 var gitOffers = await client.GetFromJsonAsync<ServerModuleStorePageDto>(
-                    ServerModuleManagementRoutes.ModuleStoreSearch + "?q=" + ServerModules.GitId, RelaxKonOSJsonOptions.Default);
+                    ServerModuleManagementRoutes.ModuleStoreSearch + "?q=" + ServerModules.GitId, RelaxKonOsJsonOptions.Default);
                 check(gitOffers?.Items.Single(item => item.Version == "3.0.0").BlockedBy is
                     [{ ProblemCode: ServerModules.PackageModuleIdConflict }],
                     "the store blocks a correctly signed Git package without its required capability contract");
@@ -475,9 +475,9 @@ internal static class ModulePackageHttpChecks
                 using var conflictingUpload = await client.PostAsync(ServerModuleManagementRoutes.PackageUpload,
                     new ByteArrayContent(await File.ReadAllBytesAsync(incompatibleGit.ArchivePath)));
                 conflictingUpload.EnsureSuccessStatusCode();
-                var conflictingStage = (await conflictingUpload.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(RelaxKonOSJsonOptions.Default))!;
+                var conflictingStage = (await conflictingUpload.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(RelaxKonOsJsonOptions.Default))!;
                 using var conflictingPlan = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackagePlans,
-                    new ServerModulePackageInstallRequest("official", incompatibleGit.Manifest.ReleaseId, conflictingStage.UploadId), RelaxKonOSJsonOptions.Default);
+                    new ServerModulePackageInstallRequest("official", incompatibleGit.Manifest.ReleaseId, conflictingStage.UploadId), RelaxKonOsJsonOptions.Default);
                 using var conflictProblem = JsonDocument.Parse(await conflictingPlan.Content.ReadAsStringAsync());
                 check(!conflictingPlan.IsSuccessStatusCode && conflictProblem.RootElement.GetProperty("problemCode").GetString() == ServerModules.PackageModuleIdConflict,
                     "a manual upload cannot bypass the same bundled module replacement check");
@@ -490,13 +490,13 @@ internal static class ModulePackageHttpChecks
                     new ByteArrayContent(await File.ReadAllBytesAsync(dependent.ArchivePath)));
                 dependentUpload.EnsureSuccessStatusCode();
                 var stagedDependent = (await dependentUpload.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(
-                    RelaxKonOSJsonOptions.Default))!;
+                    RelaxKonOsJsonOptions.Default))!;
                 using var dependentPreview = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackagePlans,
                     new ServerModulePackageInstallRequest("official", dependent.Manifest.ReleaseId, stagedDependent.UploadId),
-                    RelaxKonOSJsonOptions.Default);
+                    RelaxKonOsJsonOptions.Default);
                 dependentPreview.EnsureSuccessStatusCode();
                 var frozenDependent = (await dependentPreview.Content.ReadFromJsonAsync<ServerModulePackagePlanDto>(
-                    RelaxKonOSJsonOptions.Default))!;
+                    RelaxKonOsJsonOptions.Default))!;
                 dependentApplyRoute = ServerModuleManagementRoutes.PackagePlanApply.Replace("{planId:guid}", frozenDependent.PlanId.ToString());
                 using var premature = await client.PostAsync(dependentApplyRoute, null);
                 using var problem = JsonDocument.Parse(await premature.Content.ReadAsStringAsync());
@@ -508,43 +508,43 @@ internal static class ModulePackageHttpChecks
             var upload = await client.PostAsync(ServerModuleManagementRoutes.PackageUpload,
                 new ByteArrayContent(await File.ReadAllBytesAsync(built.ArchivePath)));
             upload.EnsureSuccessStatusCode();
-            var uploaded = (await upload.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(RelaxKonOSJsonOptions.Default))!;
+            var uploaded = (await upload.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(RelaxKonOsJsonOptions.Default))!;
             check(uploaded.Bytes == built.ArchiveBytes && uploaded.Sha256 == built.ArchiveSha256,
                 "HTTP upload stages the exact package bytes and digest");
 
             var autoResponse = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackageAutoPlan,
-                new ServerModulePackageAutoPlanRequest(uploaded.UploadId), RelaxKonOSJsonOptions.Default);
+                new ServerModulePackageAutoPlanRequest(uploaded.UploadId), RelaxKonOsJsonOptions.Default);
             autoResponse.EnsureSuccessStatusCode();
-            var autoPlan = (await autoResponse.Content.ReadFromJsonAsync<ServerModulePackagePlanDto>(RelaxKonOSJsonOptions.Default))!;
+            var autoPlan = (await autoResponse.Content.ReadFromJsonAsync<ServerModulePackagePlanDto>(RelaxKonOsJsonOptions.Default))!;
             check(autoPlan.ModuleId == "fixture-http" && autoPlan.Version == "1.0.0" && autoPlan.SourceId == "official"
                 && autoPlan.ArtifactSha256 == built.ArchiveSha256,
                 "HTTP auto plan resolves an uploaded archive through the accepted catalog without caller source hints");
 
             var planResponse = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackagePlans,
-                new ServerModulePackageInstallRequest("official", releaseId, uploaded.UploadId), RelaxKonOSJsonOptions.Default);
+                new ServerModulePackageInstallRequest("official", releaseId, uploaded.UploadId), RelaxKonOsJsonOptions.Default);
             planResponse.EnsureSuccessStatusCode();
-            var plan = (await planResponse.Content.ReadFromJsonAsync<ServerModulePackagePlanDto>(RelaxKonOSJsonOptions.Default))!;
+            var plan = (await planResponse.Content.ReadFromJsonAsync<ServerModulePackagePlanDto>(RelaxKonOsJsonOptions.Default))!;
             check(plan.ModuleId == "fixture-http" && plan.Version == "1.0.0" && plan.ArtifactSha256 == built.ArchiveSha256
                 && plan.ManifestSha256 == built.ManifestSha256,
                 "HTTP package plan binds the exact module release and archive identity");
 
             var planStatusRoute = ServerModuleManagementRoutes.PackagePlan.Replace("{planId:guid}", plan.PlanId.ToString());
-            var statusBefore = await client.GetFromJsonAsync<ServerModulePackagePlanDto>(planStatusRoute, RelaxKonOSJsonOptions.Default);
+            var statusBefore = await client.GetFromJsonAsync<ServerModulePackagePlanDto>(planStatusRoute, RelaxKonOsJsonOptions.Default);
             check(statusBefore?.PlanId == plan.PlanId && statusBefore.AppliedOperationId is null,
                 "HTTP package plan status reads the original frozen plan without applying it");
             var otherPlanRoute = ServerModuleManagementRoutes.PackagePlan.Replace("{planId:guid}", autoPlan.PlanId.ToString());
             var storedPlans = ModulePackagePlanStore.Read(root).ToArray();
             var otherPlans = storedPlans.Select(item => item.PlanId == autoPlan.PlanId ? item with { Actor = "another-controller" } : item).ToArray();
             await File.WriteAllBytesAsync(ModulePackagePlanStore.PathFor(root),
-                JsonSerializer.SerializeToUtf8Bytes(new ModulePackagePlanDocument(3, otherPlans), RelaxKonOSJsonOptions.Default));
+                JsonSerializer.SerializeToUtf8Bytes(new ModulePackagePlanDocument(3, otherPlans), RelaxKonOsJsonOptions.Default));
             using (var forbidden = await client.GetAsync(otherPlanRoute))
                 check(forbidden.StatusCode == System.Net.HttpStatusCode.Forbidden,
                     "HTTP package plan status refuses a different controller actor");
             var expiredPlans = storedPlans.Select(item => item.PlanId == autoPlan.PlanId
                 ? item with { CreatedAt = now.AddMinutes(-20), ExpiresAt = now.AddMinutes(-10) } : item).ToArray();
             await File.WriteAllBytesAsync(ModulePackagePlanStore.PathFor(root),
-                JsonSerializer.SerializeToUtf8Bytes(new ModulePackagePlanDocument(3, expiredPlans), RelaxKonOSJsonOptions.Default));
-            var expiredStatus = await client.GetFromJsonAsync<ServerModulePackagePlanDto>(otherPlanRoute, RelaxKonOSJsonOptions.Default);
+                JsonSerializer.SerializeToUtf8Bytes(new ModulePackagePlanDocument(3, expiredPlans), RelaxKonOsJsonOptions.Default));
+            var expiredStatus = await client.GetFromJsonAsync<ServerModulePackagePlanDto>(otherPlanRoute, RelaxKonOsJsonOptions.Default);
             check(expiredStatus?.PlanId == autoPlan.PlanId && expiredStatus.AppliedOperationId is null,
                 "HTTP expired package plan remains readable without executing it");
             using (var expiredApply = await client.PostAsync(
@@ -559,7 +559,7 @@ internal static class ModulePackageHttpChecks
                     && plan.Privileges.Single().Resources.Single().Contains("fixture.service", StringComparison.Ordinal),
                     "install preview exposes runtime and the structured declared capability scope");
                 using var direct = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackageInstall,
-                    new ServerModulePackageInstallRequest("official", releaseId, uploaded.UploadId), RelaxKonOSJsonOptions.Default);
+                    new ServerModulePackageInstallRequest("official", releaseId, uploaded.UploadId), RelaxKonOsJsonOptions.Default);
                 check(direct.StatusCode == System.Net.HttpStatusCode.Conflict
                     && InstalledModuleStore.Read(root).Count == (preinstalled ? 1 : 0),
                     "direct install cannot bypass frozen-plan code trust confirmation");
@@ -568,7 +568,7 @@ internal static class ModulePackageHttpChecks
                 ServerModuleManagementRoutes.PackagePlanApply.Replace("{planId:guid}", plan.PlanId.ToString()), null);
             if (!applyResponse.IsSuccessStatusCode)
                 throw new InvalidOperationException("Package apply failed: " + (int)applyResponse.StatusCode + " " + await applyResponse.Content.ReadAsStringAsync());
-            var applied = (await applyResponse.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOSJsonOptions.Default))!;
+            var applied = (await applyResponse.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOsJsonOptions.Default))!;
             check(applied.Record.ModuleId == "fixture-http" && applied.Record.Version == "1.0.0",
                 "HTTP package plan apply installs the frozen release");
 
@@ -579,9 +579,9 @@ internal static class ModulePackageHttpChecks
                     "confirmed signed third-party installation writes exact code trust without loading code");
             }
             var installed = (await client.GetFromJsonAsync<ServerInstalledModulePageDto>(
-                ServerModuleManagementRoutes.InstalledPackages, RelaxKonOSJsonOptions.Default))!;
+                ServerModuleManagementRoutes.InstalledPackages, RelaxKonOsJsonOptions.Default))!;
             var operations = (await client.GetFromJsonAsync<ServerPackageOperationPageDto>(
-                ServerModuleManagementRoutes.PackageOperations, RelaxKonOSJsonOptions.Default))!;
+                ServerModuleManagementRoutes.PackageOperations, RelaxKonOsJsonOptions.Default))!;
             check(installed.Items.Single().Active && installed.Items.Single().Version == "1.0.0"
                 && operations.Items.Single().State == ModulePackageOperationState.AwaitingRestart,
                 "HTTP install exposes installed and awaiting-restart facts without claiming effective");
@@ -591,11 +591,11 @@ internal static class ModulePackageHttpChecks
             check(ModulePackageOperationStore.Read(root).Single().State == ModulePackageOperationState.Succeeded,
                 "startup verification marks the HTTP install succeeded only after the installed fact matches");
             var verified = (await client.GetFromJsonAsync<ServerPackageOperationPageDto>(
-                ServerModuleManagementRoutes.PackageOperations, RelaxKonOSJsonOptions.Default))!;
+                ServerModuleManagementRoutes.PackageOperations, RelaxKonOsJsonOptions.Default))!;
             check(verified.Items.Single().State == ModulePackageOperationState.Succeeded,
                 "startup verification result remains readable through the package operation API");
             var receiptRoute = ServerModuleManagementRoutes.PackageOperation.Replace("{operationId:guid}", applied.OperationId.ToString("D"));
-            var receipt = await client.GetFromJsonAsync<ServerPackageOperationDto>(receiptRoute, RelaxKonOSJsonOptions.Default);
+            var receipt = await client.GetFromJsonAsync<ServerPackageOperationDto>(receiptRoute, RelaxKonOsJsonOptions.Default);
             check(receipt == verified.Items.Single(),
                 "the exact receipt endpoint returns the same verified result as the operation history");
             using var missingReceipt = await client.GetAsync(ServerModuleManagementRoutes.PackageOperation
@@ -605,10 +605,10 @@ internal static class ModulePackageHttpChecks
             var replayResponse = await client.PostAsync(
                 ServerModuleManagementRoutes.PackagePlanApply.Replace("{planId:guid}", plan.PlanId.ToString()), null);
             replayResponse.EnsureSuccessStatusCode();
-            var replay = (await replayResponse.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOSJsonOptions.Default))!;
+            var replay = (await replayResponse.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOsJsonOptions.Default))!;
             check(replay.OperationId == applied.OperationId && replay.Record.Version == "1.0.0",
                 "HTTP package plan apply is idempotent after the upload has been consumed");
-            var statusAfter = await client.GetFromJsonAsync<ServerModulePackagePlanDto>(planStatusRoute, RelaxKonOSJsonOptions.Default);
+            var statusAfter = await client.GetFromJsonAsync<ServerModulePackagePlanDto>(planStatusRoute, RelaxKonOsJsonOptions.Default);
             check(statusAfter?.AppliedOperationId == applied.OperationId,
                 "HTTP package plan status resolves the original receipt after a lost response");
             check(ModulePackagePlanStore.MarkApplied(root, plan.PlanId, applied.OperationId, now.AddHours(3)).AppliedOperationId == applied.OperationId,
@@ -619,7 +619,7 @@ internal static class ModulePackageHttpChecks
                 if (!applyDependent.IsSuccessStatusCode)
                     throw new InvalidOperationException("Dependent package apply failed: " + await applyDependent.Content.ReadAsStringAsync());
                 var installedDependent = (await applyDependent.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(
-                    RelaxKonOSJsonOptions.Default))!;
+                    RelaxKonOsJsonOptions.Default))!;
                 check(installedDependent.Record.ModuleId == "fixture-dependent"
                     && installedDependent.Record.Requires.SequenceEqual(["fixture-http"]),
                     "the same frozen dependent plan installs once its signed predecessor has been installed");
@@ -630,12 +630,12 @@ internal static class ModulePackageHttpChecks
                     new ByteArrayContent(await File.ReadAllBytesAsync(incompatible.ArchivePath)));
                 updateUpload.EnsureSuccessStatusCode();
                 var uploadedUpdate = (await updateUpload.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(
-                    RelaxKonOSJsonOptions.Default))!;
+                    RelaxKonOsJsonOptions.Default))!;
                 using var updatePreview = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackagePlans,
                     new ServerModulePackageInstallRequest("official", incompatible.Manifest.ReleaseId, uploadedUpdate.UploadId),
-                    RelaxKonOSJsonOptions.Default);
+                    RelaxKonOsJsonOptions.Default);
                 updatePreview.EnsureSuccessStatusCode();
-                var update = (await updatePreview.Content.ReadFromJsonAsync<ServerModulePackagePlanDto>(RelaxKonOSJsonOptions.Default))!;
+                var update = (await updatePreview.Content.ReadFromJsonAsync<ServerModulePackagePlanDto>(RelaxKonOsJsonOptions.Default))!;
                 using var denied = await client.PostAsync(ServerModuleManagementRoutes.PackagePlanApply.Replace("{planId:guid}", update.PlanId.ToString()), null);
                 using var problem = JsonDocument.Parse(await denied.Content.ReadAsStringAsync());
                 check(!denied.IsSuccessStatusCode
@@ -646,16 +646,16 @@ internal static class ModulePackageHttpChecks
             var retainedPlans = ModulePackagePlanStore.Read(root).Select(item => item with
                 { CreatedAt = now.AddHours(-3), ExpiresAt = now.AddHours(-2) }).ToArray();
             await File.WriteAllBytesAsync(ModulePackagePlanStore.PathFor(root),
-                JsonSerializer.SerializeToUtf8Bytes(new ModulePackagePlanDocument(3, retainedPlans), RelaxKonOSJsonOptions.Default));
-            var expiredApplied = await client.GetFromJsonAsync<ServerModulePackagePlanDto>(planStatusRoute, RelaxKonOSJsonOptions.Default);
+                JsonSerializer.SerializeToUtf8Bytes(new ModulePackagePlanDocument(3, retainedPlans), RelaxKonOsJsonOptions.Default));
+            var expiredApplied = await client.GetFromJsonAsync<ServerModulePackagePlanDto>(planStatusRoute, RelaxKonOsJsonOptions.Default);
             check(expiredApplied?.AppliedOperationId == applied.OperationId,
                 "HTTP expired applied plan retains the original operation reference");
             using var uploadAgain = await client.PostAsync(ServerModuleManagementRoutes.PackageUpload,
                 new ByteArrayContent(await File.ReadAllBytesAsync(built.ArchivePath)));
             uploadAgain.EnsureSuccessStatusCode();
-            var uploadedAgain = (await uploadAgain.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(RelaxKonOSJsonOptions.Default))!;
+            var uploadedAgain = (await uploadAgain.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(RelaxKonOsJsonOptions.Default))!;
             using var createAgain = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackageAutoPlan,
-                new ServerModulePackageAutoPlanRequest(uploadedAgain.UploadId), RelaxKonOSJsonOptions.Default);
+                new ServerModulePackageAutoPlanRequest(uploadedAgain.UploadId), RelaxKonOsJsonOptions.Default);
             createAgain.EnsureSuccessStatusCode();
             var afterPrune = ModulePackagePlanStore.Read(root);
             check(afterPrune.Any(item => item.PlanId == plan.PlanId && item.AppliedOperationId == applied.OperationId)
@@ -867,21 +867,21 @@ internal static class ModulePackageHttpChecks
                 if (database is not null)
                 {
                     var beforeDatabase = await client.GetFromJsonAsync<ServerModuleHealthPageDto>(
-                        ServerModuleManagementRoutes.ModuleHealth, RelaxKonOSJsonOptions.Default);
+                        ServerModuleManagementRoutes.ModuleHealth, RelaxKonOsJsonOptions.Default);
                     using var databaseUpload = await client.PostAsync(ServerModuleManagementRoutes.PackageUpload,
                         new ByteArrayContent(await File.ReadAllBytesAsync(database.ArchivePath)));
                     databaseUpload.EnsureSuccessStatusCode();
-                    var stagedDatabase = (await databaseUpload.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(RelaxKonOSJsonOptions.Default))!;
+                    var stagedDatabase = (await databaseUpload.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(RelaxKonOsJsonOptions.Default))!;
                     using var previewDatabase = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackagePlans,
-                        new ServerModulePackageInstallRequest("official", database.Manifest.ReleaseId, stagedDatabase.UploadId), RelaxKonOSJsonOptions.Default);
+                        new ServerModulePackageInstallRequest("official", database.Manifest.ReleaseId, stagedDatabase.UploadId), RelaxKonOsJsonOptions.Default);
                     previewDatabase.EnsureSuccessStatusCode();
-                    var databasePlan = (await previewDatabase.Content.ReadFromJsonAsync<ServerModulePackagePlanDto>(RelaxKonOSJsonOptions.Default))!;
+                    var databasePlan = (await previewDatabase.Content.ReadFromJsonAsync<ServerModulePackagePlanDto>(RelaxKonOsJsonOptions.Default))!;
                     using var install = await client.PostAsync(ServerModuleManagementRoutes.PackagePlanApply
                         .Replace("{planId:guid}", databasePlan.PlanId.ToString()), null);
                     install.EnsureSuccessStatusCode();
-                    var databaseInstall = (await install.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOSJsonOptions.Default))!;
+                    var databaseInstall = (await install.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOsJsonOptions.Default))!;
                     var databaseReceipt = await client.GetFromJsonAsync<ServerPackageOperationDto>(ServerModuleManagementRoutes.PackageOperation
-                        .Replace("{operationId:guid}", databaseInstall.OperationId.ToString()), RelaxKonOSJsonOptions.Default);
+                        .Replace("{operationId:guid}", databaseInstall.OperationId.ToString()), RelaxKonOsJsonOptions.Default);
                     var inventory = await app.Services.GetRequiredService<ServerModules>().DescribeAsync(app.Services,
                         app.Services.GetRequiredService<ServerModuleContext>(), default);
                     check(inventory.Single(module => module.Id == ServerModules.DatabaseId) is
@@ -897,7 +897,7 @@ internal static class ModulePackageHttpChecks
                         && databaseHost.Services.All(service => service.ServiceType != typeof(IDatabaseQueries)),
                         "isolated Databases keeps the Core backup port without registering the bundled observation implementation");
                     var afterDatabase = await client.GetFromJsonAsync<ServerModuleHealthPageDto>(
-                        ServerModuleManagementRoutes.ModuleHealth, RelaxKonOSJsonOptions.Default);
+                        ServerModuleManagementRoutes.ModuleHealth, RelaxKonOsJsonOptions.Default);
                     var runningDatabase = afterDatabase?.Modules.Single(module => module.ModuleId == ServerModules.DatabaseId);
                     check(databaseReceipt is { State: "AwaitingRestart" } && databaseReceipt.ArtifactSha256 == database.ArchiveSha256
                         && runningDatabase is { Status: "host" }
@@ -905,7 +905,7 @@ internal static class ModulePackageHttpChecks
                         "Databases installation retains the original host health until the pending signed operation is adopted");
                 }
                 using var selectSecond = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackageRollback,
-                    new ServerModulePackageRollbackRequest(ServerModules.GitId, "2.0.0"), RelaxKonOSJsonOptions.Default);
+                    new ServerModulePackageRollbackRequest(ServerModules.GitId, "2.0.0"), RelaxKonOsJsonOptions.Default);
                 selectSecond.EnsureSuccessStatusCode();
                 var revocation = await ModulePackageBuilder.SignCatalogAsync(new ModulePackageCatalog(1, "official", 2, now,
                     now.AddHours(1), [Release(git[1])], [firewall[0].Manifest.ReleaseId], [git[0].ArchiveSha256]), "builder-key", keyPath);
@@ -913,13 +913,13 @@ internal static class ModulePackageHttpChecks
                     catalogs.Accept(revocation.Envelope, policy, context, ModulePackageCatalogStore.Read(root, serviceId).Revision,
                         "package-http", "revoke-git-archive", now);
                 using var rejectRollback = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackageRollback,
-                    new ServerModulePackageRollbackRequest(ServerModules.GitId, "1.0.0"), RelaxKonOSJsonOptions.Default);
+                    new ServerModulePackageRollbackRequest(ServerModules.GitId, "1.0.0"), RelaxKonOsJsonOptions.Default);
                 using var revokedProblem = JsonDocument.Parse(await rejectRollback.Content.ReadAsStringAsync());
                 check(!rejectRollback.IsSuccessStatusCode
                     && revokedProblem.RootElement.GetProperty("problemCode").GetString() == "module-package-release-revoked"
                     && InstalledModuleCatalog.Load(root).OfType<InstalledGitModule>().Single().InstalledVersion == "2.0.0",
                     "HTTP rollback rejects a revoked archived digest and preserves the current installed target");
-                var selected = (await selectSecond.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOSJsonOptions.Default))!;
+                var selected = (await selectSecond.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOsJsonOptions.Default))!;
                 ModulePackageStartupGuard.Begin(root, builder.Configuration, "failed-signed-startup");
                 var afterRevocation = InstalledModuleStore.Read(root);
                 var guarded = ServerModules.CreateManaged(new HashSet<string> { ServerModules.FirewallId, ServerModules.GitId }, InstalledModuleCatalog.Load(root));
@@ -1084,7 +1084,7 @@ internal static class ModulePackageHttpChecks
     {
         var moduleId = packages[0].Manifest.ModuleId;
         var offers = await client.GetFromJsonAsync<ServerModuleStorePageDto>(ServerModuleManagementRoutes.ModuleStoreSearch
-            + "?q=" + moduleId, RelaxKonOSJsonOptions.Default);
+            + "?q=" + moduleId, RelaxKonOsJsonOptions.Default);
         var available = offers?.Items.Where(offer => offer.BlockedBy.Count == 0).ToArray();
         check(available?.Length == packages.Length && available.All(offer => offer.ModuleId == moduleId
             && offer.RidCompatible && offer.Capabilities.SequenceEqual(packages[0].Manifest.Capabilities)),
@@ -1094,15 +1094,15 @@ internal static class ModulePackageHttpChecks
             using var upload = await client.PostAsync(ServerModuleManagementRoutes.PackageUpload,
                 new ByteArrayContent(await File.ReadAllBytesAsync(package.ArchivePath)));
             upload.EnsureSuccessStatusCode();
-            var staged = (await upload.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(RelaxKonOSJsonOptions.Default))!;
+            var staged = (await upload.Content.ReadFromJsonAsync<ServerModulePackageUploadDto>(RelaxKonOsJsonOptions.Default))!;
             using var preview = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackagePlans,
-                new ServerModulePackageInstallRequest("official", package.Manifest.ReleaseId, staged.UploadId), RelaxKonOSJsonOptions.Default);
+                new ServerModulePackageInstallRequest("official", package.Manifest.ReleaseId, staged.UploadId), RelaxKonOsJsonOptions.Default);
             preview.EnsureSuccessStatusCode();
-            var plan = (await preview.Content.ReadFromJsonAsync<ServerModulePackagePlanDto>(RelaxKonOSJsonOptions.Default))!;
+            var plan = (await preview.Content.ReadFromJsonAsync<ServerModulePackagePlanDto>(RelaxKonOsJsonOptions.Default))!;
             using var applied = await client.PostAsync(ServerModuleManagementRoutes.PackagePlanApply.Replace("{planId:guid}", plan.PlanId.ToString()), null);
             if (!applied.IsSuccessStatusCode)
                 throw new InvalidOperationException($"Applying {moduleId} {package.Manifest.Version} returned {(int)applied.StatusCode}: {await applied.Content.ReadAsStringAsync()}");
-            var result = (await applied.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOSJsonOptions.Default))!;
+            var result = (await applied.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOsJsonOptions.Default))!;
             var receipt = await ReadReceiptAsync(result.OperationId);
             check(result.Record.ArtifactSha256 == package.ArchiveSha256 && receipt.Version == package.Manifest.Version
                 && receipt.Action == (package == packages[0] ? "install" : "update")
@@ -1111,9 +1111,9 @@ internal static class ModulePackageHttpChecks
         }
 
         using var rollback = await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackageRollback,
-            new ServerModulePackageRollbackRequest(packages[0].Manifest.ModuleId, packages[0].Manifest.Version), RelaxKonOSJsonOptions.Default);
+            new ServerModulePackageRollbackRequest(packages[0].Manifest.ModuleId, packages[0].Manifest.Version), RelaxKonOsJsonOptions.Default);
         rollback.EnsureSuccessStatusCode();
-        var restored = (await rollback.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOSJsonOptions.Default))!;
+        var restored = (await rollback.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(RelaxKonOsJsonOptions.Default))!;
         var rollbackReceipt = await ReadReceiptAsync(restored.OperationId);
         check(restored.Record.ArtifactSha256 == packages[0].ArchiveSha256 && rollbackReceipt is
             { Action: "rollback", State: ModulePackageOperationState.AwaitingRestart, PreviousVersion: "2.0.0", Version: "1.0.0" }
@@ -1122,7 +1122,7 @@ internal static class ModulePackageHttpChecks
 
         async Task<ServerPackageOperationDto> ReadReceiptAsync(Guid operationId) =>
             (await client.GetFromJsonAsync<ServerPackageOperationDto>(ServerModuleManagementRoutes.PackageOperation
-                .Replace("{operationId:guid}", operationId.ToString("D")), RelaxKonOSJsonOptions.Default))!;
+                .Replace("{operationId:guid}", operationId.ToString("D")), RelaxKonOsJsonOptions.Default))!;
     }
 
     private sealed class PackageDownloadHandler(byte[] content) : HttpMessageHandler

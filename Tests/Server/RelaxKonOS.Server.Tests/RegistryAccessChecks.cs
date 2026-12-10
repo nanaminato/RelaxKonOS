@@ -42,13 +42,13 @@ internal static class RegistryAccessChecks
         var ownWorkspace = workspaces.Add(new Workspace { Id = Guid.NewGuid(), UserId = owner });
         var otherWorkspace = workspaces.Add(new Workspace { Id = Guid.NewGuid(), UserId = other });
         workspaces.Add(new Workspace { Id = Guid.NewGuid(), UserId = third });
-        PooledDbContextFactory<RelaxKonOSDbContext>? factory = null;
+        PooledDbContextFactory<RelaxKonOsDbContext>? factory = null;
         if (desktopRunner is not null && archive is not null)
         {
             TestAssert.Assert(Path.GetFileName(archive) == "relaxkonos.registry.roapp", "Supply the official Registry archive.");
-            var options = new DbContextOptionsBuilder<RelaxKonOSDbContext>()
+            var options = new DbContextOptionsBuilder<RelaxKonOsDbContext>()
                 .UseSqlite($"Data Source={Path.Combine(root, "registry.db")};Pooling=False").Options;
-            factory = new PooledDbContextFactory<RelaxKonOSDbContext>(options);
+            factory = new PooledDbContextFactory<RelaxKonOsDbContext>(options);
             await using var db = await factory.CreateDbContextAsync();
             await db.Database.EnsureCreatedAsync();
         }
@@ -61,9 +61,9 @@ internal static class RegistryAccessChecks
         await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
         string Values(string path, Guid? target = null) => RegistryApiRoutes.ForUser(RegistryApiRoutes.Values, target ?? owner) + "?scope=workspace&path=" + Uri.EscapeDataString(path);
-        async Task<RegistryEntryDto[]> Read(string path, Guid? target = null) => (await http.GetFromJsonAsync<RegistryEntryDto[]>(Values(path, target), RelaxKonOSJsonOptions.Default))!;
+        async Task<RegistryEntryDto[]> Read(string path, Guid? target = null) => (await http.GetFromJsonAsync<RegistryEntryDto[]>(Values(path, target), RelaxKonOsJsonOptions.Default))!;
         async Task<HttpResponseMessage> Write(string path, string name, JsonElement value, long revision, Guid? target = null, RegistryValueType type = RegistryValueType.String) =>
-            await http.PutAsJsonAsync(Values(path, target), new PutRegistryEntryRequest(RegistryScope.Workspace, path, name, type, value, revision), RelaxKonOSJsonOptions.Default);
+            await http.PutAsJsonAsync(Values(path, target), new PutRegistryEntryRequest(RegistryScope.Workspace, path, name, type, value, revision), RelaxKonOsJsonOptions.Default);
         void Check(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
         var initial = await Read(WorkspaceConfigurationRegistry.DesktopPath);
         var time = initial.Single(entry => entry.Name == "timeFormat");
@@ -86,7 +86,7 @@ internal static class RegistryAccessChecks
         using (var malformed = await http.GetAsync(RegistryApiRoutes.Values.Replace("{userId:guid}", "invalid") + "?scope=workspace&path=Workspace")) Check(malformed.StatusCode == HttpStatusCode.NotFound, "Invalid owner silently selected the caller.");
         async Task<HttpResponseMessage> RenameValue(string path, string name, string newName, long revision, Guid? target = null) =>
             await http.PostAsJsonAsync(RegistryApiRoutes.ForUser(RegistryApiRoutes.RenameValue, target ?? owner),
-                new RenameRegistryEntryRequest(RegistryScope.Workspace, path, name, newName, revision), RelaxKonOSJsonOptions.Default);
+                new RenameRegistryEntryRequest(RegistryScope.Workspace, path, name, newName, revision), RelaxKonOsJsonOptions.Default);
         using (var created = await Write("Workspace\\Custom", "Alpha", JsonSerializer.SerializeToElement("one"), 0))
             Check(created.IsSuccessStatusCode, "A custom workspace value could not be created.");
         var custom = (await Read("Workspace\\Custom")).Single(x => x.Name == "Alpha");
@@ -111,16 +111,16 @@ internal static class RegistryAccessChecks
         privileges.Level = HostAccountPrivilege.HostAdministrator;
         var automatic = (await Read(time.Path, third)).Single(entry => entry.Name == "language");
         using (var adminWrite = await Write(automatic.Path, automatic.Name, JsonSerializer.SerializeToElement("en-US"), automatic.Revision, third)) Check(adminWrite.IsSuccessStatusCode, "Administrator was not automatically authorized.");
-        Check((await http.GetFromJsonAsync<RegistryUserDto[]>(RegistryApiRoutes.Users, RelaxKonOSJsonOptions.Default))!.Length == 3, "Privileged user hive discovery failed.");
+        Check((await http.GetFromJsonAsync<RegistryUserDto[]>(RegistryApiRoutes.Users, RelaxKonOsJsonOptions.Default))!.Length == 3, "Privileged user hive discovery failed.");
         var explorer = (await Read(WorkspaceConfigurationRegistry.ExplorerPath)).Single(entry => entry.Name == "FileListCacheEnabled");
         using (var saved = await Write(explorer.Path, explorer.Name, JsonSerializer.SerializeToElement(true), explorer.Revision, type: RegistryValueType.Boolean)) Check(saved.IsSuccessStatusCode, "Explorer cache option was not registry-editable.");
         var documentRoute = AppSettingsApiRoutes.Document.Replace("{appId}", "relaxkonos.explorer").Replace("{scope}", "workspace").Replace("{key}", "view");
-        var document = (await http.GetFromJsonAsync<AppSettingsDocumentDto>(documentRoute, RelaxKonOSJsonOptions.Default))!;
+        var document = (await http.GetFromJsonAsync<AppSettingsDocumentDto>(documentRoute, RelaxKonOsJsonOptions.Default))!;
         Check(document.SchemaVersion == 3 && document.Value.GetProperty("FileListCacheEnabled").GetBoolean(), "Explorer settings API did not read the same canonical registry value.");
-        var context = (await http.GetFromJsonAsync<RegistryContextDto>(RegistryApiRoutes.Context, RelaxKonOSJsonOptions.Default))!;
+        var context = (await http.GetFromJsonAsync<RegistryContextDto>(RegistryApiRoutes.Context, RelaxKonOsJsonOptions.Default))!;
         Check(context.DeviceId == device, "Registry context must expose the authenticated client's device.");
         string DeviceValues(string path, Guid? user = null) => RegistryApiRoutes.ForUser(RegistryApiRoutes.Values, user ?? owner) + "?scope=device&path=" + Uri.EscapeDataString(path);
-        async Task<RegistryEntryDto[]> DeviceRead(string path) => (await http.GetFromJsonAsync<RegistryEntryDto[]>(DeviceValues(path), RelaxKonOSJsonOptions.Default))!;
+        async Task<RegistryEntryDto[]> DeviceRead(string path) => (await http.GetFromJsonAsync<RegistryEntryDto[]>(DeviceValues(path), RelaxKonOsJsonOptions.Default))!;
         var appearance = await DeviceRead(ClientPresentationPaths.Registry);
         var thickness = appearance.Single(field => field.Name == "scrollbarThickness");
         Check(appearance.Length == 5 && thickness.DesiredValue.GetInt32() == 6 && thickness.Address.ScopeId == device
@@ -128,7 +128,7 @@ internal static class RegistryAccessChecks
             && thickness.Schema.DefaultValue!.Value.GetInt32() == 6 && !thickness.Schema.CanDelete && !thickness.Schema.CanRename,
             "Device appearance defaults, bounds or managed permissions are incorrect.");
         async Task<HttpResponseMessage> DeviceWrite(int value, long revision) => await http.PutAsJsonAsync(DeviceValues(thickness.Path),
-            new PutRegistryEntryRequest(RegistryScope.Device, thickness.Path, thickness.Name, RegistryValueType.Number, JsonSerializer.SerializeToElement(value), revision), RelaxKonOSJsonOptions.Default);
+            new PutRegistryEntryRequest(RegistryScope.Device, thickness.Path, thickness.Name, RegistryValueType.Number, JsonSerializer.SerializeToElement(value), revision), RelaxKonOsJsonOptions.Default);
         using (var invalid = await DeviceWrite(3, thickness.Revision)) Check(invalid.StatusCode == HttpStatusCode.BadRequest, "Device appearance must reject out-of-range values.");
         using (var saved = await DeviceWrite(9, thickness.Revision)) Check(saved.IsSuccessStatusCode, "Device appearance field must be editable.");
         using (var stale = await DeviceWrite(7, thickness.Revision)) Check(stale.StatusCode == HttpStatusCode.Conflict, "Device appearance writes require a current revision.");
@@ -165,7 +165,7 @@ internal static class RegistryAccessChecks
             await using var verified = CreateHost(new CachedSqliteRegistryRepository(factory));
             await verified.StartAsync();
             using var afterDesktop = new HttpClient { BaseAddress = new Uri(verified.Urls.Single()) };
-            var persisted = await afterDesktop.GetFromJsonAsync<RegistryEntryDto[]>(Values(time.Path), RelaxKonOSJsonOptions.Default);
+            var persisted = await afterDesktop.GetFromJsonAsync<RegistryEntryDto[]>(Values(time.Path), RelaxKonOsJsonOptions.Default);
             Check(persisted?.Single(entry => entry.Name == "timeFormat").DesiredValue.GetString() == "24h",
                 "The packaged Registry's reset did not survive reopening SQLite.");
             await verified.StopAsync();
@@ -186,7 +186,7 @@ internal static class RegistryAccessChecks
             if (repository is CachedSqliteRegistryRepository cache) builder.Services.AddHostedService(_ => cache);
             builder.Services.AddSingleton<IHostElevationSessionStore>(store);
             builder.Services.AddSingleton<IAppSettingsRepository, InMemoryAppSettingsRepository>();
-            builder.Services.ConfigureHttpJsonOptions(options => { foreach (var converter in RelaxKonOSJsonOptions.Default.Converters) options.SerializerOptions.Converters.Add(converter); });
+            builder.Services.ConfigureHttpJsonOptions(options => { foreach (var converter in RelaxKonOsJsonOptions.Default.Converters) options.SerializerOptions.Converters.Add(converter); });
             var host = builder.Build();
             host.Use((request, next) => { request.User = Principal(); return next(request); });
             host.UseAuthorization();

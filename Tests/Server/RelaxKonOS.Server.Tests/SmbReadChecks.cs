@@ -5,7 +5,7 @@ internal static class SmbReadChecks
 {
     internal static async Task RunAsync()
     {
-        var json = JsonSerializer.Serialize(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, null, true, true), RelaxKonOSJsonOptions.Default);
+        var json = JsonSerializer.Serialize(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, null, true, true), RelaxKonOsJsonOptions.Default);
         using var document = JsonDocument.Parse(json);
         TestAssert.Assert(document.RootElement.GetProperty("protocol").GetString() == "smb" && document.RootElement.GetProperty("state").GetString() == "running",
             "SMB REST enums must follow the current shared camelCase serialization options.");

@@ -30,7 +30,7 @@ internal class ApplicationDeploymentsModule : IServerModule, IServerModuleDeacti
     {
         endpoints.MapApplicationDeploymentEndpoints();
         endpoints.MapBackupRecoveryEndpoints();
-        endpoints.MapHub<ApplicationDeploymentLogsHub>(RelaxKonOSEndpoints.ApplicationDeploymentLogsHubPath,
+        endpoints.MapHub<ApplicationDeploymentLogsHub>(RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath,
             options => options.CloseOnAuthenticationExpiration = true);
     }
 

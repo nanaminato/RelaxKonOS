@@ -4,7 +4,7 @@ namespace RelaxKonOS.Protocol.Observability;
 
 public static class LogsTimelineRoutes
 {
-    public const string Query = $"/{RelaxKonOSEndpoints.ApiVersionPrefix}/logs-timeline/query";
+    public const string Query = $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/logs-timeline/query";
 }
 
 public enum LogsTimelineSource { DockerContainer, DockerStack, Guardian, Website, Deployment, WebsiteSite }

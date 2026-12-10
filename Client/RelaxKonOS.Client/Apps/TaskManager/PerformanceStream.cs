@@ -25,7 +25,7 @@ internal sealed class PerformanceStream(IAuthSession session, Func<AppCapability
             return AppCapabilityResult.Unavailable;
         if (_connection is not null) return AppCapabilityResult.Succeeded;
 
-        var hubUrl = new Uri(new Uri(baseUrl), RelaxKonOSEndpoints.PerformanceHubPath.TrimStart('/'));
+        var hubUrl = new Uri(new Uri(baseUrl), RelaxKonOsEndpoints.PerformanceHubPath.TrimStart('/'));
         bool IsCurrent() => readiness() == AppCapabilityResult.Succeeded && session.EffectiveBaseUrl == baseUrl;
         var connection = new HubConnectionBuilder()
             .WithUrl(hubUrl, options =>

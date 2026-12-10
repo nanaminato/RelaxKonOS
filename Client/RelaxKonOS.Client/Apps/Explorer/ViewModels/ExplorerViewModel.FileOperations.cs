@@ -494,7 +494,7 @@ public sealed partial class ExplorerViewModel
             await operation();
             return true;
         }
-        catch (RelaxKonOSAuthException ex) when (ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
+        catch (RelaxKonOsAuthException ex) when (ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
         {
             var directories = directoryPaths.Where(path => !string.IsNullOrWhiteSpace(path))
                 .Select(path => path!).Aggregate(new List<string>(), (items, path) =>

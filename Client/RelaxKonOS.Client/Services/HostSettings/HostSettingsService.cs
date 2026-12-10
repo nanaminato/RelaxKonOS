@@ -64,18 +64,18 @@ public abstract class HostSettingsService(HttpClient http, IAuthSession session)
         {
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) }
         };
-        if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default);
+        if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, ct);
         CheckTarget();
         CheckConnection(connection);
         if (!response.IsSuccessStatusCode)
         {
             ProblemDetails? problem = null;
-            try { problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default, ct); }
+            try { problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, ct); }
             catch (System.Text.Json.JsonException) { }
-            throw problem is null ? Problem((int)response.StatusCode, "settings.http_error") : new RelaxKonOSAuthException(problem);
+            throw problem is null ? Problem((int)response.StatusCode, "settings.http_error") : new RelaxKonOsAuthException(problem);
         }
-        var result = await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, ct)
+        var result = await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct)
             ?? throw Problem(502, "settings.empty_response");
         CheckConnection(connection);
         CheckTarget();
@@ -102,6 +102,6 @@ public abstract class HostSettingsService(HttpClient http, IAuthSession session)
         return session.EffectiveBaseUrl ?? throw Problem(409, "settings.connection_changed");
     }
 
-    private static RelaxKonOSAuthException Problem(int status, string code)
+    private static RelaxKonOsAuthException Problem(int status, string code)
         => new(new ProblemDetails("https://relaxkonos.app/problems/" + code, code, status, null, null));
 }

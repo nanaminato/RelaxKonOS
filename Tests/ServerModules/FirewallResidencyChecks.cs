@@ -53,7 +53,7 @@ internal static class FirewallResidencyChecks
                 && coordinator.Describe(ServerModules.FirewallId)!.Generation == 0,
                 "unauthenticated firewall request does not load its facade or call the Helper");
             client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
-            var facts = (await client.GetFromJsonAsync<ServerModuleDto[]>("/inventory", RelaxKonOSJsonOptions.Default))!;
+            var facts = (await client.GetFromJsonAsync<ServerModuleDto[]>("/inventory", RelaxKonOsJsonOptions.Default))!;
             check(facts.Single(module => module.Id == ServerModules.FirewallId).Residency is { State: "dormant", Releasable: true }
                 && transport.Calls == 0, "firewall inventory reports the dormant object boundary without waking it");
             mode.Allowed = false;
@@ -62,10 +62,10 @@ internal static class FirewallResidencyChecks
                 "deployment feature denial precedes firewall runtime loading");
             mode.Allowed = true;
             var denied = await client.PutAsJsonAsync("/api/v1.0/firewall/enabled", new { enabled = true });
-            var denial = (await denied.Content.ReadFromJsonAsync<FirewallOperationResult>(RelaxKonOSJsonOptions.Default))!;
+            var denial = (await denied.Content.ReadFromJsonAsync<FirewallOperationResult>(RelaxKonOsJsonOptions.Default))!;
             check(!denial.Success && transport.Calls == 0 && coordinator.Describe(ServerModules.FirewallId)!.Generation == 0,
                 "firewall mutation without elevation never wakes a module or calls the Helper");
-            var status = await client.GetFromJsonAsync<FirewallStatusDto>(statusRoute, RelaxKonOSJsonOptions.Default);
+            var status = await client.GetFromJsonAsync<FirewallStatusDto>(statusRoute, RelaxKonOsJsonOptions.Default);
             check(status is { IsAvailable: true, IsEnabled: true } && transport.Calls == 1
                 && coordinator.Describe(ServerModules.FirewallId) is { State: ModuleResidencyState.Active, ActiveLeases: 0 },
                 "authorized firewall read wakes the real platform facade and returns its fully materialized status");

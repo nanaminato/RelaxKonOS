@@ -466,7 +466,7 @@ if (args is ["--write-module-recovery-fixture", var recoveryDirectory])
     var plan = store.Preview("fixture", new(store.ServiceId, ServerModuleAction.Disable, [ServerModules.GitId],
         modules.EnabledIds.Where(id => id != ServerModules.GitId).ToArray(), store.Revision, "fixture-disable"), facts);
     store.Apply("fixture", plan.PlanId, facts);
-    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(ModuleManagementStore.ReadRecoveryReport(recoveryDirectory), RelaxKonOSJsonOptions.Default));
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(ModuleManagementStore.ReadRecoveryReport(recoveryDirectory), RelaxKonOsJsonOptions.Default));
     return;
 }
 if (args is ["--write-unresolved-stack", var fixtureDirectory])
@@ -1065,22 +1065,22 @@ foreach (var enabled in new[] { true, false })
 
     Check(await PostAsync(client, "/hubs/terminals/negotiate?negotiateVersion=1") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real terminal hub route and authorization enabled={enabled}");
-    Check(await GetAsync(client, $"/{RelaxKonOSEndpoints.ApiVersionPrefix}/firewall/status") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
+    Check(await GetAsync(client, $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/firewall/status") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real firewall route and authorization enabled={enabled}");
     Check(await GetAsync(client, SystemMonitorApiRoutes.PerformanceInfo) == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real performance route and authorization enabled={enabled}");
-    Check(await PostAsync(client, $"{RelaxKonOSEndpoints.PerformanceHubPath}/negotiate?negotiateVersion=1") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
+    Check(await PostAsync(client, $"{RelaxKonOsEndpoints.PerformanceHubPath}/negotiate?negotiateVersion=1") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real performance hub route and authorization enabled={enabled}");
     // Network addresses stay a Core route: the proxy application reads them without reading metrics.
     Check(await GetAsync(client, SystemMonitorApiRoutes.NetworkAddresses) == HttpStatusCode.Unauthorized,
         $"core network address route survives module state enabled={enabled}");
-    Check(await GetAsync(client, $"/{RelaxKonOSEndpoints.ApiVersionPrefix}/git/repositories") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
+    Check(await GetAsync(client, $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/git/repositories") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real git repository route and authorization enabled={enabled}");
-    Check(await PostAsync(client, $"/{RelaxKonOSEndpoints.ApiVersionPrefix}/git/builds/resolve") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
+    Check(await PostAsync(client, $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/git/builds/resolve") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real git build route and authorization enabled={enabled}");
-    Check(await GetAsync(client, $"/{RelaxKonOSEndpoints.ApiVersionPrefix}/docker/status") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
+    Check(await GetAsync(client, $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/docker/status") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real docker manager route and authorization enabled={enabled}");
-    Check(await GetAsync(client, $"/{RelaxKonOSEndpoints.ApiVersionPrefix}/docker/proxy") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
+    Check(await GetAsync(client, $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/docker/proxy") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real docker proxy route and authorization enabled={enabled}");
     Check(await GetAsync(client, "/api/v1.0/certificates") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real certificate route and authorization enabled={enabled}");
@@ -1289,7 +1289,7 @@ foreach (var enabled in new[] { true, false })
         ["ModuleResidency:IdleGraceSeconds"] = "0",
         ["GitBuilds:RootDirectory"] = "builds",
     });
-    pilotBuilder.Services.AddDbContextFactory<RelaxKonOS.Server.Storage.Sqlite.RelaxKonOSDbContext>(options =>
+    pilotBuilder.Services.AddDbContextFactory<RelaxKonOS.Server.Storage.Sqlite.RelaxKonOsDbContext>(options =>
         options.UseSqlite("Data Source=" + Path.Combine(pilotRoot, "pilot.db")));
     pilotBuilder.Services.AddDataProtection();
     pilotBuilder.Services.AddHttpContextAccessor();
@@ -1310,7 +1310,7 @@ foreach (var enabled in new[] { true, false })
     await using (var scope = pilotApp.Services.CreateAsyncScope())
     {
         await using var db = await scope.ServiceProvider
-            .GetRequiredService<IDbContextFactory<RelaxKonOS.Server.Storage.Sqlite.RelaxKonOSDbContext>>()
+            .GetRequiredService<IDbContextFactory<RelaxKonOS.Server.Storage.Sqlite.RelaxKonOsDbContext>>()
             .CreateDbContextAsync();
         await db.Database.EnsureCreatedAsync();
     }
@@ -1326,7 +1326,7 @@ foreach (var enabled in new[] { true, false })
 
     Check(pilotResidency.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Dormant,
         "the git pilot is dormant after startup");
-    var repositoriesRoute = $"/{RelaxKonOSEndpoints.ApiVersionPrefix}/git/repositories";
+    var repositoriesRoute = $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/git/repositories";
     Check((await pilotClient.GetAsync(repositoriesRoute)).StatusCode == HttpStatusCode.OK,
         "a git read-only request succeeds and loads the pilot");
     Check(pilotResidency.Describe(ServerModules.GitId)!.State == ModuleResidencyState.Active,

@@ -282,20 +282,20 @@ public sealed partial class RuntimeArchiveStateStore(string directory, Action<st
 
     public sealed class Session : IDisposable
     {
-        private readonly RuntimeArchiveStateStore store;
-        private readonly FileStream gate;
-        private bool disposed;
+        private readonly RuntimeArchiveStateStore _store;
+        private readonly FileStream _gate;
+        private bool _disposed;
         internal Session(RuntimeArchiveStateStore store, FileStream gate, RuntimeArchiveState? state)
-        { this.store = store; this.gate = gate; State = state; }
+        { this._store = store; this._gate = gate; State = state; }
         public RuntimeArchiveState? State { get; private set; }
         internal void SyncDirectory()
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            if (OperatingSystem.IsLinux()) store.SyncDirectory();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (OperatingSystem.IsLinux()) _store.SyncDirectory();
         }
         public void Save(RuntimeArchiveState state)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (State is { } previous && (state.Installation.InstallationId != previous.Installation.InstallationId
                 || state.Installation.HostId != previous.Installation.HostId || state.Installation.RuntimeId != previous.Installation.RuntimeId
                 || state.Installation.Target != previous.Installation.Target
@@ -312,8 +312,8 @@ public sealed partial class RuntimeArchiveStateStore(string directory, Action<st
                 throw new RuntimePolicyException("runtime.network_checkpoint_conflict");
             if (!ValidTunStopTransition(State?.MihomoTunStops ?? [], state.MihomoTunStops))
                 throw new RuntimePolicyException("runtime.network_checkpoint_conflict");
-            store.PersistCommittedWitness(State, state);
-            store.WriteCore(state);
+            _store.PersistCommittedWitness(State, state);
+            _store.WriteCore(state);
             State = state;
         }
 
@@ -375,7 +375,7 @@ public sealed partial class RuntimeArchiveStateStore(string directory, Action<st
         // A successful native configuration commit still advances the revision through Save.
         public void RecordProxyPublication(ProxyServerPublicationReceipt receipt, ProxyPublicationServiceBaseline? baseline = null)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(_disposed, this);
             var current = State ?? throw new RuntimePolicyException("runtime.state_unknown");
             var previous = current.ProxyPublication;
             var valid = previous is { Outcome: ProxyServerPublicationOutcome.InFlight }
@@ -386,11 +386,11 @@ public sealed partial class RuntimeArchiveStateStore(string directory, Action<st
                 || (receipt.Outcome == ProxyServerPublicationOutcome.InFlight) != (baseline is not null))
                 throw new RuntimePolicyException("runtime.publication_receipt_conflict");
             var updated = current with { ProxyPublication = receipt, ProxyPublicationBaseline = baseline };
-            store.WriteCore(updated);
+            _store.WriteCore(updated);
             State = updated;
         }
 
-        public void Dispose() { if (disposed) return; disposed = true; gate.Dispose(); }
+        public void Dispose() { if (_disposed) return; _disposed = true; _gate.Dispose(); }
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]

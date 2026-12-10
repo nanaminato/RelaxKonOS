@@ -8,9 +8,9 @@ namespace RelaxKonOS.Server.Storage.Sqlite;
 /// 对应 InMemoryBrowserRepository。同用户 URL 唯一（bookmark）由唯一索引保证；历史合并通过 Find+Update 实现。</summary>
 public sealed class SqliteBrowserRepository : IBrowserRepository
 {
-    private readonly RelaxKonOSDbContext _db;
+    private readonly RelaxKonOsDbContext _db;
 
-    public SqliteBrowserRepository(RelaxKonOSDbContext db) => _db = db;
+    public SqliteBrowserRepository(RelaxKonOsDbContext db) => _db = db;
 
     // ── bookmarks ──
 

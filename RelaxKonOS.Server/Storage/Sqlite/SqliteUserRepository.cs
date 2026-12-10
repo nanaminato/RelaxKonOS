@@ -7,9 +7,9 @@ namespace RelaxKonOS.Server.Storage.Sqlite;
 /// <summary>User 仓储的 EF Core + SQLite 实现。Scoped（依赖 Scoped DbContext）。对应 InMemoryUserRepository。</summary>
 public sealed class SqliteUserRepository : IUserRepository
 {
-    private readonly RelaxKonOSDbContext _db;
+    private readonly RelaxKonOsDbContext _db;
 
-    public SqliteUserRepository(RelaxKonOSDbContext db) => _db = db;
+    public SqliteUserRepository(RelaxKonOsDbContext db) => _db = db;
 
     public User? FindByUsername(string username, HostPlatformKind platform)
         => _db.Users.AsNoTracking().FirstOrDefault(u => u.Username == username && u.Platform == platform);

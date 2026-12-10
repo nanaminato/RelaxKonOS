@@ -12,7 +12,7 @@ internal static class AuthSessionCancellationChecks
         Directory.CreateDirectory(directory);
         try
         {
-            var client = DispatchProxy.Create<IRelaxKonOSClient, CancellationAuthClient>();
+            var client = DispatchProxy.Create<IRelaxKonOsClient, CancellationAuthClient>();
             var stub = (CancellationAuthClient)(object)client;
             var store = new RememberedSessionStore(directory);
             var keys = DispatchProxy.Create<IOwnerDeviceKeyStore, OwnerDeviceKeyStub>();
@@ -59,7 +59,7 @@ internal static class AuthSessionCancellationChecks
             newLogin = session.LoginAsync(second, request, false, false);
             stub.Login.SetResult(OwnerDeviceClientStub.Login());
             await newLogin;
-            stub.Refresh.SetException(new RelaxKonOSAuthException(new("test", "Expired", 401, null, null)));
+            stub.Refresh.SetException(new RelaxKonOsAuthException(new("test", "Expired", 401, null, null)));
             Check(!await refreshing && session.ServiceId == second.ServiceId && session.State == AuthSessionState.Authenticated,
                 "An old refresh rejection cannot sign out a newer login.");
 
@@ -112,12 +112,12 @@ public class CancellationAuthClient : DispatchProxy
     public string? RevokedRefresh;
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
-        nameof(IRelaxKonOSClient.LoginAsync) or nameof(IRelaxKonOSClient.SignInWithOwnerDeviceAsync)
-            or nameof(IRelaxKonOSClient.BootstrapWindowsOwnerDeviceAsync) => Login.Task,
-        nameof(IRelaxKonOSClient.CreateOwnerDeviceChallengeAsync) => Task.FromResult(
+        nameof(IRelaxKonOsClient.LoginAsync) or nameof(IRelaxKonOsClient.SignInWithOwnerDeviceAsync)
+            or nameof(IRelaxKonOsClient.BootstrapWindowsOwnerDeviceAsync) => Login.Task,
+        nameof(IRelaxKonOsClient.CreateOwnerDeviceChallengeAsync) => Task.FromResult(
             new OwnerDeviceChallenge(Guid.NewGuid(), Convert.ToBase64String(new byte[32]), DateTimeOffset.UtcNow.AddMinutes(5))),
-        nameof(IRelaxKonOSClient.RefreshAsync) => Refresh.Task,
-        nameof(IRelaxKonOSClient.LogoutAsync) => RecordLogout(args),
+        nameof(IRelaxKonOsClient.RefreshAsync) => Refresh.Task,
+        nameof(IRelaxKonOsClient.LogoutAsync) => RecordLogout(args),
         _ => throw new NotSupportedException(method.Name)
     };
     private Task RecordLogout(object?[]? args)

@@ -30,11 +30,11 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
 
     protected override void BuildLayout(DesktopShellViewModel vm)
     {
-        _previews = new WindowsTaskbarPreview(_root, vm);
+        _previews = new WindowsTaskbarPreview(Root, vm);
         var layout = new WindowsShellLayoutView();
         layout.Compose(Desktop(vm), WindowsTaskbar(vm, Actions), WindowsLauncher(vm));
-        _root.Children.Add(layout);
-        _root.Children.Add(_previews.Host);
+        Root.Children.Add(layout);
+        Root.Children.Add(_previews.Host);
     }
 
     public override Task DeactivateAsync(CancellationToken cancellationToken)

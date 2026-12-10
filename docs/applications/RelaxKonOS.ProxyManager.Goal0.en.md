@@ -36,7 +36,7 @@ can add or replace an entry. The source of record is the official
 
 ## Host ownership, schema, and protected paths
 
-Proxy state is machine-owned and never stored in `RelaxKonOSDbContext`, workspace
+Proxy state is machine-owned and never stored in `RelaxKonOsDbContext`, workspace
 preferences, an app manifest, or a user-owned row. Goal 4 adds schema migration
 **8** to `HostGlobalMigrationRunner` for `proxy_profiles`, `proxy_runtime_state`,
 `proxy_operations`, `proxy_audit_entries`, and `proxy_safety_state`. IDs are

@@ -7,20 +7,20 @@ namespace RelaxKonOS.App.Settings.Views;
 
 public sealed class SettingsNavigationPresentation
 {
-    private readonly ScrollViewer scroll;
-    private readonly Control pageContent;
-    private readonly Action focusSearch;
-    private readonly Action closeDrawer;
-    private readonly Func<string, string> labels;
+    private readonly ScrollViewer _scroll;
+    private readonly Control _pageContent;
+    private readonly Action _focusSearch;
+    private readonly Action _closeDrawer;
+    private readonly Func<string, string> _labels;
 
     public SettingsNavigationPresentation(ScrollViewer scroll, Control pageContent, Action focusSearch,
         Action closeDrawer, Func<string, string> labels)
     {
-        this.scroll = scroll;
-        this.pageContent = pageContent;
-        this.focusSearch = focusSearch;
-        this.closeDrawer = closeDrawer;
-        this.labels = labels;
+        this._scroll = scroll;
+        this._pageContent = pageContent;
+        this._focusSearch = focusSearch;
+        this._closeDrawer = closeDrawer;
+        this._labels = labels;
         _highlightTimer.Tick += (_, _) => ClearHighlight();
     }
 
@@ -57,7 +57,7 @@ public sealed class SettingsNavigationPresentation
         if (_observedModel is not { HasSearch: false, SelectedPage: not null } model) return;
         if (args.PropertyName == nameof(ISettingsNavigationPresentation.SelectedPage)
             || args.PropertyName == nameof(ISettingsNavigationPresentation.SearchQuery) && !model.IsRestoringNavigation)
-            _scrollOffsets[model.CurrentNavigationRoute] = scroll.Offset;
+            _scrollOffsets[model.CurrentNavigationRoute] = _scroll.Offset;
     }
 
     private void OnModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
@@ -73,7 +73,7 @@ public sealed class SettingsNavigationPresentation
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (searchGeneration != _navigationGeneration || _observedModel?.HasSearch != true) return;
-                    focusSearch();
+                    _focusSearch();
                 }, DispatcherPriority.Loaded);
                 return;
             }
@@ -86,7 +86,7 @@ public sealed class SettingsNavigationPresentation
         Dispatcher.UIThread.Post(() =>
         {
             if (generation != _navigationGeneration || route != _observedModel?.CurrentNavigationRoute) return;
-            scroll.Offset = route is not null && _scrollOffsets.TryGetValue(route, out var offset) ? offset : default;
+            _scroll.Offset = route is not null && _scrollOffsets.TryGetValue(route, out var offset) ? offset : default;
         }, DispatcherPriority.Loaded);
     }
 
@@ -98,10 +98,10 @@ public sealed class SettingsNavigationPresentation
         {
             if (generation != _navigationGeneration || _observedModel is not { } model || model.SelectedPage?.Route != entry.Route || model.HasSearch) return;
             if (entry.SettingId.StartsWith("page.", StringComparison.Ordinal)) return;
-            var target = SettingsSearchTarget.Find(pageContent, entry.SettingId);
+            var target = SettingsSearchTarget.Find(_pageContent, entry.SettingId);
             model.SearchLocationStatus = target is null
-                ? labels("settings.search.location_unavailable")
-                : string.Format(labels("settings.search.located"), entry.Title);
+                ? _labels("settings.search.location_unavailable")
+                : string.Format(_labels("settings.search.located"), entry.Title);
             if (target is null) return;
             _highlight = SettingsSearchTarget.HighlightAndFocus(target, entry.Title);
             _highlightTimer.Start();
@@ -114,7 +114,7 @@ public sealed class SettingsNavigationPresentation
         _scrollOffsets.Clear();
         _wasSearching = false;
         ClearHighlight();
-        closeDrawer();
+        _closeDrawer();
     }
 
     public void ClearHighlight()

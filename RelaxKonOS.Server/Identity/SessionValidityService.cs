@@ -36,7 +36,7 @@ public sealed class SessionValidityService(IServiceScopeFactory scopes)
             || !Guid.TryParse(principal.FindFirst("sub")?.Value ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var userId)
             || !long.TryParse(principal.FindFirst("security_version")?.Value, out var version) || version < 0)
             return false;
-        if (!principal.HasClaim(RelaxKonOSAuthSchemes.TokenTypeClaim, RelaxKonOSAuthSchemes.FileCapabilityTokenType)
+        if (!principal.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType)
             && (!Guid.TryParse(principal.FindFirst("sid")?.Value, out _)
                 || principal.FindFirst("amr")?.Value is not ("system" or "alias" or "owner-device-key")
                 || !long.TryParse(principal.FindFirst("auth_time")?.Value, out _))) return false;

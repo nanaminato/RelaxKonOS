@@ -133,7 +133,7 @@ internal static class ModulePackageLinuxAcceptance
         var temporary = PolicyPath + ".acceptance";
         File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(
             new modulehelper::ModulePackageSourcePolicy(1, [new modulehelper::ModulePackageSourceEntry(sourceRef, baseUris, packages)]),
-            RelaxKonOSJsonOptions.Default));
+            RelaxKonOsJsonOptions.Default));
         File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
         File.Move(temporary, PolicyPath, true);
         var owner = LinuxOwnership.Read(PolicyPath).Owner;

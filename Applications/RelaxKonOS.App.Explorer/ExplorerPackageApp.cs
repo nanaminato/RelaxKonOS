@@ -24,12 +24,12 @@ public sealed class ExplorerPackageApp : IExternalRemoteApplication, IExternalAp
         return Task.CompletedTask;
     }
 
-    public bool CanHandleActivation(Uri uri) => RelaxKonOSActivationUris.TryReadExplorerPath(uri, out _);
+    public bool CanHandleActivation(Uri uri) => RelaxKonOsActivationUris.TryReadExplorerPath(uri, out _);
 
     public Task HandleActivationAsync(IExternalAppContext context, Uri uri, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!RelaxKonOSActivationUris.TryReadExplorerPath(uri, out var path)) return Task.CompletedTask;
+        if (!RelaxKonOsActivationUris.TryReadExplorerPath(uri, out var path)) return Task.CompletedTask;
         var workspace = RequireWorkspace(context);
         var activationWindow = _activationWindow;
         var needsLogin = _activationNeedsLogin;

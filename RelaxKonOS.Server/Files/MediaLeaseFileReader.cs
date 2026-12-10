@@ -42,7 +42,7 @@ public sealed class MediaLeaseFileReader(LocalFileService direct, IUserExecution
 
             try
             {
-                var payload = JsonSerializer.Deserialize<UserExecutionFileRead>(Convert.FromBase64String(result.OutputBase64!), RelaxKonOSJsonOptions.Default)
+                var payload = JsonSerializer.Deserialize<UserExecutionFileRead>(Convert.FromBase64String(result.OutputBase64!), RelaxKonOsJsonOptions.Default)
                     ?? throw new InvalidOperationException("User-execution Helper returned an empty media result.");
                 return payload;
             }

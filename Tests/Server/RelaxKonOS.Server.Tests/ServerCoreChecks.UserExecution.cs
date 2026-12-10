@@ -427,7 +427,7 @@ internal static async Task VerifyInstalledWindowsUserExecutionAsync(string helpe
         UserExecutionOperationKind.FileGetSpecialLocations, OperationId: Guid.NewGuid()));
     TestAssert.Assert(special.Success, $"Installed user-execution Helper rejected special-location enumeration: {special.ProblemCode}.");
     var locations = JsonSerializer.Deserialize<IReadOnlyList<SpecialLocationDto>>(
-        Convert.FromBase64String(special.OutputBase64!), RelaxKonOSJsonOptions.Default);
+        Convert.FromBase64String(special.OutputBase64!), RelaxKonOsJsonOptions.Default);
     TestAssert.Assert(locations?.Any(location => location.Kind == SpecialFolderKind.Home
         && string.Equals(location.Path, identity.HomeDirectory, StringComparison.OrdinalIgnoreCase)) == true,
         "Installed user-execution Helper did not return the impersonated account's home directory.");

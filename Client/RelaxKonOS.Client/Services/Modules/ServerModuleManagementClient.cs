@@ -176,7 +176,7 @@ public sealed class ServerModuleManagementClient(HttpClient http, IAuthSession s
         ValidatePlan(plan);
         ServerModulePlanRequest Canonical(ServerModulePlanRequest target) => target with
         { ModuleIds = target.ModuleIds.Order(StringComparer.Ordinal).ToArray(), EnabledModuleIds = target.EnabledModuleIds.Order(StringComparer.Ordinal).ToArray() };
-        Require(JsonSerializer.Serialize(Canonical(request), RelaxKonOSJsonOptions.Default) == JsonSerializer.Serialize(Canonical(plan.Target), RelaxKonOSJsonOptions.Default));
+        Require(JsonSerializer.Serialize(Canonical(request), RelaxKonOsJsonOptions.Default) == JsonSerializer.Serialize(Canonical(plan.Target), RelaxKonOsJsonOptions.Default));
         return plan;
     }
     public async Task<ServerModulePlanStatusDto> PlanStatusAsync(Guid id)
@@ -452,7 +452,7 @@ public sealed class ServerModuleManagementClient(HttpClient http, IAuthSession s
         if (!IsCurrent || session.EffectiveBaseUrl is not { } baseUrl) throw new InvalidOperationException("module-session-changed");
         using var request = new HttpRequestMessage(method, new Uri(new Uri(baseUrl), route.TrimStart('/')));
         if (content is not null) request.Content = content;
-        else if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default);
+        else if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, cancellationToken);
         if (!IsCurrent) throw new InvalidOperationException("module-session-changed");
         if (!response.IsSuccessStatusCode)
@@ -467,7 +467,7 @@ public sealed class ServerModuleManagementClient(HttpClient http, IAuthSession s
             catch (JsonException) { }
             throw new InvalidOperationException(code);
         }
-        var result = JsonSerializer.Deserialize<T>(await ReadBoundedAsync(response.Content, 2 * 1024 * 1024, cancellationToken), RelaxKonOSJsonOptions.Default)
+        var result = JsonSerializer.Deserialize<T>(await ReadBoundedAsync(response.Content, 2 * 1024 * 1024, cancellationToken), RelaxKonOsJsonOptions.Default)
             ?? throw new InvalidOperationException("module-response-invalid");
         if (!IsCurrent) throw new InvalidOperationException("module-session-changed");
         return result;

@@ -202,7 +202,7 @@ internal static partial class JointDeploymentAcceptance
                     RelaxKonOS.Server.UserExecution.UserExecutionBackend.Helper));
                 builder.Services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(
                     Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(root, "tunnel-keys"))));
-                builder.Services.AddDbContext<RelaxKonOSDbContext>(options =>
+                builder.Services.AddDbContext<RelaxKonOsDbContext>(options =>
                     options.UseSqlite($"Data Source={Path.Combine(root, "tunnels-test.sqlite")};Pooling=False"));
                 builder.Services.AddScoped<ISecretStore, DataProtectionSecretStore>();
                 builder.Services.AddScoped<ITunnelAudit, TunnelAudit>();
@@ -225,7 +225,7 @@ internal static partial class JointDeploymentAcceptance
                 ServerModules.CreateManaged(new HashSet<string> { ServerModules.GitId }, installed).ConfigureServices(builder, context);
                 builder.Services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(
                     new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
-                builder.Services.AddDbContextFactory<RelaxKonOSDbContext>(options =>
+                builder.Services.AddDbContextFactory<RelaxKonOsDbContext>(options =>
                     options.UseSqlite($"Data Source={Path.Combine(root, "git-test.sqlite")};Pooling=False"));
                 builder.Services.AddSingleton(DispatchProxy.Create<IGitRepositoryHost, GitEngineProbeHost>());
             }
@@ -294,13 +294,13 @@ internal static partial class JointDeploymentAcceptance
                 app = builder.Build();
                 if (online.Any(module => module.Id == ServerModules.GitId))
                 {
-                    await using var database = await app.Services.GetRequiredService<IDbContextFactory<RelaxKonOSDbContext>>().CreateDbContextAsync();
+                    await using var database = await app.Services.GetRequiredService<IDbContextFactory<RelaxKonOsDbContext>>().CreateDbContextAsync();
                     await database.Database.EnsureCreatedAsync();
                 }
                 if (hasTunnels)
                 {
                     await using var scope = app.Services.CreateAsyncScope();
-                    await scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>().Database.EnsureCreatedAsync();
+                    await scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>().Database.EnsureCreatedAsync();
                 }
                 app.UseAuthentication();
                 app.UseAuthorization();
@@ -456,10 +456,10 @@ internal static partial class JointDeploymentAcceptance
             {
                 using var response = await base.SendAsync(request, cancellationToken);
                 response.EnsureSuccessStatusCode();
-                var plan = (await response.Content.ReadFromJsonAsync<ServerModulePackagePlanDto>(RelaxKonOSJsonOptions.Default, cancellationToken))!;
+                var plan = (await response.Content.ReadFromJsonAsync<ServerModulePackagePlanDto>(RelaxKonOsJsonOptions.Default, cancellationToken))!;
                 return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
                 {
-                    Content = JsonContent.Create(plan with { ManifestSha256 = new string('0', 64) }, options: RelaxKonOSJsonOptions.Default),
+                    Content = JsonContent.Create(plan with { ManifestSha256 = new string('0', 64) }, options: RelaxKonOsJsonOptions.Default),
                 };
             }
             if (CatalogReadsUntilChange > 0 && request.Method == HttpMethod.Get
@@ -467,21 +467,21 @@ internal static partial class JointDeploymentAcceptance
             {
                 using var response = await base.SendAsync(request, cancellationToken);
                 response.EnsureSuccessStatusCode();
-                var page = (await response.Content.ReadFromJsonAsync<ServerModuleStoreSourcePageDto>(RelaxKonOSJsonOptions.Default, cancellationToken))!;
+                var page = (await response.Content.ReadFromJsonAsync<ServerModuleStoreSourcePageDto>(RelaxKonOsJsonOptions.Default, cancellationToken))!;
                 return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
                 {
-                    Content = JsonContent.Create(page with { CatalogRevision = new string('0', 32) }, options: RelaxKonOSJsonOptions.Default),
+                    Content = JsonContent.Create(page with { CatalogRevision = new string('0', 32) }, options: RelaxKonOsJsonOptions.Default),
                 };
             }
             if (HideStoreModule is { } hiddenModule && request.Method == HttpMethod.Get && path == ServerModuleManagementRoutes.ModuleStoreSearch)
             {
                 using var response = await base.SendAsync(request, cancellationToken);
                 response.EnsureSuccessStatusCode();
-                var page = (await response.Content.ReadFromJsonAsync<ServerModuleStorePageDto>(RelaxKonOSJsonOptions.Default, cancellationToken))!;
+                var page = (await response.Content.ReadFromJsonAsync<ServerModuleStorePageDto>(RelaxKonOsJsonOptions.Default, cancellationToken))!;
                 return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
                 {
                     Content = JsonContent.Create(page with { Items = page.Items.Where(item => item.ModuleId != hiddenModule).ToArray() },
-                        options: RelaxKonOSJsonOptions.Default),
+                        options: RelaxKonOsJsonOptions.Default),
                 };
             }
             if (request.Method == HttpMethod.Post
@@ -509,11 +509,11 @@ internal static partial class JointDeploymentAcceptance
                     using var response = await base.SendAsync(request, cancellationToken);
                     response.EnsureSuccessStatusCode();
                     var result = (await response.Content.ReadFromJsonAsync<ServerModulePackageInstallResultDto>(
-                        RelaxKonOSJsonOptions.Default, cancellationToken))!;
+                        RelaxKonOsJsonOptions.Default, cancellationToken))!;
                     return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
                     {
                         Content = JsonContent.Create(result with { Record = result.Record with { PublisherId = "other-publisher" } },
-                            options: RelaxKonOSJsonOptions.Default),
+                            options: RelaxKonOsJsonOptions.Default),
                     };
                 }
             }
@@ -536,7 +536,7 @@ internal static partial class JointDeploymentAcceptance
                 using var response = await base.SendAsync(request, cancellationToken);
                 response.EnsureSuccessStatusCode();
                 var page = (await response.Content.ReadFromJsonAsync<ServerInstalledModulePageDto>(
-                    RelaxKonOSJsonOptions.Default, cancellationToken))!;
+                    RelaxKonOsJsonOptions.Default, cancellationToken))!;
                 return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
                 {
                     Content = JsonContent.Create(page with
@@ -549,7 +549,7 @@ internal static partial class JointDeploymentAcceptance
                                 ArtifactSha256 = SubstituteInstalledDigest ? new string('0', 64) : item.ArtifactSha256,
                                 ManifestSha256 = SubstituteInstalledManifest ? new string('0', 64) : item.ManifestSha256,
                             } : item).ToArray(),
-                    }, options: RelaxKonOSJsonOptions.Default),
+                    }, options: RelaxKonOsJsonOptions.Default),
                 };
             }
             var blockedHealth = request.Method == HttpMethod.Get && path == ServerModuleManagementRoutes.ModuleHealth
@@ -560,7 +560,7 @@ internal static partial class JointDeploymentAcceptance
                 using var response = await base.SendAsync(request, cancellationToken);
                 response.EnsureSuccessStatusCode();
                 var report = (await response.Content.ReadFromJsonAsync<ServerModuleHealthPageDto>(
-                    RelaxKonOSJsonOptions.Default, cancellationToken))!;
+                    RelaxKonOsJsonOptions.Default, cancellationToken))!;
                 return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
                 {
                     Content = JsonContent.Create(report with
@@ -572,7 +572,7 @@ internal static partial class JointDeploymentAcceptance
                                 Status = "blocked", ProblemCode = "module-host-code-trust-required", Version = null,
                             }
                             : item with { Version = "9.0.0" }).ToArray(),
-                    }, options: RelaxKonOSJsonOptions.Default),
+                    }, options: RelaxKonOsJsonOptions.Default),
                 };
             }
             if ((SubstituteReceiptRelease || SubstituteFailedPackage) && request.Method == HttpMethod.Get
@@ -581,12 +581,12 @@ internal static partial class JointDeploymentAcceptance
                 using var response = await base.SendAsync(request, cancellationToken);
                 response.EnsureSuccessStatusCode();
                 var receipt = await response.Content.ReadFromJsonAsync<ServerPackageOperationDto>(
-                    RelaxKonOSJsonOptions.Default, cancellationToken);
+                    RelaxKonOsJsonOptions.Default, cancellationToken);
                 return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
                 {
                     Content = JsonContent.Create(SubstituteFailedPackage
                         ? receipt! with { State = "Failed", ProblemCode = "fixture-package-failure" }
-                        : receipt! with { ReleaseId = "other-release" }, options: RelaxKonOSJsonOptions.Default),
+                        : receipt! with { ReleaseId = "other-release" }, options: RelaxKonOsJsonOptions.Default),
                 };
             }
             var alterActivationDigest = request.Method == HttpMethod.Get && path == ServerApiRoutes.Modules
@@ -598,7 +598,7 @@ internal static partial class JointDeploymentAcceptance
             {
                 using var response = await base.SendAsync(request, cancellationToken);
                 response.EnsureSuccessStatusCode();
-                var modules = await response.Content.ReadFromJsonAsync<ServerModuleDto[]>(RelaxKonOSJsonOptions.Default, cancellationToken);
+                var modules = await response.Content.ReadFromJsonAsync<ServerModuleDto[]>(RelaxKonOsJsonOptions.Default, cancellationToken);
                 return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
                 {
                     Content = JsonContent.Create(modules!.Select(module => SubstituteServerIdentity is { } identity
@@ -613,23 +613,23 @@ internal static partial class JointDeploymentAcceptance
                         : alterActivationDigest && module.Id == ActivationDigestModule ? module with { ArtifactDigest = new string('0', 64) }
                         : module.Id == IncompatibleDependencyModule ? module with { Dependencies = [.. module.Dependencies.Select(dependency =>
                             dependency with { MinimumVersion = "9999.0.0", MaximumVersionExclusive = "10000.0.0" })] }
-                        : module).ToArray(), options: RelaxKonOSJsonOptions.Default),
+                        : module).ToArray(), options: RelaxKonOsJsonOptions.Default),
                 };
             }
             if (request.Method == HttpMethod.Post && path == ServerModuleManagementRoutes.Plans)
             {
                 var plan = await request.Content!.ReadFromJsonAsync<ServerModulePlanRequest>(
-                    RelaxKonOSJsonOptions.Default, cancellationToken);
+                    RelaxKonOsJsonOptions.Default, cancellationToken);
                 if (plan?.Action == ServerModuleAction.Enable) EnablePreviewKeys.Add(plan.IdempotencyKey);
                 if (AlterEnablePreview && plan?.Action == ServerModuleAction.Enable)
                 {
                     AlterEnablePreview = false;
                     using var response = await base.SendAsync(request, cancellationToken);
                     response.EnsureSuccessStatusCode();
-                    var preview = (await response.Content.ReadFromJsonAsync<ServerModulePlanDto>(RelaxKonOSJsonOptions.Default, cancellationToken))!;
+                    var preview = (await response.Content.ReadFromJsonAsync<ServerModulePlanDto>(RelaxKonOsJsonOptions.Default, cancellationToken))!;
                     return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
                     {
-                        Content = JsonContent.Create(preview with { Removed = [ServerModules.CertificatesId] }, options: RelaxKonOSJsonOptions.Default),
+                        Content = JsonContent.Create(preview with { Removed = [ServerModules.CertificatesId] }, options: RelaxKonOsJsonOptions.Default),
                     };
                 }
             }
@@ -654,10 +654,10 @@ internal static partial class JointDeploymentAcceptance
                     {
                         applied.EnsureSuccessStatusCode();
                         var receipt = (await applied.Content.ReadFromJsonAsync<ServerModuleOperationDto>(
-                            RelaxKonOSJsonOptions.Default, cancellationToken))!;
+                            RelaxKonOsJsonOptions.Default, cancellationToken))!;
                         return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
                         {
-                            Content = JsonContent.Create(receipt with { EnabledModuleIds = [] }, options: RelaxKonOSJsonOptions.Default),
+                            Content = JsonContent.Create(receipt with { EnabledModuleIds = [] }, options: RelaxKonOsJsonOptions.Default),
                         };
                     }
                 }

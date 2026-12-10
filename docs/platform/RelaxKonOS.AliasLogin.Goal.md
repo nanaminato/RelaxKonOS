@@ -297,7 +297,7 @@ RelaxKonOS.Server auth recover --user-id <GUID> --enable-system-login --remove-a
 
 ## 12. API Design / 契约
 
-沿用 [AuthApiRoutes.cs](../../Shared/RelaxKonOS.Protocol/Identity/AuthApiRoutes.cs)、`sealed record` + `JsonPropertyName`、`RelaxKonOSJsonOptions` 和 RFC 7807 ProblemDetails；全部路径由 Protocol 常量共享。
+沿用 [AuthApiRoutes.cs](../../Shared/RelaxKonOS.Protocol/Identity/AuthApiRoutes.cs)、`sealed record` + `JsonPropertyName`、`RelaxKonOsJsonOptions` 和 RFC 7807 ProblemDetails；全部路径由 Protocol 常量共享。
 
 `LoginRequest.Username/username` **直接替换**为 `Identifier/identifier`，保留 password/clientPlatform/deviceName/clientVersion。同步更新全部仓库内调用者、测试、例子和文档，不接受两种字段。`LoginResponse.User` 仍是 Canonical User，不加入可作为 subject 的 Alias。
 
@@ -345,7 +345,7 @@ Settings → Account & Security → Login Alias
 
 ## 14. Storage / 持久化与事务
 
-凭据与策略放入 `RelaxKonOSDbContext` 业务库，新增受控 repository，而非 HostGlobal 资源表。Alias 全局唯一索引、User FK、成对空值约束、防锁死 CHECK、Revision CAS 均落数据库；服务层检查用来提供正确错误，不能代替约束。
+凭据与策略放入 `RelaxKonOsDbContext` 业务库，新增受控 repository，而非 HostGlobal 资源表。Alias 全局唯一索引、User FK、成对空值约束、防锁死 CHECK、Revision CAS 均落数据库；服务层检查用来提供正确错误，不能代替约束。
 
 敏感修改的凭据、策略、安全版本和成功审计必须同一事务提交。现有 repository 方法各自 SaveChanges，不能简单串接后声称原子；Alias 用明确 transaction/unit of work。外部 PAM/LogonUser 和慢 hash 在 DB 写锁之外执行，提交时重新检查身份/Revision；hash 更新竞态失败不能覆盖新密码。
 

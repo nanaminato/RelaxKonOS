@@ -13,48 +13,48 @@ namespace RelaxKonOS.App.ApplicationDeployments.Views;
 
 public sealed class ApplicationCatalogView : UserControl
 {
-    private readonly Func<string, string> localize;
+    private readonly Func<string, string> _localize;
     private const string Prefix = "application_deployments.catalog.";
-    private readonly ComboBox releasePicker = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly StackPanel fields = new() { Spacing = 6 };
-    private readonly TextBox name = new() { Name = "CatalogInstanceName", MaxLength = 40 };
-    private readonly TextBox port = new() { Name = "CatalogHostPort", MaxLength = 5 };
-    private readonly TextBlock details = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock error = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock topology = new() { Name = "CatalogTopology", TextWrapping = TextWrapping.Wrap };
-    private readonly Button preview = new() { Name = "CatalogPreviewTopology", IsVisible = false };
-    private readonly Button install = new() { Name = "CatalogInstall", IsEnabled = false };
-    private readonly List<(ApplicationCatalogFieldDto Definition, TextBox Editor)> editors = [];
-    private InstallCatalogApplicationRequest? lastRequest;
-    private string? requestKey;
-    private readonly ServerDescriptorDto? server;
-    private readonly ISystemLanguage systemLanguage;
-    private int? previewedPort;
+    private readonly ComboBox _releasePicker = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly StackPanel _fields = new() { Spacing = 6 };
+    private readonly TextBox _name = new() { Name = "CatalogInstanceName", MaxLength = 40 };
+    private readonly TextBox _port = new() { Name = "CatalogHostPort", MaxLength = 5 };
+    private readonly TextBlock _details = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _topology = new() { Name = "CatalogTopology", TextWrapping = TextWrapping.Wrap };
+    private readonly Button _preview = new() { Name = "CatalogPreviewTopology", IsVisible = false };
+    private readonly Button _install = new() { Name = "CatalogInstall", IsEnabled = false };
+    private readonly List<(ApplicationCatalogFieldDto Definition, TextBox Editor)> _editors = [];
+    private InstallCatalogApplicationRequest? _lastRequest;
+    private string? _requestKey;
+    private readonly ServerDescriptorDto? _server;
+    private readonly ISystemLanguage _systemLanguage;
+    private int? _previewedPort;
 
     public ApplicationCatalogView(IServerApplicationDeployments client, IReadOnlyList<ApplicationCatalogTemplateDto> releases,
         ServerDescriptorDto? server, ModalDialog<CatalogApplicationInstallDto?> dialog, Func<string, string> localize, ISystemLanguage systemLanguage)
     {
-        this.server = server;
-        this.localize = localize;
-        this.systemLanguage = systemLanguage;
+        this._server = server;
+        this._localize = localize;
+        this._systemLanguage = systemLanguage;
         dialog.CanCancelAsync = () => Task.FromResult(IsEnabled);
-        releasePicker.ItemsSource = releases.Select(release => new ComboBoxItem
+        _releasePicker.ItemsSource = releases.Select(release => new ComboBoxItem
         {
             Content = $"{release.Purpose} · {release.Version}",
             Tag = release,
         }).ToArray();
-        releasePicker.SelectionChanged += (_, _) => SelectRelease();
-        port.TextChanged += (_, _) => ResetTopology();
-        preview.Content = Text("preview_topology");
-        preview.Click += async (_, _) =>
+        _releasePicker.SelectionChanged += (_, _) => SelectRelease();
+        _port.TextChanged += (_, _) => ResetTopology();
+        _preview.Content = Text("preview_topology");
+        _preview.Click += async (_, _) =>
         {
-            if (SelectedRelease is not { } release || !preview.IsVisible || !TryPort(out var hostPort))
+            if (SelectedRelease is not { } release || !_preview.IsVisible || !TryPort(out var hostPort))
             {
-                error.Text = Text("invalid");
+                _error.Text = Text("invalid");
                 return;
             }
             ResetTopology();
-            error.Text = "";
+            _error.Text = "";
             IsEnabled = false;
             try
             {
@@ -63,41 +63,41 @@ public sealed class ApplicationCatalogView : UserControl
                 if (result.TemplateId != release.Id || result.TemplateVersion != release.Version || result.HostPort != hostPort
                     || result.BindAddress != "127.0.0.1" || result.Services.Count(service => service.Id == result.WebService) != 1)
                 {
-                    error.Text = Text("preview_failed");
+                    _error.Text = Text("preview_failed");
                     return;
                 }
-                topology.Text = FormatTopology(result);
-                previewedPort = hostPort;
-                install.IsEnabled = true;
+                _topology.Text = FormatTopology(result);
+                _previewedPort = hostPort;
+                _install.IsEnabled = true;
             }
-            catch (ApplicationDeploymentClientException failure) { error.Text = DeploymentText.Problem(failure.ProblemCode, localize); }
+            catch (ApplicationDeploymentClientException failure) { _error.Text = DeploymentText.Problem(failure.ProblemCode, localize); }
             catch (Exception failure) when (failure is HttpRequestException or OperationCanceledException or JsonException)
-            { error.Text = Text("preview_failed"); }
+            { _error.Text = Text("preview_failed"); }
             finally { IsEnabled = true; }
         };
-        install.Content = Text("install");
-        install.Click += async (_, _) =>
+        _install.Content = Text("install");
+        _install.Click += async (_, _) =>
         {
-            if (SelectedRelease is not { } release || !install.IsEnabled) return;
-            if (!TryPort(out var hostPort) || (RequiresTopology(release) && previewedPort != hostPort)
-                || string.IsNullOrWhiteSpace(name.Text) || editors.Any(entry => entry.Definition.Required && string.IsNullOrWhiteSpace(entry.Editor.Text)))
+            if (SelectedRelease is not { } release || !_install.IsEnabled) return;
+            if (!TryPort(out var hostPort) || (RequiresTopology(release) && _previewedPort != hostPort)
+                || string.IsNullOrWhiteSpace(_name.Text) || _editors.Any(entry => entry.Definition.Required && string.IsNullOrWhiteSpace(entry.Editor.Text)))
             {
-                error.Text = Text("invalid");
+                _error.Text = Text("invalid");
                 return;
             }
 
-            var request = new InstallCatalogApplicationRequest(release.Id, release.Version, name.Text.Trim(), hostPort,
-                [.. editors.Where(entry => entry.Editor.Text is { Length: > 0 }).Select(entry => new ApplicationCatalogFieldValueDto(entry.Definition.Id, entry.Editor.Text!))],
+            var request = new InstallCatalogApplicationRequest(release.Id, release.Version, _name.Text.Trim(), hostPort,
+                [.. _editors.Where(entry => entry.Editor.Text is { Length: > 0 }).Select(entry => new ApplicationCatalogFieldValueDto(entry.Definition.Id, entry.Editor.Text!))],
                 Confirmed: true);
-            if (lastRequest is null || (lastRequest with { Fields = request.Fields }) != request || !lastRequest.Fields.SequenceEqual(request.Fields))
-                requestKey = Guid.NewGuid().ToString("N");
-            lastRequest = request;
-            error.Text = "";
+            if (_lastRequest is null || (_lastRequest with { Fields = request.Fields }) != request || !_lastRequest.Fields.SequenceEqual(request.Fields))
+                _requestKey = Guid.NewGuid().ToString("N");
+            _lastRequest = request;
+            _error.Text = "";
             IsEnabled = false;
-            try { dialog.Close(await client.InstallCatalogAsync(request, requestKey!)); }
-            catch (ApplicationDeploymentClientException failure) { error.Text = DeploymentText.Problem(failure.ProblemCode, localize); }
+            try { dialog.Close(await client.InstallCatalogAsync(request, _requestKey!)); }
+            catch (ApplicationDeploymentClientException failure) { _error.Text = DeploymentText.Problem(failure.ProblemCode, localize); }
             catch (Exception failure) when (failure is HttpRequestException or OperationCanceledException or JsonException)
-            { error.Text = Text("submit_failed"); }
+            { _error.Text = Text("submit_failed"); }
             finally { IsEnabled = true; }
         };
 
@@ -111,37 +111,37 @@ public sealed class ApplicationCatalogView : UserControl
                 Margin = new Thickness(20),
                 Children =
                 {
-                    releasePicker, details, new TextBlock { Text = Text("name") }, name,
-                    new TextBlock { Text = Text("port") }, port, fields, preview, topology, error,
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { install, cancel } },
+                    _releasePicker, _details, new TextBlock { Text = Text("name") }, _name,
+                    new TextBlock { Text = Text("port") }, _port, _fields, _preview, _topology, _error,
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _install, cancel } },
                 },
             },
         };
-        if (releases.Count > 0) releasePicker.SelectedIndex = 0;
-        else details.Text = Text("empty");
+        if (releases.Count > 0) _releasePicker.SelectedIndex = 0;
+        else _details.Text = Text("empty");
     }
 
-    private ApplicationCatalogTemplateDto? SelectedRelease => (releasePicker.SelectedItem as ComboBoxItem)?.Tag as ApplicationCatalogTemplateDto;
+    private ApplicationCatalogTemplateDto? SelectedRelease => (_releasePicker.SelectedItem as ComboBoxItem)?.Tag as ApplicationCatalogTemplateDto;
 
     private void SelectRelease()
     {
-        fields.Children.Clear();
-        editors.Clear();
-        error.Text = "";
+        _fields.Children.Clear();
+        _editors.Clear();
+        _error.Text = "";
         ResetTopology();
         if (SelectedRelease is not { } release) return;
 
-        var canInstall = CanInstall(release, server);
+        var canInstall = CanInstall(release, _server);
         var volumes = string.Join(", ", release.Volumes.Select(volume => volume.ContainerPath));
-        details.Text = $"{release.Description}\n{release.MaintenanceNotes}\n"
+        _details.Text = $"{release.Description}\n{release.MaintenanceNotes}\n"
             + Format(Prefix + "impact", release.ContainerPort, volumes.Length == 0 ? "—" : volumes);
         if (!canInstall)
         {
-            error.Text = Text("unsupported");
+            _error.Text = Text("unsupported");
             return;
         }
 
-        var language = systemLanguage.CurrentLanguage;
+        var language = _systemLanguage.CurrentLanguage;
         foreach (var field in release.Fields)
         {
             var label = language switch
@@ -152,9 +152,9 @@ public sealed class ApplicationCatalogView : UserControl
             };
             var editor = new TextBox { MaxLength = 4096, Text = field.DefaultValue };
             if (field.Type == "secret") editor.PasswordChar = '●';
-            fields.Children.Add(new TextBlock { Text = field.Required ? label + " *" : label });
-            fields.Children.Add(editor);
-            editors.Add((field, editor));
+            _fields.Children.Add(new TextBlock { Text = field.Required ? label + " *" : label });
+            _fields.Children.Add(editor);
+            _editors.Add((field, editor));
         }
     }
 
@@ -170,16 +170,16 @@ public sealed class ApplicationCatalogView : UserControl
 
     private void ResetTopology()
     {
-        topology.Text = "";
-        previewedPort = null;
+        _topology.Text = "";
+        _previewedPort = null;
         var release = SelectedRelease;
-        var canInstall = release is not null && CanInstall(release, server);
-        preview.IsVisible = canInstall && RequiresTopology(release!);
-        install.IsEnabled = canInstall && !preview.IsVisible;
+        var canInstall = release is not null && CanInstall(release, _server);
+        _preview.IsVisible = canInstall && RequiresTopology(release!);
+        _install.IsEnabled = canInstall && !_preview.IsVisible;
     }
 
     private bool TryPort(out int hostPort) =>
-        int.TryParse(port.Text, NumberStyles.None, CultureInfo.InvariantCulture, out hostPort) && hostPort is >= 1 and <= 65535;
+        int.TryParse(_port.Text, NumberStyles.None, CultureInfo.InvariantCulture, out hostPort) && hostPort is >= 1 and <= 65535;
 
     private string FormatTopology(CatalogApplicationTopologyDto value)
     {
@@ -192,7 +192,7 @@ public sealed class ApplicationCatalogView : UserControl
     }
 
     private string Format(string key, params object?[] arguments) =>
-        string.Format(CultureInfo.CurrentCulture, localize(key), arguments);
+        string.Format(CultureInfo.CurrentCulture, _localize(key), arguments);
 
-    private string Text(string key) => localize(Prefix + key);
+    private string Text(string key) => _localize(Prefix + key);
 }

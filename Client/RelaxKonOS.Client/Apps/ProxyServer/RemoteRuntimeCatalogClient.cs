@@ -133,7 +133,7 @@ public class RemoteRuntimeCatalogClient(HttpClient http, IAuthSession session, I
         var token = await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: ct);
         Verify();
         using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl!), route.TrimStart('/')))
-        { Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default) };
+        { Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (key is not null) request.Headers.Add("Idempotency-Key", key);
         using var response = await http.SendAsync(request, ct);
@@ -158,7 +158,7 @@ public class RemoteRuntimeCatalogClient(HttpClient http, IAuthSession session, I
             {
                 using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
                 RuntimeCommitWitnessRules.RequireWireMember(document.RootElement);
-                var snapshot = document.RootElement.Deserialize<T>(RelaxKonOSJsonOptions.Default);
+                var snapshot = document.RootElement.Deserialize<T>(RelaxKonOsJsonOptions.Default);
                 if (snapshot is RuntimeInstallationSnapshot observed && observed.CommitWitness is { } witness
                     && !RuntimeCommitWitnessRules.BoundToSnapshot(witness, observed)) throw new InvalidDataException("runtime.response_invalid");
                 Verify();
@@ -166,7 +166,7 @@ public class RemoteRuntimeCatalogClient(HttpClient http, IAuthSession session, I
             }
             catch (JsonException ex) { throw new InvalidDataException("runtime.response_invalid", ex); }
         }
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, ct)
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct)
             ?? throw new InvalidDataException("runtime.response_invalid");
     }
 

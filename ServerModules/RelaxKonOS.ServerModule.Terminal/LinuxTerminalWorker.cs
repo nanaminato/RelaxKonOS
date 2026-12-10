@@ -23,7 +23,7 @@ internal static class LinuxTerminalWorker
             if (content.Length == UserExecutionProtocol.MaximumRequestBytes) return 64;
             content.WriteByte(one[0]);
         }
-        var local = JsonSerializer.Deserialize<LocalRequest>(content.ToArray(), RelaxKonOSJsonOptions.Default);
+        var local = JsonSerializer.Deserialize<LocalRequest>(content.ToArray(), RelaxKonOsJsonOptions.Default);
         if (local?.Request is not { } request || !UserExecutionRequestPolicy.IsValid(request, terminal: true)
             || request.Identity.Platform != HostPlatformKind.Linux
             || request.Identity.StableIdentity != geteuid().ToString(System.Globalization.CultureInfo.InvariantCulture)

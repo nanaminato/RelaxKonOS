@@ -149,7 +149,7 @@ internal sealed class ProxyJointShutdownExpiry(string root, string socket) : IDi
         var response = await transport.ExecuteAsync(new(PrivilegedOperationKind.ProxyServerPublicationReceipt, OperationId: id), ct);
         if (!response.Success || response.OutputBase64 is null) throw new InvalidOperationException("Missing original expiry receipt.");
         return JsonSerializer.Deserialize<ProxyServerPublicationReceipt>(Convert.FromBase64String(response.OutputBase64),
-            RelaxKonOSJsonOptions.Default) ?? throw new InvalidOperationException("Invalid original expiry receipt.");
+            RelaxKonOsJsonOptions.Default) ?? throw new InvalidOperationException("Invalid original expiry receipt.");
     }
 
     private static async Task<string> PidAsync() => (await SingBoxOperations.RunAsync("/usr/bin/systemctl",

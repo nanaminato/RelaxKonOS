@@ -37,26 +37,26 @@ internal sealed class ProxyWorkRuntimeFactory : IServerModuleRuntimeFactory
 
     private sealed class Runtime : IServerModuleRuntime
     {
-        private readonly Dictionary<Type, object> samplers;
-        private readonly ProxyRequestScopeOwner requests;
+        private readonly Dictionary<Type, object> _samplers;
+        private readonly ProxyRequestScopeOwner _requests;
 
         internal Runtime(IServiceProvider services)
         {
             var scopes = services.GetRequiredService<IServiceScopeFactory>();
             var leases = new ModuleWorkLeaseSource(services.GetRequiredService<ModuleResidencyCoordinator>(), this);
-            requests = new ProxyRequestScopeOwner(scopes, leases);
-            samplers = services.GetServices<ProxyReadSamplerRegistration>()
+            _requests = new ProxyRequestScopeOwner(scopes, leases);
+            _samplers = services.GetServices<ProxyReadSamplerRegistration>()
                 .ToDictionary(registration => registration.ServiceType, registration => registration.Create(scopes, leases, this));
         }
 
         public string ModuleId => ServerModules.ProxyId;
-        public object Resolve(Type serviceType) => serviceType == typeof(ProxyRequestScopeOwner) ? requests
-            : samplers.TryGetValue(serviceType, out var sampler)
+        public object Resolve(Type serviceType) => serviceType == typeof(ProxyRequestScopeOwner) ? _requests
+            : _samplers.TryGetValue(serviceType, out var sampler)
             ? sampler : throw new InvalidOperationException($"Proxy runtime does not own {serviceType}.");
         public ValueTask<ModuleUnloadBlocker?> CanUnloadAsync(CancellationToken ct) => ValueTask.FromResult<ModuleUnloadBlocker?>(new ModuleUnloadBlocker("module-resident-work-owner"));
         public ValueTask DisposeAsync()
         {
-            samplers.Clear();
+            _samplers.Clear();
             return ValueTask.CompletedTask;
         }
     }

@@ -134,7 +134,7 @@ internal sealed class ServerTailscaleCapability(AppId appId, IAppPermissionManag
             CheckAccess(target, manage, token);
             return result;
         }
-        catch (RelaxKonOSAuthException problem)
+        catch (RelaxKonOsAuthException problem)
         {
             throw new TailscaleRequestException(problem.Title, problem.Status);
         }

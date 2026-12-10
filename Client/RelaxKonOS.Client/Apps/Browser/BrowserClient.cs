@@ -11,7 +11,7 @@ namespace RelaxKonOS.Client.Apps.Browser;
 /// <summary>IBrowserData 的 typed HttpClient 实现。
 /// 不 mutate HttpClient.BaseAddress，每个请求用 <see cref="IAuthSession.EffectiveBaseUrl"/> 构造绝对 URI（避免共享实例并发竞态）。
 /// Authorization 头从 <see cref="IAuthSession.Tokens"/> 取；未登录抛 <see cref="InvalidOperationException"/>。
-/// 失败读 ProblemDetails 抛 <see cref="RelaxKonOSAuthException"/>（与 <see cref="RelaxKonOSClient"/> / ExplorerClient 同源）。</summary>
+/// 失败读 ProblemDetails 抛 <see cref="RelaxKonOsAuthException"/>（与 <see cref="RelaxKonOsClient"/> / ExplorerClient 同源）。</summary>
 public sealed class BrowserClient : IBrowserData
 {
     private readonly HttpClient _http;
@@ -85,15 +85,15 @@ public sealed class BrowserClient : IBrowserData
         using var req = new HttpRequestMessage(method, BuildUri(serverUrl, route, query));
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _session.Tokens!.AccessToken);
         if (body is not null)
-            req.Content = JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default);
+            req.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         return await _http.SendAsync(req, ct);
     }
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage resp, CancellationToken ct)
     {
         if (!resp.IsSuccessStatusCode) await EnsureSuccessAsync(resp, ct);
-        return await resp.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, ct)
-            ?? throw new RelaxKonOSAuthException(NoBodyProblem());
+        return await resp.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct)
+            ?? throw new RelaxKonOsAuthException(NoBodyProblem());
     }
 
     private string RequireSession()
@@ -116,13 +116,13 @@ public sealed class BrowserClient : IBrowserData
     {
         if (resp.IsSuccessStatusCode) return;
         ProblemDetails? problem = null;
-        try { problem = await resp.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default, ct); }
+        try { problem = await resp.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, ct); }
         catch { /* 非 JSON 错误体回退通用错误 */ }
         throw problem is null
-            ? new RelaxKonOSAuthException(new ProblemDetails(
+            ? new RelaxKonOsAuthException(new ProblemDetails(
                 "https://relaxkonos.app/problems/http-error", $"HTTP {(int)resp.StatusCode}",
                 (int)resp.StatusCode, resp.ReasonPhrase, null))
-            : new RelaxKonOSAuthException(problem);
+            : new RelaxKonOsAuthException(problem);
     }
 
     private static ProblemDetails NoBodyProblem()

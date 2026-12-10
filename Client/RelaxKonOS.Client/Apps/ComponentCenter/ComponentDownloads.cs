@@ -22,8 +22,8 @@ public sealed record ComponentDownloadMethodChoice(ComponentDownloadMethod Metho
 
 public partial class ComponentCenterViewModel
 {
-    [ObservableProperty] private ComponentPackageSelection? selectedPackageFile;
-    [ObservableProperty] private bool isSelectingPackageFile;
+    [ObservableProperty] private ComponentPackageSelection? _selectedPackageFile;
+    [ObservableProperty] private bool _isSelectingPackageFile;
     private long _packageSelectionRevision;
     public bool IsFileSource => SelectedDownloadMethod.Method is ComponentDownloadMethod.LocalFile or ComponentDownloadMethod.ServerFile;
     public bool ShowOnlineVersions => !IsFileSource && OfficialReleases.Count > 0;
@@ -61,12 +61,12 @@ public partial class ComponentCenterViewModel
         finally { IsSelectingPackageFile = false; }
     }
     private readonly Dictionary<string, ComponentDownloadRelease[]> _officialReleases = new();
-    [ObservableProperty] private ComponentDownloadRelease? selectedOfficialRelease;
-    [ObservableProperty] private string officialVersion = "";
-    [ObservableProperty] private bool isLoadingOfficialReleases;
-    [ObservableProperty] private bool isInstallingOfficial;
-    [ObservableProperty] private LocalizedStatus officialDownloadNotice = LocalizedStatus.Literal("");
-    [ObservableProperty] private ComponentDownloadMethodChoice selectedDownloadMethod = new(ComponentDownloadMethod.ServerDownload);
+    [ObservableProperty] private ComponentDownloadRelease? _selectedOfficialRelease;
+    [ObservableProperty] private string _officialVersion = "";
+    [ObservableProperty] private bool _isLoadingOfficialReleases;
+    [ObservableProperty] private bool _isInstallingOfficial;
+    [ObservableProperty] private LocalizedStatus _officialDownloadNotice = LocalizedStatus.Literal("");
+    [ObservableProperty] private ComponentDownloadMethodChoice _selectedDownloadMethod = new(ComponentDownloadMethod.ServerDownload);
     public IReadOnlyList<ComponentDownloadMethodChoice> DownloadMethods { get; } = Enum.GetValues<ComponentDownloadMethod>().Select(method => new ComponentDownloadMethodChoice(method)).ToArray();
     public IReadOnlyList<ComponentDownloadRelease> OfficialReleases => SelectedDefinition is { } definition
         ? _officialReleases.GetValueOrDefault(definition.ComponentId) ?? [] : [];

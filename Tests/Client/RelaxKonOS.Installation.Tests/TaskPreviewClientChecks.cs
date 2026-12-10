@@ -56,7 +56,7 @@ internal static class TaskPreviewClientChecks
             var parsed = TaskPlanJson.ReadIntent(request.Content!.ReadAsByteArrayAsync().Result);
             Check(parsed.SourceIdentity == intent.SourceIdentity && request.Headers.Authorization?.Parameter == "token",
                 "Preview sends the strict current wire intent with authentication");
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(returned, options: RelaxKonOSJsonOptions.Default) };
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(returned, options: RelaxKonOsJsonOptions.Default) };
         }));
         var client = new TaskPlanPreviewClient(http, session);
         Check((await client.PreviewAsync(intent, "host", default)).PlanDigest == plan.PlanDigest,
@@ -84,7 +84,7 @@ internal static class TaskPreviewClientChecks
         using var switchedHttp = new HttpClient(new Handler(_ =>
         {
             auth.Login = auth.Login with { Id = Guid.NewGuid() };
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(plan, options: RelaxKonOSJsonOptions.Default) };
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(plan, options: RelaxKonOsJsonOptions.Default) };
         }));
         var switchedClient = new TaskPlanPreviewClient(switchedHttp, session);
         try { await switchedClient.PreviewAsync(intent, "host", default); throw new Exception("Accepted old reply"); }
@@ -155,7 +155,7 @@ internal static class TaskPreviewClientChecks
         {
             Check(request.RequestUri!.AbsolutePath == TaskPlanningRoutes.Create,
                 "Change intent uses the strict change planning route");
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(changeResponse, options: RelaxKonOSJsonOptions.Default) };
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(changeResponse, options: RelaxKonOsJsonOptions.Default) };
         }));
         Check((await new TaskPlanPreviewClient(changeHttp, session).PlanChangeAsync(changeIntent, "host", default)).Semantics.Steps.Length == 1,
             "Change response accepts the exact frozen selection and supported capability");

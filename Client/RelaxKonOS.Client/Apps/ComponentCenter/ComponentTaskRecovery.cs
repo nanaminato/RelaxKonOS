@@ -21,7 +21,7 @@ public sealed record ComponentRecoveryAttemptItem(TaskRecoveryAttempt Attempt) :
 public partial class ComponentCenterViewModel
 {
     public ObservableCollection<ComponentRecoveryAttemptItem> RecoveryAttempts { get; } = [];
-    [ObservableProperty] private TaskRecoveryView? taskRecovery;
+    [ObservableProperty] private TaskRecoveryView? _taskRecovery;
     private readonly Dictionary<(Guid Run, TaskRecoveryAction Action, long Revision), string> _recoveryKeys = [];
     public Func<TaskRecoveryAction, TaskRecoveryView, Task<bool>>? ConfirmTaskRecoveryAsync { get; set; }
     public bool HasTaskRecovery => CurrentTaskRun?.State == TaskRunState.NeedsRecovery;

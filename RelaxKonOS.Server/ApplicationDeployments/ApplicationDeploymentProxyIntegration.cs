@@ -153,7 +153,7 @@ internal sealed class ApplicationDeploymentProxyIntegration(
 
     private static UpsertWebServerSiteRequest? Deserialize(string value)
     {
-        try { return System.Text.Json.JsonSerializer.Deserialize<UpsertWebServerSiteRequest>(value, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default); }
+        try { return System.Text.Json.JsonSerializer.Deserialize<UpsertWebServerSiteRequest>(value, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default); }
         catch (System.Text.Json.JsonException) { return null; }
     }
 }

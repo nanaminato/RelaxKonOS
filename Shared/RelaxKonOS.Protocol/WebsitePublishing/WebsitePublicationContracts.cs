@@ -61,7 +61,7 @@ public sealed record WebsitePublicationOperationDto(
 
 public static class WebsitePublicationApiRoutes
 {
-    private const string V1 = RelaxKonOS.Protocol.Common.RelaxKonOSEndpoints.ApiVersionPrefix;
+    private const string V1 = RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Root = $"/{V1}/website-publications";
     public const string Publish = Root;
     public const string CollectionPattern = "";

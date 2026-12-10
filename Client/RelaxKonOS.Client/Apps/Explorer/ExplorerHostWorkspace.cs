@@ -250,7 +250,7 @@ internal sealed partial class ExplorerHostWorkspace
             await client.ElevateFileOperationAsync(paths, capability);
             return true;
         }
-        catch (RelaxKonOSAuthException ex) when (ex.Type.EndsWith("/elevation-password-required", StringComparison.Ordinal))
+        catch (RelaxKonOsAuthException ex) when (ex.Type.EndsWith("/elevation-password-required", StringComparison.Ordinal))
         {
             var credentials = await RequestAdministratorCredentialsAsync(context,
                 LocalizedText.Get("explorer.operations.elevation_title"),
@@ -261,7 +261,7 @@ internal sealed partial class ExplorerHostWorkspace
                 await client.ElevateFileOperationAsync(paths, capability, credentials.Password, credentials.Username);
                 return true;
             }
-            catch (RelaxKonOSAuthException retry)
+            catch (RelaxKonOsAuthException retry)
             {
                 if (!await ReportElevationRefusalAsync(context, retry)) throw;
                 return false;
@@ -269,7 +269,7 @@ internal sealed partial class ExplorerHostWorkspace
         }
     }
 
-    private static async Task<bool> ReportElevationRefusalAsync(AppContext context, RelaxKonOSAuthException exception)
+    private static async Task<bool> ReportElevationRefusalAsync(AppContext context, RelaxKonOsAuthException exception)
     {
         var messageKey = exception.Type switch
         {
@@ -491,7 +491,7 @@ internal sealed partial class ExplorerHostWorkspace
                 await client.ElevateFileAccessAsync(path, capability);
                 return true;
             }
-            catch (RelaxKonOSAuthException ex) when (ex.Type.EndsWith("/elevation-password-required", StringComparison.Ordinal))
+            catch (RelaxKonOsAuthException ex) when (ex.Type.EndsWith("/elevation-password-required", StringComparison.Ordinal))
             {
                 var credentials = await RequestAdministratorCredentialsAsync(context,
                     LocalizedText.Get("explorer.operations.elevation_title"),
@@ -502,7 +502,7 @@ internal sealed partial class ExplorerHostWorkspace
                     await client.ElevateFileAccessAsync(path, capability, credentials.Password, credentials.Username);
                     return true;
                 }
-                catch (RelaxKonOSAuthException retry)
+                catch (RelaxKonOsAuthException retry)
                 {
                     if (!await ReportElevationRefusalAsync(context, retry)) throw;
                     return false;
@@ -538,7 +538,7 @@ internal sealed partial class ExplorerHostWorkspace
             AppActivationResult result;
             if (applicationId is not null)
             {
-                result = context.Activations.Activate(RelaxKonOSActivationUris.OpenFile(new AppId(applicationId), entry.Path));
+                result = context.Activations.Activate(RelaxKonOsActivationUris.OpenFile(new AppId(applicationId), entry.Path));
             }
             // 用户显式绑定（设置页自由添加的未知扩展名）但应用未声明支持时：若该应用 SupportsTextFiles
             // 且文件确认为文本 → OpenFileAsText 绕过 Manifest 校验，保持绑定权威性。
@@ -613,7 +613,7 @@ internal sealed partial class ExplorerHostWorkspace
                 && !applications.SupportsFile(appId, entry.Path);
             var opened = isTextFallback
                 ? applications?.OpenFileAsText(appId, entry.Path) == true
-                : context.Activations.Activate(RelaxKonOSActivationUris.OpenFile(appId, entry.Path)).IsAccepted;
+                : context.Activations.Activate(RelaxKonOsActivationUris.OpenFile(appId, entry.Path)).IsAccepted;
             if (!opened)
                 await (vm.ShowMessageAsync?.Invoke(LocalizedText.Get("explorer.open_file"), LocalizedText.Get("explorer.selected_app_unavailable")) ?? Task.CompletedTask);
         };

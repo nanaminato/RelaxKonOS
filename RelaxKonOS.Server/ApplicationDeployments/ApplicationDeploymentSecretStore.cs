@@ -14,13 +14,13 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 /// </summary>
 internal sealed class ApplicationDeploymentSecretStore
 {
-    private readonly object gate = new();
-    private readonly string path;
-    private readonly string root;
-    private readonly IDataProtector protector;
-    private readonly ApplicationDeploymentCatalogStore catalog;
-    private Ledger ledger = new([]);
-    private bool unavailable;
+    private readonly object _gate = new();
+    private readonly string _path;
+    private readonly string _root;
+    private readonly IDataProtector _protector;
+    private readonly ApplicationDeploymentCatalogStore _catalog;
+    private Ledger _ledger = new([]);
+    private bool _unavailable;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
@@ -29,31 +29,31 @@ internal sealed class ApplicationDeploymentSecretStore
     public ApplicationDeploymentSecretStore(IHostEnvironment environment, ApplicationDeploymentOptions options, IDataProtectionProvider protection,
         ApplicationDeploymentCatalogStore catalog)
     {
-        this.catalog = catalog;
-        root = Path.Combine(environment.ContentRootPath, options.RootDirectory);
-        path = Path.Combine(root, "secrets.json");
-        protector = protection.CreateProtector("RelaxKonOS.ApplicationDeployments.Secrets.v1");
+        this._catalog = catalog;
+        _root = Path.Combine(environment.ContentRootPath, options.RootDirectory);
+        _path = Path.Combine(_root, "secrets.json");
+        _protector = protection.CreateProtector("RelaxKonOS.ApplicationDeployments.Secrets.v1");
         try
         {
-            if (!File.Exists(path)) return;
-            ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(path), Json) ?? throw new JsonException();
-            if (ledger.Entries is null
-                || ledger.Entries.Select(Entry).Distinct(StringComparer.Ordinal).Count() != ledger.Entries.Length
-                || ledger.Entries.Any(x => !Valid(x))) throw new JsonException();
+            if (!File.Exists(_path)) return;
+            _ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(_path), Json) ?? throw new JsonException();
+            if (_ledger.Entries is null
+                || _ledger.Entries.Select(Entry).Distinct(StringComparer.Ordinal).Count() != _ledger.Entries.Length
+                || _ledger.Entries.Any(x => !Valid(x))) throw new JsonException();
         }
-        catch { unavailable = true; }
+        catch { _unavailable = true; }
     }
 
     /// <summary>Stores a new secret version and returns it. The previous version stays readable so a
     /// running revision can still be rolled back until it is explicitly replaced.</summary>
     public int Set(Guid applicationId, string name, string value)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            var existing = ledger.Entries.Where(x => x.ApplicationId == applicationId && x.Name == name).ToArray();
+            var existing = _ledger.Entries.Where(x => x.ApplicationId == applicationId && x.Name == name).ToArray();
             var version = existing.Select(x => x.Version).DefaultIfEmpty(0).Max() + 1;
-            var protectedValue = protector.Protect(value);
+            var protectedValue = _protector.Protect(value);
             // A revision names the exact secret version it needs. Retaining merely the newest
             // versions breaks a catalogued rollback after several rotations, so every version
             // referenced by a retained revision (or the current definition) is protected. Three
@@ -64,7 +64,7 @@ internal sealed class ApplicationDeploymentSecretStore
                 .Concat(versions.OrderByDescending(entry => entry.Version).Take(3)).DistinctBy(entry => entry.Version);
             // Prune only the rotated application's named secret. Applying its required-version set
             // to another secret would discard versions referenced by that other secret's revisions.
-            var trimmed = ledger.Entries.Where(x => x.ApplicationId != applicationId || x.Name != name)
+            var trimmed = _ledger.Entries.Where(x => x.ApplicationId != applicationId || x.Name != name)
                 .Concat(preserved)
                 .ToArray();
             Commit(new Ledger(trimmed));
@@ -76,38 +76,38 @@ internal sealed class ApplicationDeploymentSecretStore
     /// silently starting a container without its credentials.</summary>
     public string Reveal(Guid applicationId, string name, int version)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            var entry = ledger.Entries.FirstOrDefault(x => x.ApplicationId == applicationId && x.Name == name && x.Version == version)
+            var entry = _ledger.Entries.FirstOrDefault(x => x.ApplicationId == applicationId && x.Name == name && x.Version == version)
                 ?? throw new ApplicationDeploymentException(Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.SecretVersionMissing, 409);
-            try { return protector.Unprotect(entry.ProtectedValue); }
+            try { return _protector.Unprotect(entry.ProtectedValue); }
             catch (CryptographicException) { throw new ApplicationDeploymentException(Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.StoreUnavailable, 503); }
         }
     }
 
     public bool Has(Guid applicationId, string name, int version)
     {
-        lock (gate) { EnsureAvailable(); return ledger.Entries.Any(x => x.ApplicationId == applicationId && x.Name == name && x.Version == version); }
+        lock (_gate) { EnsureAvailable(); return _ledger.Entries.Any(x => x.ApplicationId == applicationId && x.Name == name && x.Version == version); }
     }
 
     public void RemoveAll(Guid applicationId)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            var retained = ledger.Entries.Where(x => x.ApplicationId != applicationId).ToArray();
-            if (retained.Length == ledger.Entries.Length) return;
+            var retained = _ledger.Entries.Where(x => x.ApplicationId != applicationId).ToArray();
+            if (retained.Length == _ledger.Entries.Length) return;
             Commit(new Ledger(retained));
         }
     }
 
     public int Version(Guid applicationId, string name)
     {
-        lock (gate)
+        lock (_gate)
         {
             EnsureAvailable();
-            return ledger.Entries.Where(x => x.ApplicationId == applicationId && x.Name == name).Select(x => x.Version).DefaultIfEmpty(0).Max();
+            return _ledger.Entries.Where(x => x.ApplicationId == applicationId && x.Name == name).Select(x => x.Version).DefaultIfEmpty(0).Max();
         }
     }
 
@@ -118,7 +118,7 @@ internal sealed class ApplicationDeploymentSecretStore
     /// </summary>
     public string Materialize(Guid applicationId, Guid revisionId, IReadOnlyList<ApplicationConfigRecord> configuration)
     {
-        var directory = Path.Combine(root, "mounts", applicationId.ToString("N"), revisionId.ToString("N"));
+        var directory = Path.Combine(_root, "mounts", applicationId.ToString("N"), revisionId.ToString("N"));
         Directory.CreateDirectory(directory);
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -138,7 +138,7 @@ internal sealed class ApplicationDeploymentSecretStore
     /// <summary>Removes the mount material of one revision. It never touches another revision.</summary>
     public void ReleaseMaterialized(Guid applicationId, Guid revisionId)
     {
-        var directory = Path.Combine(root, "mounts", applicationId.ToString("N"), revisionId.ToString("N"));
+        var directory = Path.Combine(_root, "mounts", applicationId.ToString("N"), revisionId.ToString("N"));
         try { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
@@ -148,7 +148,7 @@ internal sealed class ApplicationDeploymentSecretStore
     public void RemoveApplication(Guid applicationId)
     {
         RemoveAll(applicationId);
-        var directory = Path.Combine(root, "mounts", applicationId.ToString("N"));
+        var directory = Path.Combine(_root, "mounts", applicationId.ToString("N"));
         try { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
@@ -158,12 +158,12 @@ internal sealed class ApplicationDeploymentSecretStore
 
     private HashSet<int> RequiredVersions(Guid applicationId, string name)
     {
-        var required = catalog.ReadRevisions(applicationId)
+        var required = _catalog.ReadRevisions(applicationId)
             .SelectMany(revision => revision.Configuration)
             .Where(entry => entry.IsSecret && string.Equals(entry.Name, name, StringComparison.Ordinal))
             .Select(entry => entry.SecretVersion)
             .ToHashSet();
-        var current = catalog.Find(applicationId)?.Configuration
+        var current = _catalog.Find(applicationId)?.Configuration
             .FirstOrDefault(entry => entry.IsSecret && string.Equals(entry.Name, name, StringComparison.Ordinal));
         if (current is { } entry) required.Add(entry.SecretVersion);
         return required;
@@ -173,26 +173,26 @@ internal sealed class ApplicationDeploymentSecretStore
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(next, Json);
-            using (var stream = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var stream = new FileStream(_path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 stream.Write(bytes);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(path + ".tmp", path, overwrite: true);
-            ledger = next;
+            File.Move(_path + ".tmp", _path, overwrite: true);
+            _ledger = next;
         }
         catch
         {
-            unavailable = true;
+            _unavailable = true;
             throw new ApplicationDeploymentException(Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
         }
     }
 
     private void EnsureAvailable()
     {
-        if (unavailable) throw new ApplicationDeploymentException(Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
+        if (_unavailable) throw new ApplicationDeploymentException(Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
     }
 
     private static bool Valid(SecretEntry entry) => entry.ApplicationId != Guid.Empty

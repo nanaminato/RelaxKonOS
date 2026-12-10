@@ -20,11 +20,11 @@ internal sealed class WebsitePublicationCoordinator(
     IHostApplicationLifetime lifetime,
     ILogger<WebsitePublicationCoordinator> logger, IResidentModuleWorkLeaseSource leases) : IHostedService, IDisposable
 {
-    private readonly object gate = new();
-    private readonly ResidentBackgroundWorkOwner workOwner = new(leases, ServerModules.WebServerId);
-    private readonly SemaphoreSlim bootstrapRecoveryGate = new(1, 1);
-    private bool ready;
-    internal bool HasResponsibility => workOwner.HasResponsibility;
+    private readonly object _gate = new();
+    private readonly ResidentBackgroundWorkOwner _workOwner = new(leases, ServerModules.WebServerId);
+    private readonly SemaphoreSlim _bootstrapRecoveryGate = new(1, 1);
+    private bool _ready;
+    internal bool HasResponsibility => _workOwner.HasResponsibility;
 
     public async Task<WebsitePublicationOperationDto> StartAsync(PublishWebsiteRequest request, string actor, string idempotencyKey, CancellationToken ct = default)
     {
@@ -36,13 +36,13 @@ internal sealed class WebsitePublicationCoordinator(
             WebServerId = request.WebServerId?.Trim() ?? "",
         };
         Validate(request, idempotencyKey);
-        lock (gate)
-            if (!ready || lifetime.ApplicationStopping.IsCancellationRequested)
+        lock (_gate)
+            if (!_ready || lifetime.ApplicationStopping.IsCancellationRequested)
                 throw new WebsitePublicationException("website.operation_store_unavailable", 503);
-        using var work = await workOwner.AdmitAsync(ct);
-        lock (gate)
+        using var work = await _workOwner.AdmitAsync(ct);
+        lock (_gate)
         {
-            if (!ready || lifetime.ApplicationStopping.IsCancellationRequested)
+            if (!_ready || lifetime.ApplicationStopping.IsCancellationRequested)
                 throw new WebsitePublicationException("website.operation_store_unavailable", 503);
             work.Token.ThrowIfCancellationRequested();
             WebsitePublicationOperationDto operation;
@@ -67,19 +67,19 @@ internal sealed class WebsitePublicationCoordinator(
 
     internal async Task<WebsitePublicationOperationDto> RecoverBootstrapAsync(Guid operationId, bool resume, CancellationToken ct)
     {
-        using var work = await workOwner.AdmitAsync(ct);
+        using var work = await _workOwner.AdmitAsync(ct);
         WebsitePublicationOperationDto? receipt = null;
         WebsitePublicationException? rejected = null;
-        lock (gate)
+        lock (_gate)
         {
-            if (!ready || lifetime.ApplicationStopping.IsCancellationRequested)
+            if (!_ready || lifetime.ApplicationStopping.IsCancellationRequested)
                 throw new WebsitePublicationException("website.operation_store_unavailable", 503);
             work.Token.ThrowIfCancellationRequested();
             work.Run(async stopping =>
             {
                 try
                 {
-                    await bootstrapRecoveryGate.WaitAsync(stopping);
+                    await _bootstrapRecoveryGate.WaitAsync(stopping);
                     try
                     {
                         await using var scope = scopes.CreateAsyncScope();
@@ -87,7 +87,7 @@ internal sealed class WebsitePublicationCoordinator(
                         receipt = resume ? await execution.ResumeBootstrapAsync(operationId, stopping)
                             : await execution.CleanupBootstrapAsync(operationId, stopping);
                     }
-                    finally { bootstrapRecoveryGate.Release(); }
+                    finally { _bootstrapRecoveryGate.Release(); }
                 }
                 catch (WebsitePublicationException error) when (error.ProblemCode != "website.operation_store_unavailable") { rejected = error; }
                 catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -104,9 +104,9 @@ internal sealed class WebsitePublicationCoordinator(
         ResidentBackgroundWorkOwner.Work? recovery = null;
         try
         {
-            recovery = await workOwner.AdmitAsync(cancellationToken);
+            recovery = await _workOwner.AdmitAsync(cancellationToken);
             await AttachInterruptedCertificateAsync(recovery.Token);
-            _ = store.InterruptActive(); recovery.Token.ThrowIfCancellationRequested(); lock (gate) ready = true;
+            _ = store.InterruptActive(); recovery.Token.ThrowIfCancellationRequested(); lock (_gate) _ready = true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception error)
@@ -116,10 +116,10 @@ internal sealed class WebsitePublicationCoordinator(
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        lock (gate) ready = false;
-        await workOwner.StopAsync(cancellationToken);
+        lock (_gate) _ready = false;
+        await _workOwner.StopAsync(cancellationToken);
     }
-    public void Dispose() => workOwner.Dispose();
+    public void Dispose() => _workOwner.Dispose();
 
     private async Task AttachInterruptedCertificateAsync(CancellationToken ct)
     {

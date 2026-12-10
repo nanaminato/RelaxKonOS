@@ -16,7 +16,7 @@ public sealed class AuthenticationRetentionService(IServiceScopeFactory scopes, 
             try
             {
                 using var scope = scopes.CreateScope();
-                var db = scope.ServiceProvider.GetService<RelaxKonOSDbContext>();
+                var db = scope.ServiceProvider.GetService<RelaxKonOsDbContext>();
                 if (db is null) continue;
                 var retention = Math.Clamp(options.Value.SecurityEventRetentionDays, 1, 365);
                 var maximum = Math.Clamp(options.Value.MaximumSecurityEvents, 1000, 1_000_000);

@@ -39,7 +39,7 @@ internal sealed record GuardianAgentOptions(
         if (!File.Exists(path)) return new GuardianMachineConfiguration();
         try
         {
-            return JsonSerializer.Deserialize<GuardianMachineConfiguration>(File.ReadAllText(path), RelaxKonOSJsonOptions.Default)
+            return JsonSerializer.Deserialize<GuardianMachineConfiguration>(File.ReadAllText(path), RelaxKonOsJsonOptions.Default)
                    ?? new GuardianMachineConfiguration();
         }
         catch (JsonException exception)

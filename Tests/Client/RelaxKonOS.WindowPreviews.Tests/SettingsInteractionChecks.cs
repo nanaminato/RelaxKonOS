@@ -26,7 +26,7 @@ internal static class SettingsInteractionChecks
         var missing = navigation.OpenApplicationsAsync();
         Dispatcher.UIThread.RunJobs();
         missing.GetAwaiter().GetResult();
-        Check(activation.Routes.SequenceEqual([RelaxKonOSActivationUris.SettingsApplications,
+        Check(activation.Routes.SequenceEqual([RelaxKonOsActivationUris.SettingsApplications,
             new Uri("relaxkonos://applications/relaxkonos.appinstaller")]),
             "A missing Settings route should open the built-in installer.");
         activation.Routes.Clear();
@@ -34,7 +34,7 @@ internal static class SettingsInteractionChecks
         var pending = navigation.OpenEnvironmentAsync();
         Dispatcher.UIThread.RunJobs();
         pending.GetAwaiter().GetResult();
-        Check(activation.Routes.SequenceEqual([RelaxKonOSActivationUris.SettingsEnvironment]),
+        Check(activation.Routes.SequenceEqual([RelaxKonOsActivationUris.SettingsEnvironment]),
             "An accepted Settings activation should not open the installer.");
 
         var original = settings.Language;

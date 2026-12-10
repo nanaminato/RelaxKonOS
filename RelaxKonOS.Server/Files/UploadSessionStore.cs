@@ -80,44 +80,44 @@ public sealed record UploadSessionRecord(
 /// </summary>
 public sealed class UploadSessionStore
 {
-    private readonly object gate = new();
-    private readonly Dictionary<string, UploadSessionRecord> sessions = new(StringComparer.Ordinal);
-    private readonly string indexPath;
-    private readonly UploadSessionOptions options;
-    private readonly ILogger<UploadSessionStore> logger;
+    private readonly object _gate = new();
+    private readonly Dictionary<string, UploadSessionRecord> _sessions = new(StringComparer.Ordinal);
+    private readonly string _indexPath;
+    private readonly UploadSessionOptions _options;
+    private readonly ILogger<UploadSessionStore> _logger;
 
     public UploadSessionStore(IHostEnvironment environment, UploadSessionOptions options, ILogger<UploadSessionStore> logger)
     {
-        this.options = options;
-        this.logger = logger;
+        this._options = options;
+        this._logger = logger;
         var directory = Path.Combine(environment.ContentRootPath, options.RootDirectory);
         Directory.CreateDirectory(directory);
-        indexPath = Path.Combine(directory, "index.json");
+        _indexPath = Path.Combine(directory, "index.json");
         Load();
     }
 
     /// <summary>Path of the index file. Exposed so a test can corrupt it deliberately.</summary>
-    public string IndexPath => indexPath;
+    public string IndexPath => _indexPath;
 
     public IReadOnlyList<UploadSessionRecord> Snapshot()
     {
-        lock (gate) return [.. sessions.Values];
+        lock (_gate) return [.. _sessions.Values];
     }
 
     public bool TryGet(string? sessionId, out UploadSessionRecord record)
     {
         record = null!;
         if (string.IsNullOrWhiteSpace(sessionId)) return false;
-        lock (gate) return sessions.TryGetValue(sessionId, out record!);
+        lock (_gate) return _sessions.TryGetValue(sessionId, out record!);
     }
 
     /// <summary>The identity that already opened a session for this key, if any. Makes creation retry-safe.</summary>
     public UploadSessionRecord? FindByIdempotencyKey(string identityKey, string idempotencyKey)
     {
         if (string.IsNullOrWhiteSpace(idempotencyKey)) return null;
-        lock (gate)
+        lock (_gate)
         {
-            foreach (var session in sessions.Values)
+            foreach (var session in _sessions.Values)
                 if (string.Equals(session.IdempotencyKey, idempotencyKey, StringComparison.Ordinal)
                     && string.Equals(session.IdentityKey, identityKey, StringComparison.Ordinal))
                     return session;
@@ -127,10 +127,10 @@ public sealed class UploadSessionStore
 
     public int CountFor(string identityKey)
     {
-        lock (gate)
+        lock (_gate)
         {
             var count = 0;
-            foreach (var session in sessions.Values)
+            foreach (var session in _sessions.Values)
                 if (string.Equals(session.IdentityKey, identityKey, StringComparison.Ordinal)) count++;
             return count;
         }
@@ -138,78 +138,78 @@ public sealed class UploadSessionStore
 
     public int Count
     {
-        get { lock (gate) return sessions.Count; }
+        get { lock (_gate) return _sessions.Count; }
     }
 
     public void Add(UploadSessionRecord record)
     {
-        lock (gate)
+        lock (_gate)
         {
-            sessions[record.SessionId] = record;
+            _sessions[record.SessionId] = record;
             try { Persist(); }
-            catch { sessions.Remove(record.SessionId); throw; }
+            catch { _sessions.Remove(record.SessionId); throw; }
         }
     }
 
     /// <summary>Advances the confirmed offset and activity stamp of a live session.</summary>
     public UploadSessionRecord? Advance(string sessionId, long offset, DateTimeOffset activity)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (!sessions.TryGetValue(sessionId, out var session)) return null;
+            if (!_sessions.TryGetValue(sessionId, out var session)) return null;
             var updated = session with { Offset = offset, LastActivityAt = activity };
-            sessions[sessionId] = updated;
+            _sessions[sessionId] = updated;
             try { Persist(); }
-            catch { sessions[sessionId] = session; throw; }
+            catch { _sessions[sessionId] = session; throw; }
             return updated;
         }
     }
 
     public bool Remove(string sessionId)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (!sessions.Remove(sessionId, out var session)) return false;
+            if (!_sessions.Remove(sessionId, out var session)) return false;
             try { Persist(); }
-            catch { sessions[sessionId] = session; throw; }
+            catch { _sessions[sessionId] = session; throw; }
             return true;
         }
     }
 
     private void Load()
     {
-        if (!File.Exists(indexPath)) return;
+        if (!File.Exists(_indexPath)) return;
         try
         {
-            var json = File.ReadAllText(indexPath);
+            var json = File.ReadAllText(_indexPath);
             if (string.IsNullOrWhiteSpace(json)) return;
-            var loaded = JsonSerializer.Deserialize<List<UploadSessionRecord>>(json, RelaxKonOSJsonOptions.Default);
+            var loaded = JsonSerializer.Deserialize<List<UploadSessionRecord>>(json, RelaxKonOsJsonOptions.Default);
             if (loaded is null) return;
             foreach (var session in loaded)
                 if (!string.IsNullOrWhiteSpace(session.SessionId))
-                    sessions[session.SessionId] = session;
+                    _sessions[session.SessionId] = session;
         }
         catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
         {
             // The index is unreadable. Continue with no sessions at all rather than guessing: a client
             // asking about an unknown session is told exactly that, and the staging files it cannot
             // attribute are left untouched for a later version or an operator to collect.
-            sessions.Clear();
-            logger.LogWarning(exception, "File upload session index could not be read; continuing with no sessions. Index={IndexPath}", indexPath);
+            _sessions.Clear();
+            _logger.LogWarning(exception, "File upload session index could not be read; continuing with no sessions. Index={IndexPath}", _indexPath);
         }
     }
 
     private void Persist()
     {
-        var temporary = indexPath + ".tmp";
+        var temporary = _indexPath + ".tmp";
         try
         {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(sessions.Values.ToArray(), RelaxKonOSJsonOptions.Default));
-            File.Move(temporary, indexPath, overwrite: true);
+            File.WriteAllText(temporary, JsonSerializer.Serialize(_sessions.Values.ToArray(), RelaxKonOsJsonOptions.Default));
+            File.Move(temporary, _indexPath, overwrite: true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            logger.LogError(exception, "File upload session index could not be written. Index={IndexPath}", indexPath);
+            _logger.LogError(exception, "File upload session index could not be written. Index={IndexPath}", _indexPath);
             try { if (File.Exists(temporary)) File.Delete(temporary); }
             catch (IOException) { }
             throw;

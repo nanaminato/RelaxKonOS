@@ -109,24 +109,24 @@ internal static class ServerRuntimeClientChecks
         {
             if (request.RequestUri!.AbsolutePath == PrivilegedApiRoutes.Elevation)
             {
-                var grant = await request.Content!.ReadFromJsonAsync<HostElevationRequest>(RelaxKonOSJsonOptions.Default, ct);
+                var grant = await request.Content!.ReadFromJsonAsync<HostElevationRequest>(RelaxKonOsJsonOptions.Default, ct);
                 Check(grant is { Capability: HostElevationCapability.ServerRuntimeConfigure, Target: ServerRuntimeRoutes.ElevationTarget },
                     "Reentry requests the exact runtime settings authorization.");
                 Grants++; _authorized = true;
-                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new HostElevationResult(true), options: RelaxKonOSJsonOptions.Default) };
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new HostElevationResult(true), options: RelaxKonOsJsonOptions.Default) };
             }
             if (!_authorized)
                 return new(HttpStatusCode.Forbidden) { Content = JsonContent.Create(new ProblemDetails(
-                    "https://relaxkonos.app/problems/elevation-required", "elevation-required", 403, null, null), options: RelaxKonOSJsonOptions.Default) };
+                    "https://relaxkonos.app/problems/elevation-required", "elevation-required", 403, null, null), options: RelaxKonOsJsonOptions.Default) };
             if (request.Method == HttpMethod.Put)
             {
-                var update = (await request.Content!.ReadFromJsonAsync<PutServerRuntimeFieldRequest>(RelaxKonOSJsonOptions.Default, ct))!;
+                var update = (await request.Content!.ReadFromJsonAsync<PutServerRuntimeFieldRequest>(RelaxKonOsJsonOptions.Default, ct))!;
                 Check(update.ExpectedRevision == _revision, "Reentry keeps the current settings revision.");
                 _enabled = update.Value.GetBoolean(); _revision++;
                 if (!_enabled) _authorized = false;
             }
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ServerRuntimeSnapshot(instance, _revision,
-                ServerRuntimeSettings.Default with { SessionValid = _enabled }, null, DateTimeOffset.UtcNow), options: RelaxKonOSJsonOptions.Default) };
+                ServerRuntimeSettings.Default with { SessionValid = _enabled }, null, DateTimeOffset.UtcNow), options: RelaxKonOsJsonOptions.Default) };
         }
     }
     private sealed class Grant : IHostElevationBroker
@@ -150,11 +150,11 @@ internal static class ServerRuntimeClientChecks
                 "Server runtime settings must not be sent through a user registry route.");
             if (request.Method == HttpMethod.Put)
             {
-                Last = await request.Content!.ReadFromJsonAsync<PutServerRuntimeFieldRequest>(RelaxKonOSJsonOptions.Default, ct);
+                Last = await request.Content!.ReadFromJsonAsync<PutServerRuntimeFieldRequest>(RelaxKonOsJsonOptions.Default, ct);
                 ++_revision;
             }
             var value = new ServerRuntimeSnapshot(instance, _revision, ServerRuntimeSettings.Default with { RegistryFlushDelayMilliseconds = 1000 }, null, DateTimeOffset.UtcNow);
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: RelaxKonOSJsonOptions.Default) };
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: RelaxKonOsJsonOptions.Default) };
         }
     }
 }

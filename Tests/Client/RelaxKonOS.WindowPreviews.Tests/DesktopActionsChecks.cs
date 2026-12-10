@@ -35,7 +35,7 @@ internal static class DesktopActionsChecks
         typeof(VirtualSystemDrive).GetField("<Root>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(drive, Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "desktop-actions", Guid.NewGuid().ToString("N")));
         var shortcuts = new ShortcutStore(drive);
-        var link = await shortcuts.CreateAsync(new RelaxKonOSShortcut(1, Guid.NewGuid().ToString(), "Link", RelaxKonOSShortcutKind.Application, firstApp.Manifest.Id.Value));
+        var link = await shortcuts.CreateAsync(new RelaxKonOsShortcut(1, Guid.NewGuid().ToString(), "Link", RelaxKonOsShortcutKind.Application, firstApp.Manifest.Id.Value));
         var deleted = new List<string>();
         var files = DispatchProxy.Create<IExplorerClient, DesktopClipboardProxy>();
         ((DesktopClipboardProxy)(object)files).Handler = (method, values) =>

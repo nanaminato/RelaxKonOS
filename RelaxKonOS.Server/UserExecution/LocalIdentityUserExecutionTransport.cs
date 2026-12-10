@@ -56,7 +56,7 @@ public sealed class LocalIdentityUserExecutionTransport(LocalFileService direct,
         try
         {
             var value = await DirectUserExecutionOperations.ExecuteAsync(direct, request, cancellationToken, progress);
-            var output = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value, RelaxKonOSJsonOptions.Default));
+            var output = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value, RelaxKonOsJsonOptions.Default));
             return Complete(request, new UserExecutionResult(true, output));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

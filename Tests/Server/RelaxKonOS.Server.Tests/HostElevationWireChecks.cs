@@ -46,7 +46,7 @@ public static class HostElevationWireChecks
         builder.Services.AddSingleton<ISystemPerformanceWorkLeaseSource, TestSystemPerformanceWorkLeases>();
         builder.Services.AddSingleton<IPerformanceSampler>(_ => throw new NotSupportedException("Performance is outside this HTTP fixture."));
         builder.Services.ConfigureHttpJsonOptions(options =>
-        { foreach (var converter in RelaxKonOSJsonOptions.Default.Converters) options.SerializerOptions.Converters.Add(converter); });
+        { foreach (var converter in RelaxKonOsJsonOptions.Default.Converters) options.SerializerOptions.Converters.Add(converter); });
         await using var app = builder.Build();
         app.Use((context, next) =>
         {
@@ -62,7 +62,7 @@ public static class HostElevationWireChecks
             .Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
         async Task<bool> Grant(HostElevationRequest request, HttpStatusCode expected)
         {
-            using var response = await http.PostAsJsonAsync(PrivilegedApiRoutes.Elevation, request, RelaxKonOSJsonOptions.Default);
+            using var response = await http.PostAsJsonAsync(PrivilegedApiRoutes.Elevation, request, RelaxKonOsJsonOptions.Default);
             Assert(response.StatusCode == expected, "Unexpected elevation response: " + await response.Content.ReadAsStringAsync());
             return response.IsSuccessStatusCode;
         }
@@ -115,7 +115,7 @@ public static class HostElevationWireChecks
         using (var icon = await http.GetAsync(SystemMonitorApiRoutes.ProcessIcon.Replace("{id}", "42") + "?startTime=2026-10-01T00:00:00Z&elevated=true"))
             Assert(icon.StatusCode == HttpStatusCode.Forbidden && processes.Calls == reads, "Privileged icon is authorized before lookup");
         using (var terminationRequest = new HttpRequestMessage(HttpMethod.Delete, SystemMonitorApiRoutes.ProcessKill.Replace("{id}", "42"))
-            { Content = JsonContent.Create(new TerminateProcessRequest(DateTimeOffset.UtcNow, true), options: RelaxKonOSJsonOptions.Default) })
+            { Content = JsonContent.Create(new TerminateProcessRequest(DateTimeOffset.UtcNow, true), options: RelaxKonOsJsonOptions.Default) })
         using (var terminate = await http.SendAsync(terminationRequest))
             Assert(terminate.StatusCode == HttpStatusCode.Forbidden && processes.Calls == reads, "Unapproved termination never reaches the process service");
         await Grant(processGrant, HttpStatusCode.Forbidden);

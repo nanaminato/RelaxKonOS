@@ -22,7 +22,7 @@ public static class GitRegistrationChecks
         using var services = new ServiceCollection()
             .AddSingleton<IUserExecutionContextResolver>(new Resolver(new(user, identity)))
             .BuildServiceProvider();
-        var options = new DbContextOptionsBuilder<RelaxKonOSDbContext>()
+        var options = new DbContextOptionsBuilder<RelaxKonOsDbContext>()
             .UseSqlite($"Data Source={Path.Combine(root, "registration.sqlite")};Pooling=False").Options;
         var factory = new Factory(options);
         await using (var db = factory.CreateDbContext()) await db.Database.EnsureCreatedAsync();
@@ -262,8 +262,8 @@ public static class GitRegistrationChecks
     }
     private static void Assert(bool condition, string message)
     { if (!condition) throw new Exception(message); }
-    private sealed class Factory(DbContextOptions<RelaxKonOSDbContext> options) : IDbContextFactory<RelaxKonOSDbContext>
-    { public RelaxKonOSDbContext CreateDbContext() => new(options); }
+    private sealed class Factory(DbContextOptions<RelaxKonOsDbContext> options) : IDbContextFactory<RelaxKonOsDbContext>
+    { public RelaxKonOsDbContext CreateDbContext() => new(options); }
     private sealed class ForbiddenServiceGit : IHostGitCli
     { public string? ResolveGitPath() => throw new Exception("Helper operations must not resolve Git as the Server account."); }
     private sealed class HelperMode : IServerModeResolver
@@ -300,11 +300,11 @@ public static class GitRegistrationChecks
                     Error = "fatal: detected dubious ownership in repository at '/home/nanami/repository'\nTo add an exception for this directory, call:\n\n\tgit config --global --add safe.directory /home/nanami/repository\n",
                 };
                 return Task.FromResult(new UserExecutionResult(true, Convert.ToBase64String(
-                    JsonSerializer.SerializeToUtf8Bytes(refused, RelaxKonOSJsonOptions.Default))));
+                    JsonSerializer.SerializeToUtf8Bytes(refused, RelaxKonOsJsonOptions.Default))));
             }
             if (NetworkAuthenticationFails && request.GitArguments![0] is "fetch" or "pull" or "push" or "clone")
                 return Task.FromResult(new UserExecutionResult(true, Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
-                    new { Success = false, ExitCode = 128, Output = "", Error = "fatal: Authentication failed" }, RelaxKonOSJsonOptions.Default))));
+                    new { Success = false, ExitCode = 128, Output = "", Error = "fatal: Authentication failed" }, RelaxKonOsJsonOptions.Default))));
             var isWorktree = request.GitArguments!.SequenceEqual(["rev-parse", "--is-inside-work-tree"]);
             var arguments = request.GitArguments!;
             string? configured = null;
@@ -319,7 +319,7 @@ public static class GitRegistrationChecks
             var result = new { Success = true, ExitCode = 0, Output = request.GitArguments!.SequenceEqual(["--version"])
                 ? "git version test-helper\n" : isWorktree && Failure == null ? "true\n" : configured ?? "", Error = "" };
             return Task.FromResult(new UserExecutionResult(true, Convert.ToBase64String(
-                JsonSerializer.SerializeToUtf8Bytes(result, RelaxKonOSJsonOptions.Default))));
+                JsonSerializer.SerializeToUtf8Bytes(result, RelaxKonOsJsonOptions.Default))));
         }
     }
 }

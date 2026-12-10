@@ -46,18 +46,18 @@ public sealed class AccountSecurityClient(HttpClient http, IAuthSession session)
         using var request = new HttpRequestMessage(method, new Uri(new Uri(baseUrl), route));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
-        if (payload is not null) request.Content = JsonContent.Create(payload, payload.GetType(), options: RelaxKonOSJsonOptions.Default);
+        if (payload is not null) request.Content = JsonContent.Create(payload, payload.GetType(), options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, timeout.Token);
         if (!IsCurrent(connection)) throw new OperationCanceledException(ct);
         if (!response.IsSuccessStatusCode)
         {
             ProblemDetails? problem = null;
-            try { problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default, timeout.Token); }
+            try { problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, timeout.Token); }
             catch (System.Text.Json.JsonException) { }
-            throw new RelaxKonOSAuthException(problem ?? new ProblemDetails("https://relaxkonos.app/problems/authentication-unavailable", "Account security unavailable", (int)response.StatusCode, null, null));
+            throw new RelaxKonOsAuthException(problem ?? new ProblemDetails("https://relaxkonos.app/problems/authentication-unavailable", "Account security unavailable", (int)response.StatusCode, null, null));
         }
         return response.StatusCode == System.Net.HttpStatusCode.NoContent ? null
-            : await response.Content.ReadFromJsonAsync<AliasConfigurationDto>(RelaxKonOSJsonOptions.Default, timeout.Token)
+            : await response.Content.ReadFromJsonAsync<AliasConfigurationDto>(RelaxKonOsJsonOptions.Default, timeout.Token)
                 ?? throw new InvalidOperationException("Missing account configuration.");
     }
 

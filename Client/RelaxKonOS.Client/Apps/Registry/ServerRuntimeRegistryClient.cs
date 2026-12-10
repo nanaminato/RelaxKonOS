@@ -38,19 +38,19 @@ public sealed class ServerRuntimeRegistryClient(HttpClient http, IAuthSession se
                 throw new InvalidOperationException("The server management session changed.");
             using var request = new HttpRequestMessage(method, new Uri(new Uri(_origin!), ServerRuntimeRoutes.Settings.TrimStart('/')));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-            if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default);
+            if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
             using var response = await http.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode)
-                throw new RelaxKonOSAuthException(await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOSJsonOptions.Default, ct)
+                throw new RelaxKonOsAuthException(await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, ct)
                     ?? new ProblemDetails("about:blank", "Server settings", (int)response.StatusCode, null, null));
-            return await response.Content.ReadFromJsonAsync<ServerRuntimeSnapshot>(RelaxKonOSJsonOptions.Default, ct)
+            return await response.Content.ReadFromJsonAsync<ServerRuntimeSnapshot>(RelaxKonOsJsonOptions.Default, ct)
                 ?? throw new InvalidOperationException("Missing server runtime settings.");
         }, ct);
     private IReadOnlyList<RegistryEntryDto> Fields(ServerRuntimeSnapshot snapshot)
     {
         if (snapshot.InstanceId != instanceId) throw new InvalidOperationException("The server instance changed. Reopen the editor.");
-        var defaults = JsonSerializer.SerializeToElement(ServerRuntimeSettings.Default, RelaxKonOSJsonOptions.Default);
-        return JsonSerializer.SerializeToElement(snapshot.Settings, RelaxKonOSJsonOptions.Default).EnumerateObject().Select(property =>
+        var defaults = JsonSerializer.SerializeToElement(ServerRuntimeSettings.Default, RelaxKonOsJsonOptions.Default);
+        return JsonSerializer.SerializeToElement(snapshot.Settings, RelaxKonOsJsonOptions.Default).EnumerateObject().Select(property =>
         {
             var bounds = property.Name switch { "registryFlushDelayMilliseconds" => (100, 30000), "notificationCoalesceMilliseconds" => (0, 1000), _ => (1, 300) };
             var boolean = property.Value.ValueKind is JsonValueKind.True or JsonValueKind.False;

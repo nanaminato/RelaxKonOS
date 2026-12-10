@@ -12,9 +12,9 @@ namespace RelaxKonOS.App.ProxyManager;
 /// <summary>Presentation state for the host-global proxy workspace. Controller details stay on the RelaxKonOS.Server.</summary>
 public sealed partial class ProxyManagerViewModel : ObservableObject
 {
-    private readonly IServerProxy repository;
+    private readonly IServerProxy _repository;
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly Func<string, string, string> localize;
+    private readonly Func<string, string, string> _localize;
     private int _refreshingTraffic;
     private bool _updatingOverviewProxySelection;
     private int? _persistedMixedPort;
@@ -23,8 +23,8 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
 
     public ProxyManagerViewModel(IServerProxy repository, Func<string, string, string> localize, bool canManage, bool canManageTun)
     {
-        this.repository = repository;
-        this.localize = localize;
+        this._repository = repository;
+        this._localize = localize;
         _statusText = Message("proxy.status.loading");
         _connectionStatus = _statusText;
         _hasManagePermission = canManage;
@@ -35,7 +35,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
 
     public void RefreshLanguage() => OnPropertyChanged(string.Empty);
 
-    private string Label(string key) => localize(key, key);
+    private string Label(string key) => _localize(key, key);
 
     private string Format(string key, params object?[] arguments) =>
         string.Format(CultureInfo.CurrentCulture, Label(key), arguments);
@@ -263,12 +263,12 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var overviewTask = repository.GetOverviewAsync(_lifetime.Token);
-            var profilesTask = repository.ListProfilesAsync(_lifetime.Token);
-            var subscriptionsTask = repository.ListSubscriptionsAsync(_lifetime.Token);
-            var settingsTask = repository.GetSettingsAsync(_lifetime.Token);
+            var overviewTask = _repository.GetOverviewAsync(_lifetime.Token);
+            var profilesTask = _repository.ListProfilesAsync(_lifetime.Token);
+            var subscriptionsTask = _repository.ListSubscriptionsAsync(_lifetime.Token);
+            var settingsTask = _repository.GetSettingsAsync(_lifetime.Token);
             RuntimeResources = null;
-            var resourcesTask = LoadOptionalAsync(() => repository.GetResourcesAsync(_lifetime.Token), value => RuntimeResources = value);
+            var resourcesTask = LoadOptionalAsync(() => _repository.GetResourcesAsync(_lifetime.Token), value => RuntimeResources = value);
             await Task.WhenAll(overviewTask, profilesTask, subscriptionsTask, settingsTask, resourcesTask);
             _lifetime.Token.ThrowIfCancellationRequested();
 
@@ -283,14 +283,14 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
             // A stopped/not-yet-installed runtime cannot answer controller requests. The shell
             // must still show its install and profile pages rather than fail the entire refresh.
             await Task.WhenAll(
-                LoadOptionalAsync(() => repository.ListGroupsAsync(_lifetime.Token), ReplaceGroups),
-                LoadOptionalAsync(() => repository.GetControllerConfigurationAsync(_lifetime.Token), value =>
+                LoadOptionalAsync(() => _repository.ListGroupsAsync(_lifetime.Token), ReplaceGroups),
+                LoadOptionalAsync(() => _repository.GetControllerConfigurationAsync(_lifetime.Token), value =>
                 {
                     if (string.IsNullOrEmpty(value.Routing.ProblemCode)) RoutingMode = value.Routing.Mode;
                     DnsStatus = value.Dns;
                 }),
                 RefreshConnectionsAsync(),
-                LoadOptionalAsync(() => repository.ListLogsAsync(cancellationToken: _lifetime.Token), values => Replace(Logs, values)));
+                LoadOptionalAsync(() => _repository.ListLogsAsync(cancellationToken: _lifetime.Token), values => Replace(Logs, values)));
             await LoadSystemProxyHostOptionsAsync();
             _lifetime.Token.ThrowIfCancellationRequested();
             StatusText = Overview.Recovery.RecoveryRequired
@@ -311,7 +311,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         IsRefreshingConnections = true;
         try
         {
-            var connections = await repository.ListConnectionsAsync(_lifetime.Token);
+            var connections = await _repository.ListConnectionsAsync(_lifetime.Token);
             if (_lifetime.IsCancellationRequested) return;
             var selectedId = SelectedConnection?.Id;
             Replace(Connections, connections);
@@ -341,7 +341,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         try
         {
-            var value = await repository.GetTrafficAsync(linked.Token);
+            var value = await _repository.GetTrafficAsync(linked.Token);
             if (!linked.IsCancellationRequested)
                 Traffic = string.IsNullOrEmpty(value.ProblemCode) ? value : null;
         }
@@ -359,10 +359,10 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     public Func<string?, string?>? FormatPrivilegedHelperProblem { get; init; }
     [RelayCommand(CanExecute = nameof(CanEnableTun))]
     private Task EnableTunAsync() => (SelectedProfile ?? Overview?.ActiveProfile) is { } profile
-        ? QueueAsync(() => repository.EnableTunAsync(profile.Id, _lifetime.Token))
+        ? QueueAsync(() => _repository.EnableTunAsync(profile.Id, _lifetime.Token))
         : Task.CompletedTask;
-    [RelayCommand(CanExecute = nameof(CanTun))] private Task DisableTunAsync() => QueueAsync(() => repository.DisableTunAsync(_lifetime.Token));
-    [RelayCommand(CanExecute = nameof(CanTun))] private Task EmergencyDisableAsync() => QueueAsync(() => repository.EmergencyDisableTunAsync(_lifetime.Token));
+    [RelayCommand(CanExecute = nameof(CanTun))] private Task DisableTunAsync() => QueueAsync(() => _repository.DisableTunAsync(_lifetime.Token));
+    [RelayCommand(CanExecute = nameof(CanTun))] private Task EmergencyDisableAsync() => QueueAsync(() => _repository.EmergencyDisableTunAsync(_lifetime.Token));
     [RelayCommand(CanExecute = nameof(CanToggleTun))]
     private Task ToggleTunAsync() => IsTunEnabled ? DisableTunAsync() : EnableTunAsync();
     [RelayCommand(CanExecute = nameof(CanManage))]
@@ -373,7 +373,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         {
             IsBusy = true;
             var proxyOptions = SystemProxyOptions with { UsePac = SystemProxyOptions.UsePac && IsSystemProxyPacAvailable };
-            await repository.UpdateSettingsAsync(new UpdateProxySettingsRequest(SystemProxyEnabled, AllowLan, DnsEnabled, Ipv6Enabled, UnifiedDelay, LogLevel, MixedPort, AllowInsecureSubscriptionSources, SystemProxyHost, TunSettings, proxyOptions), _lifetime.Token);
+            await _repository.UpdateSettingsAsync(new UpdateProxySettingsRequest(SystemProxyEnabled, AllowLan, DnsEnabled, Ipv6Enabled, UnifiedDelay, LogLevel, MixedPort, AllowInsecureSubscriptionSources, SystemProxyHost, TunSettings, proxyOptions), _lifetime.Token);
             _persistedMixedPort = MixedPort;
             if (requiresRestart)
             {
@@ -399,8 +399,8 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            await repository.PrepareResourcesAsync(_lifetime.Token);
-            RuntimeResources = await repository.GetResourcesAsync(_lifetime.Token);
+            await _repository.PrepareResourcesAsync(_lifetime.Token);
+            RuntimeResources = await _repository.GetResourcesAsync(_lifetime.Token);
             StatusText = Message("proxy.status.geodata_configured");
         }
         catch (Exception exception) { RuntimeResources = null; SetFailureStatus(exception); }
@@ -414,7 +414,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            var profile = await repository.CreateProfileAsync(name, Overview?.EngineId ?? "mihomo", _lifetime.Token);
+            var profile = await _repository.CreateProfileAsync(name, Overview?.EngineId ?? "mihomo", _lifetime.Token);
             Profiles.Add(profile);
             ProfileName = string.Empty;
             StatusText = Message("proxy.status.profile_created", profile.Name);
@@ -429,7 +429,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         try
         {
             IsSubscriptionRefreshActive = true;
-            await QueueAsync(() => repository.RefreshAllSubscriptionsAsync(_lifetime.Token));
+            await QueueAsync(() => _repository.RefreshAllSubscriptionsAsync(_lifetime.Token));
         }
         finally { IsSubscriptionRefreshActive = false; }
     }
@@ -442,7 +442,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            var content = await repository.GetSubscriptionContentAsync(SelectedSubscription.Id, _lifetime.Token);
+            var content = await _repository.GetSubscriptionContentAsync(SelectedSubscription.Id, _lifetime.Token);
             if (_lifetime.IsCancellationRequested) return;
             RuntimeSubscriptionText = content.Content;
             StatusText = Message("proxy.status.runtime_subscriptions_shown");
@@ -457,7 +457,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     {
         if (subscription is null || subscription.IsActive) return;
         SelectedSubscription = subscription;
-        await QueueAsync(() => repository.ActivateSubscriptionAsync(subscription.Id, _lifetime.Token));
+        await QueueAsync(() => _repository.ActivateSubscriptionAsync(subscription.Id, _lifetime.Token));
     }
 
     [RelayCommand(CanExecute = nameof(CanImportSubscription))]
@@ -467,11 +467,11 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         {
             IsBusy = true;
             var downloadRoute = ProxySubscriptionDownloadRoute.Direct;
-            var options = await repository.GetSubscriptionDownloadOptionsAsync(_lifetime.Token);
+            var options = await _repository.GetSubscriptionDownloadOptionsAsync(_lifetime.Token);
             if (options.SystemProxyAvailable && RequestSystemProxySubscriptionDownloadAsync is not null &&
                 await RequestSystemProxySubscriptionDownloadAsync())
                 downloadRoute = ProxySubscriptionDownloadRoute.SystemProxy;
-            var subscription = await repository.ImportSubscriptionAsync(new ImportProxySubscriptionRequest(SubscriptionLink.Trim(), DownloadRoute: downloadRoute), _lifetime.Token);
+            var subscription = await _repository.ImportSubscriptionAsync(new ImportProxySubscriptionRequest(SubscriptionLink.Trim(), DownloadRoute: downloadRoute), _lifetime.Token);
             Subscriptions.Add(subscription);
             SubscriptionLink = string.Empty;
             StatusText = Message("proxy.status.subscription_imported");
@@ -488,7 +488,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            var activated = await repository.ActivateProfileAsync(profile.Id, _lifetime.Token);
+            var activated = await _repository.ActivateProfileAsync(profile.Id, _lifetime.Token);
             Overview = Overview is null ? null : Overview with { ActiveProfile = activated };
             for (var index = 0; index < Profiles.Count; index++) Profiles[index] = Profiles[index] with { IsActive = Profiles[index].Id == activated.Id };
             SelectedProfile = activated;
@@ -506,7 +506,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            await repository.DeleteProfileAsync(profile.Id, _lifetime.Token);
+            await _repository.DeleteProfileAsync(profile.Id, _lifetime.Token);
             Profiles.Remove(profile);
             SelectedProfile = null;
             StatusText = Message("proxy.status.profile_deleted", profile.Name);
@@ -521,7 +521,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            await repository.SelectGroupAsync(SelectedGroup!.Name, SelectedProxy, _lifetime.Token);
+            await _repository.SelectGroupAsync(SelectedGroup!.Name, SelectedProxy, _lifetime.Token);
             SelectedGroup.SetSelected(SelectedProxy);
             StatusText = Message("proxy.status.node_selected", SelectedProxy);
         }
@@ -553,7 +553,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            await repository.SetRoutingModeAsync(mode, _lifetime.Token);
+            await _repository.SetRoutingModeAsync(mode, _lifetime.Token);
             RoutingMode = mode;
             StatusText = Message("proxy.status.routing_updated");
         }
@@ -621,7 +621,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            await repository.CloseConnectionAsync(connection.Id, _lifetime.Token);
+            await _repository.CloseConnectionAsync(connection.Id, _lifetime.Token);
             Connections.Remove(connection);
             SelectedConnection = null;
             OnPropertyChanged(nameof(RunningConnectionCount));
@@ -633,7 +633,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         finally { IsBusy = false; }
     }
 
-    private async Task LifecycleAsync(ProxyLifecycleAction action) => await QueueAsync(() => repository.LifecycleAsync(action, _lifetime.Token));
+    private async Task LifecycleAsync(ProxyLifecycleAction action) => await QueueAsync(() => _repository.LifecycleAsync(action, _lifetime.Token));
     private async Task QueueAsync(Func<Task<ProxyOperationAcceptedDto>> operation)
     {
         try
@@ -651,7 +651,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     {
         while (true)
         {
-            var operation = await repository.GetOperationAsync(operationId, _lifetime.Token);
+            var operation = await _repository.GetOperationAsync(operationId, _lifetime.Token);
             if (operation is null) { StatusText = Message("proxy.status.operation_unavailable"); return; }
             StatusText = FormatOperation(operation);
             if (operation.State is ProxyOperationState.Succeeded or ProxyOperationState.Failed or ProxyOperationState.Cancelled or ProxyOperationState.Interrupted)
@@ -840,7 +840,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     }
     private async Task LoadLogsAsync()
     {
-        try { Replace(Logs, await repository.ListLogsAsync(cancellationToken: _lifetime.Token)); }
+        try { Replace(Logs, await _repository.ListLogsAsync(cancellationToken: _lifetime.Token)); }
         catch (ProxyRequestException) { }
         catch (HttpRequestException) { }
     }
@@ -976,7 +976,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         await concurrency.WaitAsync();
         try
         {
-            var delay = await repository.TestProxyDelayAsync(node.GroupName, node.Name, new TestProxyDelayRequest(target), _lifetime.Token);
+            var delay = await _repository.TestProxyDelayAsync(node.GroupName, node.Name, new TestProxyDelayRequest(target), _lifetime.Token);
             node.SetDelay(delay.DelayMilliseconds, delay.TimedOut);
         }
         catch { node.SetDelay(null, true); }

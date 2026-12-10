@@ -69,7 +69,7 @@ internal static class ModuleReleaseDirectoryChecks
             var observedFiles = Directory.GetFiles(root, "*", SearchOption.AllDirectories)
                 .Where(path => Path.GetFileName(path) != "host.lock").ToArray();
             var hashes = observedFiles.ToDictionary(p => p, p => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p))));
-            var first = (await client.GetFromJsonAsync<ServerModuleReleasePageDto>(Route(query: "&limit=2"), RelaxKonOSJsonOptions.Default))!;
+            var first = (await client.GetFromJsonAsync<ServerModuleReleasePageDto>(Route(query: "&limit=2"), RelaxKonOsJsonOptions.Default))!;
             check(first.ServiceId == serviceId && first.SourceId == "official" && first.ModuleId == ServerModules.FirewallId
                 && first.CatalogSequence == 1 && first.PayloadSha256 == Convert.ToHexStringLower(SHA256.HashData(payload))
                 && first.ObservationScope == "signed-catalog" && first.HostRid == rid && first.HostApiVersion == "1.0.0",
@@ -82,7 +82,7 @@ internal static class ModuleReleaseDirectoryChecks
             check(first.Items[0].TrustState == "revoked" && first.Items[0].BlockedBy.Any(b => b.ProblemCode == "module-package-release-revoked")
                 && !first.Items[1].RidCompatible && first.Items[1].BlockedBy.Any(b => b.ProblemCode == "module-package-rid-mismatch"),
                 "module releases expose revoked and foreign RID entries with explicit distinct blockers");
-            var second = (await client.GetFromJsonAsync<ServerModuleReleasePageDto>(Route(query: "&offset=2&limit=2&expectedCatalogRevision=" + first.CatalogRevision), RelaxKonOSJsonOptions.Default))!;
+            var second = (await client.GetFromJsonAsync<ServerModuleReleasePageDto>(Route(query: "&offset=2&limit=2&expectedCatalogRevision=" + first.CatalogRevision), RelaxKonOsJsonOptions.Default))!;
             check(second.NextOffset is null && second.CatalogRevision == first.CatalogRevision && second.Items[0].ReleaseId == "release-2"
                 && second.Items[0].TrustState == "catalog-verified" && second.Items[0].RidCompatible && second.Items[0].HostApiCompatible,
                 "module releases continuation pins exact catalog revision and exposes compatible signed metadata");
@@ -99,7 +99,7 @@ internal static class ModuleReleaseDirectoryChecks
                 && (await client.GetAsync(Route(sourceId: "unknown"))).StatusCode == HttpStatusCode.NotFound
                 && (await client.GetAsync(Route(moduleId: "unauthorized.module"))).StatusCode == HttpStatusCode.NotFound,
                 "module releases accept only configured sources and Host authorized module identities");
-            var empty = (await client.GetFromJsonAsync<ServerModuleReleasePageDto>(Route(moduleId: "relaxkonos.future"), RelaxKonOSJsonOptions.Default))!;
+            var empty = (await client.GetFromJsonAsync<ServerModuleReleasePageDto>(Route(moduleId: "relaxkonos.future"), RelaxKonOsJsonOptions.Default))!;
             check(empty.Items.Count == 0 && !empty.PackageActionsSupported && empty.BlockedBy.Any(b => b.ProblemCode == "module-package-installer-api-unavailable"),
                 "module releases distinguish an authorized empty directory from an installed module");
             builder.Configuration["ModulePackages:Sources:official:Revision"] = "2";

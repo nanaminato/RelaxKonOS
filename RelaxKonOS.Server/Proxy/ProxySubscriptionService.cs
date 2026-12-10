@@ -185,18 +185,18 @@ public sealed class ProxySubscriptionDownloader(
 /// <summary>Owns subscription connections for one request or queued operation.</summary>
 internal sealed class ProxySubscriptionHttpClientFactory : IHttpClientFactory, IDisposable
 {
-    private readonly Dictionary<string, SocketsHttpHandler> handlers = new(StringComparer.Ordinal);
-    private bool disposed;
+    private readonly Dictionary<string, SocketsHttpHandler> _handlers = new(StringComparer.Ordinal);
+    private bool _disposed;
 
     public HttpClient CreateClient(string name)
     {
-        lock (handlers)
+        lock (_handlers)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            if (!handlers.TryGetValue(name, out var handler))
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_handlers.TryGetValue(name, out var handler))
             {
                 handler = CreateHandler(name);
-                handlers.Add(name, handler);
+                _handlers.Add(name, handler);
             }
             return new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(30) };
         }
@@ -228,12 +228,12 @@ internal sealed class ProxySubscriptionHttpClientFactory : IHttpClientFactory, I
 
     public void Dispose()
     {
-        lock (handlers)
+        lock (_handlers)
         {
-            if (disposed) return;
-            disposed = true;
-            foreach (var handler in handlers.Values) handler.Dispose();
-            handlers.Clear();
+            if (_disposed) return;
+            _disposed = true;
+            foreach (var handler in _handlers.Values) handler.Dispose();
+            _handlers.Clear();
         }
     }
 }

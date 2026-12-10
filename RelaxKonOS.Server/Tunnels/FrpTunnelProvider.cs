@@ -42,7 +42,7 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
     public async Task<IReadOnlyList<TunnelDefinitionDto>> ListAsync(string userId, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
         if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
         {
             foreach (var id in await db.TunnelServerProfiles.AsNoTracking().Where(x => x.UserId == userId && x.RuntimeMode == TunnelRuntimeMode.Managed).Select(x => x.Id).ToListAsync(ct))
@@ -77,7 +77,7 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
             var secrets = scope.ServiceProvider.GetRequiredService<ISecretStore>();
             var profile = await db.TunnelServerProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == profileId && x.UserId == userId, ct);
             if (profile is null) return new TunnelOperationResultDto(false, TunnelConnectionState.Unknown, "tunnel.profile_not_found");
@@ -153,7 +153,7 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
             var profile = await db.TunnelServerProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == profileId && x.UserId == userId, ct);
             if (profile is null) return new TunnelOperationResultDto(false, TunnelConnectionState.Unknown, "tunnel.profile_not_found");
             if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && profile.RuntimeMode == TunnelRuntimeMode.Managed)
@@ -174,7 +174,7 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
         if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
         {
             await using var scope = scopes.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
             foreach (var id in await db.TunnelServerProfiles.AsNoTracking().Where(x => x.RuntimeMode == TunnelRuntimeMode.Managed).Select(x => x.Id).ToListAsync(ct))
             {
                 var result = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frpc, ManagedRuntimeAction.Stop, ProfileId: id), ct);
@@ -198,7 +198,7 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
     public async Task<IReadOnlyList<TunnelLogEntryDto>?> GetLogsAsync(Guid profileId, string userId, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
         if (!await db.TunnelServerProfiles.AsNoTracking().AnyAsync(x => x.Id == profileId && x.UserId == userId, ct)) return null;
         if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && await db.TunnelServerProfiles.AsNoTracking().AnyAsync(x => x.Id == profileId && x.RuntimeMode == TunnelRuntimeMode.Managed, ct))
         {
@@ -258,7 +258,7 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
         finally { managed.Process.Dispose(); }
     }
     private static TunnelDefinitionDto ToDto(RelaxKonOS.Server.Domain.TunnelDefinition x) => new(x.Id, x.ServerProfileId, x.Name, x.ProviderId, x.Protocol, x.LocalHost, x.LocalPort, x.RemotePort, x.Domain, x.Enabled, x.Encryption, x.Compression, x.Revision, x.CreatedAt, x.UpdatedAt);
-    private async Task<TunnelOperationResultDto> CompleteAsync(RelaxKonOSDbContext db, Guid profileId, string userId, TunnelOperationResultDto result, CancellationToken ct)
+    private async Task<TunnelOperationResultDto> CompleteAsync(RelaxKonOsDbContext db, Guid profileId, string userId, TunnelOperationResultDto result, CancellationToken ct)
     {
         var snapshot = new RuntimeSnapshot(result.State, result.ProblemCode);
         _states.AddOrUpdate(

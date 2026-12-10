@@ -67,18 +67,18 @@ internal static class ModuleRecoveryHostChecks
             check((await client.GetAsync(ServerApiRoutes.Modules)).StatusCode == HttpStatusCode.Unauthorized,
                 "recovery inventory retains authentication requirement");
             client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Observer);
-            var facts = (await client.GetFromJsonAsync<ServerModuleDto[]>(ServerApiRoutes.Modules, RelaxKonOSJsonOptions.Default))!;
+            var facts = (await client.GetFromJsonAsync<ServerModuleDto[]>(ServerApiRoutes.Modules, RelaxKonOsJsonOptions.Default))!;
             var knownIds = ServerModules.Create(new ConfigurationBuilder().Build()).KnownModuleIds;
             check(facts.Select(module => module.Id).ToHashSet(StringComparer.Ordinal).SetEquals(knownIds) && facts.All(module => !module.EffectiveEnabled && module.ServiceId == serviceId
                 && module.RecoveryState == "host-recovery" && module.OrphanedWork.Count > 0 && module.EffectiveRevision != module.DesiredRevision),
                 "recovery facts retain stable Server identity and desired intent while effective modules and work stay unverified");
             var request = new ServerModulePlanRequest(serviceId, ServerModuleAction.Enable, facts.Select(module => module.Id).ToArray(),
                 facts.Select(module => module.Id).ToArray(), store.Revision, "recovery-all");
-            check((await client.PostAsJsonAsync(ServerModuleManagementRoutes.Plans, request, RelaxKonOSJsonOptions.Default)).StatusCode == HttpStatusCode.Forbidden,
+            check((await client.PostAsJsonAsync(ServerModuleManagementRoutes.Plans, request, RelaxKonOsJsonOptions.Default)).StatusCode == HttpStatusCode.Forbidden,
                 "recovery writes still require the existing controller role");
             client.DefaultRequestHeaders.Remove("test-user"); client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
-            facts = (await client.GetFromJsonAsync<ServerModuleDto[]>(ServerApiRoutes.Modules, RelaxKonOSJsonOptions.Default))!;
-            var host = (await client.GetFromJsonAsync<ServerCapabilitiesDto>(ServerApiRoutes.Capabilities, RelaxKonOSJsonOptions.Default))!;
+            facts = (await client.GetFromJsonAsync<ServerModuleDto[]>(ServerApiRoutes.Modules, RelaxKonOsJsonOptions.Default))!;
+            var host = (await client.GetFromJsonAsync<ServerCapabilitiesDto>(ServerApiRoutes.Capabilities, RelaxKonOsJsonOptions.Default))!;
             check(host.Limitations.Contains("module-recovery-mode") && !host.Capabilities.Files && !host.Capabilities.Guardian
                 && !host.Capabilities.Docker && !host.Capabilities.PrivilegedOperations,
                 "recovery capabilities do not advertise omitted Core or module business routes");
@@ -97,13 +97,13 @@ internal static class ModuleRecoveryHostChecks
             try { store.VerifyStartup(store.DesiredIds); throw new Exception("Recovery verified as normal startup"); }
             catch (ModuleManagementException exception) when (exception.Code == "module-recovery-mode")
             { check(true, "recovery process cannot verify desired intent as a healthy effective set"); }
-            var response = await client.PostAsJsonAsync(ServerModuleManagementRoutes.Plans, request, RelaxKonOSJsonOptions.Default);
+            var response = await client.PostAsJsonAsync(ServerModuleManagementRoutes.Plans, request, RelaxKonOsJsonOptions.Default);
             response.EnsureSuccessStatusCode();
-            var plan = (await response.Content.ReadFromJsonAsync<ServerModulePlanDto>(RelaxKonOSJsonOptions.Default))!;
+            var plan = (await response.Content.ReadFromJsonAsync<ServerModulePlanDto>(RelaxKonOsJsonOptions.Default))!;
             check(plan.BlockedBy.Count == 0 && plan.RestartRequired, "recovery freezes the exact full compiled target and requires a normal restart");
             var applied = await client.PostAsync(ServerModuleManagementRoutes.Apply.Replace("{planId:guid}", plan.PlanId.ToString()), null);
             applied.EnsureSuccessStatusCode();
-            var operation = (await applied.Content.ReadFromJsonAsync<ServerModuleOperationDto>(RelaxKonOSJsonOptions.Default))!;
+            var operation = (await applied.Content.ReadFromJsonAsync<ServerModuleOperationDto>(RelaxKonOsJsonOptions.Default))!;
             check(operation.State == ServerModuleOperationState.AwaitingRestart && operation.EnabledModuleIds.ToHashSet(StringComparer.Ordinal).SetEquals(knownIds),
                 "authenticated recovery apply persists the normal ledger receipt without claiming completion");
             await app.StopAsync();

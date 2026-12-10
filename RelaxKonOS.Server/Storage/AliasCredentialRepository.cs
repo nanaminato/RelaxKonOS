@@ -12,7 +12,7 @@ public interface IAliasCredentialRepository
     bool Commit(AliasCredential credential, long expectedRevision, User user, long expectedSecurityVersion, AuthenticationSecurityEvent audit);
 }
 
-public sealed class SqliteAliasCredentialRepository(RelaxKonOSDbContext db) : IAliasCredentialRepository
+public sealed class SqliteAliasCredentialRepository(RelaxKonOsDbContext db) : IAliasCredentialRepository
 {
     public bool IsPersistent => true;
     public AliasCredential? Find(Guid userId) => db.Set<AliasCredential>().AsNoTracking().SingleOrDefault(x => x.UserId == userId);

@@ -170,7 +170,7 @@ internal static partial class JointDeploymentAcceptance
             {
                 ModuleManagement = new { Authority = "managed", DefaultDisabledModules = useTunnelWindow ? new[] { moduleId } : [] },
                 ModulePackages = new { Sources = new Dictionary<string, ModulePackageTrustPolicy> { ["official"] = policy } },
-            }, RelaxKonOSJsonOptions.Default))).Build();
+            }, RelaxKonOsJsonOptions.Default))).Build();
             string serviceId;
             using (var manager = new ModuleManagementStore(config, serverRoot)) serviceId = manager.ServiceId;
             using (var catalogs = new ModulePackageCatalogStore(serverRoot, serviceId))
@@ -615,7 +615,7 @@ internal static partial class JointDeploymentAcceptance
                 var enabledReceipt = await enabledManagement.OperationAsync(enableReceipt.OperationId);
                 using var restoredClient = new HttpClient { BaseAddress = new Uri(host.Url) };
                 restoredClient.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
-                var restoredProfiles = await restoredClient.GetFromJsonAsync<TunnelServerProfileDto[]>(TunnelApiRoutes.Profiles, RelaxKonOSJsonOptions.Default);
+                var restoredProfiles = await restoredClient.GetFromJsonAsync<TunnelServerProfileDto[]>(TunnelApiRoutes.Profiles, RelaxKonOsJsonOptions.Default);
                 Require(enabledInventory.Single(module => module.Id == moduleId).EffectiveEnabled
                     && enabledReceipt.State == ServerModuleOperationState.Succeeded
                     && restoredProfiles?.Any(profile => profile.Name == "edge") == true

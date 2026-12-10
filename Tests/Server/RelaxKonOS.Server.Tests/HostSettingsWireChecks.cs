@@ -25,7 +25,7 @@ internal static class HostSettingsWireChecks
         var coordinator = new SettingsOperationCoordinator(journal,provider,grants);
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders(); builder.WebHost.UseUrls("http://127.0.0.1:0"); builder.Services.AddAuthorization();
-        builder.Services.ConfigureHttpJsonOptions(o => { foreach(var c in RelaxKonOSJsonOptions.Default.Converters) o.SerializerOptions.Converters.Add(c); });
+        builder.Services.ConfigureHttpJsonOptions(o => { foreach(var c in RelaxKonOsJsonOptions.Default.Converters) o.SerializerOptions.Converters.Add(c); });
         builder.Services.AddSingleton<IHostTimeService>(provider);
         builder.Services.AddSingleton<IHostElevationSessionStore>(grants);
         builder.Services.AddSingleton(coordinator);
@@ -84,7 +84,7 @@ internal static class HostSettingsWireChecks
         Check(lateEnv.RootElement.GetProperty("state").GetString()=="failed", "Delayed environment apply cannot access a real provider after expiry closure.");
         Console.WriteLine("Host settings wire checks passed: production routes, camelCase enums, typed problemCode, required nullable fields, elevation before write, same-plan no replay. Controlled provider only.");
     }
-    private static StringContent Body<T>(T value) => new(JsonSerializer.Serialize(value,RelaxKonOSJsonOptions.Default),System.Text.Encoding.UTF8,"application/json");
+    private static StringContent Body<T>(T value) => new(JsonSerializer.Serialize(value,RelaxKonOsJsonOptions.Default),System.Text.Encoding.UTF8,"application/json");
     private static void Check(bool value,string message) { if(!value) throw new InvalidOperationException(message); }
     private sealed class TimeProvider : IHostTimeService
     {

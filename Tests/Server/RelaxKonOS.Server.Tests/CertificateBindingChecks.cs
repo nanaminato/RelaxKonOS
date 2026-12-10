@@ -231,7 +231,7 @@ internal static class CertificateBindingChecks
         using var accepted = await Submit();
         TestAssert.Assert(responseLeases.Acquired == 1, "The accepted certificate response must acquire a response lease.");
         TestAssert.Assert(accepted.StatusCode == HttpStatusCode.Accepted,  $"Authorized HTTPS replacement returned {accepted.StatusCode}: {await accepted.Content.ReadAsStringAsync()}");
-        var operation = JsonSerializer.Deserialize<CertificateOperationDto>(await accepted.Content.ReadAsStringAsync(), RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)!;
+        var operation = JsonSerializer.Deserialize<CertificateOperationDto>(await accepted.Content.ReadAsStringAsync(), RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default)!;
         TestAssert.Assert((await TestOperations.WaitForCertificateOperationAsync(ledger, operation.OperationId)).State == CertificateOperationState.Succeeded,
             "Authorized HTTPS replacement did not complete.");
         elevations.Grant(principal, HostElevationCapability.CertificateReplaceServerHttps, $"certificates/{id:D}/server-https", false, "test");
@@ -257,7 +257,7 @@ internal static class CertificateBindingChecks
         using (var retry = await Submit())
         {
             var replay = JsonSerializer.Deserialize<CertificateOperationDto>(await retry.Content.ReadAsStringAsync(),
-                RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default);
+                RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default);
             TestAssert.Assert(retry.StatusCode == HttpStatusCode.Accepted && replay?.OperationId == operation.OperationId
                 && replay.State == CertificateOperationState.Succeeded, "Retry must return the original terminal certificate operation.");
         }
@@ -265,7 +265,7 @@ internal static class CertificateBindingChecks
         using (var observed = await http.GetAsync(CertificateApiRoutes.ObserveOrder.Replace("{operationId}", operation.OperationId.ToString("D"))))
         {
             var observation = JsonSerializer.Deserialize<CertificateOrderObservationDto>(await observed.Content.ReadAsStringAsync(),
-                RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default);
+                RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default);
             TestAssert.Assert(observed.StatusCode == HttpStatusCode.OK && observed.Headers.CacheControl?.NoStore == true
                 && observation?.Operation.OperationId == operation.OperationId && observation.RemoteStatus == "identity-unavailable",
                 "Order observation must return the original receipt with no cache or guessed CA identity.");
@@ -328,7 +328,7 @@ internal static class CertificateBindingChecks
             {
                 using var response = await pending;
                 var observation = JsonSerializer.Deserialize<CertificateOrderObservationDto>(await response.Content.ReadAsStringAsync(),
-                    RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default);
+                    RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default);
                 TestAssert.Assert(response.StatusCode == HttpStatusCode.OK && response.Headers.CacheControl?.NoStore == true
                     && observation == new CertificateOrderObservationDto(originalReceipt, "valid"), "Observation changed the original receipt.");
             }
@@ -361,7 +361,7 @@ internal static class CertificateBindingChecks
             var response = await result.Content.ReadAsStringAsync();
             if (action == "delete") {
                 TestAssert.Assert(result.StatusCode == HttpStatusCode.Accepted, "Authorized deletion required an administrator Server process.");
-                var deletion = JsonSerializer.Deserialize<CertificateOperationDto>(response, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)!;
+                var deletion = JsonSerializer.Deserialize<CertificateOperationDto>(response, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default)!;
                 TestAssert.Assert((await TestOperations.WaitForCertificateOperationAsync(ledger, deletion.OperationId)).State == CertificateOperationState.Succeeded, "Authorized deletion did not finish.");
             } else TestAssert.Assert(result.StatusCode == HttpStatusCode.Conflict && response.Contains(problem), $"Authorized {action} did not reach domain validation: {response}");
         }

@@ -189,16 +189,16 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
     public IEnumerable<ComponentTreeNode> BatchComponents => _componentRoots.SelectMany(root => root.DescendantsAndSelf())
         .Where(node => node.ComponentId is { } id && ComponentCatalog.Find(id)?.Integration == ComponentIntegration.Batch);
     public IEnumerable<ComponentTreeNode> TaskWorkloads => _workloadRoots;
-    [ObservableProperty] private ComponentTreeNode? taskWorkload;
+    [ObservableProperty] private ComponentTreeNode? _taskWorkload;
     public bool CanCloseTaskDialog => !IsTaskBusy && !IsInspecting;
     public Func<Task>? ShowTasksDialogAsync { get; set; }
     [RelayCommand] private Task OpenTasksAsync() => ShowTasksDialogAsync?.Invoke() ?? Task.CompletedTask;
     [RelayCommand] private void AddTaskWorkload() { if (TaskWorkload is { } node) SelectTreeNode(node, true); }
     public ObservableCollection<ComponentTreeNode> VisibleRoots { get; } = [];
-    [ObservableProperty] private ComponentCenterNavigationItem? selectedNavigation;
-    [ObservableProperty] private ComponentTreeNode? selectedNode;
-    [ObservableProperty] private string search = "";
-    [ObservableProperty] private bool? connectionAvailable;
+    [ObservableProperty] private ComponentCenterNavigationItem? _selectedNavigation;
+    [ObservableProperty] private ComponentTreeNode? _selectedNode;
+    [ObservableProperty] private string _search = "";
+    [ObservableProperty] private bool? _connectionAvailable;
     public LocalizedStatus ConnectionText => LocalizedStatus.Key(ConnectionAvailable switch
     { true => "component_center.connected", false => "component_center.disconnected", _ => "component_center.connection_unknown" });
     partial void OnConnectionAvailableChanged(bool? value) => OnPropertyChanged(nameof(ConnectionText));
@@ -343,8 +343,8 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
     public bool ShowDraftPanel => HasDrafts;
     /// <summary>The freeze-plan card only applies to the selected batch component, never to another row.</summary>
     public bool ShowBatchPlanPanel => HasDrafts;
-    [ObservableProperty] private bool isObservingHost;
-    [ObservableProperty] private LocalizedStatus hostObservationNotice = LocalizedStatus.Literal("");
+    [ObservableProperty] private bool _isObservingHost;
+    [ObservableProperty] private LocalizedStatus _hostObservationNotice = LocalizedStatus.Literal("");
     public ComponentHostObservation? HostObservation => SelectedDefinition?.ComponentId is { } id
         ? _hostObservations.GetValueOrDefault(id) : null;
     public bool HasHostObservation => HostObservation is not null;
@@ -403,7 +403,7 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
         ? "component_center.persistence_failed" : "component_center.persistence_hint");
     public bool CanPreview => HasDrafts && !IsTaskBusy && !IsInspecting && !Runtime.IsBusy && Runtime.CanManage && !Runtime.IsInvalidated && Runtime.Installation is not null;
     public LocalizedStatus DraftSummary => LocalizedStatus.Format("component_center.pending", Drafts.Count);
-    [ObservableProperty] private LocalizedStatus notice = LocalizedStatus.Literal("");
+    [ObservableProperty] private LocalizedStatus _notice = LocalizedStatus.Literal("");
 
     public ComponentCenterViewModel(ProxyServerRuntimeViewModel runtime, ComponentDraftStore store, string server, Guid actor,
         ITaskPlanPreviewClient? previews = null, ITaskExecutionClient? execution = null, ComponentTaskReferenceStore? references = null,
@@ -671,7 +671,7 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
     [RelayCommand] private void SelectWorkload() { if (SelectedNode is { } node) SelectTreeNode(node, true); }
     /// <summary>Reads all supported components without preparing plans or selecting tree rows.</summary>
     [RelayCommand] private Task RefreshAsync() => RefreshComponentStatesAsync();
-    [ObservableProperty] private bool isRefreshingComponents;
+    [ObservableProperty] private bool _isRefreshingComponents;
     public async Task RefreshComponentStatesAsync()
     {
         if (IsRefreshingComponents || !Runtime.CanRead || Runtime.IsInvalidated || _inspectionLifetime.IsCancellationRequested) return;

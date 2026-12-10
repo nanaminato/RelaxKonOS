@@ -13,7 +13,7 @@ namespace RelaxKonOS.Server.Certificate;
 /// <summary>ACME v2 adapter. Anvil types are confined here so the manager and API remain SDK-independent.</summary>
 public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) : IAcmeService, IAcmeRenewalInfoProvider, IDisposable
 {
-    private HttpClient? ownedAccountClient;
+    private HttpClient? _ownedAccountClient;
 
     public async Task RevokeAsync(X509Certificate2 certificate, string contactEmail, CancellationToken cancellationToken)
     {
@@ -330,9 +330,9 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
     }
 
     private IAcmeHttpClient CreateHttpClient(Uri uri) => new AcmeHttpClient(uri, ports.CreateHttpClient is { } create
-        ? create(uri) : ownedAccountClient ??= new HttpClient(ports.AccountTransport, disposeHandler: false));
+        ? create(uri) : _ownedAccountClient ??= new HttpClient(ports.AccountTransport, disposeHandler: false));
 
-    public void Dispose() => ownedAccountClient?.Dispose();
+    public void Dispose() => _ownedAccountClient?.Dispose();
 
     private string AccountKeyPath(Uri directoryUri)
     {

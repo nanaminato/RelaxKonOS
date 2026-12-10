@@ -106,7 +106,7 @@ internal static partial class JointDeploymentAcceptance
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
             throw new InvalidOperationException("Provide the dedicated fixture login.");
         using var loginHttp = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
-        var auth = new AuthSession(new RelaxKonOSClient(loginHttp), null!, null!);
+        var auth = new AuthSession(new RelaxKonOsClient(loginHttp), null!, null!);
         var platform = OperatingSystem.IsWindows() ? ClientPlatformKind.Windows : ClientPlatformKind.Linux;
         await auth.LoginAsync(ServerConnectionIdentityRules.Direct(server.AbsoluteUri),
             new(username, password, platform, moduleId + "-joint-acceptance", "0.3.0"), false, false);
@@ -407,28 +407,28 @@ internal static partial class JointDeploymentAcceptance
         var ct = timeout.Token;
         using var elevation = await http.PostAsJsonAsync(new Uri(new Uri(auth.EffectiveBaseUrl!), PrivilegedApiRoutes.Elevation),
             new HostElevationRequest(HostElevationCapability.CertificateCreateSelfSigned, "certificates/self-signed", password, username),
-            RelaxKonOSJsonOptions.Default, ct);
+            RelaxKonOsJsonOptions.Default, ct);
         Require(elevation.IsSuccessStatusCode, $"the fixture account authorizes self-signed certificate creation: {elevation.StatusCode}");
         using var issue = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(auth.EffectiveBaseUrl!), CertificateApiRoutes.SelfSigned))
         {
-            Content = JsonContent.Create(new CreateSelfSignedCertificateRequest([hostname], ValidityDays: 1), options: RelaxKonOSJsonOptions.Default),
+            Content = JsonContent.Create(new CreateSelfSignedCertificateRequest([hostname], ValidityDays: 1), options: RelaxKonOsJsonOptions.Default),
         };
         issue.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
         using var issued = await http.SendAsync(issue, ct);
         issued.EnsureSuccessStatusCode();
-        var certificate = (await issued.Content.ReadFromJsonAsync<CertificateOperationDto>(RelaxKonOSJsonOptions.Default, ct))!;
+        var certificate = (await issued.Content.ReadFromJsonAsync<CertificateOperationDto>(RelaxKonOsJsonOptions.Default, ct))!;
         while (certificate.State is CertificateOperationState.Queued or CertificateOperationState.Running)
         {
             await Task.Delay(100, ct);
             var path = CertificateApiRoutes.Operations.Replace("{operationId}", certificate.OperationId.ToString("D"));
             certificate = (await http.GetFromJsonAsync<CertificateOperationDto>(new Uri(new Uri(auth.EffectiveBaseUrl!), path),
-                RelaxKonOSJsonOptions.Default, ct))!;
+                RelaxKonOsJsonOptions.Default, ct))!;
         }
         Require(certificate is { State: CertificateOperationState.Succeeded, CertificateId: not null },
             $"the production Certificates endpoint creates a TLS fixture: {certificate.ProblemCode}");
         var certificatePath = CertificateApiRoutes.ById.Replace("{id}", certificate.CertificateId!.Value.ToString("D"));
         var expectedCertificate = await http.GetFromJsonAsync<CertificateDto>(new Uri(new Uri(auth.EffectiveBaseUrl!), certificatePath),
-            RelaxKonOSJsonOptions.Default, ct);
+            RelaxKonOsJsonOptions.Default, ct);
         Require(expectedCertificate?.FingerprintSha256 is { Length: > 0 }, "the certificate API reports the expected TLS fingerprint");
         var expectedFingerprint = expectedCertificate!.FingerprintSha256!.Replace(":", "", StringComparison.Ordinal);
         using var reservation = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);

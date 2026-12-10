@@ -76,8 +76,8 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
     internal const string DirectTrackedHostPending = "runtime.direct_tracked_host_pending";
     internal const string DirectCompensationPending = "runtime.direct_compensation_pending";
     public SemaphoreSlim Gate { get; } = new(1, 1);
-    private readonly IDataProtector protector = protection.CreateProtector("RelaxKonOS.Mihomo.Publication.v1");
-    private readonly IDataProtector scheduleProtector = protection.CreateProtector("RelaxKonOS.Mihomo.PublicationSchedule.v1");
+    private readonly IDataProtector _protector = protection.CreateProtector("RelaxKonOS.Mihomo.Publication.v1");
+    private readonly IDataProtector _scheduleProtector = protection.CreateProtector("RelaxKonOS.Mihomo.PublicationSchedule.v1");
     private string StatePath => Path.Combine(paths.GetStateDirectory(), "mihomo-publication.protected");
     private const int MaximumBytes = 32 * 1024 * 1024;
 
@@ -308,7 +308,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
         var bytes = new byte[checked((int)input.Length)]; await input.ReadExactlyAsync(bytes, ct);
         try
         {
-            var plain = protector.Unprotect(bytes);
+            var plain = _protector.Unprotect(bytes);
             try
             {
                 var state = RuntimeJson.Read<MihomoPublicationState>(plain);
@@ -338,7 +338,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
                 var count = await index.ReadAtLeastAsync(protectedIndex, protectedIndex.Length, false, ct);
                 if (count < protectedIndex.Length)
                 {
-                    var bytes = scheduleProtector.Unprotect(protectedIndex[..count]);
+                    var bytes = _scheduleProtector.Unprotect(protectedIndex[..count]);
                     if (bytes.Length == 48 && bytes.AsSpan(0, 32).SequenceEqual(digest))
                     {
                         var operation = new Guid(bytes.AsSpan(32));
@@ -364,7 +364,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
             var bytes = new byte[48];
             digest.CopyTo(bytes, 0);
             (pending ?? Guid.Empty).TryWriteBytes(bytes.AsSpan(32));
-            await SaveAtomicAsync(StatePath + ".schedule", scheduleProtector.Protect(bytes), ct);
+            await SaveAtomicAsync(StatePath + ".schedule", _scheduleProtector.Protect(bytes), ct);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or RuntimePolicyException) { }
     }
@@ -501,7 +501,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
         var plain = RuntimeJson.Serialize(state);
         try
         {
-            var bytes = protector.Protect(plain);
+            var bytes = _protector.Protect(plain);
             if (bytes.Length > MaximumBytes) throw new RuntimePolicyException("runtime.publication_state_invalid");
             await TrySaveScheduleAsync(SHA256.HashData(bytes), state.Pending?.OperationId ?? state.DirectReload?.OperationId, ct);
             await SaveAtomicAsync(StatePath, bytes, ct);

@@ -7,12 +7,12 @@ namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 
 public sealed partial class AliasOperationDialogViewModel(string operation, AliasConfigurationDto configuration, Action<object?> close) : ObservableObject
 {
-    [ObservableProperty] private string alias = configuration.Alias ?? "";
-    [ObservableProperty] private string newPassword = "";
-    [ObservableProperty] private string confirmation = "";
-    [ObservableProperty] private string currentPassword = "";
-    [ObservableProperty] private bool useSystemPassword;
-    [ObservableProperty] private string error = "";
+    [ObservableProperty] private string _alias = configuration.Alias ?? "";
+    [ObservableProperty] private string _newPassword = "";
+    [ObservableProperty] private string _confirmation = "";
+    [ObservableProperty] private string _currentPassword = "";
+    [ObservableProperty] private bool _useSystemPassword;
+    [ObservableProperty] private string _error = "";
     public bool ShowAlias => operation is "create" or "rename";
     public bool ShowNewPassword => operation is "create" or "password";
     public bool CanChooseMethod => operation is "rename" or "password" && configuration.SystemLoginEnabled;

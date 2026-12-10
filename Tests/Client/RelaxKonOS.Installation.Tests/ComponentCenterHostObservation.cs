@@ -48,7 +48,7 @@ internal static class ComponentCenterHostObservation
         {
             if (output is null) return;
             var path = Path.Combine(output, "observation.json");
-            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new { state, checks, records }, RelaxKonOSJsonOptions.Default));
+            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new { state, checks, records }, RelaxKonOsJsonOptions.Default));
             File.Move(path + ".tmp", path, overwrite: true);
         }
         try
@@ -73,10 +73,10 @@ internal static class ComponentCenterHostObservation
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
             using var response = await http.PostAsJsonAsync(new Uri(options.Server, AuthApiRoutes.Login.TrimStart('/')),
                 new LoginRequest(options.Username, password, OperatingSystem.IsWindows() ? ClientPlatformKind.Windows : ClientPlatformKind.Linux,
-                    "Component Center persisted observation", "component-center-observation"), RelaxKonOSJsonOptions.Default, deadline.Token);
+                    "Component Center persisted observation", "component-center-observation"), RelaxKonOsJsonOptions.Default, deadline.Token);
             password = null; transport.AllowLogin = false;
             Check(response.IsSuccessStatusCode, "new production HTTPS login accepted");
-            var login = await response.Content.ReadFromJsonAsync<LoginResponse>(RelaxKonOSJsonOptions.Default, deadline.Token)
+            var login = await response.Content.ReadFromJsonAsync<LoginResponse>(RelaxKonOsJsonOptions.Default, deadline.Token)
                 ?? throw new InvalidDataException("acceptance.login_invalid");
             Check(login.Server.Host?.Mode == ServerMode.System, "target remains a System host");
             var session = DispatchProxy.Create<IAuthSession, HostAcceptanceSession>();
@@ -120,7 +120,7 @@ internal static class ComponentCenterHostObservation
                 && MatchesFinalInstallation(installation, saved, completed.Values.Max(item => item.GetProperty("stateRevision").GetInt64())),
                 "fresh final facts match original host and installation and remain removed with no retained data or pending operation");
             Check(transport.RejectedWrites == 0 && transport.Reads >= 7, "transport allowed only login and GET; no approval, advance, recovery or install was sent");
-            File.WriteAllText(Path.Combine(output, "final-installation.json"), JsonSerializer.Serialize(installation, RelaxKonOSJsonOptions.Default));
+            File.WriteAllText(Path.Combine(output, "final-installation.json"), JsonSerializer.Serialize(installation, RelaxKonOsJsonOptions.Default));
             Save("passed"); Console.WriteLine("Host observation evidence: " + output); return 0;
         }
         catch

@@ -34,7 +34,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         // the user's icon visibility preference. Hiding the surface also prevents click-through.
         desktop.Bind(Visual.IsVisibleProperty, new Binding("!" + nameof(vm.IsStartOpen)));
         layout.Compose(MacosMenuBar(vm), desktop, MacosDock(vm), MacosLaunchpad(vm));
-        _root.Children.Add(layout);
+        Root.Children.Add(layout);
     }
 
     /// <summary>macOS-style desktop actions keep view options and background changes prominent.</summary>

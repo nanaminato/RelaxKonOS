@@ -111,12 +111,12 @@ public sealed partial class ExplorerViewModel
             {
                 if (directory is not null && await NavigateToAsyncCore(directory)) return;
             }
-            catch (Exception e) when (e is RelaxKonOSAuthException or HttpRequestException or IOException) { }
+            catch (Exception e) when (e is RelaxKonOsAuthException or HttpRequestException or IOException) { }
             try
             {
                 if (await NavigateToAsyncCore(Nodes.FirstOrDefault(n => n.IconKind == TreeNodeIconKind.Home)?.Path)) return;
             }
-            catch (RelaxKonOSAuthException) { }
+            catch (RelaxKonOsAuthException) { }
             await NavigateToAsyncCore(null);
         }
     }
@@ -225,7 +225,7 @@ public sealed partial class ExplorerViewModel
         {
             navigated = await NavigateToAsyncCore(path);
         }
-        catch (RelaxKonOSAuthException ex) when (path is not null && ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
+        catch (RelaxKonOsAuthException ex) when (path is not null && ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
         {
             if (RequestFileElevationAsync is null || !await RequestFileElevationAsync(path, FileElevationCapability.Read)) return;
             navigated = await NavigateToAsyncCore(path);
@@ -302,7 +302,7 @@ public sealed partial class ExplorerViewModel
             await SyncTreeSelectionAsync(confirmedPath);
             return true;
         }
-        catch (RelaxKonOSAuthException ex) when (ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
+        catch (RelaxKonOsAuthException ex) when (ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
         {
             // The public navigation method turns this into a single administrator prompt and retry.
             throw;
@@ -353,7 +353,7 @@ public sealed partial class ExplorerViewModel
         catch (Exception error)
         {
             if (_disposed || generation != _listingGeneration || FileListCacheScope?.Invoke() != scope) return;
-            if (error is RelaxKonOSAuthException { Status: 401 or 403 })
+            if (error is RelaxKonOsAuthException { Status: 401 or 403 })
             { _listingCache.Clear(); _directoryEntries.Clear(); ApplyEntryFilter(); IsShowingCachedFiles = false; }
             StatusText = LocalizedText.Ref("explorer.cache.refresh_failed", error.Message);
         }

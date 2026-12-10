@@ -14,7 +14,7 @@ internal static class RuntimeCommitWireChecks
         var session = DispatchProxy.Create<IAuthSession, PreviewSession>();
         var snapshot = new RuntimeInstallationSnapshot(new(Guid.NewGuid(), "host", "sing-box", 1, RuntimeOwnership.Absent,
             new("linux", "amd64", null, null, RuntimeInstallMode.Archive, "systemd"), null, false), null, null, null, null, null, null);
-        string Wire(RuntimeInstallationSnapshot value) => JsonSerializer.Serialize(value, RelaxKonOSJsonOptions.Default);
+        string Wire(RuntimeInstallationSnapshot value) => JsonSerializer.Serialize(value, RelaxKonOsJsonOptions.Default);
         async Task<RuntimeInstallationSnapshot> Read(string body)
         {
             using var http = new HttpClient(new Handler(_ => new(HttpStatusCode.OK) { Content = new StringContent(body) }));

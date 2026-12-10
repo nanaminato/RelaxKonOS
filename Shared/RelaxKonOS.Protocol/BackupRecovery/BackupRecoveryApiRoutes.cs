@@ -4,7 +4,7 @@ namespace RelaxKonOS.Protocol.BackupRecovery;
 
 public static class BackupRecoveryApiRoutes
 {
-    public const string Root = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/backup-recovery";
+    public const string Root = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/backup-recovery";
     public const string AvailabilityPattern = "/availability";
     public const string CreateDefinitionPattern = "/applications/{applicationId:guid}/definition-backups";
     public const string DefinitionBackupRequestPattern = "/applications/{applicationId:guid}/definition-backup-request";

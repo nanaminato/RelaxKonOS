@@ -71,17 +71,17 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
     public event EventHandler? StateChanged;
     private void NotifyDerived() { foreach (var name in DerivedProperties) OnPropertyChanged(name); StateChanged?.Invoke(this, EventArgs.Empty); }
 
-    [ObservableProperty] private bool canRead;
-    [ObservableProperty] private bool canManage;
+    [ObservableProperty] private bool _canRead;
+    [ObservableProperty] private bool _canManage;
     public Action? RefreshAccess { get; set; }
     public void SynchronizeAccess() => RefreshAccess?.Invoke();
-    [ObservableProperty] private bool isBusy;
-    [ObservableProperty] private bool includePrerelease;
-    [ObservableProperty] private LocalizedStatus outcomeText = LocalizedStatus.Literal("");
-    [ObservableProperty] private LocalizedStatus operationText = LocalizedStatus.Literal("");
-    [ObservableProperty] private LocalizedStatus planText = LocalizedStatus.Literal("");
-    [ObservableProperty] private RuntimeSourceView? selectedSource;
-    [ObservableProperty] private RuntimeReleaseOption? selectedRelease;
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private bool _includePrerelease;
+    [ObservableProperty] private LocalizedStatus _outcomeText = LocalizedStatus.Literal("");
+    [ObservableProperty] private LocalizedStatus _operationText = LocalizedStatus.Literal("");
+    [ObservableProperty] private LocalizedStatus _planText = LocalizedStatus.Literal("");
+    [ObservableProperty] private RuntimeSourceView? _selectedSource;
+    [ObservableProperty] private RuntimeReleaseOption? _selectedRelease;
 
     /// <summary>Without a confirm host a destructive removal does nothing, exactly like the publication commands.</summary>
     public Func<LocalizedStatus, LocalizedStatus, Task<bool>>? ConfirmAsync { get; set; }

@@ -73,27 +73,27 @@ public sealed class RuntimeArtifactPreparer(RuntimeSourceStore sources, IRuntime
     /// </summary>
     private sealed class BoundedDestination(Stream output, long limit) : Stream
     {
-        private long written;
+        private long _written;
         public override bool CanRead => false;
         public override bool CanSeek => output.CanSeek;
         public override bool CanWrite => true;
-        public override long Length => written;
+        public override long Length => _written;
         public override long Position
         {
-            get => written;
+            get => _written;
             set
             {
-                if (!output.CanSeek || value < 0 || value > written) throw new NotSupportedException();
+                if (!output.CanSeek || value < 0 || value > _written) throw new NotSupportedException();
                 output.Position = value;
-                written = value;
+                _written = value;
             }
         }
         public override void Flush() => output.Flush();
         public override Task FlushAsync(CancellationToken ct) => output.FlushAsync(ct);
         private void Reserve(int count)
         {
-            if (count > limit - written) throw new RuntimePolicyException("runtime.archive_too_large");
-            written += count;
+            if (count > limit - _written) throw new RuntimePolicyException("runtime.archive_too_large");
+            _written += count;
         }
         public override void Write(byte[] buffer, int offset, int count) { Reserve(count); output.Write(buffer, offset, count); }
         public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken ct) => WriteAsync(buffer.AsMemory(offset, count), ct).AsTask();
@@ -105,18 +105,18 @@ public sealed class RuntimeArtifactPreparer(RuntimeSourceStore sources, IRuntime
             var target = origin switch
             {
                 SeekOrigin.Begin => offset,
-                SeekOrigin.Current => written + offset,
-                SeekOrigin.End => written + offset,
+                SeekOrigin.Current => _written + offset,
+                SeekOrigin.End => _written + offset,
                 _ => throw new NotSupportedException()
             };
             Position = target;
-            return written;
+            return _written;
         }
         public override void SetLength(long value)
         {
-            if (!output.CanSeek || value < 0 || value > written) throw new NotSupportedException();
+            if (!output.CanSeek || value < 0 || value > _written) throw new NotSupportedException();
             output.SetLength(value);
-            written = value;
+            _written = value;
         }
     }
 }

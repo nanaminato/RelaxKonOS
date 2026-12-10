@@ -44,7 +44,7 @@ internal static class ComponentCenterHostAcceptance
             if (output is null) return;
             var path = Path.Combine(output, "evidence.json");
             var temporary = path + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(new { state, checks, records }, RelaxKonOSJsonOptions.Default));
+            File.WriteAllText(temporary, JsonSerializer.Serialize(new { state, checks, records }, RelaxKonOsJsonOptions.Default));
             File.Move(temporary, path, overwrite: true);
         }
         try
@@ -62,10 +62,10 @@ internal static class ComponentCenterHostAcceptance
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(4));
             using var loginResponse = await http.PostAsJsonAsync(new Uri(options.Server, AuthApiRoutes.Login.TrimStart('/')),
                 new LoginRequest(options.Username, password, OperatingSystem.IsWindows() ? ClientPlatformKind.Windows : ClientPlatformKind.Linux,
-                    "Component Center dedicated acceptance", "component-center-acceptance"), RelaxKonOSJsonOptions.Default, deadline.Token);
+                    "Component Center dedicated acceptance", "component-center-acceptance"), RelaxKonOsJsonOptions.Default, deadline.Token);
             password = null;
             Check(loginResponse.IsSuccessStatusCode, "production HTTPS login accepted");
-            var login = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>(RelaxKonOSJsonOptions.Default, deadline.Token)
+            var login = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>(RelaxKonOsJsonOptions.Default, deadline.Token)
                 ?? throw new InvalidDataException("acceptance.login_invalid");
             Check(login.Server.Host?.Mode == ServerMode.System && login.AssignedRole == RelaxKonOS.Protocol.Workspace.DeviceRole.Controller
                 && login.Workspace.Controller?.LeaseExpiresAt > DateTimeOffset.UtcNow.AddMinutes(3), "dedicated login has a live controller lease");

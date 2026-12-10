@@ -508,7 +508,7 @@ internal static partial class JointDeploymentAcceptance
             using var ready = new HttpClient { BaseAddress = new Uri(host.Url) };
             ready.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
             var health = await ready.GetFromJsonAsync<ServerModuleHealthPageDto>(
-                ServerModuleManagementRoutes.ModuleHealth, RelaxKonOSJsonOptions.Default);
+                ServerModuleManagementRoutes.ModuleHealth, RelaxKonOsJsonOptions.Default);
             Require(installed.Id == AppIdText && applications.IsRegistered(new AppId(AppIdText))
                 && health?.Modules.Single(item => item.ModuleId == ModuleId) is { Enabled: true, Version: "1.0.0", Status: "healthy" }
                 && ModulePackageOperationStore.Read(serverRoot).Count == 1

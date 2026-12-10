@@ -78,10 +78,10 @@ public sealed record ModuleApplicationPolicy(int SchemaVersion, ModuleApplicatio
             && ModuleApplicationIdentity.Identifier(item.Instance)
             && item.Protocol == "mysql-admin"
             && ModuleResourceIdentity.CanonicalPath(item.Socket)
-            && ModuleApplicationIdentity.MySQLAccount(item.AdminUser)
+            && ModuleApplicationIdentity.MySqlAccount(item.AdminUser)
             && SecretPath(item.AdminSecret)
-            && ModuleApplicationIdentity.MySQLAccount(item.Account)
-            && ModuleApplicationIdentity.MySQLHost(item.AccountHost)
+            && ModuleApplicationIdentity.MySqlAccount(item.Account)
+            && ModuleApplicationIdentity.MySqlHost(item.AccountHost)
             && SecretPath(item.AccountSecret)
             && item.Account != item.AdminUser
             && item.Actions is { Length: > 0 and <= 8 }
@@ -136,7 +136,7 @@ public sealed record ModuleApplicationSecret(int SchemaVersion, string Revision,
         {
             var parsed = JsonSerializer.Deserialize<ModuleApplicationSecret>(json, Options);
             if (parsed is null || parsed.SchemaVersion != 1 || !ModuleApplicationIdentity.Revision(parsed.Revision)
-                || !ModuleApplicationIdentity.MySQLAccount(parsed.User) || parsed.User != expectedUser
+                || !ModuleApplicationIdentity.MySqlAccount(parsed.User) || parsed.User != expectedUser
                 || parsed.Password is not { Length: > 0 and <= 256 } || parsed.Password.Any(char.IsControl))
                 return false;
             secret = parsed;

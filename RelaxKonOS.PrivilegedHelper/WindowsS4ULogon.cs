@@ -14,7 +14,7 @@ namespace RelaxKonOS.PrivilegedHelper;
 [SupportedOSPlatform("windows")]
 internal static class WindowsS4ULogon
 {
-    private const uint MsV1_0S4ULogon = 12;
+    private const uint MsV10S4ULogon = 12;
     private const uint CheckLogonHours = 0x2;
     private const uint LuaToken = 0x4;
     private const int NetworkLogon = 3;
@@ -107,7 +107,7 @@ internal static class WindowsS4ULogon
         {
             var usernameBytes = System.Text.Encoding.Unicode.GetBytes(username);
             var domainBytes = System.Text.Encoding.Unicode.GetBytes(domain);
-            var structureSize = Marshal.SizeOf<Msv1_0S4ULogon>();
+            var structureSize = Marshal.SizeOf<Msv10S4ULogon>();
             Length = checked((uint)(structureSize + usernameBytes.Length + 2 + domainBytes.Length + 2));
             Pointer = Marshal.AllocHGlobal(checked((int)Length));
             Marshal.Copy(new byte[checked((int)Length)], 0, Pointer, checked((int)Length));
@@ -115,9 +115,9 @@ internal static class WindowsS4ULogon
             var domainPointer = IntPtr.Add(usernamePointer, usernameBytes.Length + 2);
             Marshal.Copy(usernameBytes, 0, usernamePointer, usernameBytes.Length);
             Marshal.Copy(domainBytes, 0, domainPointer, domainBytes.Length);
-            Marshal.StructureToPtr(new Msv1_0S4ULogon
+            Marshal.StructureToPtr(new Msv10S4ULogon
             {
-                MessageType = MsV1_0S4ULogon,
+                MessageType = MsV10S4ULogon,
                 Flags = CheckLogonHours,
                 UserPrincipalName = Unicode(usernamePointer, usernameBytes.Length),
                 DomainName = Unicode(domainPointer, domainBytes.Length),
@@ -140,7 +140,7 @@ internal static class WindowsS4ULogon
     [StructLayout(LayoutKind.Sequential)]
     private struct LsaUnicodeString { public ushort Length, MaximumLength; public IntPtr Buffer; }
     [StructLayout(LayoutKind.Sequential)]
-    private struct Msv1_0S4ULogon
+    private struct Msv10S4ULogon
     {
         public uint MessageType, Flags;
         public LsaUnicodeString UserPrincipalName, DomainName;

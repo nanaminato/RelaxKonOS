@@ -66,7 +66,7 @@ internal static class ModulePackagePlanStore
         var info = new FileInfo(path);
         if (info.Length is <= 0 or > Limit) throw Invalid();
         ModulePackagePlanDocument? document;
-        try { document = JsonSerializer.Deserialize<ModulePackagePlanDocument>(File.ReadAllBytes(path), RelaxKonOSJsonOptions.Default); }
+        try { document = JsonSerializer.Deserialize<ModulePackagePlanDocument>(File.ReadAllBytes(path), RelaxKonOsJsonOptions.Default); }
         catch (JsonException) { throw Invalid(); }
         if (document is null || document.SchemaVersion != 3 || document.Plans is not { Length: <= Maximum }
             || document.Plans.Select(plan => plan.PlanId).Distinct().Count() != document.Plans.Length
@@ -90,7 +90,7 @@ internal static class ModulePackagePlanStore
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(new ModulePackagePlanDocument(3, plans.ToArray()), RelaxKonOSJsonOptions.Default);
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(new ModulePackagePlanDocument(3, plans.ToArray()), RelaxKonOsJsonOptions.Default);
             if (bytes.Length > Limit) throw new ModulePackageException("module-package-plan-capacity");
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                        65536, FileOptions.WriteThrough))

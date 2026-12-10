@@ -487,6 +487,6 @@ internal sealed class SquidHttpStub : HttpMessageHandler
             GatewayProxyRoutes.Lifecycle => new ProxyOperationAcceptedDto(Guid.NewGuid()),
             _ => throw new InvalidOperationException(LastPath)
         };
-        return new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: RelaxKonOSJsonOptions.Default) };
+        return new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: RelaxKonOsJsonOptions.Default) };
     }
 }

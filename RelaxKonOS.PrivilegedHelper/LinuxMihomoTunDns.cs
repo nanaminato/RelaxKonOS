@@ -14,8 +14,8 @@ internal sealed class LinuxMihomoTunDns(string domain, IPAddress server, uint in
     private const string Service = "org.freedesktop.resolve1";
     private const string Manager = "org.freedesktop.resolve1.Manager";
     private const string ManagerPath = "/org/freedesktop/resolve1";
-    private readonly string linkIndex = index.ToString(CultureInfo.InvariantCulture);
-    private readonly byte[] address = server.GetAddressBytes();
+    private readonly string _linkIndex = index.ToString(CultureInfo.InvariantCulture);
+    private readonly byte[] _address = server.GetAddressBytes();
 
     internal static bool ValidBaseline(MihomoTunDnsBaseline baseline) =>
         Guid.TryParseExact(baseline.BusId, "N", out _) && ValidOwner(baseline.Owner)
@@ -40,10 +40,10 @@ internal sealed class LinuxMihomoTunDns(string domain, IPAddress server, uint in
     {
         await VerifyAsync(baseline, present: false);
         var owner = baseline.Owner;
-        await WriteAsync(1, owner, ManagerPath, Manager, "SetLinkDefaultRoute", "ib", linkIndex, "false");
-        await WriteAsync(2, owner, ManagerPath, Manager, "SetLinkDomains", "ia(sb)", linkIndex, "1", domain, "true");
-        await WriteAsync(WriteCount, [owner, ManagerPath, Manager, "SetLinkDNS", "ia(iay)", linkIndex, "1", "2", "4",
-            .. address.Select(value => value.ToString(CultureInfo.InvariantCulture))]);
+        await WriteAsync(1, owner, ManagerPath, Manager, "SetLinkDefaultRoute", "ib", _linkIndex, "false");
+        await WriteAsync(2, owner, ManagerPath, Manager, "SetLinkDomains", "ia(sb)", _linkIndex, "1", domain, "true");
+        await WriteAsync(WriteCount, [owner, ManagerPath, Manager, "SetLinkDNS", "ia(iay)", _linkIndex, "1", "2", "4",
+            .. _address.Select(value => value.ToString(CultureInfo.InvariantCulture))]);
 
         async Task WriteAsync(int step, params string[] arguments)
         {
@@ -82,7 +82,7 @@ internal sealed class LinuxMihomoTunDns(string domain, IPAddress server, uint in
         var expectedDomain = completedWrites >= 2;
         if (dns.Length != (expectedDns ? 1 : 0)
             || expectedDns && (dns[0][1].GetInt32() != 2
-                || !dns[0][2].EnumerateArray().Select(item => item.GetByte()).SequenceEqual(address))
+                || !dns[0][2].EnumerateArray().Select(item => item.GetByte()).SequenceEqual(_address))
             || domains.Length != (expectedDomain ? 1 : 0)
             || expectedDomain && (domains[0][1].GetString() != domain || !domains[0][2].GetBoolean()))
             throw new RuntimePolicyException("runtime.network_dns_conflict");
@@ -108,7 +108,7 @@ internal sealed class LinuxMihomoTunDns(string domain, IPAddress server, uint in
 
     private async Task<string> LinkPathAsync(string owner)
     {
-        var result = await BusAsync("call", owner, ManagerPath, Manager, "GetLink", "i", linkIndex);
+        var result = await BusAsync("call", owner, ManagerPath, Manager, "GetLink", "i", _linkIndex);
         return result[0].GetString() ?? throw new RuntimePolicyException("runtime.network_dns_owner_unknown");
     }
 

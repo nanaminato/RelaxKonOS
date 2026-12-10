@@ -10,11 +10,11 @@ namespace RelaxKonOS.Server.Identity;
 public sealed partial class AliasPasswordService
 {
     public const int MinimumIterations = 220_000;
-    private readonly PasswordHasher<AliasCredential> hasher = new(Options.Create(new PasswordHasherOptions
+    private readonly PasswordHasher<AliasCredential> _hasher = new(Options.Create(new PasswordHasherOptions
     { CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3, IterationCount = MinimumIterations }));
-    private readonly AliasCredential dummy = new();
-    private readonly string dummyHash;
-    public AliasPasswordService() => dummyHash = hasher.HashPassword(dummy, Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+    private readonly AliasCredential _dummy = new();
+    private readonly string _dummyHash;
+    public AliasPasswordService() => _dummyHash = _hasher.HashPassword(_dummy, Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
     private static readonly HashSet<string> Reserved = new(StringComparer.Ordinal)
         { "root", "admin", "administrator", "system", "guest", "anonymous", "support", "relaxkonos" };
     private static readonly HashSet<string> Weak = new(StringComparer.OrdinalIgnoreCase)
@@ -39,8 +39,8 @@ public sealed partial class AliasPasswordService
     public string Hash(AliasCredential credential, string password)
     {
         if (!ValidNewPassword(password)) throw new AliasAuthenticationException(400, "invalid-input");
-        var hash = hasher.HashPassword(credential, password);
-        if (hasher.VerifyHashedPassword(credential, hash, password) == PasswordVerificationResult.Failed)
+        var hash = _hasher.HashPassword(credential, password);
+        if (_hasher.VerifyHashedPassword(credential, hash, password) == PasswordVerificationResult.Failed)
             throw new AliasAuthenticationException(503, "authentication-unavailable");
         return hash;
     }
@@ -52,10 +52,10 @@ public sealed partial class AliasPasswordService
             || BinaryPrimitives.ReadUInt32BigEndian(data[1..5]) != 2
             || BinaryPrimitives.ReadUInt32BigEndian(data[5..9]) is < MinimumIterations or > 2_000_000
             || BinaryPrimitives.ReadUInt32BigEndian(data[9..13]) != 16) return PasswordVerificationResult.Failed;
-        try { return hasher.VerifyHashedPassword(credential, hash, password); }
+        try { return _hasher.VerifyHashedPassword(credential, hash, password); }
         catch (FormatException) { return PasswordVerificationResult.Failed; }
     }
-    public void Dummy(string password) => hasher.VerifyHashedPassword(dummy, dummyHash, password);
+    public void Dummy(string password) => _hasher.VerifyHashedPassword(_dummy, _dummyHash, password);
 }
 
 public sealed class AliasAuthenticationException(int status, string code) : Exception(code)
@@ -67,11 +67,11 @@ public sealed class AliasAuthenticationException(int status, string code) : Exce
 /// <summary>Single-host authentication transactions: no password request queue. Held through final issuance.</summary>
 public sealed class AuthenticationGate
 {
-    private readonly SemaphoreSlim gate = new(1, 1);
+    private readonly SemaphoreSlim _gate = new(1, 1);
     public IDisposable Enter()
     {
-        if (!gate.Wait(0)) throw new AliasAuthenticationException(429, "login-rate-limited");
-        return new Lease(gate);
+        if (!_gate.Wait(0)) throw new AliasAuthenticationException(429, "login-rate-limited");
+        return new Lease(_gate);
     }
     private sealed class Lease(SemaphoreSlim gate) : IDisposable { public void Dispose() => gate.Release(); }
 }

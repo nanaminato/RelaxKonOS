@@ -528,13 +528,13 @@ public sealed class ConPty : IPty, IDisposable, ITerminalPtyLifetime
             IntPtr hInput,
             IntPtr hOutput,
             uint dwFlags,
-            out IntPtr phPC);
+            out IntPtr phPc);
 
         [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern void ClosePseudoConsole(IntPtr hPC);
+        public static extern void ClosePseudoConsole(IntPtr hPc);
 
         [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern void ResizePseudoConsole(IntPtr hPC, Coord size);
+        public static extern void ResizePseudoConsole(IntPtr hPc, Coord size);
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         public static extern bool CreateProcessW(string? lpApplicationName, StringBuilder lpCommandLine,

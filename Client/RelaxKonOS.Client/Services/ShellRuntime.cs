@@ -525,7 +525,7 @@ public sealed class DesktopShellOverlayService : IShellOverlayService
         async Task<FilePropertiesDto> SaveMetadataAsync(string path, Func<Task<FilePropertiesDto>> save)
         {
             try { return await save(); }
-            catch (RelaxKonOSAuthException error) when (error.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
+            catch (RelaxKonOsAuthException error) when (error.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
             {
                 if (!await ExplorerHostWorkspace.RequestOperationElevationAsync(metadataContext, metadataClient, [path], FileElevationCapability.Write))
                     throw new OperationCanceledException();

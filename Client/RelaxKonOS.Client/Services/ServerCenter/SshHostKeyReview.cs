@@ -10,9 +10,13 @@ namespace RelaxKonOS.Client.Services.ServerCenter;
 /// 所以不合并成一种：<see cref="Previous"/> 为空时只需核对新指纹；非空时还必须同时看到被取代的
 /// 那张旧指纹，否则用户无法分辨「同一台机器换了密钥」和「这个地址现在被另一台机器占用」。
 /// </summary>
+/// <remarks>
+/// <para>
+/// <c>Previous</c> — 被本次观测取代的固定记录；为空即「首次见面」。
+/// </para>
+/// </remarks>
 public sealed record SshHostKeyReview(
     ServerCenterHostKeyObservation Observation,
-    /// <summary>被本次观测取代的固定记录；为空即「首次见面」。</summary>
     ServerHostKeyRecord? Previous)
 {
     /// <summary>这一步是「替换已固定的密钥」而不是「首次固定」。</summary>

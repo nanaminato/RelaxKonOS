@@ -146,7 +146,7 @@ Fetch              = /api/v1.0/git/repositories/{id}/fetch             (POST)   
 IGitRepositoryService (接口)
     │
     └── LocalGitRepositoryService (Singleton, 依赖 IHostGitCli)
-          ├── 仓库注册表：从 RelaxKonOSDbContext 读写 GitRepository(Name, Path) 记录
+          ├── 仓库注册表：从 RelaxKonOsDbContext 读写 GitRepository(Name, Path) 记录
           ├── 所有 git 操作：捕获 stdout/stderr + exit code → GitOperationResult
           ├── 路径校验：Path.IsPathRooted + 白名单根（注册时记的 Path，禁止越权到仓库外）
           └── 凭据：SSH/宿主助手；HTTPS 使用现有受保护 askpass 流程（Helper 限制见正文）
@@ -239,8 +239,8 @@ Windows 直接执行与 Linux 共用无 BOM、LF 换行的 `#!/bin/sh` askpass �
 - **不 mutate `HttpClient.BaseAddress`**（避免共享实例并发竞态），每请求用 `IAuthSession.ServerUrl` 构造绝对 URI。
 - `Authorization: Bearer {AccessToken}` 从 `IAuthSession.Tokens` 取；未登录抛 `InvalidOperationException`。
 - 路由常量共用 `GitApiRoutes`，`{id}`/`{name}` 用 `Uri.EscapeDataString` 替换，禁止硬编码字符串。
-- 失败读 `ProblemDetails` 抛 `RelaxKonOSAuthException`（与 `TaskManagerClient` / `DockerClient` 同源模式）。
-- JSON 用 `RelaxKonOSJsonOptions.Default`。
+- 失败读 `ProblemDetails` 抛 `RelaxKonOsAuthException`（与 `TaskManagerClient` / `DockerClient` 同源模式）。
+- JSON 用 `RelaxKonOsJsonOptions.Default`。
 
 ### 5.2 应用入口（`GitPackageApp`）
 
@@ -515,11 +515,11 @@ GitOperationResult
 5. **Git 凭据隔离**：HTTPS 凭据不得进入命令行或诊断日志，保存必须尊重用户选择并通过既有 Data Protection 用户/主机范围隔离；不处理 SSH 私钥。有效身份和 Helper 限制见 §4.2。
 6. **不 mutate `HttpClient.BaseAddress`**：每请求用绝对 URI，与 `TaskManagerClient` / `DockerClient` 同模式。
 7. **路由常量共用 `GitApiRoutes`**：Server 注册路由与 Client 拼接 URL 必须用同一常量，`{id}`/`{name}` 用 `Uri.EscapeDataString` 替换，禁止硬编码字符串。
-8. **DTO 用 `sealed record` + `[property: JsonPropertyName]`**（Protocol 约定），JSON 用 `RelaxKonOSJsonOptions.Default`。
+8. **DTO 用 `sealed record` + `[property: JsonPropertyName]`**（Protocol 约定），JSON 用 `RelaxKonOsJsonOptions.Default`。
 9. **porcelain 而非人类文案**：所有 `git` 输出用 `--porcelain=v2` / `--pretty=format` / `--for-each-ref --format` 机器可读格式，不解析本地化人类文案。
 10. **路径越权防护**：所有 `git` 命令 `cwd` = 注册仓库 `Path`；`<path>` 参数校验在仓库根下，禁止 `../` 越权。
 11. **危险操作确认**：删除未合并分支、revert、checkout 覆盖、删除仓库注册需二次确认；MVP 不暴露 `--force` / `reset --hard`。
-12. **错误统一 RFC 7807**：Server `Results.Problem(..., type: "https://relaxkonos.app/problems/git-" + suffix)`；Client 解析 `ProblemDetails` 抛 `RelaxKonOSAuthException`，VM catch 后写 `StatusText`。
+12. **错误统一 RFC 7807**：Server `Results.Problem(..., type: "https://relaxkonos.app/problems/git-" + suffix)`；Client 解析 `ProblemDetails` 抛 `RelaxKonOsAuthException`，VM catch 后写 `StatusText`。
 13. **DispatcherTimer 生命周期**：View `Unloaded` 时必须调 `viewModel.Stop()` 停止定时器。`RefreshStatusAsync` 用 `Interlocked` 重入保护。
 14. **国际化三语言**：所有可见文案用 `loc:Loc` 绑定 key，`en-US`/`zh-CN`/`ja-JP` 同步新增，key 层级 `git.*` 隔离。
 15. **编译验证**：`dotnet build RelaxKonOS.sln -c Debug` 必须 0 错误。

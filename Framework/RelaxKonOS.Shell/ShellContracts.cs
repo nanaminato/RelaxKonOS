@@ -89,21 +89,23 @@ public sealed class ShellStateStore
 }
 
 /// <summary>Read-only desktop data made available to external shell packages.</summary>
+/// <remarks>
+/// <para>
+/// <c>Wallpaper</c> — The host-owned brush for the active workspace wallpaper. External shells render this value
+/// as-is so built-in presets and downloaded custom images stay consistent whenever the user changes the desktop
+/// style.
+/// </para>
+/// <para>
+/// <c>DesktopItemLabelForeground</c> — Wallpaper-label foreground, separate from window surface text. External
+/// shells can use the shared TextBlock.desktop-label style for the matching palette-resolved text shadow.
+/// </para>
+/// </remarks>
 public sealed record ShellDesktopState(
     IReadOnlyList<ShellApplicationEntry> Applications,
     IReadOnlyList<ShellDesktopEntry> DesktopEntries,
     bool AreDesktopIconsVisible,
     IReadOnlyList<ShellDesktopStyleEntry>? DesktopStyles = null,
-    /// <summary>
-    /// The host-owned brush for the active workspace wallpaper. External shells render this
-    /// value as-is so built-in presets and downloaded custom images stay consistent whenever
-    /// the user changes the desktop style.
-    /// </summary>
     IBrush? Wallpaper = null,
-    /// <summary>
-    /// Wallpaper-label foreground, separate from window surface text. External shells can use
-    /// the shared TextBlock.desktop-label style for the matching palette-resolved text shadow.
-    /// </summary>
     IBrush? DesktopItemLabelForeground = null,
     IReadOnlyList<ShellTaskbarEntry>? TaskbarEntries = null);
 
@@ -116,12 +118,14 @@ public sealed record ShellTaskbarEntry(AppId Id, string DisplayName, string? Ico
 public sealed record ShellApplicationAvailability(string State, string Label, bool IsReady);
 
 /// <summary>A launchable application in an external shell's Start menu or application list.</summary>
+/// <remarks>
+/// Use the host-loaded <see cref="IconImage"/> when available and fall back to <see cref="IconGlyph"/>.
+/// </remarks>
 public sealed record ShellApplicationEntry(
     AppId Id,
     string DisplayName,
     string? IconGlyph,
     string? Description,
-    /// <summary>Host-loaded application artwork. Use this in preference to <see cref="IconGlyph"/>.</summary>
     IImage? IconImage = null,
     ShellApplicationAvailability? Availability = null)
 {
@@ -133,6 +137,9 @@ public sealed record ShellApplicationEntry(
 public enum ShellDesktopEntryKind { Application, File, Folder, Shortcut }
 
 /// <summary>A selectable item on the authenticated user's desktop.</summary>
+/// <remarks>
+/// Use the host-loaded <see cref="IconImage"/> when available and fall back to <see cref="IconGlyph"/>.
+/// </remarks>
 public sealed record ShellDesktopEntry(
     string Id,
     string DisplayName,
@@ -140,7 +147,6 @@ public sealed record ShellDesktopEntry(
     string? IconGlyph,
     AppId? ApplicationId = null,
     bool IsSelected = false,
-    /// <summary>Host-loaded application artwork. Use this in preference to <see cref="IconGlyph"/>.</summary>
     IImage? IconImage = null,
     bool IsTaskbarPinned = false,
     ShellApplicationAvailability? Availability = null) : System.ComponentModel.INotifyPropertyChanged

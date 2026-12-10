@@ -12,7 +12,7 @@ namespace RelaxKonOS.Server.ConfigurationRegistry;
 /// The configuration registry's authoritative runtime copy. Reads and mutations are served
 /// from memory; SQLite is a durable, delayed write-behind copy used for restart recovery.
 /// </summary>
-public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOSDbContext> dbFactory, RelaxKonOS.Server.Settings.ServerRuntimeSettingsStore? runtime = null) : IRegistryRepository, IHostedService
+public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsDbContext> dbFactory, RelaxKonOS.Server.Settings.ServerRuntimeSettingsStore? runtime = null) : IRegistryRepository, IHostedService
 {
     public event Action<RelaxKonOS.Protocol.Hubs.RegistrySettingsChanged>? Changed;
     private readonly SemaphoreSlim _flushSignal = new(0, 1);

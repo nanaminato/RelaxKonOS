@@ -11,10 +11,10 @@ namespace RelaxKonOS.Server.Components;
 
 public sealed class TailscaleComponentAdapter(IPrivilegedOperationTransport helper, IRuntimeDownloadProxyProvider proxy) : IComponentLifecycleAdapter
 {
-    private readonly HostPackageComponentAdapter linux = new(ComponentIds.Tailscale, helper);
+    private readonly HostPackageComponentAdapter _linux = new(ComponentIds.Tailscale, helper);
     public string ComponentId => ComponentIds.Tailscale;
     public IReadOnlyList<ComponentModeSupport> Modes => OperatingSystem.IsWindows()
-        ? [new ComponentModeSupport(ComponentSourceMode.NativeInstaller, "windows", true, null, "msi")] : linux.Modes;
+        ? [new ComponentModeSupport(ComponentSourceMode.NativeInstaller, "windows", true, null, "msi")] : _linux.Modes;
 
     public async Task<TailscaleInstallerSnapshot> ReadInstallerAsync(Guid? operation, CancellationToken ct)
     {
@@ -23,11 +23,11 @@ public sealed class TailscaleComponentAdapter(IPrivilegedOperationTransport help
             : throw new ComponentLifecycleException(ComponentProblemCodes.StateUnavailable);
     }
     public async Task<ComponentStateView> StateAsync(CancellationToken ct) => OperatingSystem.IsWindows()
-        ? (await ReadInstallerAsync(null, ct)).View : await linux.StateAsync(ct);
+        ? (await ReadInstallerAsync(null, ct)).View : await _linux.StateAsync(ct);
 
     public async Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct)
     {
-        if (!OperatingSystem.IsWindows()) return await linux.PlanAsync(request, ct);
+        if (!OperatingSystem.IsWindows()) return await _linux.PlanAsync(request, ct);
         var snapshot = await ReadInstallerAsync(null, ct); var state = snapshot.View.State;
         if (state is null) return new ComponentPlanResult(null, null, null, snapshot.View.Problems, []);
         var problems = new List<string>();
@@ -61,7 +61,7 @@ public sealed class TailscaleComponentAdapter(IPrivilegedOperationTransport help
     }
     public async Task<ComponentExecutionResult> ExecuteAsync(ComponentExecuteRequest request, CancellationToken ct)
     {
-        if (!OperatingSystem.IsWindows()) return await linux.ExecuteAsync(request, ct);
+        if (!OperatingSystem.IsWindows()) return await _linux.ExecuteAsync(request, ct);
         var progress = InstallationExecutionContext.Progress.Value;
         if (progress is null) return new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Refused, [ComponentProblemCodes.ExecutionNotRequested], [], null, null);
         var plan = await PlanAsync(request.Request, ct);

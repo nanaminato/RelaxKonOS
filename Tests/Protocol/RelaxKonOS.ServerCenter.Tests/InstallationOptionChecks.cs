@@ -17,9 +17,9 @@ internal static class InstallationOptionChecks
                 InstallRoot: "/srv/program", DataRoot: "/srv/data", DockerAccess: true,
                 AllowUnsupportedSystem: true, AddFirewallRule: true, Language: "ja-JP",
                 ReleaseCatalogBaseUri: "https://example.invalid/releases", GuardianEnabled: false, AutoStart: false));
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(request, RelaxKonOSJsonOptions.Default);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(request, RelaxKonOsJsonOptions.Default);
         Require(ServerDeploymentRequestWireValidation.IsStrictRequest(bytes), "Advanced request rejected.");
-        var options = JsonSerializer.Deserialize<ServerDeploymentRequest>(bytes, RelaxKonOSJsonOptions.Default)!.Options!;
+        var options = JsonSerializer.Deserialize<ServerDeploymentRequest>(bytes, RelaxKonOsJsonOptions.Default)!.Options!;
         Require(options.AutoStart == false && options.GuardianEnabled == false && options.ServerPort == 5100 && options.InstallRoot == "/srv/program" && options.DataRoot == "/srv/data" &&
             options.AddFirewallRule && options.DockerAccess && options.AllowUnsupportedSystem && options.Language == "ja-JP" &&
             options.FileRoots!.SequenceEqual(["/srv/shared space"]) &&
@@ -39,7 +39,7 @@ internal static class InstallationOptionChecks
         var firewall = request with { Kind = ServerDeploymentKind.Firewall, Options = new(ServerPackageSourceKind.OfficialStable,
             ServerNetworkProfile.Loopback, Mode: ServerInstallMode.LinuxSystem, Confirmed: true,
             ExpectedInstallationId: ServerInstallationId.NewId(), RemoveFirewallRules: true) };
-        var firewallBytes = JsonSerializer.SerializeToUtf8Bytes(firewall, RelaxKonOSJsonOptions.Default);
+        var firewallBytes = JsonSerializer.SerializeToUtf8Bytes(firewall, RelaxKonOsJsonOptions.Default);
         Require(ServerDeploymentRequestWireValidation.IsStrictRequest(firewallBytes), "Firewall request rejected.");
         Require(!ServerDeploymentRequestWireValidation.IsStrictRequest(System.Text.Encoding.UTF8.GetBytes(
             System.Text.Encoding.UTF8.GetString(firewallBytes).Replace("\"removeFirewallRules\":true", "\"removeFirewallRules\":1"))),

@@ -12,12 +12,12 @@ namespace RelaxKonOS.PrivilegedHelper;
 internal sealed class SingBoxRemovalAdapter(string protectedRoot, ISingBoxArchiveHost host,
     Action<string> protectDirectory) : IRuntimeArchiveRemovalAdapter
 {
-    private readonly string root = ValidateRoot(protectedRoot);
-    private string Configuration => Path.Combine(root, "config.json");
-    private string PreviousConfiguration => Path.Combine(root, "config.json.previous");
-    private string Operations => Path.Combine(root, "operations");
-    private string Versions => Path.Combine(root, "versions");
-    private string Staging => Path.Combine(root, "staging");
+    private readonly string _root = ValidateRoot(protectedRoot);
+    private string Configuration => Path.Combine(_root, "config.json");
+    private string PreviousConfiguration => Path.Combine(_root, "config.json.previous");
+    private string Operations => Path.Combine(_root, "operations");
+    private string Versions => Path.Combine(_root, "versions");
+    private string Staging => Path.Combine(_root, "staging");
 
     public async Task PreflightAsync(RuntimeChangePlan plan, RuntimeArchiveState current, CancellationToken ct)
     {
@@ -25,7 +25,7 @@ internal sealed class SingBoxRemovalAdapter(string protectedRoot, ISingBoxArchiv
             throw new RuntimePolicyException("runtime.action_unsupported");
         if (current.Active is not { } active || current.Installation.Ownership != RuntimeOwnership.Managed)
             throw new RuntimePolicyException("runtime.not_managed");
-        foreach (var directory in new[] { root, Operations, Versions, Staging }) Protect(directory);
+        foreach (var directory in new[] { _root, Operations, Versions, Staging }) Protect(directory);
         await VerifyFilesAsync(active, ct);
         var service = await host.ObserveAsync(ct);
         switch (service.Exists)
@@ -115,7 +115,7 @@ internal sealed class SingBoxRemovalAdapter(string protectedRoot, ISingBoxArchiv
             RuntimeSourceStore.RequireNoLinks(path);
             if (File.Exists(path)) File.Delete(path);
         }
-        var candidate = Path.Combine(root, "candidate.json");
+        var candidate = Path.Combine(_root, "candidate.json");
         RuntimeSourceStore.RequireNoLinks(candidate);
         if (File.Exists(candidate)) File.Delete(candidate);
         return Task.CompletedTask;

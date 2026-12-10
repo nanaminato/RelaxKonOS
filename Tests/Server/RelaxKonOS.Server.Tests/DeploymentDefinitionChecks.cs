@@ -141,11 +141,11 @@ internal static class DeploymentDefinitionChecks
             baseline.HealthCheckPath, baseline.ContainerPort, baseline.HostPort, baseline.BindAddress, baseline.Limits, baseline.Volumes,
             [new("TEXT", " value=kept "), new("TOKEN", "rotated_secret", true, 1)], baseline.SiteId);
 
-        var json = JsonSerializer.SerializeToNode(request, RelaxKonOSJsonOptions.Default)!.AsObject();
+        var json = JsonSerializer.SerializeToNode(request, RelaxKonOsJsonOptions.Default)!.AsObject();
         var missingVersion = JsonNode.Parse(json.ToJsonString())!.AsObject(); missingVersion.Remove("expectedUpdatedAt");
-        try { JsonSerializer.Deserialize<UpdateApplicationRequest>(missingVersion.ToJsonString(), RelaxKonOSJsonOptions.Default); throw new Exception("Missing definition version was accepted."); }
+        try { JsonSerializer.Deserialize<UpdateApplicationRequest>(missingVersion.ToJsonString(), RelaxKonOsJsonOptions.Default); throw new Exception("Missing definition version was accepted."); }
         catch (JsonException) { }
-        Check(JsonSerializer.Deserialize<UpdateApplicationRequest>(json.ToJsonString(), RelaxKonOSJsonOptions.Default)!.ExpectedUpdatedAt == preciseVersion,
+        Check(JsonSerializer.Deserialize<UpdateApplicationRequest>(json.ToJsonString(), RelaxKonOsJsonOptions.Default)!.ExpectedUpdatedAt == preciseVersion,
             "The complete seven-tick definition version must survive serialization.");
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
@@ -168,18 +168,18 @@ internal static class DeploymentDefinitionChecks
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         using var http = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(20) };
         var route = ApplicationDeploymentApiRoutes.Application(created.Id);
-        using (var denied = await http.PutAsJsonAsync(route, request, RelaxKonOSJsonOptions.Default)) Check(denied.StatusCode == HttpStatusCode.Unauthorized, "Anonymous definition updates must be denied.");
+        using (var denied = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) Check(denied.StatusCode == HttpStatusCode.Unauthorized, "Anonymous definition updates must be denied.");
         http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
-        using (var denied = await http.PutAsJsonAsync(route, request, RelaxKonOSJsonOptions.Default)) Check(denied.StatusCode == HttpStatusCode.Forbidden, "Read permission must not grant definition edits.");
+        using (var denied = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) Check(denied.StatusCode == HttpStatusCode.Forbidden, "Read permission must not grant definition edits.");
         http.DefaultRequestHeaders.Remove("X-Test-Role"); http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
-        using (var noKey = await http.PutAsJsonAsync(route, request, RelaxKonOSJsonOptions.Default)) Check(noKey.StatusCode == HttpStatusCode.BadRequest, "Definition edits require an idempotency key.");
+        using (var noKey = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) Check(noKey.StatusCode == HttpStatusCode.BadRequest, "Definition edits require an idempotency key.");
         http.DefaultRequestHeaders.Add("Idempotency-Key", "definition-save");
         using (var missing = await http.PutAsJsonAsync(route, missingVersion)) Check(missing.StatusCode == HttpStatusCode.BadRequest, "The HTTP route must reject the old versionless update body.");
         ApplicationDto saved;
-        using (var response = await http.PutAsJsonAsync(route, request, RelaxKonOSJsonOptions.Default))
+        using (var response = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default))
         {
             Check(response.IsSuccessStatusCode, "Current definition update failed: " + response.StatusCode);
-            saved = (await response.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOSJsonOptions.Default))!;
+            saved = (await response.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default))!;
         }
         Check(saved.Name == "renamed" && saved.UpdatedAt > baseline.UpdatedAt, "Definition edits must advance their optimistic version.");
         Check(saved.Id == baseline.Id && saved.SourceKind == baseline.SourceKind && saved.CatalogTemplateId == "personal-site" && saved.CatalogTemplateVersion == "1.0.0",
@@ -193,14 +193,14 @@ internal static class DeploymentDefinitionChecks
             "Saving intent must not publish a revision, queue Docker work, or rewrite the current immutable revision.");
         Check(secrets.Reveal(created.Id, "TOKEN", 1) == "original_secret" && secrets.Reveal(created.Id, "TOKEN", 2) == "rotated_secret",
             "Both the current definition secret and the retained revision secret must remain resolvable.");
-        using (var replay = await http.PutAsJsonAsync(route, request, RelaxKonOSJsonOptions.Default))
+        using (var replay = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default))
         {
-            var replayed = await replay.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOSJsonOptions.Default);
+            var replayed = await replay.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default);
             Check(replay.IsSuccessStatusCode && replayed!.UpdatedAt == saved.UpdatedAt && replayed.Configuration.Single(x => x.IsSecret).SecretVersion == 2,
                 "A repeated key must return the original response without rotating or updating again.");
         }
         http.DefaultRequestHeaders.Remove("Idempotency-Key"); http.DefaultRequestHeaders.Add("Idempotency-Key", "stale-save");
-        using (var conflict = await http.PutAsJsonAsync(route, request, RelaxKonOSJsonOptions.Default))
+        using (var conflict = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default))
             Check(conflict.StatusCode == HttpStatusCode.Conflict && (await conflict.Content.ReadAsStringAsync()).Contains(ApplicationDeploymentProblemCodes.DefinitionConflict),
                 "A new key with a stale definition version must return a stable conflict.");
         Check(!secrets.Has(created.Id, "TOKEN", 3), "A known stale draft must be rejected before secret rotation.");
@@ -216,7 +216,7 @@ internal static class DeploymentDefinitionChecks
         saved = unchanged;
         operations.Create(created.Id, saved.Name, DeploymentOperationKind.Deploy, "fixture", "active-fixture", ApplicationDeploymentValidation.Reference("active"), [], out _);
         http.DefaultRequestHeaders.Remove("Idempotency-Key"); http.DefaultRequestHeaders.Add("Idempotency-Key", "blocked-save");
-        using (var blocked = await http.PutAsJsonAsync(route, request with { ExpectedUpdatedAt = saved.UpdatedAt }, RelaxKonOSJsonOptions.Default))
+        using (var blocked = await http.PutAsJsonAsync(route, request with { ExpectedUpdatedAt = saved.UpdatedAt }, RelaxKonOsJsonOptions.Default))
             Check(blocked.StatusCode == HttpStatusCode.Conflict && (await blocked.Content.ReadAsStringAsync()).Contains(ApplicationDeploymentProblemCodes.ResourceConflict),
                 "An active application operation must block definition replacement.");
         Check(((DefinitionReadEngine)(object)engine).Calls.All(call => call == nameof(IDockerEngineService.ListContainersAsync)), "Definition verification must not execute Docker actions.");
@@ -225,7 +225,7 @@ internal static class DeploymentDefinitionChecks
         {
             readEngine.ReadProblem = problem;
             using var response = await http.GetAsync(ApplicationDeploymentApiRoutes.Applications);
-            var applications = await response.Content.ReadFromJsonAsync<ApplicationDto[]>(RelaxKonOSJsonOptions.Default);
+            var applications = await response.Content.ReadFromJsonAsync<ApplicationDto[]>(RelaxKonOsJsonOptions.Default);
             Check(response.IsSuccessStatusCode && applications!.Single().ActualState == ApplicationActualState.Unknown,
                 "Docker read failure must preserve definitions with unknown observed state instead of returning HTTP 500: " + problem);
         }

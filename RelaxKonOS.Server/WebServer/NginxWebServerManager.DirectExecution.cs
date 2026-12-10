@@ -146,8 +146,8 @@ internal sealed partial class NginxWebServerManager
             WebServerOperationStore.OperationProgress progress, ILogger logger)
             : INginxWebRootPorts
         {
-            private readonly string marker = Path.Combine(directory, AcmeEnabledFileName);
-            private readonly bool tracked = nginx.UsesSystemPackageNginx(instance);
+            private readonly string _marker = Path.Combine(directory, AcmeEnabledFileName);
+            private readonly bool _tracked = nginx.UsesSystemPackageNginx(instance);
 
             public async Task<WebRootSitePlan> PrepareAsync(CancellationToken ct)
             {
@@ -155,40 +155,40 @@ internal sealed partial class NginxWebServerManager
                 if (anchorProblem is not null) return new WebRootSitePlan("webserver.acme_integration_required", []);
                 if (IsSymbolicLink(directory)) return new WebRootSitePlan("webserver.unsafe_path", []);
                 if (!OperatingSystem.IsWindows()) Directory.CreateDirectory(directory);
-                if (File.Exists(marker + ".stage") || Directory.Exists(marker + ".stage"))
+                if (File.Exists(_marker + ".stage") || Directory.Exists(_marker + ".stage"))
                     return new WebRootSitePlan("webserver.ownership_conflict", []);
                 var sites = await nginx.ReadSitesAsync(instance, ct);
                 // A new enablement must not reload earlier sites before discovering an unresolved backup.
                 foreach (var site in sites)
                 {
                     var config = Path.Combine(directory, site.Id + ".conf");
-                    if (!IsRelaxKonOSSiteConfig(config) || File.Exists(config + ".rollback"))
+                    if (!IsRelaxKonOsSiteConfig(config) || File.Exists(config + ".rollback"))
                         return new WebRootSitePlan("webserver.site_save_failed", []);
                 }
-                if (tracked && sites.Count != 0)
+                if (_tracked && sites.Count != 0)
                     await progress.PlanWebRootAsync(instance, sites.Select(site => site.Id).ToArray(), ct);
                 return new WebRootSitePlan(null, sites);
             }
 
             public WebRootMarkerState ReadMarker() => IsAcmeHttp01Enabled(directory) ? WebRootMarkerState.Owned
-                : File.Exists(marker) || IsSymbolicLink(marker) ? WebRootMarkerState.Conflict : WebRootMarkerState.Missing;
+                : File.Exists(_marker) || IsSymbolicLink(_marker) ? WebRootMarkerState.Conflict : WebRootMarkerState.Missing;
 
             public Task<bool> StageMarkerAsync(CancellationToken ct) =>
-                nginx.WriteNginxFileAsync(marker + ".stage", AcmeEnabledMarkerContent, ct);
+                nginx.WriteNginxFileAsync(_marker + ".stage", AcmeEnabledMarkerContent, ct);
 
             public Task<bool> PublishMarkerAsync(CancellationToken ct) =>
-                nginx.MoveNginxFileAsync(marker + ".stage", marker, overwrite: false, ct);
+                nginx.MoveNginxFileAsync(_marker + ".stage", _marker, overwrite: false, ct);
 
             public async Task CleanMarkerStageAsync()
             {
-                var stage = marker + ".stage";
+                var stage = _marker + ".stage";
                 if (File.Exists(stage) && !await nginx.DeleteNginxFileAsync(stage, CancellationToken.None))
                     throw new NginxWebRootCleanupException();
             }
 
             public async Task<string?> ApplySiteAsync(WebServerSiteDto site, CancellationToken ct)
             {
-                var problem = tracked ? await nginx.ApplyTrackedWebRootSiteAsync(instance, site, progress, ct)
+                var problem = _tracked ? await nginx.ApplyTrackedWebRootSiteAsync(instance, site, progress, ct)
                     : await nginx.WriteSiteConfigurationAsync(instance, site, ct, preserveUnverifiedReload: true);
                 if (problem is not null)
                     logger.LogWarning("Nginx ACME HTTP-01 enablement could not update site. InstanceId={InstanceId} SiteId={SiteId} Problem={Problem}",

@@ -41,10 +41,10 @@ public static class ModuleApplicationIdentity
         && value[0] is >= 'a' and <= 'z'
         && value.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '-' or '_');
 
-    public static bool MySQLAccount(string? value) => value is { Length: > 0 and <= 64 }
+    public static bool MySqlAccount(string? value) => value is { Length: > 0 and <= 64 }
         && value[0] != '-' && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
 
-    public static bool MySQLHost(string? value) => value is { Length: > 0 and <= 255 }
+    public static bool MySqlHost(string? value) => value is { Length: > 0 and <= 255 }
         && value[0] != '-' && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or '%' or ':');
 
     public static bool Revision(string? value) => value is { Length: 32 } && value.All(char.IsAsciiHexDigitLower);
@@ -53,7 +53,7 @@ public static class ModuleApplicationIdentity
 
     public static bool Usable(ModuleApplicationState? state) => state is not null
         && Identifier(state.Instance) && state.Protocol == "mysql-admin"
-        && MySQLAccount(state.Account) && MySQLHost(state.AccountHost)
+        && MySqlAccount(state.Account) && MySqlHost(state.AccountHost)
         && state.AccountExists && Revision(state.SecretRevision) && ServerVersion(state.ServerVersion)
         && state.PolicyRevision is { Length: 64 } && state.PolicyRevision.All(char.IsAsciiHexDigitLower);
 }

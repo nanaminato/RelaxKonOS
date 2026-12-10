@@ -168,7 +168,7 @@ internal static class DeploymentRuntimeLiveChecks
                 http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
                 var definition = new CreateApplicationRequest(marker, sourceKind, HealthCheckPath: healthPath, HostPort: port);
                 using var created = await SendAsync(http, ApplicationDeploymentApiRoutes.Applications, definition, "create", ct);
-                var application = (await created.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOSJsonOptions.Default, ct))!;
+                var application = (await created.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default, ct))!;
                 applicationId = application.Id;
                 applicationsToClean.Add((application.Id, marker));
                 if (desktopRunner is not null && package is not null)
@@ -186,7 +186,7 @@ internal static class DeploymentRuntimeLiveChecks
                     }
                     await EventAlertChecks.RunDesktopPackageAsync(desktopRunner, package, "RK_TEST_DEPLOYMENTS_PORT", new Uri(address).Port,
                         new("RK_TEST_DEPLOYMENTS_SUBMIT", desktopSource));
-                    var deployed = await http.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(ApplicationDeploymentApiRoutes.Application(application.Id), RelaxKonOSJsonOptions.Default, ct);
+                    var deployed = await http.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(ApplicationDeploymentApiRoutes.Application(application.Id), RelaxKonOsJsonOptions.Default, ct);
                     Require(deployed is not null && deployed.Application.CurrentRevisionId is { } activeId
                         && deployed.Revisions.Single().Id == activeId && deployed.Operations.Single() is
                         { State: DeploymentOperationState.Succeeded, Kind: DeploymentOperationKind.Deploy }, "The window did not activate exactly one revision through a completed deployment.");
@@ -208,7 +208,7 @@ internal static class DeploymentRuntimeLiveChecks
                     Require(secondPort != port, "Concurrent fixture endpoints need distinct ports.");
                     using var secondCreated = await SendAsync(http, ApplicationDeploymentApiRoutes.Applications,
                         definition with { Name = secondMarker, HostPort = secondPort }, "create-second", ct);
-                    var second = (await secondCreated.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOSJsonOptions.Default, ct))!;
+                    var second = (await secondCreated.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default, ct))!;
                     applicationsToClean.Add((second.Id, secondMarker));
                     await Task.WhenAll(VerifyConcurrentDeploymentAsync(application, marker, port), VerifyConcurrentDeploymentAsync(second, secondMarker, secondPort));
                     Console.WriteLine("Two concurrent deployments used isolated Docker contexts, and retention preserved the active build.");
@@ -218,12 +218,12 @@ internal static class DeploymentRuntimeLiveChecks
                         "Both applications must have a retained context before deleting one.");
                     using var delete = new HttpRequestMessage(HttpMethod.Delete, ApplicationDeploymentApiRoutes.Application(application.Id))
                     {
-                        Content = JsonContent.Create(new DeleteApplicationRequest(Confirmed: true), options: RelaxKonOSJsonOptions.Default),
+                        Content = JsonContent.Create(new DeleteApplicationRequest(Confirmed: true), options: RelaxKonOsJsonOptions.Default),
                     };
                     delete.Headers.Add("Idempotency-Key", "delete-first-archive");
                     using var deleted = await http.SendAsync(delete, ct);
                     Require(deleted.StatusCode == HttpStatusCode.Accepted, "Delete did not return an accepted operation.");
-                    var deletion = (await deleted.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOSJsonOptions.Default, ct))!;
+                    var deletion = (await deleted.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default, ct))!;
                     deletion = await WaitForReceiptAsync(http, deletion, ct);
                     Require(deletion is { State: DeploymentOperationState.Succeeded, Kind: DeploymentOperationKind.Delete }
                         && Directory.GetDirectories(contextRoot, $"{application.Id:N}-*").Length == 0
@@ -238,12 +238,12 @@ internal static class DeploymentRuntimeLiveChecks
                     {
                         using var response = await SendAsync(http, ApplicationDeploymentApiRoutes.Deploy(target.Id),
                             new DeployApplicationRequest(source, target.UpdatedAt, Confirmed: true), "deploy-" + name, ct);
-                        var submitted = (await response.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOSJsonOptions.Default, ct))!;
+                        var submitted = (await response.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default, ct))!;
                         var receipt = await WaitForReceiptAsync(http, submitted, ct);
                         concurrencyProbe!.OnReceipt(target.Id, receipt.OperationId);
                         Require(receipt.State == DeploymentOperationState.Succeeded, $"Concurrent deployment {name} failed: {receipt.ProblemCode}");
                         var snapshot = (await http.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(
-                            ApplicationDeploymentApiRoutes.Application(target.Id), RelaxKonOSJsonOptions.Default, ct))!;
+                            ApplicationDeploymentApiRoutes.Application(target.Id), RelaxKonOsJsonOptions.Default, ct))!;
                         VerifyBuiltRevision(snapshot.Revisions.Single(), receipt.OperationId, target.Id, name);
                         await VerifyWorkloadResponseAsync(hostPort);
                     }
@@ -252,14 +252,14 @@ internal static class DeploymentRuntimeLiveChecks
                 var route = ApplicationDeploymentApiRoutes.Deploy(application.Id);
                 using var submitted = await SendAsync(http, route, request, "deploy", ct);
                 Require(submitted.StatusCode == HttpStatusCode.Accepted, "Deploy did not return an accepted operation.");
-                var receipt = (await submitted.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOSJsonOptions.Default, ct))!;
+                var receipt = (await submitted.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default, ct))!;
                 receipt = await WaitForReceiptAsync(http, receipt, ct);
                 Require(receipt.State == DeploymentOperationState.Succeeded && receipt.ApplicationId == application.Id && receipt.CompletedAt.HasValue,
                     $"Deploy receipt is {receipt.State} at {receipt.Stage}: {receipt.ProblemCode}; recovery {receipt.RecoveryProblemCode}");
                 using var replay = await SendAsync(http, route, request, "deploy", ct);
-                var replayed = await replay.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOSJsonOptions.Default, ct);
+                var replayed = await replay.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default, ct);
                 Require(replayed == receipt, "Replaying the deployment did not return the terminal receipt.");
-                var snapshot = await http.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(ApplicationDeploymentApiRoutes.Application(application.Id), RelaxKonOSJsonOptions.Default, ct);
+                var snapshot = await http.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(ApplicationDeploymentApiRoutes.Application(application.Id), RelaxKonOsJsonOptions.Default, ct);
                 Require(snapshot is not null && snapshot.Application.CurrentRevisionId is { } activeRevisionId
                     && snapshot.Revisions.Count == 1 && snapshot.Revisions[0].Id == activeRevisionId
                     && snapshot.Operations.Contains(receipt), "The application did not expose the active revision and completed deployment receipt.");
@@ -357,7 +357,7 @@ internal static class DeploymentRuntimeLiveChecks
         while (receipt.State is DeploymentOperationState.Queued or DeploymentOperationState.Running)
         {
             await Task.Delay(250, ct);
-            receipt = (await http.GetFromJsonAsync<DeploymentOperationDto>(route, RelaxKonOSJsonOptions.Default, ct))!;
+            receipt = (await http.GetFromJsonAsync<DeploymentOperationDto>(route, RelaxKonOsJsonOptions.Default, ct))!;
         }
         return receipt;
     }
@@ -380,7 +380,7 @@ internal static class DeploymentRuntimeLiveChecks
         form.Add(new StreamContent(archive), "file", "fixture.zip");
         using var upload = await http.PostAsync(ApplicationDeploymentApiRoutes.Uploads, form, ct);
         upload.EnsureSuccessStatusCode();
-        var staged = await upload.Content.ReadFromJsonAsync<DeploymentStagedFileDto>(RelaxKonOSJsonOptions.Default, ct)
+        var staged = await upload.Content.ReadFromJsonAsync<DeploymentStagedFileDto>(RelaxKonOsJsonOptions.Default, ct)
             ?? throw new InvalidOperationException("The upload returned no staged archive.");
         return new(ArchiveReferenceId: staged.ReferenceId, ProgramEntry: archivePath is null ? "fixture" : null);
     }
@@ -410,7 +410,7 @@ internal static class DeploymentRuntimeLiveChecks
 
     private static async Task<HttpResponseMessage> SendAsync<T>(HttpClient client, string route, T body, string key, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, route) { Content = JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, route) { Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
         request.Headers.Add("Idempotency-Key", key);
         var response = await client.SendAsync(request, ct);
         if (response.IsSuccessStatusCode) return response;

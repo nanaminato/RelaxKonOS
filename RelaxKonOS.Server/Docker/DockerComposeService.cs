@@ -6,7 +6,7 @@ namespace RelaxKonOS.Server.Docker;
 /// <summary>The request or operation scope owns the bundled executor through actual work and response cleanup.</summary>
 public sealed class DockerComposeService : IDockerComposeService, IDisposable
 {
-    private readonly DockerComposeExecution.Lease<IDockerComposeService> lease;
+    private readonly DockerComposeExecution.Lease<IDockerComposeService> _lease;
 
     public DockerComposeService(IHostEnvironment environment, IOptions<DockerComposeOptions> options)
         : this(environment, options, DockerComposeExecution.Shared) { }
@@ -14,7 +14,7 @@ public sealed class DockerComposeService : IDockerComposeService, IDisposable
     internal DockerComposeService(IHostEnvironment environment, IOptions<DockerComposeOptions> options, DockerComposeExecution execution)
         : this(DockerComposePaths.ResolveDataDirectory(environment, options.Value.DataDirectory), execution) { }
 
-    internal DockerComposeService(string dataDirectory, DockerComposeExecution execution) => lease = execution.Acquire(dataDirectory);
+    internal DockerComposeService(string dataDirectory, DockerComposeExecution execution) => _lease = execution.Acquire(dataDirectory);
 
     public Task<IReadOnlyList<DockerStackDto>> ListAsync(CancellationToken cancellationToken = default) =>
         InvokeAsync(executor => executor.ListAsync(cancellationToken), cancellationToken);
@@ -43,10 +43,10 @@ public sealed class DockerComposeService : IDockerComposeService, IDisposable
 
     private async Task<T> InvokeAsync<T>(Func<IDockerComposeService, Task<T>> execute, CancellationToken ct)
     {
-        try { return await execute(lease.Executor); }
+        try { return await execute(_lease.Executor); }
         catch (DockerComposeCleanupException)
         {
-            lease.RequireRecovery();
+            _lease.RequireRecovery();
             throw new DockerComposeCleanupException();
         }
         catch (DockerStackException error) { throw new DockerStackException(error.ProblemCode, error.StatusCode); }
@@ -55,5 +55,5 @@ public sealed class DockerComposeService : IDockerComposeService, IDisposable
         catch (Exception) { throw new InvalidOperationException("Docker Compose execution failed."); }
     }
 
-    public void Dispose() => lease.Dispose();
+    public void Dispose() => _lease.Dispose();
 }

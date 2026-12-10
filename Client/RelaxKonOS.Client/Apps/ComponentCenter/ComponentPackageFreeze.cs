@@ -93,7 +93,7 @@ public sealed class ComponentLifecycleClient(HttpClient http, IAuthSession sessi
         Verify();
         using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl!), route.TrimStart('/')));
         if (body is not null)
-            request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(body, RelaxKonOSJsonOptions.Default))
+            request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(body, RelaxKonOsJsonOptions.Default))
             { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -120,7 +120,7 @@ public sealed class ComponentLifecycleClient(HttpClient http, IAuthSession sessi
             buffer.Write(chunk, 0, read);
         }
         Verify();
-        return JsonSerializer.Deserialize<T>(buffer.ToArray(), RelaxKonOSJsonOptions.Default)
+        return JsonSerializer.Deserialize<T>(buffer.ToArray(), RelaxKonOsJsonOptions.Default)
             ?? throw new InvalidDataException("component.response_invalid");
     }
 
@@ -134,7 +134,7 @@ public sealed class ComponentLifecycleClient(HttpClient http, IAuthSession sessi
 public partial class ComponentCenterViewModel
 {
     private readonly IComponentLifecycleClient? _lifecycle;
-    [ObservableProperty] private ComponentPinnedArchive? selectedPinnedArchive;
+    [ObservableProperty] private ComponentPinnedArchive? _selectedPinnedArchive;
     public IReadOnlyList<ComponentPinnedArchive> PinnedArchiveCandidates =>
         SelectedComponentState?.PinnedArchives ?? Array.Empty<ComponentPinnedArchive>();
     public bool HasPinnedArchiveCandidates => PinnedArchiveCandidates.Count > 0;
@@ -208,7 +208,7 @@ public partial class ComponentCenterViewModel
     public bool HasPackageManagerChoice => PackageManagers.Count > 1;
     public LocalizedStatus SelectedPackageManagerText => LocalizedStatus.Literal(
         SelectedPackageManager ?? LocalizedText.Get("component_center.package.unresolved"));
-    [ObservableProperty] private string? selectedPackageManager;
+    [ObservableProperty] private string? _selectedPackageManager;
     partial void OnSelectedPackageManagerChanged(string? value)
     {
         // The control clears its own selection while its source is being replaced; that is not a user
@@ -395,8 +395,8 @@ public partial class ComponentCenterViewModel
 
     private readonly Dictionary<string, ComponentStateView> _componentStates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ComponentPlanResult> _componentFreezes = new(StringComparer.Ordinal);
-    [ObservableProperty] private bool isResolvingPackage;
-    [ObservableProperty] private LocalizedStatus packageFreezeNotice = LocalizedStatus.Literal("");
+    [ObservableProperty] private bool _isResolvingPackage;
+    [ObservableProperty] private LocalizedStatus _packageFreezeNotice = LocalizedStatus.Literal("");
 
     private ComponentStateView? SelectedComponentState => SelectedDefinition?.ComponentId is { } id
         ? _componentStates.GetValueOrDefault(id) : null;

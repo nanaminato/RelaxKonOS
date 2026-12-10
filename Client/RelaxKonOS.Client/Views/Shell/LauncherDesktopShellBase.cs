@@ -30,7 +30,7 @@ namespace RelaxKonOS.Client.Views.Shell;
 /// </summary>
 public abstract class LauncherDesktopShellBase : IDesktopShell
 {
-    protected readonly Grid _root = new();
+    protected readonly Grid Root = new();
     private readonly Canvas _windowHost = new() { ClipToBounds = true };
     private readonly Canvas _fullScreenHost = new() { ClipToBounds = true, IsHitTestVisible = false };
     private readonly Panel _overlayHost = new() { IsHitTestVisible = false };
@@ -52,21 +52,21 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 
     protected LauncherDesktopShellBase(ShellDescriptor descriptor) => Descriptor = descriptor;
     public ShellDescriptor Descriptor { get; }
-    public Control View => _root;
+    public Control View => Root;
 
     public Task InitializeAsync(ShellPresentationContext context, CancellationToken cancellationToken)
     {
         _context = context;
         _vm = context.State.Snapshot as DesktopShellViewModel
             ?? throw new InvalidOperationException("The client did not publish a desktop workspace state.");
-        _root.DataContext = _vm;
-        _root.PointerPressed += OnRootPointerPressed;
-        _root.DetachedFromVisualTree += OnDetachedFromVisualTree;
-        _root.Background = _vm.Settings.CurrentWallpaper;
+        Root.DataContext = _vm;
+        Root.PointerPressed += OnRootPointerPressed;
+        Root.DetachedFromVisualTree += OnDetachedFromVisualTree;
+        Root.Background = _vm.Settings.CurrentWallpaper;
         _wallpaperChanged = (_, args) =>
         {
             if (args.PropertyName is null or nameof(ShellSettings.CurrentWallpaper))
-                _root.Background = _vm?.Settings.CurrentWallpaper;
+                Root.Background = _vm?.Settings.CurrentWallpaper;
         };
         _vm.Settings.PropertyChanged += _wallpaperChanged;
         _localization = App.Services.GetRequiredService<LocalizationService>();
@@ -79,12 +79,12 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         BuildLayout(_vm);
         // Full-screen windows and system dialogs must cover every launcher chrome, rather than
         // merely the regular work area that deliberately avoids a taskbar or Dock.
-        Grid.SetRowSpan(_fullScreenHost, Math.Max(1, _root.RowDefinitions.Count));
-        Grid.SetColumnSpan(_fullScreenHost, Math.Max(1, _root.ColumnDefinitions.Count));
-        Grid.SetRowSpan(_overlayHost, Math.Max(1, _root.RowDefinitions.Count));
-        Grid.SetColumnSpan(_overlayHost, Math.Max(1, _root.ColumnDefinitions.Count));
-        _root.Children.Add(_fullScreenHost);
-        _root.Children.Add(_overlayHost);
+        Grid.SetRowSpan(_fullScreenHost, Math.Max(1, Root.RowDefinitions.Count));
+        Grid.SetColumnSpan(_fullScreenHost, Math.Max(1, Root.ColumnDefinitions.Count));
+        Grid.SetRowSpan(_overlayHost, Math.Max(1, Root.RowDefinitions.Count));
+        Grid.SetColumnSpan(_overlayHost, Math.Max(1, Root.ColumnDefinitions.Count));
+        Root.Children.Add(_fullScreenHost);
+        Root.Children.Add(_overlayHost);
         _windowHost.SizeChanged += (_, _) => ReportWorkArea();
         _fullScreenHost.SizeChanged += (_, _) => ReportWorkArea();
         context.Surfaces.Register(new ShellSurfaces(_windowHost, _fullScreenHost, _overlayHost, _backdrop));
@@ -105,8 +105,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             _vm.Settings.PropertyChanged -= _wallpaperChanged;
         if (_localization is not null && _languageChanged is not null)
             _localization.LanguageChanged -= _languageChanged;
-        _root.PointerPressed -= OnRootPointerPressed;
-        _root.DetachedFromVisualTree -= OnDetachedFromVisualTree;
+        Root.PointerPressed -= OnRootPointerPressed;
+        Root.DetachedFromVisualTree -= OnDetachedFromVisualTree;
         if (_topLevel is not null) _topLevel.Deactivated -= OnTopLevelDeactivated;
         _topLevel = null;
         _wallpaperChanged = null;
@@ -606,7 +606,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 
     private void TrackTopLevelActivation()
     {
-        var next = TopLevel.GetTopLevel(_root) as Window;
+        var next = TopLevel.GetTopLevel(Root) as Window;
         if (ReferenceEquals(_topLevel, next)) return;
         if (_topLevel is not null) _topLevel.Deactivated -= OnTopLevelDeactivated;
         _topLevel = next;

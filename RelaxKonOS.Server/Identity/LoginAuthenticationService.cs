@@ -10,9 +10,13 @@ using RelaxKonOS.Protocol.Common;
 
 namespace RelaxKonOS.Server.Identity;
 
+/// <remarks>
+/// <para>
+/// <c>ExecutionEligibility</c> — Whether this identity may execute ordinary operations on this Server. Login
+/// itself never depends on it: the session is issued either way, and the client is told the answer up front.
+/// </para>
+/// </remarks>
 public sealed record AuthenticatedLogin(User User, string Method, long Revision, long SecurityVersion, string ProtectionKey,
-    /// <summary>Whether this identity may execute ordinary operations on this Server. Login itself never
-    /// depends on it: the session is issued either way, and the client is told the answer up front.</summary>
     UserExecutionEligibility ExecutionEligibility);
 
 public sealed class LoginAuthenticationService(IIdentityProvider identities, IUserRepository users,

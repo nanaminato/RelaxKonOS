@@ -28,11 +28,11 @@ public sealed class TerminalSettingsClient : ITerminalSettingsClient
         using var request = new HttpRequestMessage(method, new Uri(new Uri(serverUrl), route.TrimStart('/')))
         {
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", accessToken) },
-            Content = content is null ? null : JsonContent.Create(content, options: RelaxKonOSJsonOptions.Default),
+            Content = content is null ? null : JsonContent.Create(content, options: RelaxKonOsJsonOptions.Default),
         };
         using var response = await _http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
-        var saved = await response.Content.ReadFromJsonAsync<TerminalSettingsDto>(RelaxKonOSJsonOptions.Default, ct)
+        var saved = await response.Content.ReadFromJsonAsync<TerminalSettingsDto>(RelaxKonOsJsonOptions.Default, ct)
             ?? throw new InvalidOperationException("Server returned no terminal settings.");
         if (method == HttpMethod.Put) _changes.Publish(new Uri(serverUrl).GetLeftPart(UriPartial.Authority), workspaceId, saved);
         return saved;

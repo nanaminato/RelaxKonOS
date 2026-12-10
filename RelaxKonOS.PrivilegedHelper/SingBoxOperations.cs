@@ -457,6 +457,6 @@ internal static class SingBoxOperations
 
     internal static Task<string> RunAsync(string binary, string[] arguments, int? allowedExitCode = null) =>
         NativeRuntimeProcess.RunAsync(binary, arguments, 8192, allowedExitCode);
-    private static PrivilegedOperationResult Json<T>(T value) => new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)));
+    private static PrivilegedOperationResult Json<T>(T value) => new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default)));
     private static PrivilegedOperationResult Failure(string code) => new(false, ExitCode: 1, ProblemCode: PrivilegedProblemCode.InvalidRequest, Error: code);
 }

@@ -17,7 +17,7 @@ internal static class GuardianLogStream
         if (session.EffectiveBaseUrl is not { } baseUrl || session.Tokens is null || !isCurrent())
             yield break;
 
-        var url = new Uri(new Uri(baseUrl), RelaxKonOSEndpoints.GuardianLogsHubPath.TrimStart('/'));
+        var url = new Uri(new Uri(baseUrl), RelaxKonOsEndpoints.GuardianLogsHubPath.TrimStart('/'));
         bool ConnectionIsCurrent() => isCurrent() && session.EffectiveBaseUrl == baseUrl;
         bool CanReceive() => !cancellationToken.IsCancellationRequested && ConnectionIsCurrent();
         var snapshots = Channel.CreateBounded<IReadOnlyList<GuardianLogEntryDto>>(new BoundedChannelOptions(1)

@@ -519,14 +519,14 @@ internal static class ComponentLifecycleChecks
     {
         var view = new ComponentStateView(ComponentIds.Nginx, null,
             [new ComponentModeSupport(ComponentSourceMode.SystemPackage, "linux", true, null)], []);
-        var json = System.Text.Json.JsonSerializer.Serialize(view, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default);
+        var json = System.Text.Json.JsonSerializer.Serialize(view, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default);
         Check(json.Contains("\"systemPackage\"", StringComparison.Ordinal) && json.Contains("\"modes\"", StringComparison.Ordinal),
             "Component enums travel as names so a client never has to guess ordinals.");
         var request = new ComponentPlanRequest(ComponentIds.Nginx, "host", RuntimeChange.Install, 1, ComponentSourceMode.SystemPackage,
             null, 0, 0, null, "1.26.3-3+deb13u1", KeepData: true, "key-1");
         var roundTrip = System.Text.Json.JsonSerializer.Deserialize<ComponentPlanRequest>(
-            System.Text.Json.JsonSerializer.Serialize(request, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default),
-            RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default);
+            System.Text.Json.JsonSerializer.Serialize(request, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default),
+            RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default);
         Check(roundTrip == request, "A plan request must survive the client/server round trip unchanged.");
     }
 

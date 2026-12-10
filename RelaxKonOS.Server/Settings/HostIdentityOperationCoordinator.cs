@@ -26,7 +26,7 @@ public sealed class HostIdentityOperationCoordinator(SettingsOperationJournal jo
         // Shared syntax rules run against the local platform; the provider's own maximum is enforced below.
         if (HostIdentityValidation.Validate(request.Change, OperatingSystem.IsWindows()) is { } problem)
             throw new SettingsException(400, problem);
-        var requestHash = SettingsRevisions.Hash(JsonSerializer.Serialize(request, RelaxKonOSJsonOptions.Default));
+        var requestHash = SettingsRevisions.Hash(JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default));
         var id = new Guid(Convert.FromHexString(SettingsRevisions.Hash(actor + "\n" + IdentityResource + "\n" + request.IdempotencyKey))[..16]);
         using var lease = await journal.AcquireAsync(ct);
         if (journal.ReadIdentity(id) is { } existing)

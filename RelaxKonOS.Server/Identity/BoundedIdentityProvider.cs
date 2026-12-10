@@ -4,11 +4,11 @@ namespace RelaxKonOS.Server.Identity;
 /// and can return only identity data, never mutate credentials or issue sessions.</summary>
 public sealed class BoundedIdentityProvider(IIdentityProvider native) : IIdentityProvider
 {
-    private readonly SemaphoreSlim workers = new(4, 4);
+    private readonly SemaphoreSlim _workers = new(4, 4);
     private T Run<T>(Func<T> action, T unavailable)
     {
-        if (!workers.Wait(0)) return unavailable;
-        var task = Task.Run(() => { try { return action(); } catch { return unavailable; } finally { workers.Release(); } });
+        if (!_workers.Wait(0)) return unavailable;
+        var task = Task.Run(() => { try { return action(); } catch { return unavailable; } finally { _workers.Release(); } });
         try { return task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult(); }
         catch (TimeoutException) { return unavailable; }
     }

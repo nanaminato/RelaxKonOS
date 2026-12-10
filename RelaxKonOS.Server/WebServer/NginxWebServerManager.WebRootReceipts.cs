@@ -30,7 +30,7 @@ internal sealed partial class NginxWebServerManager
         var directory = GetSitesDirectory(instance)!;
         var config = Path.Combine(directory, site.Id + ".conf");
         var backup = config + ".rollback";
-        if (!IsRelaxKonOSSiteConfig(config) || !IsAbsent(backup)) return "webserver.site_save_failed";
+        if (!IsRelaxKonOsSiteConfig(config) || !IsAbsent(backup)) return "webserver.site_save_failed";
         var certificate = await ResolveSiteCertificatePathsAsync(site, ct);
         if (site.HttpsEnabled && certificate is null) return "webserver.site_certificate_required";
         if (site.RootPath is not null && (!Directory.Exists(site.RootPath) || IsSymbolicLink(site.RootPath)))

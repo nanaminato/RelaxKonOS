@@ -96,7 +96,7 @@ public static class LinuxUserFileOperations
             OpenWriteOnly | OpenCreate | OpenExclusive | OpenNoFollow | OpenCloseOnExec,
             Convert.ToUInt32("666", 8));
         if (descriptor < 0)
-            throw NativeIOException("Could not create the user-execution staging file");
+            throw NativeIoException("Could not create the user-execution staging file");
         using var handle = new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
         return true;
     }
@@ -118,7 +118,7 @@ public static class LinuxUserFileOperations
             throw new IOException("A staging file must be a regular file.");
         var descriptor = openat(Descriptor(parent), name, OpenReadWrite | OpenNoFollow | OpenCloseOnExec);
         if (descriptor < 0)
-            throw NativeIOException("Could not open the user-execution staging file");
+            throw NativeIoException("Could not open the user-execution staging file");
         using var handle = new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
         using var file = new FileStream(handle, FileAccess.ReadWrite, 81920, isAsync: false);
         if (file.Length > offset) file.SetLength(offset);
@@ -235,7 +235,7 @@ public static class LinuxUserFileOperations
         directory = NormalizePath(directory);
         SafeFileHandle parent;
         try { parent = OpenDirectoryHandle(directory); }
-        catch (NativeFileIOException exception) when (exception.Errno == 2) { return; }
+        catch (NativeFileIoException exception) when (exception.Errno == 2) { return; }
         using (parent)
             RecoverAbandoned(parent, directory, requiredDestination);
     }
@@ -293,7 +293,7 @@ public static class LinuxUserFileOperations
             else RenameAtNoReplace(sourceReference.ParentHandle, sourceReference.Name, destinationParent, destinationName);
             return sourceIsDirectory;
         }
-        catch (NativeFileIOException exception) when (exception.Errno == CrossDeviceLink)
+        catch (NativeFileIoException exception) when (exception.Errno == CrossDeviceLink)
         {
             var copiedIdentity = CopyReferenced(sourceReference, destination, overwrite);
             try { DeleteReferencedIfUnchanged(sourceReference, copiedIdentity); }
@@ -477,7 +477,7 @@ public static class LinuxUserFileOperations
                 }
             }
             if (chown(DescriptorPath(entry), uid, gid) != 0)
-                throw NativeIOException("Could not change file ownership");
+                throw NativeIoException("Could not change file ownership");
         }
         Apply(handle);
         return Metadata(path, StatHandle(handle), reparsePoint: false);
@@ -586,7 +586,7 @@ public static class LinuxUserFileOperations
             + $"{processStartUtcTicks.ToString(CultureInfo.InvariantCulture)}-{Guid.NewGuid():N}{TransactionSuffix}";
         if (mkdirat(Descriptor(parentHandle), rootName, Convert.ToUInt32("700", 8)) != 0)
         {
-            var exception = NativeIOException("Could not create the user-execution transaction directory");
+            var exception = NativeIoException("Could not create the user-execution transaction directory");
             parentHandle.Dispose();
             throw exception;
         }
@@ -902,7 +902,7 @@ public static class LinuxUserFileOperations
     {
         var descriptor = open(path, OpenReadOnly | OpenDirectory | OpenCloseOnExec);
         return descriptor < 0
-            ? throw NativeIOException("Could not open the user-execution parent directory")
+            ? throw NativeIoException("Could not open the user-execution parent directory")
             : new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
     }
 
@@ -910,7 +910,7 @@ public static class LinuxUserFileOperations
     {
         var descriptor = dup(Descriptor(handle));
         return descriptor < 0
-            ? throw NativeIOException("Could not duplicate a user-execution directory handle")
+            ? throw NativeIoException("Could not duplicate a user-execution directory handle")
             : new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
     }
 
@@ -919,14 +919,14 @@ public static class LinuxUserFileOperations
         var descriptor = openat(Descriptor(parent), name,
             OpenReadOnly | OpenDirectory | OpenNoFollow | OpenCloseOnExec);
         return descriptor < 0
-            ? throw NativeIOException("Could not open the user-execution transaction directory")
+            ? throw NativeIoException("Could not open the user-execution transaction directory")
             : new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
     }
 
     private static SafeFileHandle OpenDirectoryHandleAtFollowing(SafeFileHandle parent, string name)
     {
         if (TryOpenDirectoryHandleAt(parent, name, noFollow: false, out var handle)) return handle;
-        throw NativeIOException("Could not open a user-execution directory");
+        throw NativeIoException("Could not open a user-execution directory");
     }
 
     private static bool TryOpenDirectoryHandleAt(SafeFileHandle parent, string name, bool noFollow,
@@ -954,7 +954,7 @@ public static class LinuxUserFileOperations
         var descriptor = openat(Descriptor(parent), name,
             OpenReadOnly | OpenNoFollow | OpenCloseOnExec);
         return descriptor < 0
-            ? throw NativeIOException("Could not open the user-execution source file")
+            ? throw NativeIoException("Could not open the user-execution source file")
             : new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
     }
 
@@ -962,7 +962,7 @@ public static class LinuxUserFileOperations
     {
         var descriptor = openat(Descriptor(parent), name, OpenReadOnly | OpenCloseOnExec);
         return descriptor < 0
-            ? throw NativeIOException("Could not open the user-execution file")
+            ? throw NativeIoException("Could not open the user-execution file")
             : new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
     }
 
@@ -979,7 +979,7 @@ public static class LinuxUserFileOperations
     {
         var descriptor = openat(Descriptor(parent), name, OpenPathOnly | OpenCloseOnExec);
         return descriptor < 0
-            ? throw NativeIOException("Could not open the user-execution path")
+            ? throw NativeIoException("Could not open the user-execution path")
             : new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
     }
 
@@ -1025,7 +1025,7 @@ public static class LinuxUserFileOperations
         SafeFileHandle newDirectory, string newName)
     {
         if (renameat(Descriptor(oldDirectory), oldName, Descriptor(newDirectory), newName) != 0)
-            throw NativeIOException("Could not atomically rename a user-execution path");
+            throw NativeIoException("Could not atomically rename a user-execution path");
     }
 
     private static void RenameAtNoReplace(SafeFileHandle oldDirectory, string oldName,
@@ -1033,19 +1033,19 @@ public static class LinuxUserFileOperations
     {
         if (renameat2(Descriptor(oldDirectory), oldName, Descriptor(newDirectory), newName,
                 RenameNoReplace) != 0)
-            throw NativeIOException("Could not atomically rename a user-execution path");
+            throw NativeIoException("Could not atomically rename a user-execution path");
     }
 
     private static void UnlinkAt(SafeFileHandle parent, string name, bool removeDirectory)
     {
         if (unlinkat(Descriptor(parent), name, removeDirectory ? RemoveDirectory : 0) != 0)
-            throw NativeIOException("Could not delete a user-execution path");
+            throw NativeIoException("Could not delete a user-execution path");
     }
 
     private static void RemoveDirectoryAt(SafeFileHandle parent, string name)
     {
         if (unlinkat(Descriptor(parent), name, RemoveDirectory) != 0)
-            throw NativeIOException("Could not remove the user-execution transaction directory");
+            throw NativeIoException("Could not remove the user-execution transaction directory");
     }
 
     private static void TryRemoveDirectoryAt(SafeFileHandle parent, string name)
@@ -1059,7 +1059,7 @@ public static class LinuxUserFileOperations
     private static StatxBuffer StatAt(SafeFileHandle parent, string name)
         => TryStatAt(parent, name, out var stat)
             ? stat
-            : throw NativeIOException("Could not inspect a user-execution path");
+            : throw NativeIoException("Could not inspect a user-execution path");
 
     private static bool TryStatAt(SafeFileHandle parent, string name, out StatxBuffer stat)
     {
@@ -1085,7 +1085,7 @@ public static class LinuxUserFileOperations
     {
         if (statx(Descriptor(handle), string.Empty, AtEmptyPath,
                 StatxBasicStats | StatxBirthTime, out var stat) != 0)
-            throw NativeIOException("Could not inspect an opened user-execution path");
+            throw NativeIoException("Could not inspect an opened user-execution path");
         return stat;
     }
 
@@ -1124,7 +1124,7 @@ public static class LinuxUserFileOperations
     {
         var buffer = new byte[4096];
         var length = readlinkat(Descriptor(parent), name, buffer, (nuint)buffer.Length);
-        if (length < 0) throw NativeIOException("Could not read a user-execution symbolic link");
+        if (length < 0) throw NativeIoException("Could not read a user-execution symbolic link");
         if (length == buffer.Length) throw new IOException("Symbolic link target is too long.");
         return System.Text.Encoding.UTF8.GetString(buffer, 0, checked((int)length));
     }
@@ -1132,17 +1132,17 @@ public static class LinuxUserFileOperations
     private static void ChangeMode(string path, UnixFileMode mode)
     {
         if (chmod(path, (uint)mode) != 0)
-            throw NativeIOException("Could not change user-execution path permissions");
+            throw NativeIoException("Could not change user-execution path permissions");
     }
 
-    private static Exception NativeIOException(string message)
+    private static Exception NativeIoException(string message)
         => NativeException(message, Marshal.GetLastPInvokeError());
 
     private static Exception NativeException(string message, int errno)
         => errno is 1 or 13 ? new UnauthorizedAccessException(message)
-            : new NativeFileIOException(message, errno);
+            : new NativeFileIoException(message, errno);
 
-    private sealed class NativeFileIOException(string message, int errno)
+    private sealed class NativeFileIoException(string message, int errno)
         : IOException($"{message} (errno {errno}).")
     {
         public int Errno { get; } = errno;

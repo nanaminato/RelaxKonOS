@@ -12,7 +12,7 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
     ISingBoxArchiveHost host, Action<string> protect, IRuntimeDependencyEnvironment? environment = null)
 {
     // Requirements are measured by the Host, never declared by the catalog publisher.
-    private readonly IRuntimeDependencyEnvironment environment = environment ?? new HostDependencyEnvironment();
+    private readonly IRuntimeDependencyEnvironment _environment = environment ?? new HostDependencyEnvironment();
 
     internal static SingBoxRuntimeLifecycle Create() => new(SingBoxOperations.Root,
         new RuntimeArchiveStateStore(Path.Combine(SingBoxOperations.Root, "state"), RuntimeSourceProtection.Protect),
@@ -44,7 +44,7 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
             receipt is null ? null : new RuntimeSwitchResult(receipt.OperationId, receipt.Outcome, receipt.ProblemCode),
             state.Revisions.Select(r => new RuntimeInstalledRelease(r.RevisionId, r.Release.ReleaseId, r.MeasuredVersion)).ToArray(),
             // Read-only environment facts, so a refusal can be explained before anyone presses install.
-            RuntimeDependencyProbe.Environment(environment, root), commit);
+            RuntimeDependencyProbe.Environment(_environment, root), commit);
     }
 
     internal async Task<RuntimePlanResult> PlanAsync(string sourceId, RuntimePlanRequest request, CancellationToken ct)
@@ -67,7 +67,7 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
         // Measure the requested release itself; an unresolved release id must not silently skip the probe.
         var requested = catalog.Releases.SingleOrDefault(r => r.ReleaseId == request.ReleaseId);
         var dependencies = requested is null ? null
-            : RuntimeDependencyProbe.For(RuntimeArchiveDependencies.For(requested), environment, root);
+            : RuntimeDependencyProbe.For(RuntimeArchiveDependencies.For(requested), _environment, root);
         var result = RuntimePlanning.Create(request, state.Installation,
             new RuntimeSourceIdentity(source.Source.SourceId, source.Source.Publisher, source.Source.Enabled, RuntimeTrust.Confirmed, source.Source.TrustRevision),
             catalog, source.History.HighWater, DateTimeOffset.UtcNow, dependencies);
@@ -172,7 +172,7 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
     private RuntimeArchiveSwitch Switch(RuntimeAuthorizationChannel channel, RuntimeStageReporter? progress,
         RuntimeDownloadProxy? downloadProxy) => new(states,
         new SingBoxArchiveAdapter(root, states, sources, new RuntimeArchiveTransport(), downloadProxy, host,
-            new Authorization(channel), protect, progress, environment), progress);
+            new Authorization(channel), protect, progress, _environment), progress);
 
     private async Task<RuntimeArchiveState> EnsureStateAsync(CancellationToken ct)
     {

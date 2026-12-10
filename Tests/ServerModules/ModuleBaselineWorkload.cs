@@ -34,7 +34,7 @@ internal static class ModuleBaselineWorkload
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
         builder.Logging.ClearProviders();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["ModuleResidency:IdleGraceSeconds"] = "300" });
-        builder.Services.AddDbContextFactory<RelaxKonOSDbContext>(options => options.UseSqlite($"Data Source={Path.Combine(root, "fixture.sqlite")};Pooling=False"));
+        builder.Services.AddDbContextFactory<RelaxKonOsDbContext>(options => options.UseSqlite($"Data Source={Path.Combine(root, "fixture.sqlite")};Pooling=False"));
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddSingleton<IGitRepositoryStorage, HostGitRepositoryStorage>();
         builder.Services.AddSingleton<IGitRepositoryHost, HostGitRepositoryAccess>();
@@ -50,7 +50,7 @@ internal static class ModuleBaselineWorkload
             services.GetRequiredService<ILogger<ModuleResidencyCoordinator>>(), residentWorkModuleIds: new HashSet<string> { ServerModules.TerminalId }));
         await using var app = builder.Build();
         await using (var scope = app.Services.CreateAsyncScope())
-        await using (var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<RelaxKonOSDbContext>>().CreateDbContextAsync())
+        await using (var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<RelaxKonOsDbContext>>().CreateDbContextAsync())
             await db.Database.EnsureCreatedAsync();
         var coordinator = app.Services.GetRequiredService<ModuleResidencyCoordinator>();
         var proxy = ModuleServiceProxy<IGitRepositoryService>.Create(coordinator, ServerModules.GitId);

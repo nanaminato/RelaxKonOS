@@ -127,7 +127,7 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
         var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(operation, ProxyServer: request, OperationId: operationId), ct);
         if (!result.Success || result.OutputBase64 is null) throw new ProxyServerException(result.Error?.StartsWith("proxy_server.", StringComparison.Ordinal) == true
             ? result.Error : "proxy_server.helper_unavailable");
-        try { return JsonSerializer.Deserialize<T>(Convert.FromBase64String(result.OutputBase64), RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)
+        try { return JsonSerializer.Deserialize<T>(Convert.FromBase64String(result.OutputBase64), RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default)
                 ?? throw new ProxyServerException("proxy_server.helper_invalid_response"); }
         catch (Exception ex) when (ex is JsonException or FormatException) { throw new ProxyServerException("proxy_server.helper_invalid_response"); }
     }

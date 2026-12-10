@@ -60,7 +60,7 @@ public static partial class FileArchiveService
 
     private sealed class BclArchiveProvider(Stream input, FileArchiveFormat format) : IArchiveReader
     {
-        private ZipArchive? zip;
+        private ZipArchive? _zip;
         public IReadOnlyList<ArchiveEntryDto> Entries { get; private set; } = [];
 
         public static async Task<IArchiveReader> OpenAsync(Stream input, FileArchiveFormat format, string fileName, CancellationToken ct,
@@ -74,8 +74,8 @@ public static partial class FileArchiveService
                 {
                     await ValidateDirectoryBoundsAsync(input, ct);
                     input.Position = 0;
-                    result.zip = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
-                    foreach (var entry in result.zip.Entries)
+                    result._zip = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
+                    foreach (var entry in result._zip.Entries)
                     {
                         ct.ThrowIfCancellationRequested();
                         var directory = entry.FullName.EndsWith('/');
@@ -110,9 +110,9 @@ public static partial class FileArchiveService
         {
             var entry = Entries.SingleOrDefault(e => e.Name == name && !e.IsDirectory)
                 ?? throw new FileNotFoundException("Archive entry not found.");
-            if (zip is not null)
+            if (_zip is not null)
             {
-                var source = zip.GetEntry(name)!;
+                var source = _zip.GetEntry(name)!;
                 await using var content = source.Open();
                 if (await CopyAsync(content, output, entry.Size, _ => { }, ct) != source.Crc32)
                     throw new InvalidDataException("ZIP content checksum mismatch.");
@@ -128,7 +128,7 @@ public static partial class FileArchiveService
             }
         }
 
-        public ValueTask DisposeAsync() { zip?.Dispose(); return ValueTask.CompletedTask; }
+        public ValueTask DisposeAsync() { _zip?.Dispose(); return ValueTask.CompletedTask; }
     }
 
     private static async Task<bool> ZipNeedsCliAsync(Stream input, CancellationToken ct)

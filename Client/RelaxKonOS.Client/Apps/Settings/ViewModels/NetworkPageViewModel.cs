@@ -13,12 +13,12 @@ namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 public sealed partial class NetworkPageViewModel : SettingsPageViewModel, INetworkPage
 {
     private readonly IAuthSession _session;
-    private readonly IRelaxKonOSClient _remote;
+    private readonly IRelaxKonOsClient _remote;
 
     public NetworkPageViewModel(
         ShellSettings settings,
         IAuthSession session,
-        IRelaxKonOSClient remote,
+        IRelaxKonOsClient remote,
         IRemoteDockerClient docker,
         Action? save,
         HostNetworkEditorViewModel hostNetwork)

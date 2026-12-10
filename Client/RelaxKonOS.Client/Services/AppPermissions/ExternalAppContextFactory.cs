@@ -1066,7 +1066,7 @@ public sealed class ExternalAppContextFactory
                 var version = await writer.WriteEditorFileAsync(path, content, expectedVersion, cancellationToken);
                 return IsServerSession ? new ServerFileWriteResult(AppCapabilityResult.Succeeded, version) : new ServerFileWriteResult(AppCapabilityResult.Unavailable);
             }
-            catch (RelaxKonOSAuthException error) when (error.Status == 409
+            catch (RelaxKonOsAuthException error) when (error.Status == 409
                 && error.Type == "https://relaxkonos.app/problems/text-file-changed")
             {
                 return new ServerFileWriteResult(AppCapabilityResult.Conflict);

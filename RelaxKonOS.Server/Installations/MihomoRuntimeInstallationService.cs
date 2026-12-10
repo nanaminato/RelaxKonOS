@@ -14,7 +14,7 @@ public sealed class MihomoRuntimeInstallationService(MihomoPublicationStore stor
     RelaxKonOS.Server.Components.ComponentLifecycleRegistry? components = null,
     RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport? helper = null) : InstallationService<MihomoInstallationRequest>
 {
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, CancellationTokenSource> nativeCancellations = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, CancellationTokenSource> _nativeCancellations = new();
     public override InstallationServiceId Id => InstallationServiceId.Mihomo;
     public override IReadOnlyList<string> Resources => ["service:Mihomo", "runtime:mihomo", .. OperatingSystem.IsLinux() ? new[] { "linux:apt-dpkg" } : Array.Empty<string>()];
     public override bool CooperativeCancel => true;
@@ -74,7 +74,7 @@ public sealed class MihomoRuntimeInstallationService(MihomoPublicationStore stor
         if (request.Version is { } version)
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            nativeCancellations[progress.OperationId] = cancellation;
+            _nativeCancellations[progress.OperationId] = cancellation;
             try
             {
                 using var source = request.FileReferenceId is { } reference ? files.Open(Id, actor, reference) : null;
@@ -85,7 +85,7 @@ public sealed class MihomoRuntimeInstallationService(MihomoPublicationStore stor
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             { throw new InstallationCancelledException(InstallationProblemCodes.Cancelled); }
-            finally { nativeCancellations.TryRemove(progress.OperationId, out _); }
+            finally { _nativeCancellations.TryRemove(progress.OperationId, out _); }
             return;
         }
         await progress.ReportAsync(new InstallationProgress(InstallationStage.Preflight, Cancellable: kind != InstallationOperationKind.Uninstall), ct);
@@ -125,7 +125,7 @@ public sealed class MihomoRuntimeInstallationService(MihomoPublicationStore stor
 
     public override async Task RequestCancelAsync(InstallationOperationDto operation, CancellationToken ct)
     {
-        if (nativeCancellations.TryGetValue(operation.OperationId, out var nativeCancellation))
+        if (_nativeCancellations.TryGetValue(operation.OperationId, out var nativeCancellation))
         {
             try { nativeCancellation.Cancel(); } catch (ObjectDisposedException) { }
             return;

@@ -341,7 +341,7 @@ public static class ApplicationDeploymentEndpoints
     private static string Key(HttpContext http) => http.Request.Headers["Idempotency-Key"].ToString();
 
     private static string RequestReference<T>(T request) => ApplicationDeploymentValidation.Reference(
-        System.Text.Json.JsonSerializer.Serialize(request, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default));
+        System.Text.Json.JsonSerializer.Serialize(request, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default));
 
     /// <summary>The actor is a stable identifier, never a display name, and is only ever stored hashed.</summary>
     private static string Actor(ClaimsPrincipal user) =>

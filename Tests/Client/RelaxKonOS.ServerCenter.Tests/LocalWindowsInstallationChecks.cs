@@ -260,7 +260,7 @@ static class LocalWindowsInstallationChecks
             var receipt = await new LocalTestSession().ExecuteAsync(received, null, null, null, null, timeout.Token);
             if (attempt == 1) receipt = receipt with { OperationId = Guid.NewGuid() };
             await LocalDeploymentWire.WriteJsonAsync(peer,
-                new LocalDeploymentMessage("receipt", Receipt: JsonSerializer.Serialize(receipt, RelaxKonOSJsonOptions.Default)), timeout.Token);
+                new LocalDeploymentMessage("receipt", Receipt: JsonSerializer.Serialize(receipt, RelaxKonOsJsonOptions.Default)), timeout.Token);
             if (attempt == 0) Check((await responseTask).OperationId == request.OperationId, "Broker receipt framing works over an actual named pipe.");
             else await RejectAsync<InvalidDataException>(() => responseTask);
         }

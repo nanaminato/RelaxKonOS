@@ -25,7 +25,7 @@ public sealed class ServerModuleReferenceStore(string directory)
         {
             using var stream = File.OpenRead(path);
             if (stream.Length > 65536) throw new InvalidDataException("module-reference-invalid");
-            var reference = JsonSerializer.Deserialize<Reference>(stream, RelaxKonOSJsonOptions.Default);
+            var reference = JsonSerializer.Deserialize<Reference>(stream, RelaxKonOsJsonOptions.Default);
             if (reference is null || reference.ConnectionId != connectionId || reference.Actor != actor
                 || reference.Plan is null || reference.Plan.PlanId == Guid.Empty
                 || reference.Plan.ServiceId != reference.Plan.Target.ServiceId
@@ -42,7 +42,7 @@ public sealed class ServerModuleReferenceStore(string directory)
         var existing = previous.SingleOrDefault(x => x.PlanId == plan.PlanId);
         if (existing is not null)
         {
-            if (JsonSerializer.Serialize(existing, RelaxKonOSJsonOptions.Default) != JsonSerializer.Serialize(plan, RelaxKonOSJsonOptions.Default))
+            if (JsonSerializer.Serialize(existing, RelaxKonOsJsonOptions.Default) != JsonSerializer.Serialize(plan, RelaxKonOsJsonOptions.Default))
                 throw new InvalidDataException("module-reference-conflict");
             return;
         }
@@ -52,7 +52,7 @@ public sealed class ServerModuleReferenceStore(string directory)
         try
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            { JsonSerializer.Serialize(stream, new Reference(connectionId, actor, plan), RelaxKonOSJsonOptions.Default); stream.Flush(true); }
+            { JsonSerializer.Serialize(stream, new Reference(connectionId, actor, plan), RelaxKonOsJsonOptions.Default); stream.Flush(true); }
             File.Move(temporary, path);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }

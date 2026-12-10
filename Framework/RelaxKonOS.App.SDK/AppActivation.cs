@@ -103,7 +103,7 @@ public interface IAppActivation
 }
 
 /// <summary>Stable Shell-owned activation URIs exposed to built-in and package applications.</summary>
-public static class RelaxKonOSActivationUris
+public static class RelaxKonOsActivationUris
 {
     public static Uri LogsTimeline(RelaxKonOS.Protocol.Observability.LogsTimelineSource source, string resourceId) =>
         new($"relaxkonos://event-alerts/timeline?{source}={Uri.EscapeDataString(resourceId)}");

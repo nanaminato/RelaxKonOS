@@ -5,7 +5,7 @@ namespace RelaxKonOS.Protocol.Docker;
 /// <summary>Routes for the server-side local Docker integration.</summary>
 public static class DockerApiRoutes
 {
-    private const string V1 = RelaxKonOSEndpoints.ApiVersionPrefix;
+    private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Status = $"/{V1}/docker/status";
     /// <summary>Host-wide engine lifecycle action; <c>{action}</c> is a DockerEngineAction segment.</summary>
     public const string EngineAction = $"/{V1}/docker/engine/{{action}}";

@@ -9,9 +9,9 @@ namespace RelaxKonOS.Server.Components;
 /// <summary>Closed system-package adapter. It never accepts package names, native arguments or executable paths.</summary>
 public sealed class HostPackageComponentAdapter(string componentId, IPrivilegedOperationTransport helper) : IComponentLifecycleAdapter
 {
-    private readonly HostPackageDefinition definition = HostPackageDefinitions.Find(componentId)
+    private readonly HostPackageDefinition _definition = HostPackageDefinitions.Find(componentId)
         ?? throw new ArgumentException("Unsupported host package", nameof(componentId));
-    public string ComponentId => definition.ComponentId;
+    public string ComponentId => _definition.ComponentId;
     public IReadOnlyList<ComponentModeSupport> Modes => [new(ComponentSourceMode.SystemPackage, "linux", OperatingSystem.IsLinux(),
         OperatingSystem.IsLinux() ? null : ComponentProblemCodes.PlatformUnsupported, "apt")];
     public Task<ComponentPackageResolution> ResolveAsync(CancellationToken ct) => ResolveAsync(null, ct);
@@ -22,7 +22,7 @@ public sealed class HostPackageComponentAdapter(string componentId, IPrivilegedO
             OperationId: operationId), ct);
         if (!result.Success && result.ProblemCode == PrivilegedProblemCode.UnsupportedOperation)
             throw new ComponentLifecycleException(ComponentProblemCodes.PlatformUnsupported);
-        if (!result.Success || result.ComponentPackage is not { } resolution || resolution.PackageName != definition.PackageName)
+        if (!result.Success || result.ComponentPackage is not { } resolution || resolution.PackageName != _definition.PackageName)
             throw new ComponentLifecycleException(ComponentProblemCodes.PackageIndexUnavailable);
         return resolution;
     }
@@ -31,7 +31,7 @@ public sealed class HostPackageComponentAdapter(string componentId, IPrivilegedO
             resolution.InstalledPackage?.Architecture, resolution.InstalledPackage?.ExecutableSha256, resolution.Managed.ToString(), resolution.RecoveryRequired.ToString(), resolution.CommittedOperationId?.ToString()),
         resolution.Managed ? RuntimeOwnership.Managed : resolution.InstalledVersion is null ? RuntimeOwnership.Absent : RuntimeOwnership.External,
         ComponentSourceMode.SystemPackage, new RuntimeTarget("linux", NginxPackagePlan.HostArchitecture() ?? "unknown", null, null,
-            RuntimeInstallMode.SystemPackage, definition.Service.Length == 0 ? "none" : "systemd"), resolution.InstalledVersion, resolution.RecoveryRequired);
+            RuntimeInstallMode.SystemPackage, _definition.Service.Length == 0 ? "none" : "systemd"), resolution.InstalledVersion, resolution.RecoveryRequired);
     public async Task<ComponentStateView> StateAsync(CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux()) return new ComponentStateView(ComponentId, null, Modes, [ComponentProblemCodes.PlatformUnsupported]);

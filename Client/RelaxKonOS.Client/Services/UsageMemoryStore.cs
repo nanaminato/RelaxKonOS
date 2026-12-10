@@ -6,19 +6,19 @@ namespace RelaxKonOS.Client.Services;
 /// <summary>Device-local interaction defaults. Never stores secrets or grants.</summary>
 public sealed class UsageMemoryStore
 {
-    private readonly object gate = new();
-    private readonly string path;
-    private Dictionary<string, Dictionary<string, string>> accounts = new();
-    private long generation;
+    private readonly object _gate = new();
+    private readonly string _path;
+    private Dictionary<string, Dictionary<string, string>> _accounts = new();
+    private long _generation;
 
     public UsageMemoryStore() : this(Path.Combine(ClientDataPaths.Root, "usage-memory.json")) { }
     public UsageMemoryStore(string path)
     {
-        this.path = path;
+        this._path = path;
         try
         {
-            if (File.Exists(path)) accounts = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(path)) ?? new Dictionary<string, Dictionary<string, string>>();
-            if (accounts.Any(x => x.Value is null)) accounts = new Dictionary<string, Dictionary<string, string>>();
+            if (File.Exists(path)) _accounts = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(path)) ?? new Dictionary<string, Dictionary<string, string>>();
+            if (_accounts.Any(x => x.Value is null)) _accounts = new Dictionary<string, Dictionary<string, string>>();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
     }
@@ -29,7 +29,7 @@ public sealed class UsageMemoryStore
 
     public UsageMemoryScope Capture(IAuthSession session)
     {
-        lock (gate) return new UsageMemoryScope(this, session, Account(session), session.CurrentWorkspace?.Id, generation);
+        lock (_gate) return new UsageMemoryScope(this, session, Account(session), session.CurrentWorkspace?.Id, _generation);
     }
 
     public static UsageMemoryScope Capture(RelaxKonOS.AppSDK.AppContext context)
@@ -41,16 +41,16 @@ public sealed class UsageMemoryStore
 
     internal string? Read(UsageMemoryScope scope, string key)
     {
-        lock (gate) return scope.Account is not null && scope.Generation == generation && IsCurrent(scope) && accounts.TryGetValue(scope.Account!, out var values)
+        lock (_gate) return scope.Account is not null && scope.Generation == _generation && IsCurrent(scope) && _accounts.TryGetValue(scope.Account!, out var values)
             && values.TryGetValue(key, out var value) ? value : null;
     }
 
     internal void Write(UsageMemoryScope scope, string key, string? value)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (scope.Account is null || scope.Generation != generation || !IsCurrent(scope) || string.IsNullOrWhiteSpace(value)) return;
-            if (!accounts.TryGetValue(scope.Account!, out var values)) accounts[scope.Account!] = values = new Dictionary<string, string>();
+            if (scope.Account is null || scope.Generation != _generation || !IsCurrent(scope) || string.IsNullOrWhiteSpace(value)) return;
+            if (!_accounts.TryGetValue(scope.Account!, out var values)) _accounts[scope.Account!] = values = new Dictionary<string, string>();
             values[key] = value;
             Persist();
         }
@@ -60,12 +60,12 @@ public sealed class UsageMemoryStore
 
     public void Clear(IAuthSession session)
     {
-        lock (gate)
+        lock (_gate)
         {
             var account = Account(session);
             if (account is null) return;
-            accounts.Remove(account);
-            generation++;
+            _accounts.Remove(account);
+            _generation++;
             Persist();
         }
     }
@@ -74,9 +74,9 @@ public sealed class UsageMemoryStore
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(accounts));
-            File.Move(path + ".tmp", path, overwrite: true);
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
+            File.WriteAllText(_path + ".tmp", JsonSerializer.Serialize(_accounts));
+            File.Move(_path + ".tmp", _path, overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { System.Diagnostics.Debug.WriteLine("Could not persist usage memory: " + e.GetType().Name); }
     }
@@ -84,7 +84,7 @@ public sealed class UsageMemoryStore
 
 public sealed class UsageMemoryScope : IUsageMemoryScope
 {
-    private readonly UsageMemoryStore store;
+    private readonly UsageMemoryStore _store;
     internal IAuthSession Session { get; }
     internal string? Account { get; }
     internal Guid? Workspace { get; }
@@ -92,13 +92,13 @@ public sealed class UsageMemoryScope : IUsageMemoryScope
     internal Guid? SessionId { get; }
     internal UsageMemoryScope(UsageMemoryStore store, IAuthSession session, string? account, Guid? workspace, long generation)
     {
-        (this.store, Session, Account, Workspace, Generation) = (store, session, account, workspace, generation);
+        (this._store, Session, Account, Workspace, Generation) = (store, session, account, workspace, generation);
         SessionId = session.CurrentSession?.Id;
     }
-    public bool IsCurrent => store.IsCurrent(this);
-    public string? Administrator => store.Read(this, "administrator");
-    public void RememberAdministrator(string? username) => store.Write(this, "administrator", username?.Trim());
+    public bool IsCurrent => _store.IsCurrent(this);
+    public string? Administrator => _store.Read(this, "administrator");
+    public void RememberAdministrator(string? username) => _store.Write(this, "administrator", username?.Trim());
     private string DirectoryKey(string purpose, bool remote) => remote ? $"remote:{Workspace}:{purpose}" : "local:" + purpose;
-    public string? Directory(string purpose, bool remote) => store.Read(this, DirectoryKey(purpose, remote));
-    public void RememberDirectory(string purpose, bool remote, string? directory) => store.Write(this, DirectoryKey(purpose, remote), directory);
+    public string? Directory(string purpose, bool remote) => _store.Read(this, DirectoryKey(purpose, remote));
+    public void RememberDirectory(string purpose, bool remote, string? directory) => _store.Write(this, DirectoryKey(purpose, remote), directory);
 }

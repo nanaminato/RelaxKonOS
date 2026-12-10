@@ -292,16 +292,16 @@ public partial class CloudBrowserView : UserControl
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested
             || (loading && !ReferenceEquals(_loading, request))) { }
         catch (OperationCanceledException) { Status.Text = Text("timeout"); }
-        catch (RelaxKonOSAuthException error) when (error.Type == CloudStorageApi.CredentialsRejectedProblem)
+        catch (RelaxKonOsAuthException error) when (error.Type == CloudStorageApi.CredentialsRejectedProblem)
         {
             if (!ct.IsCancellationRequested && CurrentConnection is { } source) ShowCredentialError(source);
         }
-        catch (RelaxKonOSAuthException error) when (error.Status == 504)
+        catch (RelaxKonOsAuthException error) when (error.Status == 504)
         {
             if (!ct.IsCancellationRequested) Status.Text = Text("timeout");
         }
         catch (Exception error) when (error is HttpRequestException or IOException or InvalidOperationException or UnauthorizedAccessException
-            or System.Text.Json.JsonException or RelaxKonOSAuthException)
+            or System.Text.Json.JsonException or RelaxKonOsAuthException)
         {
             if (!ct.IsCancellationRequested) Status.Text = Text("error");
         }

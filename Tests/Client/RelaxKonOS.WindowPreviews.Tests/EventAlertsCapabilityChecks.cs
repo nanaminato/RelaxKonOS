@@ -75,10 +75,10 @@ internal static class EventAlertsCapabilityChecks
         transport.BeforeResponse = _ => permission.TimelineGranted = false;
         Check(await timeline.QueryTimelineAsync(query) is { Status: AppCapabilityResult.PermissionDenied, Page: null },
             "Revoking timeline permission discards an in-flight response.");
-        var route = RelaxKonOSActivationUris.LogsTimeline(LogsTimelineSource.Guardian, "workload");
-        Check(RelaxKonOSActivationUris.TryReadLogsTimeline(route, out var target)
+        var route = RelaxKonOsActivationUris.LogsTimeline(LogsTimelineSource.Guardian, "workload");
+        Check(RelaxKonOsActivationUris.TryReadLogsTimeline(route, out var target)
             && target == query.Targets[0]
-            && !RelaxKonOSActivationUris.TryReadLogsTimeline(new Uri("relaxkonos://event-alerts/timeline?Guardian=..%2Fpath"), out _),
+            && !RelaxKonOsActivationUris.TryReadLogsTimeline(new Uri("relaxkonos://event-alerts/timeline?Guardian=..%2Fpath"), out _),
             "Timeline activation preserves the selected source and rejects filesystem paths.");
         Console.WriteLine("Event Alerts SDK authentication, grant, revocation and connection switch passed.");
     }
@@ -120,13 +120,13 @@ internal static class EventAlertsCapabilityChecks
             var content = uri.AbsolutePath switch
             {
                 LogsTimelineRoutes.Query => JsonContent.Create(new LogsTimelinePage([], [], null),
-                    options: RelaxKonOSJsonOptions.Default),
+                    options: RelaxKonOsJsonOptions.Default),
                 EventAlertApiRoutes.Summary => JsonContent.Create(new EventAlertSummaryDto(1, 0, 1, EventAlertSeverity.Critical, timestamp),
-                    options: RelaxKonOSJsonOptions.Default),
+                    options: RelaxKonOsJsonOptions.Default),
                 EventAlertApiRoutes.Alerts => JsonContent.Create(new EventAlertPageDto<OperationalAlertDto>(
                     [new(Guid.NewGuid(), "docker", EventAlertSeverity.Critical, OperationalAlertStatus.Open, timestamp, timestamp,
                         2, Guid.NewGuid(), "docker-unavailable", null, null, null, new(RemediationTargetKind.None))], null),
-                    options: RelaxKonOSJsonOptions.Default),
+                    options: RelaxKonOsJsonOptions.Default),
                 _ => throw new NotSupportedException(uri.AbsolutePath),
             };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });

@@ -40,7 +40,7 @@ internal sealed partial class NginxWebServerManager
         if (site.RootPath is not null && (!Directory.Exists(site.RootPath) || IsSymbolicLink(site.RootPath)))
             return "webserver.site_root_invalid";
         var config = Path.Combine(directory, $"{site.Id}.conf");
-        if (File.Exists(config) && !IsRelaxKonOSSiteConfig(config))
+        if (File.Exists(config) && !IsRelaxKonOsSiteConfig(config))
         {
             logger.LogWarning("Nginx site save rejected because an existing configuration is not owned by RelaxKonOS. InstanceId={InstanceId}, SiteId={SiteId}, Configuration={Configuration}", instance.Id, site.Id, config);
             return "webserver.site_save_failed";
@@ -84,7 +84,7 @@ internal sealed partial class NginxWebServerManager
             if (preserveUnverifiedReload)
             {
                 // Keep the restore point until the compensation reload is confirmed too.
-                if (!IsRelaxKonOSSiteConfig(backup)
+                if (!IsRelaxKonOsSiteConfig(backup)
                     || !await WriteNginxFileAsync(stage, await File.ReadAllTextAsync(backup, completionToken), completionToken)
                     || !await MoveNginxFileAsync(stage, config, overwrite: false, completionToken))
                     throw new NginxWebRootCleanupException();
@@ -283,7 +283,7 @@ internal sealed partial class NginxWebServerManager
         return string.IsNullOrEmpty(slug) ? $"site-{Guid.NewGuid():N}"[..13] : slug[..Math.Min(slug.Length, 60)];
     }
 
-    private static bool IsRelaxKonOSSiteConfig(string path)
+    private static bool IsRelaxKonOsSiteConfig(string path)
     {
         try { return File.Exists(path) && !IsSymbolicLink(path) && File.ReadLines(path).FirstOrDefault()?.StartsWith(SiteOwnershipMarker, StringComparison.Ordinal) == true; }
         catch (IOException) { return false; }

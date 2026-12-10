@@ -10,8 +10,8 @@ namespace RelaxKonOS.Server.Components;
 /// </summary>
 public abstract class ArchiveComponentAdapter : IComponentLifecycleAdapter
 {
-    private readonly Func<CancellationToken, Task<RuntimeInstallationSnapshot>> query;
-    private readonly Func<string?, RuntimePlanRequest, CancellationToken, Task<RuntimePlanResult>> plan;
+    private readonly Func<CancellationToken, Task<RuntimeInstallationSnapshot>> _query;
+    private readonly Func<string?, RuntimePlanRequest, CancellationToken, Task<RuntimePlanResult>> _plan;
     public string ComponentId { get; }
 
     protected ArchiveComponentAdapter(string componentId,
@@ -19,8 +19,8 @@ public abstract class ArchiveComponentAdapter : IComponentLifecycleAdapter
         Func<string?, RuntimePlanRequest, CancellationToken, Task<RuntimePlanResult>> plan)
     {
         ComponentId = componentId;
-        this.query = query;
-        this.plan = plan;
+        this._query = query;
+        this._plan = plan;
     }
 
     public virtual IReadOnlyList<ComponentModeSupport> Modes { get; } =
@@ -28,7 +28,7 @@ public abstract class ArchiveComponentAdapter : IComponentLifecycleAdapter
 
     public virtual async Task<ComponentStateView> StateAsync(CancellationToken ct)
     {
-        try { return new ComponentStateView(ComponentId, Map(await query(ct)), Modes, []); }
+        try { return new ComponentStateView(ComponentId, Map(await _query(ct)), Modes, []); }
         catch (RuntimeLifecycleException) { return new ComponentStateView(ComponentId, null, Modes, [ComponentProblemCodes.StateUnavailable]); }
     }
 
@@ -42,7 +42,7 @@ public abstract class ArchiveComponentAdapter : IComponentLifecycleAdapter
             || request.IdempotencyKey.Length > 128)
             return new ComponentPlanResult(null, null, null, [ComponentProblemCodes.RequestInvalid], []);
 
-        var snapshot = await query(ct);
+        var snapshot = await _query(ct);
         var state = Map(snapshot);
         if (!string.IsNullOrWhiteSpace(request.HostId) && !string.Equals(request.HostId, state.HostId, StringComparison.Ordinal))
             return new ComponentPlanResult(null, state, null, [ComponentProblemCodes.RequestInvalid], []);
@@ -54,7 +54,7 @@ public abstract class ArchiveComponentAdapter : IComponentLifecycleAdapter
         if (!removal && !RuntimeValidation.Identifier(request.SourceId))
             return new ComponentPlanResult(null, state, null, [ComponentProblemCodes.RequestInvalid], []);
 
-        var result = await plan(request.SourceId, new RuntimePlanRequest(snapshot.Installation.InstallationId,
+        var result = await _plan(request.SourceId, new RuntimePlanRequest(snapshot.Installation.InstallationId,
             snapshot.Installation.HostId, request.Change, request.ExpectedRevision, request.ExpectedSourceRevision,
             request.ExpectedTrustRevision, request.ReleaseId, request.IdempotencyKey, KeepData: request.KeepData), ct);
         return new ComponentPlanResult(request, state, result.Plan?.Release is { } release ? ComponentFrozenTarget.FromArchive(release) : null,

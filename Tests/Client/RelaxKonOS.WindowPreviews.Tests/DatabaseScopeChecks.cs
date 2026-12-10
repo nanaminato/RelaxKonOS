@@ -68,7 +68,7 @@ internal static class DatabaseScopeChecks
             throw new InvalidOperationException("PostgreSQL scope dispatched an unauthorized write or changed the selected instance.");
 
         broker.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        broker.Pending.SetException(new RelaxKonOSAuthException(new(
+        broker.Pending.SetException(new RelaxKonOsAuthException(new(
             "https://relaxkonos.app/problems/elevation-password-invalid", "Invalid credentials", 403, null, null)));
         try
         {

@@ -468,7 +468,7 @@ public sealed class UploadSessionService(
             ?? user.FindFirstValue(ClaimTypes.NameIdentifier)
             ?? throw new UnauthorizedAccessException();
 
-    private static string DigestOf(CreateUploadRequest request) => Hash(JsonSerializer.Serialize(request, RelaxKonOSJsonOptions.Default));
+    private static string DigestOf(CreateUploadRequest request) => Hash(JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default));
 
     /// <summary>Hashes a value for a log line. Paths and names are not written verbatim.</summary>
     private static string Hash(string value)

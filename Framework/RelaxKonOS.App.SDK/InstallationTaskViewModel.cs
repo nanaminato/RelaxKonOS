@@ -15,28 +15,28 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
     private IInstallationPackageOperations PackageOperations => client as IInstallationPackageOperations
         ?? throw new NotSupportedException("Package staging is unavailable for this installation task.");
 
-    private readonly CancellationTokenSource lifetime = new();
-    private readonly SemaphoreSlim submitGate = new(1, 1);
-    private Task? observation;
-    private string? pendingKey;
-    public bool HasPendingSubmission => pendingKey is not null;
-    private CancellationTokenSource? transferCancellation;
-    private InstallationStage transferStage;
-    [ObservableProperty] private bool isTransferring;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly SemaphoreSlim _submitGate = new(1, 1);
+    private Task? _observation;
+    private string? _pendingKey;
+    public bool HasPendingSubmission => _pendingKey is not null;
+    private CancellationTokenSource? _transferCancellation;
+    private InstallationStage _transferStage;
+    [ObservableProperty] private bool _isTransferring;
     partial void OnIsTransferringChanged(bool value) => OnOperationChanged(Operation);
     public Func<string?, Task>? ShowPrivilegedHelperUnavailableAsync { get; set; }
-    [ObservableProperty] private InstallationOperationDto? operation;
-    [ObservableProperty] private string connectionText = "";
-    [ObservableProperty] private bool isOperationLogExpanded;
-    [ObservableProperty] private string operationLog = "";
+    [ObservableProperty] private InstallationOperationDto? _operation;
+    [ObservableProperty] private string _connectionText = "";
+    [ObservableProperty] private bool _isOperationLogExpanded;
+    [ObservableProperty] private string _operationLog = "";
     public string SummaryText => string.IsNullOrWhiteSpace(ConnectionText) ? StageText : ConnectionText;
-    private string lastMessage = "";
+    private string _lastMessage = "";
     private void RecordProgress()
     {
         OnPropertyChanged(nameof(SummaryText));
         var message = SummaryText;
-        if (string.IsNullOrWhiteSpace(message) || message == lastMessage) return;
-        lastMessage = message;
+        if (string.IsNullOrWhiteSpace(message) || message == _lastMessage) return;
+        _lastMessage = message;
         OperationLog = string.Join(Environment.NewLine,
             OperationLog.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
                 .Append($"[{DateTime.Now:HH:mm:ss}] {message}").TakeLast(200));
@@ -44,7 +44,7 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
     public bool IsActive => IsTransferring || Operation?.State is InstallationOperationState.Queued or InstallationOperationState.Running;
     public bool IsIndeterminate => IsTransferring || IsActive && Operation?.Progress is null;
     public int Progress => IsTransferring ? 0 : Operation?.Progress ?? 0;
-    public string StageText => IsTransferring ? text.Get("installation.stage." + transferStage) : Operation is null ? "" : text.Get("installation.stage." + Operation.Stage)
+    public string StageText => IsTransferring ? text.Get("installation.stage." + _transferStage) : Operation is null ? "" : text.Get("installation.stage." + Operation.Stage)
         + (Operation.Progress is { } value ? $" ({value}%)" : "")
         + (Operation.ProblemCode is { Length: > 0 } code ? " · " + text.FormatProblemCode(code) : "");
     public bool HasMessage => !string.IsNullOrWhiteSpace(StageText) || !string.IsNullOrWhiteSpace(ConnectionText);
@@ -74,7 +74,7 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
 
     public async Task SubmitAsync(InstallationOperationKind kind, object options)
     {
-        if (!await submitGate.WaitAsync(0)) return;
+        if (!await _submitGate.WaitAsync(0)) return;
         try
         {
             if (IsActive) return;
@@ -82,61 +82,61 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
             {
                 // Retain the key after an uncertain response; retry can never start a duplicate installer.
                 case ManagedRuntimeInstallationRequest { Plan: { } runtimePlan }:
-                    pendingKey = runtimePlan.Request.IdempotencyKey;
+                    _pendingKey = runtimePlan.Request.IdempotencyKey;
                     break;
                 case ManagedRuntimeInstallationRequest { FrozenPackage: { } runtimePackage }:
-                    pendingKey = runtimePackage.Request.IdempotencyKey;
+                    _pendingKey = runtimePackage.Request.IdempotencyKey;
                     break;
                 case MihomoInstallationRequest { FrozenPackage: { } mihomoPackage }:
-                    pendingKey = mihomoPackage.Request.IdempotencyKey;
+                    _pendingKey = mihomoPackage.Request.IdempotencyKey;
                     break;
             }
             switch (options)
             {
                 case MihomoInstallationRequest { Plan: { } mihomoPlan }:
-                    pendingKey = mihomoPlan.Request.IdempotencyKey;
+                    _pendingKey = mihomoPlan.Request.IdempotencyKey;
                     break;
                 case NginxInstallationRequest { FrozenPackage: { } package }:
-                    pendingKey = package.Request.IdempotencyKey;
+                    _pendingKey = package.Request.IdempotencyKey;
                     break;
                 case FrpInstallationRequest { FrozenArchive: { } bundle }:
-                    pendingKey = bundle.Request.IdempotencyKey;
+                    _pendingKey = bundle.Request.IdempotencyKey;
                     break;
                 case RelaxKonOS.Protocol.Databases.PostgreSqlInstallationRequest { FrozenPackage: { } postgresql }:
-                    pendingKey = postgresql.Request.IdempotencyKey;
+                    _pendingKey = postgresql.Request.IdempotencyKey;
                     break;
                 case SquidInstallationRequest { FrozenPackage: { } squid }:
-                    pendingKey = squid.Request.IdempotencyKey;
+                    _pendingKey = squid.Request.IdempotencyKey;
                     break;
                 case SmbInstallationRequest { FrozenPackage: { } samba }:
-                    pendingKey = samba.Request.IdempotencyKey;
+                    _pendingKey = samba.Request.IdempotencyKey;
                     break;
                 case DockerInstallationRequest { FrozenPackage: { } docker }:
-                    pendingKey = docker.Request.IdempotencyKey;
+                    _pendingKey = docker.Request.IdempotencyKey;
                     break;
                 case TailscaleInstallationRequest { FrozenPackage: { } tailscale }:
-                    pendingKey = tailscale.Request.IdempotencyKey;
+                    _pendingKey = tailscale.Request.IdempotencyKey;
                     break;
                 default:
-                    pendingKey ??= Guid.NewGuid().ToString("N");
+                    _pendingKey ??= Guid.NewGuid().ToString("N");
                     break;
             }
             InstallationOperationDto? submitted;
-            try { submitted = await client.StartAsync(service, kind, options, pendingKey, lifetime.Token); }
+            try { submitted = await client.StartAsync(service, kind, options, _pendingKey, _lifetime.Token); }
             catch (InstallationApiException error) when (error.ProblemCode == "elevation-required")
             {
                 if (!await requestElevation()) return;
-                submitted = await client.StartAsync(service, kind, options, pendingKey, lifetime.Token);
+                submitted = await client.StartAsync(service, kind, options, _pendingKey, _lifetime.Token);
             }
             if (submitted is null) return;
-            Operation = submitted; pendingKey = null; ConnectionText = "";
+            Operation = submitted; _pendingKey = null; ConnectionText = "";
             await RememberAsync(submitted.OperationId);
-            observation = ObserveAsync();
+            _observation = ObserveAsync();
         }
         catch (InstallationApiException error)
         {
             ConnectionText = text.FormatProblemCode(error.ProblemCode);
-            if (error.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.Forbidden) pendingKey = null;
+            if (error.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.Forbidden) _pendingKey = null;
             await ShowHelperFailureAsync(error.ProblemCode);
         }
         catch (Exception error) when (text.GetAuthorizationProblem(error) is { } code)
@@ -146,14 +146,14 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
         }
         catch (OperationCanceledException) { }
         catch { ConnectionText = text.Get("installation.connection_unavailable"); }
-        finally { submitGate.Release(); }
+        finally { _submitGate.Release(); }
     }
 
     public async Task<string?> CreateFileReferenceAsync(string path)
     {
         try
         {
-            var reference = await PackageOperations.CreateFileReferenceAsync(service, path, lifetime.Token);
+            var reference = await PackageOperations.CreateFileReferenceAsync(service, path, _lifetime.Token);
             ConnectionText = string.Empty;
             return reference?.Id;
         }
@@ -177,9 +177,9 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
         Func<CancellationToken, Task<InstallationFileReferenceDto?>> transfer)
     {
         if (IsActive) return null;
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        transferCancellation = cancellation;
-        transferStage = stage;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _transferCancellation = cancellation;
+        _transferStage = stage;
         ConnectionText = string.Empty;
         IsTransferring = true;
         try
@@ -195,14 +195,14 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            if (!lifetime.IsCancellationRequested)
+            if (!_lifetime.IsCancellationRequested)
             {
                 Operation = null;
                 ConnectionText = text.Get("installation.stage." + InstallationStage.Cancelled);
             }
         }
         catch { ConnectionText = text.Get("installation.connection_unavailable"); }
-        finally { IsTransferring = false; transferCancellation = null; }
+        finally { IsTransferring = false; _transferCancellation = null; }
         return null;
     }
 
@@ -213,15 +213,15 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
     public async Task RestoreAsync()
     {
         if (IsTransferring) return;
-        if (observation is { IsCompleted: false }) return;
+        if (_observation is { IsCompleted: false }) return;
         try
         {
             InstallationOperationDto? remembered = null;
-            var saved = await settings.GetAsync(key: workspaceKey, cancellationToken: lifetime.Token);
+            var saved = await settings.GetAsync(key: workspaceKey, cancellationToken: _lifetime.Token);
             if (saved?.Value.TryGetProperty("operationId", out var value) == true && value.TryGetGuid(out var id))
-                remembered = await client.GetAsync(id, lifetime.Token);
+                remembered = await client.GetAsync(id, _lifetime.Token);
             if (remembered?.Service != service) remembered = null;
-            var active = await client.GetActiveAsync(service, lifetime.Token);
+            var active = await client.GetActiveAsync(service, _lifetime.Token);
             // A terminal task may be retained in workspace settings for recovery diagnostics, but
             // it must not reappear as the current app's installation banner after navigation.
             Operation = active ?? (remembered?.State is InstallationOperationState.Queued or InstallationOperationState.Running
@@ -230,7 +230,7 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
             if (Operation is not null)
             {
                 await RememberAsync(Operation.OperationId);
-                observation = ObserveAsync();
+                _observation = ObserveAsync();
             }
         }
         catch (OperationCanceledException) { }
@@ -241,9 +241,9 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
     {
         try
         {
-            var existing = await settings.GetAsync(key: workspaceKey, cancellationToken: lifetime.Token);
+            var existing = await settings.GetAsync(key: workspaceKey, cancellationToken: _lifetime.Token);
             await settings.SetAsync(JsonSerializer.SerializeToElement(new { operationId = id }), key: workspaceKey,
-                expectedRevision: existing?.Revision, cancellationToken: lifetime.Token);
+                expectedRevision: existing?.Revision, cancellationToken: _lifetime.Token);
         }
         catch (OperationCanceledException) { }
         catch { ConnectionText = text.Get("installation.workspace_save_failed"); }
@@ -254,21 +254,21 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
         var delay = 500;
         try
         {
-            while (IsActive && !lifetime.IsCancellationRequested)
+            while (IsActive && !_lifetime.IsCancellationRequested)
             {
-                await Task.Delay(delay, lifetime.Token); delay = Math.Min(delay * 2, 2000);
+                await Task.Delay(delay, _lifetime.Token); delay = Math.Min(delay * 2, 2000);
                 try
                 {
-                    var latest = await client.GetAsync(Operation!.OperationId, lifetime.Token);
+                    var latest = await client.GetAsync(Operation!.OperationId, _lifetime.Token);
                     if (latest is null) { ConnectionText = text.Get("installation.operation_unavailable"); return; }
                     Operation = latest; ConnectionText = "";
                 }
                 catch (InstallationApiException error) when (error.Status is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized)
                 { ConnectionText = text.Get("installation.operation_unavailable"); return; }
-                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { return; }
+                catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
                 catch { ConnectionText = text.Get("installation.connection_unavailable"); }
             }
-            if (!lifetime.IsCancellationRequested)
+            if (!_lifetime.IsCancellationRequested)
             {
                 if (Operation?.State is InstallationOperationState.Failed or InstallationOperationState.Interrupted)
                     await ShowHelperFailureAsync(Operation.ProblemCode);
@@ -282,8 +282,8 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
     [RelayCommand(CanExecute = nameof(CanCancel))]
     private async Task CancelAsync()
     {
-        if (transferCancellation is { } transfer) { transfer.Cancel(); return; }
-        try { Operation = await client.CancelAsync(Operation!.OperationId, lifetime.Token) ?? Operation; }
+        if (_transferCancellation is { } transfer) { transfer.Cancel(); return; }
+        try { Operation = await client.CancelAsync(Operation!.OperationId, _lifetime.Token) ?? Operation; }
         catch { ConnectionText = text.Get("installation.cancel_unavailable"); }
     }
 
@@ -292,5 +292,5 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
             ? ShowPrivilegedHelperUnavailableAsync?.Invoke(problemCode) ?? Task.CompletedTask
             : Task.CompletedTask;
 
-    public void Dispose() => lifetime.Cancel();
+    public void Dispose() => _lifetime.Cancel();
 }

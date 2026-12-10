@@ -153,7 +153,7 @@ internal static class ProxyServerTransportChecks
             Requests.Add((request.Method, request.RequestUri.AbsolutePath, request.Headers.GetValues("Idempotency-Key").Single()));
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Accepted)
             {
-                Content = JsonContent.Create(new ProxyOperationAcceptedDto(Guid.NewGuid()), options: RelaxKonOSJsonOptions.Default),
+                Content = JsonContent.Create(new ProxyOperationAcceptedDto(Guid.NewGuid()), options: RelaxKonOsJsonOptions.Default),
             });
         }
     }

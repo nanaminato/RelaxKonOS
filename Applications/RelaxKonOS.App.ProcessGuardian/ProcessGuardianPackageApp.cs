@@ -58,9 +58,9 @@ public sealed class ProcessGuardianPackageApp : IExternalRemoteApplication
         model.OpenComponentManagement = () =>
         {
             var opened = context.Activations.Activate(
-                RelaxKonOSActivationUris.LaunchApplication(new AppId("relaxkonos.server-center")));
+                RelaxKonOsActivationUris.LaunchApplication(new AppId("relaxkonos.server-center")));
             if (!opened.IsAccepted)
-                context.Activations.Activate(RelaxKonOSActivationUris.LaunchApplication(new AppId("relaxkonos.appinstaller")));
+                context.Activations.Activate(RelaxKonOsActivationUris.LaunchApplication(new AppId("relaxkonos.appinstaller")));
         };
         model.SaveWithAdministratorApprovalAsync = definition => host.SaveWithAdministratorApprovalAsync(window, definition);
         model.ShowPrivilegedHelperUnavailableAsync = _ => window.ShowDialogAsync<bool>(

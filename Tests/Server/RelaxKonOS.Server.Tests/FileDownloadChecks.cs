@@ -28,7 +28,7 @@ internal static class FileDownloadChecks
             var result = await transport.ExecuteAsync(new(identity, UserExecutionOperationKind.FileRead,
                 Path: path, Offset: offset, ExpectedBytes: count, OperationId: Guid.NewGuid()), ct);
             TestAssert.Assert(result.Success, $"Large file chunk failed: {result.ProblemCode}");
-            return JsonSerializer.Deserialize<UserExecutionFileRead>(Convert.FromBase64String(result.OutputBase64!), RelaxKonOSJsonOptions.Default)!;
+            return JsonSerializer.Deserialize<UserExecutionFileRead>(Convert.FromBase64String(result.OutputBase64!), RelaxKonOsJsonOptions.Default)!;
         }
         var metadata = await Read(0, 0, default);
         TestAssert.Assert(metadata.Length == length && metadata.ContentBase64.Length == 0,

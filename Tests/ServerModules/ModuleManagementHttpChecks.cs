@@ -89,7 +89,7 @@ internal static class ModuleManagementHttpChecks
             using var forbiddenReceipt = await client.GetAsync(receiptRoute);
             check(forbiddenReceipt.StatusCode == HttpStatusCode.Forbidden,
                 "individual package receipts require module management permission");
-            var observer = await client.GetFromJsonAsync<ServerModuleDto>(detail, RelaxKonOSJsonOptions.Default);
+            var observer = await client.GetFromJsonAsync<ServerModuleDto>(detail, RelaxKonOsJsonOptions.Default);
             check(observer?.AllowedActions?.All(x => !x.Allowed && x.BlockedBy.Any(reason => reason.ProblemCode == "module-forbidden")) == true,
                 "ordinary module readers receive explicit forbidden action admissions");
             var target = store.DesiredIds.Where(id => id != ServerModules.GitId).Order(StringComparer.Ordinal).ToArray();
@@ -102,7 +102,7 @@ internal static class ModuleManagementHttpChecks
             using (var wrongServer = await client.PutAsJsonAsync(dependencyRoute, dependency with { ServiceId = "other" }))
                 check(wrongServer.StatusCode == HttpStatusCode.Conflict, "desktop dependency registration binds the service identity");
             using (var registered = await client.PutAsJsonAsync(dependencyRoute, dependency))
-                check(await registered.Content.ReadFromJsonAsync<ServerDesktopDependencyReceipt>(RelaxKonOSJsonOptions.Default)
+                check(await registered.Content.ReadFromJsonAsync<ServerDesktopDependencyReceipt>(RelaxKonOsJsonOptions.Default)
                     == new ServerDesktopDependencyReceipt(store.ServiceId, installationId),
                     "the authorized desktop dependency registration returns a bound receipt");
             client.DefaultRequestHeaders.Remove("test-user"); client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.SecondAdmin);
@@ -110,25 +110,25 @@ internal static class ModuleManagementHttpChecks
             check((await client.DeleteAsync(releaseRoute)).IsSuccessStatusCode,
                 "a different controller can only release records under its own identity");
             using (var blocked = await client.PostAsJsonAsync(ServerModuleManagementRoutes.Plans,
-                request with { IdempotencyKey = "desktop-claim" }, RelaxKonOSJsonOptions.Default))
+                request with { IdempotencyKey = "desktop-claim" }, RelaxKonOsJsonOptions.Default))
             {
-                var blockedPlan = await blocked.Content.ReadFromJsonAsync<ServerModulePlanDto>(RelaxKonOSJsonOptions.Default);
+                var blockedPlan = await blocked.Content.ReadFromJsonAsync<ServerModulePlanDto>(RelaxKonOsJsonOptions.Default);
                 check(blockedPlan?.BlockedBy.Any(item => item.ProblemCode == "module-desktop-dependency-blocked") == true,
                     "a separate controller is blocked by the registered desktop dependency");
             }
             client.DefaultRequestHeaders.Remove("test-user"); client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
             check((await client.DeleteAsync(releaseRoute)).IsSuccessStatusCode,
                 "the owning controller can release its desktop dependency");
-            var installedPackages = await client.GetFromJsonAsync<ServerInstalledModulePageDto>(ServerModuleManagementRoutes.InstalledPackages, RelaxKonOSJsonOptions.Default);
-            var packageOperations = await client.GetFromJsonAsync<ServerPackageOperationPageDto>(ServerModuleManagementRoutes.PackageOperations, RelaxKonOSJsonOptions.Default);
+            var installedPackages = await client.GetFromJsonAsync<ServerInstalledModulePageDto>(ServerModuleManagementRoutes.InstalledPackages, RelaxKonOsJsonOptions.Default);
+            var packageOperations = await client.GetFromJsonAsync<ServerPackageOperationPageDto>(ServerModuleManagementRoutes.PackageOperations, RelaxKonOsJsonOptions.Default);
             var packageVersions = await client.GetFromJsonAsync<ServerInstalledModulePageDto>(
-                ServerModuleManagementRoutes.PackageVersions.Replace("{moduleId}", ServerModules.GitId), RelaxKonOSJsonOptions.Default);
+                ServerModuleManagementRoutes.PackageVersions.Replace("{moduleId}", ServerModules.GitId), RelaxKonOsJsonOptions.Default);
             var storeSearch = await client.GetFromJsonAsync<ServerModuleStorePageDto>(
-                ServerModuleManagementRoutes.ModuleStoreSearch, RelaxKonOSJsonOptions.Default);
+                ServerModuleManagementRoutes.ModuleStoreSearch, RelaxKonOsJsonOptions.Default);
             var storeSources = await client.GetFromJsonAsync<ServerModuleStoreSourcePageDto>(
-                ServerModuleManagementRoutes.ModuleStoreSources, RelaxKonOSJsonOptions.Default);
+                ServerModuleManagementRoutes.ModuleStoreSources, RelaxKonOsJsonOptions.Default);
             var health = await client.GetFromJsonAsync<ServerModuleHealthPageDto>(
-                ServerModuleManagementRoutes.ModuleHealth, RelaxKonOSJsonOptions.Default);
+                ServerModuleManagementRoutes.ModuleHealth, RelaxKonOsJsonOptions.Default);
             check(installedPackages?.Items.Count == 0 && packageOperations?.Items.Count == 0 && packageVersions?.Items.Count == 0
                 && storeSearch?.Items.Count == 0 && storeSources?.Sources.Count == 0,
                 "module package and store read APIs expose empty facts without inventing an installable release");
@@ -136,7 +136,7 @@ internal static class ModuleManagementHttpChecks
                 && health.Modules.All(module => module.Status == "host"),
                 "module health reports the compiled Host set as healthy");
             var hosts = await client.GetFromJsonAsync<ServerModuleHostPageDto>(
-                ServerModuleManagementRoutes.ModuleHosts, RelaxKonOSJsonOptions.Default);
+                ServerModuleManagementRoutes.ModuleHosts, RelaxKonOsJsonOptions.Default);
             check(hosts?.Hosts.Count == 0, "ModuleHost supervisor exposes no host when none is configured");
             check((await client.GetAsync(ServerModuleManagementRoutes.ModuleHostProxy.Replace("{moduleId}", "fixture-host")
                 .Replace("{**path}", "hello"))).StatusCode == HttpStatusCode.NotFound,
@@ -152,29 +152,29 @@ internal static class ModuleManagementHttpChecks
                 && (await client.PostAsJsonAsync(ServerModuleManagementRoutes.PackageRollback,
                     new ServerModulePackageRollbackRequest(ServerModules.GitId, "9.9.9"))).StatusCode == HttpStatusCode.NotFound,
                 "package plan and rollback reject missing uploads or uninstalled modules without mutating state");
-            var response = await client.PostAsJsonAsync(ServerModuleManagementRoutes.Plans, request, RelaxKonOSJsonOptions.Default);
+            var response = await client.PostAsJsonAsync(ServerModuleManagementRoutes.Plans, request, RelaxKonOsJsonOptions.Default);
             response.EnsureSuccessStatusCode();
-            var plan = (await response.Content.ReadFromJsonAsync<ServerModulePlanDto>(RelaxKonOSJsonOptions.Default))!;
+            var plan = (await response.Content.ReadFromJsonAsync<ServerModulePlanDto>(RelaxKonOsJsonOptions.Default))!;
             check(plan.BlockedBy.Count == 0, "HTTP module preview binds a valid exact set");
             var apply = ServerModuleManagementRoutes.Apply.Replace("{planId:guid}", plan.PlanId.ToString());
             var applied = await client.PostAsync(apply, null); applied.EnsureSuccessStatusCode();
-            var operation = (await applied.Content.ReadFromJsonAsync<ServerModuleOperationDto>(RelaxKonOSJsonOptions.Default))!;
-            var current = (await client.GetFromJsonAsync<ServerModuleDto>(detail, RelaxKonOSJsonOptions.Default))!;
+            var operation = (await applied.Content.ReadFromJsonAsync<ServerModuleOperationDto>(RelaxKonOsJsonOptions.Default))!;
+            var current = (await client.GetFromJsonAsync<ServerModuleDto>(detail, RelaxKonOsJsonOptions.Default))!;
             check(operation.State == ServerModuleOperationState.AwaitingRestart && current.EffectiveEnabled && !current.DesiredEnabled
                 && current.RestartRequired && current.PendingOperationId == operation.OperationId,
                 "HTTP apply retains effective routes and reports pending restart with original operation");
-            var receipt = await client.GetFromJsonAsync<ServerModuleOperationDto>(ServerModuleManagementRoutes.Operation.Replace("{operationId:guid}", operation.OperationId.ToString()), RelaxKonOSJsonOptions.Default);
+            var receipt = await client.GetFromJsonAsync<ServerModuleOperationDto>(ServerModuleManagementRoutes.Operation.Replace("{operationId:guid}", operation.OperationId.ToString()), RelaxKonOsJsonOptions.Default);
             check(receipt?.OperationId == operation.OperationId, "HTTP operation query returns the durable original receipt");
-            var status = await client.GetFromJsonAsync<ServerModulePlanStatusDto>(ServerModuleManagementRoutes.Plan.Replace("{planId:guid}", plan.PlanId.ToString()), RelaxKonOSJsonOptions.Default);
+            var status = await client.GetFromJsonAsync<ServerModulePlanStatusDto>(ServerModuleManagementRoutes.Plan.Replace("{planId:guid}", plan.PlanId.ToString()), RelaxKonOsJsonOptions.Default);
             check(status?.Operation?.OperationId == operation.OperationId, "HTTP original plan lookup recovers receipt without resubmitting changes");
             var policyRequest = new ServerModulePlanRequest(store.ServiceId, ServerModuleAction.SetResidencyPolicy,
                 [ServerModules.GitId], target, store.Revision, "http-policy", Strategy: "KeepLoaded", IdleGraceSeconds: 42);
-            var policyResponse = await client.PostAsJsonAsync(ServerModuleManagementRoutes.Plans, policyRequest, RelaxKonOSJsonOptions.Default);
+            var policyResponse = await client.PostAsJsonAsync(ServerModuleManagementRoutes.Plans, policyRequest, RelaxKonOsJsonOptions.Default);
             policyResponse.EnsureSuccessStatusCode();
-            var policyPlan = (await policyResponse.Content.ReadFromJsonAsync<ServerModulePlanDto>(RelaxKonOSJsonOptions.Default))!;
+            var policyPlan = (await policyResponse.Content.ReadFromJsonAsync<ServerModulePlanDto>(RelaxKonOsJsonOptions.Default))!;
             var policyApplied = await client.PostAsync(ServerModuleManagementRoutes.Apply.Replace("{planId:guid}", policyPlan.PlanId.ToString()), null);
             policyApplied.EnsureSuccessStatusCode();
-            var policyFact = (await client.GetFromJsonAsync<ServerModuleDto>(detail, RelaxKonOSJsonOptions.Default))!;
+            var policyFact = (await client.GetFromJsonAsync<ServerModuleDto>(detail, RelaxKonOsJsonOptions.Default))!;
             check(policyFact.DesiredResidencyPolicy == new ServerModuleResidencyPolicyDto("KeepLoaded", 42)
                 && policyFact.EffectiveResidencyPolicy == new ServerModuleResidencyPolicyDto("IdleDelayed", 300) && policyFact.RestartRequired,
                 "HTTP policy apply exposes desired and effective strategies independently while awaiting restart");

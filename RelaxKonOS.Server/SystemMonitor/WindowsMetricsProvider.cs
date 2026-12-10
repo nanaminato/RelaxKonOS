@@ -44,7 +44,7 @@ public sealed class WindowsMetricsProvider : SystemMetricsProviderBase
 
     protected override Task<MemoryUsageDto> GetMemoryUsageAsync(CancellationToken ct)
     {
-        var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+        var status = new Memorystatusex { dwLength = (uint)Marshal.SizeOf<Memorystatusex>() };
         long totalBytes = 0, availableBytes = 0, usedBytes = 0;
         double pct = 0;
         if (NativeMethods.GlobalMemoryStatusEx(ref status))
@@ -57,28 +57,28 @@ public sealed class WindowsMetricsProvider : SystemMetricsProviderBase
         return Task.FromResult(new MemoryUsageDto(totalBytes, usedBytes, availableBytes, pct));
     }
 
-    private static ulong ToUlong(in FILETIME ft) => ((ulong)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+    private static ulong ToUlong(in Filetime ft) => ((ulong)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
 
     private static class NativeMethods
     {
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool GetSystemTimes(out FILETIME idleTime, out FILETIME kernelTime, out FILETIME userTime);
+        public static extern bool GetSystemTimes(out Filetime idleTime, out Filetime kernelTime, out Filetime userTime);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+        public static extern bool GlobalMemoryStatusEx(ref Memorystatusex lpBuffer);
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct FILETIME
+    private struct Filetime
     {
         public uint dwLowDateTime;
         public uint dwHighDateTime;
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct MEMORYSTATUSEX
+    private struct Memorystatusex
     {
         public uint dwLength;
         public uint dwMemoryLoad;

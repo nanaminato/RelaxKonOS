@@ -54,7 +54,7 @@ internal sealed class ServerRegistryCapability(AppId appId, IAppPermissionManage
         CheckAccess(permission, token);
         T result;
         try { result = await operation(); }
-        catch (RelaxKonOSAuthException error)
+        catch (RelaxKonOsAuthException error)
         {
             CheckAccess(permission, token);
             throw new RegistryRequestException(error.Status, error.Message);

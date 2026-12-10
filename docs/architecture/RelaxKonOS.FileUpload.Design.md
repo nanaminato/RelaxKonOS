@@ -56,7 +56,7 @@ Explorer 的 typed HttpClient 未覆盖 `HttpClient.Timeout`，沿用 100 秒默
 services.AddHttpClient<RelaxKonOS.Client.Apps.Explorer.IExplorerClient, RelaxKonOS.Client.Apps.Explorer.ExplorerClient>()
     .AddHttpMessageHandler(...)
     .AddHttpMessageHandler<AcceptLanguageHandler>()
-    .AddRelaxKonOSAuthentication();
+    .AddRelaxKonOsAuthentication();
 ```
 
 对照：应用部署的归档上传明确设成无超时（`Bootstrapper.cs:180`，`Timeout = Timeout.InfiniteTimeSpan`），因为它知道自己是长请求。Explorer 没有这个意识——100 秒内传不完的文件一律 `TaskCanceledException`，与文件大小上限无关。

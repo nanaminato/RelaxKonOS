@@ -12,13 +12,13 @@ namespace RelaxKonOS.App.ApplicationDeployments.Views;
 
 public sealed class ApplicationCatalogUpgradeView : UserControl
 {
-    private readonly Func<string, string> localize;
+    private readonly Func<string, string> _localize;
     private const string Prefix = "application_deployments.catalog.";
 
     public ApplicationCatalogUpgradeView(IServerApplicationDeployments client, ApplicationDto application,
         IReadOnlyList<ApplicationCatalogTemplateDto> releases, ModalDialog<DeploymentOperationDto?> dialog, Func<string, string> localize)
     {
-        this.localize = localize;
+        this._localize = localize;
         var version = new ComboBox
         {
             ItemsSource = releases.Select(release => release.Version).ToArray(),
@@ -105,7 +105,7 @@ public sealed class ApplicationCatalogUpgradeView : UserControl
     }
 
     private string Format(string key, params object?[] arguments) =>
-        string.Format(CultureInfo.CurrentCulture, localize(key), arguments);
+        string.Format(CultureInfo.CurrentCulture, _localize(key), arguments);
 
-    private string Text(string key) => localize(Prefix + key);
+    private string Text(string key) => _localize(Prefix + key);
 }

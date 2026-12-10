@@ -21,8 +21,8 @@ var pinPrefs = WorkspacePreferencesDto.Default with { DesktopDisplay = RelaxKonO
 Check(WorkspacePreferencesValidator.TryNormalize(pinPrefs, out var normalizedPins, out _) && normalizedPins!.DesktopDisplay!.PinnedAppIds.SequenceEqual(new[] { "sample.app" }), "Taskbar pin preferences normalize and deduplicate.");
 Check(!WorkspacePreferencesValidator.TryNormalize(pinPrefs with { DesktopDisplay = pinPrefs.DesktopDisplay! with { PinnedAppIds = [new string('x', 129)] } }, out _, out var pinField) && pinField == "desktopDisplay.pinnedAppIds", "Taskbar pins reject invalid IDs.");
 Check(normalizedPins!.DesktopDisplay!.OnlyReadyApplications, "Readiness filtering survives server preference normalization.");
-var readinessJson = JsonSerializer.Serialize(normalizedPins, RelaxKonOSJsonOptions.Default);
-Check(JsonSerializer.Deserialize<WorkspacePreferencesDto>(readinessJson, RelaxKonOSJsonOptions.Default)!.DesktopDisplay!.OnlyReadyApplications,
+var readinessJson = JsonSerializer.Serialize(normalizedPins, RelaxKonOsJsonOptions.Default);
+Check(JsonSerializer.Deserialize<WorkspacePreferencesDto>(readinessJson, RelaxKonOsJsonOptions.Default)!.DesktopDisplay!.OnlyReadyApplications,
     "Readiness filtering uses the current desktop preference contract.");
 await WorkspaceEnvironmentTransportChecks.RunAsync();
 
@@ -74,10 +74,10 @@ using var http = new HttpClient(new AuthenticatedHttpHandler(session)
 {
     InnerHandler = new ResponseHandler(async request =>
     {
-        var draft = (await request.Content!.ReadFromJsonAsync<WorkspacePreferencesDto>(RelaxKonOSJsonOptions.Default))!;
+        var draft = (await request.Content!.ReadFromJsonAsync<WorkspacePreferencesDto>(RelaxKonOsJsonOptions.Default))!;
         Check(draft.Revision == 10 + writes++, "A continuous save reused a stale preference revision after token refresh.");
         Check(request.Headers.Authorization?.Parameter == identity.Tokens.AccessToken, "The refreshed token was not sent.");
-        return new(HttpStatusCode.OK) { Content = JsonContent.Create(draft with { Revision = draft.Revision + 1 }, options: RelaxKonOSJsonOptions.Default) };
+        return new(HttpStatusCode.OK) { Content = JsonContent.Create(draft with { Revision = draft.Revision + 1 }, options: RelaxKonOsJsonOptions.Default) };
     })
 });
 var service = new WorkspaceSettingsService(http, session, settings);
@@ -136,7 +136,7 @@ using (var provider = new ServiceCollection()
     {
         page.SelectedShellId = descriptor.Id;
         var submitted = JsonSerializer.Deserialize<WorkspacePreferencesDto>(
-            JsonSerializer.Serialize(submissions.Last(), RelaxKonOSJsonOptions.Default), RelaxKonOSJsonOptions.Default)!;
+            JsonSerializer.Serialize(submissions.Last(), RelaxKonOsJsonOptions.Default), RelaxKonOsJsonOptions.Default)!;
         Check(WorkspacePreferencesValidator.TryNormalize(submitted, out _, out _),
             $"Selecting built-in desktop '{descriptor.Id}' produced preferences rejected by the server.");
         Check(submitted.DesktopExperience!.Shell is { PackageId: null, PackageVersion: null },
@@ -170,7 +170,7 @@ using var switchedHttp = new HttpClient(new ResponseHandler(request =>
     identity.Session = identity.Session with { Id = Guid.NewGuid() };
     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
     {
-        Content = JsonContent.Create(WorkspacePreferencesDto.Default with { Revision = 13 }, options: RelaxKonOSJsonOptions.Default)
+        Content = JsonContent.Create(WorkspacePreferencesDto.Default with { Revision = 13 }, options: RelaxKonOsJsonOptions.Default)
     });
 }));
 await new WorkspaceSettingsService(switchedHttp, session, settings).SaveAsync(identity.BaseUrl, identity.Tokens.AccessToken,
@@ -179,7 +179,7 @@ Check(settings.ToPreferences().Revision == 12, "An old login response changed th
 
 using var foreignHttp = new HttpClient(new ResponseHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
 {
-    Content = JsonContent.Create(WorkspacePreferencesDto.Default with { Revision = 99 }, options: RelaxKonOSJsonOptions.Default)
+    Content = JsonContent.Create(WorkspacePreferencesDto.Default with { Revision = 99 }, options: RelaxKonOsJsonOptions.Default)
 })));
 await new WorkspaceSettingsService(foreignHttp, session, settings).SaveAsync("http://different-service.invalid/", identity.Tokens.AccessToken,
     identity.Workspace.Id, settings.ToPreferences());
@@ -198,7 +198,7 @@ foreach (var body in new[] { "{\"message\":\"do not log private content\"}", "{\
             identity.Workspace.Id, settings.ToPreferences());
         throw new Exception("Invalid preferences were accepted.");
     }
-    catch (RelaxKonOSAuthException exception) { Check(exception.Status == 400, "HTTP rejection lost its status."); }
+    catch (RelaxKonOsAuthException exception) { Check(exception.Status == 400, "HTTP rejection lost its status."); }
 }
 
 var diagnosticPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -248,7 +248,7 @@ using (var editor = new WorkspacePreferencesEditor(new EditorService((_, _) => +
 }
 Console.WriteLine("Workspace preferences checks passed: real settings-page layout changes followed by color/wallpaper edits, built-in ID-only intent, external package identity, real token refresh, consecutive saves, login isolation, HTTP error status, retained drafts, classified failures, stale retry completion.");
 
-static RelaxKonOSAuthException Problem(int status) => new(new("about:blank", "rejected", status, null, null));
+static RelaxKonOsAuthException Problem(int status) => new(new("about:blank", "rejected", status, null, null));
 static void Check(bool value, string message) { if (!value) throw new Exception(message); }
 static async Task Until(Func<bool> condition)
 {

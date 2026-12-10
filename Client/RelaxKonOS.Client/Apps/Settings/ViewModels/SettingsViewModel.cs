@@ -26,7 +26,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, R
     private readonly IWorkspaceSettingsService _client;
     private readonly IAuthSession _session;
     private readonly ApplicationManager? _apps;
-    private readonly IRelaxKonOSClient? _remote;
+    private readonly IRelaxKonOsClient? _remote;
     private readonly ITaskManagerClient? _system;
     private readonly DefaultAppRegistry? _registry;
     private readonly DeveloperModeService? _developerMode;
@@ -47,7 +47,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, R
         IAuthSession session,
         WorkspacePreferencesEditor editor,
         ApplicationManager? apps,
-        IRelaxKonOSClient? remote,
+        IRelaxKonOsClient? remote,
         ITaskManagerClient? system,
         DefaultAppRegistry? registry,
         DeveloperModeService? developerMode,

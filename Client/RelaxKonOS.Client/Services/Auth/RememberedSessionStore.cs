@@ -269,7 +269,7 @@ public sealed class RememberedSessionStore : IRememberedSessionStore
         if (File.Exists(_linuxProfilesPath))
         {
             await using var stream = File.OpenRead(_linuxProfilesPath);
-            metadata = await JsonSerializer.DeserializeAsync<SavedLoginProfileCollection>(stream, RelaxKonOSJsonOptions.Default, ct)
+            metadata = await JsonSerializer.DeserializeAsync<SavedLoginProfileCollection>(stream, RelaxKonOsJsonOptions.Default, ct)
                 ?? new SavedLoginProfileCollection(Array.Empty<SavedLoginProfile>());
         }
         else
@@ -312,7 +312,7 @@ public sealed class RememberedSessionStore : IRememberedSessionStore
             .Select(profile => profile with { Password = null })
             .ToArray());
         await using (var stream = new FileStream(_linuxProfilesPath, FileMode.Create, FileAccess.Write, FileShare.None))
-            await JsonSerializer.SerializeAsync(stream, metadata, RelaxKonOSJsonOptions.Default, ct);
+            await JsonSerializer.SerializeAsync(stream, metadata, RelaxKonOsJsonOptions.Default, ct);
         File.SetUnixFileMode(_linuxProfilesPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
 
         if (profiles.Any(profile => profile.HasPassword))
@@ -328,7 +328,7 @@ public sealed class RememberedSessionStore : IRememberedSessionStore
     }
 
     private static string Serialize(SavedLoginProfileCollection profiles)
-        => Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(profiles, RelaxKonOSJsonOptions.Default));
+        => Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(profiles, RelaxKonOsJsonOptions.Default));
 
     private static IReadOnlyList<SavedLoginProfile> Deserialize(string payload)
     {
@@ -336,7 +336,7 @@ public sealed class RememberedSessionStore : IRememberedSessionStore
         using var document = JsonDocument.Parse(bytes);
         if (document.RootElement.TryGetProperty("profiles", out _))
         {
-            var profiles = JsonSerializer.Deserialize<SavedLoginProfileCollection>(bytes, RelaxKonOSJsonOptions.Default)?.Profiles
+            var profiles = JsonSerializer.Deserialize<SavedLoginProfileCollection>(bytes, RelaxKonOsJsonOptions.Default)?.Profiles
                 ?? Array.Empty<SavedLoginProfile>();
             // A record without a stable identity cannot address any login; drop it instead of surfacing
             // an entry whose credential key would be empty.
@@ -345,7 +345,7 @@ public sealed class RememberedSessionStore : IRememberedSessionStore
                                                  StringComparison.Ordinal)).ToArray();
         }
 
-        var legacy = JsonSerializer.Deserialize<LegacyRememberedSession>(bytes, RelaxKonOSJsonOptions.Default);
+        var legacy = JsonSerializer.Deserialize<LegacyRememberedSession>(bytes, RelaxKonOsJsonOptions.Default);
         return legacy is null
             ? Array.Empty<SavedLoginProfile>()
             : [new SavedLoginProfile(CanonicalServiceId(legacy.ServerUrl), legacy.User.Username, legacy.Password, DateTimeOffset.UtcNow)];

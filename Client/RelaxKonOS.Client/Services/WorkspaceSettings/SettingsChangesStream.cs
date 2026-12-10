@@ -15,7 +15,7 @@ public static class SettingsChangesStream
         while (!cancellationToken.IsCancellationRequested)
         {
             await using var connection = new HubConnectionBuilder()
-                .WithUrl(new Uri(new Uri(url), RelaxKonOSEndpoints.SettingsChangesHubPath.TrimStart('/')),
+                .WithUrl(new Uri(new Uri(url), RelaxKonOsEndpoints.SettingsChangesHubPath.TrimStart('/')),
                     options =>
                     {
                         ServerCertificateTrust.ConfigureSignalR(options, new Uri(url));

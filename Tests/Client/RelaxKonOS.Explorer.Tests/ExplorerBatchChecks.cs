@@ -65,7 +65,7 @@ public static class ExplorerBatchChecks
         fake.RequireElevation = true;
         vm.RequestFileOperationElevationAsync = (_, _) => Task.FromResult(true);
         try { await vm.SetUnixPermissionsAsync("/root-owned/project", 0x1ed, true); check(false, "Repeated permission denial must propagate"); }
-        catch (RelaxKonOSAuthException) { check(fake.Calls.Count == 2, "Permission denial after elevation is not retried repeatedly"); }
+        catch (RelaxKonOsAuthException) { check(fake.Calls.Count == 2, "Permission denial after elevation is not retried repeatedly"); }
         fake.Reset();
         await vm.NavigateToAsync("/source");
         fake.RequireElevation = true;
@@ -248,7 +248,7 @@ public class BatchClientFake : DispatchProxy
             Calls.Add(new(method.Name, path, null, false));
             OwnershipRequests.Add(((string)args[1]!, (string)args[2]!, (bool)args[3]!));
             return RequireElevation
-                ? Task.FromException<FilePropertiesDto>(new RelaxKonOSAuthException(new ProblemDetails("test/elevation-required", "Elevation", 403, "Denied", null)))
+                ? Task.FromException<FilePropertiesDto>(new RelaxKonOsAuthException(new ProblemDetails("test/elevation-required", "Elevation", 403, "Denied", null)))
                 : Task.FromResult(new FilePropertiesDto(path, path, FileSystemEntryType.Directory, null, null, null, null, "0755", "", 0x1ed, 1000, 1000));
         }
         if (method!.Name == nameof(IExplorerClient.SetUnixPermissionsAsync))
@@ -256,7 +256,7 @@ public class BatchClientFake : DispatchProxy
             Calls.Add(new(method.Name, path, null, false));
             PermissionRequests.Add(((int)args[1]!, (bool)args[2]!));
             return RequireElevation
-                ? Task.FromException<FilePropertiesDto>(new RelaxKonOSAuthException(new ProblemDetails("test/elevation-required", "Elevation", 403, "Denied", null)))
+                ? Task.FromException<FilePropertiesDto>(new RelaxKonOsAuthException(new ProblemDetails("test/elevation-required", "Elevation", 403, "Denied", null)))
                 : Task.FromResult(new FilePropertiesDto(path, path, FileSystemEntryType.Directory, null, null, null, null, "", "", (int)args[1]!, 1000, 1000));
         }
         if (method!.Name == nameof(IExplorerClient.GetDirectoryAsync))
@@ -273,7 +273,7 @@ public class BatchClientFake : DispatchProxy
     private async Task<FileSystemEntryDto> MutateAsync(string path)
     {
         if (BeforeMutation is not null) await BeforeMutation(path);
-        if (RequireElevation) throw new RelaxKonOSAuthException(new ProblemDetails("test/elevation-required", "Elevation", 403, "Denied", null));
+        if (RequireElevation) throw new RelaxKonOsAuthException(new ProblemDetails("test/elevation-required", "Elevation", 403, "Denied", null));
         if (FailPaths.Contains(path)) throw new IOException("Simulated conflict");
         return new(path, path, 0, FileSystemEntryType.File, null, null, null, false, false, null);
     }

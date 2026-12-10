@@ -30,7 +30,7 @@ public sealed partial class TaskPlanStore
     private readonly Action<TaskPlanCommitPoint>? _beforeCommit;
     private readonly object _gate = new();
     private bool _unavailable;
-    private static readonly JsonSerializerOptions Json = new(RelaxKonOSJsonOptions.Default)
+    private static readonly JsonSerializerOptions Json = new(RelaxKonOsJsonOptions.Default)
     { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, PropertyNameCaseInsensitive = false };
 
     public TaskPlanStore(IHostEnvironment environment, IDataProtectionProvider protection)

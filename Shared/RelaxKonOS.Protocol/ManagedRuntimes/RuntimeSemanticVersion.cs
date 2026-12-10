@@ -6,12 +6,12 @@ namespace RelaxKonOS.ManagedRuntimes;
 /// <summary>Strict SemVer precedence, only for adapters that explicitly use this version scheme.</summary>
 public sealed class RuntimeSemanticVersion : IComparable<RuntimeSemanticVersion>
 {
-    private readonly BigInteger[] core;
-    private readonly string[] prerelease;
+    private readonly BigInteger[] _core;
+    private readonly string[] _prerelease;
     public string Normalized { get; }
-    public bool IsPrerelease => prerelease.Length != 0;
+    public bool IsPrerelease => _prerelease.Length != 0;
     private RuntimeSemanticVersion(string value, BigInteger[] core, string[] prerelease)
-    { Normalized = value; this.core = core; this.prerelease = prerelease; }
+    { Normalized = value; this._core = core; this._prerelease = prerelease; }
 
     public static bool TryParse(string? value, out RuntimeSemanticVersion version)
     {
@@ -31,18 +31,18 @@ public sealed class RuntimeSemanticVersion : IComparable<RuntimeSemanticVersion>
     public int CompareTo(RuntimeSemanticVersion? other)
     {
         if (other is null) return 1;
-        for (var i = 0; i < 3; i++) { var result = core[i].CompareTo(other.core[i]); if (result != 0) return result; }
-        if (prerelease.Length == 0 || other.prerelease.Length == 0)
-            return (prerelease.Length == 0).CompareTo(other.prerelease.Length == 0);
-        for (var i = 0; i < Math.Min(prerelease.Length, other.prerelease.Length); i++)
+        for (var i = 0; i < 3; i++) { var result = _core[i].CompareTo(other._core[i]); if (result != 0) return result; }
+        if (_prerelease.Length == 0 || other._prerelease.Length == 0)
+            return (_prerelease.Length == 0).CompareTo(other._prerelease.Length == 0);
+        for (var i = 0; i < Math.Min(_prerelease.Length, other._prerelease.Length); i++)
         {
-            var left = prerelease[i]; var right = other.prerelease[i];
+            var left = _prerelease[i]; var right = other._prerelease[i];
             var leftNumber = left.All(char.IsAsciiDigit); var rightNumber = right.All(char.IsAsciiDigit);
             var result = leftNumber && rightNumber ? BigInteger.Parse(left, CultureInfo.InvariantCulture).CompareTo(BigInteger.Parse(right, CultureInfo.InvariantCulture))
                 : leftNumber != rightNumber ? rightNumber.CompareTo(leftNumber) : string.CompareOrdinal(left, right);
             if (result != 0) return result;
         }
-        return prerelease.Length.CompareTo(other.prerelease.Length);
+        return _prerelease.Length.CompareTo(other._prerelease.Length);
     }
 
     private static bool Number(string value) => value.Length > 0 && value.All(char.IsAsciiDigit) && (value.Length == 1 || value[0] != '0');

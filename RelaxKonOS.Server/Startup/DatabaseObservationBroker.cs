@@ -53,7 +53,7 @@ internal static class DatabaseObservationBroker
         try
         {
             var result = await run(host, stopping.Token);
-            return result is null ? Results.NoContent() : Results.Json(result, RelaxKonOSJsonOptions.Default);
+            return result is null ? Results.NoContent() : Results.Json(result, RelaxKonOsJsonOptions.Default);
         }
         catch (Exception error) when (error is PostgreSqlBackupHostUnavailableException or IOException
             || error is OperationCanceledException && caller.Stopping.IsCancellationRequested && !http.RequestAborted.IsCancellationRequested)
@@ -88,7 +88,7 @@ internal static class DatabaseObservationBroker
         {
             var result = await read(queries, stopping.Token);
             stopping.Token.ThrowIfCancellationRequested();
-            await http.Response.WriteAsJsonAsync(result, RelaxKonOSJsonOptions.Default, stopping.Token);
+            await http.Response.WriteAsJsonAsync(result, RelaxKonOsJsonOptions.Default, stopping.Token);
             return Results.Empty;
         }
         catch (ComponentLifecycleException error)

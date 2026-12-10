@@ -8,12 +8,12 @@ internal static void VerifyTunnelProtocolContract()
     var profile = new TunnelServerProfileDto(Guid.NewGuid(), "edge", "frps.example.test", 7000,
         TunnelAuthKind.Token, true, TunnelTlsMode.Default, TunnelRuntimeMode.External, "/opt/frp/frpc", 3,
         DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "fixture-profile-token");
-    var json = JsonSerializer.Serialize(profile, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default);
+    var json = JsonSerializer.Serialize(profile, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default);
     TestAssert.Assert(json.Contains("fixture-profile-token", StringComparison.Ordinal),
         "Tunnel profile DTO must return the saved Token.");
     TestAssert.Assert(json.Contains("tokenConfigured", StringComparison.Ordinal), "Safe tunnel profile DTO lost configured-state indicator.");
     var definition = new TunnelDefinitionDto(Guid.NewGuid(), profile.Id, "ssh", "frp", TunnelProtocol.Tcp, "127.0.0.1", 22, 6000, null, true, false, false, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
-    var roundTrip = JsonSerializer.Deserialize<TunnelDefinitionDto>(JsonSerializer.Serialize(definition, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default), RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default);
+    var roundTrip = JsonSerializer.Deserialize<TunnelDefinitionDto>(JsonSerializer.Serialize(definition, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default), RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default);
     TestAssert.Assert(roundTrip?.Protocol == TunnelProtocol.Tcp && roundTrip.RemotePort == 6000, "Tunnel desired-state DTO JSON contract changed.");
 }
 
@@ -26,7 +26,7 @@ internal static void VerifyProxyProtocolContract()
         new("test-engine", ProxyRuntimeMode.Managed, ProxyRuntimeState.Running, "1.0.0", null, true, false),
         new(ProxyRuntimeState.Running, ProxyTunState.Disabled, ProxyHealthState.Healthy, true, true, true), ProxyOperatingMode.ListenerOnly,
         new(Guid.NewGuid(), "profile", "test-engine", true, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow), 0, new(false, false, null));
-    var json = JsonSerializer.Serialize(overview, RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default);
+    var json = JsonSerializer.Serialize(overview, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default);
     TestAssert.Assert(!json.Contains("secret", StringComparison.OrdinalIgnoreCase) && !json.Contains("token", StringComparison.OrdinalIgnoreCase)
         && !json.Contains("yaml", StringComparison.OrdinalIgnoreCase) && !json.Contains("\"externalPath\"", StringComparison.OrdinalIgnoreCase),
         "Proxy public contracts must not serialize secret, raw configuration, or host-path material.");
@@ -520,7 +520,7 @@ internal static async Task VerifyFrpApplyLifecycleAsync(string root, IHostEnviro
     var independentTransport = new IndependentManagedRuntimeTransport();
     var path = Path.Combine(root, "frp-apply-lifecycle.db");
     var services = new ServiceCollection();
-    services.AddDbContext<RelaxKonOSDbContext>(options => options.UseSqlite($"Data Source={path}"));
+    services.AddDbContext<RelaxKonOsDbContext>(options => options.UseSqlite($"Data Source={path}"));
     services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(root, "frp-apply-keys")));
     services.AddScoped<ISecretStore, DataProtectionSecretStore>();
     services.AddScoped<ITunnelAudit, TunnelAudit>();
@@ -532,7 +532,7 @@ internal static async Task VerifyFrpApplyLifecycleAsync(string root, IHostEnviro
     await using var container = services.BuildServiceProvider();
     await using (var scope = container.CreateAsyncScope())
     {
-        var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>(); await db.Database.EnsureCreatedAsync();
+        var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>(); await db.Database.EnsureCreatedAsync();
         var service = scope.ServiceProvider.GetRequiredService<ITunnelService>();
         var profile = await service.UpsertProfileAsync(null, new UpsertTunnelServerProfileRequest("managed", "frps.example.test", 7000, TunnelAuthKind.None, TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null), "apply-user", CancellationToken.None);
         await service.UpsertTunnelAsync(null, new UpsertTunnelDefinitionRequest(profile.Id, "ssh", TunnelProtocol.Tcp, "127.0.0.1", 22, 6000, null, true, false, false), "apply-user", CancellationToken.None);
@@ -578,8 +578,8 @@ internal static async Task VerifyFrpApplyLifecycleAsync(string root, IHostEnviro
 internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
 {
     var path = Path.Combine(root, "tunnel-secret-lifecycle.db");
-    var dbOptions = new DbContextOptionsBuilder<RelaxKonOSDbContext>().UseSqlite($"Data Source={path}").Options;
-    await using var db = new RelaxKonOSDbContext(dbOptions); await db.Database.EnsureCreatedAsync();
+    var dbOptions = new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite($"Data Source={path}").Options;
+    await using var db = new RelaxKonOsDbContext(dbOptions); await db.Database.EnsureCreatedAsync();
     var protection = DataProtectionProvider.Create(Path.Combine(root, "data-protection"));
     var secrets = new DataProtectionSecretStore(db, protection);
     using var execution = new CollectibleTunnelExecution();

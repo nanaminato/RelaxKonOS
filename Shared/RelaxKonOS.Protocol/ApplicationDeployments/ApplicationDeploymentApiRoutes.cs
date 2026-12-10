@@ -8,7 +8,7 @@ namespace RelaxKonOS.Protocol.ApplicationDeployments;
 /// </summary>
 public static class ApplicationDeploymentApiRoutes
 {
-    private const string V1 = RelaxKonOSEndpoints.ApiVersionPrefix;
+    private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
 
     public const string Root = "/" + V1 + "/application-deployments";
 

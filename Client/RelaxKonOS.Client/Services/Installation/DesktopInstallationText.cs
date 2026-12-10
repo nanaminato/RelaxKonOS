@@ -9,7 +9,7 @@ public static class DesktopInstallationText
 {
     public static InstallationTaskText Instance { get; } = new(LocalizedText.Get, FormatProblemCode,
         code => PrivilegedHelperProblemText.TryFormat(code, out _),
-        error => error is RelaxKonOSAuthException auth ? auth.Type.Split('/').Last() : null);
+        error => error is RelaxKonOsAuthException auth ? auth.Type.Split('/').Last() : null);
 
     /// <summary>
     /// Installation operations retain their domain problem code in the durable task record.

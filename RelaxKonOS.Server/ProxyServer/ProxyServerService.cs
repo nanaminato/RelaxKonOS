@@ -24,7 +24,7 @@ public sealed class ProxyServerService(
     IProxyEngineRegistry engines,
     IProxyServerCertificateSource? certificates = null)
 {
-    private readonly ProxyServerPublicationService publication = new(store, helper, mode);
+    private readonly ProxyServerPublicationService _publication = new(store, helper, mode);
     private static readonly TimeSpan ReceiptLifetime = TimeSpan.FromDays(7);
 
     public ProxyServerCapabilities Capabilities()
@@ -42,7 +42,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             var status = await StatusAsync(ct);
             var hash = state.Published is null ? null : Hash(SingBoxConfiguration.Render(state.Published, false));
             var applied = status.Applied && status.ConfigurationHash == hash;
@@ -61,7 +61,7 @@ public sealed class ProxyServerService(
         finally { store.Gate.Release(); }
     }
 
-    public Task<ProxyServerStatus> StatusAsync(CancellationToken ct) => publication.StatusAsync(ct);
+    public Task<ProxyServerStatus> StatusAsync(CancellationToken ct) => _publication.StatusAsync(ct);
 
     public async Task<IReadOnlyList<ProxyServerRuntimeRelease>> ReleasesAsync(CancellationToken ct)
     {
@@ -79,7 +79,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             if (request.ExpectedRevision != state.Configuration.Revision) return "proxy_server.revision_conflict";
             var next = new ProxyServerConfiguration(checked(state.Configuration.Revision + 1), request.Inbounds ?? [], request.SubscriptionBaseUrl);
             var validation = SingBoxConfiguration.Validate(next);
@@ -109,7 +109,7 @@ public sealed class ProxyServerService(
         {
             var name = request.DisplayName?.Trim() ?? "";
             if (name.Length == 0 || name.Length > 128 || request.RelaxKonOSUserId is { Length: > 256 }) return "proxy_server.principal_invalid";
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             var id = request.Id ?? Guid.NewGuid();
             if (request.Id is not null && state.Principals.All(p => p.Id != id)) return "proxy_server.principal_not_found";
             var principal = new StoredPrincipal(id, name, string.IsNullOrWhiteSpace(request.RelaxKonOSUserId) ? null : request.RelaxKonOSUserId.Trim());
@@ -124,7 +124,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             if (state.Principals.All(p => p.Id != id)) return "proxy_server.principal_not_found";
             if (state.Credentials.Any(c => c.PrincipalId == id)) return "proxy_server.principal_has_credentials";
             await store.WriteAsync(state with { Principals = state.Principals.Where(p => p.Id != id).ToArray() }, ct);
@@ -138,7 +138,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             var name = request.Name?.Trim() ?? "";
             if (name.Length == 0 || name.Length > 128 || state.Credentials.Length >= 1024 && request.Id is null)
                 return "proxy_server.credential_invalid";
@@ -169,7 +169,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             var prior = state.Credentials.SingleOrDefault(c => c.Id == id);
             if (prior is null) return "proxy_server.credential_not_found";
             var protocols = prior.InboundIds.Select(inboundId => state.Configuration.Inbounds.Single(i => i.Id == inboundId).Protocol).ToArray();
@@ -190,7 +190,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             if (state.Credentials.All(c => c.Id != id)) return "proxy_server.credential_not_found";
             await store.WriteAsync(state with
             {
@@ -208,7 +208,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             var problems = SingBoxConfiguration.Validate(state.Configuration).Problems.ToList();
             ProxyServerMaterial? material = null;
             string preview;
@@ -239,9 +239,9 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             await CheckNetworkAsync(ct);
-            return await publication.PublishAsync(state, await MaterialAsync(state, ct), ct, queuedOperationId: queuedOperationId);
+            return await _publication.PublishAsync(state, await MaterialAsync(state, ct), ct, queuedOperationId: queuedOperationId);
         }
         finally { store.Gate.Release(); }
     }
@@ -251,7 +251,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             if (state.Published is null || state.PreviousPublished is null) return "proxy_server.rollback_unavailable";
             // A rollback must not briefly restore a revoked, rotated or expired grant.
             var now = DateTimeOffset.UtcNow;
@@ -261,7 +261,7 @@ public sealed class ProxyServerService(
                     && secret.InboundIds.All(c.InboundIds.Contains))))
                 return "proxy_server.credential_unavailable";
             await CheckNetworkAsync(ct);
-            return await publication.PublishAsync(state, state.PreviousPublished, ct, rollback: true, queuedOperationId: queuedOperationId);
+            return await _publication.PublishAsync(state, state.PreviousPublished, ct, rollback: true, queuedOperationId: queuedOperationId);
         }
         finally { store.Gate.Release(); }
     }
@@ -273,12 +273,12 @@ public sealed class ProxyServerService(
         {
             if ((await store.ReadAsync(ct)).PendingPublication is not null)
             {
-                await publication.ReadStateAsync(ct, recoverPublication: true);
+                await _publication.ReadStateAsync(ct, recoverPublication: true);
                 return null;
             }
             var status = await CallAsync<ProxyServerStatus>(PrivilegedOperationKind.ProxyServerAction,
                 new ProxyServerHelperRequest(Action: ProxyServerAction.Recover), ct);
-            if (!status.RecoveryRequired) await publication.ReadStateAsync(ct);
+            if (!status.RecoveryRequired) await _publication.ReadStateAsync(ct);
             return status.RecoveryRequired ? "proxy_server.recovery_required" : null;
         }
         finally { store.Gate.Release(); }
@@ -291,7 +291,7 @@ public sealed class ProxyServerService(
         {
             var state = await store.ReadAsync(ct);
             if (state.PendingQueuedPublication && state.PendingPublicationOperationId == id)
-                state = await publication.ReadStateAsync(ct, recoverPublication: true);
+                state = await _publication.ReadStateAsync(ct, recoverPublication: true);
             if (!state.QueuedPublicationCompletions.TryGetValue(id, out var outcome))
                 return ProxyProblemCodes.OperationInterrupted;
             return outcome switch
@@ -313,11 +313,11 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = action == ProxyServerAction.Stop ? await store.ReadAsync(ct) : await publication.ReadStateAsync(ct);
+            var state = action == ProxyServerAction.Stop ? await store.ReadAsync(ct) : await _publication.ReadStateAsync(ct);
             if (action is ProxyServerAction.Start or ProxyServerAction.Restart)
             {
                 // Expired or revoked credentials are removed before a retained configuration is started again.
-                var problem = await publication.ReconcilePublishedAsync(state, ct);
+                var problem = await _publication.ReconcilePublishedAsync(state, ct);
                 if (problem is not null) return problem;
                 await CheckNetworkAsync(ct);
             }
@@ -343,7 +343,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             var status = await CallAsync<ProxyServerStatus>(PrivilegedOperationKind.ProxyServerAction,
                 new ProxyServerHelperRequest(Action: ProxyServerAction.Uninstall, KeepData: keepData), ct);
             if (status.Installed) return "proxy_server.uninstall_failed";
@@ -370,7 +370,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             var material = state.Published ?? throw new ProxyServerException("proxy_server.configuration_not_applied");
             var secret = PublishedSecret(state, material, credentialId);
             return ProxyServerClientExport.Formats(material, secret);
@@ -383,7 +383,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             var material = state.Published ?? throw new ProxyServerException("proxy_server.configuration_not_applied");
             var secret = PublishedSecret(state, material, request.CredentialId);
             await EnsureAppliedAsync(material, ct);
@@ -398,7 +398,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             return state.Subscriptions.Select(s => new ProxyServerSubscription(s.Id, s.CredentialId, s.Formats, s.CreatedAt, s.ExpiresAt, s.Revoked)).ToArray();
         }
         finally { store.Gate.Release(); }
@@ -412,7 +412,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             if (state.Receipts.TryGetValue(scope, out var receipt))
             {
                 if (DateTimeOffset.UtcNow - receipt.IssuedAt > ReceiptLifetime || receipt.Fingerprint != fingerprint)
@@ -450,7 +450,7 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             if (state.Subscriptions.All(s => s.Id != id)) return "proxy_server.subscription_not_found";
             await store.WriteAsync(state with
             {
@@ -471,7 +471,7 @@ public sealed class ProxyServerService(
         try
         {
             var now = DateTimeOffset.UtcNow;
-            var state = await publication.ReadStateAsync(ct);
+            var state = await _publication.ReadStateAsync(ct);
             var subscription = state.Subscriptions.SingleOrDefault(s => s.TokenHash == hash && !s.Revoked)
                 ?? throw new ProxyServerException("proxy_server.subscription_invalid");
             if (subscription.ExpiresAt is { } expires && expires <= now) throw new ProxyServerException("proxy_server.subscription_invalid");
@@ -543,7 +543,7 @@ public sealed class ProxyServerService(
         var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(operation, ProxyServer: request), ct);
         if (!result.Success || result.OutputBase64 is null) throw new ProxyServerException(result.Error?.StartsWith("proxy_server.", StringComparison.Ordinal) == true
             ? result.Error : "proxy_server.helper_unavailable");
-        try { return JsonSerializer.Deserialize<T>(Convert.FromBase64String(result.OutputBase64), RelaxKonOS.Protocol.Common.RelaxKonOSJsonOptions.Default)
+        try { return JsonSerializer.Deserialize<T>(Convert.FromBase64String(result.OutputBase64), RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default)
                 ?? throw new ProxyServerException("proxy_server.helper_invalid_response"); }
         catch (Exception ex) when (ex is JsonException or FormatException) { throw new ProxyServerException("proxy_server.helper_invalid_response"); }
     }

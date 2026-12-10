@@ -94,7 +94,7 @@ internal sealed class WindowsUserExecutionPipeServer(WindowsHelperPipeConfigurat
         if (envelope is null || !TryDecodeAndVerify(secret, envelope, out var requestJson)) return;
 
         UserExecutionRequest? request;
-        try { request = JsonSerializer.Deserialize<UserExecutionRequest>(requestJson, RelaxKonOSJsonOptions.Default); }
+        try { request = JsonSerializer.Deserialize<UserExecutionRequest>(requestJson, RelaxKonOsJsonOptions.Default); }
         catch (JsonException)
         {
             await WriteResultAsync(pipe, secret, Fail(UserExecutionProblemCode.InvalidRequest,
@@ -175,7 +175,7 @@ internal sealed class WindowsUserExecutionPipeServer(WindowsHelperPipeConfigurat
     private static async Task WriteResultAsync(Stream pipe, byte[] secret, UserExecutionResult result,
         CancellationToken cancellationToken)
     {
-        var payload = JsonSerializer.SerializeToUtf8Bytes(result, RelaxKonOSJsonOptions.Default);
+        var payload = JsonSerializer.SerializeToUtf8Bytes(result, RelaxKonOsJsonOptions.Default);
         var envelope = JsonSerializer.SerializeToUtf8Bytes(new PipeEnvelope(Convert.ToBase64String(payload),
             Sign(secret, payload)));
         await WriteFrameAsync(pipe, envelope, cancellationToken);

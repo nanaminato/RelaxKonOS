@@ -21,7 +21,7 @@ internal static class DockerMirrorChecks
         builder.Services.AddSingleton<IImageMirrorRepository>(mirrors);
         builder.Services.AddAuthentication(); builder.Services.AddAuthorization();
         builder.Services.ConfigureHttpJsonOptions(options => {
-            foreach (var converter in RelaxKonOSJsonOptions.Default.Converters) options.SerializerOptions.Converters.Add(converter);
+            foreach (var converter in RelaxKonOsJsonOptions.Default.Converters) options.SerializerOptions.Converters.Add(converter);
         });
         await using var app = builder.Build();
         app.UseRouting();
@@ -50,7 +50,7 @@ internal static class DockerMirrorChecks
             }
             using var created = await client.PostAsJsonAsync(root, new CreateImageMirrorRequest("Mirror", "https://MIRROR.example:8443/"));
             TestAssert.Assert(created.StatusCode == HttpStatusCode.Created, "Mirror creation failed.");
-            var value = JsonSerializer.Deserialize<ImageMirrorDto>(await created.Content.ReadAsStringAsync(), RelaxKonOSJsonOptions.Default)!;
+            var value = JsonSerializer.Deserialize<ImageMirrorDto>(await created.Content.ReadAsStringAsync(), RelaxKonOsJsonOptions.Default)!;
             TestAssert.Assert(value.Endpoint == "mirror.example:8443" && !value.IsSelected && value.Target == ImageMirrorTarget.Docker,
                 "Mirror endpoint normalization or current enum serialization changed.");
             client.DefaultRequestHeaders.Remove("Fixture-Owner"); client.DefaultRequestHeaders.Add("Fixture-Owner", other.ToString());
@@ -82,5 +82,5 @@ internal static class DockerMirrorChecks
         finally { await app.StopAsync(); }
     }
     private static async Task<IReadOnlyList<ImageMirrorDto>> ListAsync(HttpClient client, string root) =>
-        JsonSerializer.Deserialize<List<ImageMirrorDto>>(await client.GetStringAsync(root), RelaxKonOSJsonOptions.Default)!;
+        JsonSerializer.Deserialize<List<ImageMirrorDto>>(await client.GetStringAsync(root), RelaxKonOsJsonOptions.Default)!;
 }

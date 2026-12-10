@@ -109,7 +109,7 @@ public class RegistryCapabilityTransport : DispatchProxy
         if (method?.Name == nameof(IServerRegistry.CreateKeyAsync) && args?[0] is CreateRegistryKeyRequest request)
         {
             if (Conflict)
-                throw new RelaxKonOSAuthException(new ProblemDetails("fixture-conflict", "Conflict", 409, "Revision changed", null));
+                throw new RelaxKonOsAuthException(new ProblemDetails("fixture-conflict", "Conflict", 409, "Revision changed", null));
             return Task.FromResult(new RegistryKeyDto(request.Scope, request.Path));
         }
         throw new NotSupportedException(method?.Name);

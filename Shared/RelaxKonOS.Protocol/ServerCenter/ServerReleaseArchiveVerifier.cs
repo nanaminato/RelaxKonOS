@@ -139,7 +139,7 @@ public static class ServerReleaseArchiveVerifier
                 return new ServerReleaseArchiveVerification(ServerDeploymentProblemCodes.PackageManifestInvalid, null, archiveDigest);
 
             var manifestBytes = ReadBounded(manifestEntry, MaximumManifestBytes);
-            var manifest = JsonSerializer.Deserialize<ServerReleaseManifestDto>(manifestBytes, RelaxKonOSJsonOptions.Default);
+            var manifest = JsonSerializer.Deserialize<ServerReleaseManifestDto>(manifestBytes, RelaxKonOsJsonOptions.Default);
             if (manifest is null)
                 return new ServerReleaseArchiveVerification(ServerDeploymentProblemCodes.PackageManifestInvalid, null, archiveDigest);
             if (manifest.PackageKind != expectedKind)

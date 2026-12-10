@@ -30,7 +30,7 @@ internal partial class SshFileBrowserView
     }
     private static readonly ConditionalWeakTable<ISshFileSession, SessionClipboard> Clipboards = new();
     private readonly SessionClipboard _sessionClipboard;
-    private List<SshFileEntry> _clipboard
+    private List<SshFileEntry> Clipboard
     {
         get
         {
@@ -46,7 +46,7 @@ internal partial class SshFileBrowserView
         }
     }
 
-    private bool _cutMode { get => _sessionClipboard.Cut; set => _sessionClipboard.Cut = value; }
+    private bool CutMode { get => _sessionClipboard.Cut; set => _sessionClipboard.Cut = value; }
 
     private void Copy_Click(object? sender, RoutedEventArgs e) => CopySelection(false);
     private void Cut_Click(object? sender, RoutedEventArgs e) => CopySelection(true);
@@ -56,9 +56,9 @@ internal partial class SshFileBrowserView
     {
         var selected = Selection();
         if (selected.Length == 0 || _busy || IsPackagePicker) return;
-        _clipboard.Clear();
-        _clipboard.AddRange(selected);
-        _cutMode = cut;
+        Clipboard.Clear();
+        Clipboard.AddRange(selected);
+        CutMode = cut;
         _sessionClipboard.Revision++;
         _sessionClipboard.Notify();
         UpdateCutAppearance();
@@ -85,7 +85,7 @@ internal partial class SshFileBrowserView
 
     private void UpdateCutAppearance()
     {
-        var paths = _cutMode ? _clipboard.Select(entry => entry.Path).ToHashSet(StringComparer.Ordinal) : [];
+        var paths = CutMode ? Clipboard.Select(entry => entry.Path).ToHashSet(StringComparer.Ordinal) : [];
         SetValue(LabelsProperty, new SshLabels(_language));
         foreach (var entry in _entries.Concat(_tabs.SelectMany(tab => tab.Entries)).Distinct())
             entry.CutOpacity = paths.Contains(entry.Path) ? 0.45 : 1;
@@ -93,14 +93,14 @@ internal partial class SshFileBrowserView
 
     private async Task PasteAsync()
     {
-        if (_clipboard.Count == 0 || _busy || IsPackagePicker) return;
-        var source = _clipboard.ToArray();
-        var copy = !_cutMode;
+        if (Clipboard.Count == 0 || _busy || IsPackagePicker) return;
+        var source = Clipboard.ToArray();
+        var copy = !CutMode;
         var revision = _sessionClipboard.Revision;
         var moved = await TransferEntriesAsync(source, _path, copy);
         if (!copy && revision == _sessionClipboard.Revision)
         {
-            foreach (var entry in moved) _clipboard.Remove(entry);
+            foreach (var entry in moved) Clipboard.Remove(entry);
             _sessionClipboard.Notify();
         }
         UpdateCutAppearance(); UpdateControls();

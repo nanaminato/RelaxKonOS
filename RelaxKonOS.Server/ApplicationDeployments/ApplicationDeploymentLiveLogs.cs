@@ -11,23 +11,23 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 /// <summary>Bounded, sanitized tails. Producers never wait for a browser or a network write.</summary>
 internal sealed class ApplicationDeploymentLiveLogs
 {
-    private readonly object gate = new();
-    private readonly Dictionary<Guid, Tail> tails = [];
+    private readonly object _gate = new();
+    private readonly Dictionary<Guid, Tail> _tails = [];
     internal const int MaximumLines = 300;
 
     public void Append(Guid id, string message, DeploymentStage? stage = null)
     {
         var clean = ApplicationDeploymentLogSanitizer.Sanitize(message);
         if (clean.Length == 0 && stage is null) return;
-        lock (gate)
+        lock (_gate)
         {
-            if (!tails.TryGetValue(id, out var tail))
+            if (!_tails.TryGetValue(id, out var tail))
             {
                 // At most four operations normally run concurrently; retain recent finished tails.
-                foreach (var stale in tails.Where(x => x.Value.Completed).OrderBy(x => x.Value.Updated)
-                             .Take(Math.Max(0, tails.Count - 63)).Select(x => x.Key).ToArray())
-                    tails.Remove(stale);
-                tails[id] = tail = new Tail();
+                foreach (var stale in _tails.Where(x => x.Value.Completed).OrderBy(x => x.Value.Updated)
+                             .Take(Math.Max(0, _tails.Count - 63)).Select(x => x.Key).ToArray())
+                    _tails.Remove(stale);
+                _tails[id] = tail = new Tail();
             }
             tail.Lines.Enqueue(new DeploymentLiveLogLine(DateTimeOffset.UtcNow, clean, stage));
             tail.Version++;
@@ -38,12 +38,12 @@ internal sealed class ApplicationDeploymentLiveLogs
 
     public void Complete(Guid id)
     {
-        lock (gate) if (tails.TryGetValue(id, out var tail)) tail.Completed = true;
+        lock (_gate) if (_tails.TryGetValue(id, out var tail)) tail.Completed = true;
     }
 
     public DeploymentLiveLogSnapshot Snapshot(Guid id)
     {
-        lock (gate) return tails.TryGetValue(id, out var tail)
+        lock (_gate) return _tails.TryGetValue(id, out var tail)
             ? new DeploymentLiveLogSnapshot(id, tail.Version, tail.Lines.ToArray(), tail.Truncated)
             : new DeploymentLiveLogSnapshot(id, 0, [], false);
     }

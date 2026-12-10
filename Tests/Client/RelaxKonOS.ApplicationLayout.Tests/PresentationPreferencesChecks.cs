@@ -181,8 +181,8 @@ internal static class PresentationPreferencesChecks
             var id = scope == RegistryScope.Device ? Device : workspace;
             var key = (id, path);
             object defaults = path switch { ClientPresentationPaths.Synchronization => ClientSynchronizationSettings.Default, ClientPresentationPaths.Registry => RegistryAppearanceSettings.Default, ClientPresentationPaths.Terminal => TerminalPaddingSettings.Default, _ => TerminalSettingsDto.Default };
-            if (!_documents.TryGetValue(key, out var doc)) _documents[key] = doc = ((JsonObject)JsonSerializer.SerializeToNode(defaults, RelaxKonOSJsonOptions.Default)!, 1);
-            var defaultFields = (JsonObject)JsonSerializer.SerializeToNode(defaults, RelaxKonOSJsonOptions.Default)!;
+            if (!_documents.TryGetValue(key, out var doc)) _documents[key] = doc = ((JsonObject)JsonSerializer.SerializeToNode(defaults, RelaxKonOsJsonOptions.Default)!, 1);
+            var defaultFields = (JsonObject)JsonSerializer.SerializeToNode(defaults, RelaxKonOsJsonOptions.Default)!;
             var result = doc.Value.Select(pair =>
             {
                 var value = JsonSerializer.SerializeToElement(pair.Value);

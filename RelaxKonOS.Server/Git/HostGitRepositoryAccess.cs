@@ -39,7 +39,7 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
                 OperationId: Guid.NewGuid()), cancellationToken);
             if (!response.Success || string.IsNullOrWhiteSpace(response.OutputBase64))
                 return new GitHostCommandResult(false, "", response.ProblemCode == UserExecutionProblemCode.NotFound ? "path_not_found" : "user_execution_unavailable");
-            var value = JsonSerializer.Deserialize<GitExecutionResult>(Convert.FromBase64String(response.OutputBase64), RelaxKonOSJsonOptions.Default);
+            var value = JsonSerializer.Deserialize<GitExecutionResult>(Convert.FromBase64String(response.OutputBase64), RelaxKonOsJsonOptions.Default);
             return value is null ? new GitHostCommandResult(false, "", "user_execution_invalid_result") : new GitHostCommandResult(value.Success, value.Output, value.Error, value.ExitCode);
         }
         catch (Exception error) when (error is UserExecutionException or InvalidOperationException or JsonException or FormatException)
@@ -54,7 +54,7 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
             var response = await transport.ExecuteAsync(new UserExecutionRequest(CurrentContext().Identity, operation, Path: root, FileName: relative,
                 ContentBase64: content, ExpectedSha256: expectedHash, OperationId: Guid.NewGuid()), cancellationToken);
             if (!response.Success || response.OutputBase64 is null) throw new InvalidOperationException("Conflict file access is unavailable.");
-            return JsonSerializer.Deserialize<T>(Convert.FromBase64String(response.OutputBase64), RelaxKonOSJsonOptions.Default)!;
+            return JsonSerializer.Deserialize<T>(Convert.FromBase64String(response.OutputBase64), RelaxKonOsJsonOptions.Default)!;
         }
         cancellationToken.ThrowIfCancellationRequested();
         object? value = operation switch

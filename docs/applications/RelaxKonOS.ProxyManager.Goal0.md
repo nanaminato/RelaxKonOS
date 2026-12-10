@@ -21,7 +21,7 @@ Goal 3 必须在受源代码控制的 `MihomoRuntimeManifest` 中放入四个精
 
 ## 主机所有权、架构与受保护路径
 
-代理状态由机器拥有，绝不存入 `RelaxKonOSDbContext`、工作区偏好、应用清单或用户拥有的行。Goal 4 在 `HostGlobalMigrationRunner` 新增迁移 **8**，用于 `proxy_profiles`、`proxy_runtime_state`、`proxy_operations`、`proxy_audit_entries` 和 `proxy_safety_state`。ID 使用 GUID、日期使用 UTC 文本，列中不存 YAML 或密钥；专用代理元数据仓库只使用此主机全局架构。
+代理状态由机器拥有，绝不存入 `RelaxKonOsDbContext`、工作区偏好、应用清单或用户拥有的行。Goal 4 在 `HostGlobalMigrationRunner` 新增迁移 **8**，用于 `proxy_profiles`、`proxy_runtime_state`、`proxy_operations`、`proxy_audit_entries` 和 `proxy_safety_state`。ID 使用 GUID、日期使用 UTC 文本，列中不存 YAML 或密钥；专用代理元数据仓库只使用此主机全局架构。
 
 | 类型 | Windows | Linux | 保留/访问 |
 | --- | --- | --- | --- |

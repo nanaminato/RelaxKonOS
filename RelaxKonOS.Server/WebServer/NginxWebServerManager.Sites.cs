@@ -152,7 +152,7 @@ internal sealed partial class NginxWebServerManager
             WebServerSiteConcurrency.RequireCurrent(existing, request.ExpectedUpdatedAt);
             if (!sites.RemoveAll(site => site.Id == siteId).Equals(1)) return false;
             var config = Path.Combine(directory, $"{siteId}.conf");
-            if (!IsRelaxKonOSSiteConfig(config)) return null;
+            if (!IsRelaxKonOsSiteConfig(config)) return null;
             var backup = config + ".rollback";
             if (!await MoveNginxFileAsync(config, backup, overwrite: false, cancellationToken)) return null;
             try

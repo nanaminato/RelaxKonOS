@@ -123,50 +123,50 @@ internal sealed partial class NginxWebServerManager
     private sealed class IntegrationPorts(NginxWebServerManager nginx, WebServerDto instance,
         WebServerOperationStore.OperationProgress progress) : INginxIntegrationPorts
     {
-        private NginxConfigurationSnapshot? snapshot;
-        private string? stage;
-        private string? destination;
-        private string? content;
-        private bool stageAttempted;
+        private NginxConfigurationSnapshot? _snapshot;
+        private string? _stage;
+        private string? _destination;
+        private string? _content;
+        private bool _stageAttempted;
         public bool CommitBoundaryRecorded { get; private set; }
 
         public async Task<NginxIntegrationPlan> PrepareAsync(CancellationToken ct)
         {
             if (instance.ConfigurationPath is null) return new NginxIntegrationPlan("webserver.configuration_not_found", null);
-            snapshot = await nginx.IntegrationMetadata.CreateSnapshotAsync(instance, ct);
-            if (snapshot is null) return new NginxIntegrationPlan("webserver.configuration_not_found", null);
+            _snapshot = await nginx.IntegrationMetadata.CreateSnapshotAsync(instance, ct);
+            if (_snapshot is null) return new NginxIntegrationPlan("webserver.configuration_not_found", null);
             var include = FindOwnedIncludeDirectory(instance.ConfigurationPath);
             if (!OperatingSystem.IsLinux() || include != LinuxSystemIncludeDirectory)
-                return new NginxIntegrationPlan("webserver.include_context_not_supported", snapshot.Id);
-            destination = Path.Combine(include, OwnedFileName);
-            if (IsSymbolicLink(include) || Path.GetFullPath(destination) != destination || IsSymbolicLink(destination))
-                return new NginxIntegrationPlan("webserver.unsafe_path", snapshot.Id);
-            if (File.Exists(destination))
-                return IsOwnedFile(destination) ? new NginxIntegrationPlan(null, snapshot.Id, AlreadyIntegrated: true)
-                    : new NginxIntegrationPlan("webserver.ownership_conflict", snapshot.Id);
+                return new NginxIntegrationPlan("webserver.include_context_not_supported", _snapshot.Id);
+            _destination = Path.Combine(include, OwnedFileName);
+            if (IsSymbolicLink(include) || Path.GetFullPath(_destination) != _destination || IsSymbolicLink(_destination))
+                return new NginxIntegrationPlan("webserver.unsafe_path", _snapshot.Id);
+            if (File.Exists(_destination))
+                return IsOwnedFile(_destination) ? new NginxIntegrationPlan(null, _snapshot.Id, AlreadyIntegrated: true)
+                    : new NginxIntegrationPlan("webserver.ownership_conflict", _snapshot.Id);
 
-            stage = Path.Combine(include, $"relaxkonos.{progress.OperationId:N}.conf");
-            content = AnchorContent(Path.Combine(include, "relaxkonos.d"));
-            if (File.Exists(stage) || IsSymbolicLink(stage))
-                return new NginxIntegrationPlan("webserver.ownership_conflict", snapshot.Id);
-            return new NginxIntegrationPlan(null, snapshot.Id);
+            _stage = Path.Combine(include, $"relaxkonos.{progress.OperationId:N}.conf");
+            _content = AnchorContent(Path.Combine(include, "relaxkonos.d"));
+            if (File.Exists(_stage) || IsSymbolicLink(_stage))
+                return new NginxIntegrationPlan("webserver.ownership_conflict", _snapshot.Id);
+            return new NginxIntegrationPlan(null, _snapshot.Id);
         }
 
         public Task<bool> IsSnapshotCurrentAsync(CancellationToken ct) =>
-            nginx.IntegrationMetadata.IsSnapshotCurrentAsync(instance.ConfigurationPath!, snapshot!, ct);
+            nginx.IntegrationMetadata.IsSnapshotCurrentAsync(instance.ConfigurationPath!, _snapshot!, ct);
 
         public async Task<string?> StageAsync(CancellationToken ct)
         {
-            if (File.Exists(stage!) || IsSymbolicLink(stage!)) return "webserver.ownership_conflict";
-            stageAttempted = true;
-            var result = await nginx.IntegrationFiles.WriteManagedFileAsync(stage!, Encoding.UTF8.GetBytes(content!), ct);
+            if (File.Exists(_stage!) || IsSymbolicLink(_stage!)) return "webserver.ownership_conflict";
+            _stageAttempted = true;
+            var result = await nginx.IntegrationFiles.WriteManagedFileAsync(_stage!, Encoding.UTF8.GetBytes(_content!), ct);
             return result.Success ? null : ToNginxConfigurationProblem(result);
         }
 
         public async Task<bool> TestAsync(CancellationToken ct) => (await nginx.RunSystemPackageConfigurationTestAsync(ct)).Success;
 
         public Task CheckpointAsync(CancellationToken ct) =>
-            progress.CheckpointIntegrationAsync(new NginxIntegrationCheckpoint(instance, snapshot!), ct);
+            progress.CheckpointIntegrationAsync(new NginxIntegrationCheckpoint(instance, _snapshot!), ct);
 
         public async Task RecordCommitBoundaryAsync(CancellationToken ct)
         {
@@ -175,13 +175,13 @@ internal sealed partial class NginxWebServerManager
         }
 
         public async Task<bool> CommitAsync() =>
-            (await nginx.IntegrationFiles.MoveManagedFileAsync(stage!, destination!, overwrite: false, cancellationToken: CancellationToken.None)).Success;
+            (await nginx.IntegrationFiles.MoveManagedFileAsync(_stage!, _destination!, overwrite: false, cancellationToken: CancellationToken.None)).Success;
 
         public async Task DispatchReloadAsync() => _ = await nginx.RunTrackedReloadAsync(progress.OperationId, CancellationToken.None);
 
         public async Task CleanStageAsync()
         {
-            if (stageAttempted && !await CleanIntegrationStageUnderGateAsync(nginx.IntegrationFiles, progress.OperationId, CancellationToken.None))
+            if (_stageAttempted && !await CleanIntegrationStageUnderGateAsync(nginx.IntegrationFiles, progress.OperationId, CancellationToken.None))
                 throw new NginxIntegrationCleanupException();
         }
     }

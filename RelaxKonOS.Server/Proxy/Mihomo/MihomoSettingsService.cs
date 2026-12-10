@@ -25,7 +25,7 @@ public sealed class MihomoSettingsService(
 {
     internal ProxyExecutionCodeGate DirectPublication { private get; set; } = MihomoDirectPublicationCode.BundledGate;
     private static readonly HashSet<string> LogLevels = new(StringComparer.OrdinalIgnoreCase) { "silent", "error", "warning", "info", "debug" };
-    private SemaphoreSlim _gate => publication.Gate;
+    private SemaphoreSlim Gate => publication.Gate;
 
     public async Task<string?> UpdateAsync(UpdateProxySettingsRequest request, CancellationToken cancellationToken)
     {
@@ -43,7 +43,7 @@ public sealed class MihomoSettingsService(
         if (!IsValidSystemProxyOptions(systemProxy)) return ProxyProblemCodes.ConfigInvalid;
         var settings = new ProxySettingsDto(request.SystemProxyEnabled, request.AllowLan, request.DnsEnabled, request.Ipv6Enabled,
             request.UnifiedDelay, request.LogLevel.ToLowerInvariant(), request.MixedPort, request.AllowInsecureSubscriptionSources, systemProxyHost, tun, systemProxy);
-        await _gate.WaitAsync(cancellationToken);
+        await Gate.WaitAsync(cancellationToken);
         MihomoDirectReload? checkpoint = null;
         try
         {
@@ -158,7 +158,7 @@ public sealed class MihomoSettingsService(
         catch (IOException) { return ProxyProblemCodes.ConfigApplyFailed; }
         catch (UnauthorizedAccessException) { return ProxyProblemCodes.PrivilegedOperationUnavailable; }
         catch (ArgumentException) { return ProxyProblemCodes.ConfigInvalid; }
-        finally { _gate.Release(); }
+        finally { Gate.Release(); }
     }
 
     private async Task<string?> UpdateManagedUnderGateAsync(ProxySettingsDto settings, ProxySettingsDto previous,

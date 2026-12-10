@@ -98,31 +98,31 @@ public static class RuntimeArchiveExtractor
 
     private sealed class Extraction(string directory, RuntimeArtifact artifact, CancellationToken ct)
     {
-        private readonly Dictionary<string, RuntimeArchiveFile> files = artifact.Layout.Files.ToDictionary(f => f.Path, StringComparer.Ordinal);
-        private readonly HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> completed = new(StringComparer.Ordinal);
-        private readonly HashSet<string> directories = Ancestors(artifact.Layout.Files);
-        private int entries;
+        private readonly Dictionary<string, RuntimeArchiveFile> _files = artifact.Layout.Files.ToDictionary(f => f.Path, StringComparer.Ordinal);
+        private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _completed = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _directories = Ancestors(artifact.Layout.Files);
+        private int _entries;
 
         internal void RequireComplete()
         {
-            if (completed.Count != files.Count) throw new RuntimePolicyException("runtime.archive_file_missing");
+            if (_completed.Count != _files.Count) throw new RuntimePolicyException("runtime.archive_file_missing");
         }
 
         private RuntimeArchiveFile? Entry(string name, bool isDirectory)
         {
             ct.ThrowIfCancellationRequested();
-            if (++entries > artifact.Layout.MaximumEntries) throw new RuntimePolicyException("runtime.archive_entry_limit");
+            if (++_entries > artifact.Layout.MaximumEntries) throw new RuntimePolicyException("runtime.archive_entry_limit");
             var path = isDirectory && name.EndsWith('/') ? name[..^1] : name;
             if (!RuntimeArchiveRules.SafePath(path) || !isDirectory && name.EndsWith('/'))
                 throw new RuntimePolicyException("runtime.archive_path_invalid");
-            if (!seen.Add(path)) throw new RuntimePolicyException("runtime.archive_duplicate_entry");
+            if (!_seen.Add(path)) throw new RuntimePolicyException("runtime.archive_duplicate_entry");
             if (isDirectory)
             {
-                if (!directories.Contains(path)) throw new RuntimePolicyException("runtime.archive_file_undeclared");
+                if (!_directories.Contains(path)) throw new RuntimePolicyException("runtime.archive_file_undeclared");
                 return null;
             }
-            return files.TryGetValue(path, out var file) ? file : throw new RuntimePolicyException("runtime.archive_file_undeclared");
+            return _files.TryGetValue(path, out var file) ? file : throw new RuntimePolicyException("runtime.archive_file_undeclared");
         }
 
         private async Task WriteAsync(RuntimeArchiveFile file, Func<Memory<byte>, CancellationToken, ValueTask<int>> read, bool checkEnd)
@@ -155,7 +155,7 @@ public static class RuntimeArchiveExtractor
             if (!CryptographicOperations.FixedTimeEquals(digest.GetHashAndReset(), Convert.FromHexString(file.Sha256)))
                 throw new RuntimePolicyException("runtime.archive_file_digest_mismatch");
             output.Flush(true);
-            completed.Add(file.Path);
+            _completed.Add(file.Path);
         }
 
         internal async Task ZipAsync(Stream archive)
@@ -256,11 +256,11 @@ public static class RuntimeArchiveExtractor
 
     private sealed class BoundedTarInput(Stream stream, long limit)
     {
-        private long total;
+        private long _total;
         internal async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct)
         {
             var read = await stream.ReadAsync(buffer, ct);
-            if ((total += read) > limit) throw new RuntimePolicyException("runtime.archive_expansion_limit");
+            if ((_total += read) > limit) throw new RuntimePolicyException("runtime.archive_expansion_limit");
             return read;
         }
         internal async Task ExactlyAsync(Memory<byte> buffer, CancellationToken ct)

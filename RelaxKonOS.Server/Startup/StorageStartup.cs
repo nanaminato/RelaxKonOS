@@ -16,10 +16,10 @@ internal static class StorageStartup
             var dbDir = Path.GetDirectoryName(dbPath);
             if (!string.IsNullOrEmpty(dbDir))
                 Directory.CreateDirectory(dbDir);
-            // AddDbContextFactory: 注册 IDbContextFactory<RelaxKonOSDbContext>（Singleton）供 Singleton 消费者
-            // （如 HostGitRepositoryStorage）按操作创建短生命周期 DbContext；同时保留 RelaxKonOSDbContext 为
+            // AddDbContextFactory: 注册 IDbContextFactory<RelaxKonOsDbContext>（Singleton）供 Singleton 消费者
+            // （如 HostGitRepositoryStorage）按操作创建短生命周期 DbContext；同时保留 RelaxKonOsDbContext 为
             // Scoped，使既有 Scoped 仓储（SqliteUserRepository 等）直接注入不变。
-            builder.Services.AddDbContextFactory<RelaxKonOSDbContext>(o => o.UseSqlite($"Data Source={dbPath}"));
+            builder.Services.AddDbContextFactory<RelaxKonOsDbContext>(o => o.UseSqlite($"Data Source={dbPath}"));
             // 仓储为 Scoped（依赖 Scoped 的 DbContext）；Minimal API [FromServices] 每请求创建 scope，兼容
             builder.Services.AddScoped<IAliasCredentialRepository, SqliteAliasCredentialRepository>();
             builder.Services.AddScoped<IUserRepository, SqliteUserRepository>();
@@ -87,7 +87,7 @@ internal static class StorageStartup
         if (storageProvider == "sqlite")
         {
             using var scope = app.Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
             var identityPreflight = IdentityMigrationRunner.Preflight(db.Database.GetDbConnection(), scope.ServiceProvider.GetRequiredService<IIdentityProvider>());
             if (identityPreflight.Any(entry => entry.Problem is not null))
                 throw new InvalidOperationException("Identity preflight failed. Run auth preflight --database <absolute path> and resolve ownership before upgrading.");

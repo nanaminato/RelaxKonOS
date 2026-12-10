@@ -10,9 +10,9 @@ namespace RelaxKonOS.Client.Apps.ComponentCenter;
 public partial class ComponentCenterViewModel
 {
     private long _draftRevision;
-    [ObservableProperty] private TaskPlan? frozenChangePlan;
-    [ObservableProperty] private string changePlanDigest = "";
-    [ObservableProperty] private LocalizedStatus changePlanNotice = LocalizedStatus.Literal("");
+    [ObservableProperty] private TaskPlan? _frozenChangePlan;
+    [ObservableProperty] private string _changePlanDigest = "";
+    [ObservableProperty] private LocalizedStatus _changePlanNotice = LocalizedStatus.Literal("");
     public bool CanPlanDraft => _previews is not null && CanPreview;
     public System.Collections.ObjectModel.ObservableCollection<ComponentInspectionStep> ChangePlanSteps { get; } = [];
 

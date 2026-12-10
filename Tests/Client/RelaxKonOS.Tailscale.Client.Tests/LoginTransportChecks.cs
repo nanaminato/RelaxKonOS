@@ -48,13 +48,13 @@ internal static class LoginTransportChecks
         Check((bool)capture.Invoke(diagnostics,[new Uri("http://test.invalid"+root)])!);
         mode = "denied";
         try { await client.ExecuteAsync(connection,id,default); throw new Exception("Denied login accepted"); }
-        catch (RelaxKonOSAuthException ex) { Check(ex.Status == 403); }
+        catch (RelaxKonOsAuthException ex) { Check(ex.Status == 403); }
         mode = "switch";
         try { await client.ChallengeAsync(connection,id,default); throw new Exception("Stale challenge accepted"); }
-        catch (RelaxKonOSAuthException ex) { Check(ex.Type.EndsWith("/settings.connection_changed")); }
+        catch (RelaxKonOsAuthException ex) { Check(ex.Type.EndsWith("/settings.connection_changed")); }
         var before = paths.Count;
         try { await client.ExecuteAsync(connection,id,default); throw new Exception("Stale login submitted"); }
-        catch (RelaxKonOSAuthException) { Check(paths.Count == before); }
+        catch (RelaxKonOsAuthException) { Check(paths.Count == before); }
         return count;
     }
     private sealed class Handler(Func<HttpRequestMessage,Task<HttpResponseMessage>> handle) : HttpMessageHandler

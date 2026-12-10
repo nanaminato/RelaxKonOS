@@ -30,7 +30,7 @@ internal static class AliasLoginVerification
 {
     private const string OsPassword = "test OS password only";
     private const string AliasPassword = "a unique alias passphrase 2026";
-    private static readonly JsonSerializerOptions Json = RelaxKonOSJsonOptions.Default;
+    private static readonly JsonSerializerOptions Json = RelaxKonOsJsonOptions.Default;
     private static int checks;
 
     // Fixed P-256 key pair, nonce and signature produced once by a JVM (SunEC):
@@ -69,7 +69,7 @@ internal static class AliasLoginVerification
         services.AddSingleton(RelaxKonOS.Server.Startup.ServerModuleContext.Create(
             builder.Configuration, builder.Environment, "sqlite"));
         services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
-        services.AddDbContext<RelaxKonOSDbContext>(options => options.UseSqlite("Data Source=" + path));
+        services.AddDbContext<RelaxKonOsDbContext>(options => options.UseSqlite("Data Source=" + path));
         services.AddScoped<IUserRepository, SqliteUserRepository>();
         services.AddScoped<IAliasCredentialRepository, SqliteAliasCredentialRepository>();
         services.AddScoped<IWorkspaceRepository, SqliteWorkspaceRepository>();
@@ -101,7 +101,7 @@ internal static class AliasLoginVerification
         services.Configure<AuthSecurityOptions>(options => options.IpFailureLimit = 1000);
         var jwt = new JwtOptions { Secret = "alias-test-signing-secret-01234567890123456789" };
         services.Configure<JwtOptions>(options => { options.Secret = jwt.Secret; });
-        services.AddAuthentication(RelaxKonOSAuthSchemes.User).AddJwtBearer(RelaxKonOSAuthSchemes.User, options =>
+        services.AddAuthentication(RelaxKonOsAuthSchemes.User).AddJwtBearer(RelaxKonOsAuthSchemes.User, options =>
         {
             options.MapInboundClaims = false;
             options.TokenValidationParameters = new() { ValidateIssuer = true, ValidIssuer = jwt.Issuer,
@@ -109,7 +109,7 @@ internal static class AliasLoginVerification
                 IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Secret)), ClockSkew = TimeSpan.Zero };
             options.Events = new JwtBearerEvents { OnTokenValidated = context =>
             {
-                if (context.Principal!.HasClaim(RelaxKonOSAuthSchemes.TokenTypeClaim, RelaxKonOSAuthSchemes.FileCapabilityTokenType)
+                if (context.Principal!.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType)
                     || !context.HttpContext.RequestServices.GetRequiredService<SessionValidityService>().IsValid(context.Principal)) context.Fail("Invalid session");
                 return Task.CompletedTask;
             } };
@@ -119,7 +119,7 @@ internal static class AliasLoginVerification
         await using var app = builder.Build();
         using (var scope = app.Services.CreateScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
             db.Database.EnsureCreated(); IdentityMigrationRunner.Migrate(db, provider); IdentityMigrationRunner.Migrate(db, provider);
             // A database created by a prior server made this display-label pair unique. Verify
             // startup migration removes that constraint before any Android invitation is handled.
@@ -327,7 +327,7 @@ internal static class AliasLoginVerification
         Check(restored.User.Id == system.User.Id && restored.Workspace.Id == system.Workspace.Id, "delete keeps all canonical ownership");
         using (var scope = app.Services.CreateScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<RelaxKonOSDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
             Check(db.Users.Count() == 1 && db.Workspaces.Count() == 1, "no alias user or workspace created");
             Check(db.LoginCredentials.Single().PasswordHash is null, "deletion clears stored hash");
             var audit = JsonSerializer.Serialize(db.AuthenticationSecurityEvents.ToList());
@@ -353,7 +353,7 @@ internal static class AliasLoginVerification
     }
     private static void VerifyMigration(string root, FakeIdentityProvider provider)
     {
-        using var db = new RelaxKonOSDbContext(new DbContextOptionsBuilder<RelaxKonOSDbContext>().UseSqlite("Data Source=" + Path.Combine(root, "alias-legacy.db")).Options);
+        using var db = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite("Data Source=" + Path.Combine(root, "alias-legacy.db")).Options);
         db.Database.EnsureCreated();
         var userId = Guid.NewGuid(); var workspaceId = Guid.NewGuid();
         db.Users.Add(new User { Id = userId, Username = "nanami", Platform = HostPlatformKind.Linux, PlatformIdentity = "HOST\\nanami", CreatedAt = DateTimeOffset.UtcNow });

@@ -20,16 +20,16 @@ public sealed partial class ServerModulesViewModel
         new(ModuleCapabilityCatalog.DataManage, "preserve", "server_modules.capability.data_manage.preserve", LocalizedText.Get),
         new(ModuleCapabilityCatalog.ApplicationManage, "query", "server_modules.capability.app_manage.query", LocalizedText.Get),
     ];
-    [ObservableProperty] private ServerModuleConsentKindChoice consentKind =
+    [ObservableProperty] private ServerModuleConsentKindChoice _consentKind =
         new(ModuleCapabilityCatalog.ServiceManage, "restart", "server_modules.capability.service_manage.restart", LocalizedText.Get);
-    [ObservableProperty] private string consentTarget = "";
-    [ObservableProperty] private string consentReason = "";
-    [ObservableProperty] private string consentContentSha256 = "";
-    [ObservableProperty] private decimal consentHours = 1;
-    [ObservableProperty] private string consentText = "";
-    [ObservableProperty] private IReadOnlyList<ModulePrivilegeConsent> consents = [];
-    [ObservableProperty] private ModulePrivilegeConsent? selectedConsent;
-    [ObservableProperty] private ModulePrivilegeConsent? consentPlan;
+    [ObservableProperty] private string _consentTarget = "";
+    [ObservableProperty] private string _consentReason = "";
+    [ObservableProperty] private string _consentContentSha256 = "";
+    [ObservableProperty] private decimal _consentHours = 1;
+    [ObservableProperty] private string _consentText = "";
+    [ObservableProperty] private IReadOnlyList<ModulePrivilegeConsent> _consents = [];
+    [ObservableProperty] private ModulePrivilegeConsent? _selectedConsent;
+    [ObservableProperty] private ModulePrivilegeConsent? _consentPlan;
     public IReadOnlyList<ServerModuleConsentRow> ConsentRows { get; private set; } = [];
 
     public ServerModuleConsentRow? SelectedConsentRow

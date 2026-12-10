@@ -8,23 +8,23 @@ namespace RelaxKonOS.Client.Apps.ApplicationDeployments;
 /// <summary>Retries initial connections as well as disconnects; each subscribe restores the tail.</summary>
 internal sealed class DeploymentLogStream : IAsyncDisposable
 {
-    private readonly CancellationTokenSource stopping;
-    private readonly Task running;
-    private readonly Guid operationId;
-    private readonly Action<DeploymentLiveLogSnapshot> receive;
-    private HubConnection? connection;
+    private readonly CancellationTokenSource _stopping;
+    private readonly Task _running;
+    private readonly Guid _operationId;
+    private readonly Action<DeploymentLiveLogSnapshot> _receive;
+    private HubConnection? _connection;
 
     public DeploymentLogStream(IAuthSession session, Guid operationId, Action<DeploymentLiveLogSnapshot> receive, Action<bool> connectionChanged, CancellationToken cancellationToken = default)
     {
-        stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        this.operationId = operationId;
-        this.receive = receive;
-        running = RunAsync(session, connectionChanged);
+        _stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        this._operationId = operationId;
+        this._receive = receive;
+        _running = RunAsync(session, connectionChanged);
     }
 
     private async Task RunAsync(IAuthSession session, Action<bool> connectionChanged)
     {
-        var token = stopping.Token;
+        var token = _stopping.Token;
         try
         {
             while (!token.IsCancellationRequested)
@@ -32,42 +32,42 @@ internal sealed class DeploymentLogStream : IAsyncDisposable
                 connectionChanged(false);
                 if (session.EffectiveBaseUrl is null) return;
                 await using var hub = new HubConnectionBuilder()
-                    .WithUrl(new Uri(new Uri(session.EffectiveBaseUrl), RelaxKonOSEndpoints.ApplicationDeploymentLogsHubPath.TrimStart('/')),
+                    .WithUrl(new Uri(new Uri(session.EffectiveBaseUrl), RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath.TrimStart('/')),
                         options =>
                     {
                         ServerCertificateTrust.ConfigureSignalR(options, new Uri(session.EffectiveBaseUrl));
                         options.AccessTokenProvider = () => session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: token);
                     })
                     .Build();
-                connection = hub;
-                using var handler = hub.On<DeploymentLiveLogSnapshot>(nameof(IApplicationDeploymentLogsClient.OnDeploymentLogs), receive);
+                _connection = hub;
+                using var handler = hub.On<DeploymentLiveLogSnapshot>(nameof(IApplicationDeploymentLogsClient.OnDeploymentLogs), _receive);
                 try
                 {
                     await hub.StartAsync(token);
-                    receive(await hub.InvokeAsync<DeploymentLiveLogSnapshot>(ApplicationDeploymentLogsHubMethods.Subscribe, operationId, token));
+                    _receive(await hub.InvokeAsync<DeploymentLiveLogSnapshot>(ApplicationDeploymentLogsHubMethods.Subscribe, _operationId, token));
                     connectionChanged(true);
                     while (hub.State == HubConnectionState.Connected) await Task.Delay(500, token);
                 }
                 catch (Exception) when (!token.IsCancellationRequested) { connectionChanged(false); }
-                connection = null;
+                _connection = null;
                 await Task.Delay(TimeSpan.FromSeconds(2), token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        finally { connection = null; }
+        finally { _connection = null; }
     }
 
     public async ValueTask DisposeAsync()
     {
         // Fetch once more after REST reports completion so the last half-second of output is kept.
-        if (!stopping.IsCancellationRequested && connection is { State: HubConnectionState.Connected } hub)
+        if (!_stopping.IsCancellationRequested && _connection is { State: HubConnectionState.Connected } hub)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            try { receive(await hub.InvokeAsync<DeploymentLiveLogSnapshot>(ApplicationDeploymentLogsHubMethods.Subscribe, operationId, timeout.Token)); }
+            try { _receive(await hub.InvokeAsync<DeploymentLiveLogSnapshot>(ApplicationDeploymentLogsHubMethods.Subscribe, _operationId, timeout.Token)); }
             catch { /* Disposal must work offline too. */ }
         }
-        await stopping.CancelAsync();
-        await running;
-        stopping.Dispose();
+        await _stopping.CancelAsync();
+        await _running;
+        _stopping.Dispose();
     }
 }

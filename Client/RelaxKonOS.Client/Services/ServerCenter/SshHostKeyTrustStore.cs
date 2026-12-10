@@ -146,7 +146,7 @@ public sealed class SshHostKeyTrustStore : ISshHostKeyTrustStore
         {
             await using var stream = File.OpenRead(_filePath);
             var payload = await JsonSerializer
-                .DeserializeAsync<PinnedHostKeyCollection>(stream, RelaxKonOSJsonOptions.Default, cancellationToken)
+                .DeserializeAsync<PinnedHostKeyCollection>(stream, RelaxKonOsJsonOptions.Default, cancellationToken)
                 .ConfigureAwait(false);
             return payload?.Keys ?? [];
         }
@@ -170,7 +170,7 @@ public sealed class SshHostKeyTrustStore : ISshHostKeyTrustStore
         var temporary = _filePath + ".tmp";
         await using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
             await JsonSerializer.SerializeAsync(
-                stream, new PinnedHostKeyCollection([.. records]), RelaxKonOSJsonOptions.Default, cancellationToken)
+                stream, new PinnedHostKeyCollection([.. records]), RelaxKonOsJsonOptions.Default, cancellationToken)
                 .ConfigureAwait(false);
         File.Move(temporary, _filePath, overwrite: true);
     }

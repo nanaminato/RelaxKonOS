@@ -11,9 +11,9 @@ public static class FileApiRoutes
     public const string ConditionalContent = $"/{V1}/files/conditional-content";
     public const string ArchiveEntries = $"/{V1}/files/archive/entries";
     public const string ArchiveContent = $"/{V1}/files/archive/content";
-    public const string Operations = $"/{RelaxKonOSEndpoints.ApiVersionPrefix}/files/operations";
+    public const string Operations = $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/files/operations";
 
-    private const string V1 = RelaxKonOSEndpoints.ApiVersionPrefix;
+    private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
 
     /// <summary>列举驱动器/根挂载点（GET，需 JWT）。</summary>
     public const string Drives = $"/{V1}/files/drives";

@@ -9,40 +9,40 @@ namespace RelaxKonOS.App.Databases;
 public sealed record PostgreSqlPermissionChoice(PostgreSqlPermission Value, DatabaseStatus Label);
 public sealed partial class PostgreSqlAccountsViewModel(IServerPostgreSql client, InstallationTaskViewModel installation) : ObservableObject, IDisposable
 {
-    private readonly CancellationTokenSource lifetime = new();
-    private bool invalid;
-    private PostgreSqlAccountCommand? pending;
-    private PostgreSqlCredentialRequest? pendingSecret;
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _invalid;
+    private PostgreSqlAccountCommand? _pending;
+    private PostgreSqlCredentialRequest? _pendingSecret;
     public InstallationTaskViewModel Installation { get; } = installation;
     public bool CanManage { get; set; }
     public Func<bool>? LifecycleBusy { get; set; }
-    public bool HasPendingRequest => pending is not null;
+    public bool HasPendingRequest => _pending is not null;
     public Func<PostgreSqlAccountCommand, Task<bool>>? ConfirmAsync { get; set; }
     public Func<Task<bool>>? AuthorizeAsync { get; set; }
     public Func<Task<bool>>? ConfirmRecoveryAsync { get; set; }
-    [ObservableProperty] private PostgreSqlState? snapshot;
-    [ObservableProperty] private bool busy;
-    [ObservableProperty] private string newDatabase = "";
-    [ObservableProperty] private string newAccount = "";
-    [ObservableProperty] private string password = "";
-    [ObservableProperty] private string passwordAgain = "";
-    [ObservableProperty] private PostgreSqlDatabase? selectedDatabase;
-    [ObservableProperty] private PostgreSqlAccount? selectedAccount;
-    [ObservableProperty] private DatabaseStatus notice = DatabaseStatus.Literal("");
+    [ObservableProperty] private PostgreSqlState? _snapshot;
+    [ObservableProperty] private bool _busy;
+    [ObservableProperty] private string _newDatabase = "";
+    [ObservableProperty] private string _newAccount = "";
+    [ObservableProperty] private string _password = "";
+    [ObservableProperty] private string _passwordAgain = "";
+    [ObservableProperty] private PostgreSqlDatabase? _selectedDatabase;
+    [ObservableProperty] private PostgreSqlAccount? _selectedAccount;
+    [ObservableProperty] private DatabaseStatus _notice = DatabaseStatus.Literal("");
     public IReadOnlyList<PostgreSqlPermissionChoice> Permissions { get; } = Enum.GetValues<PostgreSqlPermission>()
         .Select(x => new PostgreSqlPermissionChoice(x, DatabaseStatus.Key("database.permission." + x))).ToArray();
-    [ObservableProperty] private PostgreSqlPermissionChoice? selectedPermission;
+    [ObservableProperty] private PostgreSqlPermissionChoice? _selectedPermission;
     public IReadOnlyList<PostgreSqlDatabase> Databases => Snapshot?.Databases ?? [];
     public IReadOnlyList<PostgreSqlAccount> Accounts => Snapshot?.Accounts?.Where(x => x.Database == SelectedDatabase?.Name).ToArray() ?? [];
-    public bool Ready => LifecycleBusy?.Invoke() != true && !invalid && !Busy && pending is null && !Installation.IsActive && CanManage
+    public bool Ready => LifecycleBusy?.Invoke() != true && !_invalid && !Busy && _pending is null && !Installation.IsActive && CanManage
         && Snapshot is { Running: true, Managed: true, ConnectionVerified: true, PendingOperationId: null, ProblemCode: null };
     public bool CanCreateDatabase => Ready && PostgreSqlAccountValidation.Name(NewDatabase);
     private bool ValidPassword => PostgreSqlAccountValidation.Password(Password) && Password == PasswordAgain;
     public bool CanCreateAccount => Ready && SelectedDatabase is not null && PostgreSqlAccountValidation.Name(NewAccount) && ValidPassword && SelectedPermission is not null;
     public bool CanChangePassword => Ready && SelectedAccount is not null && ValidPassword;
     public bool CanSetGrant => Ready && SelectedAccount is not null && SelectedPermission is not null && SelectedPermission.Value != SelectedAccount.Permission;
-    public bool CanResume => !invalid && !Busy && CanManage && pending is not null && !Installation.IsActive;
-    public bool CanRecover => !invalid && !Busy && CanManage && pending is null && !Installation.IsActive && Snapshot?.PendingAccount is not null;
+    public bool CanResume => !_invalid && !Busy && CanManage && _pending is not null && !Installation.IsActive;
+    public bool CanRecover => !_invalid && !Busy && CanManage && _pending is null && !Installation.IsActive && Snapshot?.PendingAccount is not null;
     public bool ApplicationsNeedUpdate => SelectedAccount?.ApplicationsNeedUpdate == true;
     public string ConnectionInfo => SelectedAccount is { } a ? $"127.0.0.1:{Snapshot?.Port}  /  {a.Database}  /  {a.Name}" : "—";
     public string OwnerRole => SelectedDatabase?.Owner ?? "—";
@@ -80,9 +80,9 @@ public sealed partial class PostgreSqlAccountsViewModel(IServerPostgreSql client
                 action == PostgreSqlAccountAction.CreateDatabase ? NewDatabase : SelectedDatabase!.Name,
                 action == PostgreSqlAccountAction.CreateDatabase ? null : action == PostgreSqlAccountAction.CreateAccount ? NewAccount : SelectedAccount!.Name,
                 action is PostgreSqlAccountAction.CreateAccount or PostgreSqlAccountAction.SetGrant ? SelectedPermission!.Value : null, reference);
-            if (ConfirmAsync is null || !await ConfirmAsync(command) || invalid) return;
-            pending = command;
-            if (reference is { } id) pendingSecret = new PostgreSqlCredentialRequest(id, instance, Password);
+            if (ConfirmAsync is null || !await ConfirmAsync(command) || _invalid) return;
+            _pending = command;
+            if (reference is { } id) _pendingSecret = new PostgreSqlCredentialRequest(id, instance, Password);
             Password = ""; PasswordAgain = "";
             await RunPendingAsync();
         }
@@ -92,25 +92,25 @@ public sealed partial class PostgreSqlAccountsViewModel(IServerPostgreSql client
     {
         try
         {
-            if (pendingSecret is { } secret)
+            if (_pendingSecret is { } secret)
             {
-                try { await client.StageCredentialAsync(secret, lifetime.Token); }
+                try { await client.StageCredentialAsync(secret, _lifetime.Token); }
                 catch (InstallationApiException ex) when (ex.ProblemCode == "elevation-required")
                 {
-                    if (AuthorizeAsync is null || !await AuthorizeAsync() || invalid) return;
-                    await client.StageCredentialAsync(secret, lifetime.Token);
+                    if (AuthorizeAsync is null || !await AuthorizeAsync() || _invalid) return;
+                    await client.StageCredentialAsync(secret, _lifetime.Token);
                 }
-                pendingSecret = null;
+                _pendingSecret = null;
             }
-            if (invalid || pending is null) return;
-            await Installation.SubmitAsync(InstallationOperationKind.Configure, new PostgreSqlInstallationRequest(true, AccountCommand: pending));
-            if (!Installation.HasPendingSubmission) pending = null;
+            if (_invalid || _pending is null) return;
+            await Installation.SubmitAsync(InstallationOperationKind.Configure, new PostgreSqlInstallationRequest(true, AccountCommand: _pending));
+            if (!Installation.HasPendingSubmission) _pending = null;
             Notice = DatabaseStatus.Literal("");
         }
         catch (InstallationApiException ex)
         {
             Notice = DatabaseStatus.Key(ex.ProblemCode);
-            if (ex.Status is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Conflict) { pending = null; pendingSecret = null; }
+            if (ex.Status is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Conflict) { _pending = null; _pendingSecret = null; }
         }
         catch (OperationCanceledException) { }
         catch { Notice = DatabaseStatus.Key("database.account_request_pending"); }
@@ -123,11 +123,11 @@ public sealed partial class PostgreSqlAccountsViewModel(IServerPostgreSql client
         Busy = true;
         try
         {
-            if (ConfirmRecoveryAsync is null || !await ConfirmRecoveryAsync() || invalid) return;
+            if (ConfirmRecoveryAsync is null || !await ConfirmRecoveryAsync() || _invalid) return;
             await Installation.SubmitAsync(InstallationOperationKind.Repair, new PostgreSqlInstallationRequest(true, RecoverOperationId: original));
         }
         finally { Busy = false; }
     }
-    public void Invalidate() { invalid = true; lifetime.Cancel(); Password = ""; PasswordAgain = ""; pendingSecret = null; pending = null; Snapshot = null; Notify(); }
-    public void Dispose() { Invalidate(); lifetime.Dispose(); Installation.Dispose(); }
+    public void Invalidate() { _invalid = true; _lifetime.Cancel(); Password = ""; PasswordAgain = ""; _pendingSecret = null; _pending = null; Snapshot = null; Notify(); }
+    public void Dispose() { Invalidate(); _lifetime.Dispose(); Installation.Dispose(); }
 }

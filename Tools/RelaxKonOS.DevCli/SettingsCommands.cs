@@ -104,7 +104,7 @@ internal static class SettingsCommands
         }
         try
         {
-            var options = new JsonSerializerOptions(RelaxKonOSJsonOptions.Default)
+            var options = new JsonSerializerOptions(RelaxKonOsJsonOptions.Default)
             {
                 UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
                 MaxDepth = 16
@@ -134,7 +134,7 @@ internal static class SettingsCommands
 
     private static HttpRequestMessage Post<T>(string route, T value) => new(HttpMethod.Post, route)
     {
-        Content = JsonContent.Create(value, options: RelaxKonOSJsonOptions.Default)
+        Content = JsonContent.Create(value, options: RelaxKonOsJsonOptions.Default)
     };
 
     private static string Required(string? value, string name) => !string.IsNullOrWhiteSpace(value)

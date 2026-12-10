@@ -68,7 +68,7 @@ internal static class AuthenticationServiceRegistration
             forwardedHeaders.KnownIPNetworks.Add(parsedNetwork);
         }
 
-        // 序列化：与 RelaxKonOSJsonOptions.Default 对齐（camelCase + 枚举字符串），保证线协议一致
+        // 序列化：与 RelaxKonOsJsonOptions.Default 对齐（camelCase + 枚举字符串），保证线协议一致
         builder.Services.ConfigureHttpJsonOptions(opts =>
         {
             opts.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -117,10 +117,10 @@ internal static class AuthenticationServiceRegistration
 
         builder.Services.AddAuthentication(options =>
             {
-                options.DefaultAuthenticateScheme = RelaxKonOSAuthSchemes.User;
-                options.DefaultChallengeScheme = RelaxKonOSAuthSchemes.User;
+                options.DefaultAuthenticateScheme = RelaxKonOsAuthSchemes.User;
+                options.DefaultChallengeScheme = RelaxKonOsAuthSchemes.User;
             })
-            .AddJwtBearer(RelaxKonOSAuthSchemes.User, opts =>
+            .AddJwtBearer(RelaxKonOsAuthSchemes.User, opts =>
             {
                 opts.TokenValidationParameters = new TokenValidationParameters
                 {
@@ -142,7 +142,7 @@ internal static class AuthenticationServiceRegistration
                     {
                         if (!context.HttpContext.RequestServices.GetRequiredService<SessionValidityService>().IsValid(context.Principal))
                             context.Fail("Session is no longer valid.");
-                        if (context.Principal?.HasClaim(RelaxKonOSAuthSchemes.TokenTypeClaim, RelaxKonOSAuthSchemes.FileCapabilityTokenType) == true)
+                        if (context.Principal?.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType) == true)
                             context.Fail("File capability tokens cannot be used as user access tokens.");
                         return Task.CompletedTask;
                     },
@@ -151,10 +151,10 @@ internal static class AuthenticationServiceRegistration
                         var accessToken = context.Request.Query["access_token"];
                         var path = context.HttpContext.Request.Path;
                         if (!string.IsNullOrEmpty(accessToken) &&
-                            (path.StartsWithSegments("/hubs/terminals") || path.StartsWithSegments(RelaxKonOSEndpoints.GuardianLogsHubPath)
-                             || path.StartsWithSegments(RelaxKonOSEndpoints.PerformanceHubPath)
-                             || path.StartsWithSegments(RelaxKonOSEndpoints.ApplicationDeploymentLogsHubPath)
-                             || path.StartsWithSegments(RelaxKonOSEndpoints.SettingsChangesHubPath)))
+                            (path.StartsWithSegments("/hubs/terminals") || path.StartsWithSegments(RelaxKonOsEndpoints.GuardianLogsHubPath)
+                             || path.StartsWithSegments(RelaxKonOsEndpoints.PerformanceHubPath)
+                             || path.StartsWithSegments(RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath)
+                             || path.StartsWithSegments(RelaxKonOsEndpoints.SettingsChangesHubPath)))
                         {
                             context.Token = accessToken;
                         }
@@ -162,8 +162,8 @@ internal static class AuthenticationServiceRegistration
                     }
                 };
             })
-            .AddNegotiate(RelaxKonOSAuthSchemes.WindowsOwnerDeviceBootstrap, _ => { })
-            .AddJwtBearer(RelaxKonOSAuthSchemes.FileCapability, opts =>
+            .AddNegotiate(RelaxKonOsAuthSchemes.WindowsOwnerDeviceBootstrap, _ => { })
+            .AddJwtBearer(RelaxKonOsAuthSchemes.FileCapability, opts =>
             {
                 opts.TokenValidationParameters = new TokenValidationParameters
                 {
@@ -183,7 +183,7 @@ internal static class AuthenticationServiceRegistration
                     {
                         if (!context.HttpContext.RequestServices.GetRequiredService<SessionValidityService>().IsValid(context.Principal))
                             context.Fail("Session is no longer valid.");
-                        if (context.Principal?.HasClaim(RelaxKonOSAuthSchemes.TokenTypeClaim, RelaxKonOSAuthSchemes.FileCapabilityTokenType) != true)
+                        if (context.Principal?.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType) != true)
                             context.Fail("This endpoint requires a file capability token.");
                         return Task.CompletedTask;
                     },
@@ -192,7 +192,7 @@ internal static class AuthenticationServiceRegistration
         builder.Services.AddAuthorization(options =>
         {
             options.AddPolicy("WindowsOwnerDeviceBootstrap", policy => policy
-                .AddAuthenticationSchemes(RelaxKonOSAuthSchemes.WindowsOwnerDeviceBootstrap)
+                .AddAuthenticationSchemes(RelaxKonOsAuthSchemes.WindowsOwnerDeviceBootstrap)
                 .RequireAuthenticatedUser());
             foreach (var policyName in new[]
                      {
@@ -204,11 +204,11 @@ internal static class AuthenticationServiceRegistration
             {
                 var requiredScope = RelaxKonOS.Server.Files.FileAuthorizationPolicies.ScopeForPolicy(policyName);
                 options.AddPolicy(policyName, policy => policy
-                    .AddAuthenticationSchemes(RelaxKonOSAuthSchemes.User, RelaxKonOSAuthSchemes.FileCapability)
+                    .AddAuthenticationSchemes(RelaxKonOsAuthSchemes.User, RelaxKonOsAuthSchemes.FileCapability)
                     .RequireAuthenticatedUser()
                     .RequireAssertion(context =>
-                        !context.User.HasClaim(RelaxKonOSAuthSchemes.TokenTypeClaim, RelaxKonOSAuthSchemes.FileCapabilityTokenType)
-                        || context.User.HasClaim(RelaxKonOSAuthSchemes.ScopeClaim, requiredScope)));
+                        !context.User.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType)
+                        || context.User.HasClaim(RelaxKonOsAuthSchemes.ScopeClaim, requiredScope)));
             }
             AddTunnelPolicies(options);
             AddEventAlertPolicies(options);

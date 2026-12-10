@@ -19,7 +19,7 @@ public sealed partial class OperationRowViewModel(
     Func<string, string> localize,
     Func<Guid, CancellationToken, Task<DeploymentOperationDiagnosticsDto?>>? loadDiagnostics = null) : ObservableObject
 {
-    private CancellationTokenSource? loading;
+    private CancellationTokenSource? _loading;
 
     public DeploymentOperationDto Model { get; } = operation;
 
@@ -84,13 +84,13 @@ public sealed partial class OperationRowViewModel(
     private async Task LoadDiagnosticsAsync()
     {
         if (loadDiagnostics is null || HasDiagnostics || IsLoadingDiagnostics) return;
-        loading?.Cancel();
-        loading?.Dispose();
-        loading = new CancellationTokenSource();
+        _loading?.Cancel();
+        _loading?.Dispose();
+        _loading = new CancellationTokenSource();
         IsLoadingDiagnostics = true;
         try
         {
-            var diagnostics = await loadDiagnostics(Model.OperationId, loading.Token);
+            var diagnostics = await loadDiagnostics(Model.OperationId, _loading.Token);
             if (diagnostics is not { Lines.Count: > 0 }) return;
             // The server already sanitized and length-limited every line; the client adds no framing.
             DiagnosticsText = string.Join(Environment.NewLine, diagnostics.Lines);

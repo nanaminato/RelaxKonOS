@@ -74,7 +74,7 @@ public sealed record RenameRegistryEntryRequest(RegistryScope Scope, string Path
 /// <summary>Stable REST routes for the server-owned registry control plane.</summary>
 public static class RegistryApiRoutes
 {
-    private const string V1 = RelaxKonOSEndpoints.ApiVersionPrefix;
+    private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Context = $"/{V1}/registry/context";
     public const string Values = $"/{V1}/registry/users/{{userId:guid}}/values";
     public const string Keys = $"/{V1}/registry/users/{{userId:guid}}/keys";

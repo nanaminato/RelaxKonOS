@@ -120,21 +120,21 @@ public static partial class FileArchiveService
 
     private sealed class MeasuredTarInput(Stream source, long length, Action<long> report, CancellationToken token) : Stream
     {
-        private long position;
+        private long _position;
         public override bool CanRead => true;
         public override bool CanSeek => true;
         public override bool CanWrite => false;
         public override long Length => length;
-        public override long Position { get => position; set { if (value != position) throw new NotSupportedException(); } }
+        public override long Position { get => _position; set { if (value != _position) throw new NotSupportedException(); } }
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
         {
             token.ThrowIfCancellationRequested(); ct.ThrowIfCancellationRequested();
-            var read = await source.ReadAsync(buffer[..(int)Math.Min(buffer.Length, length - position)], token);
-            if (read == 0 && position < length) throw new EndOfStreamException("Source changed while archiving.");
-            position += read; report(position); return read;
+            var read = await source.ReadAsync(buffer[..(int)Math.Min(buffer.Length, length - _position)], token);
+            if (read == 0 && _position < length) throw new EndOfStreamException("Source changed while archiving.");
+            _position += read; report(_position); return read;
         }
         public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer.AsMemory(offset, count), token).AsTask().GetAwaiter().GetResult();
-        public override long Seek(long offset, SeekOrigin origin) => offset == 0 && origin == SeekOrigin.Current ? position : throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => offset == 0 && origin == SeekOrigin.Current ? _position : throw new NotSupportedException();
         public override void Flush() { }
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
@@ -143,68 +143,68 @@ public static partial class FileArchiveService
     // Check raw TAR headers before TarReader can allocate PAX/GNU metadata or skip payloads.
     private sealed class TarFramingStream(Stream source, long compressedBytes, CancellationToken token) : Stream
     {
-        private readonly byte[] header = new byte[512];
-        private int headerPosition = 512;
-        private long remaining, decoded, metadata;
-        private int headers, endBlocks;
-        private uint crc = uint.MaxValue;
-        public bool SawEnd => endBlocks >= 2;
-        public uint Crc => ~crc;
-        public long DecodedBytes => decoded;
+        private readonly byte[] _header = new byte[512];
+        private int _headerPosition = 512;
+        private long _remaining, _decoded, _metadata;
+        private int _headers, _endBlocks;
+        private uint _crc = uint.MaxValue;
+        public bool SawEnd => _endBlocks >= 2;
+        public uint Crc => ~_crc;
+        public long DecodedBytes => _decoded;
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
         public override long Length => throw new NotSupportedException();
-        public override long Position { get => decoded; set => throw new NotSupportedException(); }
+        public override long Position { get => _decoded; set => throw new NotSupportedException(); }
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
         {
             token.ThrowIfCancellationRequested(); ct.ThrowIfCancellationRequested();
             if (buffer.IsEmpty) return 0;
-            if (remaining == 0 && headerPosition == 512)
+            if (_remaining == 0 && _headerPosition == 512)
             {
-                var read = await source.ReadAsync(header.AsMemory(0, 512), token);
+                var read = await source.ReadAsync(_header.AsMemory(0, 512), token);
                 if (read == 0) return 0;
-                await source.ReadExactlyAsync(header.AsMemory(read, 512 - read), token);
-                if (header.All(value => value == 0)) { endBlocks++; remaining = 0; }
+                await source.ReadExactlyAsync(_header.AsMemory(read, 512 - read), token);
+                if (_header.All(value => value == 0)) { _endBlocks++; _remaining = 0; }
                 else
                 {
-                    if (endBlocks != 0) throw new InvalidDataException("Unexpected data after TAR end blocks.");
-                    if (++headers > MaximumEntries * 4) throw new InvalidDataException("Too many TAR records.");
+                    if (_endBlocks != 0) throw new InvalidDataException("Unexpected data after TAR end blocks.");
+                    if (++_headers > MaximumEntries * 4) throw new InvalidDataException("Too many TAR records.");
                     // Positive GNU base-256 sizes within the ordinary file limit are supported.
                     ulong size = 0;
-                    if ((header[124] & 0x80) != 0)
+                    if ((_header[124] & 0x80) != 0)
                     {
-                        if (header[124] != 0x80) throw new InvalidDataException("Invalid TAR size.");
-                        for (var i = 125; i < 136; i++) { if (size > (ulong)MaximumTotalBytes / 256) throw new InvalidDataException("TAR size limit exceeded."); size = size * 256 + header[i]; }
+                        if (_header[124] != 0x80) throw new InvalidDataException("Invalid TAR size.");
+                        for (var i = 125; i < 136; i++) { if (size > (ulong)MaximumTotalBytes / 256) throw new InvalidDataException("TAR size limit exceeded."); size = size * 256 + _header[i]; }
                     }
                     else
                     {
-                        var text = System.Text.Encoding.ASCII.GetString(header, 124, 12).Trim('\0', ' ');
+                        var text = System.Text.Encoding.ASCII.GetString(_header, 124, 12).Trim('\0', ' ');
                         foreach (var digit in text) { if (digit is < '0' or > '7') throw new InvalidDataException("Invalid TAR size."); size = checked(size * 8 + (uint)(digit - '0')); }
                     }
-                    var specialMetadata = header[156] is (byte)'x' or (byte)'g' or (byte)'L' or (byte)'K';
-                    if (size > (ulong)MaximumEntryBytes || specialMetadata && (size > 1024 * 1024 || (metadata += (long)size) > MaximumMetadataBytes))
+                    var specialMetadata = _header[156] is (byte)'x' or (byte)'g' or (byte)'L' or (byte)'K';
+                    if (size > (ulong)MaximumEntryBytes || specialMetadata && (size > 1024 * 1024 || (_metadata += (long)size) > MaximumMetadataBytes))
                         throw new InvalidDataException("TAR record limit exceeded.");
-                    remaining = checked(((long)size + 511) / 512 * 512);
+                    _remaining = checked(((long)size + 511) / 512 * 512);
                 }
-                headerPosition = 0;
+                _headerPosition = 0;
             }
             int count;
-            if (headerPosition < 512)
+            if (_headerPosition < 512)
             {
-                count = Math.Min(buffer.Length, 512 - headerPosition);
-                header.AsMemory(headerPosition, count).CopyTo(buffer); headerPosition += count;
+                count = Math.Min(buffer.Length, 512 - _headerPosition);
+                _header.AsMemory(_headerPosition, count).CopyTo(buffer); _headerPosition += count;
             }
             else
             {
-                count = await source.ReadAsync(buffer[..(int)Math.Min(buffer.Length, remaining)], token);
+                count = await source.ReadAsync(buffer[..(int)Math.Min(buffer.Length, _remaining)], token);
                 if (count == 0) throw new EndOfStreamException("TAR payload is truncated.");
-                remaining -= count;
+                _remaining -= count;
             }
-            for (var i = 0; i < count; i++) crc = CrcTable[(crc ^ buffer.Span[i]) & 255] ^ (crc >> 8);
-            decoded = checked(decoded + count);
-            if (decoded > MaximumTotalBytes + MaximumMetadataBytes + MaximumEntries * 4L * 512
-                || decoded > 1024 * 1024 && decoded / Math.Max(1, compressedBytes) > 1000)
+            for (var i = 0; i < count; i++) _crc = CrcTable[(_crc ^ buffer.Span[i]) & 255] ^ (_crc >> 8);
+            _decoded = checked(_decoded + count);
+            if (_decoded > MaximumTotalBytes + MaximumMetadataBytes + MaximumEntries * 4L * 512
+                || _decoded > 1024 * 1024 && _decoded / Math.Max(1, compressedBytes) > 1000)
                 throw new InvalidDataException("TAR expansion limit exceeded.");
             return count;
         }

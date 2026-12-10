@@ -65,8 +65,8 @@ public sealed class OwnerDeviceKeyStore : IOwnerDeviceKeyStore
     private static readonly IPlatformSecretStore LinuxSecretService = new LinuxSecretServiceStore(
         PlatformSecretSlot.LinuxSecret("com.relaxkonos.client.owner-device-key", "application", "RelaxKonOS.Client",
             "RelaxKonOS owner device key"));
-    private readonly string windowsFile = Path.Combine(ClientDataPaths.Root, "owner-device-keys.bin");
-    private readonly string linuxPassphraseFile = Path.Combine(ClientDataPaths.Root, "owner-device-keys.encrypted.json");
+    private readonly string _windowsFile = Path.Combine(ClientDataPaths.Root, "owner-device-keys.bin");
+    private readonly string _linuxPassphraseFile = Path.Combine(ClientDataPaths.Root, "owner-device-keys.encrypted.json");
 
     public async Task<OwnerDeviceKeyMaterial?> LoadAsync(string serviceId, string? passphrase, CancellationToken ct = default)
     {
@@ -90,7 +90,7 @@ public sealed class OwnerDeviceKeyStore : IOwnerDeviceKeyStore
         IReadOnlyList<OwnerDeviceKeyMaterial> existing;
         try { existing = await LoadCollectionAsync(passphrase, ct); }
         catch (OwnerDeviceKeyPassphraseRequiredException) when (OperatingSystem.IsLinux()
-            && !File.Exists(linuxPassphraseFile) && !string.IsNullOrWhiteSpace(passphrase))
+            && !File.Exists(_linuxPassphraseFile) && !string.IsNullOrWhiteSpace(passphrase))
         {
             // First enrollment on a minimal/headless Linux desktop: the passphrase will protect
             // the new file, so there is no previous collection to unlock.
@@ -115,7 +115,7 @@ public sealed class OwnerDeviceKeyStore : IOwnerDeviceKeyStore
         if (OperatingSystem.IsWindows()) return OwnerDeviceKeyStorageKind.WindowsDpapi;
         if (OperatingSystem.IsMacOS()) return OwnerDeviceKeyStorageKind.MacKeychain;
         if (OperatingSystem.IsLinux())
-            return File.Exists(linuxPassphraseFile) ? OwnerDeviceKeyStorageKind.LinuxPassphraseFile : OwnerDeviceKeyStorageKind.LinuxSecretService;
+            return File.Exists(_linuxPassphraseFile) ? OwnerDeviceKeyStorageKind.LinuxPassphraseFile : OwnerDeviceKeyStorageKind.LinuxSecretService;
         throw new PlatformNotSupportedException("Owner device keys are supported on Windows, Linux, and macOS clients.");
     }
 
@@ -132,7 +132,7 @@ public sealed class OwnerDeviceKeyStore : IOwnerDeviceKeyStore
         {
             // Once the user chose the no-keyring fallback, keep honoring it even if a keyring
             // later appears. Silently moving it would weaken the deliberate passphrase boundary.
-            if (File.Exists(linuxPassphraseFile)) payload = await LoadLinuxPassphraseFileAsync(passphrase, ct);
+            if (File.Exists(_linuxPassphraseFile)) payload = await LoadLinuxPassphraseFileAsync(passphrase, ct);
             else if (LinuxSecretService.TryRead(out payload)) { }
             else throw new OwnerDeviceKeyPassphraseRequiredException();
         }
@@ -140,13 +140,13 @@ public sealed class OwnerDeviceKeyStore : IOwnerDeviceKeyStore
 
         return string.IsNullOrEmpty(payload)
             ? Array.Empty<OwnerDeviceKeyMaterial>()
-            : JsonSerializer.Deserialize<IReadOnlyList<OwnerDeviceKeyMaterial>>(payload, RelaxKonOSJsonOptions.Default)
+            : JsonSerializer.Deserialize<IReadOnlyList<OwnerDeviceKeyMaterial>>(payload, RelaxKonOsJsonOptions.Default)
                 ?? Array.Empty<OwnerDeviceKeyMaterial>();
     }
 
     private async Task SaveCollectionAsync(IReadOnlyList<OwnerDeviceKeyMaterial> keys, string? passphrase, CancellationToken ct)
     {
-        var payload = JsonSerializer.Serialize(keys, RelaxKonOSJsonOptions.Default);
+        var payload = JsonSerializer.Serialize(keys, RelaxKonOsJsonOptions.Default);
         if (OperatingSystem.IsWindows()) { await SaveWindowsAsync(payload, ct); return; }
         if (OperatingSystem.IsMacOS())
         {
@@ -155,7 +155,7 @@ public sealed class OwnerDeviceKeyStore : IOwnerDeviceKeyStore
         }
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Owner device keys are unsupported on this platform.");
 
-        if (!File.Exists(linuxPassphraseFile) && LinuxSecretService.TryWrite(payload))
+        if (!File.Exists(_linuxPassphraseFile) && LinuxSecretService.TryWrite(payload))
         {
             return;
         }
@@ -165,8 +165,8 @@ public sealed class OwnerDeviceKeyStore : IOwnerDeviceKeyStore
     [SupportedOSPlatform("windows")]
     private async Task<string?> LoadWindowsAsync(CancellationToken ct)
     {
-        if (!File.Exists(windowsFile)) return null;
-        var protectedBytes = await File.ReadAllBytesAsync(windowsFile, ct);
+        if (!File.Exists(_windowsFile)) return null;
+        var protectedBytes = await File.ReadAllBytesAsync(_windowsFile, ct);
         var plain = ProtectedData.Unprotect(protectedBytes, DpapiEntropy, DataProtectionScope.CurrentUser);
         return Encoding.UTF8.GetString(plain);
     }
@@ -174,16 +174,16 @@ public sealed class OwnerDeviceKeyStore : IOwnerDeviceKeyStore
     [SupportedOSPlatform("windows")]
     private async Task SaveWindowsAsync(string payload, CancellationToken ct)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(windowsFile)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(_windowsFile)!);
         var protectedBytes = ProtectedData.Protect(Encoding.UTF8.GetBytes(payload), DpapiEntropy, DataProtectionScope.CurrentUser);
-        await File.WriteAllBytesAsync(windowsFile, protectedBytes, ct);
+        await File.WriteAllBytesAsync(_windowsFile, protectedBytes, ct);
     }
 
     [SupportedOSPlatform("linux")]
     private async Task<string> LoadLinuxPassphraseFileAsync(string? passphrase, CancellationToken ct)
     {
-        var file = await File.ReadAllTextAsync(linuxPassphraseFile, ct);
-        var encrypted = JsonSerializer.Deserialize<LinuxEncryptedKeyFile>(file, RelaxKonOSJsonOptions.Default)
+        var file = await File.ReadAllTextAsync(_linuxPassphraseFile, ct);
+        var encrypted = JsonSerializer.Deserialize<LinuxEncryptedKeyFile>(file, RelaxKonOsJsonOptions.Default)
             ?? throw new CryptographicException("The owner-device key file is invalid.");
         if (encrypted.Version != 1) throw new CryptographicException("The owner-device key file version is unsupported.");
         var password = RequirePassphrase(passphrase);
@@ -220,14 +220,14 @@ public sealed class OwnerDeviceKeyStore : IOwnerDeviceKeyStore
         {
             using (var aes = new AesGcm(derived, tag.Length)) aes.Encrypt(nonce, plain, ciphertext, tag);
             var data = JsonSerializer.Serialize(new LinuxEncryptedKeyFile(1, Convert.ToBase64String(salt), Convert.ToBase64String(nonce),
-                Convert.ToBase64String(ciphertext), Convert.ToBase64String(tag)), RelaxKonOSJsonOptions.Default);
-            var directory = Path.GetDirectoryName(linuxPassphraseFile)!;
+                Convert.ToBase64String(ciphertext), Convert.ToBase64String(tag)), RelaxKonOsJsonOptions.Default);
+            var directory = Path.GetDirectoryName(_linuxPassphraseFile)!;
             Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            var temporary = linuxPassphraseFile + ".tmp";
+            var temporary = _linuxPassphraseFile + ".tmp";
             await File.WriteAllTextAsync(temporary, data, Encoding.UTF8, ct);
             File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            File.Move(temporary, linuxPassphraseFile, overwrite: true);
+            File.Move(temporary, _linuxPassphraseFile, overwrite: true);
         }
         finally
         {

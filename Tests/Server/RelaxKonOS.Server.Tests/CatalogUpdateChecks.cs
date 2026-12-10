@@ -66,7 +66,7 @@ internal static class CatalogUpdateChecks
             "Catalog install must bind the explicitly selected host port for real HTTP readiness.");
         Expect(() => target.Bind(new(target.Id, target.Version, "new-site", 0, [], true)), ApplicationDeploymentProblemCodes.CatalogFieldInvalid);
         var oldInstall = """{"templateId":"personal-site","templateVersion":"1.0.0","name":"new-site","fields":[],"confirmed":true}""";
-        try { JsonSerializer.Deserialize<InstallCatalogApplicationRequest>(oldInstall, RelaxKonOSJsonOptions.Default); throw new Exception("Versionless host port install accepted."); }
+        try { JsonSerializer.Deserialize<InstallCatalogApplicationRequest>(oldInstall, RelaxKonOsJsonOptions.Default); throw new Exception("Versionless host port install accepted."); }
         catch (JsonException) { }
         var app = await manager.CreateAsync(new("upgrade-site", ApplicationSourceKind.Image, ContainerPort: 80, HostPort: 9080,
             Limits: new(2, 1024L * 1024 * 1024 + 1, 1024), Volumes: target.Volumes,
@@ -105,13 +105,13 @@ internal static class CatalogUpdateChecks
         Check(ApplicationCatalogUpdates.Preview(before with { CatalogTemplateVersion = target.Version }, oldRevision, target, false).Blockers.Contains(ApplicationDeploymentProblemCodes.CatalogUpdateAlreadyCurrent),
             "A current template must not create a phantom update.");
         var request = new UpdateCatalogApplicationRequest(target.Id, target.Version, before.UpdatedAt, oldRevision.Id, "0.9.0", target.ImageReference, true);
-        var json = JsonSerializer.SerializeToNode(request, RelaxKonOSJsonOptions.Default)!.AsObject();
+        var json = JsonSerializer.SerializeToNode(request, RelaxKonOsJsonOptions.Default)!.AsObject();
         json.Remove("expectedRevisionId");
-        try { JsonSerializer.Deserialize<UpdateCatalogApplicationRequest>(json.ToJsonString(), RelaxKonOSJsonOptions.Default); throw new Exception("Missing revision baseline accepted."); }
+        try { JsonSerializer.Deserialize<UpdateCatalogApplicationRequest>(json.ToJsonString(), RelaxKonOsJsonOptions.Default); throw new Exception("Missing revision baseline accepted."); }
         catch (JsonException) { }
-        json = JsonSerializer.SerializeToNode(request, RelaxKonOSJsonOptions.Default)!.AsObject();
+        json = JsonSerializer.SerializeToNode(request, RelaxKonOsJsonOptions.Default)!.AsObject();
         json.Remove("expectedTargetImageReference");
-        try { JsonSerializer.Deserialize<UpdateCatalogApplicationRequest>(json.ToJsonString(), RelaxKonOSJsonOptions.Default); throw new Exception("Missing target image accepted."); }
+        try { JsonSerializer.Deserialize<UpdateCatalogApplicationRequest>(json.ToJsonString(), RelaxKonOsJsonOptions.Default); throw new Exception("Missing target image accepted."); }
         catch (JsonException) { }
         Expect(() => ApplicationCatalogUpdates.Validate(before, oldRevision, request with { ExpectedUpdatedAt = before.UpdatedAt.AddTicks(1) }), ApplicationDeploymentProblemCodes.DefinitionConflict);
         Expect(() => ApplicationCatalogUpdates.Validate(before, oldRevision, request with { ExpectedRevisionId = Guid.NewGuid() }), ApplicationDeploymentProblemCodes.DefinitionConflict);
@@ -157,55 +157,55 @@ internal static class CatalogUpdateChecks
         http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
         using (var topology = await http.GetAsync(topologyRoute))
         {
-            var reply = await topology.Content.ReadFromJsonAsync<CatalogApplicationTopologyDto>(RelaxKonOSJsonOptions.Default);
+            var reply = await topology.Content.ReadFromJsonAsync<CatalogApplicationTopologyDto>(RelaxKonOsJsonOptions.Default);
             Check(topology.IsSuccessStatusCode && reply is { BindAddress: "127.0.0.1", HostPort: 18083, WebService: "web", Services.Count: 2 }
                 && compose.ManagedPreview is { HostPort: 18083 } && composeLeases.Acquired == 1 && operations.Read().Length == 0,
                 "The topology route passes a typed plan to Compose and returns public topology without allocating an operation.");
         }
         var detail = $"{ApplicationDeploymentApiRoutes.Catalog}/{target.Id}/{target.Version}";
         using (var release = await http.GetAsync(detail))
-            Check((await release.Content.ReadFromJsonAsync<ApplicationCatalogTemplateDto>(RelaxKonOSJsonOptions.Default))?.Version == target.Version,
+            Check((await release.Content.ReadFromJsonAsync<ApplicationCatalogTemplateDto>(RelaxKonOsJsonOptions.Default))?.Version == target.Version,
                 "Catalogue detail must select the exact published release.");
         using (var missingVersion = await http.GetAsync($"{ApplicationDeploymentApiRoutes.Catalog}/{target.Id}"))
             Check(missingVersion.StatusCode == HttpStatusCode.NotFound, "The versionless catalogue route must not remain registered.");
         using (var denied = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.Catalog + "/install",
-            new InstallCatalogApplicationRequest(target.Id, target.Version, "denied-site", 8088, [], true), RelaxKonOSJsonOptions.Default))
+            new InstallCatalogApplicationRequest(target.Id, target.Version, "denied-site", 8088, [], true), RelaxKonOsJsonOptions.Default))
             Check(denied.StatusCode == HttpStatusCode.Forbidden && catalog.FindByName("denied-site") is null && operations.Read().Length == 0,
                 "A read-only caller cannot allocate an application or an operation through catalogue install.");
         using (var read = await http.GetAsync(route + "?templateVersion=1.0.0")) {
-            var receipt = await read.Content.ReadFromJsonAsync<CatalogApplicationUpdatePreviewDto>(RelaxKonOSJsonOptions.Default);
+            var receipt = await read.Content.ReadFromJsonAsync<CatalogApplicationUpdatePreviewDto>(RelaxKonOsJsonOptions.Default);
             Check(read.IsSuccessStatusCode && receipt!.ExpectedUpdatedAt == before.UpdatedAt && receipt.CurrentTemplateVersion == "0.9.0", "Production GET must preserve complete baseline precision.");
         }
-        using (var denied = await http.PostAsJsonAsync(route, request, RelaxKonOSJsonOptions.Default)) Check(denied.StatusCode == HttpStatusCode.Forbidden, "Reading a preview does not grant update permission.");
+        using (var denied = await http.PostAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) Check(denied.StatusCode == HttpStatusCode.Forbidden, "Reading a preview does not grant update permission.");
         http.DefaultRequestHeaders.Remove("X-Test-Role"); http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
         using (var blockedInstall = new HttpRequestMessage(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogInstall))
         {
             blockedInstall.Headers.Add("Idempotency-Key", "multi-execution-unavailable");
             blockedInstall.Content = JsonContent.Create(new InstallCatalogApplicationRequest("fixture-web-db-plan", "1.0.0",
-                "unavailable-multi", 18083, [new("password", "fixture-only")], true), options: RelaxKonOSJsonOptions.Default);
+                "unavailable-multi", 18083, [new("password", "fixture-only")], true), options: RelaxKonOsJsonOptions.Default);
             using var rejected = await http.SendAsync(blockedInstall);
             Check(rejected.StatusCode == HttpStatusCode.Conflict && catalog.FindByName("unavailable-multi") is null && operations.Read().Length == 0,
                 "A preview-only release must not allocate a definition, secrets or an operation.");
         }
-        using (var noKey = await http.PostAsJsonAsync(route, request, RelaxKonOSJsonOptions.Default)) Check(noKey.StatusCode == HttpStatusCode.BadRequest, "Update requires an idempotency key.");
+        using (var noKey = await http.PostAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) Check(noKey.StatusCode == HttpStatusCode.BadRequest, "Update requires an idempotency key.");
         http.DefaultRequestHeaders.Add("Idempotency-Key", "catalog-update-test");
-        using (var unconfirmed = await http.PostAsJsonAsync(route, request with { Confirmed = false }, RelaxKonOSJsonOptions.Default)) Check(unconfirmed.StatusCode == HttpStatusCode.BadRequest, "Update requires explicit confirmation.");
+        using (var unconfirmed = await http.PostAsJsonAsync(route, request with { Confirmed = false }, RelaxKonOsJsonOptions.Default)) Check(unconfirmed.StatusCode == HttpStatusCode.BadRequest, "Update requires explicit confirmation.");
         using (var missingBaseline = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.Deploy(app.Id), new { source = new { imageReference = target.ImageReference }, confirmed = true }))
             Check(missingBaseline.StatusCode == HttpStatusCode.BadRequest, "Deploy must reject the old versionless wire body.");
-        using (var staleDeploy = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.Deploy(app.Id), new DeployApplicationRequest(new(ImageReference: target.ImageReference), before.UpdatedAt.AddTicks(1), true), RelaxKonOSJsonOptions.Default))
+        using (var staleDeploy = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.Deploy(app.Id), new DeployApplicationRequest(new(ImageReference: target.ImageReference), before.UpdatedAt.AddTicks(1), true), RelaxKonOsJsonOptions.Default))
             Check(staleDeploy.StatusCode == HttpStatusCode.Conflict && operations.Read().Length == 0, "Ordinary revision submission must atomically reject stale definition ticks before queueing.");
-        using (var bypass = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.Deploy(app.Id), new DeployApplicationRequest(new(ImageReference: target.ImageReference), before.UpdatedAt, true), RelaxKonOSJsonOptions.Default))
+        using (var bypass = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.Deploy(app.Id), new DeployApplicationRequest(new(ImageReference: target.ImageReference), before.UpdatedAt, true), RelaxKonOsJsonOptions.Default))
             Check(bypass.StatusCode == HttpStatusCode.Conflict && operations.Read().Length == 0, "Generic deployment cannot bypass the catalog upgrade gate.");
         DeploymentOperationDto queued;
-        using (var accepted = await http.PostAsJsonAsync(route, request, RelaxKonOSJsonOptions.Default)) {
+        using (var accepted = await http.PostAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) {
             Check(accepted.StatusCode == HttpStatusCode.Accepted, "Confirmed exact update must queue a durable operation.");
-            queued = (await accepted.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOSJsonOptions.Default))!;
+            queued = (await accepted.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default))!;
         }
         await controlled.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Check(catalog.Find(app.Id) == before && operations.Read().Length == 1 && manager.CatalogUpdatePreview(app.Id, target.Version).Blockers.Contains(ApplicationDeploymentProblemCodes.ResourceConflict),
             "Queueing and failed preflight must not mark the template activated.");
-        using (var replay = await http.PostAsJsonAsync(route, request, RelaxKonOSJsonOptions.Default)) Check((await replay.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOSJsonOptions.Default))!.OperationId == queued.OperationId, "Same key must return the original operation.");
-        using (var conflict = await http.PostAsJsonAsync(route, request with { TemplateVersion = "2.0.0" }, RelaxKonOSJsonOptions.Default)) Check(conflict.StatusCode == HttpStatusCode.Conflict, "Same key with different intent must conflict.");
+        using (var replay = await http.PostAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) Check((await replay.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default))!.OperationId == queued.OperationId, "Same key must return the original operation.");
+        using (var conflict = await http.PostAsJsonAsync(route, request with { TemplateVersion = "2.0.0" }, RelaxKonOsJsonOptions.Default)) Check(conflict.StatusCode == HttpStatusCode.Conflict, "Same key with different intent must conflict.");
         controlled.Status.SetResult(new(false, "docker.unavailable", null, null, null));
         var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
         while (coordinator.Get(queued.OperationId)!.State is DeploymentOperationState.Queued or DeploymentOperationState.Running && DateTimeOffset.UtcNow < deadline) await Task.Delay(10);
@@ -253,9 +253,9 @@ internal static class CatalogUpdateChecks
         Check(coordinator.Start(uninstall, "catalog-test", "retention-uninstall").OperationId == removed.OperationId,
             "Uninstall replay keeps its original operation after the retained state is committed.");
         var reinstallRoute = ApplicationDeploymentApiRoutes.CatalogReinstall(retention.Id);
-        using (var unconfirmed = await http.PostAsJsonAsync(reinstallRoute, new ReinstallCatalogApplicationRequest(retainedRevision.Id), RelaxKonOSJsonOptions.Default))
+        using (var unconfirmed = await http.PostAsJsonAsync(reinstallRoute, new ReinstallCatalogApplicationRequest(retainedRevision.Id), RelaxKonOsJsonOptions.Default))
             Check(unconfirmed.StatusCode == HttpStatusCode.BadRequest, "Reinstall requires explicit confirmation.");
-        using (var stale = await http.PostAsJsonAsync(reinstallRoute, new ReinstallCatalogApplicationRequest(Guid.NewGuid(), true), RelaxKonOSJsonOptions.Default))
+        using (var stale = await http.PostAsJsonAsync(reinstallRoute, new ReinstallCatalogApplicationRequest(Guid.NewGuid(), true), RelaxKonOsJsonOptions.Default))
             Check(stale.StatusCode == HttpStatusCode.Conflict, "Reinstall rejects any revision other than the retained instance revision.");
         Expect(() => coordinator.Start(new(retention.Id, DeploymentOperationKind.Start), "catalog-test", "start-retained"),
             ApplicationDeploymentProblemCodes.NotSupported);
@@ -350,20 +350,20 @@ internal static class CatalogUpdateChecks
         http.DefaultRequestHeaders.Add("Idempotency-Key", "managed-compose-install");
         http.DefaultRequestHeaders.Remove("X-Test-Role");
         http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
-        using (var denied = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.CatalogInstall, request, RelaxKonOSJsonOptions.Default))
+        using (var denied = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.CatalogInstall, request, RelaxKonOsJsonOptions.Default))
             Check(denied.StatusCode == HttpStatusCode.Forbidden && catalog.FindByName(request.Name) is null,
                 "Managed Compose preview remains restricted to the controller.");
         http.DefaultRequestHeaders.Remove("X-Test-Role");
         http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
         compose.ManagedPreviewProblem = DockerStackProblem.DefinitionChanged;
-        using (var refused = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.CatalogInstall, request, RelaxKonOSJsonOptions.Default))
+        using (var refused = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.CatalogInstall, request, RelaxKonOsJsonOptions.Default))
             Check(refused.StatusCode == HttpStatusCode.Conflict && catalog.FindByName(request.Name) is null
                 && compose.ManagedDeployCalls == 0, "Server-side Compose parser rejection must precede allocation and dispatch.");
         compose.ManagedPreviewProblem = null;
-        using var response = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.CatalogInstall, request, RelaxKonOSJsonOptions.Default);
+        using var response = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.CatalogInstall, request, RelaxKonOsJsonOptions.Default);
         if (response.StatusCode != HttpStatusCode.Accepted)
             throw new InvalidOperationException($"Managed catalog install returned {(int)response.StatusCode}. {await response.Content.ReadAsStringAsync()}");
-        var accepted = (await response.Content.ReadFromJsonAsync<CatalogApplicationInstallDto>(RelaxKonOSJsonOptions.Default))!;
+        var accepted = (await response.Content.ReadFromJsonAsync<CatalogApplicationInstallDto>(RelaxKonOsJsonOptions.Default))!;
         using (var budget = new CancellationTokenSource(TimeSpan.FromSeconds(12)))
             while (coordinator.Get(accepted.Operation.OperationId)?.State is DeploymentOperationState.Queued or DeploymentOperationState.Running)
                 await Task.Delay(20, budget.Token);
@@ -387,8 +387,8 @@ internal static class CatalogUpdateChecks
             new(ImageReference: release.ImageReference)), "catalog-test", "new-while-unverified"),
             ApplicationDeploymentProblemCodes.ResourceConflict);
         await coordinator.StartAsync(default);
-        using var replay = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.CatalogInstall, request, RelaxKonOSJsonOptions.Default);
-        var repeated = (await replay.Content.ReadFromJsonAsync<CatalogApplicationInstallDto>(RelaxKonOSJsonOptions.Default))!;
+        using var replay = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.CatalogInstall, request, RelaxKonOsJsonOptions.Default);
+        var repeated = (await replay.Content.ReadFromJsonAsync<CatalogApplicationInstallDto>(RelaxKonOsJsonOptions.Default))!;
         Check(repeated.Operation.OperationId == original.Operation.OperationId && compose.ManagedDeployCalls == 1
             && operations.Get(original.Operation.OperationId)?.Operation.State == DeploymentOperationState.Succeeded
             && catalog.Find(application.Id)?.CurrentRevisionId == application.CurrentRevisionId && !secrets.Has(application.Id, "password", 2),

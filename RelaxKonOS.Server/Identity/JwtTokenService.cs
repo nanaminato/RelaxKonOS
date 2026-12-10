@@ -86,10 +86,10 @@ public sealed class JwtTokenService
             new("workspace_id", workspaceId.ToString()),
             new("device_id", deviceId.ToString()),
             new("app_id", appId),
-            new(RelaxKonOSAuthSchemes.TokenTypeClaim, RelaxKonOSAuthSchemes.FileCapabilityTokenType),
+            new(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
         };
-        claims.AddRange(scopes.Distinct(StringComparer.Ordinal).Select(scope => new Claim(RelaxKonOSAuthSchemes.ScopeClaim, scope)));
+        claims.AddRange(scopes.Distinct(StringComparer.Ordinal).Select(scope => new Claim(RelaxKonOsAuthSchemes.ScopeClaim, scope)));
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_opt.Secret));
         var token = new JwtSecurityToken(

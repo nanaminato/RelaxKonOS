@@ -140,7 +140,7 @@ public partial class ExplorerMainView : UserControl
             ApplyCloudAccounts(sources);
         }
         catch (Exception error) when (error is HttpRequestException or IOException or InvalidOperationException
-            or Services.Auth.RelaxKonOSAuthException or System.Text.Json.JsonException or OperationCanceledException)
+            or Services.Auth.RelaxKonOsAuthException or System.Text.Json.JsonException or OperationCanceledException)
         {
             if (ct.IsCancellationRequested) return;
             _hasCloudStorage = false;

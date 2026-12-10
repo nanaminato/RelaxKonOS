@@ -15,11 +15,11 @@ internal static class WorkspacePreferencesDiagnostics
 
     public static PreferencesSaveFailure Classify(Exception exception) => exception switch
     {
-        RelaxKonOSAuthException { Status: 401 or 403 } => PreferencesSaveFailure.Session,
-        RelaxKonOSAuthException { Status: 400 } => PreferencesSaveFailure.InvalidSettings,
-        RelaxKonOSAuthException { Status: 409 } => PreferencesSaveFailure.Conflict,
-        RelaxKonOSAuthException { Status: 404 or 428 } => PreferencesSaveFailure.ReloadRequired,
-        RelaxKonOSAuthException { Status: >= 500 } => PreferencesSaveFailure.Server,
+        RelaxKonOsAuthException { Status: 401 or 403 } => PreferencesSaveFailure.Session,
+        RelaxKonOsAuthException { Status: 400 } => PreferencesSaveFailure.InvalidSettings,
+        RelaxKonOsAuthException { Status: 409 } => PreferencesSaveFailure.Conflict,
+        RelaxKonOsAuthException { Status: 404 or 428 } => PreferencesSaveFailure.ReloadRequired,
+        RelaxKonOsAuthException { Status: >= 500 } => PreferencesSaveFailure.Server,
         HttpRequestException or OperationCanceledException => PreferencesSaveFailure.Network,
         _ => PreferencesSaveFailure.Unexpected,
     };
@@ -38,8 +38,8 @@ internal static class WorkspacePreferencesDiagnostics
                 revision,
                 failure = Classify(exception).ToString(),
                 exceptionType = exception.GetType().Name,
-                httpStatus = (exception as RelaxKonOSAuthException)?.Status,
-                problemCode = exception is RelaxKonOSAuthException { Title: "settings.invalid_preferences" or "settings.invalid_revision"
+                httpStatus = (exception as RelaxKonOsAuthException)?.Status,
+                problemCode = exception is RelaxKonOsAuthException { Title: "settings.invalid_preferences" or "settings.invalid_revision"
                     or "settings.revision_required" or "settings.revision_conflict" } problem ? problem.Title : null,
                 correlationId,
             });

@@ -12,21 +12,21 @@ public sealed class MihomoComponentAdapter(MihomoRuntimePublicationReader runtim
     Func<string?, RuntimePlanRequest, CancellationToken, Task<RuntimePlanResult>> planArchive)
     : ArchiveComponentAdapter(RelaxKonOS.Protocol.ManagedRuntimes.ComponentIds.Mihomo, runtime.ObserveAsync, planArchive)
 {
-    private readonly HostPackageComponentAdapter packages = new("mihomo", helper);
+    private readonly HostPackageComponentAdapter _packages = new("mihomo", helper);
     public override IReadOnlyList<RelaxKonOS.Protocol.ManagedRuntimes.ComponentModeSupport> Modes => OperatingSystem.IsLinux()
-        ? [.. packages.Modes, new ComponentModeSupport(RelaxKonOS.Protocol.ManagedRuntimes.ComponentSourceMode.ManagedArchive, "linux", true, null)]
+        ? [.. _packages.Modes, new ComponentModeSupport(RelaxKonOS.Protocol.ManagedRuntimes.ComponentSourceMode.ManagedArchive, "linux", true, null)]
         : base.Modes;
     public override async Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux()) return await base.PlanAsync(request, ct);
         var view = await StateAsync(ct);
-        return view.Problems.Count > 0 ? new ComponentPlanResult(request, view.State, null, view.Problems, []) : await packages.PlanAsync(request, ct);
+        return view.Problems.Count > 0 ? new ComponentPlanResult(request, view.State, null, view.Problems, []) : await _packages.PlanAsync(request, ct);
     }
     public override async Task<ComponentExecutionResult> ExecuteAsync(ComponentExecuteRequest request, CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux()) return await base.ExecuteAsync(request, ct);
         var plan = await PlanAsync(request.Request, ct);
-        return plan.Allowed ? await packages.ExecuteAsync(request, ct)
+        return plan.Allowed ? await _packages.ExecuteAsync(request, ct)
             : new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Refused, plan.Problems, [], plan.State, null);
     }
     public override async Task<RelaxKonOS.Protocol.ManagedRuntimes.ComponentStateView> StateAsync(CancellationToken ct)
@@ -39,7 +39,7 @@ public sealed class MihomoComponentAdapter(MihomoRuntimePublicationReader runtim
             // An official release archive installed here is a real managed installation even though
             // it was not reached through the signed runtime-source path.
             if (await OfficialInstallationAsync(ct) is { } installed) return installed;
-            return await packages.StateAsync(ct);
+            return await _packages.StateAsync(ct);
         }
         if (!OperatingSystem.IsWindows()) return await base.StateAsync(ct);
         var status = await statusReader.GetAsync("mihomo", ct);

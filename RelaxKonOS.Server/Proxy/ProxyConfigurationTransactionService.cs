@@ -37,7 +37,7 @@ public sealed class ProxyConfigurationTransactionService(
     IProxySubscriptionRepository? subscriptions = null) : IProxyConfigurationTransactionService
 {
     internal ProxyExecutionCodeGate DirectPublication { private get; set; } = MihomoDirectPublicationCode.BundledGate;
-    private SemaphoreSlim _gate => publication.Gate;
+    private SemaphoreSlim Gate => publication.Gate;
     public async Task<string?> ApplyAsync(Guid profileId, string yaml, CancellationToken cancellationToken)
     {
         var stored = await StoreAsync(profileId, yaml, cancellationToken);
@@ -50,7 +50,7 @@ public sealed class ProxyConfigurationTransactionService(
         var profile = await profiles.GetAsync(profileId, cancellationToken);
         var engine = profile is null ? null : engines.Find(profile.EngineId);
         if (engine is null) return ProxyProblemCodes.NotSupported;
-        await _gate.WaitAsync(cancellationToken);
+        await Gate.WaitAsync(cancellationToken);
         try
         {
             if (subscriptions is not null && await subscriptions.HasPendingDraftForProfileAsync(profileId, cancellationToken))
@@ -124,7 +124,7 @@ public sealed class ProxyConfigurationTransactionService(
         catch (RuntimePolicyException) { return ProxyProblemCodes.RecoveryRequired; }
         catch (IOException) { return ProxyProblemCodes.RecoveryRequired; }
         catch (UnauthorizedAccessException) { return ProxyProblemCodes.PrivilegedOperationUnavailable; }
-        finally { _gate.Release(); }
+        finally { Gate.Release(); }
     }
 
     /// <summary>Reads the last imported profile content without contacting its subscription source.</summary>
@@ -146,7 +146,7 @@ public sealed class ProxyConfigurationTransactionService(
         var engine = profile is null ? null : engines.Find(profile.EngineId);
         var storedPath = ProfilePath(profileId);
         if (engine is null || !File.Exists(storedPath)) return ProxyProblemCodes.ConfigInvalid;
-        await _gate.WaitAsync(cancellationToken);
+        await Gate.WaitAsync(cancellationToken);
         try
         {
             if (subscriptions is not null && await subscriptions.HasPendingDraftForProfileAsync(profileId, cancellationToken))
@@ -250,7 +250,7 @@ public sealed class ProxyConfigurationTransactionService(
         catch (RuntimePolicyException) { return ProxyProblemCodes.RecoveryRequired; }
         catch (IOException) { return ProxyProblemCodes.RecoveryRequired; }
         catch (UnauthorizedAccessException) { return ProxyProblemCodes.PrivilegedOperationUnavailable; }
-        finally { _gate.Release(); }
+        finally { Gate.Release(); }
     }
 
     private static string PrepareStoredConfiguration(IProxyEngine engine, string yaml) =>

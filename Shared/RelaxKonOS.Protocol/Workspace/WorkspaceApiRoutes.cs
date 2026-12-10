@@ -6,8 +6,8 @@ namespace RelaxKonOS.Protocol.Workspace;
 public static class WorkspaceApiRoutes
 {
     /// <summary>Versioned Workspace-only environment overrides (GET/PUT).</summary>
-    public const string Environment = "/" + RelaxKonOSEndpoints.ApiVersionPrefix + "/workspaces/{id}/environment";
-    private const string V1 = RelaxKonOSEndpoints.ApiVersionPrefix;
+    public const string Environment = "/" + RelaxKonOsEndpoints.ApiVersionPrefix + "/workspaces/{id}/environment";
+    private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
 
     /// <summary>当前用户的所有 Workspace（GET）。</summary>
     public const string List = $"/{V1}/workspaces";

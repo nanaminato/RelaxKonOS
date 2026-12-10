@@ -113,9 +113,9 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
             if (!_disposed)
             {
                 // Structured HTTP rejection proves no commit. Transport failure leaves the outcome uncertain.
-                if (error is RelaxKonOSAuthException auth && auth.Status is >= 400 and < 500) _uncertain = false;
+                if (error is RelaxKonOsAuthException auth && auth.Status is >= 400 and < 500) _uncertain = false;
                 Status = LocalizedText.Ref(_uncertain ? "settings.workspace_environment.unknown"
-                    : error is RelaxKonOSAuthException { Status: 409 } ? "settings.workspace_environment.conflict" : "settings.workspace_environment.failed");
+                    : error is RelaxKonOsAuthException { Status: 409 } ? "settings.workspace_environment.conflict" : "settings.workspace_environment.failed");
             }
         }
         finally { IsBusy = false; }

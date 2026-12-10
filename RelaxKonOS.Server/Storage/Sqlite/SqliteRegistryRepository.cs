@@ -5,7 +5,7 @@ using RelaxKonOS.Server.Domain;
 
 namespace RelaxKonOS.Server.Storage.Sqlite;
 
-public sealed class SqliteRegistryRepository(RelaxKonOSDbContext db) : IRegistryRepository
+public sealed class SqliteRegistryRepository(RelaxKonOsDbContext db) : IRegistryRepository
 {
     public event Action<RelaxKonOS.Protocol.Hubs.RegistrySettingsChanged>? Changed;
     private void Notify(RegistryEntry entry) => Changed?.Invoke(new RegistrySettingsChanged(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Revision, entry.AppliedRevision));
@@ -121,7 +121,7 @@ public sealed class SqliteRegistryRepository(RelaxKonOSDbContext db) : IRegistry
         var prefix = parentPath + "\\";
         return db.RegistryKeys.AsNoTracking()
             .Where(x => x.UserId == userId && x.Scope == scope && x.ScopeId == scopeId && x.Path.StartsWith(prefix))
-            .AsEnumerable().Where(x => x.Path[(prefix.Length)..].IndexOf('\\') < 0).OrderBy(x => x.Path).ToArray();
+            .AsEnumerable().Where(x => x.Path[(prefix.Length)..].IndexOf('\\') < 0).OrderBy(x => x.Path, StringComparer.CurrentCulture).ToArray();
     }
     public RegistryKey CreateKey(RegistryKey key)
     {

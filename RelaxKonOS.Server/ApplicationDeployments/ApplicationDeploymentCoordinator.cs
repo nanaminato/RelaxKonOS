@@ -22,11 +22,11 @@ internal sealed class ApplicationDeploymentCoordinator(
     ILogger<ApplicationDeploymentCoordinator> logger,
     ApplicationManagedComposeDispatch managedCompose) : IHostedService
 {
-    private readonly object gate = new();
-    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> cancellations = new();
-    private readonly ConcurrentDictionary<Guid, Task> running = new();
-    private readonly ConcurrentDictionary<Guid, TaskCompletionSource> pendingInstallReceipts = new();
-    private bool ready;
+    private readonly object _gate = new();
+    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _cancellations = new();
+    private readonly ConcurrentDictionary<Guid, Task> _running = new();
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource> _pendingInstallReceipts = new();
+    private bool _ready;
 
     /// <summary>
     /// Queues one operation, or returns the operation already bound to this idempotency key. The same
@@ -38,9 +38,9 @@ internal sealed class ApplicationDeploymentCoordinator(
 
         var fingerprint = ApplicationDeploymentService.Fingerprint(request);
 
-        lock (gate)
+        lock (_gate)
         {
-            if (!ready || lifetime.ApplicationStopping.IsCancellationRequested)
+            if (!_ready || lifetime.ApplicationStopping.IsCancellationRequested)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
             return catalog.WithApplication(request.ApplicationId, application =>
             {
@@ -55,7 +55,7 @@ internal sealed class ApplicationDeploymentCoordinator(
                     ApplicationCatalogUpdates.Validate(application, application.CurrentRevisionId is { } revisionId ? catalog.FindRevision(revisionId) : null, update);
                 // The concurrency ceiling is decided before the record is written, so a rejected request
                 // never leaves a queued operation behind that nothing will ever run.
-                if (running.Count >= Math.Max(1, options.MaximumConcurrentOperations))
+                if (_running.Count >= Math.Max(1, options.MaximumConcurrentOperations))
                     throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
 
                 var entry = operations.Create(application.Id, application.Name, request.Kind, actor, key, fingerprint,
@@ -69,10 +69,10 @@ internal sealed class ApplicationDeploymentCoordinator(
                     if (request.ManagedComposeInstall)
                     {
                         receipt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                        pendingInstallReceipts[entry.Operation.OperationId] = receipt;
+                        _pendingInstallReceipts[entry.Operation.OperationId] = receipt;
                     }
-                    cancellations[entry.Operation.OperationId] = cancellation;
-                    running[entry.Operation.OperationId] = Task.Run(
+                    _cancellations[entry.Operation.OperationId] = cancellation;
+                    _running[entry.Operation.OperationId] = Task.Run(
                         () => RunAsync(entry.Operation, request, actor, cancellation, retainedLifecycle, receipt?.Task), CancellationToken.None);
                 }
                 return entry.Operation;
@@ -81,12 +81,12 @@ internal sealed class ApplicationDeploymentCoordinator(
     }
 
     internal void ReleaseCatalogInstall(Guid operationId) =>
-        pendingInstallReceipts.GetValueOrDefault(operationId)?.TrySetResult();
+        _pendingInstallReceipts.GetValueOrDefault(operationId)?.TrySetResult();
 
     internal void AbortCatalogInstall(Guid operationId)
     {
-        lock (gate)
-            if (pendingInstallReceipts.ContainsKey(operationId) && cancellations.TryGetValue(operationId, out var cancellation))
+        lock (_gate)
+            if (_pendingInstallReceipts.ContainsKey(operationId) && _cancellations.TryGetValue(operationId, out var cancellation))
                 cancellation.Cancel();
     }
 
@@ -98,12 +98,12 @@ internal sealed class ApplicationDeploymentCoordinator(
     public DeploymentOperationDto Cancel(Guid operationId, string key)
     {
         ValidateKey(key);
-        lock (gate)
+        lock (_gate)
         {
             var entry = operations.Get(operationId)
                 ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.OperationNotFound, 404);
             if (!ApplicationDeploymentOperationStore.Active(entry.Operation)) return entry.Operation;
-            if (!entry.Operation.Cancellable || !cancellations.TryGetValue(operationId, out var source))
+            if (!entry.Operation.Cancellable || !_cancellations.TryGetValue(operationId, out var source))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NotCancellable);
 
             var requested = operations.Update(operationId, operation => operation with { Cancellable = false }, "cancel-requested");
@@ -127,7 +127,7 @@ internal sealed class ApplicationDeploymentCoordinator(
                 StartedAt = DateTimeOffset.UtcNow,
             }, "started");
 
-            await service.StartAsync(id, request, actor, new Reporter(operations, logs, gate, id, cancellation.Token), cancellation.Token);
+            await service.StartAsync(id, request, actor, new Reporter(operations, logs, _gate, id, cancellation.Token), cancellation.Token);
             Complete(id, DeploymentOperationState.Succeeded, null, null);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -163,13 +163,13 @@ internal sealed class ApplicationDeploymentCoordinator(
         }
         finally
         {
-            lock (gate)
+            lock (_gate)
             {
-                pendingInstallReceipts.TryRemove(id, out _);
-                cancellations.TryRemove(id, out _);
+                _pendingInstallReceipts.TryRemove(id, out _);
+                _cancellations.TryRemove(id, out _);
                 cancellation.Dispose();
             }
-            running.TryRemove(id, out _);
+            _running.TryRemove(id, out _);
         }
     }
 
@@ -344,13 +344,13 @@ internal sealed class ApplicationDeploymentCoordinator(
 
             Complete(entry.Operation.OperationId, recovery.State, recovery.ProblemCode, recovery.RecoveryProblemCode);
         }
-        lock (gate) ready = true;
+        lock (_gate) _ready = true;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        lock (gate) ready = false;
-        try { await Task.WhenAll(running.Values).WaitAsync(cancellationToken); }
+        lock (_gate) _ready = false;
+        try { await Task.WhenAll(_running.Values).WaitAsync(cancellationToken); }
         catch (OperationCanceledException) { }
     }
 

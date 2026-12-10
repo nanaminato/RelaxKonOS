@@ -93,9 +93,9 @@ public sealed class NamedPipeProcessGuardianService(GuardianAgentOptions options
             await pipe.ConnectAsync(timeout.Token);
             using var reader = new StreamReader(pipe, leaveOpen: true);
             await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
-            await writer.WriteLineAsync(JsonSerializer.Serialize(request, RelaxKonOSJsonOptions.Default));
+            await writer.WriteLineAsync(JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default));
             var line = await reader.ReadLineAsync(timeout.Token);
-            return string.IsNullOrWhiteSpace(line) ? null : JsonSerializer.Deserialize<GuardianAgentResponse>(line, RelaxKonOSJsonOptions.Default);
+            return string.IsNullOrWhiteSpace(line) ? null : JsonSerializer.Deserialize<GuardianAgentResponse>(line, RelaxKonOsJsonOptions.Default);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return new GuardianAgentResponse(false, "guardian.agent_timeout"); }
         catch (UnauthorizedAccessException) { return new GuardianAgentResponse(false, "guardian.agent_permission_denied"); }

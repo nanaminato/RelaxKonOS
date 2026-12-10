@@ -92,6 +92,13 @@ public sealed record UserExecutionIdentity(
     [property: JsonPropertyName("homeDirectory")] string HomeDirectory);
 
 /// <summary>Structured local Helper request. The Server creates every field after JWT validation.</summary>
+/// <remarks>
+/// <para>
+/// <c>GitCredentials</c> — One-shot HTTPS credentials for a single
+/// <see cref="UserExecutionOperationKind.GitExecute"/>. The Helper hands them to Git through a short-lived askpass
+/// process inside the already-dropped identity and never writes them to disk or to its own output.
+/// </para>
+/// </remarks>
 public sealed record UserExecutionRequest(
     [property: JsonPropertyName("identity")] UserExecutionIdentity Identity,
     [property: JsonPropertyName("operation")] UserExecutionOperationKind Operation,
@@ -124,9 +131,6 @@ public sealed record UserExecutionRequest(
     [property: JsonPropertyName("terminalAdministrator")] bool TerminalAdministrator = false,
     [property: JsonPropertyName("terminalEnvironment")] Settings.TerminalEnvironmentOverrides? TerminalEnvironment = null,
     [property: JsonPropertyName("archiveCredentials")] Files.ArchiveCredentials? ArchiveCredentials = null,
-    /// <summary>One-shot HTTPS credentials for a single <see cref="UserExecutionOperationKind.GitExecute"/>.
-    /// The Helper hands them to Git through a short-lived askpass process inside the already-dropped
-    /// identity and never writes them to disk or to its own output.</summary>
     [property: JsonPropertyName("gitCredentials")] GitExecutionCredentials? GitCredentials = null);
 
 /// <summary>Transient username/password pair for one credentialed Git operation. Deliberately not the

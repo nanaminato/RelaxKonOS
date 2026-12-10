@@ -42,7 +42,7 @@ Protocol 程序集**零 PackageReference**，不引用 Core（避免线协议与
 
 SignalR 内部走 WebSocket（不可用降级 SSE/长轮询），**不裸用 WebSocket**。Workspace 多设备通过 SignalR Group（一个 Workspace 一个 Group）广播。Terminal Hub 不启用 `WithAutomaticReconnect`（自动重连后服务端不会自动重新附加会话），恢复路径是"再次登录打开终端 → 重新 `Start(Attach)` → 回放 1MB 缓冲快照"。
 
-所有 Hub 路径常量集中在 `RelaxKonOSEndpoints`（`WorkspaceHubPath` / `PerformanceHubPath` / `GuardianLogsHubPath`）。
+所有 Hub 路径常量集中在 `RelaxKonOsEndpoints`（`WorkspaceHubPath` / `PerformanceHubPath` / `GuardianLogsHubPath`）。
 
 ***
 
@@ -50,7 +50,7 @@ SignalR 内部走 WebSocket（不可用降级 SSE/长轮询），**不裸用 Web
 
 ```text
 Shared/RelaxKonOS.Protocol/
-├── Common/              # HostPlatformKind、ClientPlatformKind、RelaxKonOSEndpoints（含 Hub 路径）、ProblemDetails、RelaxKonOSJsonOptions、ServerDescriptorDto
+├── Common/              # HostPlatformKind、ClientPlatformKind、RelaxKonOsEndpoints（含 Hub 路径）、ProblemDetails、RelaxKonOsJsonOptions、ServerDescriptorDto
 ├── Identity/            # UserDto、AuthTokens、LoginRequest/Response、RefreshToken、Logout、AuthApiRoutes
 ├── Workspace/           # WorkspaceDto、SessionDto、DeviceDto、ControllerLeaseInfo、3 enum
 │                        # WorkspacePreferencesDto（含 desktopExperience + desktopDisplay + 文本编码）、DefaultAppMappingDto
@@ -77,7 +77,7 @@ Shared/RelaxKonOS.Protocol/
 ├── WebServers/          # WebServerContracts（Nginx 实例/状态/配置测试/集成/operation DTO）
 │                        # WebServerSiteContracts（站点/配置/证书绑定 DTO）、WebServerApiRoutes
 ├── Registry/            # RegistryContracts（Schema/Key/Value/浏览 DTO）、RegistryApiRoutes（注入 AppSettings 路径，共用 app-settings 端点前缀）
-├── AppSettings/         # AppSettingsContracts（应用私有配置 DTO、乐观并发 revision）、注入 WorkspaceApiRoutes/RelaxKonOSEndpoints
+├── AppSettings/         # AppSettingsContracts（应用私有配置 DTO、乐观并发 revision）、注入 WorkspaceApiRoutes/RelaxKonOsEndpoints
 ├── Capabilities/        # AppCapabilityContracts（应用能力/权限声明/授权 DTO）、注入 AppSettings 端点前缀
 ├── ImageMirrors/        # ImageMirrorContracts（镜像源 DTO、选择/目标服务）、注入相关端点路径常量
 ├── ProcessGuardian/     # GuardianStatusDto（工作负载/状态/健康/安装 DTO）、ProcessGuardianApiRoutes
@@ -95,7 +95,7 @@ DTO 风格：`sealed record` + 主构造（或无参构造 + 公开 setter，供
 
 ## 4. 序列化约定
 
-`RelaxKonOSJsonOptions.Default` 统一序列化：
+`RelaxKonOsJsonOptions.Default` 统一序列化：
 
 * `JsonSerializerDefaults.Web`：camelCase + 大小写不敏感
 
@@ -607,7 +607,7 @@ Hub 路径 `/hubs/workspace`。Server 端实现 `WorkspaceHub : Hub<IWorkspaceHu
 
 ### ApplicationDeploymentLogs Hub（`/hubs/application-deployment-logs`）
 
-应用部署实时日志，路径常量 `RelaxKonOSEndpoints.ApplicationDeploymentLogsHubPath`。要求 JWT、`ApplicationDeploymentsRead` 策略及应用部署宿主能力，与 REST 操作诊断的读取范围一致。
+应用部署实时日志，路径常量 `RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath`。要求 JWT、`ApplicationDeploymentsRead` 策略及应用部署宿主能力，与 REST 操作诊断的读取范围一致。
 
 - Client → Server：`ApplicationDeploymentLogsHubMethods.Subscribe(Guid operationId)`，每连接观察一个操作，返回 `DeploymentLiveLogSnapshot`；不存在的操作拒绝订阅。
 - Server → Client：`IApplicationDeploymentLogsClient.OnDeploymentLogs(DeploymentLiveLogSnapshot)`，快照包含 `OperationId`、递增 `Version`、`Lines` 和 `Truncated`。每行含 UTC 时间、脱敏消息、可选 `DeploymentStage`。
@@ -692,7 +692,7 @@ RemoteTerminal 的 PTY 流传输**已在 Protocol 契约内**，走 SignalR Hub 
 
 * Workspace 偏好 JSON 列的可变集合（如 `DefaultApps`）**必须**用 `List<T>` 且保留公开 setter，不能以新集合整体替换（EF Core JSON 子项以合成序号追踪）
 
-* 所有 Hub 路径常量集中在 `RelaxKonOSEndpoints`（`WorkspaceHubPath` / `PerformanceHubPath` / `GuardianLogsHubPath`），Endpoint、Client、UI 三方共享
+* 所有 Hub 路径常量集中在 `RelaxKonOsEndpoints`（`WorkspaceHubPath` / `PerformanceHubPath` / `GuardianLogsHubPath`），Endpoint、Client、UI 三方共享
 
 **禁止**：
 

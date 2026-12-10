@@ -33,19 +33,19 @@ public sealed partial class ServerModulesViewModel
         OnPropertyChanged(nameof(ShowStoreSourcesEmpty));
     }
 
-    [ObservableProperty] private IReadOnlyList<ServerInstalledModuleDto> installedPackages = [];
-    [ObservableProperty] private IReadOnlyList<ServerInstalledModuleDto> selectedVersions = [];
-    [ObservableProperty] private ServerInstalledModuleDto? selectedPackageVersion;
-    [ObservableProperty] private IReadOnlyList<ServerPackageOperationDto> packageOperations = [];
-    [ObservableProperty] private IReadOnlyList<ServerPackageOperationRow> packageOperationRows = [];
-    [ObservableProperty] private string packageStatus = "";
-    [ObservableProperty] private ServerModulePackagePlanDto? packagePlan;
-    [ObservableProperty] private string storeQuery = "";
-    [ObservableProperty] private string storeStatus = "";
-    [ObservableProperty] private IReadOnlyList<ServerModuleStoreItemDto> storeItems = [];
-    [ObservableProperty] private IReadOnlyList<ServerModuleStoreSourceDto> storeSources = [];
-    [ObservableProperty] private string catalogRevision = "uninitialized";
-    [ObservableProperty] private ServerModuleStoreItemDto? selectedStoreItem;
+    [ObservableProperty] private IReadOnlyList<ServerInstalledModuleDto> _installedPackages = [];
+    [ObservableProperty] private IReadOnlyList<ServerInstalledModuleDto> _selectedVersions = [];
+    [ObservableProperty] private ServerInstalledModuleDto? _selectedPackageVersion;
+    [ObservableProperty] private IReadOnlyList<ServerPackageOperationDto> _packageOperations = [];
+    [ObservableProperty] private IReadOnlyList<ServerPackageOperationRow> _packageOperationRows = [];
+    [ObservableProperty] private string _packageStatus = "";
+    [ObservableProperty] private ServerModulePackagePlanDto? _packagePlan;
+    [ObservableProperty] private string _storeQuery = "";
+    [ObservableProperty] private string _storeStatus = "";
+    [ObservableProperty] private IReadOnlyList<ServerModuleStoreItemDto> _storeItems = [];
+    [ObservableProperty] private IReadOnlyList<ServerModuleStoreSourceDto> _storeSources = [];
+    [ObservableProperty] private string _catalogRevision = "uninitialized";
+    [ObservableProperty] private ServerModuleStoreItemDto? _selectedStoreItem;
 
     private bool _storeSearched;
     private bool _sourcesLoaded;

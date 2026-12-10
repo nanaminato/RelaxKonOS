@@ -560,7 +560,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
                     ? "webservers.service_stop.stopped" : "webservers.service_stop.failed");
             }
             catch (Exception error) when (error is HttpRequestException or InvalidOperationException or OperationCanceledException
-                or InstallationApiException or RelaxKonOSAuthException)
+                or InstallationApiException or RelaxKonOsAuthException)
             {
                 if (IsCurrent()) task.ConnectionText = LocalizedText.Get("webservers.service_stop.failed");
             }

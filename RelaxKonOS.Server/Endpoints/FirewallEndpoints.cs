@@ -11,7 +11,7 @@ public static class FirewallEndpoints
 {
     public static IEndpointRouteBuilder MapFirewallEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup($"/{RelaxKonOS.Protocol.Common.RelaxKonOSEndpoints.ApiVersionPrefix}/firewall").RequireAuthorization().WithTags("Firewall").RequireHostFeature(ServerHostFeature.Firewall);
+        var group = app.MapGroup($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/firewall").RequireAuthorization().WithTags("Firewall").RequireHostFeature(ServerHostFeature.Firewall);
         group.MapGet("/status", (RelaxKonOS.Server.Firewall.IHostFirewallService firewall, CancellationToken ct) => firewall.GetStatusAsync(ct));
         group.MapGet("/rules", async (RelaxKonOS.Server.Firewall.IHostFirewallService firewall, CancellationToken ct) =>
         {

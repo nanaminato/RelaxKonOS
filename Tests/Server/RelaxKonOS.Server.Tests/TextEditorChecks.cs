@@ -91,14 +91,14 @@ public static class TextEditorChecks
             Check(Directory.GetFiles(root).Length == 3, "Failed exclusive creation cleans its staging file");
         }
         finally { Directory.Delete(root, recursive: true); }
-        Check(JsonSerializer.Serialize(new SaveTextFileRequest("x", new string('a', 64), "utf-8", false), RelaxKonOSJsonOptions.Default)
+        Check(JsonSerializer.Serialize(new SaveTextFileRequest("x", new string('a', 64), "utf-8", false), RelaxKonOsJsonOptions.Default)
             .Contains("\"expectedVersion\""), "Current shared camelCase contract");
-        var conditionalJson = JsonSerializer.Serialize(new ConditionalFileWriteRequest("/project/a.txt", [0xef, 0xbb, 0xbf, 65], null), RelaxKonOSJsonOptions.Default);
-        var conditionalRoundtrip = JsonSerializer.Deserialize<ConditionalFileWriteRequest>(conditionalJson, RelaxKonOSJsonOptions.Default)!;
+        var conditionalJson = JsonSerializer.Serialize(new ConditionalFileWriteRequest("/project/a.txt", [0xef, 0xbb, 0xbf, 65], null), RelaxKonOsJsonOptions.Default);
+        var conditionalRoundtrip = JsonSerializer.Deserialize<ConditionalFileWriteRequest>(conditionalJson, RelaxKonOsJsonOptions.Default)!;
         Check(conditionalJson.Contains("\"expectedVersion\":null") && conditionalRoundtrip.Content.SequenceEqual(new byte[] { 0xef, 0xbb, 0xbf, 65 }),
             "Conditional write has one explicit byte-preserving wire shape, including null for creation");
         var incompleteRefused = false;
-        try { JsonSerializer.Deserialize<ConditionalFileWriteRequest>("{\"path\":\"/project/a.txt\",\"content\":\"QQ==\"}", RelaxKonOSJsonOptions.Default); }
+        try { JsonSerializer.Deserialize<ConditionalFileWriteRequest>("{\"path\":\"/project/a.txt\",\"content\":\"QQ==\"}", RelaxKonOsJsonOptions.Default); }
         catch (JsonException) { incompleteRefused = true; }
         Check(incompleteRefused, "Conditional write requires an explicit expectedVersion field");
         var readRequest = new UserExecutionRequest(new(HostPlatformKind.Linux, "1000", "alice", "/home/alice"),

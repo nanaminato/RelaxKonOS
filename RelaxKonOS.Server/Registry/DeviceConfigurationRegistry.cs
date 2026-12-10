@@ -17,7 +17,7 @@ public static class DeviceConfigurationRegistry
         {
             UserId = user, Scope = RegistryScope.Device, ScopeId = device, Path = path,
             Name = WorkspaceConfigurationRegistry.DefaultValueName, ValueType = RegistryValueType.Json,
-            ValueJson = JsonSerializer.Serialize(value, RelaxKonOSJsonOptions.Default),
+            ValueJson = JsonSerializer.Serialize(value, RelaxKonOsJsonOptions.Default),
             DesiredUpdatedAt = DateTimeOffset.UtcNow, DesiredUpdatedBy = user.ToString("D"),
         }, 0);
     }

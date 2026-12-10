@@ -49,7 +49,7 @@ public sealed class WorkspacePreferencesEditor : ObservableObject, IDisposable
         }
         // Shell owns mutable lists: freeze the edit and its target before the debounce delay.
         var frozen = JsonSerializer.Deserialize<WorkspacePreferencesDto>(
-            JsonSerializer.Serialize(preferences, RelaxKonOSJsonOptions.Default), RelaxKonOSJsonOptions.Default)!;
+            JsonSerializer.Serialize(preferences, RelaxKonOsJsonOptions.Default), RelaxKonOsJsonOptions.Default)!;
         LanguageSwitchDiagnostics.Record("save.schedule", new { language = frozen.Language, frozen.Revision, workspaceId = workspace.Id });
         _draft = new Draft(serviceId, _session.CurrentSession?.Id, workspace.Id, frozen);
         OnPropertyChanged(nameof(HasDraft));
@@ -143,7 +143,7 @@ public sealed class WorkspacePreferencesEditor : ObservableObject, IDisposable
     {
         LanguageSwitchDiagnostics.Record("save.failed", new { failure = WorkspacePreferencesDiagnostics.Classify(exception).ToString(), exceptionType = exception.GetType().Name });
         Failure = WorkspacePreferencesDiagnostics.Classify(exception);
-        State = exception is RelaxKonOSAuthException { Status: 409 }
+        State = exception is RelaxKonOsAuthException { Status: 409 }
             ? PreferencesSaveState.Conflict : PreferencesSaveState.Failed;
     }
 

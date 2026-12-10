@@ -33,7 +33,7 @@ public static class RegistryConfigurationFields
         var schema = RegistrySchema.Find(entry.Scope, entry.Path, entry.Name)!;
         return ObjectAt(entry, path)?.Where(pair => pair.Key is not ("revision" or "persistedRevision") && pair.Value is not JsonObject).Select(pair =>
         {
-            var value = JsonSerializer.SerializeToElement(pair.Value, RelaxKonOSJsonOptions.Default);
+            var value = JsonSerializer.SerializeToElement(pair.Value, RelaxKonOsJsonOptions.Default);
             var type = value.ValueKind switch
             { JsonValueKind.String => RegistryValueType.String, JsonValueKind.Number => RegistryValueType.Number,
               JsonValueKind.True or JsonValueKind.False => RegistryValueType.Boolean, _ => RegistryValueType.Json };
@@ -135,10 +135,10 @@ public static class RegistryConfigurationFields
             WorkspaceConfigurationRegistry.WindowManagerPath => WorkspaceWindowLayoutDto.Default,
             _ => null,
         };
-        var entry = new RegistryEntry { Path = root, ValueJson = JsonSerializer.Serialize(defaults, RelaxKonOSJsonOptions.Default) };
+        var entry = new RegistryEntry { Path = root, ValueJson = JsonSerializer.Serialize(defaults, RelaxKonOsJsonOptions.Default) };
         var node = ObjectAt(entry, path);
         return node is not null && node.TryGetPropertyValue(name, out var value)
-            ? JsonSerializer.SerializeToElement(value, RelaxKonOSJsonOptions.Default) : null;
+            ? JsonSerializer.SerializeToElement(value, RelaxKonOsJsonOptions.Default) : null;
     }
     public static string? Patch(RegistryEntry entry, string path, string name, JsonElement value)
     {
@@ -151,7 +151,7 @@ public static class RegistryConfigurationFields
     }
 
     private static JsonObject? Document(RegistryEntry entry) => entry.Scope == RegistryScope.Workspace && entry.Path == WorkspaceConfigurationRegistry.TerminalPath
-        ? JsonSerializer.SerializeToNode(JsonSerializer.Deserialize<TerminalSettingsDto>(entry.ValueJson, RelaxKonOSJsonOptions.Default), RelaxKonOSJsonOptions.Default) as JsonObject
+        ? JsonSerializer.SerializeToNode(JsonSerializer.Deserialize<TerminalSettingsDto>(entry.ValueJson, RelaxKonOsJsonOptions.Default), RelaxKonOsJsonOptions.Default) as JsonObject
         : JsonNode.Parse(entry.ValueJson) as JsonObject;
 
     public static string? Normalize(string path, string json)
@@ -162,28 +162,28 @@ public static class RegistryConfigurationFields
             switch (path)
             {
                 case ClientPresentationPaths.Synchronization:
-                    return JsonSerializer.Deserialize<ClientSynchronizationSettings>(json, RelaxKonOSJsonOptions.Default) is { IsValid: true } sync ? json : null;
+                    return JsonSerializer.Deserialize<ClientSynchronizationSettings>(json, RelaxKonOsJsonOptions.Default) is { IsValid: true } sync ? json : null;
                 case ClientPresentationPaths.Terminal:
-                    return JsonSerializer.Deserialize<TerminalPaddingSettings>(json, RelaxKonOSJsonOptions.Default) is { IsValid: true } padding ? json : null;
+                    return JsonSerializer.Deserialize<TerminalPaddingSettings>(json, RelaxKonOsJsonOptions.Default) is { IsValid: true } padding ? json : null;
                 case ClientPresentationPaths.Registry:
-                    return JsonSerializer.Deserialize<RegistryAppearanceSettings>(json, RelaxKonOSJsonOptions.Default) is { IsValid: true } appearance ? json : null;
+                    return JsonSerializer.Deserialize<RegistryAppearanceSettings>(json, RelaxKonOsJsonOptions.Default) is { IsValid: true } appearance ? json : null;
                 case WorkspaceConfigurationRegistry.ExplorerPath:
                     return ValidExplorerDocument(root) ? json : null;
                 case WorkspaceConfigurationRegistry.DesktopPath:
-                    return JsonSerializer.Deserialize<WorkspacePreferencesDto>(json, RelaxKonOSJsonOptions.Default) is { } desktop
+                    return JsonSerializer.Deserialize<WorkspacePreferencesDto>(json, RelaxKonOsJsonOptions.Default) is { } desktop
                            && WorkspacePreferencesValidator.TryNormalize(desktop, out var desktopNormalized, out _)
-                        ? JsonSerializer.Serialize(desktopNormalized with { Revision = null }, RelaxKonOSJsonOptions.Default) : null;
+                        ? JsonSerializer.Serialize(desktopNormalized with { Revision = null }, RelaxKonOsJsonOptions.Default) : null;
                 case WorkspaceConfigurationRegistry.TerminalPath:
-                    return JsonSerializer.Deserialize<TerminalSettingsDto>(json, RelaxKonOSJsonOptions.Default) is { } terminal
+                    return JsonSerializer.Deserialize<TerminalSettingsDto>(json, RelaxKonOsJsonOptions.Default) is { } terminal
                            && WorkspaceEndpoints.TryNormalize(terminal, out var terminalNormalized)
-                        ? JsonSerializer.Serialize(terminalNormalized, RelaxKonOSJsonOptions.Default) : null;
+                        ? JsonSerializer.Serialize(terminalNormalized, RelaxKonOsJsonOptions.Default) : null;
                 case WorkspaceConfigurationRegistry.WindowManagerPath:
-                    return JsonSerializer.Deserialize<WorkspaceWindowLayoutDto>(json, RelaxKonOSJsonOptions.Default) is { } layout
+                    return JsonSerializer.Deserialize<WorkspaceWindowLayoutDto>(json, RelaxKonOsJsonOptions.Default) is { } layout
                            && WorkspaceEndpoints.TryNormalize(layout, out var layoutNormalized)
-                        ? JsonSerializer.Serialize(layoutNormalized, RelaxKonOSJsonOptions.Default) : null;
+                        ? JsonSerializer.Serialize(layoutNormalized, RelaxKonOsJsonOptions.Default) : null;
                 case WorkspaceConfigurationRegistry.BrowserPath:
-                    return JsonSerializer.Deserialize<BrowserSettingsDto>(json, RelaxKonOSJsonOptions.Default) is { } browser
-                        ? JsonSerializer.Serialize(browser.Normalize(), RelaxKonOSJsonOptions.Default) : null;
+                    return JsonSerializer.Deserialize<BrowserSettingsDto>(json, RelaxKonOsJsonOptions.Default) is { } browser
+                        ? JsonSerializer.Serialize(browser.Normalize(), RelaxKonOsJsonOptions.Default) : null;
             }
         }
         catch (JsonException) { }

@@ -12,22 +12,22 @@ namespace RelaxKonOS.Server.WebsitePublishing;
 /// <summary>Owns the admitted executor for the entire request or background scope.</summary>
 internal sealed class WebsitePublicationExecution : IDisposable
 {
-    private readonly WebServerExecutionCode.Lease<IWebsitePublicationExecutor> lease;
-    private readonly IHostApplicationLifetime lifetime;
+    private readonly WebServerExecutionCode.Lease<IWebsitePublicationExecutor> _lease;
+    private readonly IHostApplicationLifetime _lifetime;
 
     public WebsitePublicationExecution(WebsitePublicationStore store, ApplicationContainerObservation observation,
         ApplicationDeploymentCatalogStore catalog, IWebServerManager webServers, ICertificateManager certificates,
         CertificateOperationStore certificateOperations, IHttpClientFactory httpClients, IHostApplicationLifetime lifetime,
         ILogger<WebsitePublicationExecution> logger, WebServerExecutionCode code, NginxWebServerManager? nginx = null)
     {
-        this.lifetime = lifetime;
-        lease = code.Acquire<IWebsitePublicationExecutor>(WebServerExecutionCode.EntryType,
+        this._lifetime = lifetime;
+        _lease = code.Acquire<IWebsitePublicationExecutor>(WebServerExecutionCode.EntryType,
             new Ports(store, observation, catalog, webServers, certificates, certificateOperations, httpClients, logger, nginx));
     }
 
     internal async Task RunAsync(Guid operationId, PublishWebsiteRequest request, string actor, CancellationToken workStopping)
     {
-        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(workStopping, lifetime.ApplicationStopping);
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(workStopping, _lifetime.ApplicationStopping);
         await InvokeAsync(async executor => { await executor.RunAsync(operationId, request, actor, stopping.Token); return true; }, stopping.Token);
     }
 
@@ -39,14 +39,14 @@ internal sealed class WebsitePublicationExecution : IDisposable
 
     private async Task<T> InvokeAsync<T>(Func<IWebsitePublicationExecutor, Task<T>> execute, CancellationToken ct)
     {
-        try { return await execute(lease.Executor); }
+        try { return await execute(_lease.Executor); }
         catch (WebsiteCompletionException) { throw new ResidentWorkCompletionException(new InvalidOperationException("Website publication terminal persistence failed.")); }
         catch (WebsitePublicationException error) { throw new WebsitePublicationException(error.ProblemCode, error.StatusCode); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
         catch (Exception) { throw new InvalidOperationException("Website publication execution failed."); }
     }
 
-    public void Dispose() => lease.Dispose();
+    public void Dispose() => _lease.Dispose();
 
     private sealed class Ports(WebsitePublicationStore store, ApplicationContainerObservation observation,
         ApplicationDeploymentCatalogStore catalog, IWebServerManager webServers, ICertificateManager certificates,

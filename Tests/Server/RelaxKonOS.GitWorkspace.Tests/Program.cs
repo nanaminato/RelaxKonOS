@@ -15,7 +15,7 @@ using RelaxKonOS.Server.UserExecution;
 var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "test-data", Guid.NewGuid().ToString("N")));
 Directory.CreateDirectory(root);
 var git = new HostGitCli().ResolveGitPath() ?? throw new Exception("Git is required.");
-var factory = new Factory(new DbContextOptionsBuilder<RelaxKonOSDbContext>().UseSqlite($"Data Source={Path.Combine(root, "git.sqlite")};Pooling=False").Options);
+var factory = new Factory(new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite($"Data Source={Path.Combine(root, "git.sqlite")};Pooling=False").Options);
 await using (var db = factory.CreateDbContext()) await db.Database.EnsureCreatedAsync();
 using var scopes = new ServiceCollection().BuildServiceProvider();
 var http = new Microsoft.AspNetCore.Http.HttpContextAccessor();
@@ -213,8 +213,8 @@ Check((await service.GetConsoleAsync(Guid.Parse(clone.Repository!.Id), user)).An
 await GitRegistrationChecks.RunAsync(root);
 Console.WriteLine($"Git workspace integration checks passed: {count}. Temporary repositories: {root}");
 
-sealed class Factory(DbContextOptions<RelaxKonOSDbContext> options) : IDbContextFactory<RelaxKonOSDbContext>
-{ public RelaxKonOSDbContext CreateDbContext() => new(options); }
+sealed class Factory(DbContextOptions<RelaxKonOsDbContext> options) : IDbContextFactory<RelaxKonOsDbContext>
+{ public RelaxKonOsDbContext CreateDbContext() => new(options); }
 sealed class UserMode : IServerModeResolver
 {
     public ServerMode Mode => ServerMode.User;

@@ -131,7 +131,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
                         ProblemCode = "module-operation-interrupted", UpdatedAt = DateTimeOffset.UtcNow }
                     : operation).ToList() };
             if (!Writable) _document = _document with { EnabledIds = configured, Policies = policies,
-                Revision = Hash(JsonSerializer.Serialize(new { configured, policies }, RelaxKonOSJsonOptions.Default)) };
+                Revision = Hash(JsonSerializer.Serialize(new { configured, policies }, RelaxKonOsJsonOptions.Default)) };
             if (recoverPackages && !RecoveryMode)
             {
                 var selectedModules = Writable
@@ -203,7 +203,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
                 throw new ModuleManagementException("module-request-invalid", 400);
             request = request with { ModuleIds = request.ModuleIds.Order(StringComparer.Ordinal).ToArray(),
                 EnabledModuleIds = request.EnabledModuleIds.Order(StringComparer.Ordinal).ToArray() };
-            var fingerprint = Hash(JsonSerializer.Serialize(request, RelaxKonOSJsonOptions.Default));
+            var fingerprint = Hash(JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default));
             var existing = _document.Plans.Find(x => x.Actor == actor && x.Plan.Target.IdempotencyKey == request.IdempotencyKey);
             if (existing is not null)
             {
@@ -420,7 +420,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
     private static Document ReadDocument(string path)
     {
         if (new FileInfo(path).Length > 32 * 1024 * 1024) throw new InvalidDataException("Module management state exceeds capacity.");
-        var result = JsonSerializer.Deserialize<Document>(File.ReadAllText(path), new JsonSerializerOptions(RelaxKonOSJsonOptions.Default)
+        var result = JsonSerializer.Deserialize<Document>(File.ReadAllText(path), new JsonSerializerOptions(RelaxKonOsJsonOptions.Default)
         { PropertyNameCaseInsensitive = false, UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow });
         if (result is null || !Guid.TryParse(result.ServiceId, out _) || string.IsNullOrWhiteSpace(result.Revision)
             || result.EnabledIds is null || result.EnabledIds.Length > 128 || result.EnabledIds.Any(string.IsNullOrWhiteSpace)
@@ -452,7 +452,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
             {
                 if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                JsonSerializer.Serialize(stream, next, RelaxKonOSJsonOptions.Default);
+                JsonSerializer.Serialize(stream, next, RelaxKonOsJsonOptions.Default);
                 if (stream.Length > 32 * 1024 * 1024) throw new ModuleManagementException("module-history-capacity", 503);
                 stream.Flush(true);
             }

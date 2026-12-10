@@ -11,10 +11,10 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 /// </summary>
 internal sealed class ApplicationDeploymentDefinitionMutationStore
 {
-    private readonly SemaphoreSlim gate = new(1, 1);
-    private readonly string path;
-    private Ledger ledger = new([]);
-    private bool unavailable;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly string _path;
+    private Ledger _ledger = new([]);
+    private bool _unavailable;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
@@ -22,27 +22,27 @@ internal sealed class ApplicationDeploymentDefinitionMutationStore
 
     public ApplicationDeploymentDefinitionMutationStore(IHostEnvironment environment, ApplicationDeploymentOptions options)
     {
-        path = Path.Combine(environment.ContentRootPath, options.RootDirectory, "definition-mutations.json");
+        _path = Path.Combine(environment.ContentRootPath, options.RootDirectory, "definition-mutations.json");
         try
         {
-            if (!File.Exists(path)) return;
-            ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(path), Json) ?? throw new JsonException();
-            if (ledger.Entries is null || ledger.Entries.Select(entry => entry.KeyReference).Distinct(StringComparer.Ordinal).Count() != ledger.Entries.Length
-                || ledger.Entries.Any(entry => !Valid(entry))) throw new JsonException();
+            if (!File.Exists(_path)) return;
+            _ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(_path), Json) ?? throw new JsonException();
+            if (_ledger.Entries is null || _ledger.Entries.Select(entry => entry.KeyReference).Distinct(StringComparer.Ordinal).Count() != _ledger.Entries.Length
+                || _ledger.Entries.Any(entry => !Valid(entry))) throw new JsonException();
         }
-        catch { unavailable = true; }
+        catch { _unavailable = true; }
     }
 
     public async Task<T> ExecuteAsync<T>(string actor, string key, string kind, string requestReference, Func<Task<T>> action, Func<T, T> readReceipt)
     {
         ValidateKey(key);
-        await gate.WaitAsync();
+        await _gate.WaitAsync();
         try
         {
             EnsureAvailable();
             var actorReference = ApplicationDeploymentValidation.Reference(actor);
             var keyReference = ApplicationDeploymentValidation.Reference(actorReference + "\n" + key);
-            var existing = ledger.Entries.FirstOrDefault(entry => entry.KeyReference == keyReference);
+            var existing = _ledger.Entries.FirstOrDefault(entry => entry.KeyReference == keyReference);
             if (existing is not null)
             {
                 if (existing.ActorReference != actorReference || existing.Kind != kind || existing.RequestReference != requestReference)
@@ -53,10 +53,10 @@ internal sealed class ApplicationDeploymentDefinitionMutationStore
 
             var response = await action();
             var entry = new Entry(actorReference, keyReference, kind, requestReference, JsonSerializer.Serialize(ForStorage(response), Json), DateTimeOffset.UtcNow);
-            Commit(new Ledger([.. ledger.Entries.Append(entry).OrderByDescending(item => item.CompletedAt).Take(500)]));
+            Commit(new Ledger([.. _ledger.Entries.Append(entry).OrderByDescending(item => item.CompletedAt).Take(500)]));
             return response;
         }
-        finally { gate.Release(); }
+        finally { _gate.Release(); }
     }
 
     private static ApplicationDto WithoutSecretValues(ApplicationDto application) => application with
@@ -75,26 +75,26 @@ internal sealed class ApplicationDeploymentDefinitionMutationStore
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(next, Json);
-            using (var stream = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var stream = new FileStream(_path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 stream.Write(bytes);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(path + ".tmp", path, overwrite: true);
-            ledger = next;
+            File.Move(_path + ".tmp", _path, overwrite: true);
+            _ledger = next;
         }
         catch
         {
-            unavailable = true;
+            _unavailable = true;
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
         }
     }
 
     private void EnsureAvailable()
     {
-        if (unavailable) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
+        if (_unavailable) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
     }
 
     private static void ValidateKey(string key)

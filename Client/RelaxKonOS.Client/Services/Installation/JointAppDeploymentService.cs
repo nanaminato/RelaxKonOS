@@ -288,9 +288,9 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
     private sealed class Backend(AppPackageCandidate candidate, AppPackageInstallerService installer,
         DeveloperPackageManager packages, ApplicationManager applications, Func<DeploymentClientBinding, bool> matchesScope) : IDeploymentBackend
     {
-        private DeveloperAppInfo? installed;
-        private ModuleDeploymentCatalog? catalog;
-        private ModuleDeploymentExecutor? modules;
+        private DeveloperAppInfo? _installed;
+        private ModuleDeploymentCatalog? _catalog;
+        private ModuleDeploymentExecutor? _modules;
 
         private bool MatchesAccount(DeploymentPlan plan) => plan.ClientBinding is { } binding
             && binding.ServerArchive == candidate.ServerArchive && matchesScope(binding)
@@ -303,12 +303,12 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
             .Select(record => new DeploymentRelease(App(record.Id), record.Version, record.Path, true,
                 [.. record.Dependencies?.Required ?? []], ImmutableDictionary<string, string>.Empty));
 
-        public DeveloperAppInfo? InstalledApplication() => installed;
+        public DeveloperAppInfo? InstalledApplication() => _installed;
 
         public void BindModuleClient(ServerModuleManagementClient client)
         {
-            catalog = new ModuleDeploymentCatalog(client);
-            modules = new ModuleDeploymentExecutor(client);
+            _catalog = new ModuleDeploymentCatalog(client);
+            _modules = new ModuleDeploymentExecutor(client);
         }
 
         public async Task VerifyBeforeExecutionAsync(DeploymentPlan plan, CancellationToken cancellationToken)
@@ -322,10 +322,10 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
                 || !MatchesComponentRelease(plan.ClientBinding, candidate, root.ArtifactIdentity))
                 throw new InvalidOperationException("deployment-application-plan-changed");
             installer.RevalidateComponentAuthorization(candidate);
-            installed ??= await packages.FindDeploymentResultAsync(candidate.Manifest.Id, plan.Id, cancellationToken);
-            if (installed is not null)
+            _installed ??= await packages.FindDeploymentResultAsync(candidate.Manifest.Id, plan.Id, cancellationToken);
+            if (_installed is not null)
             {
-                if (installed.Version != root.Version
+                if (_installed.Version != root.Version
                     || applications.GetManifest(new AppId(root.Package.Id))?.Version != root.Version)
                     throw new InvalidOperationException("deployment-application-not-registered");
                 return;
@@ -340,7 +340,7 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
         public async Task<DeploymentTarget> ObserveAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return catalog is null ? LocalTarget : await catalog.ObserveAsync(cancellationToken);
+            return _catalog is null ? LocalTarget : await _catalog.ObserveAsync(cancellationToken);
         }
 
         public async Task ApplyOrReconcileAsync(DeploymentPlan plan, int stepIndex, CancellationToken cancellationToken)
@@ -354,7 +354,7 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
                     // Other local prerequisites can appear after this module in dependency order.
                     VerifyInstalledApplicationDependencies(plan);
                 }
-                await (modules ?? throw new InvalidOperationException("deployment-server-unavailable"))
+                await (_modules ?? throw new InvalidOperationException("deployment-server-unavailable"))
                     .ApplyOrReconcileAsync(plan, release, cancellationToken);
                 return;
             }
@@ -365,9 +365,9 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
                 return;
             }
 
-            if (installed is not null) return;
+            if (_installed is not null) return;
             // Keep staged bytes available until the coordinator has verified and journaled every step.
-            installed = await installer.InstallAsync(candidate with { DeleteWhenFinished = false }, cancellationToken, async (manifest, ct) =>
+            _installed = await installer.InstallAsync(candidate with { DeleteWhenFinished = false }, cancellationToken, async (manifest, ct) =>
             {
                 if (manifest.Id != release.Package.Id || manifest.Version != release.Version
                     || candidate.ExpectedSha256 != release.ArtifactIdentity
@@ -379,13 +379,13 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
                     && !applications.EvaluateCompatibility(RuntimeManifest(manifest)).IsCompatible)
                     throw new InvalidOperationException("deployment-application-incompatible");
                 DesktopDependencyBinding? dependency = null;
-                if (modules is not null && ModuleDeploymentExecutor.RequiredDesktopModules(plan,
+                if (_modules is not null && ModuleDeploymentExecutor.RequiredDesktopModules(plan,
                         manifest.Dependencies?.Required ?? []) is { Length: > 0 } requiredModules)
                 {
                     var binding = plan.ClientBinding!;
                     dependency = new DesktopDependencyBinding(binding.AccountId, binding.ConnectionIdentity, plan.Target.ServerIdentity, requiredModules);
                     await packages.QueueUncommittedDesktopDependencyAsync(manifest.Id, new AppDeploymentReceipt(plan.Id, dependency), ct);
-                    await modules.RegisterDesktopDependenciesAsync(plan, requiredModules, ct);
+                    await _modules.RegisterDesktopDependenciesAsync(plan, requiredModules, ct);
                 }
                 return new AppDeploymentReceipt(plan.Id, dependency);
             });
@@ -394,8 +394,8 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
         public async Task VerifyAsync(DeploymentPlan plan, CancellationToken cancellationToken)
         {
             await VerifyDependenciesAsync(plan, plan.OrderedReleases.Length - 1, cancellationToken);
-            if (installed is null || packages.FindInstalled(installed.Id) != installed
-                || applications.GetManifest(new AppId(installed.Id))?.Version != installed.Version)
+            if (_installed is null || packages.FindInstalled(_installed.Id) != _installed
+                || applications.GetManifest(new AppId(_installed.Id))?.Version != _installed.Version)
                 throw new InvalidOperationException("deployment-application-not-registered");
         }
 
@@ -406,7 +406,7 @@ internal sealed class JointAppDeploymentService(IHttpClientFactory http, IAuthSe
                 cancellationToken.ThrowIfCancellationRequested();
                 var dependency = plan.OrderedReleases[index];
                 if (dependency.Package.Kind == DeploymentPackageKind.ServerModule)
-                    await (modules ?? throw new InvalidOperationException("deployment-server-unavailable"))
+                    await (_modules ?? throw new InvalidOperationException("deployment-server-unavailable"))
                         .VerifyAsync(plan, dependency, cancellationToken);
                 else if (dependency.Satisfied)
                     VerifyInstalledDependency(dependency);

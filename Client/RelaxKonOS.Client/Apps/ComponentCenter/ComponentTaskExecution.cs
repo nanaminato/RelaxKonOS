@@ -46,10 +46,10 @@ public partial class ComponentCenterViewModel
     public Func<Task<HostAdministratorCredentials?>>? TaskCredentialsAsync { get; set; }
     public ObservableCollection<ComponentTaskHistoryItem> TaskHistory { get; } = [];
     public ObservableCollection<ComponentTaskStepItem> TaskSteps { get; } = [];
-    [ObservableProperty] private ComponentTaskHistoryItem? selectedTask;
-    [ObservableProperty] private TaskRun? currentTaskRun;
-    [ObservableProperty] private bool isTaskBusy;
-    [ObservableProperty] private LocalizedStatus taskNotice = LocalizedStatus.Literal("");
+    [ObservableProperty] private ComponentTaskHistoryItem? _selectedTask;
+    [ObservableProperty] private TaskRun? _currentTaskRun;
+    [ObservableProperty] private bool _isTaskBusy;
+    [ObservableProperty] private LocalizedStatus _taskNotice = LocalizedStatus.Literal("");
     public bool CanSelectTask => !IsTaskBusy;
     public bool ShowTasks => _execution is not null;
     public bool HasTaskHistory => TaskHistory.Count > 0;

@@ -31,7 +31,7 @@ public sealed class WindowsNamedPipeUserExecutionTransport(PrivilegedHelperOptio
         try
         {
             await pipe.ConnectAsync(deadline.Token).ConfigureAwait(false);
-            var json = JsonSerializer.SerializeToUtf8Bytes(request, RelaxKonOSJsonOptions.Default);
+            var json = JsonSerializer.SerializeToUtf8Bytes(request, RelaxKonOsJsonOptions.Default);
             if (json.Length > UserExecutionProtocol.MaximumRequestBytes)
                 throw new InvalidDataException("Terminal request is too large.");
             mayHaveStarted = true;
@@ -40,7 +40,7 @@ public sealed class WindowsNamedPipeUserExecutionTransport(PrivilegedHelperOptio
             var response = JsonSerializer.Deserialize<PipeEnvelope>(await ReadFrameAsync(pipe, deadline.Token).ConfigureAwait(false));
             if (response is null || !TryDecodeAndVerify(secret, response, out var payload))
                 throw new InvalidDataException("Invalid terminal Helper response.");
-            var result = JsonSerializer.Deserialize<UserExecutionResult>(payload, RelaxKonOSJsonOptions.Default);
+            var result = JsonSerializer.Deserialize<UserExecutionResult>(payload, RelaxKonOsJsonOptions.Default);
             if (result is null || result.Version != UserExecutionProtocol.Version || !Enum.IsDefined(result.ProblemCode))
                 throw new InvalidDataException("Invalid terminal Helper response.");
             Complete(request, result);
@@ -98,7 +98,7 @@ public sealed class WindowsNamedPipeUserExecutionTransport(PrivilegedHelperOptio
             await using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
                 PipeOptions.Asynchronous | PipeOptions.WriteThrough);
             await pipe.ConnectAsync(setupDeadline.Token);
-            var requestJson = JsonSerializer.SerializeToUtf8Bytes(request, RelaxKonOSJsonOptions.Default);
+            var requestJson = JsonSerializer.SerializeToUtf8Bytes(request, RelaxKonOsJsonOptions.Default);
             if (requestJson.Length > UserExecutionProtocol.MaximumRequestBytes)
                 return Complete(request, new UserExecutionResult(false, Error: "user-execution request is too large",
                     ProblemCode: UserExecutionProblemCode.ContentTooLarge));
@@ -114,7 +114,7 @@ public sealed class WindowsNamedPipeUserExecutionTransport(PrivilegedHelperOptio
                 var response = JsonSerializer.Deserialize<PipeEnvelope>(await ReadFrameAsync(pipe, responseDeadline.Token));
                 if (response is null || !TryDecodeAndVerify(secret, response, out var payload))
                     return Complete(request, InvalidProtocol());
-                var result = JsonSerializer.Deserialize<UserExecutionResult>(payload, RelaxKonOSJsonOptions.Default);
+                var result = JsonSerializer.Deserialize<UserExecutionResult>(payload, RelaxKonOsJsonOptions.Default);
                 if (result?.ArchiveProgress is { } snapshot)
                 {
                     if (request.Operation != UserExecutionOperationKind.FileExtractArchive || result.Version != UserExecutionProtocol.Version

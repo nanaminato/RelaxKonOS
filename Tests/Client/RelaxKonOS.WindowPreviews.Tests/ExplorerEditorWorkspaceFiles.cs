@@ -35,7 +35,7 @@ internal class ExplorerEditorWorkspaceFiles(IExplorerClient files) : IEditorWork
         public async Task<string> WriteEditorFileAsync(string path, byte[] content, string? expectedVersion, CancellationToken ct)
         {
             try { return await writer.WriteEditorFileAsync(path, content, expectedVersion, ct); }
-            catch (RelaxKonOSAuthException error) when (error.Type.EndsWith("/text-file-changed", StringComparison.Ordinal))
+            catch (RelaxKonOsAuthException error) when (error.Type.EndsWith("/text-file-changed", StringComparison.Ordinal))
             {
                 throw new EditorWriteConflictException(error.Message);
             }

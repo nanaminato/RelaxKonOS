@@ -130,7 +130,7 @@ internal static partial class ProxyAuthenticatedPublicationChecks
             if (process.HasExited) throw new InvalidOperationException($"Authenticated Server exited with code {process.ExitCode}.");
             using var response = await client.PostAsJsonAsync("/api/v1.0/auth/login", login, ct);
             if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Production PAM login returned HTTP {(int)response.StatusCode}.");
-            var session = await response.Content.ReadFromJsonAsync<LoginResponse>(RelaxKonOSJsonOptions.Default, ct);
+            var session = await response.Content.ReadFromJsonAsync<LoginResponse>(RelaxKonOsJsonOptions.Default, ct);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session!.Tokens.AccessToken);
             return client;
         }
@@ -143,11 +143,11 @@ internal static partial class ProxyAuthenticatedPublicationChecks
         request.Headers.Add("Idempotency-Key", key);
         using var response = await client.SendAsync(request, ct);
         if (response.StatusCode != HttpStatusCode.Accepted) throw new InvalidOperationException($"{route} returned HTTP {(int)response.StatusCode}.");
-        return (await response.Content.ReadFromJsonAsync<ProxyOperationAcceptedDto>(RelaxKonOSJsonOptions.Default, ct))!.OperationId;
+        return (await response.Content.ReadFromJsonAsync<ProxyOperationAcceptedDto>(RelaxKonOsJsonOptions.Default, ct))!.OperationId;
     }
 
     private static async Task<ProxyOperationDto> ReadAsync(HttpClient client, Guid operation, CancellationToken ct) =>
-        (await client.GetFromJsonAsync<ProxyOperationDto>($"{ProxyServerRoutes.Root}/operations/{operation:D}", RelaxKonOSJsonOptions.Default, ct))!;
+        (await client.GetFromJsonAsync<ProxyOperationDto>($"{ProxyServerRoutes.Root}/operations/{operation:D}", RelaxKonOsJsonOptions.Default, ct))!;
 
     internal sealed class ReplyRelay : IAsyncDisposable
     {

@@ -14,7 +14,7 @@ public sealed record ComponentTaskReference([property: JsonRequired] TaskPlan Pl
 public sealed class ComponentTaskReferenceStore(string directory)
 {
     private readonly string _directory = Path.GetFullPath(directory);
-    private static readonly JsonSerializerOptions Json = new(RelaxKonOSJsonOptions.Default)
+    private static readonly JsonSerializerOptions Json = new(RelaxKonOsJsonOptions.Default)
     { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, PropertyNameCaseInsensitive = false };
     public IReadOnlyList<ComponentTaskReference> Read(string server, Guid actor)
     {

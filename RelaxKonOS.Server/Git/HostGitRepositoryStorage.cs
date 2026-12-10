@@ -6,7 +6,7 @@ using RelaxKonOS.Server.Storage.Sqlite;
 namespace RelaxKonOS.Server.Git;
 
 /// <summary>Persistence port. Every normal read/write closes its context before executing Git.</summary>
-public sealed class HostGitRepositoryStorage(IDbContextFactory<RelaxKonOSDbContext> factory) : IGitRepositoryStorage
+public sealed class HostGitRepositoryStorage(IDbContextFactory<RelaxKonOsDbContext> factory) : IGitRepositoryStorage
 {
     private const string CredentialAppId = "relaxkonos.git.internal";
     // Edits do no network/CLI work. One fixed gate preserves cross-instance serialization without
@@ -48,7 +48,7 @@ public sealed class HostGitRepositoryStorage(IDbContextFactory<RelaxKonOSDbConte
         return true;
     }
 
-    private static IQueryable<AppSetting> CredentialSettings(RelaxKonOSDbContext db, Guid userId) => db.Set<AppSetting>().Where(value =>
+    private static IQueryable<AppSetting> CredentialSettings(RelaxKonOsDbContext db, Guid userId) => db.Set<AppSetting>().Where(value =>
         value.UserId == userId && value.Scope == AppSettingsScope.User && value.ScopeId == userId
         && value.AppId == CredentialAppId && value.Key.StartsWith("accounts-"));
 
@@ -68,7 +68,7 @@ public sealed class HostGitRepositoryStorage(IDbContextFactory<RelaxKonOSDbConte
     public async Task<IGitCredentialUpdate> BeginCredentialUpdateAsync(Guid userId, string? key, CancellationToken cancellationToken)
     {
         await CredentialWrites.WaitAsync(cancellationToken);
-        RelaxKonOSDbContext? db = null;
+        RelaxKonOsDbContext? db = null;
         try
         {
             db = await factory.CreateDbContextAsync(cancellationToken);
@@ -85,9 +85,9 @@ public sealed class HostGitRepositoryStorage(IDbContextFactory<RelaxKonOSDbConte
         }
     }
 
-    private sealed class CredentialUpdate(RelaxKonOSDbContext db, Guid userId, List<AppSetting> entries) : IGitCredentialUpdate
+    private sealed class CredentialUpdate(RelaxKonOsDbContext db, Guid userId, List<AppSetting> entries) : IGitCredentialUpdate
     {
-        private RelaxKonOSDbContext? _db = db;
+        private RelaxKonOsDbContext? _db = db;
         public IReadOnlyList<GitCredentialSetting> Settings { get; private set; } = entries.Select(value => new GitCredentialSetting(value.Key, value.ValueJson)).ToArray();
 
         public async Task SaveAsync(string key, string? valueJson, CancellationToken cancellationToken)

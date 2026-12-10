@@ -67,7 +67,7 @@ internal static class TaskExecutionHttpChecks
             ApproveTaskPlanRequest Approval(bool confirmed = true) => new() { PlanDigest = plan.PlanDigest, Confirmed = confirmed, AdministratorUsername = "display-name", Password = "fixture-secret" };
             async Task<HttpResponseMessage> Post(string route, object body, string? key = null)
             {
-                using var request = new HttpRequestMessage(HttpMethod.Post, route) { Content = JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default) };
+                using var request = new HttpRequestMessage(HttpMethod.Post, route) { Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
                 if (key is not null) request.Headers.Add("Idempotency-Key", key);
                 return await http.SendAsync(request);
             }
@@ -112,7 +112,7 @@ internal static class TaskExecutionHttpChecks
             TaskPlanApproval approval;
             using (var response = await Post(TaskPlanningRoutes.Approve(plan.PlanId), Approval(), "approve"))
             {
-                approval = (await response.Content.ReadFromJsonAsync<TaskPlanApproval>(RelaxKonOSJsonOptions.Default))!;
+                approval = (await response.Content.ReadFromJsonAsync<TaskPlanApproval>(RelaxKonOsJsonOptions.Default))!;
                 Check(response.StatusCode == HttpStatusCode.OK && approval.ApproverIdentity == "linux:0" && response.Headers.CacheControl?.NoStore == true,
                     "approval returns exact metadata without credentials and disables caching");
             }
@@ -128,12 +128,12 @@ internal static class TaskExecutionHttpChecks
             TaskRun run;
             using (var response = await Post(TaskPlanningRoutes.StartRun(plan.PlanId), new StartTaskRunRequest(approval.ApprovalId, plan.PlanDigest), "start"))
             {
-                run = (await response.Content.ReadFromJsonAsync<TaskRun>(RelaxKonOSJsonOptions.Default))!;
+                run = (await response.Content.ReadFromJsonAsync<TaskRun>(RelaxKonOsJsonOptions.Default))!;
                 Check(response.StatusCode == HttpStatusCode.Accepted && run.State == TaskRunState.Queued && dispatch.Starts == 0
                     && response.Headers.Location?.ToString() == TaskPlanningRoutes.Run(run.RunId), "start only consumes approval and returns durable queued identity");
             }
             using (var response = await Post(TaskPlanningRoutes.StartRun(plan.PlanId), new StartTaskRunRequest(approval.ApprovalId, plan.PlanDigest), "start"))
-                Check((await response.Content.ReadFromJsonAsync<TaskRun>(RelaxKonOSJsonOptions.Default))?.RunId == run.RunId && dispatch.Starts == 0,
+                Check((await response.Content.ReadFromJsonAsync<TaskRun>(RelaxKonOsJsonOptions.Default))?.RunId == run.RunId && dispatch.Starts == 0,
                     "start retry cannot allocate or dispatch another run");
             using (var response = await Post(TaskPlanningRoutes.StartRun(plan.PlanId), new StartTaskRunRequest(approval.ApprovalId, new string('0', 64)), "start"))
                 Check(response.StatusCode == HttpStatusCode.Conflict && dispatch.Starts == 0, "start key cannot be reused for another digest");
@@ -146,12 +146,12 @@ internal static class TaskExecutionHttpChecks
             http.DefaultRequestHeaders.Authorization = new("Bearer", "read");
             var authenticationCalls = admin.Calls;
             using (var response = await http.GetAsync(TaskPlanningRoutes.Approval(approval.ApprovalId)))
-                Check((await response.Content.ReadFromJsonAsync<TaskPlanApproval>(RelaxKonOSJsonOptions.Default)) is { State: TaskApprovalState.Consumed } accepted
+                Check((await response.Content.ReadFromJsonAsync<TaskPlanApproval>(RelaxKonOsJsonOptions.Default)) is { State: TaskApprovalState.Consumed } accepted
                     && accepted.RunId == run.RunId && admin.Calls == authenticationCalls && response.Headers.CacheControl?.NoStore == true,
                     "owner read-only approval lookup recovers accepted run identity without administrator authentication or consumption");
             using (var response = await http.GetAsync(TaskPlanningRoutes.Run(run.RunId))) Check(response.StatusCode == HttpStatusCode.OK, "owner with read permission can inspect run history");
             using (var response = await http.GetAsync(TaskPlanningRoutes.Evidence(run.RunId)))
-                Check((await response.Content.ReadFromJsonAsync<TaskRunEvidence>(RelaxKonOSJsonOptions.Default)) is { Observations.IsEmpty: true } saved
+                Check((await response.Content.ReadFromJsonAsync<TaskRunEvidence>(RelaxKonOsJsonOptions.Default)) is { Observations.IsEmpty: true } saved
                     && saved.Run.RunId == run.RunId && response.Headers.CacheControl?.NoStore == true && dispatch.Starts == 0 && admin.Calls == authenticationCalls,
                     "read-only evidence GET is private, cache-disabled and cannot dispatch or authenticate");
             using (var response = await Post(TaskPlanningRoutes.Advance(run.RunId), new TaskRunRevisionRequest(1)))
@@ -162,12 +162,12 @@ internal static class TaskExecutionHttpChecks
             using (var response = await Post(TaskPlanningRoutes.Advance(run.RunId), new TaskRunRevisionRequest(99)))
                 Check(response.StatusCode == HttpStatusCode.Conflict && dispatch.Starts == 0, "stale revision cannot schedule a step");
             using (var response = await Post(TaskPlanningRoutes.Advance(run.RunId), new TaskRunRevisionRequest(1)))
-            { run = (await response.Content.ReadFromJsonAsync<TaskRun>(RelaxKonOSJsonOptions.Default))!; Check(run.Revision == 3 && dispatch.Starts == 1, "explicit advance submits one exact step through the dispatcher boundary"); }
+            { run = (await response.Content.ReadFromJsonAsync<TaskRun>(RelaxKonOsJsonOptions.Default))!; Check(run.Revision == 3 && dispatch.Starts == 1, "explicit advance submits one exact step through the dispatcher boundary"); }
             using (var response = await http.GetAsync(TaskPlanningRoutes.Run(run.RunId))) Check(response.StatusCode == HttpStatusCode.OK && dispatch.Starts == 1, "GET never schedules work");
             using (var response = await Post(TaskPlanningRoutes.CancelRun(run.RunId), new TaskRunRevisionRequest(3)))
-            { run = (await response.Content.ReadFromJsonAsync<TaskRun>(RelaxKonOSJsonOptions.Default))!; Check(run.State == TaskRunState.Cancelling && run.Revision == 4, "cancel acknowledges only durable intent for an uncancellable active operation"); }
+            { run = (await response.Content.ReadFromJsonAsync<TaskRun>(RelaxKonOsJsonOptions.Default))!; Check(run.State == TaskRunState.Cancelling && run.Revision == 4, "cancel acknowledges only durable intent for an uncancellable active operation"); }
             using (var response = await Post(TaskPlanningRoutes.Advance(run.RunId), new TaskRunRevisionRequest(4)))
-            { run = (await response.Content.ReadFromJsonAsync<TaskRun>(RelaxKonOSJsonOptions.Default))!; Check(run.State == TaskRunState.Succeeded && dispatch.Starts == 1, "receipt reconciliation preserves committed success after cancellation"); }
+            { run = (await response.Content.ReadFromJsonAsync<TaskRun>(RelaxKonOsJsonOptions.Default))!; Check(run.State == TaskRunState.Succeeded && dispatch.Starts == 1, "receipt reconciliation preserves committed success after cancellation"); }
             var recoveryPlan = plan with { PlanId = Guid.NewGuid() }; store.Save(recoveryPlan, Subject);
             var recoveryApproval = store.RecordApproval(recoveryPlan.PlanId, recoveryPlan.PlanDigest,
                 new(Subject, "session", "host", "policy", "linux:0", "fixture", DateTimeOffset.UtcNow.AddMinutes(5)), "recovery-approval");
@@ -201,14 +201,14 @@ internal static class TaskExecutionHttpChecks
             mode.Enabled = false; store.RevokeApproval(recoveryApproval.ApprovalId, Subject);
             using (var response = await Post(TaskPlanningRoutes.RecheckRecovery(recoveryRun.RunId), new TaskRunRevisionRequest(recoveryRun.Revision)))
             {
-                var resolved = await response.Content.ReadFromJsonAsync<TaskRun>(RelaxKonOSJsonOptions.Default);
+                var resolved = await response.Content.ReadFromJsonAsync<TaskRun>(RelaxKonOsJsonOptions.Default);
                 Check(response.StatusCode == HttpStatusCode.OK && response.Headers.CacheControl?.NoStore == true
                     && resolved?.State == TaskRunState.Succeeded && resolved.Steps[0].DomainOperationId == recoveryOperation.OperationId
                     && dispatch.RecoveryQueries == 1 && dispatch.Starts == dispatchCount && admin.Calls == adminCount,
                     "read-only owner rechecks exact receipt after approval/feature loss without execution or administrator authentication");
             }
             using (var response = await http.GetAsync(TaskPlanningRoutes.Evidence(recoveryRun.RunId)))
-                Check((await response.Content.ReadFromJsonAsync<TaskRunEvidence>(RelaxKonOSJsonOptions.Default)) is
+                Check((await response.Content.ReadFromJsonAsync<TaskRunEvidence>(RelaxKonOsJsonOptions.Default)) is
                     { Run.State: TaskRunState.Succeeded, Observations: [{ RecoveryCheck: false, Snapshot: null }, { RecoveryCheck: true, Snapshot.Receipt.Outcome: RuntimeSwitchOutcome.Succeeded }] }
                     && dispatch.RecoveryQueries == 1 && dispatch.Starts == dispatchCount && admin.Calls == adminCount,
                     "evidence GET returns original and recovered witnesses without new observations or authority after feature loss");
@@ -220,7 +220,7 @@ internal static class TaskExecutionHttpChecks
             var driftPlan = plan with { PlanId = Guid.NewGuid() }; store.Save(driftPlan, Subject);
             TaskPlanApproval driftApproval;
             using (var response = await Post(TaskPlanningRoutes.Approve(driftPlan.PlanId), Approval(), "drift-approve"))
-                driftApproval = (await response.Content.ReadFromJsonAsync<TaskPlanApproval>(RelaxKonOSJsonOptions.Default))!;
+                driftApproval = (await response.Content.ReadFromJsonAsync<TaskPlanApproval>(RelaxKonOsJsonOptions.Default))!;
             var originalRelease = domain.Release; domain.Release = originalRelease with { Artifact = originalRelease.Artifact with { Sha256 = new string('c', 64) } };
             using (var response = await Post(TaskPlanningRoutes.StartRun(driftPlan.PlanId), new StartTaskRunRequest(driftApproval.ApprovalId, driftPlan.PlanDigest), "drift-start"))
                 Check(response.StatusCode == HttpStatusCode.Conflict && store.GetApproval(driftApproval.ApprovalId, Subject) is { State: TaskApprovalState.Granted, RunId: null },

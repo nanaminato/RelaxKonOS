@@ -4,7 +4,7 @@ namespace RelaxKonOS.Protocol.Certificates;
 
 public static class CertificateApiRoutes
 {
-    private const string V1 = RelaxKonOSEndpoints.ApiVersionPrefix;
+    private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Certificates = $"/{V1}/certificates";
     public const string RenewalRuns = $"{Certificates}/renewal-runs";
     public const string RenewalRunsPattern = "/renewal-runs";

@@ -32,8 +32,8 @@ internal sealed class LinuxMihomoTunCheckpoint(string root, Guid operationId, Gu
         AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
-    private readonly string directory = Path.Combine(root, "operations", operationId.ToString("N"));
-    internal string SocketPath => Path.Combine(directory, "tun.sock");
+    private readonly string _directory = Path.Combine(root, "operations", operationId.ToString("N"));
+    internal string SocketPath => Path.Combine(_directory, "tun.sock");
 
     internal static Guid BootId() => Guid.Parse(File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim());
 
@@ -57,9 +57,9 @@ internal sealed class LinuxMihomoTunCheckpoint(string root, Guid operationId, Gu
     [DllImport("libc")]
     private static extern int getsockopt(SafeSocketHandle socket, int level, int option, out ulong value, ref uint length);
 
-    private string PathFor(MihomoTunPhase phase) => Path.Combine(directory, $"tun-{(int)phase}.json");
-    private string OwnerPath => Path.Combine(directory, "network-owner.json");
-    private string InitialStopPath => Path.Combine(directory, "initial-service-stop.json");
+    private string PathFor(MihomoTunPhase phase) => Path.Combine(_directory, $"tun-{(int)phase}.json");
+    private string OwnerPath => Path.Combine(_directory, "network-owner.json");
+    private string InitialStopPath => Path.Combine(_directory, "initial-service-stop.json");
 
     internal Task WriteOwnerAsync(MihomoTunEffect owner)
     {
@@ -106,7 +106,7 @@ internal sealed class LinuxMihomoTunCheckpoint(string root, Guid operationId, Gu
         RuntimeSourceStore.RequireNoLinks(path);
         if (Directory.Exists(path)) throw Conflict();
         if (!File.Exists(path)) return null;
-        RuntimeSourceProtection.RequireRootOwned(directory);
+        RuntimeSourceProtection.RequireRootOwned(_directory);
         RuntimeSourceProtection.RequireRootOwned(path);
         if (File.GetUnixFileMode(path) != (UnixFileMode.UserRead | UnixFileMode.UserWrite)
             || new FileInfo(path).Length is <= 0 or > 4096)
@@ -124,7 +124,7 @@ internal sealed class LinuxMihomoTunCheckpoint(string root, Guid operationId, Gu
     private async Task WriteAsync(string path, MihomoTunEffect effect)
     {
         RuntimeSourceStore.RequireNoLinks(path);
-        RuntimeSourceProtection.RequireRootOwned(directory);
+        RuntimeSourceProtection.RequireRootOwned(_directory);
         await using (var file = new FileStream(path, new FileStreamOptions
         {
             Mode = FileMode.CreateNew, Access = FileAccess.Write,
@@ -134,9 +134,9 @@ internal sealed class LinuxMihomoTunCheckpoint(string root, Guid operationId, Gu
             await file.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(effect, CheckpointJson));
             file.Flush(flushToDisk: true);
         }
-        LinuxDirectorySync.Flush(directory);
+        LinuxDirectorySync.Flush(_directory);
         // The archive operation directory may have been created in the same transaction.
-        LinuxDirectorySync.Flush(Path.GetDirectoryName(directory)!);
+        LinuxDirectorySync.Flush(Path.GetDirectoryName(_directory)!);
     }
 
     private void Validate(MihomoTunEffect? previous, MihomoTunEffect current)

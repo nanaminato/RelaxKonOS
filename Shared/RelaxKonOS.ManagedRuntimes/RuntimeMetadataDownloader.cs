@@ -165,23 +165,23 @@ internal static class RuntimeHttpsTransfer
     /// </summary>
     private sealed class TransferClients : IDisposable
     {
-        private readonly IRuntimeDownloadScope source;
-        private readonly RuntimeDownloadProxy? proxy;
-        private HttpClient? direct;
-        private HttpClient? proxied;
+        private readonly IRuntimeDownloadScope _source;
+        private readonly RuntimeDownloadProxy? _proxy;
+        private HttpClient? _direct;
+        private HttpClient? _proxied;
 
         internal TransferClients(IRuntimeDownloadScope source, RuntimeDownloadProxy? proxy)
         {
-            this.source = source;
-            this.proxy = proxy;
+            this._source = source;
+            this._proxy = proxy;
         }
 
-        internal bool Proxied(Uri uri) => proxy is not null && !RuntimeDownloadPolicy.Bypasses(proxy, uri);
+        internal bool Proxied(Uri uri) => _proxy is not null && !RuntimeDownloadPolicy.Bypasses(_proxy, uri);
 
         internal Task<HttpResponseMessage> SendAsync(bool useProxy, HttpRequestMessage request, CancellationToken ct) =>
             (useProxy ? ProxiedClient() : DirectClient()).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
 
-        private HttpClient DirectClient() => direct ??= Create(new SocketsHttpHandler
+        private HttpClient DirectClient() => _direct ??= Create(new SocketsHttpHandler
         {
             AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
             AutomaticDecompression = DecompressionMethods.None,
@@ -189,7 +189,7 @@ internal static class RuntimeHttpsTransfer
             ConnectCallback = async (context, ct) =>
             {
                 var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct);
-                RuntimeNetworkPolicy.RequireAddresses(addresses, context.DnsEndPoint.Port, source.PrivateNetworks);
+                RuntimeNetworkPolicy.RequireAddresses(addresses, context.DnsEndPoint.Port, _source.PrivateNetworks);
                 foreach (var address in addresses)
                 {
                     var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
@@ -214,11 +214,11 @@ internal static class RuntimeHttpsTransfer
         /// </summary>
         private HttpClient ProxiedClient()
         {
-            if (proxied is not null) return proxied;
-            var (address, user, password) = RuntimeDownloadPolicy.Decompose(proxy!);
+            if (_proxied is not null) return _proxied;
+            var (address, user, password) = RuntimeDownloadPolicy.Decompose(_proxy!);
             var webProxy = new WebProxy(address) { BypassProxyOnLocal = false };
             if (user is not null) webProxy.Credentials = new NetworkCredential(user, password);
-            return proxied = Create(new SocketsHttpHandler
+            return _proxied = Create(new SocketsHttpHandler
             {
                 AllowAutoRedirect = false, UseCookies = false, UseProxy = true, Proxy = webProxy,
                 AutomaticDecompression = DecompressionMethods.None,
@@ -231,8 +231,8 @@ internal static class RuntimeHttpsTransfer
 
         public void Dispose()
         {
-            direct?.Dispose();
-            proxied?.Dispose();
+            _direct?.Dispose();
+            _proxied?.Dispose();
         }
     }
 }

@@ -36,20 +36,20 @@ public sealed partial class ComponentDependencyItem : ObservableObject
 /// </summary>
 public sealed partial class ComponentDependencySettingsViewModel : ObservableObject, IDisposable
 {
-    private readonly IAuthSession? session;
-    private readonly IComponentLifecycleClient? lifecycle;
-    private readonly IAppPermissionScope permissions;
-    private readonly CancellationTokenSource lifetime = new();
-    private bool loading;
-    private bool disposed;
+    private readonly IAuthSession? _session;
+    private readonly IComponentLifecycleClient? _lifecycle;
+    private readonly IAppPermissionScope _permissions;
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _loading;
+    private bool _disposed;
 
     public ComponentDependencySettingsViewModel(string applicationId, IAuthSession? session,
         IComponentLifecycleClient? lifecycle, IAppPermissionScope permissions, Action<string> navigate)
     {
         ApplicationId = applicationId;
-        this.session = session;
-        this.lifecycle = lifecycle;
-        this.permissions = permissions;
+        this._session = session;
+        this._lifecycle = lifecycle;
+        this._permissions = permissions;
         Components = (ComponentCatalog.LaunchGate(applicationId)?.ComponentIds ?? [])
             .Select(componentId => new ComponentDependencyItem(componentId, navigate)).ToArray();
     }
@@ -74,18 +74,18 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
     [RelayCommand]
     public async Task RefreshAsync()
     {
-        if (loading || disposed || Components.Count == 0) return;
-        loading = true; IsRefreshing = true;
+        if (_loading || _disposed || Components.Count == 0) return;
+        _loading = true; IsRefreshing = true;
         try
         {
-            if (session?.State != AuthSessionState.Authenticated || session.ServiceId is null || lifecycle is null)
+            if (_session?.State != AuthSessionState.Authenticated || _session.ServiceId is null || _lifecycle is null)
             {
                 Notice = LocalizedStatus.Key("component_center.dependency.unavailable");
                 return;
             }
-            var permission = permissions.GetStatus(AppPermissions.ServerComponentsRead);
+            var permission = _permissions.GetStatus(AppPermissions.ServerComponentsRead);
             if (permission == AppPermissionStatus.Undecided)
-                permission = await permissions.RequestAsync(AppPermissions.ServerComponentsRead, lifetime.Token);
+                permission = await _permissions.RequestAsync(AppPermissions.ServerComponentsRead, _lifetime.Token);
             if (permission != AppPermissionStatus.Granted)
             {
                 Notice = LocalizedStatus.Key("component_center.dependency.no_permission");
@@ -93,14 +93,14 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
                 return;
             }
             // A read that started before a login or host change must not publish the old host's facts.
-            var login = session.CurrentSession;
-            var host = session.ServiceId;
-            bool Current() => !disposed && session.State == AuthSessionState.Authenticated
-                && ReferenceEquals(login, session.CurrentSession) && session.ServiceId == host;
+            var login = _session.CurrentSession;
+            var host = _session.ServiceId;
+            bool Current() => !_disposed && _session.State == AuthSessionState.Authenticated
+                && ReferenceEquals(login, _session.CurrentSession) && _session.ServiceId == host;
             Notice = LocalizedStatus.Literal("");
             foreach (var item in Components)
             {
-                var reading = await ComponentAvailabilityProbe.ReadAsync(lifecycle, item.ComponentId, lifetime.Token);
+                var reading = await ComponentAvailabilityProbe.ReadAsync(_lifecycle, item.ComponentId, _lifetime.Token);
                 if (!Current()) { foreach (var stale in Components) stale.State = ComponentAvailabilityKind.Unknown; return; }
                 item.State = reading.State;
             }
@@ -111,14 +111,14 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
         {
             Notice = LocalizedStatus.Key("component_center.dependency.read_failed");
         }
-        finally { loading = false; IsRefreshing = false; }
+        finally { _loading = false; IsRefreshing = false; }
     }
 
     public void Dispose()
     {
-        if (disposed) return;
-        disposed = true;
-        lifetime.Cancel();
-        lifetime.Dispose();
+        if (_disposed) return;
+        _disposed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
     }
 }

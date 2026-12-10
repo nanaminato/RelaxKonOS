@@ -92,13 +92,13 @@ internal static partial class JointDeploymentAcceptance
         Require(anonymous.StatusCode == System.Net.HttpStatusCode.Unauthorized && (fixture is null || fixture.ReadCount == 0),
             "anonymous Tailscale control reads are rejected before reaching Helper");
         client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Observer);
-        var snapshot = await client.GetFromJsonAsync<TailscaleControlSnapshot>(TailscaleEndpoints.Control, RelaxKonOSJsonOptions.Default);
+        var snapshot = await client.GetFromJsonAsync<TailscaleControlSnapshot>(TailscaleEndpoints.Control, RelaxKonOsJsonOptions.Default);
         Require(fixture is null ? snapshot is { Revision.Length: 64 } : snapshot == TailscaleReadHelper.Snapshot && fixture.ReadCount == 1,
             "the HTTP control route reads through the joint-installed Tailscale executor and production Helper adapter");
         client.DefaultRequestHeaders.Remove("test-user");
         client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
         using var denied = await client.PostAsJsonAsync(TailscaleEndpoints.Operations,
-            new TailscalePrepareRequest(Guid.NewGuid(), snapshot!.Revision, TailscaleAction.Disconnect), RelaxKonOSJsonOptions.Default);
+            new TailscalePrepareRequest(Guid.NewGuid(), snapshot!.Revision, TailscaleAction.Disconnect), RelaxKonOsJsonOptions.Default);
         using var problem = JsonDocument.Parse(await denied.Content.ReadAsStringAsync());
         Require(denied.StatusCode == System.Net.HttpStatusCode.Forbidden
             && problem.RootElement.GetProperty("code").GetString() == "tailscale.elevation_required"
@@ -170,25 +170,25 @@ internal static partial class JointDeploymentAcceptance
                 var request = new RequestCertificateRequest([domain], CertificateChallengeType.DirectHttp01,
                     "acceptance@example.test", true, PublicReachabilityConfirmed: true);
                 client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Observer);
-                using var forbidden = await client.PostAsJsonAsync(CertificateApiRoutes.Request, request, RelaxKonOSJsonOptions.Default, timeout.Token);
+                using var forbidden = await client.PostAsJsonAsync(CertificateApiRoutes.Request, request, RelaxKonOsJsonOptions.Default, timeout.Token);
                 Require(forbidden.StatusCode == System.Net.HttpStatusCode.Forbidden, "signed certificate issuance requires its elevation grant");
                 client.DefaultRequestHeaders.Remove("test-user");
                 client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
-                using var started = await client.PostAsJsonAsync(CertificateApiRoutes.Request, request, RelaxKonOSJsonOptions.Default, timeout.Token);
+                using var started = await client.PostAsJsonAsync(CertificateApiRoutes.Request, request, RelaxKonOsJsonOptions.Default, timeout.Token);
                 started.EnsureSuccessStatusCode();
-                var receipt = (await started.Content.ReadFromJsonAsync<CertificateOperationDto>(RelaxKonOSJsonOptions.Default, timeout.Token))!;
+                var receipt = (await started.Content.ReadFromJsonAsync<CertificateOperationDto>(RelaxKonOsJsonOptions.Default, timeout.Token))!;
                 var status = CertificateApiRoutes.Operations.Replace("{operationId}", receipt.OperationId.ToString("D"));
                 completed = receipt;
                 while (completed.State is CertificateOperationState.Queued or CertificateOperationState.Running)
                 {
                     await Task.Delay(100, timeout.Token);
-                    completed = (await client.GetFromJsonAsync<CertificateOperationDto>(status, RelaxKonOSJsonOptions.Default, timeout.Token))!;
+                    completed = (await client.GetFromJsonAsync<CertificateOperationDto>(status, RelaxKonOsJsonOptions.Default, timeout.Token))!;
                 }
                 Require(completed.State == CertificateOperationState.Succeeded && !ReferenceEquals(execution, AcmeExecution.Shared),
                     $"the certificate management route completes real signed ACME issuance: {completed.ProblemCode}");
-                using var replay = await client.PostAsJsonAsync(CertificateApiRoutes.Request, request, RelaxKonOSJsonOptions.Default, timeout.Token);
+                using var replay = await client.PostAsJsonAsync(CertificateApiRoutes.Request, request, RelaxKonOsJsonOptions.Default, timeout.Token);
                 replay.EnsureSuccessStatusCode();
-                var replayed = await replay.Content.ReadFromJsonAsync<CertificateOperationDto>(RelaxKonOSJsonOptions.Default, timeout.Token);
+                var replayed = await replay.Content.ReadFromJsonAsync<CertificateOperationDto>(RelaxKonOsJsonOptions.Default, timeout.Token);
                 Require(replayed is { State: CertificateOperationState.Succeeded }
                     && replayed.OperationId == completed.OperationId && replayed.CertificateId == completed.CertificateId,
                     "replaying the signed ACME request returns the same successful operation and certificate");
@@ -227,19 +227,19 @@ internal static partial class JointDeploymentAcceptance
                 client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
                 client.DefaultRequestHeaders.Add("Idempotency-Key", "signed-acme-issuance");
                 var status = CertificateApiRoutes.Operations.Replace("{operationId}", completed.OperationId.ToString("D"));
-                var recovered = await client.GetFromJsonAsync<CertificateOperationDto>(status, RelaxKonOSJsonOptions.Default);
+                var recovered = await client.GetFromJsonAsync<CertificateOperationDto>(status, RelaxKonOsJsonOptions.Default);
                 var request = new RequestCertificateRequest(["localhost"], CertificateChallengeType.DirectHttp01,
                     "acceptance@example.test", true, PublicReachabilityConfirmed: true);
-                using var replay = await client.PostAsJsonAsync(CertificateApiRoutes.Request, request, RelaxKonOSJsonOptions.Default);
+                using var replay = await client.PostAsJsonAsync(CertificateApiRoutes.Request, request, RelaxKonOsJsonOptions.Default);
                 replay.EnsureSuccessStatusCode();
-                var replayed = await replay.Content.ReadFromJsonAsync<CertificateOperationDto>(RelaxKonOSJsonOptions.Default);
+                var replayed = await replay.Content.ReadFromJsonAsync<CertificateOperationDto>(RelaxKonOsJsonOptions.Default);
                 Require(recovered is { State: CertificateOperationState.Succeeded }
                     && recovered.OperationId == completed.OperationId && recovered.CertificateId == completed.CertificateId
                     && replayed == recovered,
                     "after restart the production certificate API recovers and replays the original issuance receipt");
                 var certificatePath = CertificateApiRoutes.ById.Replace("{id}", completed.CertificateId!.Value.ToString("D"));
-                var certificate = await client.GetFromJsonAsync<CertificateDto>(certificatePath, RelaxKonOSJsonOptions.Default);
-                var inventory = await client.GetFromJsonAsync<CertificateDto[]>(CertificateApiRoutes.Certificates, RelaxKonOSJsonOptions.Default);
+                var certificate = await client.GetFromJsonAsync<CertificateDto>(certificatePath, RelaxKonOsJsonOptions.Default);
+                var inventory = await client.GetFromJsonAsync<CertificateDto[]>(CertificateApiRoutes.Certificates, RelaxKonOsJsonOptions.Default);
                 Require(certificate is { PrimaryDomain: "localhost", Status: CertificateStatus.Active, Thumbprint.Length: > 0 }
                     && certificate.Id == completed.CertificateId
                     && inventory is [var listed] && listed.Id == certificate.Id && listed.Thumbprint == certificate.Thumbprint,
@@ -429,14 +429,14 @@ internal static partial class JointDeploymentAcceptance
         Require(anonymous.StatusCode == System.Net.HttpStatusCode.Unauthorized && (fixture is null || fixture.Calls == callsBeforeRead),
             $"anonymous firewall reads cannot reach the Helper transport ({anonymous.StatusCode}, calls {callsBeforeRead} to {fixture?.Calls})");
         client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
-        var status = await client.GetFromJsonAsync<FirewallStatusDto>(route, RelaxKonOSJsonOptions.Default);
+        var status = await client.GetFromJsonAsync<FirewallStatusDto>(route, RelaxKonOsJsonOptions.Default);
         Require(status is { IsAvailable: true } && (fixture is null || status.IsEnabled && fixture.Calls == callsBeforeRead + 1),
             "the joint-installed signed Firewall module returns status through the production route and Helper adapter");
         var callsAfterRead = fixture?.Calls;
         using var denied = await client.PutAsJsonAsync("/api/v1.0/firewall/enabled",
-            new UpdateFirewallEnabledRequest(!status!.IsEnabled), RelaxKonOSJsonOptions.Default);
+            new UpdateFirewallEnabledRequest(!status!.IsEnabled), RelaxKonOsJsonOptions.Default);
         denied.EnsureSuccessStatusCode();
-        var result = await denied.Content.ReadFromJsonAsync<FirewallOperationResult>(RelaxKonOSJsonOptions.Default);
+        var result = await denied.Content.ReadFromJsonAsync<FirewallOperationResult>(RelaxKonOsJsonOptions.Default);
         Require(result is { Success: false, ProblemCode: "firewall.elevation_required" }
             && (fixture is null || fixture.Calls == callsAfterRead),
             "the signed Firewall route declines a change without host firewall elevation");

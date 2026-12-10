@@ -36,7 +36,7 @@ public static class HostNetworkEndpoints
                     item.Address.ToString(),
                     item.Address.AddressFamily == AddressFamily.InterNetwork ? "IPv4" : "IPv6"))
                 .DistinctBy(item => (item.Family, item.Address))
-                .OrderBy(item => item.Family)
+                .OrderBy(item => item.Family, StringComparer.Ordinal)
                 .ThenBy(item => item.Address, StringComparer.Ordinal)
                 .ToArray();
         }

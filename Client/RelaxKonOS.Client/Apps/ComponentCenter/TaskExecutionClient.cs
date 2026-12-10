@@ -63,7 +63,7 @@ public sealed class TaskExecutionClient(HttpClient http, IAuthSession session) :
     private readonly Guid? _sessionId = session.CurrentSession?.Id;
     private readonly string? _server = session.ServiceId;
     private readonly string? _baseUrl = session.EffectiveBaseUrl;
-    private static readonly JsonSerializerOptions Json = new(RelaxKonOSJsonOptions.Default)
+    private static readonly JsonSerializerOptions Json = new(RelaxKonOsJsonOptions.Default)
     { PropertyNameCaseInsensitive = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
     public async Task<TaskPlanApproval> ApproveAsync(TaskPlan plan, ApproveTaskPlanRequest request, string key, CancellationToken ct)
@@ -246,7 +246,7 @@ public sealed class TaskExecutionClient(HttpClient http, IAuthSession session) :
     }
     private static void ValidateApproval(TaskPlan plan, TaskPlanApproval approval)
     {
-        var capabilities = plan.Semantics.Steps.SelectMany(step => step.RequiredCapabilities).Distinct().OrderBy(item => item.Capability).ThenBy(item => item.Target).ToArray();
+        var capabilities = plan.Semantics.Steps.SelectMany(step => step.RequiredCapabilities).Distinct().OrderBy(item => item.Capability, StringComparer.Ordinal).ThenBy(item => item.Target, StringComparer.Ordinal).ToArray();
         if (approval is null || approval.ApprovalId == Guid.Empty || approval.PlanId != plan.PlanId || approval.PlanDigest != plan.PlanDigest
             || approval.CanonicalSubject != plan.Semantics.CanonicalSubject || approval.HostId != plan.Semantics.HostId || !Text(approval.SessionIdentity)
             || !Text(approval.PolicyRevision) || !Text(approval.ApproverIdentity) || !Text(approval.AuthenticationMethod)
@@ -256,7 +256,7 @@ public sealed class TaskExecutionClient(HttpClient http, IAuthSession session) :
             || (approval.State == TaskApprovalState.Revoked) != (approval.RevokedAt is not null)
             || approval.StartBefore <= approval.CreatedAt || approval.StartBefore > approval.CreatedAt.AddMinutes(2)
             || approval.RunAuthorizationExpiresAt < approval.StartBefore || approval.RunAuthorizationExpiresAt > approval.CreatedAt.AddMinutes(10)
-            || approval.Capabilities.IsDefault || !approval.Capabilities.OrderBy(item => item.Capability).ThenBy(item => item.Target).SequenceEqual(capabilities)
+            || approval.Capabilities.IsDefault || !approval.Capabilities.OrderBy(item => item.Capability, StringComparer.Ordinal).ThenBy(item => item.Target, StringComparer.Ordinal).SequenceEqual(capabilities)
             || capabilities is not [{ Capability: "SingBoxInstall", Target: "singbox" }]) Invalid();
     }
     private static void ValidateRun(TaskPlan plan, TaskRun run)

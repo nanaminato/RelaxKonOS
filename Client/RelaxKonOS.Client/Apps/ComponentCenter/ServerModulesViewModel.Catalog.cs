@@ -176,8 +176,8 @@ public sealed partial class ServerModulesViewModel
             {
                 if (original.ServiceId != Modules[0].ServiceId) throw new InvalidOperationException("module-server-mismatch");
                 var result = await client.PlanStatusAsync(original.PlanId);
-                if (System.Text.Json.JsonSerializer.Serialize(result.Plan.Target, RelaxKonOSJsonOptions.Default)
-                    != System.Text.Json.JsonSerializer.Serialize(original.Target, RelaxKonOSJsonOptions.Default))
+                if (System.Text.Json.JsonSerializer.Serialize(result.Plan.Target, RelaxKonOsJsonOptions.Default)
+                    != System.Text.Json.JsonSerializer.Serialize(original.Target, RelaxKonOsJsonOptions.Default))
                     throw new InvalidOperationException("module-response-invalid");
                 if (result.Operation is { } recovered)
                 {

@@ -32,8 +32,8 @@ public sealed class RemoteProxyRepository(HttpClient http, IAuthSession session,
     public Task<IReadOnlyList<ProxyLogEntryDto>> ListLogsAsync(int limit = 200, CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<ProxyLogEntryDto>>(HttpMethod.Get, ProxyApiRoutes.Logs + "?limit=" + Math.Clamp(limit, 1, 500), null, cancellationToken);
     public Task<ProxySettingsDto> GetSettingsAsync(CancellationToken cancellationToken = default) => SendAsync<ProxySettingsDto>(HttpMethod.Get, ProxyApiRoutes.Settings, null, cancellationToken);
     public Task UpdateSettingsAsync(UpdateProxySettingsRequest request, CancellationToken cancellationToken = default) => SendNoContentAsync(HttpMethod.Put, ProxyApiRoutes.Settings, request, cancellationToken);
-    private readonly object? login = session.CurrentSession;
-    private readonly string? baseUrl = session.EffectiveBaseUrl;
+    private readonly object? _login = session.CurrentSession;
+    private readonly string? _baseUrl = session.EffectiveBaseUrl;
     public Task<RuntimeResourceSnapshot> GetResourcesAsync(CancellationToken cancellationToken = default) =>
         SendAsync<RuntimeResourceSnapshot>(HttpMethod.Get, RuntimeRoutes.MihomoResources, null, cancellationToken);
     public Task<RuntimeResourceReport> PrepareResourcesAsync(CancellationToken cancellationToken = default) =>
@@ -57,16 +57,16 @@ public sealed class RemoteProxyRepository(HttpClient http, IAuthSession session,
         var tokens = session.Tokens;
         Verify();
         if (tokens is null) throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(baseUrl!), route.TrimStart('/')))
+        using var request = new HttpRequestMessage(method, new Uri(new Uri(_baseUrl!), route.TrimStart('/')))
         {
-            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default),
+            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
         if (idempotent) request.Headers.TryAddWithoutValidation("Idempotency-Key", Guid.NewGuid().ToString("N"));
         using var response = await http.SendAsync(request, cancellationToken);
         Verify();
         if (!response.IsSuccessStatusCode) throw await CreateRequestExceptionAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOSJsonOptions.Default, cancellationToken) ?? throw new ProxyRequestException("proxy.response_empty");
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken) ?? throw new ProxyRequestException("proxy.response_empty");
     }
 
     private async Task SendNoContentAsync(HttpMethod method, string route, object? body, CancellationToken cancellationToken)
@@ -75,9 +75,9 @@ public sealed class RemoteProxyRepository(HttpClient http, IAuthSession session,
         var tokens = session.Tokens;
         Verify();
         if (tokens is null) throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(baseUrl!), route.TrimStart('/')))
+        using var request = new HttpRequestMessage(method, new Uri(new Uri(_baseUrl!), route.TrimStart('/')))
         {
-            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOSJsonOptions.Default),
+            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
         using var response = await http.SendAsync(request, cancellationToken);
@@ -87,8 +87,8 @@ public sealed class RemoteProxyRepository(HttpClient http, IAuthSession session,
 
     private void Verify()
     {
-        if (login is null || baseUrl is null || baseUrl != session.EffectiveBaseUrl
-            || session.State != AuthSessionState.Authenticated || !ReferenceEquals(login, session.CurrentSession))
+        if (_login is null || _baseUrl is null || _baseUrl != session.EffectiveBaseUrl
+            || session.State != AuthSessionState.Authenticated || !ReferenceEquals(_login, session.CurrentSession))
             throw new ProxyRequestException("proxy.session_changed");
     }
 
@@ -99,7 +99,7 @@ public sealed class RemoteProxyRepository(HttpClient http, IAuthSession session,
     {
         try
         {
-            var problem = await response.Content.ReadFromJsonAsync<ProxyProblemResponse>(RelaxKonOSJsonOptions.Default, cancellationToken);
+            var problem = await response.Content.ReadFromJsonAsync<ProxyProblemResponse>(RelaxKonOsJsonOptions.Default, cancellationToken);
             var problemCode = ExtractProblemCode(problem);
             if (problemCode is not null) return new ProxyRequestException(problemCode, (int)response.StatusCode);
         }

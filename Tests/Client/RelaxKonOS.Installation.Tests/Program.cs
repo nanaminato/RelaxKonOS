@@ -182,7 +182,7 @@ static ManagedRuntimeInstallationRequest RuntimePlanBody() => new(true, new Runt
     "mihomo", null, null));
 static HttpResponseMessage Json(HttpStatusCode status, object value) => new(status)
 {
-    Content = JsonContent.Create(value, options: RelaxKonOSJsonOptions.Default)
+    Content = JsonContent.Create(value, options: RelaxKonOsJsonOptions.Default)
 };
 
 using (var http = new HttpClient(new Handler(_ => Json(HttpStatusCode.NotFound, new { problemCode = helperCode }))))
@@ -320,7 +320,7 @@ using (var mihomoHttp = new HttpClient(new Handler(request =>
         && mihomoCalls.Any(c => c.Contains("/installations/Mihomo/Upgrade", StringComparison.OrdinalIgnoreCase))
         && !mihomoCalls.Any(c => c.Contains("sing-box", StringComparison.OrdinalIgnoreCase)),
         "Mihomo observations, plans, ledger and recovery never use sing-box routes");
-    var elevationRequest = System.Text.Json.JsonSerializer.Deserialize<HostElevationRequest>(mihomoElevation, RelaxKonOSJsonOptions.Default);
+    var elevationRequest = System.Text.Json.JsonSerializer.Deserialize<HostElevationRequest>(mihomoElevation, RelaxKonOsJsonOptions.Default);
     Check(elevationRequest is { Capability: HostElevationCapability.MihomoInstall, Target: "mihomo" },
         "Mihomo elevation binds its own capability and exact target");
     var stopped = await mihomoClient.StopRecoveryAsync(runtimePendingId, default);

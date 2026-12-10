@@ -47,7 +47,7 @@ public sealed class WindowsPerformanceSource : ISystemPerformanceSource
 
     private static IReadOnlyList<RawCpuTimes> ReadLogicalCpuTimes()
     {
-        var elementSize = Marshal.SizeOf<SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION>();
+        var elementSize = Marshal.SizeOf<SystemProcessorPerformanceInformation>();
         var size = checked(elementSize * Math.Max(1, Environment.ProcessorCount));
         var buffer = Marshal.AllocHGlobal(size);
         try
@@ -58,7 +58,7 @@ public sealed class WindowsPerformanceSource : ISystemPerformanceSource
             var result = new List<RawCpuTimes>(count);
             for (var i = 0; i < count; i++)
             {
-                var info = Marshal.PtrToStructure<SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION>(buffer + i * elementSize);
+                var info = Marshal.PtrToStructure<SystemProcessorPerformanceInformation>(buffer + i * elementSize);
                 var kernel = Math.Max(0, info.KernelTime);
                 var user = Math.Max(0, info.UserTime);
                 var idle = Math.Max(0, info.IdleTime);
@@ -72,7 +72,7 @@ public sealed class WindowsPerformanceSource : ISystemPerformanceSource
 
     private static RawMemory ReadMemory()
     {
-        var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+        var status = new Memorystatusex { dwLength = (uint)Marshal.SizeOf<Memorystatusex>() };
         if (!NativeMethods.GlobalMemoryStatusEx(ref status)) return new RawMemory(0, 0, null, null, null, null);
         var total = ToLong(status.ullTotalPhys);
         var available = ToLong(status.ullAvailPhys);
@@ -144,13 +144,13 @@ public sealed class WindowsPerformanceSource : ISystemPerformanceSource
                         try
                         {
                             if (!NativeMethods.DeviceIoControlRaw(handle, NativeMethods.IoctlVolumeGetDiskExtents, IntPtr.Zero, 0,
-                                    buffer, bufferSize, out var returned, IntPtr.Zero) || returned < Marshal.SizeOf<VOLUME_DISK_EXTENTS_HEADER>()) continue;
-                            var header = Marshal.PtrToStructure<VOLUME_DISK_EXTENTS_HEADER>(buffer);
-                            var offset = Marshal.SizeOf<VOLUME_DISK_EXTENTS_HEADER>();
-                            var extentSize = Marshal.SizeOf<DISK_EXTENT>();
+                                    buffer, bufferSize, out var returned, IntPtr.Zero) || returned < Marshal.SizeOf<VolumeDiskExtentsHeader>()) continue;
+                            var header = Marshal.PtrToStructure<VolumeDiskExtentsHeader>(buffer);
+                            var offset = Marshal.SizeOf<VolumeDiskExtentsHeader>();
+                            var extentSize = Marshal.SizeOf<DiskExtent>();
                             for (var index = 0; index < header.NumberOfDiskExtents && offset + extentSize <= returned; index++, offset += extentSize)
                             {
-                                var extent = Marshal.PtrToStructure<DISK_EXTENT>(buffer + offset);
+                                var extent = Marshal.PtrToStructure<DiskExtent>(buffer + offset);
                                 if (!result.TryGetValue((int)extent.DiskNumber, out var filesystemIds))
                                     result[(int)extent.DiskNumber] = filesystemIds = [];
                                 var id = FilesystemId(drive);
@@ -183,7 +183,7 @@ public sealed class WindowsPerformanceSource : ISystemPerformanceSource
             try
             {
                 if (!NativeMethods.DeviceIoControl(handle, NativeMethods.IoctlDiskPerformance, IntPtr.Zero, 0,
-                        out DISK_PERFORMANCE performance, Marshal.SizeOf<DISK_PERFORMANCE>(), out _, IntPtr.Zero)) continue;
+                        out DiskPerformance performance, Marshal.SizeOf<DiskPerformance>(), out _, IntPtr.Zero)) continue;
                 // Disk performance time values are 100-nanosecond intervals. QueryTime includes the cumulative
                 // wall-clock sample point; IdleTime lets the sampler derive activity without a per-request baseline.
                 var queryMilliseconds = ToMilliseconds(performance.QueryTime);
@@ -244,7 +244,7 @@ public sealed class WindowsPerformanceSource : ISystemPerformanceSource
 
     private static string FilesystemId(DriveInfo drive) => $"fs:{drive.RootDirectory.FullName}";
     private static string NetworkId(NetworkInterface network) => $"windows-net:{network.Id}";
-    private static long ToLong(FILETIME value) => ((long)value.dwHighDateTime << 32) | value.dwLowDateTime;
+    private static long ToLong(Filetime value) => ((long)value.dwHighDateTime << 32) | value.dwLowDateTime;
     private static long ToLong(ulong value) => value > long.MaxValue ? long.MaxValue : (long)value;
     private static long ToMilliseconds(long hundredNanoseconds) => Math.Max(0, hundredNanoseconds / TimeSpan.TicksPerMillisecond);
 
@@ -261,11 +261,11 @@ public sealed class WindowsPerformanceSource : ISystemPerformanceSource
 
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool GetSystemTimes(out FILETIME idleTime, out FILETIME kernelTime, out FILETIME userTime);
+        public static extern bool GetSystemTimes(out Filetime idleTime, out Filetime kernelTime, out Filetime userTime);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+        public static extern bool GlobalMemoryStatusEx(ref Memorystatusex lpBuffer);
 
         [DllImport("ntdll.dll")]
         public static extern int NtQuerySystemInformation(int systemInformationClass, IntPtr systemInformation, int systemInformationLength, out int returnLength);
@@ -277,7 +277,7 @@ public sealed class WindowsPerformanceSource : ISystemPerformanceSource
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool DeviceIoControl(IntPtr device, uint ioControlCode, IntPtr inBuffer, uint inBufferSize,
-            out DISK_PERFORMANCE outBuffer, int outBufferSize, out uint bytesReturned, IntPtr overlapped);
+            out DiskPerformance outBuffer, int outBufferSize, out uint bytesReturned, IntPtr overlapped);
 
         [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -290,10 +290,10 @@ public sealed class WindowsPerformanceSource : ISystemPerformanceSource
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct FILETIME { public uint dwLowDateTime; public uint dwHighDateTime; }
+    private struct Filetime { public uint dwLowDateTime; public uint dwHighDateTime; }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct MEMORYSTATUSEX
+    private struct Memorystatusex
     {
         public uint dwLength;
         public uint dwMemoryLoad;
@@ -307,7 +307,7 @@ public sealed class WindowsPerformanceSource : ISystemPerformanceSource
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION
+    private struct SystemProcessorPerformanceInformation
     {
         public long IdleTime;
         public long KernelTime;
@@ -318,7 +318,7 @@ public sealed class WindowsPerformanceSource : ISystemPerformanceSource
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct DISK_PERFORMANCE
+    private struct DiskPerformance
     {
         public long BytesRead;
         public long BytesWritten;
@@ -335,8 +335,8 @@ public sealed class WindowsPerformanceSource : ISystemPerformanceSource
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct VOLUME_DISK_EXTENTS_HEADER { public uint NumberOfDiskExtents; public uint Reserved; }
+    private struct VolumeDiskExtentsHeader { public uint NumberOfDiskExtents; public uint Reserved; }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct DISK_EXTENT { public uint DiskNumber; public long StartingOffset; public long ExtentLength; }
+    private struct DiskExtent { public uint DiskNumber; public long StartingOffset; public long ExtentLength; }
 }

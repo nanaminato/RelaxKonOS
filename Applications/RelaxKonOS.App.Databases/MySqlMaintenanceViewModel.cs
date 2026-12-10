@@ -10,14 +10,14 @@ public sealed partial class MySqlViewModel
 {
     public InstallationTaskViewModel? MaintenanceInstallation { get; set; }
     public Func<MySqlMaintenanceCommand?, Task<bool>>? ConfirmMaintenanceAsync { get; set; }
-    [ObservableProperty] private MySqlBackup? selectedBackup;
-    [ObservableProperty] private string deleteConfirmation = "";
+    [ObservableProperty] private MySqlBackup? _selectedBackup;
+    [ObservableProperty] private string _deleteConfirmation = "";
 
     public string VersionLabel => "MySQL " + (State?.Version ?? "8.4") + " LTS";
     public IReadOnlyList<MySqlBackup> MaintenanceBackups => State is { } state
         ? (state.Backups ?? []).Where(backup => backup.Version == state.Version).ToArray() : [];
     public string DeleteInstanceId => State?.InstanceId?.ToString("N") ?? "";
-    private bool MaintenanceReady => !invalid && !Busy && CanManage && submission is null && !Installation.IsActive
+    private bool MaintenanceReady => !_invalid && !Busy && CanManage && _submission is null && !Installation.IsActive
         && AccountInstallation?.IsActive != true && AdministratorInstallation?.IsActive != true && RemoteInstallation?.IsActive != true
         && MaintenanceInstallation is { IsActive: false }
         && State is { Supported: true, PendingOperationId: null, InstanceId: not null, Version: not null, RemoteAccess: null };
@@ -49,9 +49,9 @@ public sealed partial class MySqlViewModel
         Busy = true;
         try
         {
-            if (ConfirmMaintenanceAsync is null || !await ConfirmMaintenanceAsync(command) || invalid || !connection.IsCurrent) return;
-            submission = new MySqlRequest(true, MySqlAction.Maintain, state.Revision, Maintenance: command);
-            submissionTask = MaintenanceInstallation;
+            if (ConfirmMaintenanceAsync is null || !await ConfirmMaintenanceAsync(command) || _invalid || !connection.IsCurrent) return;
+            _submission = new MySqlRequest(true, MySqlAction.Maintain, state.Revision, Maintenance: command);
+            _submissionTask = MaintenanceInstallation;
             await SendAsync();
         }
         finally { Busy = false; }
