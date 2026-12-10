@@ -16,11 +16,11 @@
         </Style>
         <Style Selector="Button.desktop-shortcut:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource DesktopIconHoverBrush}" />
-            <Setter Property="BorderBrush" Value="#70FFFFFF" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}" />
         </Style>
         <Style Selector="Button.desktop-shortcut.selected /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource DesktopIconSelectedBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource DesktopIconSelectedBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
             <Setter Property="BorderThickness" Value="1" />
         </Style>
         <Style Selector="TextBlock.desktop-label">

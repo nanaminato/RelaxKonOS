@@ -26,11 +26,11 @@
   <Style Selector="Button.desktop-shortcut:focus-visible"><Setter Property="BorderThickness" Value="1" /></Style>
   <Style Selector="Button.desktop-shortcut:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource DesktopIconHoverBrush}" />
-    <Setter Property="BorderBrush" Value="#70FFFFFF" /><Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}" /><Setter Property="BorderThickness" Value="1" />
   </Style>
   <Style Selector="Button.desktop-shortcut.selected /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource DesktopIconSelectedBrush}" />
-    <Setter Property="BorderBrush" Value="#A0FFFFFF" /><Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" /><Setter Property="BorderThickness" Value="1" />
   </Style>
   <Style Selector="Button.primary"><Setter Property="Background" Value="{DynamicResource AccentBrush}" /><Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}" /><Setter Property="MinHeight" Value="{DynamicResource MinimumHitTarget}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
   <Style Selector="Button.primary:pointerover"><Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" /></Style><Style Selector="Button.primary:pressed"><Setter Property="Background" Value="{DynamicResource AccentPressedBrush}" /></Style>

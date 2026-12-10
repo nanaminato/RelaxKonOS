@@ -199,7 +199,7 @@ internal static class SshFileBrowserLayoutChecks
             Check(fixture[2].CutOpacity < 1 && fixture[0].CutOpacity == 1, "SSH cut items did not fade individually.");
             var session = (SshDesktopSession)typeof(SshFileBrowserView).GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(view)!;
             var sibling = CreateView(session);
-            var clipboardProperty = typeof(SshFileBrowserView).GetProperty("_clipboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var clipboardProperty = typeof(SshFileBrowserView).GetProperty("Clipboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
             Check(ReferenceEquals(clipboardProperty.GetValue(view), clipboardProperty.GetValue(sibling)),
                 "SSH windows in one session do not share the file clipboard.");
             var isolated = CreateView(new SshDesktopSession(null!, new RelaxKonOS.Client.Services.ShellSettings(null!)));

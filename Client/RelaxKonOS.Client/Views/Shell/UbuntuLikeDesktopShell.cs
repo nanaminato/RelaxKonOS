@@ -113,23 +113,24 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             Height = 32,
             BorderThickness = new Thickness(0, 0, 0, 1),
         };
-        bar.Background = Brush.Parse("#1D1D1D");
+        ThemeResources.Bind(bar, Border.BackgroundProperty, "TaskbarBackgroundBrush");
         ThemeResources.Bind(bar, Border.BorderBrushProperty, "BorderSubtleBrush");
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*") };
         var activities = new Button
         {
             Content = LocalizedText.Get("shell.launcher.activities", "Activities"),
             Command = vm.ToggleStartCommand, Height = 30, Padding = new Thickness(14, 0),
-            Foreground = Brushes.White, Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
+            Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
         };
+        ThemeResources.Bind(activities, Button.ForegroundProperty, "TaskbarForegroundBrush");
         layout.Children.Add(activities);
 
         var clock = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         var date = new TextBlock { FontSize = 14 };
-        date.Foreground = Brushes.White;
+        ThemeResources.Bind(date, TextBlock.ForegroundProperty, "TaskbarForegroundBrush");
         date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.DateText)));
         var time = new TextBlock { FontSize = 14, FontWeight = FontWeight.SemiBold };
-        time.Foreground = Brushes.White;
+        ThemeResources.Bind(time, TextBlock.ForegroundProperty, "TaskbarForegroundBrush");
         time.Bind(TextBlock.TextProperty, new Binding(nameof(vm.Clock)));
         clock.Children.Add(date);
         clock.Children.Add(time);
@@ -153,7 +154,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             Width = 60,
             BorderThickness = new Thickness(0, 0, 1, 0),
         };
-        dock.Background = Brush.Parse("#E62B2025");
+        ThemeResources.Bind(dock, Border.BackgroundProperty, "TaskbarBackgroundBrush");
         ThemeResources.Bind(dock, Border.BorderBrushProperty, "BorderSubtleBrush");
         var actions = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto") };
         actions.Children.Add(UbuntuDockButton("explorer", LocalizedText.Get("shell.launcher.files", "Files"), vm.OpenFileExplorerCommand));
@@ -229,12 +230,14 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         icon.VerticalAlignment = VerticalAlignment.Center;
         var content = new Grid();
         content.Children.Add(icon);
-        content.Children.Add(new Border
+        var runningIndicator = new Border
         {
             Width = 3, Height = 16, CornerRadius = new CornerRadius(2),
-            Background = Brush.Parse("#E95420"), HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
-        });
+        };
+        ThemeResources.Bind(runningIndicator, Border.BackgroundProperty, "AccentBrush");
+        content.Children.Add(runningIndicator);
         var button = new Button
         {
             Content = content,
@@ -290,7 +293,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        glyphText.Foreground = Brushes.White;
+        ThemeResources.Bind(glyphText, TextBlock.ForegroundProperty, "TaskbarForegroundBrush");
         var button = new Button
         {
             Content = glyphText,
@@ -308,8 +311,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
     private static Button UbuntuPowerButton(System.Windows.Input.ICommand command)
     {
         var button = UbuntuTopButton(string.Empty, LocalizedText.Get("shell.launcher.power", "Power"), command);
-        button.Resources["UbuntuPanelForegroundBrush"] = Brushes.White;
-        button.Content = ShellIconFactory.Power("UbuntuPanelForegroundBrush", 18);
+        button.Content = ShellIconFactory.Power("TaskbarForegroundBrush", 18);
         return button;
     }
 
