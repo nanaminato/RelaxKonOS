@@ -6,8 +6,8 @@ namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 /// <summary>Detail routes share one editor and its existing persistence lifecycle.</summary>
 public abstract class PersonalizationDetailPageViewModel : SettingsPageViewModel
 {
-    protected PersonalizationDetailPageViewModel(ShellSettings settings, PersonalizationPageViewModel editor) : base(settings, null) => Editor = editor;
-    public PersonalizationPageViewModel Editor { get; }
+    protected PersonalizationDetailPageViewModel(ShellSettings settings, PersonalizationPageViewModel parent) : base(settings, null) => Editor = parent.Editor;
+    public ISettingsPersonalizationEditor Editor { get; }
 }
 public sealed class PersonalizationColorsPageViewModel(ShellSettings settings, PersonalizationPageViewModel editor) : PersonalizationDetailPageViewModel(settings, editor), IPersonalizationColorsPage
 {

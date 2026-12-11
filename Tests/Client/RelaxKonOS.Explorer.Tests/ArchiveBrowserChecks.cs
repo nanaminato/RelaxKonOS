@@ -1,8 +1,9 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using RelaxKonOS.App.Explorer;
 using RelaxKonOS.Client.Apps.Explorer;
-using RelaxKonOS.Client.Apps.Explorer.Views;
+using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Protocol.Files;
 
 public static class ArchiveBrowserChecks
@@ -10,7 +11,8 @@ public static class ArchiveBrowserChecks
     public static async Task RunAsync(Action<bool, string> check)
     {
         var fake = new ArchiveClientFake();
-        using var view = new ArchiveBrowserView(fake, "/private/test.7z");
+        using var source = new ExplorerArchiveSource(fake, "/private/test.7z", (_, _) => Task.FromResult<string?>(null));
+        using var view = new ArchiveBrowserView(source, "/private/test.7z", key => LocalizedText.Get(key));
         await view.LoadAsync();
         var root = (Grid)view.Content!;
         var panes = (Grid)root.Children[1];
@@ -31,15 +33,17 @@ public static class ArchiveBrowserChecks
         list.SelectedItem = list.Items.Cast<object>().Single(item => item.ToString()!.Contains("app.exe"));
         check(fake.Reads.Count == 1, "Unsupported archive members are never executed or fetched for preview");
         var encrypted = new EncryptedClientFake();
-        using var lockedView = new ArchiveBrowserView(encrypted, "/locked.7z");
         var prompts = new List<bool>();
-        lockedView.RequestPasswordAsync = (invalid, _) => { prompts.Add(invalid); return Task.FromResult<string?>(invalid ? "correct" : "wrong"); };
+        using var encryptedSource = new ExplorerArchiveSource(encrypted, "/locked.7z",
+            (invalid, _) => { prompts.Add(invalid); return Task.FromResult<string?>(invalid ? "correct" : "wrong"); });
+        using var lockedView = new ArchiveBrowserView(encryptedSource, "/locked.7z", key => LocalizedText.Get(key));
         await lockedView.LoadAsync();
         check(prompts.SequenceEqual(new[] { false, true }) && encrypted.Attempts.SequenceEqual(new string?[] { null, "wrong", "correct" }),
             "Archive browser prompts and retries incorrect passwords");
         lockedView.Dispose();
-        using var cancelledView = new ArchiveBrowserView(new EncryptedClientFake(), "/locked.7z");
-        cancelledView.RequestPasswordAsync = (_, _) => Task.FromResult<string?>(null);
+        using var cancelledSource = new ExplorerArchiveSource(new EncryptedClientFake(), "/locked.7z",
+            (_, _) => Task.FromResult<string?>(null));
+        using var cancelledView = new ArchiveBrowserView(cancelledSource, "/locked.7z", key => LocalizedText.Get(key));
         await cancelledView.LoadAsync();
         var cancelledPanes = (Grid)((Grid)cancelledView.Content!).Children[1];
         check(((ListBox)cancelledPanes.Children[0]).Items.Count == 0 && ((ContentControl)cancelledPanes.Children[1]).Content is TextBlock,

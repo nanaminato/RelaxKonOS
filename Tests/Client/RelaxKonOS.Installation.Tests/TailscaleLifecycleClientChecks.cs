@@ -1,3 +1,4 @@
+using RelaxKonOS.App.ComponentCenter;
 using RelaxKonOS.AppSDK;
 using System.Net;
 using System.Net.Http.Json;
@@ -23,7 +24,7 @@ internal static class TailscaleLifecycleClientChecks
         using var runtime = new ProxyServerRuntimeViewModel(DispatchProxy.Create<IRuntimeCatalogClient, ReattachmentRuntime>())
         { CanRead = true, CanManage = true };
         var lifecycle = new NativeLifecycle();
-        using var model = new ComponentCenterViewModel(runtime, new(), "host", Guid.NewGuid(), lifecycle: lifecycle, hostPlatform: "windows");
+        using var model = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "host", Guid.NewGuid(), lifecycle: lifecycle, hostPlatform: "windows");
         var sent = new List<TailscaleInstallationRequest>();
         using var http = new HttpClient(new Handler(message =>
         {

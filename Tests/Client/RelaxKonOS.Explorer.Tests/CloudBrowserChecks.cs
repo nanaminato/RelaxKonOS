@@ -1,4 +1,6 @@
 using RelaxKonOS.Client.Apps.Explorer.Models;
+using RelaxKonOS.App.Explorer;
+using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Protocol.Files;
 
 /// <summary>
@@ -24,10 +26,10 @@ internal static class CloudBrowserChecks
               && CloudProtocolText.Name("minio") == "minio",
             "A known cloud provider is named in the current language and an unknown one keeps its identifier");
 
-        var folder = new CloudEntryRow(new("ref-1", "Photos", true, 4096, null));
+        var folder = new CloudEntryRow(new("ref-1", "Photos", true, 4096, null), key => LocalizedText.Get(key), FileTransferMetrics.FormatBytes);
         var file = new CloudEntryRow(new("ref-2", "report.pdf", false, 3 * 1024 * 1024,
-            new DateTimeOffset(2026, 11, 12, 10, 30, 0, TimeSpan.Zero)));
-        var unknownSize = new CloudEntryRow(new("ref-3", "blob", false, null, null));
+            new DateTimeOffset(2026, 11, 12, 10, 30, 0, TimeSpan.Zero)), key => LocalizedText.Get(key), FileTransferMetrics.FormatBytes);
+        var unknownSize = new CloudEntryRow(new("ref-3", "blob", false, null, null), key => LocalizedText.Get(key), FileTransferMetrics.FormatBytes);
         check(folder.SizeText.Length == 0 && folder.EntryType == FileSystemEntryType.Directory,
             "A cloud folder states no size");
         check(file.SizeText == "3 MB" && file.EntryType == FileSystemEntryType.File
@@ -36,8 +38,8 @@ internal static class CloudBrowserChecks
         check(unknownSize.SizeText.Length == 0 && unknownSize.ModifiedText.Length == 0,
             "An object that reports neither size nor time prints neither");
 
-        var account = new CloudAccountRow(new(Guid.NewGuid(), "Personal", "baidu-netdisk", true));
-        var readonlyAccount = new CloudAccountRow(new(Guid.NewGuid(), "Archive", "s3", false));
+        var account = new CloudAccountRow(new(Guid.NewGuid(), "Personal", "baidu-netdisk", true), CloudProtocolText.Name, key => LocalizedText.Get(key));
+        var readonlyAccount = new CloudAccountRow(new(Guid.NewGuid(), "Archive", "s3", false), CloudProtocolText.Name, key => LocalizedText.Get(key));
         check(account.CanWrite && account.AccessText != readonlyAccount.AccessText,
             "An account row states the provider and the write access it was granted");
         check(account.KindText == CloudProtocolText.Name("baidu-netdisk"),

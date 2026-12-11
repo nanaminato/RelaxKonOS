@@ -3,6 +3,7 @@ using RelaxKonOS.UI.FileBrowser;
 // StatusbarViewModel（BSD-3），合并为单一 VM 适配 RelaxKonOS DI 约定（去 ServiceLocator/EventAggregator）。
 // Copyright (c) 2020, Rubal Walia. 原始许可见 LICENSE-jaya.txt 与 THIRD_PARTY_NOTICES.md。
 using RelaxKonOS.Client.Services;
+using RelaxKonOS.AppSDK;
 using System.Collections.ObjectModel;
 using System.IO.Enumeration;
 using Avalonia.Controls;
@@ -55,12 +56,15 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         ExplorerPickerOptions? pickerOptions = null,
         Action<IReadOnlyList<string>>? selectPaths = null,
         IRemoteFileClipboard? fileClipboard = null,
-        IUsageMemoryScope? usageMemory = null, string memoryPurpose = "", string? initialDirectory = null)
+        IUsageMemoryScope? usageMemory = null, string memoryPurpose = "", string? initialDirectory = null,
+        IExplorerTabs? windowTabs = null)
     {
         _client = client;
         _fileClipboard = fileClipboard ?? new RemoteFileClipboard();
         _fileClipboard.Changed += FileClipboard_Changed;
         _pickerOptions = pickerOptions;
+        _windowTabs = pickerOptions is null ? windowTabs : null;
+        Tabs = _windowTabs?.Items ?? [];
         _selectPaths = selectPaths is null ? null : paths =>
         {
             if (usageMemory is not null && !usageMemory.IsCurrent) return;
@@ -82,10 +86,9 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         PickerEntryName = pickerOptions?.DefaultFileName ?? string.Empty;
         UpdateCutEntryPaths();
         _pickerInitialized = true;
-        if (!IsPickerMode)
+        if (_windowTabs is not null)
         {
-            ActiveTab = new ExplorerTab();
-            Tabs.Add(ActiveTab);
+            ActiveTab = _windowTabs.Open(null, null);
         }
     }
 

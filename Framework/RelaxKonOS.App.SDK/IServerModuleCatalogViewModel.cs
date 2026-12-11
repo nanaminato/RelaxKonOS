@@ -79,6 +79,7 @@ public interface IServerModuleCatalogViewModel
 
 public interface IServerModuleFilterChoice
 {
+    ServerModuleFilter Filter { get; }
     string Label { get; }
 }
 

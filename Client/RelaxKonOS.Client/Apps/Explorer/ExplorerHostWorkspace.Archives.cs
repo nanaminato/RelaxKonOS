@@ -4,7 +4,6 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using RelaxKonOS.AppSDK;
-using RelaxKonOS.Client.Apps.Explorer.Views;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Protocol.Files;
@@ -18,12 +17,24 @@ namespace RelaxKonOS.Client.Apps.Explorer;
 
 internal sealed partial class ExplorerHostWorkspace
 {
-    private static void OpenArchiveWindow(AppContext context, IArchiveClient client, string path, string name)
+    private static void OpenArchiveWindow(AppContext context, IArchiveClient client, string path, string name,
+        Func<IExplorerArchiveSource, string, IExplorerArchiveView> createView)
     {
         var session = (IAuthSession)context.Services.GetService(typeof(IAuthSession))!;
-        var view = new ArchiveBrowserView(client, path);
-        var window = context.ShowWindow(name, view, bounds: new Rect(120, 90, 960, 640), iconGlyph: "📦");
-        view.RequestPasswordAsync = (invalid, ct) => RequestArchivePasswordAsync(context, null, invalid, ct);
+        var source = new ExplorerArchiveSource(client, path,
+            (invalid, ct) => RequestArchivePasswordAsync(context, null, invalid, ct));
+        var view = createView(source, path);
+        ManagedWindow window;
+        try
+        {
+            window = context.ShowWindow(name, view.Content, bounds: new Rect(120, 90, 960, 640), iconGlyph: "📦");
+        }
+        catch
+        {
+            view.Dispose();
+            source.Dispose();
+            throw;
+        }
         void SessionChanged(object? sender, AuthSessionStateChangedEventArgs args) =>
             Dispatcher.UIThread.Post(() => context.WindowManager.Close(window));
         session.StateChanged += SessionChanged;
@@ -34,6 +45,7 @@ internal sealed partial class ExplorerHostWorkspace
             session.StateChanged -= SessionChanged;
             context.WindowManager.WindowClosed -= closed;
             view.Dispose();
+            source.Dispose();
         };
         context.WindowManager.WindowClosed += closed;
         _ = view.LoadAsync();

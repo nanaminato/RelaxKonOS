@@ -6,15 +6,16 @@ namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 
 public sealed class AccessibilityPageViewModel : SettingsPageViewModel
 {
-    public AccessibilityPageViewModel(ShellSettings settings, DesktopDevicePreferences preferences) : base(settings, null)
+    public AccessibilityPageViewModel(ShellSettings settings, DesktopDevicePreferences preferences, ISettingsPageContentFactory pages)
+        : base(settings, null)
     {
-        Content = new AccessibilityPageContent(preferences, T);
+        Content = pages.CreateAccessibility(preferences, T);
     }
 
     public override string Route => "accessibility";
     public override string DisplayNameKey => "settings.page.accessibility";
     public override string DisplayName => "Accessibility";
-    public AccessibilityPageContent Content { get; }
+    public ISettingsDevicePageContent Content { get; }
     public override object Presentation => Content;
 
     protected override void OnLanguageChanged(object? sender, SystemLanguageChangedEventArgs e)
@@ -28,16 +29,16 @@ public sealed class AccessibilityPageViewModel : SettingsPageViewModel
 
 public sealed class DailySettingsPageViewModel : SettingsPageViewModel
 {
-    public DailySettingsPageViewModel(ShellSettings settings, DesktopDevicePreferences preferences,
+    public DailySettingsPageViewModel(ShellSettings settings, DesktopDevicePreferences preferences, ISettingsPageContentFactory pages,
         DesktopDevicePreferences? sshPreferences = null) : base(settings, null)
     {
-        Content = new DailySettingsPageContent(preferences, sshPreferences, T);
+        Content = pages.CreateDailySettings(preferences, sshPreferences, T);
     }
 
     public override string Route => "system/preferences";
     public override string DisplayNameKey => "settings.page.daily";
     public override string DisplayName => "Notifications and startup";
-    public DailySettingsPageContent Content { get; }
+    public ISettingsDevicePageContent Content { get; }
     public override object Presentation => Content;
 
     protected override void OnLanguageChanged(object? sender, SystemLanguageChangedEventArgs e)

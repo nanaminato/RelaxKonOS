@@ -7,10 +7,10 @@ namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 
 public sealed class ApplicationDetailPageViewModel : SettingsPageViewModel, IApplicationDetailPage
 {
-    public ApplicationDetailPageViewModel(ShellSettings settings, AppsPageViewModel editor) : base(settings, null)
+    public ApplicationDetailPageViewModel(ShellSettings settings, ISettingsInstalledAppsEditor editor) : base(settings, null)
     { Editor = editor; editor.PropertyChanged += OnEditorChanged; }
     IAppsPage IApplicationDetailPage.Editor => Editor;
-    public AppsPageViewModel Editor { get; }
+    public ISettingsInstalledAppsEditor Editor { get; }
     public override string Route => "apps/detail";
     public override string DisplayNameKey => "settings.app_information";
     public override string DisplayName => "Application information";
@@ -22,15 +22,15 @@ public sealed class ApplicationDetailPageViewModel : SettingsPageViewModel, IApp
 
 public sealed class ApplicationPermissionsPageViewModel : SettingsPageViewModel
 {
-    private AppPermissionDialogViewModel? _editor;
-    public ApplicationPermissionsPageViewModel(ShellSettings settings, AppsPageViewModel apps) : base(settings, null) => Apps = apps;
-    public AppsPageViewModel Apps { get; }
+    private ISettingsAppPermissionEditor? _editor;
+    public ApplicationPermissionsPageViewModel(ShellSettings settings, ISettingsInstalledAppsEditor apps) : base(settings, null) => Apps = apps;
+    public ISettingsInstalledAppsEditor Apps { get; }
     public override string Route => "apps/permissions";
     public override string DisplayNameKey => "settings.app_permissions";
     public override string DisplayName => "Application permissions";
-    public AppPermissionDialogViewModel? Editor => _editor;
+    public ISettingsAppPermissionEditor? Editor => _editor;
     public override object? Presentation => Editor;
-    public Func<ApplicationInfo, Action<bool>, AppPermissionDialogViewModel>? CreateEditor { get; set; }
+    public Func<ApplicationInfo, Action<bool>, ISettingsAppPermissionEditor>? CreateEditor { get; set; }
     public Action? ReturnToApplication { get; set; }
     public void Open()
     {

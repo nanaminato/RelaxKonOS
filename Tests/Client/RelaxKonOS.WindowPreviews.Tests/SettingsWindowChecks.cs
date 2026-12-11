@@ -189,7 +189,8 @@ internal static class SettingsWindowChecks
         var registry = new DefaultAppRegistry();
         var preferenceService = new SettingsWindowPreferences();
         using var editor = new WorkspacePreferencesEditor(preferenceService, session, registry);
-        using var model = new SettingsViewModel(settings, preferenceService, session, new RelaxKonOS.App.Settings.SettingsNavigationState(), editor, apps,
+        using var model = new SettingsViewModel(settings, preferenceService, session, new RelaxKonOS.App.Settings.SettingsNavigationState(),
+            new SettingsPackagePresentation(), editor, apps,
             DispatchProxy.Create<IRelaxKonOsClient, UnusedPreviewServices>(),
             DispatchProxy.Create<ITaskManagerClient, UnusedPreviewServices>(), registry, developer, null,
             DispatchProxy.Create<IBrowserData, UnusedPreviewServices>(), inspector, localization);
@@ -244,7 +245,7 @@ internal static class SettingsWindowChecks
 
             auth.State = AuthSessionState.Authenticated;
             model.OpenPageCommand.Execute("personalization/colors"); Pump();
-            var colors = model.Pages.OfType<PersonalizationPageViewModel>().Single();
+            var colors = model.Pages.OfType<PersonalizationPageViewModel>().Single().Editor;
             var source = new PreferencesEditSource("relaxkonos.settings", "personalization/colors");
             colors.Theme = colors.Theme == RelaxKonOS.Protocol.Desktop.ThemeKind.Dark
                 ? RelaxKonOS.Protocol.Desktop.ThemeKind.Light : RelaxKonOS.Protocol.Desktop.ThemeKind.Dark;
@@ -471,12 +472,15 @@ internal static class SettingsWindowChecks
                     input.Text == ".custom-fixture" && input.ItemsSource!.Cast<string>().Contains(".custom-fixture")),
                 "The default apps page lost the persisted custom extension or its autocomplete entry.");
             defaultAppsPage.SetMappings(originalMappings);
-            var appsEditor = model.Pages.OfType<AppsPageViewModel>().Single();
+            var appsEditor = model.Pages.OfType<AppsPageViewModel>().Single().Editor;
             var permissionPage = model.Pages.OfType<ApplicationPermissionsPageViewModel>().Single();
             var permissionStore = DispatchProxy.Create<IAppPermissionManager, BreadcrumbPermissions>();
-            permissionPage.CreateEditor = (app, complete) => new AppPermissionDialogViewModel(app, permissionStore, localization, complete);
-            var firstApp = appsEditor.RegisteredApps.Single(entry => entry.Id.Value == "relaxkonos.taskmanager").App;
-            var secondApp = appsEditor.RegisteredApps.Single(entry => entry.Id.Value == "relaxkonos.breadcrumb-test").App;
+            var presentation = new SettingsPackagePresentation();
+            permissionPage.CreateEditor = (app, complete) =>
+                SettingsAppPermissionEditor.Create(app, permissionStore, localization, presentation, complete);
+            AppPermissionEditor PermissionEditor() => (AppPermissionEditor)permissionPage.Editor!;
+            var firstApp = appsEditor.RegisteredApps.Single(entry => entry.App.Id.Value == "relaxkonos.taskmanager").App;
+            var secondApp = appsEditor.RegisteredApps.Single(entry => entry.App.Id.Value == "relaxkonos.breadcrumb-test").App;
             model.OpenPageCommand.Execute("apps"); Pump();
             var appButton = view.GetVisualDescendants().OfType<Button>()
                 .Single(button => ReferenceEquals(button.CommandParameter, firstApp));
@@ -484,22 +488,24 @@ internal static class SettingsWindowChecks
             Check(model.SelectedPage?.Route == "apps/detail" && model.ParentRoute == "apps"
                 && model.SelectedCategory?.Route == "apps", "Application information is not a nested apps route.");
             Check(view.FindControl<TextBlock>("PageHeading")!.Text == appsEditor.SelectedApp!.DisplayName, "Application breadcrumb lost its name.");
-            appsEditor.EditSelectedPermissionsCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump();
+            appsEditor.EditSelectedPermissionsAsync().GetAwaiter().GetResult(); Pump();
             Check(model.SelectedPage?.Route == "apps/permissions" && model.HasGrandparentPage
                 && model.ParentTitle == appsEditor.SelectedApp!.DisplayName, "Permissions have no three-level breadcrumb.");
-            var permission = permissionPage.Editor!.PermissionGroups.SelectMany(group => group.Permissions).First();
+            var permission = PermissionEditor().PermissionGroups.SelectMany(group => group.Permissions).First();
             permission.IsGranted = true;
             Check(permissionStore.GetStatus(firstApp.Id, permission.PermissionId) == RelaxKonOS.AppSDK.AppPermissionStatus.Undecided, "Navigating permission drafts granted access.");
             Click(window, view.FindControl<Button>("ParentBreadcrumb")!);
             Check(model.SelectedPage?.Route == "apps/detail", "Permission parent did not return to application information.");
-            appsEditor.EditSelectedPermissionsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-            Check(permissionPage.Editor!.PermissionGroups.SelectMany(group => group.Permissions).First().IsGranted, "Same-app navigation discarded permission draft.");
-            permissionPage.Editor.SaveCommand.Execute(null); Pump();
+            appsEditor.EditSelectedPermissionsAsync().GetAwaiter().GetResult();
+            Check(PermissionEditor().PermissionGroups.SelectMany(group => group.Permissions).First().IsGranted, "Same-app navigation discarded permission draft.");
+            PermissionEditor().SaveCommand.Execute(null); Pump();
             Check(model.SelectedPage?.Route == "apps/detail" && permissionStore.GetStatus(firstApp.Id, permission.PermissionId) == RelaxKonOS.AppSDK.AppPermissionStatus.Granted,
                 "Permission save lost application context.");
-            appsEditor.EditSelectedPermissionsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-            permissionPage.Editor!.PermissionGroups.SelectMany(group => group.Permissions).First().IsGranted = false;
-            permissionPage.Editor.CancelCommand.Execute(null); Pump();
+            appsEditor.EditSelectedPermissionsAsync().GetAwaiter().GetResult();
+            var abandonedPermissionEditor = PermissionEditor();
+            abandonedPermissionEditor.PermissionGroups.SelectMany(group => group.Permissions).First().IsGranted = false;
+            abandonedPermissionEditor.CancelCommand.Execute(null); Pump();
+            abandonedPermissionEditor.SaveCommand.Execute(null);
             Check(permissionStore.GetStatus(firstApp.Id, permission.PermissionId) == RelaxKonOS.AppSDK.AppPermissionStatus.Granted, "Permission cancel persisted a draft.");
             Click(window, view.FindControl<Button>("ParentBreadcrumb")!);
             appsEditor.ShowAppDetailsCommand.Execute(secondApp); Pump();
@@ -510,7 +516,7 @@ internal static class SettingsWindowChecks
             {
                 settings.Language = culture; Pump();
                 Capture(window, new PixelSize(1100, 800), Path.Combine(output, $"window-app-details-{culture}.png"));
-                appsEditor.EditSelectedPermissionsCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump();
+                appsEditor.EditSelectedPermissionsAsync().GetAwaiter().GetResult(); Pump();
                 Capture(window, new PixelSize(1100, 800), Path.Combine(output, $"window-app-permissions-{culture}.png"));
                 managed.View.Width = 320; managed.View.Height = 480; Pump();
                 Check(scroll.Extent.Width <= scroll.Viewport.Width + 1, "Application permissions require horizontal scrolling in narrow layout.");
@@ -518,7 +524,7 @@ internal static class SettingsWindowChecks
                 managed.View.Width = 1080; managed.View.Height = 780; Pump();
                 Click(window, view.FindControl<Button>("GrandparentBreadcrumb")!);
                 Check(model.SelectedPage?.Route == "apps", "Applications ancestor did not return to the list.");
-                appsEditor.ShowAppDetailsCommand.Execute(appsEditor.RegisteredApps.Single(entry => entry.Id == firstApp.Id).App); Pump();
+                appsEditor.ShowAppDetailsCommand.Execute(appsEditor.RegisteredApps.Single(entry => entry.App.Id == firstApp.Id).App); Pump();
             }
             settings.Language = "zh-CN"; Pump();
             model.SelectApplicationPermissionsAsync(firstApp.Id.Value).GetAwaiter().GetResult(); Pump();
@@ -542,6 +548,8 @@ internal static class SettingsWindowChecks
                 auth.User = new(Guid.NewGuid(), "fixture", RelaxKonOS.Protocol.Common.HostPlatformKind.Linux,
                     "fixture", DateTimeOffset.UtcNow, null);
                 using var moduleHttp = new HttpClient(new OfflineModuleHandler());
+                using var componentSources = new ComponentCatalogSourceStore(
+                    Path.Combine(Path.GetTempPath(), "rk-center-sources-" + Guid.NewGuid().ToString("N")), "center-package-test");
                 using var centerServices = new ServiceCollection()
                     .AddSingleton<IHttpClientFactory>(new FixtureModuleHttpFactory(moduleHttp))
                     .AddSingleton<RelaxKonOS.WindowManager.IWindowManager>(windows)
@@ -550,11 +558,16 @@ internal static class SettingsWindowChecks
                     .AddSingleton(DispatchProxy.Create<IServerWebServers, UnusedPreviewServices>())
                     .AddSingleton(DispatchProxy.Create<RelaxKonOS.Client.Services.Privileged.IHostElevationBroker, UnusedPreviewServices>())
                     .AddSingleton(new ComponentDraftStore())
+                    .AddSingleton(componentSources)
                     .AddSingleton(apps)
                     .BuildServiceProvider();
                 var centerWorkspace = new ComponentCenterHostWorkspace(centerServices);
-                CheckCenterPackage(packageSource, windows, apps,
-                    CreateFactory(new RelaxKonOS.Client.Apps.Settings.SettingsWindow(services), centerWorkspace));
+                try
+                {
+                    CheckCenterPackage(packageSource, windows, apps,
+                        CreateFactory(new RelaxKonOS.Client.Apps.Settings.SettingsWindow(services), centerWorkspace));
+                }
+                finally { ComponentCatalog.UseSources(null); }
             }
             else if (packageSource is not null && serverCenterPackage)
             {
@@ -604,6 +617,8 @@ internal static class SettingsWindowChecks
                     .AddSingleton<RelaxKonOS.WindowManager.IWindowManager>(windows)
                     .AddSingleton(settings)
                     .AddSingleton(session)
+                    .AddSingleton(memory)
+                    .AddSingleton(DispatchProxy.Create<IServerCertificates, UnusedPreviewServices>())
                     .AddSingleton<IWorkspaceSettingsService>(preferenceService)
                     .AddSingleton(apps)
                     .AddSingleton(DispatchProxy.Create<IRelaxKonOsClient, UnusedPreviewServices>())
@@ -950,7 +965,16 @@ internal static class SettingsWindowChecks
                 "The authenticated Explorer route did not compose its workspace in the installed package.");
             var explorer = (ExplorerViewModel)((Control)((UserControl)workspace.View.Content!).Content!).DataContext!;
             PumpUntil(() => !explorer.IsBusy && explorer.AddressbarPath == directoryPath);
-            Console.WriteLine("PASS: installed Explorer opens the sign-in prompt and navigates authenticated directory routes.");
+            Check(explorer.ActiveTab?.GetType().Assembly == packageAssembly && explorer.ActiveTab.Path == directoryPath,
+                "The installed Explorer did not use its package's tab state.");
+            var archive = explorer.InvokeEntryAsync(new FileSystemEntryDto(directoryPath + "/test.zip", "test.zip", 25,
+                FileSystemEntryType.File, null, null, null, false, false, null));
+            PumpUntil(() => archive.IsCompleted);
+            archive.GetAwaiter().GetResult();
+            Check(windows.Windows.Count == 2 && windows.Windows.Last().View.Content is Control archiveView
+                && archiveView.GetType().Name == "ArchiveBrowserView" && archiveView.GetType().Assembly == packageAssembly,
+                $"The authenticated Explorer did not open its installed package's archive browser. {explorer.StatusText}");
+            Console.WriteLine("PASS: installed Explorer opens the sign-in prompt, directory routes and the package archive browser.");
         }
         finally
         {
@@ -958,7 +982,8 @@ internal static class SettingsWindowChecks
             PumpUntil(() => remove.IsCompleted);
             remove.GetAwaiter().GetResult();
         }
-
+        Check(windows.Windows.All(window => window.Info.OwnerAppId.Value != id),
+            "Uninstalling Explorer left its package windows open.");
     }
 
     private static void CheckCenterPackage(string source, RelaxKonOS.WindowManager.WindowManager windows,
@@ -996,6 +1021,10 @@ internal static class SettingsWindowChecks
             Check(packageAssembly is not null
                 && System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(packageAssembly)?.IsCollectible == true,
                 "The main layout must come from the installed package's load context.");
+            Check(model?.CatalogSources?.Draft.GetType().Assembly == packageAssembly,
+                "The installed Component Center must create its editable catalog draft.");
+            Check(model?.SearchState.GetType().Assembly == packageAssembly,
+                "The installed Component Center must create its search state.");
             foreach (var (property, viewName) in new[]
             {
                 (nameof(ComponentCenterLayout.NginxView), nameof(CurrentNginxSelectionView)),
@@ -1025,6 +1054,8 @@ internal static class SettingsWindowChecks
             Check(rejected.Status == AppActivationStatus.RouteNotFound && model?.SelectedPage == ComponentCenterPage.Installed,
                 "A route with an action parameter reached the Component Center workspace.");
             var modules = model?.ServerModules ?? throw new InvalidOperationException("Module review fixture was not registered.");
+            Check(modules.BrowseState.GetType().Assembly == packageAssembly,
+                "The installed Component Center must supply its server-module browse state.");
             foreach (var (open, expected) in new[]
             {
                 (modules.PlanReviewRequested!, nameof(ServerModulePlanReviewView)),
@@ -1126,6 +1157,8 @@ internal static class SettingsWindowChecks
         var diagnostics = new RoappCatalogChecks.Diagnostics();
         DeveloperPackageManager? packages = null;
         using var host = hostServices.AddSingleton(_ => packages!)
+            .AddSingleton(System.Reflection.DispatchProxy.Create<
+                RelaxKonOS.Client.Services.WorkspaceSettings.IWorkspaceEnvironmentClient, WorkspaceEnvironmentClientStub>())
             .AddSingleton<RelaxKonOS.Settings.Contracts.ISettingsWindow, RelaxKonOS.Client.Apps.Settings.SettingsWindow>()
             .BuildServiceProvider();
         var factory = createFactory(host.GetRequiredService<RelaxKonOS.Settings.Contracts.ISettingsWindow>());
@@ -1147,6 +1180,8 @@ internal static class SettingsWindowChecks
                 "The installed package did not open its own workspace or receive the About route.");
             var about = ((SettingsViewModel)((Control)opened.View.Content!).DataContext!)
                 .Pages.OfType<AboutPageViewModel>().Single().Content;
+            var packageAssembly = opened.View.Content!.GetType().Assembly;
+            Check(about.GetType().Assembly == packageAssembly, "The installed Settings package did not supply its About model.");
             foreach (var (document, marker) in new[]
             {
                 (about.ProjectLicense, about.LicenseName),
@@ -1169,9 +1204,29 @@ internal static class SettingsWindowChecks
                 && ((ISettingsWorkspace)((Control)opened.View.Content!).DataContext!).SelectedPage?.Route == "home",
                 "A second deep link did not reuse the installed Settings window.");
             var firstWorkspace = (ISettingsWorkspace)((Control)opened.View.Content!).DataContext!;
+            Check(firstWorkspace.SelectedPage?.Presentation?.GetType().Assembly == packageAssembly,
+                "The installed Settings package did not supply its Home model.");
             Check(firstWorkspace.BackCommand.CanExecute(null), "Installed Settings did not record the previous route.");
             firstWorkspace.BackCommand.Execute(null);
             Check(firstWorkspace.SelectedPage?.Route == "about", "Installed Settings did not restore the previous route.");
+            var system = ((SettingsViewModel)firstWorkspace).Pages.OfType<SystemPageViewModel>().Single().Editor;
+            var environment = system.OpenWorkspaceEnvironmentAsync();
+            PumpUntil(() => windows.Windows.Count == 2 || environment.IsCompleted);
+            Check(windows.Windows.Count == 2 && windows.Windows.Last().View.Content is Control editor
+                && editor.GetType().Assembly == ((Control)opened.View.Content!).GetType().Assembly,
+                "The installed Settings package did not open its workspace environment editor.");
+            windows.Close(windows.Windows.Last());
+            PumpUntil(() => environment.IsCompleted);
+            environment.GetAwaiter().GetResult();
+            var https = system.OpenServerHttpsAsync();
+            PumpUntil(() => windows.Windows.Count == 2 || https.IsCompleted);
+            Check(windows.Windows.Count == 2 && windows.Windows.Last().View.Content is Control httpsEditor
+                && httpsEditor.GetType().Name == "ServerHttpsDialogView"
+                && httpsEditor.GetType().Assembly == ((Control)opened.View.Content!).GetType().Assembly,
+                "The installed Settings package did not open its server HTTPS editor.");
+            windows.Close(windows.Windows.Last());
+            PumpUntil(() => https.IsCompleted);
+            https.GetAwaiter().GetResult();
             windows.Close(opened);
             PumpUntil(() => windows.Windows.Count == 0);
             var reopened = applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/about")));
@@ -1180,6 +1235,58 @@ internal static class SettingsWindowChecks
             Check(windows.Windows.Single().View.Content is Control { DataContext: ISettingsWorkspace nextWorkspace }
                 && !ReferenceEquals(firstWorkspace, nextWorkspace) && nextWorkspace.SelectedPage?.Route == "about",
                 "Reopening Settings did not create a fresh workspace and dispatch the deep link.");
+            var defaults = applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/default-apps")));
+            Pump();
+            Check(defaults.IsAccepted && windows.Windows.Single().View.Content is Control { DataContext: ISettingsWorkspace defaultWorkspace }
+                && defaultWorkspace.SelectedPage?.Presentation is ISettingsDefaultAppsContent defaultApps
+                && defaultApps.GetType().Assembly == packageAssembly,
+                "The installed Settings package did not supply its default app editor.");
+            var colors = applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/personalization/colors")));
+            Pump();
+            Check(colors.IsAccepted && windows.Windows.Single().View.Content is Control { DataContext: ISettingsWorkspace colorWorkspace }
+                && colorWorkspace.SelectedPage?.Presentation is IPersonalizationColorsPage colorPage
+                && colorPage.Editor.GetType().Assembly == packageAssembly,
+                "The installed Settings package did not supply its personalization editor.");
+            var installedWorkspace = (ISettingsWorkspace)((Control)windows.Windows.Single().View.Content!).DataContext!;
+            foreach (var route in new[] { "accessibility", "system/preferences" })
+            {
+                Check(applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/" + route))).IsAccepted,
+                    $"The installed Settings package did not accept {route}.");
+                Pump();
+                Check(installedWorkspace.SelectedPage?.Route == route
+                    && installedWorkspace.SelectedPage.Presentation is ISettingsDevicePageContent devicePage
+                    && devicePage.GetType().Assembly == packageAssembly,
+                    $"The installed Settings package did not supply the device preferences for {route}.");
+            }
+            var permissionRoute = new Uri("relaxkonos://settings/apps/relaxkonos.taskmanager/permissions");
+            Check(applications.Activate(new AppActivationRequest(permissionRoute)).IsAccepted,
+                "The installed Settings package did not accept the application permission route.");
+            PumpUntil(() => installedWorkspace.SelectedPage?.Route == "apps/permissions");
+            Check(installedWorkspace.SelectedPage?.Presentation is ISettingsAppPermissionEditor permissionEditor
+                && permissionEditor.GetType().Assembly == packageAssembly && permissionEditor.AppId == "relaxkonos.taskmanager",
+                "The installed Settings package did not supply the requested app's permission draft.");
+            Check(applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/apps"))).IsAccepted,
+                "The installed Settings package did not accept the apps route.");
+            Pump();
+            Check(installedWorkspace.SelectedPage?.Presentation is ISettingsInstalledAppsEditor installedApps
+                && installedApps.GetType().Assembly == packageAssembly,
+                "The installed Settings package did not supply its application list and detail editor.");
+            Check(applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/time-language"))).IsAccepted,
+                "The installed Settings package did not accept the time and language route.");
+            Pump();
+            Check(installedWorkspace.SelectedPage?.Presentation is ISettingsTimeLanguageEditor timeLanguage
+                && timeLanguage.GetType().Assembly == packageAssembly
+                && timeLanguage.HostTime.GetType().Assembly == typeof(SettingsViewModel).Assembly,
+                "Workspace format editing and authorized host-time operations must use their respective assemblies.");
+            foreach (var route in new[] { "system", "network" })
+            {
+                Check(applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/" + route))).IsAccepted,
+                    $"The installed Settings package did not accept {route}.");
+                Pump();
+                Check(installedWorkspace.SelectedPage?.Route == route
+                    && installedWorkspace.SelectedPage.Presentation?.GetType().Assembly == packageAssembly,
+                    $"The installed Settings package did not supply the overview for {route}.");
+            }
             Console.WriteLine("PASS: installed Settings opens the production host workspace and dispatches deep links.");
         }
         finally
@@ -1227,12 +1334,19 @@ internal static class SettingsWindowChecks
         LeftEdge(first, ancestor) < RightEdge(second, ancestor) && LeftEdge(second, ancestor) < RightEdge(first, ancestor);
 }
 
-public class ExplorerPackageFiles : DispatchProxy
+public class ExplorerPackageFiles : DispatchProxy, IArchiveClient
 {
+    public Task<IReadOnlyList<ArchiveEntryDto>> ListArchiveAsync(string path, ArchiveCredentials? credentials, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ArchiveEntryDto>>([new("test.txt", false, 4)]);
+
+    public Task<byte[]> ReadArchiveEntryAsync(string path, string entryName, ArchiveCredentials? credentials, CancellationToken ct) =>
+        Task.FromResult("test"u8.ToArray());
+
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
         nameof(IExplorerClient.GetDrivesAsync) => Task.FromResult<IReadOnlyList<DriveDto>>([]),
         nameof(IExplorerClient.GetSpecialLocationsAsync) => Task.FromResult<IReadOnlyList<SpecialLocationDto>>([]),
+        nameof(IExplorerClient.ElevateFileAccessAsync) => Task.FromResult(new FileElevationResult(false, false)),
         nameof(IExplorerClient.GetDirectoryAsync) when args?[0] is string path =>
             Task.FromResult(new DirectoryDto(path, "project files", FileSystemEntryType.Directory, [], [], null, null)),
         _ => throw new InvalidOperationException("Unexpected Explorer file call: " + method.Name),

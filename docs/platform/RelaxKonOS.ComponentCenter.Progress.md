@@ -498,3 +498,5 @@ Windows Nginx 安装后的配置检查将绑定失败（Winsock 10013 或 10048�
 ## 桌面组件中心 Nginx 与运行时界面外置（2026-12-10）
 
 Component Center 1.0.1 从应用包创建 Nginx 选择视图、组件详情中的运行时视图以及任务窗口中的运行时视图。Standard 和 Developer 配置使用 1.0.1 作为最低版本。宿主通过 SDK 提供状态、选项和命令。安装与卸载计划、授权、执行和恢复仍按既有生命周期处理。本轮只迁移桌面呈现，不新增运行时版本或实机验收范围。职责归属见[桌面宿主保留职责](../architecture/RelaxKonOS.DesktopHostResponsibilities.md)。
+
+Component Center 1.0.2 由包创建目录来源表单草稿，Standard 和 Developer 的最低版本更新为 1.0.2。CC-05 / MR-01 的信任和执行流程沿用既有契约。Windows 无头归档验证了包内草稿与生产窗口，签名来源和安装专项复测了修改草稿后的审查失效、显式审批、目录刷新和禁用。保留理由及验收汇总见[桌面宿主保留职责](../architecture/RelaxKonOS.DesktopHostResponsibilities.md)。

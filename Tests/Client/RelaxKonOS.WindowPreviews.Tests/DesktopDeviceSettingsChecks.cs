@@ -27,10 +27,11 @@ internal static class DesktopDeviceSettingsChecks
         using var runtime = new DesktopAccessibilityService(Application.Current!, preferences, appearance);
         try
         {
-            using var accessibilityPage = new AccessibilityPageViewModel(settings, preferences);
-            var accessibility = accessibilityPage.Content;
-            using var dailyPage = new DailySettingsPageViewModel(settings, preferences);
-            var daily = dailyPage.Content;
+            var presentation = new SettingsPackagePresentation();
+            using var accessibilityPage = new AccessibilityPageViewModel(settings, preferences, presentation);
+            var accessibility = (AccessibilityPageContent)accessibilityPage.Content;
+            using var dailyPage = new DailySettingsPageViewModel(settings, preferences, presentation);
+            var daily = (DailySettingsPageContent)dailyPage.Content;
             accessibility.InterfaceScale = 150;
             accessibility.ReducedMotion = true;
             accessibility.HighContrast = true;
@@ -41,9 +42,9 @@ internal static class DesktopDeviceSettingsChecks
                 && color == Colors.White, "Contrast uses the live resource graph");
             var sshPath = Path.Combine(directory, "ssh-" + Guid.NewGuid().ToString("N") + ".json");
             var sshPreferences = new DesktopDevicePreferences(sshPath);
-            using (var sshDailyPage = new DailySettingsPageViewModel(settings, preferences, sshPreferences))
+            using (var sshDailyPage = new DailySettingsPageViewModel(settings, preferences, presentation, sshPreferences))
             {
-                var sshDaily = sshDailyPage.Content;
+                var sshDaily = (DailySettingsPageContent)sshDailyPage.Content;
                 Check(sshDaily.IsSshDesktop && sshDaily.OpenTerminalOnSshLogin, "SSH terminal autostart defaults to enabled.");
                 sshDaily.OpenTerminalOnSshLogin = false;
                 Check(!new DesktopDevicePreferences(sshPath).Value.OpenTerminalOnSshLogin && preferences.Value.OpenTerminalOnSshLogin,

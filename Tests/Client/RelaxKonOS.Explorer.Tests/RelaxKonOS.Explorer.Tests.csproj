@@ -28,7 +28,7 @@
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/IExplorerClient.cs" Link="IExplorerClient.cs" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/FilePropertiesDialogViewModel.cs" Link="FilePropertiesDialogViewModel.cs" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/IArchiveClient.cs" Link="IArchiveClient.cs" />
-    <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/Views/ArchiveBrowserView.cs" Link="ArchiveBrowserView.cs" />
+    <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/ExplorerArchiveSource.cs" Link="ExplorerArchiveSource.cs" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/RemoteFileClipboard.cs" Link="RemoteFileClipboard.cs" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/WindowsFileClipboard.cs" Link="WindowsFileClipboard.cs" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/Explorer/HostFileClipboardStaging.cs" Link="HostFileClipboardStaging.cs" />

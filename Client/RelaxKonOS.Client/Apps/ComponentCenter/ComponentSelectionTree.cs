@@ -73,11 +73,10 @@ public partial class ComponentTreeNode : ObservableObject, IComponentCenterTreeI
         StatusDanger = tone == ComponentStatusTone.Danger;
         StatusIdle = tone == ComponentStatusTone.Idle;
     }
-    public bool Filter(string query, Func<ComponentTreeNode, bool> eligible, bool parentMatches = false)
+    public bool Filter(IComponentCenterSearchState search, Func<ComponentTreeNode, bool> eligible, bool parentMatches = false)
     {
-        var match = parentMatches || query.Length == 0 || Label.Resolve().Contains(query, StringComparison.CurrentCultureIgnoreCase)
-            || Id.Contains(query, StringComparison.OrdinalIgnoreCase) || ComponentId?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
-        var visible = Children.Where(child => child.Filter(query, eligible, match)).ToArray();
+        var match = parentMatches || search.Matches(Label.Resolve(), Id, ComponentId);
+        var visible = Children.Where(child => child.Filter(search, eligible, match)).ToArray();
         if (!VisibleChildren.SequenceEqual(visible)) { VisibleChildren.Clear(); foreach (var child in visible) VisibleChildren.Add(child); }
         return ComponentId is not null ? match && eligible(this) : visible.Length > 0;
     }

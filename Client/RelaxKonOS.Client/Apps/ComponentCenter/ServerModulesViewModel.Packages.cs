@@ -1,3 +1,4 @@
+using RelaxKonOS.AppSDK;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -10,7 +11,7 @@ public sealed partial class ServerModulesViewModel
 {
     /// <summary>The store is a browse surface of its own; the packages page only needs a way in.</summary>
     [RelayCommand] private void OpenStorePage() =>
-        SelectedTab = TabItems.First(item => item.Tab == ServerModulesTab.Store);
+        SelectedTab = Tabs.First(item => item.Tab == ServerModulesTab.Store);
     [RelayCommand] private async Task LoadStoreSourcesAsync()
     {
         if (_sourcesLoaded || Busy) return;

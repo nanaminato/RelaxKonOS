@@ -26,7 +26,7 @@ public sealed class LocExtension(string key) : MarkupExtension
     private sealed class LabelConverter(string key) : IMultiValueConverter
     {
         public object Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture) =>
-            values[0] is IExplorerBrowserModel model ? model.Localize(key) : string.Empty;
+            values[0] is IExplorerLabels labels ? labels.Localize(key) : string.Empty;
     }
 }
 

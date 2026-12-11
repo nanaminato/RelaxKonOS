@@ -5,6 +5,9 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using RelaxKonOS.App.Explorer;
+using RelaxKonOS.AppSDK;
+using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Client.Apps.Explorer;
 using RelaxKonOS.Client.Apps.Explorer.Models;
 using RelaxKonOS.Client.Apps.Explorer.Views;
@@ -24,15 +27,16 @@ internal static class CloudBrowserLayoutChecks
     public static void Run(Window host, ShellSettings settings, string output, AppearanceService appearance)
     {
         host.Width = 980; host.Height = 640;
-        var view = new CloudBrowserView();
+        var localization = RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>();
+        var view = new CloudBrowserView(localization, LocalizedText.Get, CloudProtocolText.Name, FileTransferMetrics.FormatBytes);
         host.Content = view;
 
         // The fixture states what the server would have answered: one writable Baidu account, one
         // read-only S3 account, and one folder holding two folders and two objects.
         var accounts = new[]
         {
-            new CloudAccountRow(new(Guid.Parse("11111111-1111-1111-1111-111111111111"), "Personal", "baidu-netdisk", true)),
-            new CloudAccountRow(new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "Team archive", "s3", false)),
+            new CloudAccountRow(new(Guid.Parse("11111111-1111-1111-1111-111111111111"), "Personal", "baidu-netdisk", true), CloudProtocolText.Name, LocalizedText.Get),
+            new CloudAccountRow(new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "Team archive", "s3", false), CloudProtocolText.Name, LocalizedText.Get),
         };
         Set(view, "_available", true);
         Set(view, "_accounts", (IReadOnlyList<CloudAccountRow>)accounts);
@@ -49,10 +53,10 @@ internal static class CloudBrowserLayoutChecks
         {
             Set(view, "_hasDirectory", true);
             entries.Clear();
-            entries.Add(new(new("ref-photos", "Photos", true, null, null)));
-            entries.Add(new(new("ref-2026", "2026", true, null, null)));
-            entries.Add(new(new("ref-report", "annual-report.pdf", false, 2_411_724, DateTimeOffset.UtcNow.AddDays(-2))));
-            entries.Add(new(new("ref-design", "design.fig", false, 88_000_000, DateTimeOffset.UtcNow.AddHours(-5))));
+            entries.Add(new(new("ref-photos", "Photos", true, null, null), LocalizedText.Get, FileTransferMetrics.FormatBytes));
+            entries.Add(new(new("ref-2026", "2026", true, null, null), LocalizedText.Get, FileTransferMetrics.FormatBytes));
+            entries.Add(new(new("ref-report", "annual-report.pdf", false, 2_411_724, DateTimeOffset.UtcNow.AddDays(-2)), LocalizedText.Get, FileTransferMetrics.FormatBytes));
+            entries.Add(new(new("ref-design", "design.fig", false, 88_000_000, DateTimeOffset.UtcNow.AddHours(-5)), LocalizedText.Get, FileTransferMetrics.FormatBytes));
             folders.Clear();
             folders.Add(new("ref-2026", "2026", true, null, null));
             Invoke(view, "PresentPath");
@@ -93,50 +97,53 @@ internal static class CloudBrowserLayoutChecks
             "Upload stays hidden until the host picker and file task center are available");
         Fill();
         using var http = new HttpClient();
-        Set(view, "_client", new ExplorerClient(http, null!, null!));
-        ExplorerPickerOptions? picked = null;
+        var source = new ExplorerCloudSource(new ExplorerClient(http, null!, null!), new ExpiredCloudScope());
+        AssertScopeRejected(() => source.CloudConnectionsAsync(default));
+        AssertScopeRejected(() => source.RevokeCloudConnectionAsync(Guid.NewGuid(), default));
+        Set(view, "_client", source);
+        ExplorerCloudFilePickRequest? picked = null;
         StartFileOperationRequest? submitted = null;
-        SetProperty(view, "PickHostFiles", (Func<ExplorerPickerOptions, Task<string[]?>>)(options =>
+        view.PickHostFiles = options =>
         {
             picked = options;
             return Task.FromResult<string[]?>(options.Mode switch
             {
-                ExplorerPickerMode.SaveFile => ["/server/downloads/annual-report.pdf"],
-                ExplorerPickerMode.SelectFolder => ["/server/docs"],
+                ServerFilePickerMode.SaveFile => ["/server/downloads/annual-report.pdf"],
+                ServerFilePickerMode.SelectFolder => ["/server/docs"],
                 _ => ["/server/docs/a.txt", "/server/docs/b.txt"],
             });
-        }));
-        SetProperty(view, "SubmitTransfer", (Func<StartFileOperationRequest, Action<FileOperationDto>, Action?, Task>)((request, _, _) =>
+        };
+        view.SubmitTransfer = (request, _, _) =>
         {
             submitted = request;
             return Task.CompletedTask;
-        }));
+        };
         Invoke(view, "UpdateButtons");
         Check(Equals(view.FindControl<Button>("UploadButton")!.Content, LocalizedText.Get("common.upload"))
             && Equals(view.FindControl<Button>("DownloadButton")!.Content, LocalizedText.Get("common.download")),
             "Cloud transfer buttons use concise labels");
         view.FindControl<Button>("UploadButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Check(picked is { Mode: ExplorerPickerMode.OpenFile, AllowMultiple: true }
+        Check(picked is { Mode: ServerFilePickerMode.OpenFile, AllowMultiple: true }
             && submitted is { Kind: FileOperationKind.CloudUpload, Cloud: { Reference: "ref-2026" } }
             && submitted.Cloud.ConnectionId == accounts[0].Id
             && submitted.Items.Select(item => item.SourcePath).SequenceEqual(["/server/docs/a.txt", "/server/docs/b.txt"]),
             "Cloud upload submits host-picker paths and the current cloud directory");
         view.FindControl<DataGrid>("CloudEntries")!.SelectedItem = entries[2];
         view.FindControl<Button>("DownloadButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Check(picked is { Mode: ExplorerPickerMode.SaveFile, DefaultFileName: "annual-report.pdf" }
+        Check(picked is { Mode: ServerFilePickerMode.SaveFile, SuggestedFileName: "annual-report.pdf" }
             && submitted is { Kind: FileOperationKind.CloudDownload, Cloud: { Reference: "ref-report" } }
             && submitted.Cloud.ConnectionId == accounts[0].Id
             && submitted.Items.Single().DestinationPath == "/server/downloads/annual-report.pdf",
             "Cloud download submits a cloud object reference and the selected host destination");
         var grid = view.FindControl<DataGrid>("CloudEntries")!;
         view.FindControl<Button>("UploadFolderButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Check(picked is { Mode: ExplorerPickerMode.SelectFolder }
+        Check(picked is { Mode: ServerFilePickerMode.SelectFolder }
             && submitted is { Kind: FileOperationKind.CloudUpload, Cloud: { Reference: "ref-2026", Directory: true } }
             && submitted.Items.Single().SourcePath == "/server/docs",
             "Cloud directory upload submits the selected host directory as a directory task");
         grid.SelectedItem = entries[0];
         view.FindControl<Button>("DownloadButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Check(picked is { Mode: ExplorerPickerMode.SelectFolder }
+        Check(picked is { Mode: ServerFilePickerMode.SelectFolder }
             && submitted is { Kind: FileOperationKind.CloudDownload, Cloud: { Directory: true } }
             && submitted.Cloud.Reference == entries[0].Reference
             && submitted.Items.Single().DestinationPath == "/server/docs",
@@ -231,8 +238,22 @@ internal static class CloudBrowserLayoutChecks
     private static void Set(object target, string field, object? value) => target.GetType()
         .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(target, value);
 
-    private static void SetProperty(object target, string property, object value) => target.GetType()
-        .GetProperty(property, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(target, value);
+    private static void AssertScopeRejected(Func<Task> operation)
+    {
+        try
+        {
+            operation().GetAwaiter().GetResult();
+            throw new InvalidOperationException("An expired cloud browser scope still permitted a request.");
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private sealed class ExpiredCloudScope : IUsageMemoryScope
+    {
+        public bool IsCurrent => false;
+        public string? Directory(string purpose, bool remote) => throw new NotSupportedException();
+        public void RememberDirectory(string purpose, bool remote, string? directory) => throw new NotSupportedException();
+    }
 
     private static void Invoke(object target, string method, params object?[] arguments) => target.GetType()
         .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(target, arguments);

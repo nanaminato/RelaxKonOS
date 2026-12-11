@@ -2,9 +2,8 @@
              xmlns:nav="clr-namespace:RelaxKonOS.App.Settings.Views"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Settings.Views"
-             xmlns:contracts="clr-namespace:RelaxKonOS.Settings.Contracts;assembly=RelaxKonOS.Settings.Contracts"
              x:Class="RelaxKonOS.App.Settings.Views.AboutPageView"
-             x:DataType="contracts:AboutPageContent" Classes="builtin-app">
+             x:DataType="loc:AboutPageContent" Classes="builtin-app">
     <StackPanel Spacing="16">
         <StackPanel Spacing="2">
             <TextBlock Text="{loc:Loc settings.about_page.description}" Opacity="0.65" TextWrapping="Wrap" />

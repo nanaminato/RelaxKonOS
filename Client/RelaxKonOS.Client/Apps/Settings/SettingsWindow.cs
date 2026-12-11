@@ -45,7 +45,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
 {
     private SettingsViewModel? _viewModel;
     private ManagedWindow? _window;
-    public void Open(ISettingsDialogs dialogs, ISettingsNavigationState navigation, Func<ISettingsWorkspace, ManagedWindow> showWorkspace)
+    public void Open(ISettingsPackagePresentation dialogs, ISettingsNavigationState navigation, Func<ISettingsWorkspace, ManagedWindow> showWorkspace)
     {
         var context = new AppContext(new AppId(ISettingsPackageContext.ApplicationId), services.GetRequiredService<IWindowManager>(), services);
         var settings = context.Services.GetRequiredService<ShellSettings>();
@@ -69,7 +69,8 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
         var hostEnvironment = context.Services.GetRequiredService<Services.HostSettings.IHostEnvironmentService>();
         var explorer = context.Services.GetService(typeof(IExplorerClient)) as IExplorerClient;
 
-        var viewModel = new SettingsViewModel(settings, settingsClient, session, navigation, context.Services.GetRequiredService<WorkspacePreferencesEditor>(), apps, remote, system, registry, developerMode, packages,
+        var viewModel = new SettingsViewModel(settings, settingsClient, session, navigation, dialogs,
+            context.Services.GetRequiredService<WorkspacePreferencesEditor>(), apps, remote, system, registry, developerMode, packages,
             browserClient, networkInspector, wallpapers: wallpapers, sshDesktop: context.Services.GetRequiredService<Services.ServerCenter.SshDesktopSession>());
         ManagedWindow window;
         try
@@ -237,7 +238,8 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
             });
         viewModel.Pages.OfType<NetworkPageViewModel>().Single().HostNetwork.RequestAuthorizationAsync = connection =>
             AuthorizeHostSettingsAsync(hostNetworkService.IsCurrent, connection, "settings.network.authorize", (password, administrator) => hostNetworkService.AuthorizeAsync(connection, password, administrator));
-        var systemPage = viewModel.Pages.OfType<SystemPageViewModel>().Single();
+        var systemModel = viewModel.Pages.OfType<SystemPageViewModel>().Single();
+        var systemPage = systemModel.Editor;
         systemPage.RequestServerModules = () =>
         {
             if (session.State == AuthSessionState.Authenticated && session.ServiceId is { } host)
@@ -246,21 +248,23 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
         systemPage.RequestServerHttpsAsync = async () =>
         {
             using var observation = new CancellationTokenSource();
-            var certificates = new ServerHttpsViewModel(
-                context.Services.GetRequiredService<IServerCertificates>(), context.Permissions, observation.Token);
-            await certificates.StartAsync();
+            var connection = new ExternalServerConnection(context.Services.GetRequiredService<UsageMemoryStore>().Capture(session));
+            var certificates = new ServerCertificatesCapability(context.AppId, permissions, connection,
+                context.Services.GetRequiredService<IServerCertificates>());
             try
             {
+                var content = await dialogs.CreateServerHttpsAsync(certificates, context.Permissions,
+                    localization, LocalizedText.Get, observation.Token);
                 await context.ShowDialogAsync<bool>(window, LocalizedText.Get("settings.server_https.title"),
-                    dialog => new ServerHttpsDialogView { DataContext = certificates }, new Size(660, 480));
+                    _ => content, new Size(660, 480));
             }
             finally { observation.Cancel(); }
         };
         systemPage.ClearUsageMemoryAction = () => context.Services.GetRequiredService<UsageMemoryStore>().Clear(session);
-        systemPage.HostIdentity.RequestAuthorizationAsync = connection =>
+        systemModel.HostIdentity.RequestAuthorizationAsync = connection =>
             AuthorizeHostSettingsAsync(hostIdentityService.IsCurrent, connection, "settings.hostname.authorize", (password, administrator) => hostIdentityService.AuthorizeAsync(connection, password, administrator));
         // Failures are reported once, as a prompt; the page deliberately keeps no operation-details surface.
-        systemPage.HostIdentity.RequestReportProblemAsync = message =>
+        systemModel.HostIdentity.RequestReportProblemAsync = message =>
             context.ShowDialogAsync<bool>(window, LocalizedText.Get("settings.hostname"), dialog => new ConfirmDialogView
             {
                 DataContext = new ConfirmDialogViewModel(message, result => dialog.Close(result), LocalizedText.Get("common.ok")),
@@ -293,13 +297,19 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
         };
         systemPage.RequestWorkspaceEnvironmentAsync = async () =>
         {
-            using var editor = new WorkspaceEnvironmentEditorViewModel(context.Services.GetRequiredService<IWorkspaceEnvironmentClient>(), session);
-            await context.ShowDialogAsync<bool>(window, LocalizedText.Get("settings.workspace_environment.title"), dialog =>
+            using var editorSession = new WorkspaceEnvironmentEditorSession(context.Services.GetRequiredService<IWorkspaceEnvironmentClient>(), session);
+            IDisposable? editor = null;
+            try
             {
-                editor.RequestClose = () => dialog.Close(false);
-                _ = editor.ReloadCommand.ExecuteAsync(null);
-                return new WorkspaceEnvironmentEditorView { DataContext = editor };
-            }, new Size(680, 640));
+                await context.ShowDialogAsync<bool>(window, LocalizedText.Get("settings.workspace_environment.title"), dialog =>
+                {
+                    var content = dialogs.CreateWorkspaceEnvironmentEditor(editorSession, localization, LocalizedText.Get,
+                        () => dialog.Close(false));
+                    editor = content.Lifetime;
+                    return content.View;
+                }, new Size(680, 640));
+            }
+            finally { editor?.Dispose(); }
         };
         systemPage.RequestEnvironmentVariablesAsync = async () =>
         {
@@ -379,8 +389,8 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
                     },
                     () => dialog.Close(true),
                     key => LocalizedText.Get(key)), new Size(560, 610));
-        var appsPage = viewModel.Pages.OfType<AppsPageViewModel>().Single();
-        var personalizationPage = viewModel.Pages.OfType<PersonalizationPageViewModel>().Single();
+        var appsPage = viewModel.Pages.OfType<AppsPageViewModel>().Single().Editor;
+        var personalizationPage = viewModel.Pages.OfType<PersonalizationPageViewModel>().Single().Editor;
         personalizationPage.RequestCustomWallpaperAsync = async () =>
         {
             var topLevel = AvaloniaApplication.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
@@ -514,7 +524,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
             return confirmed;
         };
         viewModel.Pages.OfType<ApplicationPermissionsPageViewModel>().Single().CreateEditor =
-            (app, complete) => new AppPermissionDialogViewModel(app, permissions, localization, complete);
+            (app, complete) => SettingsAppPermissionEditor.Create(app, permissions, localization, dialogs, complete);
         appsPage.RequestUninstallConfirmationAsync = async app =>
         {
             var confirmed = false;
@@ -532,8 +542,10 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
             var title = LocalizedText.Format("settings.apps.clear_data_title", app.DisplayName);
             var selection = await context.ShowDialogAsync<AppDataClearSelection?>(window,
                 title, dialog => dialogs.CreateClearData(title, key => LocalizedText.Get(key), dialog.Close), new Size(520, 390));
-            return selection is null ? null : await appData.ClearAsync(app.Id,
+            if (selection is null) return null;
+            var result = await appData.ClearAsync(app.Id,
                 new AppDataClearOptions(selection.ClearPermissionDecisions, selection.ClearServerData));
+            return new SettingsAppDataClearResult(result.PermissionDecisionsCleared, result.ServerDataCleared);
         };
 
         // 窗口打开后异步加载服务端偏好。
@@ -546,7 +558,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
     {
         if (_viewModel is not { } viewModel) return;
         viewModel.SelectPage("system");
-        _ = viewModel.Pages.OfType<SystemPageViewModel>().Single().OpenEnvironmentVariablesCommand.ExecuteAsync(null);
+        _ = viewModel.Pages.OfType<SystemPageViewModel>().Single().Editor.OpenEnvironmentVariablesAsync();
     }
 
     public void OpenApplicationPermissions(string appId)

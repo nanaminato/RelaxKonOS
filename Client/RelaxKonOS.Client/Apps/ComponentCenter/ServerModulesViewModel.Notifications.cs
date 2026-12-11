@@ -1,3 +1,4 @@
+using RelaxKonOS.AppSDK;
 using RelaxKonOS.Protocol.Common;
 
 namespace RelaxKonOS.Client.Apps.ComponentCenter;
@@ -17,8 +18,8 @@ public sealed partial class ServerModulesViewModel
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(HasStatus));
         OnPropertyChanged(nameof(IsReadOnly));
-        if (IsReadOnly && SelectedTab?.Tab != ServerModulesTab.Modules) SelectedTab = TabItems[0];
-        else if (SelectedTab is null) SelectedTab = TabItems[0];
+        if (IsReadOnly && SelectedTab?.Tab != ServerModulesTab.Modules) SelectedTab = Tabs[0];
+        else if (SelectedTab is null) SelectedTab = Tabs[0];
         OnPropertyChanged(nameof(VisibleTabs));
         OnPropertyChanged(nameof(CanManage));
         OnPropertyChanged(nameof(HasSelectedModule));

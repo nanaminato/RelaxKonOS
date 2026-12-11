@@ -1,3 +1,4 @@
+using RelaxKonOS.App.ComponentCenter;
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
@@ -89,7 +90,7 @@ internal static class ComponentCenterHostObservation
             var catalog = new SingBoxRuntimeCatalogClient(http, session);
             var execution = new TaskExecutionClient(http, session);
             using var runtime = new ProxyServerRuntimeViewModel(catalog) { CanRead = true, CanManage = false };
-            using var model = new ComponentCenterViewModel(runtime, new ComponentDraftStore(Path.Combine(output, "drafts")),
+            using var model = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new ComponentDraftStore(Path.Combine(output, "drafts")),
                 auth.Server, login.User.Id, null, execution, references);
             foreach (var reference in saved)
             {

@@ -1,3 +1,4 @@
+using RelaxKonOS.App.ComponentCenter;
 using RelaxKonOS.AppSDK;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -99,7 +100,7 @@ internal static class ComponentCenterHostCancellation
                 await runtime.LoadAsync();
                 runtime.SelectedSource = runtime.Sources.Single(item => item.Identity.SourceId == options.Source);
                 while (runtime.IsBusy) await Task.Delay(25, deadline.Token);
-                using (var model = new ComponentCenterViewModel(runtime, drafts, auth.Server, login.User.Id, previews, execution, references))
+                using (var model = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, drafts, auth.Server, login.User.Id, previews, execution, references))
                 {
                     Check(model.Stage(new("sing-box", "sing-box", baseline.Installation.HostId, baseline.Installation.InstallationId,
                         options.Source, options.Release, release!.OriginalVersion, RuntimeChange.Install, true, false)), "desktop staged only explicit install intent");
@@ -114,7 +115,7 @@ internal static class ComponentCenterHostCancellation
                     Check(model.CurrentTaskRun is { State: TaskRunState.Queued }, "desktop approval durably creates original queued task");
                     records.Add(new { phase = downloading ? "download" : "queued", runId = model.CurrentTaskRun!.RunId }); Save("running");
                 }
-                using var reopened = new ComponentCenterViewModel(runtime, drafts, auth.Server, login.User.Id, previews, execution,
+                using var reopened = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, drafts, auth.Server, login.User.Id, previews, execution,
                     new ComponentTaskReferenceStore(Path.Combine(output, "tasks")));
                 await reopened.TickTaskAsync();
                 var original = reopened.CurrentTaskRun!;

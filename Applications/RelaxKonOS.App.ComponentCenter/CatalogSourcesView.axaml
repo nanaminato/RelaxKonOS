@@ -31,28 +31,28 @@
    <StackPanel Spacing="12">
     <TextBlock Text="{loc:Loc component_center.sources.add}" FontSize="16" FontWeight="SemiBold" />
     <StackPanel Spacing="8" IsVisible="{Binding !IsReviewing}" IsEnabled="{Binding CanEdit}">
-     <TextBlock Text="{loc:Loc component_center.sources.id}" /><TextBox Text="{Binding SourceId, Mode=TwoWay}" />
-     <TextBlock Text="{loc:Loc component_center.sources.name}" /><TextBox Text="{Binding DisplayName, Mode=TwoWay}" />
-     <TextBlock Text="{loc:Loc component_center.sources.publisher}" /><TextBox Text="{Binding PublisherId, Mode=TwoWay}" />
-     <TextBlock Text="{loc:Loc component_center.sources.origin}" /><TextBox Text="{Binding BaseUri, Mode=TwoWay}" />
-     <TextBlock Text="{loc:Loc component_center.sources.path}" /><TextBox Text="{Binding CatalogPath, Mode=TwoWay}" />
-     <TextBlock Text="{loc:Loc component_center.sources.key_id}" /><TextBox Text="{Binding KeyId, Mode=TwoWay}" />
-     <TextBlock Text="{loc:Loc component_center.sources.key}" /><TextBox Text="{Binding PublicKeySpki, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" />
-     <TextBlock Text="{loc:Loc component_center.sources.validity}" /><TextBox Text="{Binding MaximumValiditySeconds, Mode=TwoWay}" />
+     <TextBlock Text="{loc:Loc component_center.sources.id}" /><TextBox Text="{Binding Draft.SourceId, Mode=TwoWay}" />
+     <TextBlock Text="{loc:Loc component_center.sources.name}" /><TextBox Text="{Binding Draft.DisplayName, Mode=TwoWay}" />
+     <TextBlock Text="{loc:Loc component_center.sources.publisher}" /><TextBox Text="{Binding Draft.PublisherId, Mode=TwoWay}" />
+     <TextBlock Text="{loc:Loc component_center.sources.origin}" /><TextBox Text="{Binding Draft.BaseUri, Mode=TwoWay}" />
+     <TextBlock Text="{loc:Loc component_center.sources.path}" /><TextBox Text="{Binding Draft.CatalogPath, Mode=TwoWay}" />
+     <TextBlock Text="{loc:Loc component_center.sources.key_id}" /><TextBox Text="{Binding Draft.KeyId, Mode=TwoWay}" />
+     <TextBlock Text="{loc:Loc component_center.sources.key}" /><TextBox Text="{Binding Draft.PublicKeySpki, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" />
+     <TextBlock Text="{loc:Loc component_center.sources.validity}" /><TextBox Text="{Binding Draft.MaximumValiditySeconds, Mode=TwoWay}" />
      <TextBlock Text="{loc:Loc component_center.sources.providers}" FontWeight="SemiBold" />
      <WrapPanel ItemSpacing="16" LineSpacing="8">
-      <CheckBox Content="{loc:Loc component_center.source_kind.DesktopApp}" IsChecked="{Binding AllowRoapp, Mode=TwoWay}" />
-      <CheckBox Content="{loc:Loc component_center.source_kind.SystemPackage}" IsChecked="{Binding AllowApt, Mode=TwoWay}" />
-      <CheckBox Content="{loc:Loc component_center.source_kind.ManagedArchive}" IsChecked="{Binding AllowArchive, Mode=TwoWay}" />
-      <CheckBox Content="{loc:Loc component_center.source_kind.NativeInstaller}" IsChecked="{Binding AllowDownload, Mode=TwoWay}" />
+      <CheckBox Content="{loc:Loc component_center.source_kind.DesktopApp}" IsChecked="{Binding Draft.AllowRoapp, Mode=TwoWay}" />
+      <CheckBox Content="{loc:Loc component_center.source_kind.SystemPackage}" IsChecked="{Binding Draft.AllowApt, Mode=TwoWay}" />
+      <CheckBox Content="{loc:Loc component_center.source_kind.ManagedArchive}" IsChecked="{Binding Draft.AllowArchive, Mode=TwoWay}" />
+      <CheckBox Content="{loc:Loc component_center.source_kind.NativeInstaller}" IsChecked="{Binding Draft.AllowDownload, Mode=TwoWay}" />
      </WrapPanel>
      <TextBlock Text="{loc:Loc component_center.sources.provider_scope}" TextWrapping="Wrap" FontSize="12" />
      <Expander>
       <Expander.Header><TextBlock Text="{loc:Loc component_center.sources.private_network}" /></Expander.Header>
       <StackPanel Spacing="8">
        <TextBlock Text="{loc:Loc component_center.sources.private_hint}" TextWrapping="Wrap" FontSize="12" />
-       <TextBox Text="{Binding PrivateNetwork, Mode=TwoWay}" PlaceholderText="192.168.1.10/32" />
-       <TextBox Text="{Binding PrivatePort, Mode=TwoWay}" />
+       <TextBox Text="{Binding Draft.PrivateNetwork, Mode=TwoWay}" PlaceholderText="192.168.1.10/32" />
+       <TextBox Text="{Binding Draft.PrivatePort, Mode=TwoWay}" />
       </StackPanel>
      </Expander>
      <Button Content="{loc:Loc component_center.sources.review}" Command="{Binding ReviewCommand}" HorizontalAlignment="Left" />

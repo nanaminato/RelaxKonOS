@@ -1,3 +1,4 @@
+using RelaxKonOS.App.ComponentCenter;
 using System.Reflection;
 using RelaxKonOS.Client.Apps.ComponentCenter;
 using RelaxKonOS.Client.Apps.ProxyServer;
@@ -12,7 +13,7 @@ internal static class ComponentRefreshChecks
         {
             using var runtime = new ProxyServerRuntimeViewModel(DispatchProxy.Create<IRuntimeCatalogClient, ReattachmentRuntime>()) { CanRead = true };
             var lifecycle = new Probe(platform);
-            using var model = new ComponentCenterViewModel(runtime, new(), "host", Guid.NewGuid(), lifecycle: lifecycle, hostPlatform: platform);
+            using var model = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "host", Guid.NewGuid(), lifecycle: lifecycle, hostPlatform: platform);
             var selection = model.SelectedNode;
             await model.RefreshComponentStatesAsync();
             Check(lifecycle.Reads.SequenceEqual(ComponentCatalog.Components.Where(component => component.Platforms.Contains(platform)).Select(component => component.ComponentId)), "Refresh reads every supported component on " + platform);

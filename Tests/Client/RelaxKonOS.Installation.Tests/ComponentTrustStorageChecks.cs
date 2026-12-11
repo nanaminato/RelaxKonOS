@@ -1,4 +1,5 @@
 using RelaxKonOS.Client.Apps.ComponentCenter;
+using RelaxKonOS.App.ComponentCenter;
 using RelaxKonOS.ManagedRuntimes.Catalog;
 
 internal static class ComponentTrustStorageChecks
@@ -30,7 +31,7 @@ internal static class ComponentTrustStorageChecks
     private static void CheckBlocked(string root)
     {
         using var store = new ComponentCatalogSourceStore(root, "test-owner");
-        using var sources = new CatalogSourcesViewModel(store);
+        using var sources = new CatalogSourcesViewModel(store, new CatalogSourceDraft());
         ComponentCatalog.UseSources(store);
         if (store.RecoveryProblem is null || sources.CanEdit || sources.CanConfirm
             || string.IsNullOrWhiteSpace(sources.Notice.Resolve()) || ComponentCatalog.Manifest("nginx") is null)

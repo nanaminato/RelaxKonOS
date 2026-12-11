@@ -196,17 +196,18 @@ internal static class RoappCatalogChecks
             Console.WriteLine("Local .roapp catalog plan/review/install/update checks passed.");
 
             using var signingKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            using var sources = new CatalogSourcesViewModel(catalogSources)
+            var draft = new CatalogSourceDraft
             {
                 SourceId = "desktop-test-source", PublisherId = "example", DisplayName = "Reviewed publisher",
                 BaseUri = "https://desktop.example/catalog/", KeyId = "publisher-key",
                 PublicKeySpki = Convert.ToBase64String(signingKey.ExportSubjectPublicKeyInfo()), MaximumValiditySeconds = "604800"
             };
+            using var sources = new CatalogSourcesViewModel(catalogSources, draft);
             sources.ReviewCommand.Execute(null);
             Check(sources.IsReviewing && sources.CanConfirm && catalogSources.Revision == 0, "review alone cannot trust a source: " + sources.Notice + " / " + sources.IsReviewing + " / " + sources.CanConfirm + " / " + catalogSources.Revision);
-            sources.AllowApt = true;
+            draft.AllowApt = true;
             Check(!sources.IsReviewing && !sources.CanConfirm, "changing provider scope invalidates the displayed approval");
-            sources.AllowApt = false; sources.ReviewCommand.Execute(null); sources.ConfirmCommand.Execute(null);
+            draft.AllowApt = false; sources.ReviewCommand.Execute(null); sources.ConfirmCommand.Execute(null);
             Check(catalogSources.Sources().Single().Policy.InstallerProviders.SequenceEqual(["roapp"]), "only the explicitly reviewed provider allow-list is approved");
             var now = DateTimeOffset.UtcNow;
             var envelope = await ComponentCatalogPublisher.BuildAsync(root, "desktop-test-source", "example", 1, "publisher-key", signingKey,
@@ -218,7 +219,7 @@ internal static class RoappCatalogChecks
             Check(ComponentCatalog.Find(id)?.IsDesktop == true && ComponentCatalog.RemoteSourceId(id) == "desktop-test-source"
                 && ComponentCatalog.LaunchGate(id) is null, "remote data adds a desktop component without rewriting built-in launch gates");
             using var runtime = new ProxyServerRuntimeViewModel(DispatchProxy.Create<IRuntimeCatalogClient, DisplayOnlyRuntime>());
-            using var center = new ComponentCenterViewModel(runtime, new(), "https://host.example/", Guid.NewGuid());
+            using var center = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "https://host.example/", Guid.NewGuid());
             RoappComponentInstallPlan? selectedPlan = null;
             center.ReviewDesktopPackageAsync = async componentId =>
                 selectedPlan = await provider.PlanAsync(ComponentCatalog.SourceFor(componentId), componentId);

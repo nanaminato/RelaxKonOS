@@ -4,19 +4,21 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RelaxKonOS.Client.Services;
-using RelaxKonOS.Client.Apps.Settings.Views.Pages;
-using RelaxKonOS.Client.Apps.Settings.ViewModels;
+using RelaxKonOS.App.Settings.Views;
+using RelaxKonOS.Client.Apps.Settings;
+using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.WorkspaceSettings;
 using RelaxKonOS.Protocol.Settings;
 
 internal static class WorkspaceEnvironmentEditorChecks
 {
-    public static void Run(ShellSettings settings)
+    public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var client = DispatchProxy.Create<IWorkspaceEnvironmentClient, WorkspaceEnvironmentClientStub>();
         var stub = (WorkspaceEnvironmentClientStub)client;
-        using var vm = new WorkspaceEnvironmentEditorViewModel(client, DispatchProxy.Create<IAuthSession, LanguageSessionStub>());
+        using var session = new WorkspaceEnvironmentEditorSession(client, DispatchProxy.Create<IAuthSession, LanguageSessionStub>());
+        using var vm = new WorkspaceEnvironmentEditorViewModel(session, localization, key => localization.Get(key, key));
         vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         vm.VariableName = "EMPTY"; vm.VariableValue = ""; vm.StageSetCommand.Execute(null);
         vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
@@ -45,6 +47,8 @@ internal static class WorkspaceEnvironmentEditorChecks
             var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().First();
             Check(scroll.Extent.Width <= scroll.Viewport.Width + 1, "Workspace editor does not require horizontal scrolling.");
             var apply = view.GetVisualDescendants().OfType<Button>().Single(button => button.Command == vm.ApplyCommand);
+            Check(Equals(apply.Content, localization.Get("settings.environment.apply", "")),
+                "The package editor follows the current language.");
             var point = apply.TranslatePoint(default, window)!.Value;
             Check(point.Y >= 0 && point.Y + apply.Bounds.Height <= window.ClientSize.Height, "Apply remains visible in a short window.");
         }

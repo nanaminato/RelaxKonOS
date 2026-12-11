@@ -252,20 +252,7 @@ public interface ICatalogSourcesViewModel
     bool IsBusy { get; }
     bool IsReviewing { get; }
     bool CanEdit { get; }
-    string SourceId { get; set; }
-    string DisplayName { get; set; }
-    string PublisherId { get; set; }
-    string BaseUri { get; set; }
-    string CatalogPath { get; set; }
-    string KeyId { get; set; }
-    string PublicKeySpki { get; set; }
-    string MaximumValiditySeconds { get; set; }
-    bool AllowRoapp { get; set; }
-    bool AllowApt { get; set; }
-    bool AllowArchive { get; set; }
-    bool AllowDownload { get; set; }
-    string PrivateNetwork { get; set; }
-    string PrivatePort { get; set; }
+    IComponentCatalogSourceDraft Draft { get; }
     string ReviewIdentity { get; }
     string ReviewTrust { get; }
     string ReviewOrigin { get; }

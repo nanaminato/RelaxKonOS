@@ -50,20 +50,7 @@ public sealed partial class CatalogSourcesViewModel : ObservableObject, IDisposa
     private ComponentCatalogSourcePolicy? _review;
     private long _expectedRevision;
     public ObservableCollection<CatalogSourceRow> Sources { get; } = [];
-    [ObservableProperty] private string _sourceId = "";
-    [ObservableProperty] private string _displayName = "";
-    [ObservableProperty] private string _publisherId = "";
-    [ObservableProperty] private string _baseUri = "";
-    [ObservableProperty] private string _catalogPath = "catalog.signed.json";
-    [ObservableProperty] private string _keyId = "";
-    [ObservableProperty] private string _publicKeySpki = "";
-    [ObservableProperty] private string _maximumValiditySeconds = "2592000";
-    [ObservableProperty] private bool _allowRoapp = true;
-    [ObservableProperty] private bool _allowApt;
-    [ObservableProperty] private bool _allowArchive;
-    [ObservableProperty] private bool _allowDownload;
-    [ObservableProperty] private string _privateNetwork = "";
-    [ObservableProperty] private string _privatePort = "443";
+    public IComponentCatalogSourceDraft Draft { get; }
     [ObservableProperty] private bool _isReviewing;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private LocalizedStatus _notice = LocalizedStatus.Literal("");
@@ -78,8 +65,14 @@ public sealed partial class CatalogSourcesViewModel : ObservableObject, IDisposa
     public bool CanConfirm => _store.RecoveryProblem is null && IsReviewing && _review is not null && !IsBusy;
     public bool CanEdit => _store.RecoveryProblem is null && !IsBusy && !IsReviewing;
 
-    public CatalogSourcesViewModel(ComponentCatalogSourceStore store)
-    { _store = store; store.Changed += Changed; Reload(); }
+    public CatalogSourcesViewModel(ComponentCatalogSourceStore store, IComponentCatalogSourceDraft draft)
+    {
+        _store = store;
+        Draft = draft;
+        _store.Changed += Changed;
+        Draft.PropertyChanged += DraftChanged;
+        Reload();
+    }
 
     private void Changed(object? sender, EventArgs args) => Avalonia.Threading.Dispatcher.UIThread.Post(Reload);
     public void Reload()
@@ -90,13 +83,7 @@ public sealed partial class CatalogSourcesViewModel : ObservableObject, IDisposa
     private static bool Known(Exception error) => error is RuntimePolicyException or IOException or UnauthorizedAccessException or InvalidDataException
         or InvalidOperationException or ArgumentException or System.Text.Json.JsonException;
 
-    protected override void OnPropertyChanged(PropertyChangedEventArgs args)
-    {
-        base.OnPropertyChanged(args);
-        if (args.PropertyName is nameof(SourceId) or nameof(DisplayName) or nameof(PublisherId) or nameof(BaseUri) or nameof(CatalogPath)
-            or nameof(KeyId) or nameof(PublicKeySpki) or nameof(AllowRoapp) or nameof(AllowApt) or nameof(AllowArchive) or nameof(AllowDownload)
-            or nameof(PrivateNetwork) or nameof(PrivatePort) or nameof(MaximumValiditySeconds)) ClearReview();
-    }
+    private void DraftChanged(object? sender, PropertyChangedEventArgs args) => ClearReview();
     private void ReviewChanged()
     {
         foreach (var name in new[] { nameof(ReviewIdentity), nameof(ReviewOrigin), nameof(ReviewKeys), nameof(ReviewProviders), nameof(ReviewNetworks),
@@ -113,15 +100,15 @@ public sealed partial class CatalogSourcesViewModel : ObservableObject, IDisposa
         try
         {
             var providers = new List<string>();
-            if (AllowRoapp) providers.Add("roapp"); if (AllowApt) providers.Add("apt");
-            if (AllowArchive) providers.Add("archive"); if (AllowDownload) providers.Add("download");
-            var trust = SourceId.Trim() == "relaxkonos-official-components" && PublisherId.Trim() == "relaxkon"
-                && KeyId.Trim() == OfficialRuntimeCatalog.KeyId && PublicKeySpki.Trim() == OfficialRuntimeCatalog.PublicKeySpki ? "official" : "user-trusted";
-            _review = new ComponentCatalogSourcePolicy(1, SourceId.Trim(), DisplayName.Trim(), PublisherId.Trim(), trust,
-                new Uri(BaseUri.Trim(), UriKind.Absolute).AbsoluteUri, CatalogPath.Trim(),
-                new Dictionary<string, string>(StringComparer.Ordinal) { [KeyId.Trim()] = PublicKeySpki.Trim() }, providers.ToArray(),
-                string.IsNullOrWhiteSpace(PrivateNetwork) ? [] : [new RuntimePrivateNetwork(PrivateNetwork.Trim(), int.Parse(PrivatePort, System.Globalization.CultureInfo.InvariantCulture))],
-                int.Parse(MaximumValiditySeconds, System.Globalization.CultureInfo.InvariantCulture), true);
+            if (Draft.AllowRoapp) providers.Add("roapp"); if (Draft.AllowApt) providers.Add("apt");
+            if (Draft.AllowArchive) providers.Add("archive"); if (Draft.AllowDownload) providers.Add("download");
+            var trust = Draft.SourceId.Trim() == "relaxkonos-official-components" && Draft.PublisherId.Trim() == "relaxkon"
+                && Draft.KeyId.Trim() == OfficialRuntimeCatalog.KeyId && Draft.PublicKeySpki.Trim() == OfficialRuntimeCatalog.PublicKeySpki ? "official" : "user-trusted";
+            _review = new ComponentCatalogSourcePolicy(1, Draft.SourceId.Trim(), Draft.DisplayName.Trim(), Draft.PublisherId.Trim(), trust,
+                new Uri(Draft.BaseUri.Trim(), UriKind.Absolute).AbsoluteUri, Draft.CatalogPath.Trim(),
+                new Dictionary<string, string>(StringComparer.Ordinal) { [Draft.KeyId.Trim()] = Draft.PublicKeySpki.Trim() }, providers.ToArray(),
+                string.IsNullOrWhiteSpace(Draft.PrivateNetwork) ? [] : [new RuntimePrivateNetwork(Draft.PrivateNetwork.Trim(), int.Parse(Draft.PrivatePort, System.Globalization.CultureInfo.InvariantCulture))],
+                int.Parse(Draft.MaximumValiditySeconds, System.Globalization.CultureInfo.InvariantCulture), true);
             _review.Validate(); _expectedRevision = _store.Revision;
             IsReviewing = true; Notice = LocalizedStatus.Key("component_center.sources.review_notice"); ReviewChanged();
         }
@@ -142,14 +129,14 @@ public sealed partial class CatalogSourcesViewModel : ObservableObject, IDisposa
     {
         if (row is null || IsBusy) return;
         var policy = row.View.Policy;
-        SourceId = policy.SourceId; DisplayName = policy.DisplayName; PublisherId = policy.PublisherId;
-        BaseUri = policy.BaseUri; CatalogPath = policy.CatalogPath;
-        MaximumValiditySeconds = policy.MaximumValiditySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        KeyId = policy.PublicKeysSpki.Keys.First(); PublicKeySpki = policy.PublicKeysSpki[KeyId];
-        AllowRoapp = policy.InstallerProviders.Contains("roapp"); AllowApt = policy.InstallerProviders.Contains("apt");
-        AllowArchive = policy.InstallerProviders.Contains("archive"); AllowDownload = policy.InstallerProviders.Contains("download");
-        PrivateNetwork = policy.PrivateNetworks.FirstOrDefault()?.Cidr ?? "";
-        PrivatePort = (policy.PrivateNetworks.FirstOrDefault()?.Port ?? 443).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Draft.SourceId = policy.SourceId; Draft.DisplayName = policy.DisplayName; Draft.PublisherId = policy.PublisherId;
+        Draft.BaseUri = policy.BaseUri; Draft.CatalogPath = policy.CatalogPath;
+        Draft.MaximumValiditySeconds = policy.MaximumValiditySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Draft.KeyId = policy.PublicKeysSpki.Keys.First(); Draft.PublicKeySpki = policy.PublicKeysSpki[Draft.KeyId];
+        Draft.AllowRoapp = policy.InstallerProviders.Contains("roapp"); Draft.AllowApt = policy.InstallerProviders.Contains("apt");
+        Draft.AllowArchive = policy.InstallerProviders.Contains("archive"); Draft.AllowDownload = policy.InstallerProviders.Contains("download");
+        Draft.PrivateNetwork = policy.PrivateNetworks.FirstOrDefault()?.Cidr ?? "";
+        Draft.PrivatePort = (policy.PrivateNetworks.FirstOrDefault()?.Port ?? 443).ToString(System.Globalization.CultureInfo.InvariantCulture);
         // The UI edits one key/network at a time. Additional deployment-provisioned entries cannot be silently discarded.
         if (policy.PublicKeysSpki.Count != 1 || policy.PrivateNetworks.Length > 1)
         { ClearReview(); Notice = LocalizedStatus.Key("component_center.sources.complex_policy"); return; }
@@ -179,5 +166,9 @@ public sealed partial class CatalogSourcesViewModel : ObservableObject, IDisposa
         { Notice = LocalizedStatus.Key("component_center.sources.refresh_failed"); }
         finally { IsBusy = false; Reload(); }
     }
-    public void Dispose() => _store.Changed -= Changed;
+    public void Dispose()
+    {
+        Draft.PropertyChanged -= DraftChanged;
+        _store.Changed -= Changed;
+    }
 }

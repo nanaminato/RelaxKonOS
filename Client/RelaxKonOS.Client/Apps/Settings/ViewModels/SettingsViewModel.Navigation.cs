@@ -51,7 +51,7 @@ public sealed partial class SettingsViewModel
     public string CurrentNavigationRoute => SelectedPage?.Route == "network/adapter"
         && Pages.OfType<NetworkPageViewModel>().Single().HostNetwork.SelectedAdapter is { } adapter
             ? "network/adapter/" + Uri.EscapeDataString(adapter.Value.Id) : SelectedPage?.Route is "apps/detail" or "apps/permissions"
-                && Pages.OfType<AppsPageViewModel>().Single().SelectedApp is { } app
+                && Pages.OfType<AppsPageViewModel>().Single().Editor.SelectedApp is { } app
                     ? SelectedPage.Route + "/" + Uri.EscapeDataString(app.Id.Value) : SelectedPage?.Route ?? "home";
     public bool HasPageScopeDescription => PageScopeDescription.Length > 0;
     public string PageScopeDescription => IsLocal ? _navigationLocalization.Get("settings.scope_hint.device", "Saved on this device") : SelectedPage?.Route == "home" ? "" : _navigationLocalization.Get(SelectedPage?.Route switch

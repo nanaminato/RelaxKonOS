@@ -115,7 +115,9 @@ if (args.Contains("--websites-only"))
 // Runs the settings interaction checks in isolation: the full suite stops at an unrelated
 // installer wizard failure before reaching them.
 if (args.Contains("--settings-only")) { SettingsInteractionChecks.Run(settings, localization); return; }
+if (args.Contains("--language-switch-only")) { LanguageSwitchChecks.Run(settings, localization); return; }
 if (args.Contains("--settings-window-only")) { SettingsWindowChecks.Run(settings, localization); return; }
+if (args.Contains("--workspace-environment-only")) { WorkspaceEnvironmentEditorChecks.Run(settings, localization); return; }
 if (args is ["--settings-package-only", var settingsSource]) { SettingsWindowChecks.Run(settings, localization, settingsSource); return; }
 if (args is ["--explorer-package-only", var explorerSource]) { SettingsWindowChecks.Run(settings, localization, explorerSource, explorerPackage: true); return; }
 if (args is ["--server-center-package-only", var serverCenterSource]) { SettingsWindowChecks.Run(settings, localization, serverCenterSource, serverCenterPackage: true); return; }
@@ -361,7 +363,7 @@ DesktopDeviceSettingsChecks.Run(settings, appearance);
 HostTimeCompletionChecks.Run(localization);
 HostIdentityCompletionChecks.Run(localization);
 HostNetworkChecks.Run(settings, localization);
-WorkspaceEnvironmentEditorChecks.Run(settings);
+WorkspaceEnvironmentEditorChecks.Run(settings, localization);
 if (args.Contains("--settings-interaction-only")) return;
 DesktopDisconnectChecks.Run(settings);
 

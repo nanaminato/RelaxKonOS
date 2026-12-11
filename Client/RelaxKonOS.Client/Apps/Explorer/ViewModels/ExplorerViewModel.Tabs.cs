@@ -3,37 +3,38 @@
 // Copyright (c) 2020, Rubal Walia. 原始许可见 LICENSE-jaya.txt 与 THIRD_PARTY_NOTICES.md。
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
+using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services.Auth;
-using RelaxKonOS.Client.Apps.Explorer.Models;
 using RelaxKonOS.Protocol.Files;
 
 namespace RelaxKonOS.Client.Apps.Explorer.ViewModels;
 
 public sealed partial class ExplorerViewModel
 {
-    public ObservableCollection<ExplorerTab> Tabs { get; } = [];
-    private ExplorerTab? _activeTab;
-    public ExplorerTab? ActiveTab
+    private readonly IExplorerTabs? _windowTabs;
+    public ObservableCollection<IExplorerBrowserTab> Tabs { get; }
+    public IExplorerBrowserTab? ActiveTab
     {
-        get => _activeTab;
-        private set => SetProperty(ref _activeTab, value);
+        get => _windowTabs?.Active;
+        private set
+        {
+            if (_windowTabs is null || ReferenceEquals(_windowTabs.Active, value)) return;
+            _windowTabs.Active = value;
+            OnPropertyChanged();
+        }
     }
     private bool _isSwitchingTabs;
-    public bool CanChangeTabs => !IsPickerMode && !IsBusy && !_isSwitchingTabs && !IsRenaming;
+    public bool CanChangeTabs => _windowTabs is not null && !IsBusy && !_isSwitchingTabs && !IsRenaming;
 
-    private void SaveTab(ExplorerTab tab)
+    private void SaveTab(IExplorerBrowserTab tab)
     {
         tab.Path = AddressbarPath;
-        tab.History.Clear();
-        tab.History.AddRange(_history);
-        tab.HistoryIndex = _historyIndex;
-        tab.SearchText = SearchText;
-        tab.Preferences = ViewPreferences;
+        tab.Navigation = new ExplorerTabNavigation(_history.ToArray(), _historyIndex, SearchText, ViewPreferences);
     }
 
     /// <summary>Commit selection only after the requested directory was successfully read.
     /// Overlapping requests and file operations cannot replace the tab beneath one another.</summary>
-    public async Task<bool> SwitchTabAsync(ExplorerTab tab)
+    public async Task<bool> SwitchTabAsync(IExplorerBrowserTab tab)
     {
         if (!CanChangeTabs || !Tabs.Contains(tab)) return false;
         if (ReferenceEquals(tab, ActiveTab)) return true;
@@ -53,11 +54,11 @@ public sealed partial class ExplorerViewModel
             ActiveTab = tab;
             tab.Path = AddressbarPath;
             _history.Clear();
-            _history.AddRange(tab.History);
+            _history.AddRange(tab.Navigation.History);
             if (_history.Count == 0) _history.Add(AddressbarPath);
-            _historyIndex = Math.Clamp(tab.HistoryIndex, 0, _history.Count - 1);
-            if (tab.Preferences is { } preferences) ApplyViewPreferences(preferences, applyCachePolicy: false);
-            SearchText = tab.SearchText;
+            _historyIndex = Math.Clamp(tab.Navigation.HistoryIndex, 0, _history.Count - 1);
+            if (tab.Navigation.Preferences is { } preferences) ApplyViewPreferences(preferences, applyCachePolicy: false);
+            SearchText = tab.Navigation.SearchText;
             RefreshHistoryCommands();
             return true;
         }
@@ -77,9 +78,8 @@ public sealed partial class ExplorerViewModel
 
     public async Task OpenTabAsync(string? path)
     {
-        if (!CanChangeTabs) return;
-        var tab = new ExplorerTab { Path = path, Preferences = ViewPreferences };
-        Tabs.Add(tab);
+        if (!CanChangeTabs || _windowTabs is null) return;
+        var tab = _windowTabs.Open(path, ViewPreferences);
         if (!await SwitchTabAsync(tab)) Tabs.Remove(tab);
     }
 
@@ -93,7 +93,7 @@ public sealed partial class ExplorerViewModel
     }
 
     [RelayCommand(CanExecute = nameof(CanChangeTabs))]
-    private async Task CloseTabAsync(ExplorerTab? tab)
+    private async Task CloseTabAsync(IExplorerBrowserTab? tab)
     {
         tab ??= ActiveTab;
         if (tab is null || !Tabs.Contains(tab)) return;

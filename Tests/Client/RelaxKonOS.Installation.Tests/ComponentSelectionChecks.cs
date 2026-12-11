@@ -1,3 +1,4 @@
+using RelaxKonOS.App.ComponentCenter;
 using RelaxKonOS.Client.Apps.ComponentCenter;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.ManagedRuntimes;
@@ -28,10 +29,13 @@ internal static class ComponentSelectionChecks
         first.IsChecked = false;
         Check(notifications == 1, "An explicit checkbox edit produces one local selection request");
         root.SynchronizeSelection(new HashSet<string> { "first", "second" });
-        Check(root.Filter("FIRST", _ => true) && root.VisibleChildren.SequenceEqual(new[] { first })
+        var search = new ComponentCenterSearchState { Text = " FIRST " };
+        Check(root.Filter(search, _ => true) && root.VisibleChildren.SequenceEqual(new[] { first })
             && second.IsChecked == true, "Search hides unmatched nodes without discarding their selected intents");
-        Check(!root.Filter("missing", _ => true) && root.VisibleChildren.Count == 0, "Nonmatching trees are removed from results");
-        root.Filter("", _ => true);
+        search.Text = "missing";
+        Check(!root.Filter(search, _ => true) && root.VisibleChildren.Count == 0, "Nonmatching trees are removed from results");
+        search.Text = "";
+        root.Filter(search, _ => true);
         Check(root.VisibleChildren.Count == 2 && second.IsChecked == true, "Clearing search restores the same nodes and selections");
         Check(RuntimeSemanticVersion.TryParse("1.9.9", out var old) && RuntimeSemanticVersion.TryParse("1.10.0", out var newer)
             && newer.CompareTo(old) > 0, "Update ordering uses strict numeric SemVer precedence");

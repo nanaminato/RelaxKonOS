@@ -24,5 +24,6 @@ public interface IServerModulesHeader
 
 public interface IServerModulesTabItem
 {
+    ServerModulesTab Tab { get; }
     string Label { get; }
 }

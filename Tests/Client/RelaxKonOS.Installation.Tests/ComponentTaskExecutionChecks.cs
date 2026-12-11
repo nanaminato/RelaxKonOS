@@ -1,3 +1,4 @@
+using RelaxKonOS.App.ComponentCenter;
 using RelaxKonOS.AppSDK;
 using System.Reflection;
 using RelaxKonOS.Client.Apps.ComponentCenter;
@@ -37,7 +38,7 @@ internal static class ComponentTaskExecutionChecks
             using var runtime = new ProxyServerRuntimeViewModel(runtimeClient) { CanRead = true, CanManage = true }; await runtime.LoadAsync();
             var lostStore = new ComponentTaskReferenceStore(Path.Combine(root, "lost"));
             var execution = new Execution(lostStore, actor, Check) { LoseStartResponse = true };
-            using (var model = new ComponentCenterViewModel(runtime, new(), "server", actor, execution: execution, references: lostStore))
+            using (var model = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "server", actor, execution: execution, references: lostStore))
             {
                 model.FrozenChangePlan = plan; model.ConfirmTaskAsync = _ => Task.FromResult(false);
                 await model.ApproveTaskCommand.ExecuteAsync(null);
@@ -56,7 +57,7 @@ internal static class ComponentTaskExecutionChecks
                     "standard-user flow prompts once and lost start response does not invent a running task");
                 Check(lostStore.Read("server", actor).Single().RunId is null, "pending start reference is retained when its response is lost");
             }
-            using (var reopened = new ComponentCenterViewModel(runtime, new(), "server", actor, execution: execution, references: lostStore))
+            using (var reopened = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "server", actor, execution: execution, references: lostStore))
             {
                 await reopened.TickTaskAsync();
                 Check(execution.Starts == 1 && execution.ApprovalReads == 1 && reopened.CurrentTaskRun?.RunId == execution.Run!.RunId,
@@ -87,7 +88,7 @@ internal static class ComponentTaskExecutionChecks
                 Check(execution.Advances == 1, "restored management permission does not silently resume execution");
                 await reopened.CancelTaskCommand.ExecuteAsync(null);
                 Check(reopened.CurrentTaskRun?.State == TaskRunState.Cancelling && execution.Cancels == 1, "cancel shows a request rather than completed cancellation");
-                using (var observer = new ComponentCenterViewModel(runtime, new(), "server", actor, execution: execution, references: lostStore))
+                using (var observer = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "server", actor, execution: execution, references: lostStore))
                 {
                     await observer.TickTaskAsync(); await observer.TickTaskAsync();
                     Check(execution.Advances == 1 && observer.CurrentTaskRun?.State == TaskRunState.Cancelling && observer.CanResumeTask,
@@ -195,7 +196,7 @@ internal static class ComponentTaskExecutionChecks
                 raceStore.Save("server", actor, new(plan, raceRun.ApprovalId, "race-start", raceRun.RunId));
                 var raced = new Execution(raceStore, actor, Check) { Run = raceRun, RevisionConflictOnce = true,
                     DuringRefresh = revoke ? () => runtime.CanManage = false : null };
-                using var raceModel = new ComponentCenterViewModel(runtime, new(), "server", actor, execution: raced, references: raceStore)
+                using var raceModel = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "server", actor, execution: raced, references: raceStore)
                     { CurrentTaskRun = raceRun, ConfirmTaskAsync = _ => Task.FromResult(true) };
                 await raceModel.ResumeTaskCommand.ExecuteAsync(null);
                 await raceModel.TickTaskAsync();
@@ -216,7 +217,7 @@ internal static class ComponentTaskExecutionChecks
                     State = TaskRunState.Running, CancellationRequested = false, Steps = [execution.Run!.Steps[0] with { State = TaskStepRunState.Running }] };
                 cancelStore.Save("server", actor, new(plan, original.ApprovalId, "cancel-race-start", original.RunId));
                 var raced = new Execution(cancelStore, actor, Check) { Run = original, CancelConflicts = scenario == "twice" ? 2 : 1 };
-                using var model = new ComponentCenterViewModel(runtime, new(), "server", actor, execution: raced, references: cancelStore)
+                using var model = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "server", actor, execution: raced, references: cancelStore)
                     { CurrentTaskRun = original };
                 raced.DuringRefresh = () =>
                 {
@@ -269,7 +270,7 @@ internal static class ComponentTaskExecutionChecks
                 cancelStore.Save("server", actor, new(plan, original.ApprovalId, "cancel-read-start", original.RunId));
                 var raced = new Execution(cancelStore, actor, Check) { Run = original, CancelConflicts = 1,
                     DuringCancel = () => runtime.RefreshAccess = () => { if (revokeRead) runtime.CanRead = false; else runtime.CanManage = false; } };
-                using var model = new ComponentCenterViewModel(runtime, new(), "server", actor, execution: raced, references: cancelStore) { CurrentTaskRun = original };
+                using var model = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "server", actor, execution: raced, references: cancelStore) { CurrentTaskRun = original };
                 await model.CancelTaskCommand.ExecuteAsync(null);
                 Check(raced.Cancels == 1 && raced.Reads == 0, "permission loss at cancellation conflict prevents even the follow-up observation request");
                 runtime.RefreshAccess = null; runtime.CanRead = true; runtime.CanManage = true;
@@ -283,7 +284,7 @@ internal static class ComponentTaskExecutionChecks
                 cancelStore.Save("server", actor, new(plan, original.ApprovalId, "cancel-late-start", original.RunId));
                 var pending = new TaskCompletionSource<TaskRun>();
                 var raced = new Execution(cancelStore, actor, Check) { Run = original, PendingCancel = pending };
-                using var model = new ComponentCenterViewModel(runtime, new(), "server", actor, execution: raced, references: cancelStore) { CurrentTaskRun = original };
+                using var model = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "server", actor, execution: raced, references: cancelStore) { CurrentTaskRun = original };
                 var cancelling = model.CancelTaskCommand.ExecuteAsync(null);
                 if (clearRead) runtime.RefreshAccess = () => runtime.CanRead = false;
                 else model.SelectedTask = null;
@@ -295,7 +296,7 @@ internal static class ComponentTaskExecutionChecks
             }
             var blockedPath = Path.Combine(root, "blocked"); File.WriteAllText(blockedPath, "not a directory");
             var blocked = new ComponentTaskReferenceStore(blockedPath); var prevented = new Execution(blocked, actor, Check) { NeedCredentials = false };
-            using (var model = new ComponentCenterViewModel(runtime, new(), "server", actor, execution: prevented, references: blocked))
+            using (var model = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "server", actor, execution: prevented, references: blocked))
             {
                 model.FrozenChangePlan = plan; model.ConfirmTaskAsync = _ => Task.FromResult(true);
                 await model.ApproveTaskCommand.ExecuteAsync(null);

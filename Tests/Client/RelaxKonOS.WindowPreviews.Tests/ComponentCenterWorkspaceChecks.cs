@@ -47,7 +47,7 @@ internal static class ComponentCenterWorkspaceChecks
                 settings.Appearance = settings.Appearance with { Mode = dark ? ThemeKind.Dark : ThemeKind.Light };
                 ComponentDownloadChecks.Render(output, language + (dark ? "-dark-" : "-light-"));
                 using var runtime = new ProxyServerRuntimeViewModel(DispatchProxy.Create<IRuntimeCatalogClient, DisplayOnlyRuntime>());
-                using var model = new ComponentCenterViewModel(runtime, new(), "https://host.example/", Guid.NewGuid());
+                using var model = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "https://host.example/", Guid.NewGuid());
                 model.Stage(new("sing-box", "sing-box", "host-a", Guid.NewGuid(), "source-a", "release-a", "1.14.3", RuntimeChange.Repair, true, false));
                 var view = new ComponentCenterWorkspace(model, ComponentCenterLayout.Create, () => new ServerModulesView());
                 var window = new Window { Width = 1060, Height = 800, Content = view };
@@ -171,7 +171,7 @@ internal static class ComponentCenterWorkspaceChecks
                 var packageLifecycle = new LayoutLifecycleClient();
                 using (var primaryRuntime = new ProxyServerRuntimeViewModel(primaryClient) { CanRead = true, CanManage = true })
                 using (var mihomoRuntime = new ProxyServerRuntimeViewModel(mihomoClient))
-                using (var multiModel = new ComponentCenterViewModel(primaryRuntime, new(), "https://host.example/", Guid.NewGuid(),
+                using (var multiModel = new ComponentCenterViewModel(new ComponentCenterSearchState(), primaryRuntime, new(), "https://host.example/", Guid.NewGuid(),
                     additionalRuntimes: new Dictionary<string, ProxyServerRuntimeViewModel> { ["mihomo"] = mihomoRuntime },
                     hostObservers: [new LayoutHostObserver()], lifecycle: packageLifecycle))
                 {
@@ -262,7 +262,7 @@ internal static class ComponentCenterWorkspaceChecks
                 // and must describe the archive it can actually download instead of a package manager.
                 var windowsLifecycle = new WindowsArchiveLifecycleClient();
                 using (var windowsRuntime = new ProxyServerRuntimeViewModel(DispatchProxy.Create<IRuntimeCatalogClient, DisplayOnlyRuntime>()) { CanRead = true, CanManage = true })
-                using (var windowsModel = new ComponentCenterViewModel(windowsRuntime, new(), "https://host.example/", Guid.NewGuid(),
+                using (var windowsModel = new ComponentCenterViewModel(new ComponentCenterSearchState(), windowsRuntime, new(), "https://host.example/", Guid.NewGuid(),
                     lifecycle: windowsLifecycle, hostPlatform: "windows"))
                 {
                     string[] windowsIds = windowsModel.VisibleRoots.SelectMany(root => root.VisibleDescendantsAndSelf())
@@ -305,7 +305,7 @@ internal static class ComponentCenterWorkspaceChecks
                         "An empty refreshed Windows catalog retains its revision, clears the old selection and blocks installation in " + language);
                 }
                 using (var linuxRuntime = new ProxyServerRuntimeViewModel(DispatchProxy.Create<IRuntimeCatalogClient, DisplayOnlyRuntime>()))
-                using (var linuxModel = new ComponentCenterViewModel(linuxRuntime, new(), "https://host.example/", Guid.NewGuid(),
+                using (var linuxModel = new ComponentCenterViewModel(new ComponentCenterSearchState(), linuxRuntime, new(), "https://host.example/", Guid.NewGuid(),
                     hostPlatform: "linux"))
                 {
                     string[] linuxIds = linuxModel.VisibleRoots.SelectMany(root => root.VisibleDescendantsAndSelf())
@@ -322,7 +322,7 @@ internal static class ComponentCenterWorkspaceChecks
                 // manager it declared stays visible and its own problem code is named, so a package
                 // query the host refused never looks like "nobody checked yet".
                 using (var unreadableRuntime = new ProxyServerRuntimeViewModel(DispatchProxy.Create<IRuntimeCatalogClient, DisplayOnlyRuntime>()) { CanRead = true, CanManage = true })
-                using (var unreadableModel = new ComponentCenterViewModel(unreadableRuntime, new(), "https://host.example/", Guid.NewGuid(),
+                using (var unreadableModel = new ComponentCenterViewModel(new ComponentCenterSearchState(), unreadableRuntime, new(), "https://host.example/", Guid.NewGuid(),
                     lifecycle: new UnreadablePackageLifecycleClient(), hostPlatform: "linux"))
                 {
                     unreadableModel.SelectedNode = unreadableModel.VisibleRoots.SelectMany(root => root.VisibleDescendantsAndSelf())
@@ -411,7 +411,7 @@ internal static class ComponentCenterWorkspaceChecks
                 ((DisplayOnlyRuntime)(object)activeClient).Active = true;
                 using var activeRuntime = new ProxyServerRuntimeViewModel(activeClient) { CanRead = true, CanManage = true };
                 activeRuntime.LoadAsync().GetAwaiter().GetResult();
-                using var activeModel = new ComponentCenterViewModel(activeRuntime, new(), "https://host.example/", Guid.NewGuid(), new InspectionPreview());
+                using var activeModel = new ComponentCenterViewModel(new ComponentCenterSearchState(), activeRuntime, new(), "https://host.example/", Guid.NewGuid(), new InspectionPreview());
                 activeModel.Navigate(ComponentCenterPage.Tasks);
                 var activeView = ComponentTaskDialogLayout.Create(new ComponentTaskDialogPresentation(activeModel, null));
                 var activeWindow = new Window { Width = 1060, Height = 800, Content = activeView };
@@ -475,7 +475,7 @@ internal static class ComponentCenterWorkspaceChecks
                 var semantics = new TaskPlanSemantics(state.HostId, actor.ToString("D"), "app", "relaxkonos.component-center", 1,
                     [activeModel.ChangePlanSteps.Single().Step], "stop-on-failure", "safe-boundary", false, TaskPlanLimits.Default);
                 var taskPlan = new TaskPlan(Guid.NewGuid(), DateTimeOffset.UtcNow, TaskPlanCanonicalizer.Digest(semantics), semantics);
-                using var taskModel = new ComponentCenterViewModel(activeRuntime, new(), "https://host.example/", actor, execution: new LayoutTaskTransport());
+                using var taskModel = new ComponentCenterViewModel(new ComponentCenterSearchState(), activeRuntime, new(), "https://host.example/", actor, execution: new LayoutTaskTransport());
                 var runId = Guid.NewGuid();
                 var reference = new ComponentTaskHistoryItem(new(taskPlan, Guid.NewGuid(), "layout-only", runId));
                 taskModel.TaskHistory.Add(reference); taskModel.SelectedTask = reference;

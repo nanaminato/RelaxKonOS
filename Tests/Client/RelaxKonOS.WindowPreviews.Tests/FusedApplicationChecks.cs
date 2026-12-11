@@ -48,7 +48,8 @@ internal static class FusedApplicationChecks
         activationManager.ForceClose(activated);
         var files = DispatchProxy.Create<IExplorerClient, HeaderFiles>();
         var fake = (HeaderFiles)(object)files;
-        using var explorer = new ExplorerViewModel(files);
+        using var explorer = new ExplorerViewModel(files,
+            windowTabs: new ExplorerTabs(LocalizedText.Get, ExplorerBreadcrumb.IsRoot));
         explorer.NavigateToAsync("/a").GetAwaiter().GetResult();
         var first = explorer.ActiveTab!;
         explorer.NavigateToAsync("/a/child").GetAwaiter().GetResult();

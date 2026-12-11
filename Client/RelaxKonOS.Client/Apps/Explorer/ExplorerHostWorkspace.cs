@@ -49,7 +49,7 @@ internal sealed partial class ExplorerHostWorkspace
     }
 
     internal ManagedWindow? Open(AppContext context, string? initialPath,
-        Func<IExplorerBrowserModel, IExplorerBrowserView> createBrowser, Func<string, IExplorerWindowPresentation, ManagedWindow> showWindow)
+        ExplorerPackageViews views, Func<string, IExplorerWindowPresentation, ManagedWindow> showWindow)
     {
         var session = context.Services.GetService(typeof(IAuthSession)) as IAuthSession;
         var client = context.Services.GetService(typeof(IExplorerClient)) as IExplorerClient;
@@ -58,7 +58,8 @@ internal sealed partial class ExplorerHostWorkspace
             return null;
 
         var clipboard = context.Services.GetService(typeof(IRemoteFileClipboard)) as IRemoteFileClipboard;
-        var viewModel = new ExplorerViewModel(client, fileClipboard: clipboard)
+        var windowTabs = views.CreateTabs(ExplorerBreadcrumb.IsRoot);
+        var viewModel = new ExplorerViewModel(client, fileClipboard: clipboard, windowTabs: windowTabs)
         {
             FileListCacheScope = () => session.State == AuthSessionState.Authenticated
                 ? $"{session.ServiceId}\n{session.CurrentUser?.Id}\n{session.CurrentWorkspace?.Id}\n{session.CurrentSession?.Id}" : null,
@@ -68,7 +69,7 @@ internal sealed partial class ExplorerHostWorkspace
         session.StateChanged += InvalidateSessionCache;
         // 大文件走分块上传会话；未注册时全部退回单发路由（仍可传，只是传不了大文件）。
         viewModel.LargeFileUploader = context.Services.GetService(typeof(Uploads.ILargeFileUploader)) as Uploads.ILargeFileUploader;
-        WireDialogs(context, viewModel, client);
+        WireDialogs(context, viewModel, client, views);
         var operations = context.Services.GetService(typeof(ExplorerOperationCenter)) as ExplorerOperationCenter;
         if (operations is not null)
         {
@@ -84,16 +85,21 @@ internal sealed partial class ExplorerHostWorkspace
                 kind == FileOperationKind.Copy ? FileElevationCapability.Copy : kind == FileOperationKind.Move ? FileElevationCapability.Move : FileElevationCapability.Delete);
             _ = operations.RestoreAsync();
         }
-        var view = createBrowser(viewModel);
+        var view = views.CreateBrowser(viewModel);
         var window = showWindow(LocalizedText.Get("application.relaxkonos.explorer.display_name"),
             new ExplorerWindowPresentation(view, viewModel));
-        var cloudBrowser = new CloudBrowserView();
+        var cloudBrowser = views.CreateCloudBrowser(CloudProtocolText.Name, FileTransferMetrics.FormatBytes);
         var cloudConfigurations = new Dictionary<Guid, (ManagedWindow Window, CloudConnectionView Form)>();
         var cloudDiscovery = new CancellationTokenSource();
         var cloudClient = client as ExplorerClient;
+        IUsageMemoryScope? cloudScope = null;
         if (cloudClient is not null)
         {
-            view.SetCloudBrowser(cloudBrowser, connection => cloudBrowser.OpenAsync(cloudClient, connection));
+            view.SetCloudBrowser(cloudBrowser.Content, connection =>
+            {
+                cloudScope = UsageMemoryStore.Capture(context);
+                return cloudBrowser.OpenAsync(new ExplorerCloudSource(cloudClient, cloudScope), connection);
+            });
             cloudBrowser.CloseRequested += (_, _) => view.CloseCloudStorage();
             cloudBrowser.ConnectionsChanged += view.SetCloudAccounts;
             cloudBrowser.ConfirmRevokeAsync = (title, message, label) =>
@@ -122,6 +128,7 @@ internal sealed partial class ExplorerHostWorkspace
                 cloudDiscovery = new CancellationTokenSource();
                 CloseCloudConfigurations();
                 cloudBrowser.Reset();
+                cloudScope = null;
                 view.SetCloudAccounts(null);
                 view.CloseCloudStorage();
                 _ = DiscoverCloudStorageAsync(cloudDiscovery.Token);
@@ -172,12 +179,29 @@ internal sealed partial class ExplorerHostWorkspace
         };
         if (operations is not null)
         {
-            cloudBrowser.SubmitTransfer = operations.SubmitAsync;
-            cloudBrowser.PickHostFiles = options => context.ShowDialogAsync<string[]>(window,
-                LocalizedText.Get(options.Mode == ExplorerPickerMode.SaveFile
+            cloudBrowser.SubmitTransfer = (request, completed, authorizationRejected) =>
+            {
+                if (cloudScope?.IsCurrent != true) throw new OperationCanceledException();
+                if (request.Cloud is null || request.Kind is not (FileOperationKind.CloudUpload or FileOperationKind.CloudDownload))
+                    throw new InvalidOperationException("The cloud browser can queue only cloud transfers.");
+                return operations.SubmitAsync(request, completed, authorizationRejected);
+            };
+            cloudBrowser.PickHostFiles = options => cloudScope?.IsCurrent != true
+                ? Task.FromResult<string[]?>(null)
+                : context.ShowDialogAsync<string[]>(window,
+                LocalizedText.Get(options.Mode == ServerFilePickerMode.SaveFile
                     ? "explorer.cloud.save_on_server" : "explorer.cloud.select_server_files"), dialog =>
                 {
-                    var picker = new ExplorerViewModel(client, options, paths => dialog.Close(paths.ToArray()),
+                    var mode = options.Mode switch
+                    {
+                        ServerFilePickerMode.OpenFile => ExplorerPickerMode.OpenFile,
+                        ServerFilePickerMode.SaveFile => ExplorerPickerMode.SaveFile,
+                        ServerFilePickerMode.SelectFolder => ExplorerPickerMode.SelectFolder,
+                        _ => throw new ArgumentOutOfRangeException(nameof(options)),
+                    };
+                    var picker = new ExplorerViewModel(client,
+                        new ExplorerPickerOptions(mode, options.AllowMultiple, DefaultFileName: options.SuggestedFileName),
+                        paths => dialog.Close(paths.ToArray()),
                         usageMemory: UsageMemoryStore.Capture(context), memoryPurpose: "Explorer.cloud-transfer")
                     {
                         CancelAction = dialog.Cancel,
@@ -388,7 +412,7 @@ internal sealed partial class ExplorerHostWorkspace
     }
 
     /// <summary>将对话框回调注入 VM：文本输入 / 确认 / 本地文件选择（上传/下载） / 消息 / 关闭。</summary>
-    private void WireDialogs(AppContext context, ExplorerViewModel vm, IExplorerClient client)
+    private void WireDialogs(AppContext context, ExplorerViewModel vm, IExplorerClient client, ExplorerPackageViews views)
     {
         vm.RequestArchivePasswordAsync = (format, invalid, ct) => RequestArchivePasswordAsync(context, format, invalid, ct);
         vm.RequestExtractionFolderAsync = async initialPath =>
@@ -514,7 +538,7 @@ internal sealed partial class ExplorerHostWorkspace
         {
             if (!vm.IsPickerMode && client is IArchiveClient archives && FileArchiveFormats.Detect(entry.Name) is not null)
             {
-                OpenArchiveWindow(context, archives, entry.Path, entry.Name);
+                OpenArchiveWindow(context, archives, entry.Path, entry.Name, views.CreateArchiveBrowser);
                 return;
             }
             var extension = FileName.Extension(entry.Name);

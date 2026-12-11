@@ -30,20 +30,6 @@ public sealed partial class ServerModuleSelection(ServerModuleDto fact, Action c
     public bool NeedsRestart => Fact.RestartRequired;
 }
 
-public enum ServerModuleFilter { All, Enabled, Disabled, PendingRestart }
-
-public sealed record ServerModuleFilterChoice(ServerModuleFilter Filter, LocalizedStatus Label) : IServerModuleFilterChoice
-{
-    string IServerModuleFilterChoice.Label => Label.Resolve();
-}
-
-public enum ServerModulesTab { Modules, Packages, Store, Security }
-
-public sealed record ServerModulesTabItem(ServerModulesTab Tab, LocalizedStatus Label) : IServerModulesTabItem
-{
-    string IServerModulesTabItem.Label => Label.Resolve();
-}
-
 /// <summary>A single action the interface may preview. <see cref="Allowed"/> mirrors the
 /// command's own CanExecute so a blocked action keeps its reason instead of disappearing.</summary>
 public sealed record ServerModuleActionRow(
@@ -101,7 +87,6 @@ public sealed record ServerModuleStoreSourceRow(ServerModuleStoreSourceDto Fact)
 
 public sealed partial class ServerModulesViewModel
 {
-    IReadOnlyList<IServerModuleFilterChoice> IServerModuleCatalogViewModel.Filters => Filters;
     IEnumerable<IServerModuleSelection> IServerModuleCatalogViewModel.VisibleModules => VisibleModules;
     string IServerModuleCatalogViewModel.ListEmptyText => ListEmptyText.Resolve();
     string IServerModuleCatalogViewModel.SelectionText => SelectionText.Resolve();
@@ -125,15 +110,6 @@ public sealed partial class ServerModulesViewModel
     string IServerModuleCatalogViewModel.PolicyHint => PolicyHint.Resolve();
     string IServerModuleCatalogViewModel.ActionTargetText => ActionTargetText.Resolve();
     IReadOnlyList<IServerModuleActionRow> IServerModuleCatalogViewModel.ActionRows => ActionRows;
-    IServerModuleFilterChoice IServerModuleCatalogViewModel.SelectedFilter
-    {
-        get => SelectedFilter;
-        set
-        {
-            if (value is ServerModuleFilterChoice filter)
-                SelectedFilter = filter;
-        }
-    }
     IServerModuleSelection? IServerModuleCatalogViewModel.SelectedRow
     {
         get => SelectedRow;
@@ -162,12 +138,6 @@ public sealed partial class ServerModulesViewModel
     ICommand IServerModulesHeader.RefreshCommand => RefreshCommand;
     ICommand IServerModulesHeader.RestoreAllCommand => RestoreAllCommand;
     string IServerModulesHeader.StatusText => StatusText.Resolve();
-    IReadOnlyList<IServerModulesTabItem> IServerModulesHeader.VisibleTabs => VisibleTabs;
-    IServerModulesTabItem? IServerModulesHeader.SelectedTab
-    {
-        get => SelectedTab;
-        set => SelectedTab = (ServerModulesTabItem?)value;
-    }
 
     IEnumerable<IServerModuleHealthRow> IServerModuleSecurity.HealthRows => HealthRows;
     string IServerModuleSecurity.HealthSummaryText => HealthSummaryText.Resolve();

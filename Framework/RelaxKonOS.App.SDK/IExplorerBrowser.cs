@@ -10,11 +10,15 @@ using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.AppSDK;
 
-/// <summary>View state and authorized actions projected by the desktop file workspace.</summary>
-public interface IExplorerBrowserModel : INotifyPropertyChanged
+public interface IExplorerLabels
 {
     ISystemLanguage Language { get; }
     string Localize(string key);
+}
+
+/// <summary>View state and authorized actions projected by the desktop file workspace.</summary>
+public interface IExplorerBrowserModel : INotifyPropertyChanged, IExplorerLabels
+{
     string CloudProviderName(string? protocol);
     string FormatDriveCapacity(FileSystemEntryDto entry);
     string DescribeEntry(FileSystemEntryDto entry);

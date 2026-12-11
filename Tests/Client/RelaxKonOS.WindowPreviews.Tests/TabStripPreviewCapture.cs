@@ -9,6 +9,8 @@ using RelaxKonOS.Client.Apps.Browser;
 using RelaxKonOS.App.Browser.ViewModels;
 using RelaxKonOS.App.Browser.Views;
 using RelaxKonOS.Client.Apps.Explorer;
+using RelaxKonOS.Client.Apps.Explorer.Models;
+using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Apps.Explorer.ViewModels;
 using RelaxKonOS.Client.Apps.Explorer.Views;
 
@@ -50,7 +52,8 @@ internal static class TabStripPreviewCapture
 
     private static void ExplorerStrip(string directory)
     {
-        using var explorer = new ExplorerViewModel(DispatchProxy.Create<IExplorerClient, HeaderFiles>());
+        using var explorer = new ExplorerViewModel(DispatchProxy.Create<IExplorerClient, HeaderFiles>(),
+            windowTabs: new ExplorerTabs(LocalizedText.Get, ExplorerBreadcrumb.IsRoot));
         explorer.NavigateToAsync("/a").GetAwaiter().GetResult();
         var view = new ExplorerMainView { DataContext = explorer };
         var host = new Window { Width = 700, Height = 420, Content = view };

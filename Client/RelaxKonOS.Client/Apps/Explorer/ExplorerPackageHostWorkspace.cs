@@ -11,10 +11,10 @@ internal sealed class ExplorerPackageHostWorkspace(IServiceProvider services) : 
 {
     private readonly ExplorerHostWorkspace _workspace = new();
 
-    public ManagedWindow? Open(string? initialPath, Func<IExplorerBrowserModel, IExplorerBrowserView> createBrowser,
+    public ManagedWindow? Open(string? initialPath, ExplorerPackageViews views,
             Func<string, IExplorerWindowPresentation, ManagedWindow> showWindow) =>
         _workspace.Open(new AppContext(new AppId("relaxkonos.explorer"), services.GetRequiredService<IWindowManager>(), services),
-            initialPath, createBrowser, showWindow);
+            initialPath, views, showWindow);
 
     public bool TryNavigate(ManagedWindow window, string path) => _workspace.TryNavigate(window, path);
 

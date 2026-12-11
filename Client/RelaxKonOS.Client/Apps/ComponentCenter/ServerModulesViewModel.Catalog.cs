@@ -22,22 +22,7 @@ public sealed partial class ServerModulesViewModel
     public IEnumerable<ServerModuleSelection> VisibleModules => _rows.Where(Matches);
     public bool HasVisibleModules => VisibleModules.Any();
     public bool IsFilteredEmpty => _rows.Count > 0 && !VisibleModules.Any();
-    private bool Matches(ServerModuleSelection row)
-    {
-        var fact = row.Fact;
-        var query = Search.Trim();
-        if (query.Length > 0
-            && !fact.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
-            && !(fact.Name?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
-            && !ModuleDisplayName(fact).Resolve().Contains(query, StringComparison.OrdinalIgnoreCase)) return false;
-        return SelectedFilter.Filter switch
-        {
-            ServerModuleFilter.Enabled => fact.DesiredEnabled,
-            ServerModuleFilter.Disabled => !fact.DesiredEnabled,
-            ServerModuleFilter.PendingRestart => fact.RestartRequired,
-            _ => true,
-        };
-    }
+    private bool Matches(ServerModuleSelection row) => BrowseState.Matches(row.Fact, ModuleDisplayName(row.Fact).Resolve());
     public LocalizedStatus ListEmptyText => Busy && !HasModules
         ? LocalizedStatus.Key("server_modules.list.loading")
         : !HasModules ? LocalizedStatus.Key("server_modules.list.empty")
@@ -49,7 +34,7 @@ public sealed partial class ServerModulesViewModel
         var row = _rows.FirstOrDefault(candidate => candidate.Fact.Id == Selected?.Id && Matches(candidate));
         if (!ReferenceEquals(SelectedRow, row)) SelectedRow = row;
     }
-    partial void OnSearchChanged(string value)
+    private void RefreshVisibleModules()
     {
         OnPropertyChanged(nameof(VisibleModules));
         OnPropertyChanged(nameof(HasVisibleModules));
@@ -74,7 +59,7 @@ public sealed partial class ServerModulesViewModel
     public void LocateModule(string? moduleId)
     {
         _requestedModuleId = moduleId;
-        Search = ""; SelectedFilter = FilterItems[0];
+        Search = ""; SelectedFilter = Filters[0];
         if (moduleId is not null) SelectedRow = _rows.FirstOrDefault(x => x.Fact.Id == moduleId);
         if (!Busy) _ = RefreshCommand.ExecuteAsync(null);
     }

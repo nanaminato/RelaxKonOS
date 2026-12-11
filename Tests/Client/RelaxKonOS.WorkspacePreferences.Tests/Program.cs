@@ -126,9 +126,12 @@ using (var provider = new ServiceCollection()
     typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, provider);
     var submissions = new List<WorkspacePreferencesDto>();
     var catalog = new TestShellCatalog();
-    var page = new PersonalizationPageViewModel(settings, () => submissions.Add(settings.ToPreferences()), catalog, new SystemStyleRegistry());
-    using var colorsDetail = new PersonalizationColorsPageViewModel(settings, page);
-    using var backgroundDetail = new PersonalizationBackgroundPageViewModel(settings, page);
+    using var personalization = new PersonalizationPageViewModel(settings,
+        new RelaxKonOS.App.Settings.Views.SettingsPackagePresentation(), () => submissions.Add(settings.ToPreferences()),
+        catalog, new SystemStyleRegistry());
+    var page = personalization.Editor;
+    using var colorsDetail = new PersonalizationColorsPageViewModel(settings, personalization);
+    using var backgroundDetail = new PersonalizationBackgroundPageViewModel(settings, personalization);
     Check(ReferenceEquals(colorsDetail.Editor, backgroundDetail.Editor), "Personalization details created separate preference editors.");
     var detailWrites = submissions.Count;
     colorsDetail.Editor.Theme = colorsDetail.Editor.Theme == RelaxKonOS.Protocol.Desktop.ThemeKind.Dark
@@ -165,6 +168,14 @@ using (var provider = new ServiceCollection()
     Check(settings.ShellSelection is { PackageId: null, PackageVersion: null }
         && WorkspacePreferencesValidator.TryNormalize(submissions.Last(), out _, out _),
         "Explicitly reselecting a desktop did not replace invalid local package metadata.");
+    var beforeAccent = submissions.Count;
+    page.AccentInput = "invalid";
+    Check(page.AccentInput == "invalid" && page.HasAccentError && submissions.Count == beforeAccent,
+        "An invalid accent edit did not stay in the editor or attempted a save.");
+    page.AccentInput = "#123456";
+    Check(!page.HasAccentError && page.PalettePreview.AccentValue == "#123456"
+        && submissions.Count == beforeAccent + 1 && settings.Appearance.AccentOverride == "#123456",
+        "The corrected accent did not update the preview and the host preference together.");
 }
 typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, previousServices);
 
@@ -276,7 +287,7 @@ public class SettingsPackageContextProbe : DispatchProxy
 sealed class SettingsWindowProbe : RelaxKonOS.Settings.Contracts.ISettingsWindow
 {
     public string? Target { get; private set; }
-    public void Open(RelaxKonOS.Settings.Contracts.ISettingsDialogs dialogs,
+    public void Open(RelaxKonOS.Settings.Contracts.ISettingsPackagePresentation dialogs,
         RelaxKonOS.Settings.Contracts.ISettingsNavigationState navigation,
         Func<RelaxKonOS.Settings.Contracts.ISettingsWorkspace, RelaxKonOS.WindowManager.ManagedWindow> showWorkspace) =>
         Target = "window";

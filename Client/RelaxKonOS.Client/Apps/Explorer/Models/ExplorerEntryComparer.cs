@@ -1,9 +1,8 @@
 using RelaxKonOS.UI.FileBrowser;
+using RelaxKonOS.AppSDK;
 using RelaxKonOS.Protocol.Files;
 
 namespace RelaxKonOS.Client.Apps.Explorer.Models;
-
-public enum ExplorerSortField { Name, Modified, Type, Size }
 
 /// <summary>Folder-first ordering with numeric filename runs (file2 before file10).
 /// Digit runs are compared by length, never parsed into a bounded integer.</summary>
@@ -29,11 +28,3 @@ public sealed class ExplorerEntryComparer(ExplorerSortField field, bool descendi
         return descending ? -Math.Sign(value) : Math.Sign(value);
     }
 }
-
-public sealed record ExplorerViewPreferences(
-    ExplorerSortField SortField = ExplorerSortField.Name,
-    bool SortDescending = false,
-    bool ShowHiddenFiles = false,
-    bool IsCompactView = false,
-    ExplorerViewMode ViewMode = ExplorerViewMode.Details,
-    bool FileListCacheEnabled = false);

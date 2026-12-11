@@ -1,3 +1,4 @@
+using RelaxKonOS.App.ComponentCenter;
 using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Json;
@@ -116,7 +117,7 @@ internal static class TaskPreviewClientChecks
         using var runtime = new ProxyServerRuntimeViewModel(runtimeClient) { CanRead = true };
         await runtime.LoadAsync();
         var preview = new PreviewFixture(auth.User.Id);
-        using var center = new ComponentCenterViewModel(runtime, new(), "server", auth.User.Id, preview);
+        using var center = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "server", auth.User.Id, preview);
         center.SelectedNode = center.VisibleRoots.SelectMany(root => root.VisibleDescendantsAndSelf())
             .Single(node => node.ComponentId == "sing-box");
         await center.InspectCommand.ExecuteAsync(null);

@@ -16,8 +16,9 @@ internal static class LanguageSwitchChecks
         var original = settings.Language;
         var session = DispatchProxy.Create<IAuthSession, LanguageSessionStub>();
         var saves = 0;
-        using var vm = new TimeLanguagePageViewModel(settings, localization, () => saves++,
+        using var page = new TimeLanguagePageViewModel(settings, localization, new SettingsPackagePresentation(), () => saves++,
             new HostTimeEditorViewModel(null!, session, localization));
+        var vm = page.Editor;
         var view = new TimeLanguagePageView { DataContext = vm };
         var window = new Window { Content = view, Width = 900, Height = 800 };
         window.Show();

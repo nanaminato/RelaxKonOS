@@ -4,7 +4,6 @@ using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Core.Applications;
-using AppContext = RelaxKonOS.AppSDK.AppContext;
 
 namespace RelaxKonOS.Client.Apps.ComponentCenter;
 
@@ -53,14 +52,6 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
         Components = (ComponentCatalog.LaunchGate(applicationId)?.ComponentIds ?? [])
             .Select(componentId => new ComponentDependencyItem(componentId, navigate)).ToArray();
     }
-
-    /// <summary>Builds the area for one application from its own activation context.</summary>
-    public static ComponentDependencySettingsViewModel Create(AppContext context, string applicationId) => new(
-        applicationId,
-        context.Services.GetService(typeof(IAuthSession)) as IAuthSession,
-        context.Services.GetService(typeof(IComponentLifecycleClient)) as IComponentLifecycleClient,
-        context.Permissions,
-        componentId => ComponentCenterEntry.Navigate(context, applicationId, componentId)());
 
     public string ApplicationId { get; }
     public IReadOnlyList<ComponentDependencyItem> Components { get; }

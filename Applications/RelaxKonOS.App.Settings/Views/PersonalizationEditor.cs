@@ -1,0 +1,454 @@
+using System.ComponentModel;
+using Avalonia.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using RelaxKonOS.AppSDK;
+using RelaxKonOS.Protocol.Desktop;
+using RelaxKonOS.Protocol.Workspace;
+using RelaxKonOS.Protocol.Workspace.SystemStyles;
+using RelaxKonOS.Settings.Contracts;
+
+namespace RelaxKonOS.App.Settings.Views;
+
+internal sealed partial class PersonalizationEditor : ObservableObject, ISettingsPersonalizationEditor
+{
+    private readonly ISettingsPersonalizationSource _source;
+    private readonly ISystemLanguage _language;
+    private readonly Func<string, string, string> _localize;
+    private readonly Action _save;
+    private IReadOnlyList<PersonalizationOption> _shellChoices = [];
+    private IReadOnlyList<PersonalizationOption> _systemStyleChoices = [];
+
+    public PersonalizationEditor(ISettingsPersonalizationSource source, ISystemLanguage language,
+        Func<string, string, string> localize, Action save)
+    {
+        _source = source;
+        _language = language;
+        _localize = localize;
+        _save = save;
+        _accentInput = _source.Appearance.AccentOverride ?? string.Empty;
+        RefreshShellChoices();
+        RefreshSystemStyleChoices();
+        _source.PropertyChanged += OnSourceChanged;
+        _language.LanguageChanged += OnLanguageChanged;
+    }
+
+    public Func<string, string> Labels => key => T(key, key);
+
+    private string T(string key, string fallback) => _localize(key, fallback);
+    private void Save() => _save();
+
+    private void OnLanguageChanged(object? sender, SystemLanguageChangedEventArgs args)
+    {
+        RefreshShellChoices();
+        RefreshSystemStyleChoices();
+        OnPropertyChanged(string.Empty);
+    }
+
+    private void OnSourceChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (!string.IsNullOrEmpty(args.PropertyName)) OnPropertyChanged(args.PropertyName);
+        switch (args.PropertyName)
+        {
+            case nameof(ISettingsPersonalizationSource.Appearance):
+                OnPropertyChanged(nameof(Theme));
+                OnPropertyChanged(nameof(IsLightTheme));
+                OnPropertyChanged(nameof(IsDarkTheme));
+                OnPropertyChanged(nameof(IsSystemTheme));
+                OnPropertyChanged(nameof(PalettePreview));
+                OnPropertyChanged(nameof(PaletteId));
+                AccentInput = _source.Appearance.AccentOverride ?? string.Empty;
+                OnPropertyChanged(nameof(PaletteChoices));
+                OnPropertyChanged(nameof(SelectedCustomPalette));
+                OnPropertyChanged(nameof(HasSelectedCustomPalette));
+                OnPropertyChanged(nameof(HasAccentOverride));
+                break;
+            case nameof(ISettingsPersonalizationSource.SystemStyleId):
+                OnPropertyChanged(nameof(SelectedSystemStyleId));
+                OnPropertyChanged(nameof(SystemStyleProblem));
+                OnPropertyChanged(nameof(HasSystemStyleProblem));
+                OnPropertyChanged(nameof(IsUsingRecommendedStyle));
+                break;
+            case nameof(ISettingsPersonalizationSource.SelectedShellId):
+                OnPropertyChanged(nameof(IsUsingRecommendedStyle));
+                break;
+            case nameof(ISettingsPersonalizationSource.Shells):
+                RefreshShellChoices();
+                break;
+            case nameof(ISettingsPersonalizationSource.SystemStyles):
+                RefreshSystemStyleChoices();
+                break;
+        }
+    }
+
+    public void Dispose()
+    {
+        _source.PropertyChanged -= OnSourceChanged;
+        _language.LanguageChanged -= OnLanguageChanged;
+    }
+
+    // ── 颜色与模式 ──────────────────────────────────────────────────────────────
+
+    IReadOnlyList<WallpaperPreview> IPersonalizationBackground.Wallpapers =>
+        Wallpapers.Select(option => new WallpaperPreview(option.Name, option.Brush)).ToArray();
+    System.Windows.Input.ICommand IPersonalizationBackground.ChooseImageCommand => ChooseImageCommand;
+    System.Windows.Input.ICommand IPersonalizationBackground.ResetBackgroundCommand => ResetBackgroundCommand;
+
+    public IReadOnlyList<PersonalizationWallpaperSource> Wallpapers => _source.Wallpapers.Select(option => option.Key switch
+    {
+        "alpine-lake" => option with { Name = T("settings.wallpaper.alpine_lake", option.Name) },
+        "ocean-waves" => option with { Name = T("settings.wallpaper.ocean_waves", option.Name) },
+        "desert-dunes" => option with { Name = T("settings.wallpaper.desert_dunes", option.Name) },
+        _ => option,
+    }).ToArray();
+
+    public ThemeKind Theme
+    {
+        get => _source.Appearance.Mode;
+        set
+        {
+            if (_source.Appearance.Mode == value) return;
+            _source.Appearance = _source.Appearance with { Mode = value };
+            Save();
+        }
+    }
+
+    public bool IsLightTheme { get => Theme == ThemeKind.Light; set { if (value) Theme = ThemeKind.Light; } }
+    public bool IsDarkTheme { get => Theme == ThemeKind.Dark; set { if (value) Theme = ThemeKind.Dark; } }
+    public bool IsSystemTheme { get => Theme == ThemeKind.System; set { if (value) Theme = ThemeKind.System; } }
+
+    /// <summary>Built-ins deliberately share the same semantic token contract in every RelaxKonOS app.</summary>
+    System.Windows.Input.ICommand IPersonalizationColors.DeleteThemeCommand => DeleteThemeCommand;
+    System.Windows.Input.ICommand IPersonalizationColors.ExportThemeCommand => ExportThemeCommand;
+    System.Windows.Input.ICommand IPersonalizationColors.ImportThemeCommand => ImportThemeCommand;
+    System.Windows.Input.ICommand IPersonalizationColors.ResetAccentCommand => ResetAccentCommand;
+    System.Windows.Input.ICommand IPersonalizationColors.ResetColorsCommand => ResetColorsCommand;
+
+    public IReadOnlyList<ThemePaletteChoice> PaletteChoices =>
+    [
+        new("builtin:relaxkonos-blue", "RelaxKonOS Blue", false),
+        new("builtin:nord", "Nord", false),
+        new("builtin:catppuccin", "Catppuccin", false),
+        .. (_source.Appearance.CustomPalettes ?? [])
+            .Select(palette => new ThemePaletteChoice("custom:" + palette.Id, palette.Name, true)),
+    ];
+
+    public string PaletteId
+    {
+        get => _source.Appearance.PaletteId;
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value) || value == _source.Appearance.PaletteId) return;
+            UpdateAppearance(value, _source.Appearance.AccentOverride);
+        }
+    }
+
+    /// <summary>Supplied by the Avalonia page so the VM never accesses a TopLevel or filesystem picker.</summary>
+    public Func<Task>? RequestCustomWallpaperAsync { get; set; }
+    public Func<Task>? RequestThemeImportAsync { get; set; }
+    public Func<ThemePaletteDto, Task>? RequestThemeExportAsync { get; set; }
+    public Func<ThemePaletteDto, Task<bool>>? RequestThemeDeletionConfirmationAsync { get; set; }
+
+    public int WallpaperIndex
+    {
+        get => _source.WallpaperIndex;
+        set
+        {
+            // ListBox can emit -1 while rebuilding localized choices or showing a custom
+            // image. That is not a user request to change the workspace wallpaper.
+            if (value < 0 || value >= _source.Wallpapers.Count || value == _source.WallpaperIndex) return;
+            _source.WallpaperIndex = value;
+            Save();
+        }
+    }
+
+    private string _accentInput = string.Empty;
+    private string? _accentError;
+
+    /// <summary>The editable accent text. Invalid values stay visible instead of being silently discarded.</summary>
+    public string AccentInput
+    {
+        get => _accentInput;
+        set
+        {
+            value ??= string.Empty;
+            if (_accentInput == value) return;
+            _accentInput = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasAccentOverride));
+            var color = string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
+            if (color is not null && !ThemePaletteDefaults.IsColor(color))
+            {
+                AccentError = T("settings.accent.invalid", "Enter a valid #RRGGBB or #AARRGGBB value.");
+                return;
+            }
+            AccentError = null;
+            if (color == _source.Appearance.AccentOverride) return;
+            UpdateAppearance(_source.Appearance.PaletteId, color);
+        }
+    }
+
+    public string? AccentError
+    {
+        get => _accentError;
+        private set
+        {
+            if (_accentError == value) return;
+            _accentError = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasAccentError));
+        }
+    }
+
+    public bool HasAccentError => !string.IsNullOrEmpty(AccentError);
+    public bool HasAccentOverride => !string.IsNullOrWhiteSpace(AccentInput);
+
+    /// <summary>Small live swatch strip for the selected palette and its current accent override.</summary>
+    public ThemePalettePreview PalettePreview
+    {
+        get
+        {
+            var dark = Theme == ThemeKind.Dark;
+            var colors = ThemePaletteDefaults.Resolve(_source.Appearance, dark);
+            return new ThemePalettePreview(
+                Brush(colors["AppBackground"]), Brush(colors["Surface"]), Brush(colors["Accent"]),
+                Brush(colors["Success"]), Brush(colors["Danger"]), colors["Accent"]);
+        }
+    }
+
+    public ThemePaletteDto? SelectedCustomPalette => _source.Appearance.PaletteId.StartsWith("custom:", StringComparison.Ordinal)
+        ? _source.Appearance.CustomPalettes?.FirstOrDefault(p => p.Id == _source.Appearance.PaletteId["custom:".Length..])
+        : null;
+
+    public bool HasSelectedCustomPalette => SelectedCustomPalette is not null;
+
+    private void UpdateAppearance(string paletteId, string? accent)
+    {
+        _source.Appearance = _source.Appearance with { PaletteId = paletteId, AccentOverride = accent };
+        OnPropertyChanged(nameof(PaletteId));
+        OnPropertyChanged(nameof(AccentInput));
+        OnPropertyChanged(nameof(HasAccentOverride));
+        OnPropertyChanged(nameof(PalettePreview));
+        Save();
+    }
+
+    /// <summary>Adds a validated imported palette and selects it. Only serialisable colour tokens are accepted.</summary>
+    public bool TryImportCustomPalette(ThemePaletteDto? source, out string? error)
+    {
+        error = null;
+        if (source is null || source.FormatVersion != 2
+            || string.IsNullOrWhiteSpace(source.Name) || source.Name.Trim().Length > 80)
+        {
+            error = T("settings.theme_import.invalid", "This file does not contain a valid RelaxKonOS theme.");
+            return false;
+        }
+
+        var existing = _source.Appearance.CustomPalettes ?? [];
+        if (existing.Count >= 20)
+        {
+            error = T("settings.theme_import.limit", "You can keep up to 20 custom themes.");
+            return false;
+        }
+
+        if (!ThemePaletteImport.TryNormalize(source, existing.Select(p => p.Id), _source.Appearance.AccentOverride,
+                out var imported, out var importError))
+        {
+            error = importError == ThemePaletteImportError.Inaccessible
+                ? T("settings.theme_import.inaccessible", "This theme does not meet the contrast requirements.")
+                : T("settings.theme_import.invalid", "This file does not contain a valid RelaxKonOS theme.");
+            return false;
+        }
+        _source.Appearance = _source.Appearance with
+        {
+            PaletteId = "custom:" + imported!.Id,
+            CustomPalettes = [.. existing, imported],
+        };
+        Save();
+        return true;
+    }
+
+    public void DeleteSelectedCustomPalette()
+    {
+        var selected = SelectedCustomPalette;
+        if (selected is null) return;
+        var remaining = _source.Appearance.CustomPalettes?.Where(p => p.Id != selected.Id).ToList() ?? [];
+        _source.Appearance = _source.Appearance with
+        {
+            PaletteId = AppearancePreferencesDto.DefaultPaletteId,
+            CustomPalettes = remaining,
+        };
+        Save();
+    }
+
+    // ── 系统风格 ────────────────────────────────────────────────────────────────
+
+    /// <summary>Device-local list; a style the workspace asked for but this device lacks still appears.</summary>
+    System.Windows.Input.ICommand IPersonalizationStyle.ApplyRecommendedStyleCommand => ApplyRecommendedStyleCommand;
+    System.Windows.Input.ICommand IPersonalizationStyle.ResetStyleCommand => ResetStyleCommand;
+
+    public IReadOnlyList<PersonalizationOption> SystemStyleChoices => _systemStyleChoices;
+
+    /// <summary>Cross-device intent. Changing it re-applies tokens without touching the palette.</summary>
+    public string SelectedSystemStyleId
+    {
+        get => _source.SystemStyleId;
+        set
+        {
+            // A ComboBox writes null/empty while rebuilding its containers; that is a UI
+            // transition, not a request to fall back to the default style.
+            if (string.IsNullOrWhiteSpace(value) || value == _source.SystemStyleId) return;
+            _source.SystemStyleId = value;
+            Save();
+        }
+    }
+
+    /// <summary>Explains an unresolvable selection instead of silently substituting another style.</summary>
+    public string? SystemStyleProblem
+    {
+        get
+        {
+            if (_source.GetSystemStyleProblem() is not { } problem) return null;
+            return T(problem,
+                "This device cannot render the selected system style.");
+        }
+    }
+
+    public bool HasSystemStyleProblem => !string.IsNullOrEmpty(SystemStyleProblem);
+
+    /// <summary>True when the current style already matches what the selected shell recommends.</summary>
+    public bool IsUsingRecommendedStyle =>
+        string.Equals(_source.SystemStyleId, RecommendedSystemStyleId, StringComparison.Ordinal);
+
+    private string RecommendedSystemStyleId => SystemStyleIds.RecommendedForShell(_source.SelectedShellId);
+
+    /// <summary>
+    /// Shell and style stay separate stored choices; this is the explicit, reversible convenience
+    /// action the settings page offers instead of coupling them in the data model.
+    /// </summary>
+    [RelayCommand]
+    private void ApplyRecommendedStyle()
+    {
+        if (IsUsingRecommendedStyle) return;
+        _source.SystemStyleId = RecommendedSystemStyleId;
+        Save();
+    }
+
+    private void RefreshSystemStyleChoices()
+    {
+        var next = _source.SystemStyles.Select(style =>
+        {
+            var name = LocalizeSystemStyleName(style.Id, style.SelectionDisplayName);
+            var reason = style.UnavailableReason is { } problem
+                ? T(problem, "This device cannot render this system style.") : null;
+            if (!string.IsNullOrWhiteSpace(reason))
+                name = string.Format(T("settings.system_style.unavailable_format", "{0} (not installed)"), name);
+            return new PersonalizationOption(style.Id, name, reason);
+        }).ToArray();
+        if (_systemStyleChoices.SequenceEqual(next)) return;
+        _systemStyleChoices = next;
+        OnPropertyChanged(nameof(SystemStyleChoices));
+        OnPropertyChanged(nameof(SystemStyleProblem));
+        OnPropertyChanged(nameof(HasSystemStyleProblem));
+        OnPropertyChanged(nameof(IsUsingRecommendedStyle));
+    }
+
+    private string LocalizeSystemStyleName(string id, string fallback) => id switch
+    {
+        SystemStyleIds.WindowsLike => T("settings.system_style.windows_like", "Windows-like"),
+        SystemStyleIds.MacOsLike => T("settings.system_style.macos_like", "macOS-like"),
+        SystemStyleIds.UbuntuLike => T("settings.system_style.ubuntu_like", "Ubuntu-like"),
+        _ => fallback,
+    };
+
+    // ── 桌面布局（Shell）────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// A stable snapshot is important here: Avalonia briefly clears SelectedValue while a
+    /// ComboBox receives a new ItemsSource. Recreating this list on every getter made that
+    /// transient null flow back into the shell setting and repeatedly swap the desktop shell.
+    /// </summary>
+    System.Windows.Input.ICommand IPersonalizationLayout.ResetLayoutCommand => ResetLayoutCommand;
+
+    public IReadOnlyList<PersonalizationOption> ShellChoices => _shellChoices;
+
+    /// <summary>Device-local presentation choice; changing it immediately swaps only the shell view.</summary>
+    public string SelectedShellId
+    {
+        get => _source.SelectedShellId;
+        set
+        {
+            // ComboBox writes null/empty while rebuilding its item containers. That is a UI
+            // transition, not a request to select the default shell.
+            if (string.IsNullOrWhiteSpace(value)) return;
+
+            if (_source.SelectShell(value)) Save();
+        }
+    }
+
+    private void RefreshShellChoices()
+    {
+        var next = _source.Shells.Select(shell =>
+        {
+            var name = LocalizeShellName(shell.Id, shell.SelectionDisplayName);
+            if (shell.Id == _source.DefaultShellId)
+                name = string.Format(T("settings.shell.default_format", "{0} (Default)"), name);
+            return new PersonalizationOption(shell.Id, name, shell.UnavailableReason);
+        }).ToArray();
+        if (_shellChoices.SequenceEqual(next)) return;
+
+        _shellChoices = next;
+        OnPropertyChanged(nameof(ShellChoices));
+    }
+
+    private string LocalizeShellName(string id, string fallback) => id switch
+    {
+        "relaxkonos.windows-like" => T("settings.shell.windows_like", "Windows-style desktop"),
+        "relaxkonos.macos-like" => T("settings.shell.macos_like", "macOS-style desktop"),
+        "relaxkonos.ubuntu-like" => T("settings.shell.ubuntu_like", "Ubuntu-style desktop"),
+        _ => fallback,
+    };
+
+    [RelayCommand]
+    private void ResetColors()
+    {
+        _source.Appearance = _source.Appearance with { Mode = ThemeKind.Light, PaletteId = AppearancePreferencesDto.DefaultPaletteId, AccentOverride = null };
+        Save();
+    }
+    [RelayCommand] private void ResetStyle() => SelectedSystemStyleId = SystemStyleIds.WindowsLike;
+    [RelayCommand] private void ResetLayout() => SelectedShellId = _source.DefaultShellId;
+    [RelayCommand] private void ResetBackground() { _source.WallpaperIndex = 0; Save(); }
+
+    [RelayCommand]
+    private void ResetAccent() => AccentInput = string.Empty;
+
+    [RelayCommand]
+    private async Task ImportThemeAsync()
+    {
+        if (RequestThemeImportAsync is not null) await RequestThemeImportAsync();
+    }
+
+    [RelayCommand]
+    private async Task ExportThemeAsync()
+    {
+        if (SelectedCustomPalette is { } palette && RequestThemeExportAsync is not null)
+            await RequestThemeExportAsync(palette);
+    }
+
+    [RelayCommand]
+    private async Task DeleteThemeAsync()
+    {
+        if (SelectedCustomPalette is not { } palette) return;
+        if (RequestThemeDeletionConfirmationAsync is null || await RequestThemeDeletionConfirmationAsync(palette))
+            DeleteSelectedCustomPalette();
+    }
+
+    [RelayCommand]
+    private async Task ChooseImageAsync()
+    {
+        if (RequestCustomWallpaperAsync is not null)
+            await RequestCustomWallpaperAsync();
+    }
+
+    private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
+
+}

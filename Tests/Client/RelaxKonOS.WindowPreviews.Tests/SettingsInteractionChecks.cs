@@ -39,9 +39,9 @@ internal static class SettingsInteractionChecks
 
         var original = settings.Language;
         var session = DispatchProxy.Create<IAuthSession, LanguageSessionStub>();
-        using var vm = new TimeLanguagePageViewModel(settings, localization, null,
+        using var model = new TimeLanguagePageViewModel(settings, localization, new SettingsPackagePresentation(), null,
             new HostTimeEditorViewModel(null!, session, localization));
-        var view = new TimeLanguagePageView { DataContext = vm };
+        var view = new TimeLanguagePageView { DataContext = model.Editor };
         var scroll = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         var window = new Window { Content = scroll, Width = 640, Height = 480 };
         window.Show();
@@ -119,7 +119,8 @@ internal static class SettingsInteractionChecks
     {
         var service = DispatchProxy.Create<IHostTimeService, TimeCompletionServiceStub>();
         var stub = (TimeCompletionServiceStub)service;
-        using var hostTime = new HostTimeEditorViewModel(service, session, localization);
+        var hostTime = new HostTimeEditorViewModel(service, session, localization);
+        using var model = new TimeLanguagePageViewModel(settings, localization, new SettingsPackagePresentation(), null, hostTime);
         hostTime.RequestAuthorizationAsync = _ => Task.FromResult(true);
         hostTime.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         hostTime.SelectedZone = "UTC";
@@ -127,7 +128,7 @@ internal static class SettingsInteractionChecks
         stub.Pending.SetResult(stub.Result(SettingsOperationState.Applied, "r2"));
         applying.GetAwaiter().GetResult();
         Check(hostTime.IsCompleted, "Host time-zone apply did not reach the confirmed state.");
-        var page = new TimeLanguagePageView { DataContext = new TimeLanguagePageViewModel(settings, localization, null, hostTime) };
+        var page = new TimeLanguagePageView { DataContext = model.Editor };
         var scroll = new ScrollViewer { Content = page, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         var completionWindow = new Window { Content = scroll, Width = 1024, Height = 768 };
         completionWindow.Show();
@@ -155,7 +156,9 @@ internal static class SettingsInteractionChecks
             var service = DispatchProxy.Create<IHostIdentityService, IdentityCompletionServiceStub>();
             var stub = (IdentityCompletionServiceStub)service;
             stub.Effective = effective;
-            using var hostIdentity = new HostIdentityEditorViewModel(service, session, localization);
+            var hostIdentity = new HostIdentityEditorViewModel(service, session, localization);
+            using var connection = new RelaxKonOS.Client.Apps.Settings.SettingsSessionOverview(session, null, new EmptyModuleCatalog());
+            using var model = new SystemPageViewModel(settings, new SettingsPackagePresentation(), connection, localization, hostIdentity);
             hostIdentity.RequestAuthorizationAsync = _ => Task.FromResult(true);
             hostIdentity.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             hostIdentity.DraftName = "new-host";
@@ -163,10 +166,7 @@ internal static class SettingsInteractionChecks
             stub.Pending.SetResult(stub.Result(SettingsOperationState.Applied, "r2"));
             applying.GetAwaiter().GetResult();
             Check(hostIdentity.IsCompleted, "Host name apply did not reach the confirmed state.");
-            var page = new SystemPageView
-            {
-                DataContext = new SystemPageViewModel(settings, session, null, hostIdentity, new EmptyModuleCatalog()),
-            };
+            var page = new SystemPageView { DataContext = model.Editor };
             var scroll = new ScrollViewer { Content = page, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
             var window = new Window { Content = scroll, Width = 1024, Height = 900 };
             window.Show();

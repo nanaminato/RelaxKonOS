@@ -7,11 +7,17 @@ namespace RelaxKonOS.AppSDK;
 /// <summary>Desktop workspace supplied to the official Explorer package.</summary>
 public interface IExplorerPackageWorkspace
 {
-    ManagedWindow? Open(string? initialPath, Func<IExplorerBrowserModel, IExplorerBrowserView> createBrowser,
+    ManagedWindow? Open(string? initialPath, ExplorerPackageViews views,
         Func<string, IExplorerWindowPresentation, ManagedWindow> showWindow);
     bool TryNavigate(ManagedWindow window, string path);
     string Localize(string key);
 }
+
+public sealed record ExplorerPackageViews(
+    Func<IExplorerBrowserModel, IExplorerBrowserView> CreateBrowser,
+    Func<IExplorerArchiveSource, string, IExplorerArchiveView> CreateArchiveBrowser,
+    Func<Func<string, bool>, IExplorerTabs> CreateTabs,
+    Func<Func<string?, string>, Func<double, string>, IExplorerCloudBrowser> CreateCloudBrowser);
 
 public interface IExplorerPackageContext
 {

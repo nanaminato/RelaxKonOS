@@ -1,3 +1,4 @@
+using RelaxKonOS.App.ComponentCenter;
 using RelaxKonOS.AppSDK;
 using System.Net;
 using System.Net.Http.Json;
@@ -444,7 +445,7 @@ using (var runtimeHttp = new HttpClient(new Handler(request =>
     runtimeVm.StageChange = null;
     var store = new ComponentDraftStore();
     var actor = Guid.NewGuid();
-    using (var center = new ComponentCenterViewModel(runtimeVm, store, "server-a", actor))
+    using (var center = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtimeVm, store, "server-a", actor))
     {
         Check(center.Stage(staged!) && center.Drafts.Count == 1,
             "The component center stores explicit local intent");
@@ -478,7 +479,7 @@ using (var runtimeHttp = new HttpClient(new Handler(request =>
     Check(store.Read("server-b", actor).Count == 0 && store.Read("server-a", Guid.NewGuid()).Count == 0,
         "Saved drafts never cross server or actor boundaries");
     var saved = store.Read("server-a", actor).Single();
-    using (var reopened = new ComponentCenterViewModel(runtimeVm, store, "server-a", actor))
+    using (var reopened = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtimeVm, store, "server-a", actor))
     {
         Check(reopened.Drafts.Single().Draft == saved && runtimeCalls.Count == callsBeforeStage,
             "Reopening restores intent without planning, approval or execution");
@@ -557,7 +558,7 @@ using (var runtimeHttp = new HttpClient(new Handler(request =>
         && runtimeVm.CatalogProblem.Resolve() == LocalizedText.Get("proxy_server.runtime.refresh_failed")
         && runtimeVm.OutcomeText.Resolve() == LocalizedText.Get("proxy_server.runtime_problem.catalog_missing"),
         "A failed catalog refresh keeps the cached list and never reports the catalog as current");
-    using (var updates = new ComponentCenterViewModel(runtimeVm, new ComponentDraftStore(), "updates-host", Guid.NewGuid()))
+    using (var updates = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtimeVm, new ComponentDraftStore(), "updates-host", Guid.NewGuid()))
     {
         updates.Navigate(ComponentCenterPage.Updates);
         Check(!updates.HasResults && !runtimeVm.CanDetermineUpdates
@@ -573,7 +574,7 @@ using (var runtimeHttp = new HttpClient(new Handler(request =>
     var freshCatalog = runtimeCatalog;
     runtimeCatalog = runtimeCatalog with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) };
     await runtimeVm.LoadAsync();
-    using (var updates = new ComponentCenterViewModel(runtimeVm, new ComponentDraftStore(), "updates-host", Guid.NewGuid()))
+    using (var updates = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtimeVm, new ComponentDraftStore(), "updates-host", Guid.NewGuid()))
     {
         updates.Navigate(ComponentCenterPage.Updates);
         Check(!updates.HasResults && updates.EmptyMessage.Resolve() == LocalizedText.Get("component_center.updates_unknown"),
@@ -585,7 +586,7 @@ using (var runtimeHttp = new HttpClient(new Handler(request =>
     await runtimeVm.LoadAsync();
     Check(runtimeVm.Installation is null && !runtimeVm.CanAct && !runtimeVm.CanUninstall,
         "A failed installation observation clears authority and cannot offer install or uninstall from stale state");
-    using (var updates = new ComponentCenterViewModel(runtimeVm, new ComponentDraftStore(), "updates-host", Guid.NewGuid()))
+    using (var updates = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtimeVm, new ComponentDraftStore(), "updates-host", Guid.NewGuid()))
     {
         updates.Navigate(ComponentCenterPage.Updates);
         Check(!updates.HasResults && updates.EmptyMessage.Resolve() == LocalizedText.Get("component_center.observation_unknown"),
@@ -598,7 +599,7 @@ using (var runtimeHttp = new HttpClient(new Handler(request =>
     {
         runtimeInstallation = managedInstallation with { Ownership = ownership };
         await runtimeVm.LoadAsync();
-        using var updates = new ComponentCenterViewModel(runtimeVm, new ComponentDraftStore(), "updates-host", Guid.NewGuid());
+        using var updates = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtimeVm, new ComponentDraftStore(), "updates-host", Guid.NewGuid());
         updates.Navigate(ComponentCenterPage.Updates);
         Check(!updates.HasResults && updates.EmptyMessage.Resolve() == LocalizedText.Get(ownership == RuntimeOwnership.Unknown
                 ? "component_center.observation_unknown" : "component_center.updates_requires_managed"),

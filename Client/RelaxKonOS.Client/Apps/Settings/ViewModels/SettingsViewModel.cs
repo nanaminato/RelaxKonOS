@@ -35,6 +35,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
     private readonly WallpaperService? _wallpapers;
     private readonly WorkspacePreferencesEditor _editor;
     private readonly Services.ServerCenter.SshDesktopSession? _sshDesktop;
+    private readonly SettingsSessionOverview _sessionOverview;
     private readonly bool _localMode;
     private bool IsLocal => _localMode;
     private static bool IsLocalRoute(string route) => route == "personalization" || route.StartsWith("personalization/") || route == "accessibility" || route == "system/preferences";
@@ -47,6 +48,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
         IWorkspaceSettingsService client,
         IAuthSession session,
         ISettingsNavigationState navigation,
+        ISettingsPageContentFactory pages,
         WorkspacePreferencesEditor editor,
         ApplicationManager? apps,
         IRelaxKonOsClient? remote,
@@ -78,6 +80,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
         localization ??= App.Services.GetRequiredService<LocalizationService>();
 
         var save = (Action)Save;
+        _sessionOverview = new SettingsSessionOverview(session, remote,
+            App.Services.GetRequiredService<RelaxKonOS.Client.Services.Modules.IServerModuleCatalog>());
         _devicePreferences = App.Services.GetRequiredService<DesktopDevicePreferences>();
         _devicePreferences.Changed += OnDevicePreferencesChanged;
         _devicePreferences.PropertyChanged += OnDeviceSaveChanged;
@@ -85,26 +89,25 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
         hostNetwork.RequestOpenAdapter = () => OpenPageCommand.Execute("network/adapter/" + Uri.EscapeDataString(hostNetwork.SelectedAdapter!.Value.Id));
         Pages = new SettingsPageViewModel[]
         {
-            new SystemPageViewModel(settings, session, save,
-                new HostIdentityEditorViewModel(App.Services.GetRequiredService<Services.HostSettings.IHostIdentityService>(), session, localization),
-                App.Services.GetRequiredService<RelaxKonOS.Client.Services.Modules.IServerModuleCatalog>()),
+            new SystemPageViewModel(settings, pages, _sessionOverview, localization,
+                new HostIdentityEditorViewModel(App.Services.GetRequiredService<Services.HostSettings.IHostIdentityService>(), session, localization)),
             new AccountSecurityPageViewModel(settings, App.Services.GetRequiredService<AccountSecurityClient>(), session,
                 App.Services.GetRequiredService<IRememberedSessionStore>(),
                 App.Services.GetRequiredService<IOwnerDevicePairingEndpointStore>()),
-            new PersonalizationPageViewModel(settings, save),
-            new TimeLanguagePageViewModel(settings, localization, save,
+            new PersonalizationPageViewModel(settings, pages, save),
+            new TimeLanguagePageViewModel(settings, localization, pages, save,
                 new HostTimeEditorViewModel(App.Services.GetRequiredService<Services.HostSettings.IHostTimeService>(), session, localization)),
-            new NetworkPageViewModel(settings, session, remote!, App.Services.GetRequiredService<IRemoteDockerClient>(), save,
-                hostNetwork),
+            new NetworkPageViewModel(settings, pages, _sessionOverview, localization,
+                App.Services.GetRequiredService<IRemoteDockerClient>(), hostNetwork),
             new NetworkAdapterPageViewModel(settings, hostNetwork),
-            new AppsPageViewModel(settings, apps!, packages!, localization, browserClient!),
-            new DefaultAppsPageViewModel(settings, apps!, save),
+            new AppsPageViewModel(settings, pages, new SettingsInstalledAppsSource(apps!, packages!, browserClient!), localization),
+            new DefaultAppsPageViewModel(settings, apps!, pages, save),
             new DeveloperPageViewModel(settings, developerMode!, networkInspector!, localization, save),
-            new AboutPageViewModel(settings, localization),
-            new AccessibilityPageViewModel(settings, _devicePreferences),
-            new DailySettingsPageViewModel(settings, _devicePreferences, IsLocal ? sshDesktop!.DevicePreferences : null),
+            new AboutPageViewModel(settings, localization, pages),
+            new AccessibilityPageViewModel(settings, _devicePreferences, pages),
+            new DailySettingsPageViewModel(settings, _devicePreferences, pages, IsLocal ? sshDesktop!.DevicePreferences : null),
         };
-        var appsEditor = Pages.OfType<AppsPageViewModel>().Single();
+        var appsEditor = Pages.OfType<AppsPageViewModel>().Single().Editor;
         appsEditor.PropertyChanged += OnSelectedApplicationChanged;
         var appDetails = new ApplicationDetailPageViewModel(settings, appsEditor);
         var appPermissions = new ApplicationPermissionsPageViewModel(settings, appsEditor);
@@ -121,7 +124,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
             new PersonalizationLayoutPageViewModel(settings, personalization),
             new PersonalizationBackgroundPageViewModel(settings, personalization)
         }).ToArray();
-        Pages = new SettingsPageViewModel[] { new SettingsHomePageViewModel(settings, Pages, _devicePreferences) }.Concat(Pages).ToArray();
+        Pages = new SettingsPageViewModel[] { new SettingsHomePageViewModel(settings, Pages, _devicePreferences, pages) }.Concat(Pages).ToArray();
         NavigationPages = new[] { "home", "system", "network", "personalization", "apps", "account-security", "time-language", "accessibility", "developer" }
             .Select(route => Pages.Single(page => page.Route == route)).ToArray();
         if (IsLocal) NavigationPages = NavigationPages.Where(page => IsLocalRoute(page.Route)).Append(Pages.Single(page => page.Route == "system/preferences")).ToArray();
@@ -149,8 +152,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
     private void OnDeviceSaveChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => OnPropertyChanged(nameof(HasDeviceSaveFailure));
     private void OnSelectedApplicationChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
-        if (_disposed || args.PropertyName != nameof(AppsPageViewModel.SelectedApp)) return;
-        if (sender is AppsPageViewModel { SelectedApp: null } && SelectedPage?.Route is "apps/detail" or "apps/permissions")
+        if (_disposed || args.PropertyName != nameof(IAppsPage.SelectedApp)) return;
+        if (sender is IAppsPage { SelectedApp: null } && SelectedPage?.Route is "apps/detail" or "apps/permissions")
         {
             Pages.OfType<ApplicationPermissionsPageViewModel>().Single().ClearEditor();
             var previous = _goingBack;
@@ -173,9 +176,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
         set { if (value is not null && value != SelectedCategory) SelectPage(value.Route); }
     }
     public bool IsAppsCategory => SelectedPage?.Route == "apps";
-    public string? ParentRoute => IsLocal && SelectedPage?.Route == "system/preferences" ? null : SelectedPage is PersonalizationDetailPageViewModel ? "personalization" : SelectedPage?.Route == "default-apps" ? "apps" : SelectedPage?.Route == "system/preferences" ? "system" : SelectedPage?.Route == "network/adapter" ? "network" : SelectedPage?.Route == "apps/detail" ? "apps" : SelectedPage?.Route == "apps/permissions" ? "apps/detail/" + Uri.EscapeDataString(Pages.OfType<AppsPageViewModel>().Single().SelectedApp!.Id.Value) : null;
+    public string? ParentRoute => IsLocal && SelectedPage?.Route == "system/preferences" ? null : SelectedPage is PersonalizationDetailPageViewModel ? "personalization" : SelectedPage?.Route == "default-apps" ? "apps" : SelectedPage?.Route == "system/preferences" ? "system" : SelectedPage?.Route == "network/adapter" ? "network" : SelectedPage?.Route == "apps/detail" ? "apps" : SelectedPage?.Route == "apps/permissions" ? "apps/detail/" + Uri.EscapeDataString(Pages.OfType<AppsPageViewModel>().Single().Editor.SelectedApp!.Id.Value) : null;
     public bool HasParentPage => ParentRoute is not null;
-    public string ParentTitle => SelectedPage?.Route == "apps/permissions" ? Pages.OfType<AppsPageViewModel>().Single().SelectedApp?.DisplayName ?? "" : Pages.FirstOrDefault(page => page.Route == ParentRoute)?.LocalizedDisplayName ?? "";
+    public string ParentTitle => SelectedPage?.Route == "apps/permissions" ? Pages.OfType<AppsPageViewModel>().Single().Editor.SelectedApp?.DisplayName ?? "" : Pages.FirstOrDefault(page => page.Route == ParentRoute)?.LocalizedDisplayName ?? "";
     public bool HasGrandparentPage => SelectedPage?.Route == "apps/permissions";
     public string GrandparentTitle => Pages.Single(page => page.Route == "apps").LocalizedDisplayName;
     [RelayCommand] private void OpenPage(string route) { SelectPage(route); SearchQuery = ""; }
@@ -207,8 +210,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
             var permissionsPage = route.StartsWith("apps/permissions/", StringComparison.OrdinalIgnoreCase);
             var pageRoute = permissionsPage ? "apps/permissions" : "apps/detail";
             var id = Uri.UnescapeDataString(route[(pageRoute.Length + 1)..]);
-            var apps = Pages.OfType<AppsPageViewModel>().Single();
-            if (!apps.RegisteredApps.Any(entry => entry.Id.Value.Equals(id, StringComparison.OrdinalIgnoreCase))) return;
+            var apps = Pages.OfType<AppsPageViewModel>().Single().Editor;
+            if (!apps.RegisteredApps.Any(entry => entry.App.Id.Value.Equals(id, StringComparison.OrdinalIgnoreCase))) return;
             if (SelectedPage?.Route == pageRoute && apps.SelectedApp?.Id.Value != id)
             {
                 if (!_goingBack) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
@@ -219,7 +222,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
             route = pageRoute;
             if (SelectedPage?.Route == pageRoute) { OnPropertyChanged(nameof(SelectedPage)); BackCommand.NotifyCanExecuteChanged(); }
         }
-        if (route == "apps") Pages.OfType<AppsPageViewModel>().Single().Subpage = AppsSubpage.InstalledApps;
+        if (route == "apps") Pages.OfType<AppsPageViewModel>().Single().Editor.SelectList();
         var page = Pages.FirstOrDefault(page => string.Equals(page.Route, route, StringComparison.OrdinalIgnoreCase));
         if (page is not null) SelectedPage = page;
     }
@@ -230,7 +233,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
         var page = Pages.OfType<AppsPageViewModel>().FirstOrDefault();
         if (page is null) return Task.CompletedTask;
         SelectPage("apps");
-        return page.OpenPermissionsAsync(appId);
+        return page.Editor.OpenPermissionsAsync(appId);
     }
 
     /// <summary>窗口打开后调用：加载服务端偏好并应用到 ShellSettings + 默认程序映射。</summary>
@@ -389,9 +392,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
         _devicePreferences.Changed -= OnDevicePreferencesChanged;
         _devicePreferences.PropertyChanged -= OnDeviceSaveChanged;
         _editor.PropertyChanged -= OnEditorChanged;
-        Pages.OfType<AppsPageViewModel>().Single().PropertyChanged -= OnSelectedApplicationChanged;
+        Pages.OfType<AppsPageViewModel>().Single().Editor.PropertyChanged -= OnSelectedApplicationChanged;
         if (_registry is not null) _registry.Changed -= OnMappingsChanged;
         foreach (var page in Pages)
             page.Dispose();
+        _sessionOverview.Dispose();
     }
 }

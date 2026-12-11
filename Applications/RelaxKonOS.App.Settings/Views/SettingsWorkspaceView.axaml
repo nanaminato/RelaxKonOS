@@ -14,22 +14,22 @@
         </Style>
     </UserControl.Styles>
     <UserControl.DataTemplates>
-        <DataTemplate DataType="contracts:SettingsHomePageContent">
+        <DataTemplate DataType="settingsApp:SettingsHomePageContent">
             <settingsApp:SettingsHomePageView VerticalAlignment="Top" RouteRequested="OnPageRouteRequested" />
         </DataTemplate>
-        <DataTemplate DataType="contracts:DefaultAppsPageContent">
+        <DataTemplate DataType="settingsApp:DefaultAppsPageContent">
             <settingsApp:DefaultAppsPageView VerticalAlignment="Top" />
         </DataTemplate>
-        <DataTemplate DataType="contracts:AccessibilityPageContent">
+        <DataTemplate DataType="settingsApp:AccessibilityPageContent">
             <settingsApp:AccessibilityPageView VerticalAlignment="Top" />
         </DataTemplate>
-        <DataTemplate DataType="contracts:DailySettingsPageContent">
+        <DataTemplate DataType="settingsApp:DailySettingsPageContent">
             <settingsApp:DailySettingsPageView VerticalAlignment="Top" />
         </DataTemplate>
-        <DataTemplate DataType="contracts:AboutPageContent">
+        <DataTemplate DataType="settingsApp:AboutPageContent">
             <settingsApp:AboutPageView VerticalAlignment="Top" />
         </DataTemplate>
-        <DataTemplate DataType="contracts:AppPermissionEditor">
+        <DataTemplate DataType="settingsApp:AppPermissionEditor">
             <settingsApp:AppPermissionDialogView VerticalAlignment="Top" />
         </DataTemplate>
         <DataTemplate DataType="contracts:ITimeLanguagePage">

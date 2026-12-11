@@ -9,18 +9,19 @@ public sealed class SettingsHomePageViewModel : SettingsPageViewModel
 {
     private readonly DesktopDevicePreferences _preferences;
 
-    public SettingsHomePageViewModel(ShellSettings settings, IReadOnlyList<SettingsPageViewModel> pages, DesktopDevicePreferences preferences)
+    public SettingsHomePageViewModel(ShellSettings settings, IReadOnlyList<SettingsPageViewModel> pages,
+        DesktopDevicePreferences preferences, ISettingsPageContentFactory presentation)
         : base(settings, null)
     {
         _preferences = preferences;
-        Content = new SettingsHomePageContent(pages, () => preferences.Value.PinnedSettings, key => T(key, key));
+        Content = presentation.CreateHome(pages, () => preferences.Value.PinnedSettings, key => T(key, key));
         preferences.Changed += OnPinnedChanged;
     }
 
     public override string Route => "home";
     public override string DisplayNameKey => "settings.page.home";
     public override string DisplayName => "Home";
-    public SettingsHomePageContent Content { get; }
+    public ISettingsHomePageContent Content { get; }
     public override object Presentation => Content;
 
     private void OnPinnedChanged(object? sender, EventArgs e) => Content.RefreshPinnedRoutes();

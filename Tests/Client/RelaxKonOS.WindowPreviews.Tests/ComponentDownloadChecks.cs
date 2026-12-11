@@ -31,7 +31,7 @@ internal static class ComponentDownloadChecks
         {
             using var runtime = new ProxyServerRuntimeViewModel(DispatchProxy.Create<IRuntimeCatalogClient, DisplayOnlyRuntime>()) { CanRead = true, CanManage = true };
             var releases = new OfficialEntryLifecycle();
-            using var model = new ComponentCenterViewModel(runtime, new(), "https://test.invalid", Guid.NewGuid(), lifecycle: releases, hostPlatform: "windows");
+            using var model = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "https://test.invalid", Guid.NewGuid(), lifecycle: releases, hostPlatform: "windows");
             using var handler = new InstallHandler();
             using var http = new HttpClient(handler);
             var service = id switch { "nginx" => InstallationServiceId.Nginx, "mihomo" => InstallationServiceId.Mihomo, _ => InstallationServiceId.Frp };
@@ -122,7 +122,7 @@ internal static class ComponentDownloadChecks
     internal static void Render(string output, string suffix)
     {
         using var runtime = new ProxyServerRuntimeViewModel(DispatchProxy.Create<IRuntimeCatalogClient, DisplayOnlyRuntime>()) { CanRead = true, CanManage = true };
-        using var model = new ComponentCenterViewModel(runtime, new(), "https://host.example", Guid.NewGuid(), lifecycle: new OfficialEntryLifecycle(), hostPlatform: "windows");
+        using var model = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "https://host.example", Guid.NewGuid(), lifecycle: new OfficialEntryLifecycle(), hostPlatform: "windows");
         model.AttachPackageInstallation("nginx", new(DesktopInstallationText.Instance, null!, null!, InstallationServiceId.Nginx, false, () => Task.CompletedTask, () => Task.FromResult(false)));
         model.SelectedNode = model.VisibleRoots.SelectMany(root => root.DescendantsAndSelf()).Single(node => node.ComponentId == "nginx");
         model.RefreshPackageInstallationAsync("nginx").GetAwaiter().GetResult();

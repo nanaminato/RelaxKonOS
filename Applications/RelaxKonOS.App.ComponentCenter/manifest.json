@@ -2,7 +2,7 @@
   "id": "relaxkonos.component-center",
   "displayName": "Component Center",
   "description": "Managed host components",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.ComponentCenter.dll",
   "entryType": "RelaxKonOS.App.ComponentCenter.ComponentCenterPackageApp",

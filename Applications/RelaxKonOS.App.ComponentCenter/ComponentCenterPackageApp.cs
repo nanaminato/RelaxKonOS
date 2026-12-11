@@ -9,7 +9,7 @@ public sealed class ComponentCenterPackageApp : IExternalRemoteApplication, IExt
     public static AppId Id { get; } = new("relaxkonos.component-center");
     internal static Rect InitialBounds { get; } = new(80, 45, 1060, 800);
 
-    internal static ApplicationManifest PackageManifest { get; } = new(Id, "Component Center", "1.0.1", "⇄",
+    internal static ApplicationManifest PackageManifest { get; } = new(Id, "Component Center", "1.0.2", "⇄",
         "Managed host components",
         [AppPermissions.ServerComponentsRead, AppPermissions.ServerComponentsManage,
             AppPermissions.ServerWebServersRead, AppPermissions.ServerWebServersManage,
@@ -30,7 +30,10 @@ public sealed class ComponentCenterPackageApp : IExternalRemoteApplication, IExt
             dialog => new ServerModuleConsentView(dialog),
             (dialog, presentation) => new TaskPlanConfirmationView(dialog, presentation.Plan, presentation.Label,
                 presentation.Format, presentation.DescribeStep),
-            ComponentTaskDialogLayout.Create);
+            ComponentTaskDialogLayout.Create,
+            () => new CatalogSourceDraft(),
+            () => new ComponentCenterSearchState(),
+            labels => new ServerModulesBrowseState(labels));
         RequireWorkspace(context).Open(views, (title, content) => context.Windows.ShowWindow(title, content,
             InitialBounds, Manifest.IconGlyph).Window);
         return Task.CompletedTask;

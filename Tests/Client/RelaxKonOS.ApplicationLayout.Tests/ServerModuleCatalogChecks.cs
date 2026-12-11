@@ -1,4 +1,5 @@
 using RelaxKonOS.App.ComponentCenter;
+using ServerModuleFilter = RelaxKonOS.AppSDK.ServerModuleFilter;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -198,7 +199,7 @@ internal static class ServerModuleCatalogChecks
         {
             var references = new ServerModuleReferenceStore(root);
             var protectModule = true;
-            var model = new ServerModulesViewModel(client, references, "connection-a", actor)
+            var model = new ServerModulesViewModel(client, new ServerModulesBrowseState(LocalizedText.Get), references, "connection-a", actor)
             {
                 InstalledApplicationDependents = id => protectModule && id == "relaxkonos.git"
                     ? ["test.project-editor"] : [],
@@ -474,7 +475,8 @@ internal static class ServerModuleCatalogChecks
             using var forbiddenHandler = new ManagementHandler(request => request.RequestUri!.AbsolutePath == ServerApiRoutes.Modules
                 ? Inventory(forbidden) : new(HttpStatusCode.ServiceUnavailable));
             var forbiddenClient = new ServerModuleManagementClient(new HttpClient(forbiddenHandler), session);
-            var forbiddenModel = new ServerModulesViewModel(forbiddenClient, references, "connection-a", actor);
+            var forbiddenModel = new ServerModulesViewModel(forbiddenClient, new ServerModulesBrowseState(LocalizedText.Get),
+                references, "connection-a", actor);
             await forbiddenModel.RefreshCommand.ExecuteAsync(null);
             Check(forbiddenModel.IsReadOnly && forbiddenModel.SelectedReadOnly && !forbiddenModel.CanManage
                     && forbiddenModel.VisibleTabs.Count == 1,
@@ -696,11 +698,13 @@ internal static class ServerModuleCatalogChecks
             foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
             {
                 settings.Language = culture;
-                var page = new RelaxKonOS.Client.Apps.Settings.ViewModels.SystemPageViewModel(settings, session, null,
-                    new RelaxKonOS.Client.Apps.Settings.ViewModels.HostIdentityEditorViewModel(null!, session, localization),
-                    new FixedCatalog(inventory));
+                using var connection = new RelaxKonOS.Client.Apps.Settings.SettingsSessionOverview(session, null, new FixedCatalog(inventory));
+                using var model = new RelaxKonOS.Client.Apps.Settings.ViewModels.SystemPageViewModel(settings,
+                    new RelaxKonOS.App.Settings.Views.SettingsPackagePresentation(), connection, localization,
+                    new RelaxKonOS.Client.Apps.Settings.ViewModels.HostIdentityEditorViewModel(null!, session, localization));
+                var page = model.Editor;
                 await page.RefreshServerModulesAsync();
-                Check(page.ServerModules.Count == 4 && page.HasServerModules && !page.HasServerModulesStatus,
+                Check(page.ServerModules.Count == 4 && !page.HasServerModulesStatus,
                     $"{culture}: the page lists every reported module.");
 
                 var view = new RelaxKonOS.App.Settings.Views.SystemPageView { DataContext = page };

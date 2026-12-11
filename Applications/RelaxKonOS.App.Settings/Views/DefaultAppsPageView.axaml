@@ -4,7 +4,7 @@
              xmlns:loc="clr-namespace:RelaxKonOS.App.Settings.Views"
              xmlns:contracts="clr-namespace:RelaxKonOS.Settings.Contracts;assembly=RelaxKonOS.Settings.Contracts"
              x:Class="RelaxKonOS.App.Settings.Views.DefaultAppsPageView"
-             x:DataType="contracts:DefaultAppsPageContent"
+             x:DataType="nav:DefaultAppsPageContent"
              x:Name="Root" Classes="builtin-app">
     <StackPanel Spacing="16">
         <Border Classes="card" nav:SettingsSearchTarget.Id="workspace.defaultApps">
@@ -16,7 +16,7 @@
                 <TextBlock Text="{loc:Loc settings.default_apps.description}" Opacity="0.7" TextWrapping="Wrap" />
                 <ItemsControl ItemsSource="{Binding Mappings}">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="contracts:DefaultAppMappingViewModel">
+                        <DataTemplate x:DataType="nav:DefaultAppMappingViewModel">
                             <Grid ColumnDefinitions="*,*,Auto" Margin="0,3">
                                 <AutoCompleteBox Grid.Column="0" Margin="0,0,8,0"
                                                  ItemsSource="{Binding DataContext.AvailableSchemes, ElementName=Root}"
@@ -27,7 +27,7 @@
                                           ItemsSource="{Binding CompatibleApps}"
                                           SelectedItem="{Binding SelectedApp, Mode=TwoWay}">
                                     <ComboBox.ItemTemplate>
-                                        <DataTemplate x:DataType="contracts:AppOption"><TextBlock Text="{Binding DisplayName}" /></DataTemplate>
+                                        <DataTemplate x:DataType="contracts:SettingsApplicationOption"><TextBlock Text="{Binding DisplayName}" /></DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
                                 <Button Grid.Column="2" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Content="×" Command="{Binding RemoveCommand}" Width="36" Height="32" Padding="0" ToolTip.Tip="{loc:Loc settings.remove_mapping}" />

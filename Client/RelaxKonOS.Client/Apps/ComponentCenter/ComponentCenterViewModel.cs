@@ -197,7 +197,19 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
     public ObservableCollection<ComponentTreeNode> VisibleRoots { get; } = [];
     [ObservableProperty] private ComponentCenterNavigationItem? _selectedNavigation;
     [ObservableProperty] private ComponentTreeNode? _selectedNode;
-    [ObservableProperty] private string _search = "";
+    internal IComponentCenterSearchState SearchState { get; }
+    public string Search
+    {
+        get => SearchState.Text;
+        set
+        {
+            value ??= "";
+            if (SearchState.Text == value) return;
+            SearchState.Text = value;
+            RefreshTree();
+            OnPropertyChanged();
+        }
+    }
     [ObservableProperty] private bool? _connectionAvailable;
     public LocalizedStatus ConnectionText => LocalizedStatus.Key(ConnectionAvailable switch
     { true => "component_center.connected", false => "component_center.disconnected", _ => "component_center.connection_unknown" });
@@ -413,11 +425,13 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
     public LocalizedStatus DraftSummary => LocalizedStatus.Format("component_center.pending", Drafts.Count);
     [ObservableProperty] private LocalizedStatus _notice = LocalizedStatus.Literal("");
 
-    public ComponentCenterViewModel(ProxyServerRuntimeViewModel runtime, ComponentDraftStore store, string server, Guid actor,
+    public ComponentCenterViewModel(IComponentCenterSearchState searchState, ProxyServerRuntimeViewModel runtime,
+        ComponentDraftStore store, string server, Guid actor,
         ITaskPlanPreviewClient? previews = null, ITaskExecutionClient? execution = null, ComponentTaskReferenceStore? references = null,
         IReadOnlyDictionary<string, ProxyServerRuntimeViewModel>? additionalRuntimes = null,
         IReadOnlyList<IComponentHostObserver>? hostObservers = null, IComponentLifecycleClient? lifecycle = null, string? hostPlatform = null)
     {
+        SearchState = searchState;
         _declaredHostPlatform = hostPlatform is "windows" or "linux" ? hostPlatform : null;
         Runtime = runtime; _store = store; _server = server; _actor = actor;
         _previews = previews;
@@ -475,7 +489,6 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
         OfficialDownloadNotice = LocalizedStatus.Literal("");
         NotifyContext();
     }
-    partial void OnSearchChanged(string value) => RefreshTree();
     public void Navigate(ComponentCenterPage page) => SelectedNavigation = Pages.Single(item => item.Page == page);
     public void Locate(ComponentCenterTarget target)
     {
@@ -614,7 +627,7 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
             _ => true
         });
         var roots = SelectedPage == ComponentCenterPage.Workloads ? _workloadRoots : _componentRoots;
-        var visible = roots.Where(root => root.Filter(Search.Trim(), Eligible)).ToArray();
+        var visible = roots.Where(root => root.Filter(SearchState, Eligible)).ToArray();
         if (!VisibleRoots.SequenceEqual(visible)) { VisibleRoots.Clear(); foreach (var root in visible) VisibleRoots.Add(root); }
         if (SelectedNode is null || !visible.SelectMany(root => root.VisibleDescendantsAndSelf()).Contains(SelectedNode))
             SelectedNode = SelectedPage == ComponentCenterPage.Workloads ? visible.FirstOrDefault()

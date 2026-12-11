@@ -1,9 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Settings.Views"
              xmlns:nav="clr-namespace:RelaxKonOS.App.Settings.Views"
-             xmlns:contracts="clr-namespace:RelaxKonOS.Settings.Contracts;assembly=RelaxKonOS.Settings.Contracts"
              x:Class="RelaxKonOS.App.Settings.Views.AccessibilityPageView"
-             x:DataType="contracts:AccessibilityPageContent" Classes="builtin-app">
+             x:DataType="loc:AccessibilityPageContent" Classes="builtin-app">
     <StackPanel Spacing="16">
         <Border Classes="card"><StackPanel Spacing="10">
             <TextBlock Text="{loc:Loc settings.device.scale}" Classes="title" />

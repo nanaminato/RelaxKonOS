@@ -29,7 +29,7 @@ public sealed partial class ExplorerViewModel : IExplorerBrowserModel
     INotifyCollectionChanged IExplorerBrowserModel.TabChanges => Tabs;
     object? IExplorerBrowserModel.SelectedTab => ActiveTab;
     Task IExplorerBrowserModel.SelectTabAsync(object tab) =>
-        tab is ExplorerTab location ? SwitchTabAsync(location) : Task.CompletedTask;
+        tab is IExplorerBrowserTab location ? SwitchTabAsync(location) : Task.CompletedTask;
     bool IExplorerBrowserModel.CanQueueOperations => QueueOperationAsync is not null;
     bool IExplorerBrowserModel.AllowsMultipleSelection => EntrySelectionMode == Avalonia.Controls.DataGridSelectionMode.Extended;
     void IExplorerBrowserModel.SortByColumn(string column)

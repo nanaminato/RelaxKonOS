@@ -11,10 +11,11 @@ public sealed class DefaultAppsPageViewModel : SettingsPageViewModel
 {
     private readonly ApplicationManager _apps;
 
-    public DefaultAppsPageViewModel(ShellSettings settings, ApplicationManager apps, Action? save) : base(settings, save)
+    public DefaultAppsPageViewModel(ShellSettings settings, ApplicationManager apps, ISettingsPageContentFactory pages, Action? save)
+        : base(settings, save)
     {
         _apps = apps;
-        Content = new DefaultAppsPageContent(Save, key => T(key, key));
+        Content = pages.CreateDefaultApps(Save, key => T(key, key));
         _apps.RegistryChanged += OnRegistryChanged;
         RefreshApplications();
     }
@@ -22,14 +23,12 @@ public sealed class DefaultAppsPageViewModel : SettingsPageViewModel
     public override string Route => "default-apps";
     public override string DisplayNameKey => "settings.page.default_apps";
     public override string DisplayName => "Default apps";
-    public DefaultAppsPageContent Content { get; }
+    public ISettingsDefaultAppsContent Content { get; }
     public override object Presentation => Content;
 
-    public void SetMappings(IEnumerable<DefaultAppMappingDto>? mappings) =>
-        Content.SetMappings(mappings?.Select(mapping => (mapping.Scheme, mapping.AppId)));
+    public void SetMappings(IEnumerable<DefaultAppMappingDto>? mappings) => Content.SetMappings(mappings);
 
-    public IReadOnlyList<DefaultAppMappingDto> ToMappings() =>
-        Content.Mappings.Select(mapping => new DefaultAppMappingDto(mapping.Scheme, mapping.AppId)).ToArray();
+    public IReadOnlyList<DefaultAppMappingDto> ToMappings() => Content.ToMappings();
 
     private void OnRegistryChanged(object? sender, EventArgs args) => Dispatcher.UIThread.Post(RefreshApplications);
 
@@ -37,7 +36,7 @@ public sealed class DefaultAppsPageViewModel : SettingsPageViewModel
     {
         if (IsDisposed) return;
         Content.SetApplications(_apps.Registered
-            .Select(app => new AppOption(app.Id.Value, app.DisplayName, app.FileExtensions, app.UriSchemes)).ToArray());
+            .Select(app => new SettingsApplicationOption(app.Id.Value, app.DisplayName, app.FileExtensions, app.UriSchemes)).ToArray());
     }
 
     protected override void OnLanguageChanged(object? sender, SystemLanguageChangedEventArgs e)

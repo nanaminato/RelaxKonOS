@@ -28,7 +28,7 @@ internal static class ComponentInstallEntryChecks
         {
             var lifecycle = new EntryLifecycle(id);
             using var runtime = new ProxyServerRuntimeViewModel(DispatchProxy.Create<IRuntimeCatalogClient, DisplayOnlyRuntime>()) { CanRead = true, CanManage = true };
-            using var center = new ComponentCenterViewModel(runtime, new(), "https://test.invalid", Guid.NewGuid(),
+            using var center = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new(), "https://test.invalid", Guid.NewGuid(),
                 lifecycle: lifecycle, hostPlatform: "linux");
             using var handler = new EntryHandler();
             using var http = new HttpClient(handler);
@@ -54,7 +54,7 @@ internal static class ComponentInstallEntryChecks
         // package plan as every other system package, and on Windows this build only reports the Git
         // program that is already present.
         using var gitRuntime = new ProxyServerRuntimeViewModel(DispatchProxy.Create<IRuntimeCatalogClient, DisplayOnlyRuntime>()) { CanRead = true, CanManage = true };
-        using var gitCenter = new ComponentCenterViewModel(gitRuntime, new(), "https://test.invalid", Guid.NewGuid(),
+        using var gitCenter = new ComponentCenterViewModel(new ComponentCenterSearchState(), gitRuntime, new(), "https://test.invalid", Guid.NewGuid(),
             lifecycle: new EntryLifecycle("git"), hostPlatform: "linux");
         using var gitHandler = new EntryHandler();
         using var gitHttp = new HttpClient(gitHandler);
@@ -75,7 +75,7 @@ internal static class ComponentInstallEntryChecks
         gitCenter.InstallPackageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(gitHandler.Calls == 1 && gitHandler.Path == InstallationApiRoutes.Start(InstallationServiceId.Git, InstallationOperationKind.Install),
             "Git installs through the same durable installer as every other host package.");
-        using (var windowsGit = new ComponentCenterViewModel(gitRuntime, new(), "https://test.invalid", Guid.NewGuid(),
+        using (var windowsGit = new ComponentCenterViewModel(new ComponentCenterSearchState(), gitRuntime, new(), "https://test.invalid", Guid.NewGuid(),
             lifecycle: new EntryLifecycle("git"), hostPlatform: "windows"))
         {
             var engineClient = DispatchProxy.Create<IServerGit, ComponentGitStatusFixture>();

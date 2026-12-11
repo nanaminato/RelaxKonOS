@@ -1,3 +1,4 @@
+using RelaxKonOS.App.ComponentCenter;
 using RelaxKonOS.AppSDK;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -109,7 +110,7 @@ internal static class ComponentCenterHostAcceptance
                 Check(runtime.Installation is { PendingOperationId: null, Installation.RecoveryRequired: false }
                     && runtime.CatalogSnapshot?.Source.Identity.SourceId == options.Source, "desktop loaded current installation and selected source");
                 var baseline = runtime.Installation!;
-                using (var model = new ComponentCenterViewModel(runtime, drafts, auth.Server, login.User.Id, preview, execution, references))
+                using (var model = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, drafts, auth.Server, login.User.Id, preview, execution, references))
                 {
                     Check(model.Stage(new("sing-box", "sing-box", baseline.Installation.HostId, baseline.Installation.InstallationId,
                         release?.SourceId, release?.ReleaseId, release?.OriginalVersion, change, keepData, false)), "desktop staged only the explicit lifecycle intent");
@@ -131,7 +132,7 @@ internal static class ComponentCenterHostAcceptance
                         "same-key start replay preserves the original task identity");
                 }
                 // Recreate the desktop model and its persistent stores, rather than reusing in-memory run state.
-                using var reopened = new ComponentCenterViewModel(runtime, new ComponentDraftStore(Path.Combine(output, "drafts")), auth.Server,
+                using var reopened = new ComponentCenterViewModel(new ComponentCenterSearchState(), runtime, new ComponentDraftStore(Path.Combine(output, "drafts")), auth.Server,
                     login.User.Id, preview, execution, new ComponentTaskReferenceStore(Path.Combine(output, "tasks")));
                 await reopened.TickTaskAsync();
                 var observed = reopened.CurrentTaskRun ?? throw new InvalidDataException("acceptance.run_missing");

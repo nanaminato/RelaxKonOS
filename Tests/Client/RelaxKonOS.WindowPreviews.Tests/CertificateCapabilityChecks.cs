@@ -6,7 +6,8 @@ using RelaxKonOS.App.Certificates.Views;
 using RelaxKonOS.Client.Apps.Certificates;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Apps.Explorer;
-using RelaxKonOS.Client.Apps.Settings.ViewModels;
+using RelaxKonOS.App.Settings.Views;
+using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Client.Services.Auth;
@@ -75,7 +76,7 @@ internal static class CertificateCapabilityChecks
         calls.Deployment = new(Guid.NewGuid(), certificateId, "deploy-kestrel", CertificateOperationState.Succeeded,
             "completed", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var https = new ServerHttpsViewModel(factory.Create(entry.Manifest).Certificates,
-            new SettingsCertificatePermissions(permissions.Granted));
+            new SettingsCertificatePermissions(permissions.Granted), LocalizedText.Get);
         await https.StartAsync();
         https.SelectedCertificate = new(certificateId, "server.example.test", ["server.example.test"], "CN=server.example.test",
             "123", "123", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1), CertificateStatus.Active,

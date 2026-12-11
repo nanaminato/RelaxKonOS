@@ -3,7 +3,7 @@
              xmlns:local="clr-namespace:RelaxKonOS.App.Settings.Views"
              xmlns:contracts="clr-namespace:RelaxKonOS.Settings.Contracts;assembly=RelaxKonOS.Settings.Contracts"
              x:Class="RelaxKonOS.App.Settings.Views.SettingsHomePageView"
-             x:DataType="contracts:SettingsHomePageContent">
+             x:DataType="local:SettingsHomePageContent">
     <UserControl.Styles>
         <Style Selector="Button.settings-link">
             <Setter Property="HorizontalAlignment" Value="Stretch" />

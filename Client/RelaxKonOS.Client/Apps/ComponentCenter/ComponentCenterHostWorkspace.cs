@@ -71,7 +71,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
             : new Dictionary<string, ProxyServerRuntimeViewModel> { ["mihomo"] = mihomo };
         var drafts = (ComponentDraftStore?)context.Services.GetService(typeof(ComponentDraftStore))
             ?? throw new InvalidOperationException("Component draft store is not registered.");
-        var model = new ComponentCenterViewModel(runtime, drafts, session.ServiceId!, session.CurrentUser!.Id,
+        var model = new ComponentCenterViewModel(views.CreateSearchState(), runtime, drafts, session.ServiceId!, session.CurrentUser!.Id,
             (ITaskPlanPreviewClient?)context.Services.GetService(typeof(ITaskPlanPreviewClient)),
             (ITaskExecutionClient?)context.Services.GetService(typeof(ITaskExecutionClient)),
             (ComponentTaskReferenceStore?)context.Services.GetService(typeof(ComponentTaskReferenceStore)),
@@ -90,6 +90,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
         if (context.Services.GetService(typeof(IHttpClientFactory)) is IHttpClientFactory moduleHttp)
             model.ServerModules = new ServerModulesViewModel(new RelaxKonOS.Client.Services.Modules.ServerModuleManagementClient(
                 moduleHttp.CreateClient(RelaxKonOS.Client.Services.Modules.ServerModuleCatalog.HttpClientName), session),
+                views.CreateModuleBrowseState(LocalizedText.Get),
                 context.Services.GetService(typeof(RelaxKonOS.Client.Services.Modules.ServerModuleReferenceStore)) as RelaxKonOS.Client.Services.Modules.ServerModuleReferenceStore,
                 session.ServiceId, session.CurrentUser!.Id)
             {
@@ -106,7 +107,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
             is RelaxKonOS.ManagedRuntimes.Catalog.ComponentCatalogSourceStore componentSources)
         {
             ComponentCatalog.UseSources(componentSources);
-            model.CatalogSources = new CatalogSourcesViewModel(componentSources);
+            model.CatalogSources = new CatalogSourcesViewModel(componentSources, views.CreateCatalogSourceDraft());
         }
         var login = session.CurrentSession;
         var view = new ComponentCenterWorkspace(model, views.CreateMain, views.CreateModules);

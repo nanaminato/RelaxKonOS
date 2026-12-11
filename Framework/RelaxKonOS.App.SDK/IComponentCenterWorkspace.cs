@@ -25,7 +25,10 @@ public sealed record ComponentCenterViewFactories(
     Func<ModalDialog<bool>, Control> CreateModulePrivilege,
     Func<ModalDialog<bool>, Control> CreateModuleConsent,
     Func<ModalDialog<bool>, TaskPlanConfirmationPresentation, Control> CreateTaskPlanConfirmation,
-    Func<ComponentTaskDialogPresentation, Control> CreateTaskDialogLayout);
+    Func<ComponentTaskDialogPresentation, Control> CreateTaskDialogLayout,
+    Func<IComponentCatalogSourceDraft> CreateCatalogSourceDraft,
+    Func<IComponentCenterSearchState> CreateSearchState,
+    Func<Func<string, string>, IServerModulesBrowseState> CreateModuleBrowseState);
 
 public sealed record TaskPlanConfirmationPresentation(
     TaskPlan Plan,

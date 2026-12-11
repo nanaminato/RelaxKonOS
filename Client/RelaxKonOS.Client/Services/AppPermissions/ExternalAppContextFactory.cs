@@ -318,7 +318,7 @@ public sealed class ExternalAppContextFactory
 
     private sealed class SettingsPackageWindow(ISettingsWindow workspace, CancellationToken lifetime) : ISettingsWindow
     {
-        public void Open(ISettingsDialogs dialogs, ISettingsNavigationState navigation, Func<ISettingsWorkspace, ManagedWindow> showWorkspace)
+        public void Open(ISettingsPackagePresentation dialogs, ISettingsNavigationState navigation, Func<ISettingsWorkspace, ManagedWindow> showWorkspace)
         {
             lifetime.ThrowIfCancellationRequested();
             workspace.Open(dialogs, navigation, showWorkspace);
@@ -364,11 +364,11 @@ public sealed class ExternalAppContextFactory
     private sealed class ExplorerPackageWorkspace(IExplorerPackageWorkspace workspace, CancellationToken lifetime)
         : IExplorerPackageWorkspace
     {
-        public ManagedWindow? Open(string? initialPath, Func<IExplorerBrowserModel, IExplorerBrowserView> createBrowser,
+        public ManagedWindow? Open(string? initialPath, ExplorerPackageViews views,
             Func<string, IExplorerWindowPresentation, ManagedWindow> showWindow)
         {
             lifetime.ThrowIfCancellationRequested();
-            return workspace.Open(initialPath, createBrowser, showWindow);
+            return workspace.Open(initialPath, views, showWindow);
         }
 
         public bool TryNavigate(ManagedWindow window, string path) =>

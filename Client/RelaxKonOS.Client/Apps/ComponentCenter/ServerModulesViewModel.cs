@@ -12,41 +12,54 @@ namespace RelaxKonOS.Client.Apps.ComponentCenter;
 /// how a frozen plan will be submitted. Every command still goes through the same frozen-plan
 /// protocol; this type owns presentation and the exact same recovery bookkeeping as before.
 /// </summary>
-public sealed partial class ServerModulesViewModel(ServerModuleManagementClient client,
+public sealed partial class ServerModulesViewModel(ServerModuleManagementClient client, IServerModulesBrowseState browseState,
     ServerModuleReferenceStore? references = null, string? connectionId = null, Guid actor = default) : ObservableObject, IServerModulePlanReview, IServerModulePrivilegeReview, IServerModuleConsentReview, IServerModulePolicyEditor, IServerModuleSecurity, IServerModulesHeader, IServerModuleStore, IServerModulePackages, IServerModuleCatalogViewModel
 {
-    private static readonly ServerModuleFilterChoice[] FilterItems =
-    [
-        new(ServerModuleFilter.All, LocalizedStatus.Key("server_modules.filter.all")),
-        new(ServerModuleFilter.Enabled, LocalizedStatus.Key("server_modules.filter.enabled")),
-        new(ServerModuleFilter.Disabled, LocalizedStatus.Key("server_modules.filter.disabled")),
-        new(ServerModuleFilter.PendingRestart, LocalizedStatus.Key("server_modules.filter.pending")),
-    ];
-    private static readonly ServerModulesTabItem[] TabItems =
-    [
-        new(ServerModulesTab.Modules, LocalizedStatus.Key("server_modules.tab.modules")),
-        new(ServerModulesTab.Packages, LocalizedStatus.Key("server_modules.tab.packages")),
-        new(ServerModulesTab.Store, LocalizedStatus.Key("server_modules.tab.store")),
-        new(ServerModulesTab.Security, LocalizedStatus.Key("server_modules.tab.security")),
-    ];
+    internal IServerModulesBrowseState BrowseState { get; } = browseState;
+    public IReadOnlyList<IServerModuleFilterChoice> Filters => BrowseState.Filters;
+    public IReadOnlyList<IServerModulesTabItem> Tabs => BrowseState.Tabs;
 
-    public IReadOnlyList<ServerModuleFilterChoice> Filters => FilterItems;
-    public IReadOnlyList<ServerModulesTabItem> Tabs => TabItems;
-    /// <summary>Package, store and security surfaces are manager-only on the server. A read-only
-    /// account sees the catalog facts, not three tabs whose actions it cannot use.</summary>
-    public IReadOnlyList<ServerModulesTabItem> VisibleTabs => IsReadOnly ? [TabItems[0]] : TabItems;
-    [ObservableProperty] private ServerModuleFilterChoice _selectedFilter = FilterItems[0];
-    [ObservableProperty] private ServerModulesTabItem? _selectedTab = TabItems[0];
-    partial void OnSelectedFilterChanged(ServerModuleFilterChoice value)
+    /// <summary>Package, store and security surfaces require the host's management grant.</summary>
+    public IReadOnlyList<IServerModulesTabItem> VisibleTabs => IsReadOnly ? [Tabs[0]] : Tabs;
+
+    public IServerModuleFilterChoice SelectedFilter
     {
-        OnPropertyChanged(nameof(VisibleModules));
-        OnPropertyChanged(nameof(HasVisibleModules));
-        OnPropertyChanged(nameof(IsFilteredEmpty));
-        OnPropertyChanged(nameof(ShowListEmpty));
-        OnPropertyChanged(nameof(ListEmptyText));
-        SyncSelectedRow();
+        get => BrowseState.SelectedFilter;
+        set
+        {
+            if (ReferenceEquals(BrowseState.SelectedFilter, value) || !Filters.Contains(value)) return;
+            BrowseState.SelectedFilter = value;
+            RefreshVisibleModules();
+            OnPropertyChanged();
+        }
     }
-    partial void OnSelectedTabChanged(ServerModulesTabItem? value)
+
+    public IServerModulesTabItem? SelectedTab
+    {
+        get => BrowseState.SelectedTab;
+        set
+        {
+            if (ReferenceEquals(BrowseState.SelectedTab, value) || value is not null && !Tabs.Contains(value)) return;
+            BrowseState.SelectedTab = value;
+            OnSelectedTabChanged(value);
+            OnPropertyChanged();
+        }
+    }
+
+    public string Search
+    {
+        get => BrowseState.Search;
+        set
+        {
+            value ??= "";
+            if (BrowseState.Search == value) return;
+            BrowseState.Search = value;
+            RefreshVisibleModules();
+            OnPropertyChanged();
+        }
+    }
+
+    private void OnSelectedTabChanged(IServerModulesTabItem? value)
     {
         OnPropertyChanged(nameof(IsModulesTab));
         OnPropertyChanged(nameof(IsPackagesTab));
@@ -65,7 +78,6 @@ public sealed partial class ServerModulesViewModel(ServerModuleManagementClient 
     [ObservableProperty] private ServerModuleDto? _selected;
     [ObservableProperty] private ServerModuleSelection? _selectedRow;
     private IReadOnlyList<ServerModuleSelection> _rows = [];
-    [ObservableProperty] private string _search = "";
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private ServerModulePlanDto? _plan;

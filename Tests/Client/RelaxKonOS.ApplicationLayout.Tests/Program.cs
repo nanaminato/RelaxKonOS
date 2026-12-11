@@ -319,10 +319,10 @@ foreach (var mode in new[] { ThemeKind.Light, ThemeKind.Dark })
     certificateVm.SelectedCertificate = certificate with { Status = RelaxKonOS.Protocol.Certificates.CertificateStatus.Revoked };
     Check(!certificateVm.RenewCommand.CanExecute(null) && !certificateVm.RevokeCommand.CanExecute(null), "Revoked certificates cannot repeat ACME lifecycle actions.");
     certificateVm.SelectedCertificate = certificate;
-    var httpsVm = new RelaxKonOS.Client.Apps.Settings.ViewModels.ServerHttpsViewModel(null!, new LayoutCertificatePermissions());
+    var httpsVm = new RelaxKonOS.App.Settings.Views.ServerHttpsViewModel(null!, new LayoutCertificatePermissions(), LocalizedText.Get);
     httpsVm.Certificates.Add(certificate);
     httpsVm.SelectedCertificate = certificate;
-    var httpsView = new RelaxKonOS.Client.Apps.Settings.Views.ServerHttpsDialogView { DataContext = httpsVm };
+    var httpsView = new RelaxKonOS.App.Settings.Views.ServerHttpsDialogView { DataContext = httpsVm, Language = localization };
     host.Width = 660; host.Height = 480; host.Content = httpsView;
     Dispatcher.UIThread.RunJobs();
     Check(ReferenceEquals(httpsView.GetVisualDescendants().OfType<ComboBox>().Single().SelectedItem, certificate), "HTTPS selection uses the managed certificate.");
