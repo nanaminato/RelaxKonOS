@@ -13,8 +13,14 @@ namespace RelaxKonOS.Client.Apps.ProxyServer;
 /// One catalog offer with the independent admission dimensions and the exact block reason. Availability
 /// here is display only: every mutation still goes through the Server plan and the Helper's own trust check.
 /// </summary>
-public sealed record RuntimeReleaseOption(RuntimeRelease Release, bool Installed, LocalizedStatus Blocked)
+public sealed record RuntimeReleaseOption(RuntimeRelease Release, bool Installed, LocalizedStatus Blocked) : RelaxKonOS.AppSDK.IComponentRuntimeRelease
 {
+    string RelaxKonOS.AppSDK.IComponentRuntimeRelease.ChannelLabel => ChannelLabel.Resolve();
+    string RelaxKonOS.AppSDK.IComponentRuntimeRelease.TrustLabel => TrustLabel.Resolve();
+    string RelaxKonOS.AppSDK.IComponentRuntimeRelease.SupportLabel => SupportLabel.Resolve();
+    string RelaxKonOS.AppSDK.IComponentRuntimeRelease.EvidenceLabel => EvidenceLabel.Resolve();
+    string RelaxKonOS.AppSDK.IComponentRuntimeRelease.Blocked => Blocked.Resolve();
+
     public string Version => Release.OriginalVersion;
     public LocalizedStatus ChannelLabel => LocalizedStatus.Key("proxy_server.runtime.channel." + Release.Channel, Release.Channel.ToString());
     public LocalizedStatus TrustLabel => LocalizedStatus.Key("proxy_server.runtime.trust." + Release.Trust, Release.Trust.ToString());

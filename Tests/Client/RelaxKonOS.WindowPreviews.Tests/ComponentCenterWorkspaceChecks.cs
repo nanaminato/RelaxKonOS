@@ -1,3 +1,4 @@
+using ComponentTaskDialogPresentation = RelaxKonOS.AppSDK.ComponentTaskDialogPresentation;
 using RelaxKonOS.App.ComponentCenter;
 using RelaxKonOS.Client.Services.Installation;
 using System.Reflection;
@@ -84,7 +85,7 @@ internal static class ComponentCenterWorkspaceChecks
                 }
                 model.Navigate(ComponentCenterPage.All);
                 Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-                var selectionView = new ComponentCenterTasksView(model, null, ComponentTaskDialogLayout.Create);
+                var selectionView = ComponentTaskDialogLayout.Create(new ComponentTaskDialogPresentation(model, null));
                 var selectionWindow = new Window { Width = 840, Height = 720, Content = selectionView };
                 selectionWindow.Show(); Dispatcher.UIThread.RunJobs(); selectionWindow.UpdateLayout();
                 var taskCheckbox = selectionView.GetVisualDescendants().OfType<CheckBox>()
@@ -374,10 +375,10 @@ internal static class ComponentCenterWorkspaceChecks
                 Check(details.IsVisible && !navigationPane.IsVisible && model.Drafts.Count == 1 && details.Bounds.Height >= 200
                     && navigationToggle.IsKeyboardFocusWithin,
                     "Narrow ordinary browsing retains body space without showing the saved task draft");
-                var popupView = new ComponentCenterTasksView(model, null, ComponentTaskDialogLayout.Create);
+                var popupView = ComponentTaskDialogLayout.Create(new ComponentTaskDialogPresentation(model, null));
                 var popupWindow = new Window { Width = 640, Height = 540, Content = popupView };
                 popupWindow.Show(); Dispatcher.UIThread.RunJobs(); popupWindow.UpdateLayout();
-                var popupLayout = (ComponentTaskDialogLayout)popupView.Content!;
+                var popupLayout = popupView;
                 var previewChanges = popupLayout.FindControl<Button>("PreviewChanges")!;
                 var previewOrigin = previewChanges.TranslatePoint(default, popupView)!.Value;
                 Check(previewOrigin.X >= 0 && previewOrigin.X + previewChanges.Bounds.Width <= popupView.Bounds.Width
@@ -412,7 +413,7 @@ internal static class ComponentCenterWorkspaceChecks
                 activeRuntime.LoadAsync().GetAwaiter().GetResult();
                 using var activeModel = new ComponentCenterViewModel(activeRuntime, new(), "https://host.example/", Guid.NewGuid(), new InspectionPreview());
                 activeModel.Navigate(ComponentCenterPage.Tasks);
-                var activeView = new ComponentCenterTasksView(activeModel, null, ComponentTaskDialogLayout.Create);
+                var activeView = ComponentTaskDialogLayout.Create(new ComponentTaskDialogPresentation(activeModel, null));
                 var activeWindow = new Window { Width = 1060, Height = 800, Content = activeView };
                 activeWindow.Show(); Dispatcher.UIThread.RunJobs(); activeWindow.UpdateLayout();
                 Check(activeRuntime.CanCancelDownload && activeRuntime.OperationProgress == 42,
@@ -429,7 +430,7 @@ internal static class ComponentCenterWorkspaceChecks
                 activeWindow.Close(); Dispatcher.UIThread.RunJobs();
                 activeModel.Locate(new("host-a", "relaxkonos.proxy-server", "sing-box", null, ComponentCenterPage.All));
                 activeModel.InspectCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-                var inspectionView = new ComponentCenterTasksView(activeModel, null, ComponentTaskDialogLayout.Create);
+                var inspectionView = ComponentTaskDialogLayout.Create(new ComponentTaskDialogPresentation(activeModel, null));
                 var inspectionWindow = new Window { Width = 1060, Height = 800, Content = inspectionView };
                 inspectionWindow.Show(); Dispatcher.UIThread.RunJobs(); inspectionWindow.UpdateLayout();
                 Check(activeModel.InspectionSteps.Count == 1 && activeModel.ShowInspection,
@@ -455,10 +456,10 @@ internal static class ComponentCenterWorkspaceChecks
                     [new("SingBoxInstall", "singbox")], TaskStepDisposition.Ready, [], "destructive", "domain-idempotent", "domain-transaction")));
                 activeModel.ChangePlanDigest = new string('a', 64);
                 activeModel.ChangePlanNotice = RelaxKonOS.Client.Localization.LocalizedStatus.Key("component_center.change_plan_ready");
-                var changeView = new ComponentCenterTasksView(activeModel, null, ComponentTaskDialogLayout.Create);
+                var changeView = ComponentTaskDialogLayout.Create(new ComponentTaskDialogPresentation(activeModel, null));
                 var changeWindow = new Window { Width = 1060, Height = 800, Content = changeView };
                 changeWindow.Show(); Dispatcher.UIThread.RunJobs(); changeWindow.UpdateLayout();
-                ((ComponentTaskDialogLayout)changeView.Content!).FindControl<ScrollViewer>("DetailsScroll")!.Offset = new Vector(0, 420);
+                changeView.FindControl<ScrollViewer>("DetailsScroll")!.Offset = new Vector(0, 420);
                 Dispatcher.UIThread.RunJobs(); changeWindow.UpdateLayout();
                 Check(!changeView.GetVisualDescendants().OfType<TextBlock>().Any(t =>
                     t.Text?.Contains("component_center.", StringComparison.Ordinal) == true
@@ -491,7 +492,7 @@ internal static class ComponentCenterWorkspaceChecks
                 ordinaryTaskWindow.Close(); Dispatcher.UIThread.RunJobs();
                 taskModel.Navigate(ComponentCenterPage.Tasks);
                 var requestedClose = 0;
-                var taskView = new ComponentCenterTasksView(taskModel, () => requestedClose++, ComponentTaskDialogLayout.Create); var taskWindow = new Window { Width = 1060, Height = 800, Content = taskView };
+                var taskView = ComponentTaskDialogLayout.Create(new ComponentTaskDialogPresentation(taskModel, () => requestedClose++)); var taskWindow = new Window { Width = 1060, Height = 800, Content = taskView };
                 taskWindow.Show(); Dispatcher.UIThread.RunJobs(); taskWindow.UpdateLayout();
                 var closeTaskDialog = taskView.GetVisualDescendants().OfType<Button>().Single(button =>
                     button.Content?.ToString() == RelaxKonOS.Client.Localization.LocalizedText.Get("common.close"));
@@ -518,7 +519,7 @@ internal static class ComponentCenterWorkspaceChecks
                     [new(Guid.NewGuid(), recoveryRun.RunId, recoveryRun.Steps[0].StepId, recoveryRun.Steps[0].DomainOperationId!.Value,
                         recoveryRun.Revision, TaskRecoveryAction.EmergencyStop, recoveryRun.CanonicalSubject, "recovery-session", recoveryRun.HostId,
                         "policy", "linux:0", "fixture", recoveryRun.CreatedAt.AddSeconds(1), recoveryRun.CreatedAt.AddMinutes(1), false, null)]);
-                var recoveryView = new ComponentCenterTasksView(taskModel, null, ComponentTaskDialogLayout.Create); var recoveryWindow = new Window { Width = 1060, Height = 800, Content = recoveryView };
+                var recoveryView = ComponentTaskDialogLayout.Create(new ComponentTaskDialogPresentation(taskModel, null)); var recoveryWindow = new Window { Width = 1060, Height = 800, Content = recoveryView };
                 recoveryWindow.Show(); Dispatcher.UIThread.RunJobs(); recoveryWindow.UpdateLayout();
                 Check(taskModel.CanRecheckTaskRecovery && !taskModel.ShowTaskDomainProgress && !recoveryView.GetVisualDescendants().OfType<TextBlock>().Any(text =>
                     text.Text?.Contains("component_center.", StringComparison.Ordinal) == true), "Recovery recheck and guidance resolve in " + language);
@@ -539,7 +540,7 @@ internal static class ComponentCenterWorkspaceChecks
                     taskModel.TaskEvidence.Add(new(new(recoveryRun.Steps[0].StepId, recoveryRun.Steps[0].DomainOperationId!.Value,
                         InstallationOperationState.Interrupted, true, activeRuntime.Installation with
                         { Receipt = new(recoveryRun.Steps[0].DomainOperationId!.Value, RuntimeSwitchOutcome.Succeeded, null) })));
-                    var resultView = new ComponentCenterTasksView(taskModel, null, ComponentTaskDialogLayout.Create);
+                    var resultView = ComponentTaskDialogLayout.Create(new ComponentTaskDialogPresentation(taskModel, null));
                     var resultWindow = new Window { Width = 1060, Height = 800, Content = resultView };
                     resultWindow.Show(); Dispatcher.UIThread.RunJobs(); resultWindow.UpdateLayout();
                     Check(taskModel.ShowTaskResult && !resultView.GetVisualDescendants().OfType<TextBlock>().Any(text =>
@@ -558,7 +559,7 @@ internal static class ComponentCenterWorkspaceChecks
                         committed = committed with { CommitWitness = new(operation, committed.Installation, committed.ActiveRevisionId,
                             committed.ConfigurationIdentity, committed.MeasuredVersion) };
                         taskModel.TaskEvidence.Add(new(new(recoveryRun.Steps[0].StepId, operation, InstallationOperationState.Succeeded, true, committed)));
-                        ((ComponentTaskDialogLayout)resultView.Content!).FindControl<ScrollViewer>("DetailsScroll")!.Offset = new Vector(0, 520);
+                        resultView.FindControl<ScrollViewer>("DetailsScroll")!.Offset = new Vector(0, 520);
                         Dispatcher.UIThread.RunJobs(); resultWindow.UpdateLayout();
                         using var bitmap = new RenderTargetBitmap(new PixelSize(1060, 800));
                         bitmap.Render(resultWindow); bitmap.Save(Path.Combine(output, language + (dark ? "-dark-" : "-light-") + "TaskEvidence.png"), new PngBitmapEncoderOptions());

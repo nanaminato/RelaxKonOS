@@ -13,7 +13,7 @@ public sealed class SettingsPackageApp : IExternalRemoteApplication, IExternalAp
     public ApplicationManifest Manifest { get; } = new(
         Id: Id,
         DisplayName: "Settings",
-        Version: "1.0.0",
+        Version: "1.0.1",
         IconGlyph: "⚙️",
         Description: "Personalization and system settings",
         RequestedPermissions: [AppPermissions.DesktopWallpaperWrite, AppPermissions.ServerCertificatesRead, AppPermissions.ServerCertificatesManage],
@@ -22,7 +22,7 @@ public sealed class SettingsPackageApp : IExternalRemoteApplication, IExternalAp
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        RequireWorkspace(context).Open(new SettingsDialogs(), workspace =>
+        RequireWorkspace(context).Open(new SettingsDialogs(), new SettingsNavigationState(), workspace =>
         {
             var view = new SettingsWorkspaceView { DataContext = workspace };
             var window = context.Windows.ShowWindow(workspace.Labels("settings.title"), view,

@@ -1,11 +1,6 @@
-using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
-using Avalonia.Data;
 using RelaxKonOS.AppSDK;
-using RelaxKonOS.Client.Apps.ProxyServer.Views;
-using RelaxKonOS.Client.Apps.WebServers.Views;
 
 namespace RelaxKonOS.Client.Apps.ComponentCenter;
 
@@ -21,16 +16,7 @@ public sealed class ComponentCenterWorkspace : UserControl
 
         var modules = createModulesView();
         modules.DataContext = model.ServerModules;
-        var nginx = new ContentControl
-        {
-            Content = model.NginxSelection,
-            ContentTemplate = new FuncDataTemplate<object>((_, _) => new CurrentNginxSelectionView())
-        };
-        var runtime = new ProxyServerRuntimeView();
-        runtime.Bind(DataContextProperty, new Binding(nameof(ComponentCenterViewModel.DetailRuntime)) { Source = model });
-        runtime.ShowCenterSection(model.SelectedPage, false);
-
-        var layout = createView(new ComponentCenterPresentation(model, modules, nginx, runtime, () =>
+        var layout = createView(new ComponentCenterPresentation(model, modules, model.NginxSelection, () =>
         {
             if (model.SelectedApplicationId is { } application)
                 OpenApplication?.Invoke(application);
@@ -42,17 +28,5 @@ public sealed class ComponentCenterWorkspace : UserControl
         NameScope.SetNameScope(this, names);
         Content = layout;
 
-        AttachedToVisualTree += (_, _) =>
-        {
-            model.PropertyChanged += ModelChanged;
-            runtime.ShowCenterSection(model.SelectedPage, false);
-        };
-        DetachedFromVisualTree += (_, _) => model.PropertyChanged -= ModelChanged;
-
-        void ModelChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            if (e.PropertyName is nameof(ComponentCenterViewModel.SelectedPage) or nameof(ComponentCenterViewModel.ShowTaskDomainProgress))
-                runtime.ShowCenterSection(model.SelectedPage, false);
-        }
     }
 }

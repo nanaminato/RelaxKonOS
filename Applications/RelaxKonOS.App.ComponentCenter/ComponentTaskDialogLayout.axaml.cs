@@ -22,7 +22,7 @@ public partial class ComponentTaskDialogLayout : UserControl
 
     public static ComponentTaskDialogLayout Create(ComponentTaskDialogPresentation presentation) => new()
     {
-        RuntimeView = presentation.RuntimeView,
+        RuntimeView = ComponentRuntimeView.Create(presentation.Model, taskDialog: true),
         DataContext = presentation.Model,
         _requestClose = presentation.RequestClose,
     };

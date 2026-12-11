@@ -8,8 +8,7 @@ namespace RelaxKonOS.AppSDK;
 public sealed record ComponentCenterPresentation(
     IComponentCenterLayout Model,
     Control ModulesView,
-    Control NginxView,
-    Control RuntimeView,
+    IComponentNginxSelection? NginxSelection,
     Action OpenApplication);
 
 public interface IComponentCenterNavigation
@@ -64,7 +63,7 @@ public interface IComponentInstallationProgress
     bool CanReviewServiceStop { get; }
 }
 
-public interface IComponentCenterLayout
+public interface IComponentCenterLayout : IComponentRuntimeContext
 {
     string HostIdentity { get; }
     string ConnectionText { get; }

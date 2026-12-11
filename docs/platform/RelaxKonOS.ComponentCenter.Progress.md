@@ -494,3 +494,7 @@ Mihomo/FRP GitHub Releases 元数据启用 HTTP 压缩，每页由 30 条缩为 
 Windows Nginx 安装后的配置检查将绑定失败（Winsock 10013 或 10048）及端口号写入安装回执。桌面组件中心提示检查端口占用程序，仅在用户确认占用方为 IIS 时指引通过 IIS 管理器处理对应站点，也可改用空闲端口。Helper 只返回提取出的端口号，不返回原生错误正文。
 
 桌面组件中心在 Nginx 安装失败后提供服务停止入口，适用 Windows 和 Linux 系统宿主。用户须核实端口占用方、从运行中的候选服务中选择目标、确认停止并完成该服务的管理员授权。Windows 提供 IIS 的 W3SVC 停止操作，Linux 只列出宿主通过 GuardianNativeServices:AllowedServiceNames 配置的服务，Helper 仍独立核验 `/etc/relaxkonos/privileged-services` 允许名单。候选列表不是端口归属检测结果。停止后提示重新检查 Nginx 配置。
+
+## 桌面组件中心 Nginx 与运行时界面外置（2026-12-10）
+
+Component Center 1.0.1 从应用包创建 Nginx 选择视图、组件详情中的运行时视图以及任务窗口中的运行时视图。Standard 和 Developer 配置使用 1.0.1 作为最低版本。宿主通过 SDK 提供状态、选项和命令。安装与卸载计划、授权、执行和恢复仍按既有生命周期处理。本轮只迁移桌面呈现，不新增运行时版本或实机验收范围。职责归属见[桌面宿主保留职责](../architecture/RelaxKonOS.DesktopHostResponsibilities.md)。

@@ -36,6 +36,8 @@ Explorer 主文件窗口和文件浏览主体 `ExplorerMainView` 由已安装包
 
 Windows 无头专项使用实际 Explorer 1.0.1 归档和空的隔离安装目录，验证未装 Explorer 时 App Installer 能审查并安装本地归档。装包后核对登录提示、窗口外层以及内层 ExplorerMainView 均来自包的可回收程序集加载上下文，并验证登录后的目录深链接。测试替换原生选择器返回的路径，远端文件服务使用夹具。另通过 467 项 Explorer 回归和 105 个桌面布局用例。
 
+后续迁移在 Windows 无头环境使用 Component Center 1.0.1 和 Settings 1.0.1 的本地归档分别验证安装和深链接。Component Center 验证了包内 Nginx 选择和运行时面板、实例授权及确认期间的目标变更；Settings 验证了已安装窗口的返回导航，以及搜索、连接变更和工作区偏好保存回归。Explorer 缺席时的本地安装入口同期复验通过。
+
 内置行的目录以 `Client/RelaxKonOS.Client/Apps/` 为起点。独立行的项目位于 `Applications/`。应用 ID 均具有 `relaxkonos.` 前缀。
 
 | ID 后缀 | 目录或项目 | 独立项目 / .roapp 安装 | 桌面宿主内置 | 服务端 API / 模块归属 | 目标层 | 本轮验收 |

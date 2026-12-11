@@ -26,8 +26,8 @@ public partial class ComponentCenterLayout : UserControl
         var layout = new ComponentCenterLayout
         {
             ModulesView = presentation.ModulesView,
-            NginxView = presentation.NginxView,
-            RuntimeView = presentation.RuntimeView,
+            NginxView = presentation.NginxSelection is { } nginx ? new CurrentNginxSelectionView { DataContext = nginx } : null,
+            RuntimeView = ComponentRuntimeView.Create(presentation.Model, taskDialog: false),
             DataContext = presentation.Model,
         };
         layout.OpenApplicationRequested += (_, _) => presentation.OpenApplication();

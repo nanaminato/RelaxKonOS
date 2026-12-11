@@ -1,4 +1,4 @@
-namespace RelaxKonOS.Client.Apps.WebServers.Views;
+namespace RelaxKonOS.App.ComponentCenter;
 
 public partial class CurrentNginxSelectionView : Avalonia.Controls.UserControl
 {

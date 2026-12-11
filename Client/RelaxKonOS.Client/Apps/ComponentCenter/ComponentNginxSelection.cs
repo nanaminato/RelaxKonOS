@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Windows.Input;
+using Microsoft.Extensions.DependencyInjection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.AppSDK;
@@ -12,8 +14,18 @@ using RelaxKonOS.Protocol.WebServers;
 namespace RelaxKonOS.Client.Apps.ComponentCenter;
 
 internal sealed partial class ComponentNginxSelection(IServerWebServers client, IExternalServerConnection connection,
-    HostPlatformKind? platform, IAppPermissionScope permissions, IWebServerAuthorization authorization) : ObservableObject
+    HostPlatformKind? platform, IAppPermissionScope permissions, IWebServerAuthorization authorization) : ObservableObject, IComponentNginxSelection
 {
+    public ISystemLanguage Language => App.Services.GetRequiredService<Services.LocalizationService>();
+    public Func<string, string> Labels => key => LocalizedText.Get(key, $"[missing: {key}]");
+    string IComponentNginxSelection.OperationText => OperationText.ToString();
+    string IComponentNginxSelection.StatusText => StatusText.ToString();
+    ICommand IComponentNginxSelection.RefreshCommand => RefreshCommand;
+    ICommand IComponentNginxSelection.DiscoverCommand => DiscoverCommand;
+    ICommand IComponentNginxSelection.SelectCurrentNginxCommand => SelectCurrentNginxCommand;
+    ICommand IComponentNginxSelection.IntegrateCommand => IntegrateCommand;
+    ICommand IComponentNginxSelection.UninstallManagedCommand => UninstallManagedCommand;
+
     public ObservableCollection<WebServerDto> Servers { get; } = [];
     public ObservableCollection<WebServerIntegrationCandidateDto> IntegrationCandidates { get; } = [];
     public bool IsWindowsServer => platform == HostPlatformKind.Windows;

@@ -6,7 +6,6 @@ using Size = RelaxKonOS.Core.Primitives.Size;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Apps.Explorer.Dialogs;
 using RelaxKonOS.Client.Apps.FileServices.Views;
-using RelaxKonOS.Client.Apps.ProxyServer.Views;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Core.Applications;
@@ -203,7 +202,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
                 {
                     taskDialog = dialog;
                     dialog.CanCancelAsync = () => Task.FromResult(!model.IsTaskBusy && !model.IsInspecting);
-                    return new ComponentCenterTasksView(model, dialog.Cancel, views.CreateTaskDialogLayout);
+                    return views.CreateTaskDialogLayout(new ComponentTaskDialogPresentation(model, dialog.Cancel));
                 }, new Size(840, 720));
             }
             finally { taskDialog = null; taskDialogOpen = false; }

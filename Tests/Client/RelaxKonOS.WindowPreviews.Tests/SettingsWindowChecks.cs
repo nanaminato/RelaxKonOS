@@ -189,7 +189,7 @@ internal static class SettingsWindowChecks
         var registry = new DefaultAppRegistry();
         var preferenceService = new SettingsWindowPreferences();
         using var editor = new WorkspacePreferencesEditor(preferenceService, session, registry);
-        using var model = new SettingsViewModel(settings, preferenceService, session, editor, apps,
+        using var model = new SettingsViewModel(settings, preferenceService, session, new RelaxKonOS.App.Settings.SettingsNavigationState(), editor, apps,
             DispatchProxy.Create<IRelaxKonOsClient, UnusedPreviewServices>(),
             DispatchProxy.Create<ITaskManagerClient, UnusedPreviewServices>(), registry, developer, null,
             DispatchProxy.Create<IBrowserData, UnusedPreviewServices>(), inspector, localization);
@@ -547,6 +547,8 @@ internal static class SettingsWindowChecks
                     .AddSingleton<RelaxKonOS.WindowManager.IWindowManager>(windows)
                     .AddSingleton(session)
                     .AddSingleton(DispatchProxy.Create<IRuntimeCatalogClient, DisplayOnlyRuntime>())
+                    .AddSingleton(DispatchProxy.Create<IServerWebServers, UnusedPreviewServices>())
+                    .AddSingleton(DispatchProxy.Create<RelaxKonOS.Client.Services.Privileged.IHostElevationBroker, UnusedPreviewServices>())
                     .AddSingleton(new ComponentDraftStore())
                     .AddSingleton(apps)
                     .BuildServiceProvider();
@@ -994,6 +996,16 @@ internal static class SettingsWindowChecks
             Check(packageAssembly is not null
                 && System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(packageAssembly)?.IsCollectible == true,
                 "The main layout must come from the installed package's load context.");
+            foreach (var (property, viewName) in new[]
+            {
+                (nameof(ComponentCenterLayout.NginxView), nameof(CurrentNginxSelectionView)),
+                (nameof(ComponentCenterLayout.RuntimeView), nameof(ComponentRuntimeView)),
+            })
+            {
+                var panel = layout!.GetType().GetProperty(property)!.GetValue(layout) as Control;
+                Check(panel?.GetType().Name == viewName && panel.GetType().Assembly == packageAssembly,
+                    $"The installed Component Center must load {viewName} from the package.");
+            }
             var controls = workspace.GetLogicalDescendants().Select(control => control.GetType()).ToArray();
             foreach (var viewName in new[]
             {
@@ -1035,10 +1047,13 @@ internal static class SettingsWindowChecks
             var taskWindow = model!.OpenTasksCommand.ExecuteAsync(null);
             PumpUntil(() => windows.Windows.Count == 2);
             var taskDialog = windows.Windows.Last();
-            var taskHost = taskDialog.View.Content as ContentControl;
-            var taskLayout = taskHost?.Content as Control;
+            var taskLayout = taskDialog.View.Content as Control;
             Check(taskLayout?.GetType().Name == nameof(ComponentTaskDialogLayout) && taskLayout.GetType().Assembly == packageAssembly,
                 "The installed package must create the task window layout and draft controls.");
+            var taskRuntime = taskLayout!.GetType().GetProperty(nameof(ComponentTaskDialogLayout.RuntimeView))!.GetValue(taskLayout) as Control;
+            Check(taskRuntime?.GetType().Name == nameof(ComponentRuntimeView) && taskRuntime.GetType().Assembly == packageAssembly,
+                "Task dialogs must use the runtime panel from the installed package.");
+
             Check(taskLayout!.GetLogicalDescendants().Any(control =>
                     control.GetType().Name == nameof(ComponentTaskPlanningView) && control.GetType().Assembly == packageAssembly),
                 "The installed package must create the workload, inspection and plan controls.");
@@ -1153,7 +1168,10 @@ internal static class SettingsWindowChecks
             Check(home.Status == AppActivationStatus.Activated && windows.Windows.Single() == opened
                 && ((ISettingsWorkspace)((Control)opened.View.Content!).DataContext!).SelectedPage?.Route == "home",
                 "A second deep link did not reuse the installed Settings window.");
-            var firstWorkspace = ((Control)opened.View.Content!).DataContext;
+            var firstWorkspace = (ISettingsWorkspace)((Control)opened.View.Content!).DataContext!;
+            Check(firstWorkspace.BackCommand.CanExecute(null), "Installed Settings did not record the previous route.");
+            firstWorkspace.BackCommand.Execute(null);
+            Check(firstWorkspace.SelectedPage?.Route == "about", "Installed Settings did not restore the previous route.");
             windows.Close(opened);
             PumpUntil(() => windows.Windows.Count == 0);
             var reopened = applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/about")));

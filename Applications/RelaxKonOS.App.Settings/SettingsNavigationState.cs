@@ -1,9 +1,17 @@
-namespace RelaxKonOS.Settings.Contracts;
+using RelaxKonOS.Settings.Contracts;
 
-/// <summary>Immutable local index. Queries never perform network I/O and include unavailable entries.</summary>
-public sealed class SettingsSearchIndex(IEnumerable<SettingsSearchEntry> entries)
+namespace RelaxKonOS.App.Settings;
+
+public sealed class SettingsNavigationState : ISettingsNavigationState
 {
-    private readonly SettingsSearchEntry[] _entries = entries.ToArray();
+    private readonly Stack<SettingsNavigationLocation> _history = new();
+    private SettingsSearchEntry[] _entries = [];
+
+    public bool CanGoBack => _history.Count > 0;
+    public void Remember(string route, string searchQuery) => _history.Push(new(route, searchQuery));
+    public SettingsNavigationLocation Back() => _history.Pop();
+    public void ClearHistory() => _history.Clear();
+    public void ReplaceSearchEntries(IEnumerable<SettingsSearchEntry> entries) => _entries = entries.ToArray();
 
     public IReadOnlyList<SettingsSearchEntry> Search(string query)
     {

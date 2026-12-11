@@ -46,6 +46,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
         ShellSettings settings,
         IWorkspaceSettingsService client,
         IAuthSession session,
+        ISettingsNavigationState navigation,
         WorkspacePreferencesEditor editor,
         ApplicationManager? apps,
         IRelaxKonOsClient? remote,
@@ -59,6 +60,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
         WallpaperService? wallpapers = null,
         Services.ServerCenter.SshDesktopSession? sshDesktop = null)
     {
+        _navigation = navigation;
         _sshDesktop = sshDesktop;
         _localMode = sshDesktop?.IsConnected == true;
         _settings = settings;
@@ -193,7 +195,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
             var samePage = SelectedPage?.Route == "network/adapter";
             if (samePage && adapter != editor.SelectedAdapter)
             {
-                if (!_goingBack) _navigationHistory.Remember(CurrentNavigationRoute, SearchQuery);
+                if (!_goingBack) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
                 OnPropertyChanging(nameof(SelectedPage));
             }
             if (!editor.SelectAdapterForNavigation(adapter)) return;
@@ -209,7 +211,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
             if (!apps.RegisteredApps.Any(entry => entry.Id.Value.Equals(id, StringComparison.OrdinalIgnoreCase))) return;
             if (SelectedPage?.Route == pageRoute && apps.SelectedApp?.Id.Value != id)
             {
-                if (!_goingBack) _navigationHistory.Remember(CurrentNavigationRoute, SearchQuery);
+                if (!_goingBack) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
                 OnPropertyChanging(nameof(SelectedPage));
             }
             if (!apps.SelectApplication(id)) return;

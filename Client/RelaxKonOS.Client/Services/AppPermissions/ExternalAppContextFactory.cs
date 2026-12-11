@@ -318,10 +318,10 @@ public sealed class ExternalAppContextFactory
 
     private sealed class SettingsPackageWindow(ISettingsWindow workspace, CancellationToken lifetime) : ISettingsWindow
     {
-        public void Open(ISettingsDialogs dialogs, Func<ISettingsWorkspace, ManagedWindow> showWorkspace)
+        public void Open(ISettingsDialogs dialogs, ISettingsNavigationState navigation, Func<ISettingsWorkspace, ManagedWindow> showWorkspace)
         {
             lifetime.ThrowIfCancellationRequested();
-            workspace.Open(dialogs, showWorkspace);
+            workspace.Open(dialogs, navigation, showWorkspace);
         }
 
         public void Navigate(string route)

@@ -19,31 +19,31 @@ if (SystemLanguageResolver.Resolve(CultureInfo.GetCultureInfo("zh-TW")) != "zh-C
     || SystemLanguageResolver.Resolve(CultureInfo.GetCultureInfo("fr-FR")) != "en-US"
     || !SystemLanguageResolver.IsFollowSystem(WorkspacePreferencesDto.LanguageFollowSystem))
     throw new Exception("Follow-system language mapping failed.");
-var navigation = new SettingsNavigationHistory();
+var navigation = new SettingsNavigationState();
 navigation.Remember("personalization/colors", "强调色");
 navigation.Remember("personalization/colors", "palette");
 if (navigation.Back() != new SettingsNavigationLocation("personalization/colors", "palette")
     || navigation.Back() != new SettingsNavigationLocation("personalization/colors", "强调色") || navigation.CanGoBack)
     throw new Exception("Back navigation lost same-page search context or ordering.");
 navigation.Remember("system", "hostname");
-navigation.Clear();
+navigation.ClearHistory();
 if (navigation.CanGoBack) throw new Exception("Connection changes retained old navigation context.");
 Console.WriteLine("Settings navigation: same-page searches, back order and connection reset passed.");
 var entries = Enumerable.Range(0, 200).Select(i => new SettingsSearchEntry($"setting.{i}", "system",
     $"Environment {i}", "System", "HostMachine", i % 2 == 0 ? "HelperUnavailable" : "",
     $"environment {i} PATH 路径 环境变量 パス 環境変数")).ToArray();
-var index = new SettingsSearchIndex(entries);
+navigation.ReplaceSearchEntries(entries);
 foreach (var term in new[] { "path", "路径", "環境変数" })
-    if (index.Search(term).Count != 200) throw new Exception("alias or case search failed");
-if (index.Search("PATH 199").Single().SettingId != "setting.199") throw new Exception("multi-term search failed");
-if (index.Search("PATH").Count(e => e.Reason == "HelperUnavailable") != 100) throw new Exception("unavailable entries disappeared");
-if (index.Search(" ").Count != 0 || index.Search("no-match").Count != 0) throw new Exception("empty result failed");
-for (var i = 0; i < 50; i++) index.Search("PATH");
+    if (navigation.Search(term).Count != 200) throw new Exception("alias or case search failed");
+if (navigation.Search("PATH 199").Single().SettingId != "setting.199") throw new Exception("multi-term search failed");
+if (navigation.Search("PATH").Count(e => e.Reason == "HelperUnavailable") != 100) throw new Exception("unavailable entries disappeared");
+if (navigation.Search(" ").Count != 0 || navigation.Search("no-match").Count != 0) throw new Exception("empty result failed");
+for (var i = 0; i < 50; i++) navigation.Search("PATH");
 var timings = new double[1000];
 for (var i = 0; i < timings.Length; i++)
 {
     var start = Stopwatch.GetTimestamp();
-    index.Search("PATH");
+    navigation.Search("PATH");
     timings[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 }
 Array.Sort(timings);

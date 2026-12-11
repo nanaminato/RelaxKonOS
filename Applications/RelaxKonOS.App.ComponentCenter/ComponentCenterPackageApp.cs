@@ -9,7 +9,7 @@ public sealed class ComponentCenterPackageApp : IExternalRemoteApplication, IExt
     public static AppId Id { get; } = new("relaxkonos.component-center");
     internal static Rect InitialBounds { get; } = new(80, 45, 1060, 800);
 
-    internal static ApplicationManifest PackageManifest { get; } = new(Id, "Component Center", "1.0.0", "⇄",
+    internal static ApplicationManifest PackageManifest { get; } = new(Id, "Component Center", "1.0.1", "⇄",
         "Managed host components",
         [AppPermissions.ServerComponentsRead, AppPermissions.ServerComponentsManage,
             AppPermissions.ServerWebServersRead, AppPermissions.ServerWebServersManage,

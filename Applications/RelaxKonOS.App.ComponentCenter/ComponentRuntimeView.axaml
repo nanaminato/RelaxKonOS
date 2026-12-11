@@ -1,10 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:RelaxKonOS.Client.Apps.ProxyServer"
+             xmlns:sdk="clr-namespace:RelaxKonOS.AppSDK;assembly=RelaxKonOS.App.SDK"
              xmlns:runtimes="clr-namespace:RelaxKonOS.Protocol.ManagedRuntimes;assembly=RelaxKonOS.Protocol"
-             xmlns:loc="using:RelaxKonOS.Client.Localization"
-             x:Class="RelaxKonOS.Client.Apps.ProxyServer.Views.ProxyServerRuntimeView"
-             x:DataType="vm:ProxyServerRuntimeViewModel">
+             xmlns:loc="clr-namespace:RelaxKonOS.App.ComponentCenter"
+             x:Class="RelaxKonOS.App.ComponentCenter.ComponentRuntimeView"
+             x:DataType="sdk:IComponentRuntimePanel">
   <UserControl.Styles>
     <Style Selector="TextBlock.section-title"><Setter Property="FontSize" Value="16" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
     <Style Selector="TextBlock.section-hint"><Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" /><Setter Property="FontSize" Value="12" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
@@ -140,8 +140,7 @@
 
     </StackPanel>
 
-    <Button x:Name="EditorButton" Content="{loc:Loc proxy_server.runtime.action_title}" Tag="RuntimeEditor" Click="EditorButton_Click" IsEnabled="{Binding CanManage}" HorizontalAlignment="Left" />
-<StackPanel x:Name="RuntimeEditor" IsVisible="False" Spacing="12">
+<StackPanel  Spacing="12">
 <Border x:Name="SourcesPanel" Classes="app-panel" Padding="18">
       <StackPanel Spacing="10">
         <DockPanel>
@@ -181,9 +180,9 @@
         <TextBlock Classes="section-hint" Text="{Binding CatalogText}" TextWrapping="Wrap" />
         <TextBlock Classes="problem" Text="{Binding CatalogProblem}" TextWrapping="Wrap" IsVisible="{Binding HasCatalogProblem}" />
         <TextBlock Classes="section-hint" Text="{loc:Loc proxy_server.runtime.no_releases}" IsVisible="{Binding !HasReleases}" />
-        <ListBox IsVisible="{Binding HasReleases}" x:Name="ReleaseList" ItemsSource="{Binding Releases}" SelectedItem="{Binding SelectedRelease, Mode=TwoWay}" MinHeight="120" MaxHeight="260">
+        <ListBox IsVisible="{Binding HasReleases}" x:Name="ReleaseList" SelectedItem="{Binding SelectedRelease, Mode=TwoWay}" MinHeight="120" MaxHeight="260">
           <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="vm:RuntimeReleaseOption">
+            <DataTemplate x:DataType="sdk:IComponentRuntimeRelease">
               <StackPanel Spacing="2">
                 <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
                   <TextBlock Text="{Binding Version}" FontWeight="SemiBold" />

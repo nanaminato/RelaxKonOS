@@ -203,6 +203,14 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
     { true => "component_center.connected", false => "component_center.disconnected", _ => "component_center.connection_unknown" });
     partial void OnConnectionAvailableChanged(bool? value) => OnPropertyChanged(nameof(ConnectionText));
     public ComponentCenterPage SelectedPage => SelectedNavigation?.Page ?? ComponentCenterPage.All;
+    public ComponentRuntimeSection RuntimeSection => SelectedPage switch
+    {
+        ComponentCenterPage.Updates => ComponentRuntimeSection.Updates,
+        ComponentCenterPage.Sources => ComponentRuntimeSection.Sources,
+        ComponentCenterPage.Tasks => ComponentRuntimeSection.Tasks,
+        _ => ComponentRuntimeSection.Details,
+    };
+    IComponentRuntimePanel? IComponentRuntimeContext.DetailRuntime => DetailRuntime;
     public bool HasResults => VisibleRoots.Count > 0;
     public ComponentTreeNode? SelectedComponent => SelectedNode?.ComponentId is null ? null : SelectedNode;
     public HostComponentDefinition? SelectedDefinition => SelectedNode?.ComponentId is { } id ? ComponentCatalog.Find(id) : null;
@@ -451,6 +459,7 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
     partial void OnSelectedNavigationChanged(ComponentCenterNavigationItem? value)
     {
         OnPropertyChanged(nameof(SelectedPage));
+        OnPropertyChanged(nameof(RuntimeSection));
         OnPropertyChanged(nameof(ShowServerModules));
         OnPropertyChanged(nameof(ShowCatalogSources));
         OnPropertyChanged(nameof(ShowComponentBrowser));

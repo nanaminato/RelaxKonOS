@@ -45,7 +45,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
 {
     private SettingsViewModel? _viewModel;
     private ManagedWindow? _window;
-    public void Open(ISettingsDialogs dialogs, Func<ISettingsWorkspace, ManagedWindow> showWorkspace)
+    public void Open(ISettingsDialogs dialogs, ISettingsNavigationState navigation, Func<ISettingsWorkspace, ManagedWindow> showWorkspace)
     {
         var context = new AppContext(new AppId(ISettingsPackageContext.ApplicationId), services.GetRequiredService<IWindowManager>(), services);
         var settings = context.Services.GetRequiredService<ShellSettings>();
@@ -69,7 +69,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
         var hostEnvironment = context.Services.GetRequiredService<Services.HostSettings.IHostEnvironmentService>();
         var explorer = context.Services.GetService(typeof(IExplorerClient)) as IExplorerClient;
 
-        var viewModel = new SettingsViewModel(settings, settingsClient, session, context.Services.GetRequiredService<WorkspacePreferencesEditor>(), apps, remote, system, registry, developerMode, packages,
+        var viewModel = new SettingsViewModel(settings, settingsClient, session, navigation, context.Services.GetRequiredService<WorkspacePreferencesEditor>(), apps, remote, system, registry, developerMode, packages,
             browserClient, networkInspector, wallpapers: wallpapers, sshDesktop: context.Services.GetRequiredService<Services.ServerCenter.SshDesktopSession>());
         ManagedWindow window;
         try

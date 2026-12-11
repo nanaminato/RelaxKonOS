@@ -18,6 +18,9 @@ using RelaxKonOS.Shell;
 using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Server.Settings;
 
+Environment.SetEnvironmentVariable("RELAXKONOS_DATA_HOME",
+    Path.Combine(Path.GetTempPath(), "rk-workspace-preferences-" + Guid.NewGuid().ToString("N")));
+
 var pinPrefs = WorkspacePreferencesDto.Default with { DesktopDisplay = RelaxKonOS.Protocol.Desktop.DesktopDisplaySettingsDto.Default with { PinnedAppIds = [" sample.app ", "sample.app"], OnlyReadyApplications = true } };
 Check(WorkspacePreferencesValidator.TryNormalize(pinPrefs, out var normalizedPins, out _) && normalizedPins!.DesktopDisplay!.PinnedAppIds.SequenceEqual(new[] { "sample.app" }), "Taskbar pin preferences normalize and deduplicate.");
 Check(!WorkspacePreferencesValidator.TryNormalize(pinPrefs with { DesktopDisplay = pinPrefs.DesktopDisplay! with { PinnedAppIds = [new string('x', 129)] } }, out _, out var pinField) && pinField == "desktopDisplay.pinnedAppIds", "Taskbar pins reject invalid IDs.");
@@ -202,8 +205,7 @@ foreach (var body in new[] { "{\"message\":\"do not log private content\"}", "{\
     catch (RelaxKonOsAuthException exception) { Check(exception.Status == 400, "HTTP rejection lost its status."); }
 }
 
-var diagnosticPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-    "RelaxKonOS", "logs", $"workspace-preferences-{DateTime.UtcNow:yyyyMMdd}.jsonl");
+var diagnosticPath = Path.Combine(ClientDataPaths.Root, "logs", $"workspace-preferences-{DateTime.UtcNow:yyyyMMdd}.jsonl");
 var diagnosticEntries = File.ReadLines(diagnosticPath).Where(line => line.Contains(identity.Workspace.Id.ToString())).ToArray();
 Check(diagnosticEntries.Length >= 2, "Rejected settings did not produce automatic client diagnostics.");
 foreach (var entry in diagnosticEntries)
@@ -275,6 +277,7 @@ sealed class SettingsWindowProbe : RelaxKonOS.Settings.Contracts.ISettingsWindow
 {
     public string? Target { get; private set; }
     public void Open(RelaxKonOS.Settings.Contracts.ISettingsDialogs dialogs,
+        RelaxKonOS.Settings.Contracts.ISettingsNavigationState navigation,
         Func<RelaxKonOS.Settings.Contracts.ISettingsWorkspace, RelaxKonOS.WindowManager.ManagedWindow> showWorkspace) =>
         Target = "window";
     public void Navigate(string route) => Target = route;

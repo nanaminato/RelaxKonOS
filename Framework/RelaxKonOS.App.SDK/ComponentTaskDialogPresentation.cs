@@ -1,11 +1,10 @@
 using System.Windows.Input;
-using Avalonia.Controls;
 
 namespace RelaxKonOS.AppSDK;
 
-public sealed record ComponentTaskDialogPresentation(IComponentTaskDialogModel Model, Control RuntimeView, Action? RequestClose);
+public sealed record ComponentTaskDialogPresentation(IComponentTaskDialogModel Model, Action? RequestClose);
 
-public interface IComponentTaskDialogModel
+public interface IComponentTaskDialogModel : IComponentRuntimeContext
 {
     bool ShowRuntimeTaskActivity { get; }
     bool ShowDraftPanel { get; }
