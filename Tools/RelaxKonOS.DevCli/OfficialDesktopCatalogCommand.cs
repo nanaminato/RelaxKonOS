@@ -7,38 +7,8 @@ internal static class OfficialDesktopCatalogCommand
 {
     internal static async Task RunAsync(string output, IReadOnlyList<string> packages)
     {
-        if (packages.Count is 0 or > OfficialDesktopCatalogRules.MaximumReleases)
-            throw new ArgumentException("Provide at least one official .roapp and at most 128 releases.");
         output = Path.GetFullPath(output);
-        var releases = new List<(string Path, OfficialDesktopCatalogEntry Entry)>();
-        var versions = new HashSet<(string, string)>();
-        foreach (var path in packages)
-        {
-            if (!Path.GetExtension(path).Equals(".roapp", StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("Only .roapp packages can be published in the official desktop catalog.");
-            await using var file = File.OpenRead(path);
-            if (file.Length is <= 0 or > OfficialDesktopCatalogRules.MaximumPackageBytes)
-                throw new ArgumentException("The .roapp package exceeds its allowed size.");
-            JsonElement body;
-            using (var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true))
-            {
-                var manifest = archive.GetEntry("manifest.json");
-                if (manifest is not { Length: > 0 and <= 1024 * 1024 })
-                    throw new ArgumentException("The .roapp package has no bounded manifest.");
-                using var input = manifest.Open();
-                using var document = await JsonDocument.ParseAsync(input);
-                body = document.RootElement.Clone();
-            }
-            file.Position = 0;
-            var entry = new OfficialDesktopCatalogEntry(Read("id") ?? "", Read("version") ?? "", Read("displayName") ?? "",
-                Read("description"), Convert.ToHexStringLower(await SHA256.HashDataAsync(file)), file.Length);
-            if (!OfficialDesktopCatalogRules.IsValid(entry) || !versions.Add((entry.AppId, entry.Version)))
-                throw new ArgumentException("Invalid or repeated official app version.");
-            releases.Add((Path.GetFullPath(path), entry));
-
-            string? Read(string key) => body.ValueKind == JsonValueKind.Object && body.TryGetProperty(key, out var value)
-                && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-        }
+        var releases = await ReadReleasesAsync(packages);
 
         var documentToPublish = new OfficialDesktopCatalogDocument(OfficialDesktopCatalogRules.SchemaVersion,
             releases.Select(release => release.Entry).OrderBy(entry => entry.AppId, StringComparer.Ordinal)
@@ -84,6 +54,42 @@ internal static class OfficialDesktopCatalogCommand
         }
         finally { File.Delete(temporary); }
         Console.WriteLine(catalog);
+    }
+
+    internal static async Task<IReadOnlyList<(string Path, OfficialDesktopCatalogEntry Entry)>> ReadReleasesAsync(IReadOnlyList<string> packages)
+    {
+        if (packages.Count is 0 or > OfficialDesktopCatalogRules.MaximumReleases)
+            throw new ArgumentException("Provide at least one official .roapp and at most 128 releases.");
+        var releases = new List<(string Path, OfficialDesktopCatalogEntry Entry)>();
+        var versions = new HashSet<(string, string)>();
+        foreach (var path in packages)
+        {
+            if (!Path.GetExtension(path).Equals(".roapp", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Only .roapp packages can be published in the official desktop catalog.");
+            await using var file = File.OpenRead(path);
+            if (file.Length is <= 0 or > OfficialDesktopCatalogRules.MaximumPackageBytes)
+                throw new ArgumentException("The .roapp package exceeds its allowed size.");
+            JsonElement body;
+            using (var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true))
+            {
+                var manifest = archive.GetEntry("manifest.json");
+                if (manifest is not { Length: > 0 and <= 1024 * 1024 })
+                    throw new ArgumentException("The .roapp package has no bounded manifest.");
+                using var input = manifest.Open();
+                using var document = await JsonDocument.ParseAsync(input);
+                body = document.RootElement.Clone();
+            }
+            file.Position = 0;
+            var entry = new OfficialDesktopCatalogEntry(Read("id") ?? "", Read("version") ?? "", Read("displayName") ?? "",
+                Read("description"), Convert.ToHexStringLower(await SHA256.HashDataAsync(file)), file.Length);
+            if (!OfficialDesktopCatalogRules.IsValid(entry) || !versions.Add((entry.AppId, entry.Version)))
+                throw new ArgumentException("Invalid or repeated official app version.");
+            releases.Add((Path.GetFullPath(path), entry));
+
+            string? Read(string key) => body.ValueKind == JsonValueKind.Object && body.TryGetProperty(key, out var value)
+                && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        }
+        return releases;
     }
 
     private static async Task RequireReleaseAsync(string path, OfficialDesktopCatalogEntry release)

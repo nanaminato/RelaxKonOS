@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using RelaxKonOS.ManagedRuntimes.ComponentPackages;
 using RelaxKonOS.ServerModules.Packaging;
+using RelaxKonOS.Protocol.Developer;
 
 namespace RelaxKonOS.ManagedRuntimes.Catalog;
 
@@ -58,7 +59,10 @@ public sealed record ComponentCatalogInstallAuthorization(string SourceId, strin
 public sealed record ComponentCatalogSourceView(ComponentCatalogSourcePolicy Policy, long PolicyRevision, long Sequence,
     DateTimeOffset? ExpiresAt, string Status, string? ProblemCode);
 public sealed record ComponentCatalogSourceSnapshot(ComponentCatalogSourcePolicy Policy, long PolicyRevision,
-    ComponentCatalogPublication Publication, ResolvedComponentCatalog Catalog, IReadOnlyDictionary<string, byte[]> Metadata);
+    ComponentCatalogPublication Publication, ResolvedComponentCatalog Catalog, IReadOnlyDictionary<string, byte[]> Metadata)
+{
+    internal string? EnvelopeSha256 { get; init; }
+}
 public interface IAuthenticatedComponentCatalogSource : IComponentCatalogSource
 {
     ComponentCatalogInstallAuthorization Authorize(string componentId, ComponentHostEnvironment host);
@@ -121,11 +125,13 @@ public static class RemoteCatalogRules
         if (catalog.Workloads.Count != 0) throw Error("workloads_unauthorized");
         foreach (var component in catalog.Components)
         {
-            if (!component.Id.StartsWith(policy.PublisherId + ".", StringComparison.Ordinal)
+            bool Owns(string id) => id.StartsWith(policy.PublisherId + ".", StringComparison.Ordinal)
+                || policy.Trust == "official" && OfficialDesktopCatalogRules.ApplicationIds.Contains(id, StringComparer.Ordinal);
+            if (!Owns(component.Id)
                 || component.RuntimeId != component.Id || component.ApplicationId != component.Id
                 || component.Applications.Any(app => app != component.Id)
                 || component.RequiredComponents.Concat(component.OptionalComponents).Concat(component.Conflicts)
-                    .Any(id => !id.StartsWith(policy.PublisherId + ".", StringComparison.Ordinal)))
+                    .Any(id => !Owns(id)))
                 throw Error("publisher_unauthorized");
             foreach (var target in component.Targets)
             {

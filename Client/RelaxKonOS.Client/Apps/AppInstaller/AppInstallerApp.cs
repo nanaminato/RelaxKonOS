@@ -79,6 +79,18 @@ public sealed class AppInstallerApp : RemoteApplicationBase, IFileOpenApplicatio
             }, GetPickerBounds(window));
             return result ?? [];
         };
+        viewModel.RequestOfflineBundleAsync = async () =>
+        {
+            var topLevel = GetTopLevel();
+            if (topLevel is null) return null;
+            var selected = await UsageFilePicker.OpenFilePickerAsync(topLevel.StorageProvider, new FilePickerOpenOptions
+            {
+                Title = LocalizedText.Get("app_installer.offline.open"),
+                AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType(LocalizedText.Get("app_installer.offline.file_type")) { Patterns = ["*.rkoffline"] }],
+            }, UsageMemoryStore.Capture(context), "AppInstaller.offline-bundle");
+            return selected.FirstOrDefault()?.TryGetLocalPath();
+        };
         viewModel.ShowMessageAsync = (title, message) => context.ShowDialogAsync<bool>(window, title,
             dialog => CreateMessageView(dialog, message));
         viewModel.ConfirmUninstallAsync = async row => await context.ShowDialogAsync<bool>(window,

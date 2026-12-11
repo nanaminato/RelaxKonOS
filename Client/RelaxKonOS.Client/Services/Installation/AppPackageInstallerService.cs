@@ -14,7 +14,7 @@ namespace RelaxKonOS.Client.Services.Installation;
 /// User-facing package installation service. Remote packages are copied to a private local
 /// staging file before their manifest is inspected or the package is installed.
 /// </summary>
-public sealed class AppPackageInstallerService
+public sealed partial class AppPackageInstallerService
 {
     private readonly DeveloperPackageManager _packages;
     private readonly IExplorerClient _files;
@@ -102,14 +102,19 @@ public sealed class AppPackageInstallerService
             if (candidate.ServerArchive is { } archive && !MatchesServerArchive(_session, archive))
                 throw new InvalidOperationException("deployment-account-changed");
             using var authorization = candidate.CatalogAuthorization is { } frozen ? _catalogSources.AcquireInstallLease(frozen) : null;
+            if (candidate.CatalogAuthorization is { } catalog && catalog.ArtifactSha256 != candidate.ExpectedSha256)
+                throw RemoteCatalogRules.Error("authorization_changed");
             DeveloperAppInfo installed;
             await using (var package = new FileStream(candidate.LocalPath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 if (OfficialDesktopPackages.IsReserved(candidate.Manifest.Id) && candidate.ExpectedSha256 is { } officialSha256)
                 {
+                    if (authorization is not null && (!candidate.IsOfflineBundle || candidate.OfficialRelease is null
+                        || candidate.CatalogAuthorization!.SourceId != OfflineComponentBundle.OfficialSourceId))
+                        throw RemoteCatalogRules.Error("authorization_changed");
                     installed = await _packages.InstallOfficialAsync(package, candidate.LocalPath, candidate.Manifest.Id, officialSha256,
                         candidate.InstalledVersion, cancellationToken, candidate.OfficialRelease, candidate.ExpectedInstalledPath,
-                        verifyDeployment);
+                        verifyDeployment, authorization);
                 }
                 else
                 {
@@ -148,11 +153,11 @@ public sealed class AppPackageInstallerService
         return Path.Combine(root, $"{Guid.NewGuid():N}.roapp");
     }
 
-    internal async Task<OfficialDesktopCatalog> BrowseOfficialAsync(CancellationToken ct)
+    internal async Task<OfficialDesktopCatalog> BrowseOfficialAsync(CancellationToken ct, bool includeOnline = true)
     {
         var releases = new List<OfficialDesktopRelease>();
         var unavailable = false;
-        try { releases.AddRange(await _packages.OfficialSource.BrowseOnlineAsync(ct)); }
+        try { if (includeOnline) releases.AddRange(await _packages.OfficialSource.BrowseOnlineAsync(ct)); }
         catch (Exception error) when (!ct.IsCancellationRequested && IsStoreFailure(error)) { unavailable = true; }
         foreach (var id in OfficialDesktopPackages.Ids)
         {
@@ -198,7 +203,7 @@ public sealed class AppPackageInstallerService
         {
             await using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 await _packages.OfficialSource.DownloadAsync(release, output, ct);
-            var manifest = await _packages.InspectOfficialDownloadAsync(path, release, ct);
+            var manifest = await _packages.InspectOfficialReleaseAsync(path, release, ct);
             return new AppPackageCandidate(path, release.CatalogUri.GetLeftPart(UriPartial.Authority), manifest, installed?.Version,
                 DeleteWhenFinished: true, IconData: await ReadIconAsync(path, manifest.IconPath, ct), ExpectedSha256: release.Sha256)
             {
@@ -266,6 +271,7 @@ public sealed record AppPackageCandidate(
     internal string? CatalogComponentId { get; init; }
     internal DeploymentServerArchive? ServerArchive { get; init; }
     internal bool IsRecoveredDeployment { get; init; }
+    internal bool IsOfflineBundle { get; init; }
     internal bool RequiresDeploymentReview { get; init; }
     public bool IsUpdate => InstalledVersion is not null && InstalledVersion != Manifest.Version.Trim();
     public bool IsRepair => InstalledVersion is not null && InstalledVersion == Manifest.Version.Trim();

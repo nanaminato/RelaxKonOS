@@ -108,8 +108,13 @@ public sealed partial class AppInstallerViewModel : ObservableObject, IDisposabl
 
     internal async Task OpenAsync()
     {
-        await RefreshOfficialCommand.ExecuteAsync(null);
-        if (_disposed) return;
+        await LoadOfficialAsync(includeOnline: false);
+        await RecoverArchivesAsync();
+    }
+
+    private async Task RecoverArchivesAsync()
+    {
+        if (_disposed || HasPackage) return;
         if (JointDeployment is { } deployment)
         {
             IsBusy = true;
@@ -159,7 +164,7 @@ public sealed partial class AppInstallerViewModel : ObservableObject, IDisposabl
         try
         {
             var candidate = CurrentPackage;
-            if (candidate.Manifest.Dependencies is not null || candidate.IsRecoveredDeployment)
+            if (!candidate.IsOfflineBundle && (candidate.Manifest.Dependencies is not null || candidate.IsRecoveredDeployment))
             {
                 var joint = JointDeployment ?? throw new InvalidOperationException("deployment-coordinator-unavailable");
                 if (_jointReview is null)
@@ -191,6 +196,7 @@ public sealed partial class AppInstallerViewModel : ObservableObject, IDisposabl
             CurrentPackage = null;
             ShowNext();
             RefreshOfficialRows();
+            RefreshOfflineRows();
         }
         catch (PackageStorageUnavailableException exception)
         {
@@ -331,7 +337,7 @@ public sealed partial class AppInstallerViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(ActionLabel));
         OnPropertyChanged(nameof(CurrentVersionText));
         RefreshOfficialRows();
-        NotifyOfficialActions();
+        RefreshOfflineRows();
     }
 }
 

@@ -779,6 +779,7 @@ Commands:
   rollback <app-id> [--no-launch]
   pack <project.csproj|directory> [--configuration <Debug|Release>] [--runtime <rid>] [--manifest <path>] [--output <package.roapp>] [--work-dir <path>] [--no-build] [--install]
   official-catalog --output <static-directory> <package.roapp> [<package.roapp> ...]
+  component-catalog offline-bundle --os <windows|linux> --arch <x64|arm64> --sequence <n> --key-id <id> --key <private.pem> --output <bundle.rkoffline> <package.roapp> [...]
   watch <project.csproj|directory> [--configuration <Debug|Release>] [--runtime <rid>] [--manifest <path>] [--output <package.roapp>] [--work-dir <path>] [--no-install]
   watch <package.roapp>
   apps

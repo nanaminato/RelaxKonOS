@@ -136,18 +136,35 @@ public sealed class ComponentCatalogSourceStore : IDisposable
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    public async Task RefreshAsync(string sourceId, CancellationToken ct = default)
+    public async Task RefreshAsync(string sourceId, CancellationToken ct = default) =>
+        await ReadPublicationAsync(sourceId, _transport, accept: true, ct);
+
+    public Task<ComponentCatalogSourceSnapshot> PreviewLocalAsync(string sourceId, OfflineComponentBundle bundle, CancellationToken ct = default) =>
+        ReadPublicationAsync(sourceId, bundle, accept: false, ct);
+
+    public Task<ComponentCatalogSourceSnapshot> AcceptLocalAsync(string sourceId, OfflineComponentBundle bundle,
+        ComponentCatalogSourceSnapshot reviewed, CancellationToken ct = default) =>
+        ReadPublicationAsync(sourceId, bundle, accept: true, ct, reviewed);
+
+    private async Task<ComponentCatalogSourceSnapshot> ReadPublicationAsync(string sourceId, IComponentCatalogTransport transport,
+        bool accept, CancellationToken ct, ComponentCatalogSourceSnapshot? reviewed = null)
     {
+        var isOffline = transport is OfflineComponentBundle;
         Saved old;
         _gate.Wait(ct);
-        try { CheckUnchanged(); old = RequireEnabled(sourceId); }
+        try { CheckUnchanged(); old = ReadSource(); }
         finally { _gate.Release(); }
         try
         {
             using var envelope = new MemoryStream();
-            await _transport.CopyAsync(old.Policy, old.Policy.CatalogPath, RemoteCatalogRules.EnvelopeLimit, envelope, ct);
+            await transport.CopyAsync(old.Policy, isOffline ? OfflineComponentBundle.EnvelopePath : old.Policy.CatalogPath,
+                RemoteCatalogRules.EnvelopeLimit, envelope, ct);
             var bytes = envelope.ToArray();
             var publication = VerifyPublication(old, bytes);
+            if (transport is OfflineComponentBundle local) local.ValidateResources(publication);
+            if (reviewed is not null && (old.PolicyRevision != reviewed.PolicyRevision
+                || reviewed.EnvelopeSha256 != RemoteCatalogRules.Hash(bytes)))
+                throw RemoteCatalogRules.Error("authorization_changed");
             var metadata = new Dictionary<string, byte[]>(StringComparer.Ordinal);
             long total = 0;
             async Task Fetch(string path)
@@ -157,7 +174,7 @@ public sealed class ComponentCatalogSourceStore : IDisposable
                 if (!path.EndsWith(".json", StringComparison.Ordinal) || resource.Bytes > 262144
                     || (total += resource.Bytes) > RemoteCatalogRules.MetadataLimit) throw RemoteCatalogRules.Error("metadata_size");
                 using var output = new MemoryStream();
-                await _transport.CopyAsync(old.Policy, path, resource.Bytes, output, ct);
+                await transport.CopyAsync(old.Policy, path, resource.Bytes, output, ct);
                 var content = output.ToArray(); VerifyResource(resource, content); metadata.Add(path, content);
             }
             await Fetch(publication.Catalog);
@@ -172,7 +189,7 @@ public sealed class ComponentCatalogSourceStore : IDisposable
             _gate.Wait(ct);
             try
             {
-                CheckUnchanged(); CheckNoInstall(); var current = RequireEnabled(sourceId);
+                CheckUnchanged(); if (accept) CheckNoInstall(); var current = ReadSource();
                 if (current.PolicyRevision != old.PolicyRevision || current.Sequence != old.Sequence || current.PayloadHash != old.PayloadHash)
                     throw RemoteCatalogRules.Error("revision_conflict");
                 var versions = new Dictionary<string, string>(_state.VersionIdentities, StringComparer.Ordinal);
@@ -187,15 +204,22 @@ public sealed class ComponentCatalogSourceStore : IDisposable
                             if (versions.TryGetValue(key, out var prior) && prior != hash) throw RemoteCatalogRules.Error("version_equivocation");
                             versions[key] = hash; releaseDigests[identity] = target.Artifact.Sha256!;
                         }
-                var next = current with { Sequence = publication.Sequence, PayloadHash = PayloadHash(bytes), Envelope = Convert.ToBase64String(bytes),
-                    AcceptedPolicyRevision = current.PolicyRevision, Metadata = metadata, ReleaseDigests = releaseDigests,
+                var revision = checked(_state.Revision + 1);
+                var policyRevision = current.PolicyRevision == 0 && accept ? revision : current.PolicyRevision;
+                var next = current with { PolicyRevision = policyRevision, Sequence = publication.Sequence,
+                    PayloadHash = PayloadHash(bytes), Envelope = Convert.ToBase64String(bytes),
+                    AcceptedPolicyRevision = policyRevision, Metadata = metadata, ReleaseDigests = releaseDigests,
                     RevokedReleaseIds = current.RevokedReleaseIds.Union(publication.RevokedReleaseIds, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
                     RevokedDigests = current.RevokedDigests.Union(publication.RevokedDigests, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(), ProblemCode = null };
-                Save(_state with { Revision = checked(_state.Revision + 1), Sources = new Dictionary<string, Saved>(_state.Sources, StringComparer.Ordinal) { [sourceId] = next }, VersionIdentities = versions });
+                if (accept && (!isOffline || current.Sequence != next.Sequence || current.AcceptedPolicyRevision != next.AcceptedPolicyRevision
+                    || current.ProblemCode is not null))
+                    Save(_state with { Revision = revision, Sources = new Dictionary<string, Saved>(_state.Sources, StringComparer.Ordinal) { [sourceId] = next }, VersionIdentities = versions });
+                return new ComponentCatalogSourceSnapshot(Clone(old.Policy), policyRevision, publication, catalog, metadata)
+                    { EnvelopeSha256 = RemoteCatalogRules.Hash(bytes) };
             }
             finally { _gate.Release(); }
         }
-        catch (Exception error) when (error is not OperationCanceledException)
+        catch (Exception error) when (ReferenceEquals(transport, _transport) && error is not OperationCanceledException)
         {
             _gate.Wait();
             try
@@ -208,7 +232,22 @@ public sealed class ComponentCatalogSourceStore : IDisposable
             finally { _gate.Release(); }
             throw;
         }
-        finally { Changed?.Invoke(this, EventArgs.Empty); }
+        finally { if (accept) Changed?.Invoke(this, EventArgs.Empty); }
+
+        Saved ReadSource()
+        {
+            if (!isOffline || sourceId != OfflineComponentBundle.OfficialSourceId || _state.Sources.ContainsKey(sourceId))
+                return RequireEnabled(sourceId);
+            // Preview with the pinned publisher key. Persist this policy only when a verified publication is accepted.
+            var policy = new ComponentCatalogSourcePolicy(1, sourceId, "RelaxKonOS", "relaxkon", "official",
+                "https://offline.invalid/", OfflineComponentBundle.EnvelopePath,
+                new Dictionary<string, string> { [ComponentPackages.OfficialRuntimeCatalog.KeyId] = ComponentPackages.OfficialRuntimeCatalog.PublicKeySpki },
+                ["roapp"], [], 2678400, true);
+            policy.Validate();
+            var keys = PackageCatalogSignature.CheckKeys(policy.PublicKeysSpki, new Dictionary<string, string>(), []);
+            return new Saved(policy, 0, false, keys, 0, null, 0, null,
+                new Dictionary<string, byte[]>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.Ordinal), [], [], null);
+        }
     }
 
     public ComponentCatalogSourceSnapshot Snapshot(string sourceId, bool forInstall = false)

@@ -2,6 +2,8 @@
 
 当前工具生产可选 HTTPS 组件来源；本地内置目录无需此步骤。协议和信任边界见[组件目录](RelaxKonOS.ComponentCatalog.Design.md)。来源信任属于当前桌面用户，不登记 Server/Helper 的宿主安装权限。
 
+制作官方桌面 `.rkoffline` 归档可使用同一签名体系和发行序号，见[离线软件包生成与导入](RelaxKonOS.OfflineSoftwareBundle.Design.md#生成和导入桌面离线包)。
+
 1. 在发布目录外生成 P-256 签名密钥。复用 DevCli 的密钥生成命令：
 
    ```powershell

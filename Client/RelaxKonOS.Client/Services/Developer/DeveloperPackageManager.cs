@@ -15,6 +15,7 @@ using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Core.VirtualSystemDrive;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.ManagedRuntimes;
+using RelaxKonOS.ManagedRuntimes.Catalog;
 using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Runtime;
 using RelaxKonOS.WindowManager;
@@ -161,11 +162,14 @@ public sealed partial class DeveloperPackageManager
         ? new DeveloperAppInfo(record.Id, record.DisplayName, record.Version, record.Path)
         : null;
 
-    internal async Task<DeveloperPackageManifest> InspectOfficialDownloadAsync(
+    internal async Task<DeveloperPackageManifest> InspectOfficialReleaseAsync(
         string path, OfficialDesktopRelease release, CancellationToken ct)
     {
         await using var package = File.OpenRead(path);
-        await _official.VerifyDownloadAsync(release, package, ct);
+        if (release.CatalogUri is not null)
+            await _official.VerifyDownloadAsync(release, package, ct);
+        else
+            await AppPackageInstallerService.VerifyFrozenAsync(package, release.Sha256, ct);
         using var archive = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true);
         ValidateOfficialArchive(archive);
         var manifest = await ReadArchiveManifestAsync(archive, ct);
@@ -258,12 +262,18 @@ public sealed partial class DeveloperPackageManager
 
     internal async Task<DeveloperAppInfo> InstallOfficialAsync(Stream package, string path, string appId, string expectedSha256,
         string? installedVersion, CancellationToken cancellationToken, OfficialDesktopRelease? release = null,
-        string? installedPath = null, Func<DeveloperPackageManifest, CancellationToken, Task<AppDeploymentReceipt>>? verifyDeployment = null)
+        string? installedPath = null, Func<DeveloperPackageManifest, CancellationToken, Task<AppDeploymentReceipt>>? verifyDeployment = null,
+        IComponentCatalogInstallLease? catalogLease = null)
     {
         await _mutations.WaitAsync(cancellationToken);
         try
         {
-            if (release is { CatalogUri: not null })
+            if (catalogLease is not null)
+            {
+                await AppPackageInstallerService.VerifyFrozenAsync(package, expectedSha256, cancellationToken);
+                catalogLease.Revalidate();
+            }
+            else if (release is { CatalogUri: not null })
                 await _official.VerifyDownloadAsync(release, package, cancellationToken);
             else if (await _official.VerifyAsync(path, appId, package, cancellationToken) != expectedSha256)
                 throw new InvalidOperationException("component.package_expectation_changed");

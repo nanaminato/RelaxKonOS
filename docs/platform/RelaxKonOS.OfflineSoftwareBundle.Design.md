@@ -1,6 +1,6 @@
 # 桌面应用与服务端模块离线分发设计
 
-> 状态：设计中。首版支持官方桌面应用及官方服务端模块。客户端和服务器均可禁止访问外网。更新模块时，客户端必须能访问目标服务器的现有管理地址，并持有相应管理权限。
+> 状态：桌面应用离线包生成和导入已实现。服务端模块部分为后续设计。更新模块时，客户端必须能访问目标服务器的现有管理地址，并持有相应管理权限。
 
 用户从联网环境取得一个离线软件包，通过受限环境允许的方式传入客户端，在 App Installer 选择文件后浏览、安装或升级应用。管理服务端模块时，客户端通过已认证的管理连接提交签名目录和上传选中的模块制品。离线软件包独立发布，标准客户端的 [100 MB 首装预算](RelaxKonOS.DesktopApplicationDistribution.Design.md)继续按标准版产物核算。
 
@@ -13,6 +13,20 @@
 | 服务端模块部署 | 已支持上传 `.rkmodule`、冻结计划、确认执行及查询回执。 | 从归档读取选中的制品并上传，按确切来源和发布身份生成计划，呈现模块生效状态。 |
 
 现有契约见[组件目录](RelaxKonOS.ComponentCatalog.Design.md)、[包商店](RelaxKonOS.PackageStore.Design.md)和[模块包格式](../architecture/RelaxKonOS.ServerModulePackage.Format.md)。
+
+## 生成和导入桌面离线包
+
+用指定平台的正式 `.roapp` 制品和官方组件目录签名密钥生成 `.rkoffline`。每个目标和应用提供一个版本，生成的包可通过受限环境允许的介质传入。
+
+```powershell
+dotnet run --project Tools/RelaxKonOS.DevCli -- component-catalog offline-bundle --os windows --arch x64 --sequence 42 --key-id relaxkonos-runtime-catalog-2026 --key D:/private/official-catalog.pem --output ./desktop-win-x64.rkoffline ./relaxkonos.notepad.roapp ./relaxkonos.imageviewer.roapp
+```
+
+- 使用与官方组件目录相同的来源 ID、发行密钥和递增序号。离线包的签名目录默认有效七天。离线包和 HTTPS 目录共用接纳历史，因此每份内容分配一个新序号，同序号只重复分发原有内容。
+- 在 App Installer 选择「打开离线软件包」，查看适用于当前桌面的版本，再选择「审查安装」或「审查升级」。这一步校验选中的制品并接纳已验证的目录，然后进入现有应用确认界面。官方来源首次导入使用客户端内置的官方公钥。
+- App Installer 打开时先读取随包内容。用户选择刷新时才访问在线目录。离线包流程只读取所选文件，跳过可选部署项，并阻止声明必需联合部署项的制品。服务端模块更新将在后续阶段接入。
+
+桌面验收入口为 `RelaxKonOS.WindowPreviews.Tests --offline-bundle-only <记事本 .roapp 路径>`。该测试用正式记事本归档构建测试签名的两个版本，并禁止应用安装器使用在线目录和制品传输。它覆盖首次安装、跨版本升级、篡改、旧目录回放以及需要服务端部署的应用。
 
 ## 文件与发布
 

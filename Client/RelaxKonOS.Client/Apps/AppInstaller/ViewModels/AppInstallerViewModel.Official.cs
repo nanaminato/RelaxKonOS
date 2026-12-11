@@ -15,7 +15,7 @@ public sealed partial class AppInstallerViewModel
 
     public Func<OfficialAppListing, Task<bool>>? ConfirmUninstallAsync { get; set; }
     internal BundledApplicationProvisioner? ProfileChoices { get; init; }
-    public bool ShowOfficialStore => AllowPackageSelection && !HasPackage;
+    public bool ShowOfficialStore => AllowPackageSelection && !HasPackage && !HasOfflineCatalog;
     internal bool CanCloseWindow => !IsBusy || RefreshOfficialCommand.IsRunning || DownloadOfficialCommand.IsRunning;
     public bool ShowPackageSecurityWarning => CurrentPackage is { } package
         && !OfficialDesktopPackages.IsExternalOfficialId(package.Manifest.Id);
@@ -38,6 +38,12 @@ public sealed partial class AppInstallerViewModel
     [RelayCommand(CanExecute = nameof(CanRefreshOfficial))]
     private async Task RefreshOfficialAsync()
     {
+        await LoadOfficialAsync(includeOnline: true);
+        await RecoverArchivesAsync();
+    }
+
+    private async Task LoadOfficialAsync(bool includeOnline)
+    {
         IsBusy = true;
         StoreStatus = LocalizedText.Ref("app_installer.store.loading");
         try
@@ -45,7 +51,7 @@ public sealed partial class AppInstallerViewModel
             if (ProfileChoices is { } profiles)
                 _profileMinimumVersions = (await profiles.ReadInteractiveChoicesAsync(_storeLifetime.Token))
                     .ToDictionary(entry => entry.AppId, entry => entry.MinimumVersion, StringComparer.Ordinal);
-            var catalog = await _installer.BrowseOfficialAsync(_storeLifetime.Token);
+            var catalog = await _installer.BrowseOfficialAsync(_storeLifetime.Token, includeOnline);
             _officialReleases = catalog.Releases;
             RefreshOfficialRows();
             StoreStatus = catalog.OnlineUnavailable ? LocalizedText.Ref("app_installer.store.unavailable")
@@ -139,6 +145,7 @@ public sealed partial class AppInstallerViewModel
         RefreshOfficialCommand.NotifyCanExecuteChanged();
         DownloadOfficialCommand.NotifyCanExecuteChanged();
         UninstallOfficialCommand.NotifyCanExecuteChanged();
+        NotifyOfflineActions();
     }
 }
 

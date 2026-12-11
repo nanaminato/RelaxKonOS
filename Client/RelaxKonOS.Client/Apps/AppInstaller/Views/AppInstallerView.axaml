@@ -17,7 +17,32 @@
             <WrapPanel IsVisible="{Binding AllowPackageSelection}" IsEnabled="{Binding !IsBusy}">
                 <Button Content="{loc:Loc app_installer.choose_local}" Command="{Binding ChooseLocalCommand}" Padding="16,8" Margin="0,0,8,8" />
                 <Button Content="{loc:Loc app_installer.choose_server}" Command="{Binding ChooseServerCommand}" Padding="16,8" Margin="0,0,8,8" />
+                <Button Content="{loc:Loc app_installer.offline.open}" Command="{Binding ChooseOfflineCommand}" Padding="16,8" Margin="0,0,8,8" />
             </WrapPanel>
+
+            <Border Classes="card" IsVisible="{Binding ShowOfflineCatalog}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="{Binding OfflineFileName}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <ListBox ItemsSource="{Binding OfflineApps}" SelectedItem="{Binding SelectedOfflineApp, Mode=TwoWay}" MaxHeight="240">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OfflineAppListing">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="4">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding InstalledText}" FontSize="12" />
+                                        <TextBlock Text="{Binding Availability}" FontSize="12" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="{Binding AvailableVersion}" VerticalAlignment="Center" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <WrapPanel>
+                        <Button Classes="primary" Content="{Binding OfflineAction}" Command="{Binding ReviewOfflineCommand}" Margin="0,0,8,4" />
+                        <Button Content="{loc:Loc app_installer.offline.close}" Command="{Binding CloseOfflineCommand}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
 
             <Border Classes="card" IsVisible="{Binding ShowOfficialStore}">
                 <StackPanel Spacing="10">
