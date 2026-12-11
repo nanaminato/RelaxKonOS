@@ -34,7 +34,7 @@
 
 当前[安装配置](../../Client/RelaxKonOS.Client.Desktop/installation-profiles.json)包含 13 个 Standard 离线条目，桌面[发布目标](../../Client/RelaxKonOS.Client.Desktop/RelaxKonOS.Client.Desktop.csproj)会打包 29 个官方应用。Minimal 改变首次安装行为，下载体积由发布时实际收入产物的文件决定。
 
-拟议方案在发布阶段按预装名单组装标准版 `OfficialApps/`，保留相应归档、摘要、安装配置和目录地址。全部官方包仍分别构建并发布到对应平台的目录。若发行额外的离线全集，单独标明用途及体积，默认下载仍指向标准版。
+拟议方案在发布阶段按预装名单组装标准版 `OfficialApps/`，保留相应归档、摘要、安装配置和目录地址。全部官方包仍分别构建并发布到对应平台的目录。[离线软件包](RelaxKonOS.OfflineSoftwareBundle.Design.md)作为独立发行物，供受限环境安装或升级应用及更新服务端模块。默认下载指向标准版。
 
 | 预算项 | 规划上限 |
 | --- | ---: |
