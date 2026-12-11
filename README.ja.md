@@ -241,7 +241,7 @@ RelaxKonOS/
 
 #### 前提条件
 
-- **.NET SDK 10.0.400** または同じフィーチャーバンドの新しいパッチ版（[global.json](./global.json) を参照）
+- **.NET 10 SDK**（10.0.100 以降の 10.x 安定版。[global.json](./global.json) を参照）
 - **OS**: Windows 10/11、Windows Server 2016+、Ubuntu 20.04+
 - （任意）Visual Studio 2022+ または JetBrains Rider
 

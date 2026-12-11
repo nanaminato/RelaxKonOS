@@ -241,7 +241,7 @@ RelaxKonOS/
 
 #### 前置要求
 
-- **.NET SDK 10.0.400** 或同一功能带的更新补丁版本，见 [global.json](./global.json)
+- **.NET 10 SDK**（10.0.100 或更新的 10.x 正式版本），见 [global.json](./global.json)
 - **操作系统**：Windows 10/11、Windows Server 2016+、Ubuntu 20.04+
 - （可选）Visual Studio 2022+ 或 JetBrains Rider
 

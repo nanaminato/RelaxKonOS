@@ -241,7 +241,7 @@ Maintainer deployment engines, parameter mappings, packaging and manual diagnost
 
 #### Prerequisites
 
-- **.NET SDK 10.0.400** or a later patch in the same feature band, as specified in [global.json](./global.json)
+- **.NET 10 SDK** (10.0.100 or a later stable 10.x version), as specified in [global.json](./global.json)
 - **OS**: Windows 10/11, Windows Server 2016+, Ubuntu 20.04+
 - (Optional) Visual Studio 2022+ or JetBrains Rider
 

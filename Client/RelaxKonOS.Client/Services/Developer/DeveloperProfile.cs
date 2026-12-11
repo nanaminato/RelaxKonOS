@@ -5,6 +5,8 @@ namespace RelaxKonOS.Client.Services.Developer;
 /// <summary>Local settings and installation root for the current client build.</summary>
 public static class DeveloperProfile
 {
+    internal static bool IsRelaxPackInstall => File.Exists(Path.Combine(AppContext.BaseDirectory, "relaxpack-install.txt"));
+
 #if DEBUG
     public static bool IsDebug => true;
     public static string Name { get; } = DeveloperBridgeTarget.ValidateProfile(
@@ -37,9 +39,16 @@ public static class DeveloperProfile
             var root = string.IsNullOrWhiteSpace(configured)
                 ? LocalData
                 : Path.GetFullPath(configured, AppContext.BaseDirectory);
-            return IsDebug
+            var directory = IsDebug
                 ? Path.Combine(root, "RelaxKonOS", "Debug", Name)
                 : Path.Combine(root, "RelaxKonOS");
+            if (IsRelaxPackInstall)
+            {
+                var relative = Path.GetRelativePath(AppContext.BaseDirectory, directory);
+                if (!Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                    throw new InvalidOperationException("RelaxPack requires the client data folder to be outside the installation directory.");
+            }
+            return directory;
         }
     }
 

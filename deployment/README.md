@@ -143,7 +143,7 @@ PowerShell 和 Bash 客户端打包脚本还会使用构建主机上的 .NET 运
 python Tests/Client/verify-desktop-distribution.py --publish-dir <客户端发布目录> --rid win-x64
 ```
 
-客户端的便携 ZIP 与 Windows MSIX 打包和升级流程见 [ClientDistribution.md](./ClientDistribution.md)。Linux 客户端通过便携 ZIP 分发；不提供 Debian/Ubuntu APT 仓库或 `.deb` 包。
+客户端支持便携 ZIP、Windows RelaxPack Setup 和 Windows MSIX。打包和升级流程见 [ClientDistribution.md](./ClientDistribution.md)。Linux 客户端通过便携 ZIP 分发。
 
 两者都会分别产出 Client 与 Server ZIP、`.sha256` 和同名 `.json` 下载描述文件。统一的 Linux 服务端包可单独生成：
 

@@ -44,7 +44,7 @@ Direct Deploy 将清单中的依赖随候选版本登记。启动检查读取候
 
 桌面端会先验证数据目录可写，再初始化依赖该目录的服务。目录不可用（包括 Debug profile 被占用）时显示“选择数据位置”窗口，不再因目录异常直接退出。用户可以浏览或输入数据父目录，验证失败会留在窗口中重试；选择器取消后也可继续输入，只有点击“退出”或关闭启动窗口才取消启动。选择新的位置不会移动或删除原有数据。
 
-验证成功后将位置保存到程序旁的 `data-location.txt`，下次启动自动使用；显式设置的 `RELAXKONOS_DATA_HOME` 优先于此文件。如果程序目录不可写，会明确提示无法记住位置，用户可选择“仅本次使用并继续”。清理构建输出会移除该位置记录，但不会删除放在输出目录之外的实际数据。此机制不自动选择临时目录，避免系统清理导致数据丢失。
+验证成功后将位置保存到 `data-location.txt`，下次启动自动使用。RelaxPack 安装保存到 `%LOCALAPPDATA%/RelaxKon/RelaxKonOS`，其他发行方式保存到程序旁。RelaxPack 安装的数据目录须位于程序目录之外，便于安装器核对原有文件并升级。显式设置的 `RELAXKONOS_DATA_HOME` 优先于位置文件。如果位置文件不可写，用户可选择“仅本次使用并继续”。清理构建输出会移除程序旁的位置记录，放在输出目录之外的实际数据会保留。
 
 客户端持久文件统一由 `ClientDataPaths.Root` 定位，Debug 为 `<数据父目录>/RelaxKonOS/Debug/<profile>`，Release 为 `<数据父目录>/RelaxKonOS`。以下内容均在该根目录中，不再自行写入另一份 AppData：
 
@@ -59,7 +59,7 @@ Direct Deploy 将清单中的依赖随候选版本登记。启动检查读取候
 | `logs/`、`browser/` | 诊断日志；Windows WebView2、Linux GTK/WPE 的浏览器数据及缓存 |
 | `SystemDrive/`、`app-data/`、`app-permissions-v2.*`、`developer-mode.json`、`.client.lock` | 虚拟系统盘、应用数据和权限、开发者配置及 Debug 进程锁 |
 
-边界：程序旁的 `data-location.txt` 仅用于启动时发现数据根目录；传输、剪贴板、安装暂存及受保护的本机部署暂存仍按临时文件规则管理，用户主动保存或导出的文件使用用户所选目标。macOS Keychain 和 Linux Secret Service 继续由操作系统安全存储管理，不改为明文文件；WKWebView 不提供任意数据目录覆盖，macOS 内嵌网页存储使用非持久模式，Cookie 等状态不跨客户端重启保留。未在 macOS/Linux 实机验收该平台行为。
+边界：`data-location.txt` 仅用于启动时发现数据根目录。传输、剪贴板、安装暂存及受保护的本机部署暂存仍按临时文件规则管理，用户主动保存或导出的文件使用用户所选目标。macOS Keychain 和 Linux Secret Service 继续由操作系统安全存储管理，不改为明文文件；WKWebView 不提供任意数据目录覆盖，macOS 内嵌网页存储使用非持久模式，Cookie 等状态不跨客户端重启保留。未在 macOS/Linux 实机验收该平台行为。
 
 切换目录不自动读取、合并或迁移旧目录的凭据和信任记录。需要保留时应在关闭客户端后显式复制对应文件；Windows DPAPI 文件仍绑定原 Windows 用户，不能通过复制给其他用户解密。旧开发包目录的启动迁移入口已移除，使用当前 VSD 包布局。
 

@@ -10,7 +10,9 @@ namespace RelaxKonOS.Client.Views;
 // Runs before Bootstrapper: no service is allowed to touch the data directory yet.
 internal sealed class StartupDataDirectoryWindow : Window
 {
-    private static string LocationFile => Path.Combine(AppContext.BaseDirectory, "data-location.txt");
+    private static string LocationFile => DeveloperProfile.IsRelaxPackInstall
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RelaxKon", "RelaxKonOS", "data-location.txt")
+        : Path.Combine(AppContext.BaseDirectory, "data-location.txt");
     private readonly TaskCompletionSource<(bool Ready, IDisposable? Profile)> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TextBox _path = new() { PlaceholderText = "选择或输入可写的数据父目录" };
     private readonly TextBlock _message = new() { TextWrapping = TextWrapping.Wrap };
@@ -94,7 +96,9 @@ internal sealed class StartupDataDirectoryWindow : Window
             _validated = true;
             try
             {
-                File.WriteAllText(LocationFile, root);
+                var locationFile = LocationFile;
+                Directory.CreateDirectory(Path.GetDirectoryName(locationFile)!);
+                File.WriteAllText(locationFile, root);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
