@@ -8,7 +8,7 @@ namespace RelaxKonOS.Client.Apps.Tailscale;
 public sealed class TailscaleOperationReferences : ITailscaleOperationReferences
 {
     private readonly string _path;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     public TailscaleOperationReferences() : this(Path.Combine(ClientDataPaths.Root, "tailscale-operations.json")) { }
     public TailscaleOperationReferences(string path) => _path = path;
 
