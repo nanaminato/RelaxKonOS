@@ -204,6 +204,8 @@ if (args is ["--desktop-distribution-only", var distribution]) { DesktopDistribu
 if (args is ["--direct-dependencies-only", var directArtifact]) { DirectDeployDependencyChecks.Run(directArtifact); return; }
 if (args is ["--official-store-only", var storeArtifact]) { OfficialStoreChecks.Run(storeArtifact); return; }
 if (args is ["--offline-bundle-only", var offlineArtifact]) { OfflineSoftwareBundleChecks.Run(offlineArtifact); return; }
+if (args is ["--offline-bundle-only", var offlineInitial, var offlineUpgrade])
+{ OfflineSoftwareBundleChecks.Run(offlineInitial, offlineUpgrade, settings, localization); return; }
 if (args is ["--official-store-only", var indexedStoreArtifact, var storeCatalog])
 { OfficialStoreChecks.Run(indexedStoreArtifact, storeCatalog); return; }
 if (args.Contains("--current-nginx-only")) { CurrentNginxChecks.Run(); return; }

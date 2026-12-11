@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -8,8 +9,12 @@ using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Client.Apps.AppInstaller.ViewModels;
 using RelaxKonOS.Client.Apps.AppInstaller.Views;
 using RelaxKonOS.Client.Apps.ComponentCenter;
+using RelaxKonOS.Client.Services;
+using RelaxKonOS.Client.Services.AppPermissions;
+using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.Developer;
 using RelaxKonOS.Client.Services.Installation;
+using RelaxKonOS.Client.Services.ServerCenter;
 using RelaxKonOS.Client.Services.VirtualSystemDrive;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.ManagedRuntimes.Catalog;
@@ -21,9 +26,10 @@ internal static class OfflineSoftwareBundleChecks
     private const string SourceId = "offline-fixture-components";
     private const string ArtifactPath = "packages/notepad.roapp";
 
-    public static void Run(string artifact)
+    public static void Run(string artifact, string? upgradeArtifact = null, ShellSettings? settings = null,
+        RelaxKonOS.AppSDK.ISystemLanguage? language = null)
     {
-        var task = RunAsync(Path.GetFullPath(artifact));
+        var task = RunAsync(Path.GetFullPath(artifact), upgradeArtifact, settings, language);
         var deadline = DateTime.UtcNow.AddSeconds(60);
         while (!task.IsCompleted && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
         if (!task.IsCompleted) throw new TimeoutException("Offline bundle acceptance timed out.");
@@ -31,7 +37,8 @@ internal static class OfflineSoftwareBundleChecks
         Console.WriteLine("Offline bundle installed and upgraded Notepad; tampering, replay and network access checks passed.");
     }
 
-    private static async Task RunAsync(string artifact)
+    private static async Task RunAsync(string artifact, string? upgradeArtifact, ShellSettings? settings,
+        RelaxKonOS.AppSDK.ISystemLanguage? language)
     {
         var root = Directory.CreateTempSubdirectory("relaxkonos-offline-test-");
         var transport = new BlockedNetwork();
@@ -45,10 +52,20 @@ internal static class OfflineSoftwareBundleChecks
         trust.Approve(policy, trust.Revision, policy.Fingerprint);
         var windows = new RelaxKonOS.WindowManager.WindowManager();
         var apps = new ApplicationManager(windows, services);
+        var permissions = new RoappCatalogChecks.Permissions();
+        ExternalAppContextFactory? context = null;
+        if (upgradeArtifact is not null)
+        {
+            windows.Attach(new Canvas { Width = 1100, Height = 800 });
+            var auth = DispatchProxy.Create<IAuthSession, TailscaleScopeAuthFixture>();
+            context = new ExternalAppContextFactory(permissions, null!, language!, settings!, null!, auth, null!, windows,
+                null!, null!, new SshDesktopSession(null!, settings!), null!, null!, null!, null!, apps,
+                new UsageMemoryStore(Path.Combine(root.FullName, "memory.json")), null!, null!, null!, null!);
+        }
         var official = Directory.CreateDirectory(Path.Combine(root.FullName, "OfficialApps")).FullName;
         await File.WriteAllTextAsync(Path.Combine(official, OfficialDesktopPackages.SourceFile),
             """{"catalogUri":"https://offline-fixture.invalid/catalog.json"}""");
-        var packages = new DeveloperPackageManager(apps, null!, windows, new RoappCatalogChecks.Permissions(),
+        var packages = new DeveloperPackageManager(apps, context!, windows, permissions,
             new RoappCatalogChecks.Diagnostics(), new VirtualSystemDrive(Path.Combine(root.FullName, "drive")), official, http);
         var installer = new AppPackageInstallerService(packages, null!, trust);
         using var model = new AppInstallerViewModel(installer);
@@ -68,6 +85,7 @@ internal static class OfflineSoftwareBundleChecks
                 "Staging must wait for the normal install confirmation.");
             await model.InstallCommand.ExecuteAsync(null);
             Check(packages.FindInstalled(AppId)?.Version == "1.0.0", $"Initial offline install failed: {model.Status}");
+            await VerifyLaunchAsync();
             await SelectAsync(first);
             Check(!model.ReviewOfflineCommand.CanExecute(null), "The already installed version cannot be reinstalled through the bundle.");
 
@@ -95,6 +113,7 @@ internal static class OfflineSoftwareBundleChecks
             await model.InstallCommand.ExecuteAsync(null);
             Check(packages.FindInstalled(AppId)?.Version == "1.1.0" && apps.IsRegistered(new AppId(AppId)),
                 $"Offline upgrade must register the new version: {model.Status}");
+            await VerifyLaunchAsync();
             model.CloseOfflineCommand.Execute(null);
             await SelectAsync(first);
             Check(!model.HasOfflineCatalog && packages.FindInstalled(AppId)?.Version == "1.1.0", "An older signed catalog is rejected.");
@@ -120,13 +139,25 @@ internal static class OfflineSoftwareBundleChecks
             await model.ChooseOfflineCommand.ExecuteAsync(null);
         }
 
+        async Task VerifyLaunchAsync()
+        {
+            if (upgradeArtifact is null) return;
+            var installed = packages.FindInstalled(AppId)!;
+            Check(await packages.LaunchAsync(AppId)
+                && windows.Windows.Any(window => window.View.Content?.GetType() is { } view
+                    && view.FullName == "RelaxKonOS.App.Notepad.NotepadView"
+                    && view.Assembly.Location.StartsWith(installed.InstallationPath + Path.DirectorySeparatorChar, StringComparison.Ordinal)),
+                "The offline-installed Notepad must open its editor from the current installed version.");
+            Console.WriteLine($"Notepad {installed.Version} opened its editor offline.");
+        }
+
         async Task<string> PublishAsync(string version, long sequence, bool requiresModule = false)
         {
             var site = Directory.CreateDirectory(Path.Combine(root.FullName, version)).FullName;
             Directory.CreateDirectory(Path.Combine(site, "packages"));
             Directory.CreateDirectory(Path.Combine(site, "manifests"));
             var package = Path.Combine(site, ArtifactPath);
-            File.Copy(artifact, package);
+            File.Copy(sequence == 1 ? artifact : upgradeArtifact ?? artifact, package);
             using (var zip = ZipFile.Open(package, ZipArchiveMode.Update))
             {
                 var entry = zip.GetEntry("manifest.json")!;

@@ -868,19 +868,11 @@ public sealed partial class DeveloperPackageManager
 
     private sealed class DeveloperAssemblyLoadContext(string mainAssemblyPath) : AssemblyLoadContext(isCollectible: true)
     {
-        private static readonly HashSet<string> SharedAssemblies = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "RelaxKonOS.App.SDK", "RelaxKonOS.Core", "RelaxKonOS.WindowManager", "RelaxKonOS.UI",
-            "RelaxKonOS.Protocol", "RelaxKonOS.Shell",
-            "AvaloniaEdit", "RelaxKonOS.Settings.Contracts",
-        };
         private readonly AssemblyDependencyResolver _resolver = new(mainAssemblyPath);
 
         protected override Assembly? Load(AssemblyName assemblyName)
         {
-            if (assemblyName.Name is not { } name || SharedAssemblies.Contains(name)
-                || name == "Avalonia" || (name.StartsWith("Avalonia.", StringComparison.Ordinal)
-                    && name != "Avalonia.Controls.WebView"))
+            if (assemblyName.Name is not { } name || RelaxKonOS.Protocol.Developer.DesktopSharedAssemblies.IsShared(name))
                 return null;
             var path = _resolver.ResolveAssemblyToPath(assemblyName);
             if (path is null && !name.EndsWith(".resources", StringComparison.OrdinalIgnoreCase))

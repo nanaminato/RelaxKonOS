@@ -48,6 +48,16 @@ try
             await OfficialDesktopCatalogCommand.RunAsync(output, arguments);
             break;
         }
+        case "optimize-roapp":
+        {
+            var host = ReadOption(arguments, "--host");
+            var output = ReadOption(arguments, "--output");
+            var version = ReadOption(arguments, "--version");
+            if (arguments.Count != 1 || host is null || output is null || version is null)
+                throw new ArgumentException("Use optimize-roapp <package.roapp> --host <desktop-publish> --version <new-version> --output <output.roapp>.");
+            await OptimizeRoappCommand.RunAsync(arguments[0], output, host, version);
+            break;
+        }
         case "apps" when arguments.Count == 0:
             await SendAsync(new HttpRequestMessage(HttpMethod.Get, "apps"));
             break;
@@ -779,6 +789,7 @@ Commands:
   rollback <app-id> [--no-launch]
   pack <project.csproj|directory> [--configuration <Debug|Release>] [--runtime <rid>] [--manifest <path>] [--output <package.roapp>] [--work-dir <path>] [--no-build] [--install]
   official-catalog --output <static-directory> <package.roapp> [<package.roapp> ...]
+  optimize-roapp <package.roapp> --host <desktop-publish> --version <new-version> --output <output.roapp>
   component-catalog offline-bundle --os <windows|linux> --arch <x64|arm64> --sequence <n> --key-id <id> --key <private.pem> --output <bundle.rkoffline> <package.roapp> [...]
   watch <project.csproj|directory> [--configuration <Debug|Release>] [--runtime <rid>] [--manifest <path>] [--output <package.roapp>] [--work-dir <path>] [--no-install]
   watch <package.roapp>

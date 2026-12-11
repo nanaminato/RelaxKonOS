@@ -33,3 +33,15 @@ Windows x64 的 29 个官方 `.roapp` 都含 `Avalonia.Base.dll`。29 份内容�
 1. **落实七项 Standard。** 发行打包与首装配置共用名单，从全新数据目录完成断网安装。按目标架构测量最终 Setup、ZIP 或 MSIX，并确认按需目录仍提供其他官方应用。
 2. **优化一款应用后扩展。** 从 Notepad 开始省去已经证实相同的宿主依赖。核对包内资源及剩余依赖，通过同一安装器验证首次安装、启动、升级、卸载和失败回退，再扩展到七项 Standard。
 3. **覆盖兼容性和离线入口。** 验证错误 RID、缺失宿主依赖、摘要不符、宿主升级与离线导入的行为。记录每个独立 `.roapp`、整套离线包与标准 Setup 的实际字节数。
+
+## 记事本试点
+
+DevCli 的 `optimize-roapp` 从已有归档生成新版本。它只处理入口程序集同目录中由宿主加载器共享的 DLL。工具核对文件名、程序集名称、长度和完整字节，并保留原有依赖清单，供宿主按现行规则解析。试点使用指定的 Windows x64 Release 宿主。正式发布所需的宿主依赖声明、平台检查和发行流程接入仍待实现。
+
+```powershell
+dotnet run --project Tools/RelaxKonOS.DevCli -- optimize-roapp ./relaxkonos.notepad.roapp --host ./desktop-publish --version 1.1.0 --output ./relaxkonos.notepad-1.1.0.roapp
+```
+
+试点归档省略 15 个 DLL，从 7,605,498 字节降至 5,271,570 字节，减少 30.7%。逐项核对确认省略文件与宿主对应文件字节相同，归档中保留的文件除 manifest 版本字段之外均与输入一致。
+
+Windows 无头验收使用测试签名的 `.rkoffline`，分别覆盖原始归档升级到优化归档，以及优化归档首次安装后再升级。两条路径都打开了对应版本安装目录中的实际记事本编辑器，测试传输记录的网络请求数为零。沿用原有的篡改和旧目录回放拒绝检查。
