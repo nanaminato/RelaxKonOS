@@ -34,8 +34,8 @@
         <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.FileServices" AppId="relaxkonos.file-services" />
         <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.Firewall" AppId="relaxkonos.firewall" />
         <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.Git" AppId="relaxkonos.git" />
-        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.ImageViewer" AppId="relaxkonos.imageviewer" />
-        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.Notepad" AppId="relaxkonos.notepad" />
+        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.ImageViewer" AppId="relaxkonos.imageviewer" Bundle="true" />
+        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.Notepad" AppId="relaxkonos.notepad" Bundle="true" />
         <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.PortForwarding" AppId="relaxkonos.port-forwarding" />
         <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.ProcessGuardian" AppId="relaxkonos.processguardian" />
         <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.ProxyManager" AppId="relaxkonos.proxy" />
@@ -48,11 +48,11 @@
         <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.SshFiles" AppId="relaxkonos.ssh-files" />
         <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.TaskManager" AppId="relaxkonos.taskmanager" />
         <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.Certificates" AppId="relaxkonos.certificates" />
-        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.ServerCenter" AppId="relaxkonos.server-center" />
-        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.Explorer" AppId="relaxkonos.explorer" />
-        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.ComponentCenter" AppId="relaxkonos.component-center" />
-        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.Settings" AppId="relaxkonos.settings" />
-        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.Terminal" AppId="relaxkonos.terminal" />
+        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.ServerCenter" AppId="relaxkonos.server-center" Bundle="true" />
+        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.Explorer" AppId="relaxkonos.explorer" Bundle="true" />
+        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.ComponentCenter" AppId="relaxkonos.component-center" Bundle="true" />
+        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.Settings" AppId="relaxkonos.settings" Bundle="true" />
+        <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.Terminal" AppId="relaxkonos.terminal" Bundle="true" />
         <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.WebServers" AppId="relaxkonos.webservers" />
         <OfficialDesktopApp Include="../../Applications/RelaxKonOS.App.Welcome" AppId="relaxkonos.welcome" />
     </ItemGroup>
@@ -62,9 +62,17 @@
             <OfficialAppSource>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)', 'OfficialApps'))</OfficialAppSource>
             <DesktopDevCli>$(MSBuildProjectDirectory)/../../Tools/RelaxKonOS.DevCli</DesktopDevCli>
         </PropertyGroup>
+        <ItemGroup>
+            <BundledDesktopApp Include="@(OfficialDesktopApp)" Condition="'%(OfficialDesktopApp.Bundle)' == 'true'" />
+            <OnlineDesktopApp Include="@(OfficialDesktopApp)" Condition="'%(OfficialDesktopApp.Bundle)' != 'true'" />
+        </ItemGroup>
         <MakeDir Directories="$(OfficialAppSource)" />
-        <Exec Command="dotnet run --project &quot;$(DesktopDevCli)&quot; --configuration $(Configuration) -- pack &quot;%(OfficialDesktopApp.FullPath)&quot; --configuration $(Configuration) --output &quot;$(OfficialAppSource)%(OfficialDesktopApp.AppId).roapp&quot;" />
-        <GetFileHash Files="@(OfficialDesktopApp->'$(OfficialAppSource)%(AppId).roapp')" Algorithm="SHA256">
+        <Delete Files="@(OnlineDesktopApp->'$(OfficialAppSource)%(AppId).roapp');@(OnlineDesktopApp->'$(OfficialAppSource)%(AppId).roapp.sha256')" />
+        <Exec Condition="'$(OfficialDesktopAppArchiveDirectory)' == ''" Command="dotnet run --project &quot;$(DesktopDevCli)&quot; --configuration $(Configuration) -- pack &quot;%(BundledDesktopApp.FullPath)&quot; --configuration $(Configuration) --output &quot;$(OfficialAppSource)%(BundledDesktopApp.AppId).roapp&quot;" />
+        <Copy Condition="'$(OfficialDesktopAppArchiveDirectory)' != ''"
+              SourceFiles="@(BundledDesktopApp->'$(OfficialDesktopAppArchiveDirectory)/%(AppId).roapp')"
+              DestinationFolder="$(OfficialAppSource)" />
+        <GetFileHash Files="@(BundledDesktopApp->'$(OfficialAppSource)%(AppId).roapp')" Algorithm="SHA256">
             <Output TaskParameter="Items" ItemName="OfficialDesktopPackage" />
         </GetFileHash>
         <WriteLinesToFile File="%(OfficialDesktopPackage.Identity).sha256" Lines="%(OfficialDesktopPackage.FileHash)" Overwrite="true" />

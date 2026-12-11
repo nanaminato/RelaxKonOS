@@ -11,6 +11,7 @@ param(
     [string] $SignTool,
     [string] $CertificateThumbprint,
     [string] $TimestampUri,
+    [switch] $FrameworkDependent,
     [switch] $SkipSigning
 )
 
@@ -39,7 +40,8 @@ $cli = (Resolve-Path -LiteralPath $RelaxPackCli).Path
 $engine = (Resolve-Path -LiteralPath $RelaxPackEngine).Path
 $architecture = $Runtime.Substring(4)
 $productId = "RelaxKon.RelaxKonOS.Client.$architecture"
-$output = [IO.Path]::GetFullPath((Join-Path $OutputDirectory "RelaxKonOS-$Version-$Runtime-setup"))
+$setupSuffix = if ($FrameworkDependent) { 'net10-required-setup' } else { 'setup' }
+$output = [IO.Path]::GetFullPath((Join-Path $OutputDirectory "RelaxKonOS-$Version-$Runtime-$setupSuffix"))
 if (Test-Path -LiteralPath $output) { throw "Setup output already exists: $output" }
 $engineFile = [IO.File]::OpenRead($engine)
 try {
@@ -73,11 +75,23 @@ try {
     }
     if (-not $PublishDirectory) {
         $desktop = Join-Path $repo 'Client/RelaxKonOS.Client.Desktop/RelaxKonOS.Client.Desktop.csproj'
-        & dotnet publish $desktop -c Release -r $Runtime --self-contained true -o $publish -m:1 @publishArguments | Out-Host
+        $deploymentMode = if ($FrameworkDependent) { '--no-self-contained' } else { '--self-contained' }
+        & dotnet publish $desktop -c Release -r $Runtime $deploymentMode -o $publish -m:1 @publishArguments | Out-Host
         if ($LASTEXITCODE -ne 0) { throw 'Desktop publish failed.' }
     }
     & python (Join-Path $repo 'Tests/Client/verify-desktop-distribution.py') --publish-dir $publish --rid $Runtime @verifyArguments | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Published desktop distribution validation failed.' }
+    $runtimeRequirements = @(Invoke-RelaxPack -Arguments @('inspect', '--runtime-requirements', (Join-Path $publish 'RelaxKonOS.exe')) |
+        Where-Object { $null -ne $_ })
+    $hasEmbeddedRuntime = Test-Path -LiteralPath (Join-Path $publish 'coreclr.dll')
+    if ($FrameworkDependent) {
+        if ($hasEmbeddedRuntime -or $runtimeRequirements.Count -eq 0 -or
+            @($runtimeRequirements | Where-Object { $_.architecture -ne $architecture -or $_.minimumVersion -notlike '10.*' }).Count -gt 0) {
+            throw "Provide a framework-dependent $Runtime publish targeting .NET 10."
+        }
+    } elseif (-not $hasEmbeddedRuntime -or $runtimeRequirements.Count -gt 0) {
+        throw 'Provide a self-contained publish, or set FrameworkDependent.'
+    }
     if ($ContractCheckAssembly) {
         $contractCheck = (Resolve-Path -LiteralPath $ContractCheckAssembly).Path
     } else {
@@ -93,7 +107,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $metadata 'relaxpack-install.txt'), 'RelaxPack')
     Copy-Item -LiteralPath (Join-Path $repo 'Client/RelaxKonOS.Client/Assets/RelaxKonOS-client-icon.ico') -Destination (Join-Path $workspace.FullName 'setup.ico')
     $project = Join-Path $workspace.FullName 'relaxpack.json'
-    @{
+    $recipe = @{
         schemaVersion = 1
         product = @{ id = $productId; name = 'RelaxKonOS'; version = $Version; publisher = 'RelaxKon' }
         icon = 'setup.ico'
@@ -109,7 +123,9 @@ try {
         installedAppIcon = 'RelaxKonOS.exe'
         launchAfterInstall = 'RelaxKonOS.exe'
         shortcuts = @(@{ name = 'RelaxKonOS'; location = 'startMenu'; target = 'RelaxKonOS.exe' })
-    } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $project -Encoding utf8
+    }
+    if ($FrameworkDependent) { $recipe.runtimeRequirements = $runtimeRequirements }
+    $recipe | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $project -Encoding utf8
     $null = Invoke-RelaxPack -Arguments @('validate', $project)
     $signing = @()
     if (-not $SkipSigning) {

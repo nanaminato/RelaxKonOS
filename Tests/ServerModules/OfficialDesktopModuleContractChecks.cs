@@ -18,10 +18,15 @@ internal static class OfficialDesktopModuleContractChecks
         var offlineApps = profiles.RootElement.GetProperty("profiles").EnumerateObject()
             .SelectMany(profile => profile.Value.EnumerateArray())
             .Where(entry => entry.GetProperty("installPolicy").GetString() == "offline")
-            .Select(entry => entry.GetProperty("appId").GetString())
+            .Select(entry => entry.GetProperty("appId").GetString()!)
             .ToHashSet(StringComparer.Ordinal);
 
-        foreach (var appId in OfficialDesktopCatalogRules.ApplicationIds)
+        var bundledApps = OfficialDesktopCatalogRules.ApplicationIds
+            .Where(appId => File.Exists(Path.Combine(packageDirectory, appId + ".roapp")))
+            .ToArray();
+        if (!offlineApps.IsSubsetOf(bundledApps))
+            throw new InvalidDataException($"Missing preinstalled desktop archives: {string.Join(", ", offlineApps.Except(bundledApps))}.");
+        foreach (var appId in bundledApps)
         {
             using var archive = ZipFile.OpenRead(Path.Combine(packageDirectory, appId + ".roapp"));
             using var manifestStream = archive.GetEntry("manifest.json")!.Open();
@@ -54,7 +59,7 @@ internal static class OfficialDesktopModuleContractChecks
                     throw new InvalidDataException($"{appId} declares a version range for {module.Id} that the bundled version {module.InstalledVersion ?? "(unavailable)"} does not satisfy.");
             }
         }
-        Console.WriteLine($"Verified bundled server module contracts for {OfficialDesktopCatalogRules.ApplicationIds.Count} official desktop archives.");
+        Console.WriteLine($"Verified bundled server module contracts for {bundledApps.Length} published desktop archives.");
     }
 
     private static async Task<Dictionary<string, ServerModuleDto>> ReadBundledInventoryAsync()

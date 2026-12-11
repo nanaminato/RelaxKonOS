@@ -14,12 +14,14 @@
 
 ## 首版预装名单
 
-| 优先级 | 应用 | 首装用途 |
-| --- | --- | --- |
-| 基础 | Settings、Server Center | 设置桌面偏好、查看连接与管理目标服务器。 |
-| 基础 | Explorer、Terminal | 登录后直接浏览远端文件、打开终端，覆盖桌面客户端最常用的管理路径。 |
-| 基础 | Component Center | 查看组件与服务端模块，并按需进入现有安装流程。 |
-| 预算允许时加入 | Notepad、Image Viewer | 提供轻量的文本编辑和图片查看。逐个测量最终归档的增量，先评估 Notepad，再评估 Image Viewer。 |
+Standard 的目标名单固定为以下 7 个独立应用。桌面宿主另行提供登录、连接、App Installer 和恢复入口。
+
+| 应用 | 首装用途 |
+| --- | --- |
+| Settings、Server Center | 设置桌面偏好、查看连接与管理目标服务器。 |
+| Explorer、Terminal | 登录后浏览远端文件、打开终端。 |
+| Component Center | 查看组件与服务端模块，并按需进入现有安装流程。 |
+| Notepad、Image Viewer | 提供文本编辑和图片查看。 |
 
 建议将 Browser、Event Alerts、Registry、SSH Files、Task Manager 和 Welcome 从当前 Standard 移入按需安装。首次设置沿用宿主已有的选择窗口，Welcome 可从目录另行获取。Code Editor、Git、应用部署以及 Docker、数据库、Web 服务器、代理、隧道等专项工具由用户按需安装；有服务端要求或必需依赖的应用继续展示计划并等待确认。Standard 的先决条件是应用能通过现有离线预装校验。某个必选应用若需要交互部署，先复核其首装资格与基础流程，再确定发行名单。
 
@@ -32,9 +34,11 @@
 
 ## 发行产物与体积预算
 
-当前[安装配置](../../Client/RelaxKonOS.Client.Desktop/installation-profiles.json)包含 13 个 Standard 离线条目，桌面[发布目标](../../Client/RelaxKonOS.Client.Desktop/RelaxKonOS.Client.Desktop.csproj)会打包 29 个官方应用。Minimal 改变首次安装行为，下载体积由发布时实际收入产物的文件决定。
+当前[安装配置](../../Client/RelaxKonOS.Client.Desktop/installation-profiles.json)包含 7 个 Standard 离线条目。桌面[发布目标](../../Client/RelaxKonOS.Client.Desktop/RelaxKonOS.Client.Desktop.csproj)只随包交付对应归档和摘要，发行校验要求这两份清单一致。Minimal 只改变首次安装行为。Developer 带有同一组离线条目，额外工具由用户从官方目录按需获取。
 
-拟议方案在发布阶段按预装名单组装标准版 `OfficialApps/`，保留相应归档、摘要、安装配置和目录地址。全部官方包仍分别构建并发布到对应平台的目录。[离线软件包](RelaxKonOS.OfflineSoftwareBundle.Design.md)作为独立发行物，供受限环境安装或升级应用及更新服务端模块。默认下载指向标准版。
+其余官方包可分别构建和发布到对应平台的目录。[离线软件包](RelaxKonOS.OfflineSoftwareBundle.Design.md)是独立发行物，供受限环境安装或升级应用。目录配置和离线软件包均可在标准版客户端使用。
+
+Windows x64 依赖 .NET 的 Release Setup 对照实测为桌面宿主 35.5 MB、7 个应用 89.1 MB、原有 13 个 Standard 应用 134.9 MB、完整 29 个应用 258.7 MB。落实七项配置后的未签名测试 Setup 为 89,060,736 字节。已校验实际归档清单、SHA-256、.NET 10 依赖和静默预览。应用归档缩减方案见 [桌面应用优化包设计](RelaxKonOS.OptimizedRoapp.Design.md)。
 
 | 预算项 | 规划上限 |
 | --- | ---: |
@@ -45,7 +49,7 @@
 
 分项是规划值，以完成封装和签名的 Windows Setup、Windows MSIX、Windows ZIP 和 Linux ZIP 的实际文件长度为准，各受支持架构分别核算。独立下载的服务端安装包和可选应用另计。凡随标准版交付或为完成标准首次启动必须另行下载的字节，都计入标准首装预算。
 
-出现超预算时，先从首装移出 Image Viewer、再移出 Notepad，并重新打包测量。仍超预算时，检查重复运行库、无关架构和调试符号是否进入产物，以及可选服务端载荷能否独立交付。保留现有自包含启动和离线恢复能力。若基础名单仍超预算，在发布决策中列明各产物的实际字节数和超额来源。
+出现超预算时，先检查重复程序集、无关架构和调试符号，再测量采用优化应用包的结果。超额仍存在时记录各平台的实际字节数和超额来源，由发行方在维持七项首装体验与缩减名单之间作出决定。自包含与依赖 .NET 的发行方式分别测量。
 
 ## 发行验收
 

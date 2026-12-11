@@ -32,6 +32,8 @@ A build pipeline that already compiled `RelaxKonOS.ServerModules.Tests.dll` from
 
 Use `-TimestampUri` when online timestamping is available or `-SkipSigning` for a validation-only build. Setup and its checksums are written into a new version-and-architecture directory below `-OutputDirectory`.
 
+Pass `-FrameworkDependent` for a smaller Release Setup that requires the matching .NET 10 runtime on the destination machine. The installer checks the framework requirements read from the published executable. The output directory uses the `net10-required-setup` suffix to distinguish this download.
+
 ## Windows MSIX
 
 Build on Windows with Python 3, the Windows SDK packaging tools, and a trusted code-signing certificate. The build checks the desktop executable architecture, official application archives, installation profiles, and the applications' compatibility with the bundled server module contracts before creating the MSIX.
@@ -50,6 +52,8 @@ Pass the target runtime's HTTPS `catalog.json` URL as `-OfficialDesktopCatalogUr
 The packaging scripts verify the catalog address in `OfficialApps/catalog-source.json` before assembling the archive. Publish the catalog and the official application artifacts built for that runtime together. See the [package store design](../docs/platform/RelaxKonOS.PackageStore.Design.md).
 
 ## Desktop Settings
+
+Standard and Developer include the same seven offline apps: Settings, Server Center, Explorer, Terminal, Component Center, Notepad, and Image Viewer. Developer lists additional tools for on-demand installation from the official directory. To reuse existing official archives for a desktop publish, pass `-p:OfficialDesktopAppArchiveDirectory=<directory>` to `dotnet publish`. The publish target copies the Standard archives and computes their checksums.
 
 Standard and Developer install the bundled Settings package on first startup.
 Minimal starts with the App Installer recovery entry. To install or repair Settings

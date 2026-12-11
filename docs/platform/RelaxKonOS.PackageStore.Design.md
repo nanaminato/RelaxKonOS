@@ -14,7 +14,7 @@
 
 在 Windows 上，安装器会限次重试移动被短暂占用的暂存目录。重试耗尽时保留当前活动版本并报告包存储不可用。
 
-桌面发行版在 `OfficialApps/installation-profiles.json` 中使用 schemaVersion 2 声明应用 ID、最低版本和安装策略。默认使用 Standard。首次启动可传入 `--installation-profile=minimal` 跳过预装，也可以重复传入 `--exclude-bundled-app=relaxkonos.welcome` 排除指定应用。对于 `installPolicy: "offline"`，客户端通过统一部署协调器执行本地计划，并保存部署回执和配置集的首次处理记录。对于 `installPolicy: "interactive"`，用户可在应用安装器的官方商店中选择对应随包制品，审阅并确认部署计划。声明服务端要求或必需依赖的制品均须交互部署。重启后保留卸载决定。Minimal 仍可通过应用安装器安装随包制品。Developer 包含 Standard 的应用，并额外离线预装 Code Editor 等工具。Developer 中标记为 interactive 的应用须经用户确认后安装。
+桌面发行版在 `OfficialApps/installation-profiles.json` 中使用 schemaVersion 2 声明应用 ID、最低版本和安装策略。默认 Standard 随包提供[七个基础应用](RelaxKonOS.DesktopApplicationDistribution.Design.md#首版预装名单)。首次启动可传入 `--installation-profile=minimal` 跳过预装，也可以重复传入 `--exclude-bundled-app=relaxkonos.imageviewer` 排除指定应用。对于 `installPolicy: "offline"`，客户端通过统一部署协调器执行本地计划，并保存部署回执和配置集的首次处理记录。对于 `installPolicy: "interactive"`，用户可在应用安装器的官方商店选择满足要求的制品，审阅并确认部署计划。声明必需部署依赖的制品须交互部署。重启后保留卸载决定。Minimal 仍可通过应用安装器安装随包制品。Developer 使用同一组离线应用，额外工具由用户选定后通过官方目录按需安装。
 
 本机配置集记录无法解析时，可在启动时用 `--installation-profile=minimal|standard|developer` 重新选择，并重新指定需要排除的应用。配置集记录会按新选择重建，独立保存的应用安装记录和卸载决定仍有效。
 

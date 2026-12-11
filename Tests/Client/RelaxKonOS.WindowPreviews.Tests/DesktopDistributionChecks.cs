@@ -56,9 +56,10 @@ internal static class DesktopDistributionChecks
         var builtIns = new BuiltInApplicationRegistry(services);
         try
         {
-            foreach (var profile in new[] { "minimal", "standard", "developer" })
+            foreach (var scenario in new[] { "minimal", "standard", "standard-default", "developer" })
             {
-                var destination = Path.Combine(root, profile);
+                var profile = scenario == "standard-default" ? "standard" : scenario;
+                var destination = Path.Combine(root, scenario);
                 var drive = new VirtualSystemDrive(Path.Combine(destination, "drive"));
                 using var catalog = new ComponentCatalogSourceStore(Path.Combine(destination, "trust"), "desktop-profile-fixture");
                 var windows = new RelaxKonOS.WindowManager.WindowManager();
@@ -76,7 +77,8 @@ internal static class DesktopDistributionChecks
                 {
                     profileSource = Directory.CreateDirectory(Path.Combine(destination, "OfficialApps")).FullName;
                     foreach (var artifact in Directory.EnumerateFiles(source))
-                        if (Path.GetFileName(artifact) != interruptedApp + ".roapp")
+                        if (Path.GetFileName(artifact) != interruptedApp + ".roapp"
+                            && Path.GetFileName(artifact) != "catalog-source.json")
                             File.Copy(artifact, Path.Combine(profileSource, Path.GetFileName(artifact)));
                 }
                 var packages = new DeveloperPackageManager(applications, null!, windows, permissions,
@@ -90,15 +92,14 @@ internal static class DesktopDistributionChecks
                     .ToDictionary(entry => (string)entry!["appId"]!, entry => (string)entry!["minimumVersion"]!, StringComparer.Ordinal);
                 try
                 {
-                    if (profile == "standard")
+                    if (scenario == "standard")
                     {
-                        const string excludedApp = "relaxkonos.welcome";
+                        const string excludedApp = "relaxkonos.imageviewer";
                         await provisioner.RunAsync([], cancellationToken, (profiles, names) =>
                         {
                             var window = new InstallationProfileWindow(profiles, names, new LoginLocalizationService(new LocalLanguageStore()));
-                            if (!names["relaxkonos.terminal"].CanProvisionOffline || !names["relaxkonos.taskmanager"].CanProvisionOffline
-                                || names["relaxkonos.proxy"].CanProvisionOffline)
-                                throw new InvalidOperationException("The preview disagreed with the bundled launch and server module requirements.");
+                            if (!names["relaxkonos.terminal"].CanProvisionOffline || names.ContainsKey("relaxkonos.proxy"))
+                                throw new InvalidOperationException("The preview disagreed with the bundled application availability.");
                             var result = window.ShowSelectionAsync();
                             var layout = (DockPanel)window.Content!;
                             var heading = (StackPanel)layout.Children[0];
@@ -108,19 +109,19 @@ internal static class DesktopDistributionChecks
                             var entries = (StackPanel)((ScrollViewer)layout.Children[2]).Content!;
                             var standardIndex = picker.SelectedIndex;
                             var developer = profiles.Profiles["developer"];
-                            var welcomeIndex = Array.FindIndex(developer, item => item.AppId == excludedApp);
-                            var original = developer[welcomeIndex];
-                            developer[welcomeIndex] = original with { MinimumVersion = "99.0.0" };
+                            var excludedIndex = Array.FindIndex(developer, item => item.AppId == excludedApp);
+                            var original = developer[excludedIndex];
+                            developer[excludedIndex] = original with { MinimumVersion = "99.0.0" };
                             picker.SelectedIndex = Array.IndexOf(profiles.Profiles.Keys.ToArray(), "developer");
                             var outdated = entries.Children.OfType<CheckBox>().Single(item => Equals(item.Tag, excludedApp));
                             if (outdated.Content is not TextBlock { Text: { } versionLabel } || !versionLabel.Contains("99.0.0", StringComparison.Ordinal))
                                 throw new InvalidOperationException("The first-run window did not display the unmet offline version requirement.");
-                            developer[welcomeIndex] = original;
+                            developer[excludedIndex] = original;
                             picker.SelectedIndex = standardIndex;
-                            var welcome = entries.Children.OfType<CheckBox>().Single(item => Equals(item.Tag, excludedApp));
-                            if (welcome.Content is not TextBlock { Text: "Welcome" })
-                                throw new InvalidOperationException("The Welcome choice did not show the verified package name.");
-                            welcome.IsChecked = false;
+                            var imageViewer = entries.Children.OfType<CheckBox>().Single(item => Equals(item.Tag, excludedApp));
+                            if (imageViewer.Content is not TextBlock { Text: "Image Viewer" })
+                                throw new InvalidOperationException("The Image Viewer choice did not show the verified package name.");
+                            imageViewer.IsChecked = false;
                             ((StackPanel)layout.Children[1]).Children.OfType<Button>().Single(item => item.IsDefault)
                                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                             return result;
@@ -166,10 +167,10 @@ internal static class DesktopDistributionChecks
                         if (Version.Parse(actual[id].Version) < Version.Parse(floor) || applications.IsBuiltIn(new AppId(id))
                             || applications.GetManifest(new AppId(id))?.Version != actual[id].Version)
                             throw new InvalidOperationException($"{profile} did not register the published package {id}.");
-                    Console.WriteLine($"{profile}: provisioned {actual.Count} official packages from the published distribution.");
+                    Console.WriteLine($"{scenario}: provisioned {actual.Count} official packages from the published distribution.");
                     foreach (var basicApp in basicApps)
                     {
-                        if (profile == "standard" && basicApp == "relaxkonos.welcome") continue;
+                        if (profile == "standard" && !expected.ContainsKey(basicApp)) continue;
                         var appId = new AppId(basicApp);
                         if (profile == "minimal")
                         {
@@ -203,22 +204,22 @@ internal static class DesktopDistributionChecks
                         using var store = new AppInstallerViewModel(installer) { ProfileChoices = provisioner };
                         await store.RefreshOfficialCommand.ExecuteAsync(null);
                         var proxy = store.OfficialApps.Single(item => item.Id == "relaxkonos.proxy");
-                        if (!proxy.SelectedByProfile || store.OfficialApps.Single(item => item.Id == "relaxkonos.squid").SelectedByProfile
+                        if (!proxy.SelectedByProfile || store.OfficialApps.Any(item => item.Id == "relaxkonos.squid" && item.SelectedByProfile)
                             || store.SelectedOfficialApp is not { SelectedByProfile: true })
                             throw new InvalidOperationException("Developer choices were not carried into the official store.");
                         store.SelectedOfficialApp = proxy;
                         await store.DownloadOfficialCommand.ExecuteAsync(null);
-                        if (store.CurrentPackage?.Manifest.Dependencies?.Required is not { Count: > 0 }
+                        if (!proxy.ProfileReleaseUnavailable || store.DownloadOfficialCommand.CanExecute(null) || store.CurrentPackage is not null
                             || packages.FindInstalled(proxy.Id) is not null)
-                            throw new InvalidOperationException("The Developer selection did not stage the official Proxy archive for review.");
+                            throw new InvalidOperationException("The Developer selection allowed installing Proxy without a catalog release.");
                         await provisioner.RunAsync(["--installation-profile=minimal"], cancellationToken);
                         if (packages.Installed.Count != actual.Count
                             || actual.Any(pair => packages.FindInstalled(pair.Key) != pair.Value))
                             throw new InvalidOperationException("Switching to Minimal replaced or removed a registered package.");
 
-                        const string removed = "relaxkonos.welcome";
+                        const string removed = "relaxkonos.imageviewer";
                         if (!actual.ContainsKey(removed) || !await packages.UninstallAsync(removed))
-                            throw new InvalidOperationException("Developer profile did not allow removing Welcome.");
+                            throw new InvalidOperationException("Developer profile did not allow removing Image Viewer.");
                         await provisioner.RunAsync(["--installation-profile=developer"], cancellationToken);
                         if (packages.FindInstalled(removed) is not null || packages.Installed.Count != actual.Count - 1
                             || actual.Any(pair => pair.Key != removed && packages.FindInstalled(pair.Key) != pair.Value))
@@ -266,7 +267,6 @@ internal static class DesktopDistributionChecks
         foreach (var (appId, capabilities) in new (string, string[])[]
         {
             ("relaxkonos.terminal", [ServerCapabilities.Terminal]),
-            ("relaxkonos.taskmanager", [ServerCapabilities.Metrics, ServerCapabilities.Processes]),
         })
         {
             var id = new AppId(appId);

@@ -165,12 +165,15 @@ def verify_published(publish_dir, manifests, profile_document, expected_rid, exp
     verify_catalog_source(packages, expected_catalog_uri)
     require(read_profiles(packages / "installation-profiles.json") == profile_document,
             "Published installation profiles differ from the source configuration.")
-    names = {f"{app_id}.roapp" for app_id in manifests}
+    bundled = {entry["appId"] for entry in profile_document["profiles"]["standard"]}
+    names = {f"{app_id}.roapp" for app_id in bundled}
     require({path.name for path in packages.glob("*.roapp")} == names,
             "Published archives differ from the official desktop publish list.")
     require({path.name for path in packages.glob("*.roapp.sha256")} == {f"{name}.sha256" for name in names},
             "Published archive checksum files do not match the official desktop publish list.")
     for app_id, manifest in manifests.items():
+        if app_id not in bundled:
+            continue
         archive_path = packages / f"{app_id}.roapp"
         expected = archive_path.with_suffix(".roapp.sha256").read_text(encoding="utf-8-sig").strip().lower()
         with archive_path.open("rb") as archive_file:
@@ -209,7 +212,7 @@ def verify_published(publish_dir, manifests, profile_document, expected_rid, exp
             if app_id == "relaxkonos.browser":
                 webview = assembly.rsplit("/", 1)[0] + "/Avalonia.Controls.WebView.dll"
                 require(webview in entries, "The Browser archive is missing its WebView implementation.")
-    print(f"Verified {len(manifests)} published archives, including digests, manifests, entry assemblies, dependency manifests and declared icons.")
+    print(f"Verified {len(bundled)} bundled archives, including digests, manifests, entry assemblies, dependency manifests and declared icons.")
 
 
 def verify_profiles(document, manifests):
@@ -247,6 +250,10 @@ def verify_profiles(document, manifests):
         require(inherited is not None and inherited["installPolicy"] == entry["installPolicy"]
                 and version(inherited["minimumVersion"]) >= version(entry["minimumVersion"]),
                 f"Developer must preserve the Standard installation policy and version floor for {app_id}.")
+    standard = {entry["appId"] for entry in profiles["standard"]}
+    for profile, entries in profiles.items():
+        require(all(entry["appId"] in standard for entry in entries if entry["installPolicy"] == "offline"),
+                f"{profile} would preinstall apps that are outside the Standard payload.")
     return profiles
 
 
@@ -259,6 +266,7 @@ def main(publish_dir, expected_rid, expected_catalog_uri):
     require(len(set(catalog_ids)) == len(catalog_ids), "Duplicate official catalog application ID.")
 
     manifests = {}
+    bundled = set()
     for item in project.iter("OfficialDesktopApp"):
         app_id = item.attrib["AppId"]
         require(app_id not in manifests, f"Duplicate desktop publish entry for {app_id}.")
@@ -266,6 +274,8 @@ def main(publish_dir, expected_rid, expected_catalog_uri):
         require(manifest.get("id") == app_id, f"The desktop publish entry and manifest disagree for {app_id}.")
         version(manifest["version"])
         manifests[app_id] = manifest
+        if item.attrib.get("Bundle") == "true":
+            bundled.add(app_id)
     missing, extra = set(catalog_ids) - manifests.keys(), manifests.keys() - set(catalog_ids)
     require(not (missing or extra), f"Catalog and desktop publish entries differ. Missing {sorted(missing)}, extra {sorted(extra)}.")
 
@@ -273,6 +283,8 @@ def main(publish_dir, expected_rid, expected_catalog_uri):
     verify_official_server_dependencies(manifests, server_settings["ModulePackages"]["Sources"]["official-modules"])
     document = read_profiles(desktop / "installation-profiles.json")
     profiles = verify_profiles(document, manifests)
+    require(bundled == {entry["appId"] for entry in profiles["standard"]},
+            "Desktop bundle items must match the Standard installation profile.")
     summary = ", ".join(
         f"{profile}={sum(entry['installPolicy'] == 'offline' for entry in entries)} offline/{len(entries)} listed"
         for profile, entries in profiles.items()
