@@ -8,6 +8,7 @@ RelaxKonOS 在客户端本地渲染界面，通过共享协议与服务端同步
 | --- | --- |
 | 构建、调试和验证 .NET 项目 | [开发调试指南](development/RelaxKonOS.Develop.md) · [本地调试](development/RelaxKonOS.LocalDebugging.md) |
 | 部署服务端或分发客户端 | [部署指南](../deployment/README.md) · [客户端分发](../deployment/ClientDistribution.md) |
+| 查看桌面首装应用与体积目标 | [桌面内置应用与首装分发设计](platform/RelaxKonOS.DesktopApplicationDistribution.Design.md) |
 | 修改桌面外壳、设置、主题或本地化 | [桌面端文档](desktop/README.md) |
 | 修改 Android 客户端 | [Android 工程文档](../Client/RelaxKonOS.Client.Android/docs/README.md) |
 | 开发桌面应用包 | [开发者模式](development/RelaxKonOS.DeveloperMode.md) · [内置应用规范](development/RelaxKonOS.BuiltInApplication.Conventions.md) · [示例](../examples/) |
