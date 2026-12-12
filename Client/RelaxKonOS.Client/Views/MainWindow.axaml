@@ -135,11 +135,8 @@
                             <TextBlock Text="{loc:Loc shell.desktop_loading.title}"
                                        Foreground="{DynamicResource TextPrimaryBrush}" FontSize="16"
                                        TextAlignment="Center" TextWrapping="Wrap" />
-                            <TextBlock Text="{loc:Loc shell.desktop_loading.description}"
-                                       Foreground="{DynamicResource TextSecondaryBrush}" FontSize="13"
-                                       TextAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
-                        <ProgressBar IsIndeterminate="True" Height="4" />
+                        <ProgressBar IsIndeterminate="True" Height="4" AutomationProperties.Name="{loc:Loc shell.desktop_loading.title}" />
                     </StackPanel>
                 </Border>
             </Border>
@@ -324,9 +321,9 @@
                 Background="{DynamicResource OverlayScrimBrush}">
             <Border Classes="card" Width="280" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel Spacing="14">
-                    <TextBlock x:Name="DisconnectStatus" Foreground="{DynamicResource TextPrimaryBrush}"
+                    <TextBlock x:Name="DisconnectStatus" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextPrimaryBrush}"
                                FontSize="16" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
-                    <ProgressBar IsIndeterminate="True" Height="4" />
+                    <ProgressBar IsIndeterminate="True" Height="4" AutomationProperties.Name="{Binding Text, ElementName=DisconnectStatus}" />
                 </StackPanel>
             </Border>
         </Border>

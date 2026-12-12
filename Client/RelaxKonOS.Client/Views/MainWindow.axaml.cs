@@ -414,6 +414,10 @@ public partial class MainWindow : Window
         DisconnectingOverlay.Opacity = 0;
         DisconnectingOverlay.IsVisible = true;
         DisconnectingOverlay.Focus();
+        // Sign-out replaces this host. Keep focus and automation actions off the old desktop.
+        foreach (var surface in HostSurface.Children)
+            if (surface != DisconnectingOverlay)
+                surface.SetCurrentValue(IsEnabledProperty, false);
         Dispatcher.UIThread.Post(() =>
         {
             if (_isDisconnecting)

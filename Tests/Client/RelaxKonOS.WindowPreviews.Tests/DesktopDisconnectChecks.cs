@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Automation;
+using Avalonia.VisualTree;
 using System.Reflection;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
@@ -63,6 +65,10 @@ static class DesktopDisconnectChecks
         window.Show();
         try
         {
+            var loading = window.FindControl<Border>("DesktopLoadingOverlay")!.GetVisualDescendants().OfType<ProgressBar>().Single();
+            if (AutomationProperties.GetName(loading) != provider.GetRequiredService<LocalizationService>()
+                    .Get("shell.desktop_loading.title", "Getting your desktop ready"))
+                throw new Exception("Startup progress must announce desktop preparation.");
             var status = window.FindControl<TextBlock>("DisconnectStatus")!;
             var overlay = window.FindControl<Border>("DisconnectingOverlay")!;
             if (stallSave) window.FindControl<Button>("DisconnectButton")!.Focus();
@@ -71,6 +77,16 @@ static class DesktopDisconnectChecks
             if (stallSave && (!overlay.IsFocused || status.Text != provider.GetRequiredService<LocalizationService>()
                     .Get("shell.connection.disconnecting.saving", "Saving desktop layout…")))
                 throw new Exception("Pending layout save must take focus and announce its current stage.");
+            if (stallSave)
+            {
+                Dispatcher.UIThread.RunJobs();
+                var disconnectButton = window.FindControl<Button>("DisconnectButton")!;
+                var progress = overlay.GetVisualDescendants().OfType<ProgressBar>().Single();
+                if (disconnectButton.IsEffectivelyEnabled || disconnectButton.Focus() || !overlay.IsFocused ||
+                    window.FindControl<Grid>("Root")!.IsEffectivelyEnabled ||
+                    !progress.IsEffectivelyEnabled || AutomationProperties.GetName(progress) != status.Text)
+                    throw new Exception("Pending sign-out must isolate desktop actions and expose progress.");
+            }
             var deadline = DateTime.UtcNow.AddSeconds(8);
             while (!disconnect.IsCompleted && DateTime.UtcNow < deadline)
             {
@@ -84,6 +100,8 @@ static class DesktopDisconnectChecks
             if (!ssh && status.Text != provider.GetRequiredService<LocalizationService>()
                     .Get("shell.connection.disconnecting.signout", "Signing out…"))
                 throw new Exception("Sign-out still reports a pending layout save.");
+            if (!ssh && AutomationProperties.GetName(overlay.GetVisualDescendants().OfType<ProgressBar>().Single()) != status.Text)
+                throw new Exception("Accessible progress did not advance to sign-out.");
             if (ssh && (!closed || sshSession.IsConnected || identity.LogoutCalls != 0))
                 throw new Exception("SSH desktop did not close independently of workspace persistence.");
             if (!ssh && (identity.LogoutCalls != 1 || client.SaveCalls != 1))
