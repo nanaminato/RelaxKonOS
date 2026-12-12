@@ -1,3 +1,5 @@
+using RelaxKonOS.Client.Services.Theming;
+using RelaxKonOS.UI.Themes;
 using Avalonia.Media.Imaging;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Protocol.Desktop;
@@ -13,6 +15,71 @@ using RelaxKonOS.Examples.HelpCenter.Views;
 
 internal static class HelpCenterChecks
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint SendMessageW(nint hwnd, uint message, nuint key, nint flags);
+
+    internal static async Task VerifyNativeAsync()
+    {
+        using var appearance = new AppearanceService(Application.Current!, new SystemStyleRegistry());
+        var settings = new ShellSettings(appearance);
+        var preferences = new DesktopDevicePreferences(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "device.json"));
+        using var accessibility = new DesktopAccessibilityService(Application.Current!, preferences, appearance);
+        var model = new HelpCenterViewModel(HelpContentCatalog.Load(), "en-US");
+        var view = new HelpCenterView(model);
+        var scaled = new LayoutTransformControl { Child = view };
+        ThemeResources.Bind(scaled, LayoutTransformControl.LayoutTransformProperty, "DesktopInterfaceTransform");
+        var host = new Window { Title = "Help Center · layout check", Width = 920, Height = 560, Content = scaled };
+        host.Show();
+        try
+        {
+            await Task.Delay(200);
+            var hwnd = host.TryGetPlatformHandle()!.Handle;
+            async Task Press(uint key)
+            {
+                SendMessageW(hwnd, 0x100, key, 1);
+                SendMessageW(hwnd, 0x101, key, unchecked((int)0xc0000001));
+                await Task.Delay(35);
+            }
+            Console.WriteLine($"Native screen count={host.Screens.All.Count}, render scale={host.RenderScaling}");
+            var search = view.GetVisualDescendants().OfType<TextBox>().Single(box => box.PlaceholderText == model.Labels.Search);
+            var document = view.GetVisualDescendants().OfType<MarkdownDocumentView>().Single();
+            var scroll = document.GetVisualAncestors().OfType<ScrollViewer>().First();
+            search.Focus(NavigationMethod.Tab);
+            foreach (var language in new[] { "en-US", "zh-CN", "ja-JP" })
+            foreach (var mode in new[] { ThemeKind.Light, ThemeKind.Dark })
+            {
+                model.SelectLanguage(language);
+                settings.Appearance = settings.Appearance with { Mode = mode };
+                foreach (var scale in DesktopDevicePreferences.ScaleChoices)
+                {
+                    preferences.Update(p => p with { InterfaceScale = scale, ReducedMotion = true, HighContrast = scale == 200 });
+                    await Task.Delay(80);
+                    var label = $"{language} {mode} {scale}%";
+                    Check(Math.Abs(view.Bounds.Width - host.ClientSize.Width * 100 / scale) < 2, label + " uses device scale");
+                    if (!search.IsFocused) await Press(0x75); // F6
+                    search.Text = "Docker";
+                    await Task.Delay(35);
+                    Check(search.IsFocused && search.Bounds.Width > 100, label + " search remains accessible");
+                    await Press(0x0d); // Enter
+                    Check(scroll.IsFocused && scroll.IsEffectivelyVisible && scroll.Viewport.Width > 0 &&
+                        scroll.Extent.Width <= scroll.Viewport.Width + 1, label + " reader fits the viewport");
+                    Check(model.CurrentDocument is { } guide && Avalonia.Automation.AutomationProperties.GetName(scroll) == guide.Title,
+                        label + " reader exposes the active guide title");
+                    await Press(0x23); // End
+                    Check(scroll.Offset.Y > 0 && scroll.Offset.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1,
+                        label + " last line reachable");
+                    await Press(0x75);
+                    Check(search.IsFocused && search.Text == "Docker", label + " filter retained");
+                    await Press(0x75);
+                    Check(scroll.IsFocused && scroll.Offset.Y > 0, label + " reading position retained");
+                    await Press(0x24); // Home
+                    Check(scroll.Offset.Y == 0, label + " returns to first line");
+                }
+            }
+        }
+        finally { host.Close(); }
+    }
+
     public static void Render(ShellSettings settings, string output)
     {
         Directory.CreateDirectory(output);

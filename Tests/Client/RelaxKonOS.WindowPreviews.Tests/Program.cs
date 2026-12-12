@@ -47,6 +47,11 @@ try
 {
 LanguageSwitchDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
 TaskbarPreviewDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
+if (args is ["--native-help-center"])
+{
+    NativeShellScaleChecks.RunNative(HelpCenterChecks.VerifyNativeAsync);
+    return;
+}
 if (args is ["--native-squid"])
 {
     NativeShellScaleChecks.RunNative(SquidWorkspaceChecks.VerifyNativeAsync);
