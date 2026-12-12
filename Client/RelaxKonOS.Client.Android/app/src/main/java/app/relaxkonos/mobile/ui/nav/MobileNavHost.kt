@@ -277,7 +277,7 @@ private fun ManageDestination(navigator: MobileNavigator, clearTaskTarget: () ->
 }
 
 @Composable
-private fun MoreDestination(
+internal fun MoreDestination(
     navigator: MobileNavigator,
     layoutState: LayoutState,
     onSignOut: () -> Unit,
@@ -286,7 +286,9 @@ private fun MoreDestination(
     onOpenManagedProxy: () -> Unit,
 ) {
     val route = navigator.route
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val openFeature: (String) -> Unit = { target ->
+        if (target != route) focus.clearFocus()
         if (target.startsWith("more/")) {
             navigator.openSettings(target)
         } else {
@@ -384,7 +386,11 @@ private fun SettingsWorkspace(route: String, onOpenRoute: (String) -> Unit, onBa
             Routes.MORE_HOST_SETTINGS, Routes.MORE_SERVER_HTTPS, Routes.MORE_SERVER_INFORMATION, Routes.MORE_NETWORK -> R.string.workspace_scope_host
             Routes.MORE_CONNECTIONS, Routes.MORE_DIAGNOSTICS -> R.string.workspace_scope_connection
             else -> R.string.workspace_scope_android
-        }), pages = pages, selected = route, onSelect = onOpenRoute, onBack = onBack) {
+        }),
+        // The expanded settings list already owns category navigation. Keep all visited
+        // sections composed below, but do not repeat the list as tabs in the detail pane.
+        pages = if (onPaneBack == null) pages else emptyList(),
+        selected = route, onSelect = onOpenRoute, onBack = onBack) {
         androidx.compose.runtime.key(appContainer().activeSession) { Box(Modifier.weight(1f)) {
             pages.forEach { page -> androidx.compose.runtime.key(page.id) {
                 WorkspaceSection(route == page.id, Modifier.fillMaxSize()) {
