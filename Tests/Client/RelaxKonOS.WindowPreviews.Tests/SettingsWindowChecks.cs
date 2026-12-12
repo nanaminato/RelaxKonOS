@@ -1764,11 +1764,15 @@ public class SettingsWindowHostService : DispatchProxy
 }
 internal sealed class SettingsWindowPreferences : IWorkspaceSettingsService
 {
+    public WorkspacePreferencesDto? Submitted { get; private set; }
     public TaskCompletionSource<WorkspacePreferencesDto> Pending = new();
     public WorkspacePreferencesDto Value = WorkspacePreferencesDto.Default;
     public Task<WorkspacePreferencesDto> GetAsync(string url, string token, Guid workspace, CancellationToken ct = default) => Task.FromResult(Value);
     public async Task<WorkspacePreferencesDto> SaveAsync(string url, string token, Guid workspace, WorkspacePreferencesDto value, CancellationToken ct = default)
-        => Value = await Pending.Task.WaitAsync(ct);
+    {
+        Submitted = value;
+        return Value = await Pending.Task.WaitAsync(ct);
+    }
 }
 internal sealed class SettingsWindowShellCatalog : IShellCatalog
 {

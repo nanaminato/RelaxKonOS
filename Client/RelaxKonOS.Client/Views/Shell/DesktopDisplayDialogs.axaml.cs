@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using RelaxKonOS.Protocol.Desktop;
 using Avalonia.Interactivity;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services;
@@ -12,7 +13,8 @@ namespace RelaxKonOS.Client.Views.Shell;
 public partial class DesktopDisplayDialogs : UserControl
 {
     private ShellSettings _settings = null!;
-    private Func<Task> _saveAsync = () => Task.CompletedTask;
+    private Func<DesktopDisplaySettingsDto, Task<bool>> _saveAsync = null!;
+    internal bool IsSaving { get; private set; }
     private Action<bool> _close = _ => { };
     private readonly bool _isFirstTime;
     private DesktopDisplayEditBuffer _buffer = null!;
@@ -27,7 +29,7 @@ public partial class DesktopDisplayDialogs : UserControl
     public DesktopDisplayDialogs(
         ShellSettings settings,
         ApplicationManager applications,
-        Func<Task> saveAsync,
+        Func<DesktopDisplaySettingsDto, Task<bool>> saveAsync,
         Action<bool> close,
         bool isFirstTime)
         : this()
@@ -44,9 +46,7 @@ public partial class DesktopDisplayDialogs : UserControl
     private void InitializeDialog()
     {
         WelcomeHeading.IsVisible = _isFirstTime;
-        DescriptionText.Text = _isFirstTime
-            ? T("shell.desktop_display.welcome_description", "Choose what appears on your desktop. You can change this later from the desktop context menu or with Ctrl+Shift+D.")
-            : T("shell.desktop_display.description", "Choose what appears on your desktop. Your preferences are saved to this workspace and sync across devices.");
+        DescriptionText.IsVisible = _isFirstTime;
 
         ShowAppsToggle.IsChecked = _buffer.ShowBuiltInApps;
         ReadyAppsToggle.IsChecked = _buffer.OnlyReadyApplications;
@@ -102,18 +102,53 @@ public partial class DesktopDisplayDialogs : UserControl
     {
         AllAppsRadio.IsEnabled = _buffer.ShowBuiltInApps;
         CustomAppsRadio.IsEnabled = _buffer.ShowBuiltInApps;
-        AppListViewer.IsEnabled = _buffer.ShowBuiltInApps && !_buffer.ShowAllBuiltInApps;
+        AppListViewer.IsVisible = _buffer.ShowBuiltInApps && !_buffer.ShowAllBuiltInApps;
     }
 
-    private void CancelOrSkipButton_OnClick(object? sender, RoutedEventArgs e) => _close(false);
+    private void CancelOrSkipButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (!IsSaving) _close(false);
+    }
 
     private async void SaveButton_OnClick(object? sender, RoutedEventArgs e)
     {
+        if (IsSaving) return;
         _buffer.OnlyReadyApplications = ReadyAppsToggle.IsChecked == true;
         _buffer.ShowServerDesktopFiles = ShowFilesToggle.IsChecked == true;
         _buffer.ShowServerDesktopShortcuts = ShowShortcutsToggle.IsChecked == true;
-        _buffer.ApplyTo(_settings);
-        await _saveAsync();
+        var draft = _buffer.CreateDraft();
+        IsSaving = true;
+        Editor.IsEnabled = false;
+        CancelOrSkipButton.IsEnabled = SaveButton.IsEnabled = false;
+        Progress.IsVisible = true;
+        SaveError.IsVisible = false;
+        try
+        {
+            if (!await _saveAsync(draft))
+            {
+                SaveError.Text = T("shell.desktop_display.target_changed", "The desktop session changed. Reopen desktop settings.");
+                SaveError.IsVisible = true;
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            SaveError.Text = T("shell.desktop_display.save_failed", "Could not save desktop settings. Check your connection and try again.");
+            SaveError.IsVisible = true;
+            return;
+        }
+        finally
+        {
+            IsSaving = false;
+            Progress.IsVisible = false;
+            Editor.IsEnabled = true;
+            CancelOrSkipButton.IsEnabled = SaveButton.IsEnabled = true;
+        }
+        _settings.ShowBuiltInApps = draft.ShowBuiltInApps;
+        _settings.OnlyReadyApplications = draft.OnlyReadyApplications;
+        _settings.ShowServerDesktopFiles = draft.ShowServerDesktopFiles;
+        _settings.ShowServerDesktopShortcuts = draft.ShowServerDesktopShortcuts;
+        _settings.VisibleAppIds = draft.VisibleAppIds;
         _close(true);
     }
 
@@ -157,15 +192,17 @@ internal sealed class DesktopDisplayEditBuffer
         }
     }
 
-    public void ApplyTo(ShellSettings settings)
+    public DesktopDisplaySettingsDto CreateDraft()
     {
-        settings.ShowBuiltInApps = ShowBuiltInApps;
-        settings.OnlyReadyApplications = OnlyReadyApplications;
-        settings.ShowServerDesktopFiles = ShowServerDesktopFiles;
-        settings.ShowServerDesktopShortcuts = ShowServerDesktopShortcuts;
-
-        settings.VisibleAppIds = ShowAllBuiltInApps ? [] : AppItems.Where(x => x.IsVisible).Select(x => x.App.Id.Value).ToList();
-        if (!ShowAllBuiltInApps && settings.VisibleAppIds.Count == 0) settings.ShowBuiltInApps = false;
+        var selected = ShowAllBuiltInApps ? new List<string>() : AppItems.Where(x => x.IsVisible).Select(x => x.App.Id.Value).ToList();
+        return new DesktopDisplaySettingsDto
+        {
+            ShowBuiltInApps = ShowBuiltInApps && (ShowAllBuiltInApps || selected.Count > 0),
+            OnlyReadyApplications = OnlyReadyApplications,
+            ShowServerDesktopFiles = ShowServerDesktopFiles,
+            ShowServerDesktopShortcuts = ShowServerDesktopShortcuts,
+            VisibleAppIds = selected
+        };
     }
 }
 

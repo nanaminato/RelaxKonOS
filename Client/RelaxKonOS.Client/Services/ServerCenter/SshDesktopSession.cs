@@ -30,12 +30,17 @@ public sealed partial class SshDesktopSession(IServerCenterConnectionResolver co
 
     public void SavePreferences()
     {
-        if (!IsConnected) return;
+        if (IsConnected) SavePreferences(settings.ToPreferences([]));
+    }
+
+    internal void SavePreferences(RelaxKonOS.Protocol.Workspace.WorkspacePreferencesDto preferences)
+    {
+        if (!IsConnected) throw new InvalidOperationException();
         var temporary = PreferencesPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         Directory.CreateDirectory(Path.GetDirectoryName(PreferencesPath)!);
         try
         {
-            File.WriteAllText(temporary, System.Text.Json.JsonSerializer.Serialize(settings.ToPreferences([])));
+            File.WriteAllText(temporary, System.Text.Json.JsonSerializer.Serialize(preferences));
             File.Move(temporary, PreferencesPath, overwrite: true);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }

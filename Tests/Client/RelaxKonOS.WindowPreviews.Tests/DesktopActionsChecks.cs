@@ -22,6 +22,62 @@ using RelaxKonOS.Shell;
 
 internal static class DesktopActionsChecks
 {
+    private static void VerifyDisplayDialog(ApplicationManager applications, Action<bool, string> check)
+    {
+        var settings = new ShellSettings(null!) { ShowBuiltInApps = true, ShowServerDesktopFiles = true };
+        var pending = new TaskCompletionSource<bool>();
+        var calls = 0;
+        var closed = new List<bool>();
+        var view = new DesktopDisplayDialogs(settings, applications, draft =>
+        {
+            calls++;
+            if (draft.ShowServerDesktopFiles) throw new InvalidOperationException();
+            return calls switch
+            {
+                1 => pending.Task,
+                2 => Task.FromException<bool>(new IOException()),
+                _ => Task.FromResult(true)
+            };
+        }, closed.Add, false);
+        var window = new Window { Width = 320, Height = 410, Content = view };
+        static void Click(Button button) => button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var files = view.FindControl<CheckBox>("ShowFilesToggle")!;
+            var save = view.FindControl<Button>("SaveButton")!;
+            var cancel = view.FindControl<Button>("CancelOrSkipButton")!;
+            var error = view.FindControl<TextBlock>("SaveError")!;
+            var list = view.FindControl<ScrollViewer>("AppListViewer")!;
+            check(!list.IsVisible, "All apps hides the redundant checklist.");
+            view.FindControl<RadioButton>("CustomAppsRadio")!.IsChecked = true;
+            check(list.IsVisible, "Selecting individual apps reveals the checklist.");
+            files.IsChecked = false;
+            Click(save);
+            Click(save);
+            Click(cancel);
+            check(view.IsSaving && !cancel.IsEnabled && !save.IsEnabled && calls == 1 && closed.Count == 0
+                && settings.ShowServerDesktopFiles, "A pending display save locks actions and does not change live settings.");
+            pending.SetResult(false);
+            Dispatcher.UIThread.RunJobs();
+            check(error.IsVisible && settings.ShowServerDesktopFiles && !view.IsSaving && files.IsChecked == false,
+                "A rejected save keeps the desktop unchanged and the draft editable.");
+            Click(save);
+            check(calls == 2 && error.IsVisible && closed.Count == 0 && settings.ShowServerDesktopFiles,
+                "A failed display write stays open for retry.");
+            Click(save);
+            check(calls == 3 && closed.SequenceEqual([true]) && !settings.ShowServerDesktopFiles && settings.VisibleAppIds.Count == 2,
+                "Only a successful retry applies the selected display settings.");
+        }
+        finally { window.Close(); }
+
+        var first = new DesktopDisplayDialogs(settings, applications, _ => throw new InvalidOperationException(), closed.Add, true);
+        first.FindControl<CheckBox>("ShowFilesToggle")!.IsChecked = true;
+        Click(first.FindControl<Button>("CancelOrSkipButton")!);
+        check(!settings.ShowServerDesktopFiles && closed.SequenceEqual([true, false]), "Skipping setup discards changes.");
+    }
+
     public static async Task RunAsync(ShellSettings settings, LocalizationService localization, IServiceProvider services)
     {
         void Check(bool value, string message) { if (!value) throw new Exception(message); Console.WriteLine("PASS: Desktop actions: " + message); }
@@ -31,6 +87,24 @@ internal static class DesktopActionsChecks
         var firstApp = new ActionApplication("actions.first");
         var secondApp = new ActionApplication("actions.second");
         applications.Register(firstApp); applications.Register(secondApp);
+        VerifyDisplayDialog(applications, Check);
+        var session = DispatchProxy.Create<IAuthSession, SettingsWindowSession>();
+        var auth = (SettingsWindowSession)(object)session;
+        auth.State = AuthSessionState.Authenticated;
+        var prefs = new SettingsWindowPreferences();
+        var displaySettings = new ShellSettings(null!) { PinnedAppIds = ["kept"], ShowBuiltInApps = true };
+        var displayVm = new DesktopShellViewModel(manager, applications, displaySettings, localization, session,
+            new SshDesktopSession(null!, displaySettings), () => { }, null!, null!, null!, new DefaultAppRegistry(),
+            prefs, null!, null!, null!, null!, null!, null!, null!, null);
+        var saveDisplay = displayVm.CreateDisplaySave(true);
+        var draft = new RelaxKonOS.Protocol.Desktop.DesktopDisplaySettingsDto { ShowBuiltInApps = false };
+        var saving = saveDisplay(draft);
+        Check(prefs.Submitted?.DesktopDisplay is { ShowBuiltInApps: false, HasCompletedFirstTimeSetup: true } submitted
+            && submitted.PinnedAppIds.SequenceEqual(["kept"]) && displaySettings.ShowBuiltInApps,
+            "Staging the welcome draft preserves taskbar pins and does not publish changes early.");
+        auth.SwitchWorkspace();
+        prefs.Pending.SetResult(prefs.Submitted!);
+        Check(!await saving && !await saveDisplay(draft), "A workspace switch rejects both late completion and stale retries.");
         var drive = new VirtualSystemDrive();
         typeof(VirtualSystemDrive).GetField("<Root>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(drive, Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "desktop-actions", Guid.NewGuid().ToString("N")));

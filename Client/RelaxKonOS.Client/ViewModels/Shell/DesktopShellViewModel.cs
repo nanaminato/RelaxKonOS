@@ -9,6 +9,7 @@ using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.Diagnostics;
 using RelaxKonOS.Client.Services.ServerCenter;
 using RelaxKonOS.Client.Services.DesktopRestore;
+using RelaxKonOS.Protocol.Desktop;
 using RelaxKonOS.Client.Services.VirtualSystemDrive;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -151,10 +152,15 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
         if (_desktopWelcomePreferences.HasCompleted(_session.ServiceId, _session.CurrentUser?.Username)) return;
         if (RequestFirstTimeDesktopSetupAsync is null) return;
 
-        await RequestFirstTimeDesktopSetupAsync();
+        var login = _session.CurrentSession?.Id;
+        var workspace = _session.CurrentWorkspace?.Id;
+        var service = _session.ServiceId;
+        var saved = await RequestFirstTimeDesktopSetupAsync();
+        if (_session.State != AuthSessionState.Authenticated || _session.CurrentSession?.Id != login ||
+            _session.ServiceId != service || _session.CurrentWorkspace?.Id != workspace) return;
         _settings.HasCompletedFirstTimeSetup = true;
         _desktopWelcomePreferences.MarkCompleted(_session.ServiceId, _session.CurrentUser?.Username);
-        _ = SavePreferencesFireAndForgetAsync();
+        if (!saved) _ = SavePreferencesFireAndForgetAsync();
         Dispatcher.UIThread.Post(PopulateDesktop);
     }
 
@@ -266,6 +272,37 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
         if (_sshDesktop.IsConnected) return;
         if (RequestOpenDesktopDisplaySettingsAsync is not null)
             await RequestOpenDesktopDisplaySettingsAsync();
+    }
+
+    internal Func<DesktopDisplaySettingsDto, Task<bool>> CreateDisplaySave(bool firstTime)
+    {
+        var endpoint = _sshDesktop.Endpoint;
+        var service = _session.ServiceId;
+        var login = _session.CurrentSession?.Id;
+        var workspace = _session.CurrentWorkspace?.Id;
+        bool Current() => ReferenceEquals(endpoint, _sshDesktop.Endpoint) &&
+            (endpoint is not null || (_session.State == AuthSessionState.Authenticated &&
+                service == _session.ServiceId && login == _session.CurrentSession?.Id &&
+                workspace == _session.CurrentWorkspace?.Id));
+
+        return async draft =>
+        {
+            if (!Current()) return false;
+            var preferences = _settings.ToPreferences(endpoint is null ? _defaultApps.Snapshot : []);
+            var display = preferences.DesktopDisplay!;
+            display.ShowBuiltInApps = draft.ShowBuiltInApps;
+            display.VisibleAppIds = draft.VisibleAppIds;
+            display.OnlyReadyApplications = draft.OnlyReadyApplications;
+            display.ShowServerDesktopFiles = draft.ShowServerDesktopFiles;
+            display.ShowServerDesktopShortcuts = draft.ShowServerDesktopShortcuts;
+            if (firstTime) display.HasCompletedFirstTimeSetup = true;
+            if (endpoint is not null)
+                _sshDesktop.SavePreferences(preferences);
+            else if (workspace is { } id && _session.EffectiveBaseUrl is { } url && _session.Tokens is { } tokens)
+                await _settingsClient.SaveAsync(url, tokens.AccessToken, id, preferences);
+            else return false;
+            return Current();
+        };
     }
 
     /// <summary>保存桌面显示配置到服务端（fire-and-forget，忽略瞬时错误）。</summary>

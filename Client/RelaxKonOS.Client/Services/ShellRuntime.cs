@@ -547,10 +547,17 @@ public sealed class DesktopShellOverlayService : IShellOverlayService
                 { new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap }, button } };
         });
         var applications = App.Services.GetRequiredService<ApplicationManager>();
-        vm.RequestOpenDesktopDisplaySettingsAsync = () => Dialog<bool>(vm, LocalizedText.Get("shell.desktop_display.title"), new Size(560, 520), done =>
-            new Views.Shell.DesktopDisplayDialogs(vm.Settings, applications, () => vm.SavePreferencesFireAndForgetAsync(), result => done(result), false));
-        vm.RequestFirstTimeDesktopSetupAsync = async () => await Dialog<bool>(vm, LocalizedText.Get("shell.desktop_display.welcome_title"), new Size(580, 560), done =>
-            new Views.Shell.DesktopDisplayDialogs(vm.Settings, applications, () => vm.SavePreferencesFireAndForgetAsync(), result => done(result), true)) == true;
+        Task<bool> ShowDisplayAsync(bool firstTime) => vm.WindowManager.ShowShellDialogAsync<bool>(
+            LocalizedText.Get(firstTime ? "shell.desktop_display.welcome_title" : "shell.desktop_display.title"),
+            dialog =>
+            {
+                var view = new Views.Shell.DesktopDisplayDialogs(vm.Settings, applications, vm.CreateDisplaySave(firstTime),
+                    dialog.Close, firstTime);
+                dialog.CanCancelAsync = () => Task.FromResult(!view.IsSaving);
+                return view;
+            }, firstTime ? new Size(580, 560) : new Size(560, 520));
+        vm.RequestOpenDesktopDisplaySettingsAsync = () => ShowDisplayAsync(false);
+        vm.RequestFirstTimeDesktopSetupAsync = () => ShowDisplayAsync(true);
     }
     public Task ShowDesktopDisplaySettingsAsync(CancellationToken cancellationToken = default) { _vm?.OpenDesktopDisplaySettingsCommand.Execute(null); return Task.CompletedTask; }
     public Task<bool> ShowFirstRunDesktopSetupAsync(CancellationToken cancellationToken = default) => _vm?.RequestFirstTimeDesktopSetupAsync?.Invoke() ?? Task.FromResult(false);
