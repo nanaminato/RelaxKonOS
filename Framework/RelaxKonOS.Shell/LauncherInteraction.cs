@@ -38,6 +38,12 @@ public static class LauncherInteraction
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None || e.Source is not Button current) return;
+            // A preview strip may already have handled this key earlier in the tunnel.
+            if (e.Key == (vertical ? Key.Right : Key.Up) && current.ContextMenu is TaskbarWindowMenu menu)
+            {
+                e.Handled = menu.TryOpenGroup(current);
+                return;
+            }
             var previous = vertical ? Key.Up : Key.Left;
             var next = vertical ? Key.Down : Key.Right;
             if (e.Key != previous && e.Key != next && e.Key is not (Key.Home or Key.End)) return;

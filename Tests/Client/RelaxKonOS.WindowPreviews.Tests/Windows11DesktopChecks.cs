@@ -762,6 +762,14 @@ internal static class Windows11DesktopChecks
         host.MouseDown(groupPoint, MouseButton.Left); host.MouseUp(groupPoint, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
         Check(groupButton.ContextMenu!.IsOpen && forwarded == 1, "grouped taskbar click opens a window list without toggling the group.");
+        groupButton.ContextMenu.Close();
+        Dispatcher.UIThread.RunJobs();
+        groupButton.Focus();
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(groupButton.ContextMenu.IsOpen && forwarded == 1 && activated == 0 &&
+            groupButton.ContextMenu.Items.OfType<MenuItem>().Any(item => item.IsFocused &&
+                Equals(item.Tag, new RelaxKonOS.Core.Windows.WindowId(10))),
+            "Up reveals the active window without toggling or activating the group.");
         var secondWindow = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item =>
             Equals(item.Tag, new RelaxKonOS.Core.Windows.WindowId(20)));
         secondWindow.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

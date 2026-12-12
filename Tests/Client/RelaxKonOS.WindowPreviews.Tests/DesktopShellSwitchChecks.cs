@@ -133,6 +133,13 @@ internal static class DesktopShellSwitchChecks
                         throw new Exception("The close submenu must announce the action and the current document title.");
                     menu.Close();
                     Dispatcher.UIThread.RunJobs();
+                    groupButton.Focus();
+                    Move(vertical ? Key.Right : Key.Up, vertical ? PhysicalKey.ArrowRight : PhysicalKey.ArrowUp);
+                    if (!menu.IsOpen || !menu.Items.OfType<MenuItem>().Any(item => item.IsFocused && Equals(item.Tag, extra.Info.Id))
+                        || !extra.IsActive || vm.OpenTaskbarGroup is not null)
+                        throw new Exception($"{next.Descriptor.Id}: inward arrow must reveal the active window without switching.");
+                    menu.Close();
+                    Dispatcher.UIThread.RunJobs();
                     if (next is WindowsLikeDesktopShell)
                     {
                         settings.ShowTaskbarWindowPreviews = true;

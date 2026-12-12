@@ -40,6 +40,8 @@ Windows 11 示例的开始菜单按任务栏顺序显示已固定且仍在应用
 
 同一应用有多个窗口时，macOS、Ubuntu、Windows 11 示例及关闭缩略图的 Windows 布局在点击或按 Enter 时显示窗口列表。启用缩略图的内置 Windows 布局保留预览条。右键菜单同时提供窗口列表和固定操作。有一个窗口时可直接选择“关闭窗口”，有多个窗口时从该子菜单按标题选择目标。没有运行窗口时隐藏关闭操作。外置 Shell 通过 `IShellActions.GetTaskbarWindows(appId)` 在打开菜单时读取非模态窗口的 ID、标题与活动状态，选择后调用 `ActivateWindow`，关闭时调用 `CloseWindow`，保留应用的未保存确认流程。宿主恢复最小化窗口并忽略已经关闭的目标。
 
+聚焦多窗口应用后，在内置 Windows、macOS 或 Windows 11 示例的底部任务栏或 Dock 按 ↑，在 Ubuntu 左侧 Dock 按 →，可打开窗口列表。列表优先聚焦活动窗口，打开列表时不切换窗口。内置 Windows 启用缩略图时优先打开预览条。
+
 内置 Windows 开启缩略图后，聚焦正在运行的应用并按 ↑ 打开预览条。多窗口分组也可按 Enter 或空格打开。优先聚焦活动窗口，左右方向键和 Home、End 在窗口之间切换，Tab 在预览和关闭按钮间循环。按 Enter 激活选中的缩略图，按 Esc 返回任务栏。键盘浏览期间，鼠标移出预览区域不会触发延时关闭。
 
 `LauncherInteraction.EnableHorizontalWheel(strip, step)` 将纵向滚轮输入换算为横向位移，保留触控板的横向手势。横向任务栏与 Dock 每格移动 48 DIP。桌面图标每格移动一列，Windows、Ubuntu 和 Windows 11 示例使用 102 DIP，macOS 从右向左排列，使用 −102 DIP。应用过多时保持启动器入口可见，Ubuntu 将固定快捷方式和窗口分组放在同一个纵向滚动区。
