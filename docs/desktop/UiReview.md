@@ -598,6 +598,8 @@ SSH 隧道登录按当前方式提示输入密码或多行私钥。切换方式�
 
 ### CodeEditor
 
+Windows Release 无头测试使用受控文件服务验证单行选区查找、正则转义、跨行保留查询、重复打开和 Esc 返回编辑区。独立编辑器与 Git 项目共用查找入口。
+
 Windows Release 无头 `--notepad-only` 与 `--project-editor-only` 通过。使用共享编辑视图的标签切换入口验证正向选区及反向跨行选区、Shift+右方向键缩短反向选区、两行矩形选区文字和光标位置，以及模拟外部刷新后清除旧选区。已核对两个官方包的程序集。
 
 Windows Release 无头 `--notepad-only` 和 `--project-editor-only` 通过。使用 AvaloniaEdit 实际编辑缓冲区验证跨标签撤销与重做、保存前后标记、生成文本和写入结果未确认时的保护。项目编辑器回归覆盖条件写入、放弃重载和外部刷新。已核对本地代码编辑器、Git 两个官方包的 Release 程序集，使用模拟文件服务，未在商店安装。

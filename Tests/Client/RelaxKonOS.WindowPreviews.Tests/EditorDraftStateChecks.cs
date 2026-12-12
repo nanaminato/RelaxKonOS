@@ -409,6 +409,36 @@ internal static class EditorDraftStateChecks
             Dispatcher.UIThread.RunJobs();
             var editor = view.FindControl<AvaloniaEdit.TextEditor>("Editor")!;
 
+            editor.TextArea.Focus();
+            editor.Select(6, 4);
+            view.FocusFind();
+            Dispatcher.UIThread.RunJobs();
+            var search = view.GetVisualDescendants().OfType<AvaloniaEdit.Search.SearchPanel>().Single();
+            Check(search.SearchPattern == "beta", "Find starts with the selected identifier.");
+            search.SearchPattern = "gamma";
+            view.FocusFind();
+            Dispatcher.UIThread.RunJobs();
+            Check(search.SearchPattern == "gamma", "Refocusing find preserves the current query.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(search.IsClosed && editor.TextArea.IsKeyboardFocusWithin, "Escape returns to editing.");
+
+            editor.Select(2, 7);
+            view.FocusFind();
+            Dispatcher.UIThread.RunJobs();
+            Check(search.SearchPattern == "gamma", "Multiline selections leave the query intact.");
+            search.Close();
+            search.UseRegex = true;
+            editor.Document.Insert(0, "a.b");
+            editor.Select(0, 3);
+            view.FocusFind();
+            Dispatcher.UIThread.RunJobs();
+            Check(search.SearchPattern == @"a\.b", "Regex mode treats selected source as literal text.");
+            search.Close();
+            search.UseRegex = false;
+            editor.Undo();
+
             editor.CaretOffset = 2;
             editor.TextArea.Selection = AvaloniaEdit.Editing.Selection.Create(editor.TextArea, 9, 2);
             model.NewDocumentCommand.Execute(null);

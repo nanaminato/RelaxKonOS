@@ -135,6 +135,15 @@ public partial class CodeEditorView : UserControl
     {
         if (_viewModel?.IsTextDocument != true) return;
         _viewModel.IsCompactFolderOpen = false;
+        var selection = Editor.TextArea.Selection;
+        if (_searchPanel.IsClosed && !selection.IsEmpty && selection is not RectangleSelection
+            && selection.StartPosition.Line == selection.EndPosition.Line)
+        {
+            var text = Editor.SelectedText;
+            _searchPanel.SearchPattern = _searchPanel.UseRegex
+                ? System.Text.RegularExpressions.Regex.Escape(text)
+                : text;
+        }
         _searchPanel.Open();
         Dispatcher.UIThread.Post(() =>
         {
