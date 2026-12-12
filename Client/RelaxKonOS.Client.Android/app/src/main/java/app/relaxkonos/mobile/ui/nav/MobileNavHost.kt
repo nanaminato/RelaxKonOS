@@ -301,6 +301,7 @@ private fun MoreDestination(
     if (layoutState == LayoutState.Expanded) {
         Row(Modifier.fillMaxSize()) {
             MoreScreen(
+                selectedRoute = route,
                 onOpenRoute = openFeature,
                 onSignOut = onSignOut,
                 onSwitchLogin = { onSwitchLogin(null) },

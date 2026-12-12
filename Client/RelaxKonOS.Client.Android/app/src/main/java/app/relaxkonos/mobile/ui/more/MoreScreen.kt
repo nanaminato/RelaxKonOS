@@ -31,6 +31,7 @@ import app.relaxkonos.mobile.ui.common.IconBadge
 import app.relaxkonos.mobile.ui.common.ListRow
 import app.relaxkonos.mobile.ui.common.ScreenHeader
 import app.relaxkonos.mobile.ui.common.SectionGroup
+import app.relaxkonos.mobile.ui.common.SectionLabel
 import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import app.relaxkonos.mobile.ui.nav.Routes
@@ -39,9 +40,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
 /**
  * More.
  *
- * Settings groups only; the sign-out action is separated at the bottom so it cannot be hit while
- * reaching for a preference. The design's "list + detail" Expanded variant is served by the ordinary
- * pushed pages, which keeps one implementation of each settings page instead of two.
+ * Expanded layouts keep this list next to the selected settings page.
  *
  * Switch login and sign-out are separate actions below the settings. Sign-out retains its destructive
  * styling and confirmation; switching explicitly returns to the ordinary login picker.
@@ -51,6 +50,7 @@ fun MoreScreen(
     onOpenRoute: (String) -> Unit,
     onSignOut: () -> Unit,
     onSwitchLogin: () -> Unit,
+    selectedRoute: String? = null,
     modifier: Modifier = Modifier,
 ) {
     var confirmSignOut by remember { mutableStateOf(false) }
@@ -62,50 +62,11 @@ fun MoreScreen(
         ScreenHeader(title = stringResource(R.string.nav_more),
             subtitle = appContainer().activeSession?.let { "${it.userName} · ${it.workspaceName}" })
 
-        SectionGroup {
-            SettingsRow(icon = DesktopIcons.applications, titleRes = R.string.mobile_apps_title,
-                subtitleRes = R.string.mobile_apps_subtitle) { onOpenRoute(Routes.MORE_APPLICATIONS) }
-            SettingsRow(icon = DesktopIcons.help, titleRes = R.string.help_title,
-                subtitleRes = R.string.help_subtitle) { onOpenRoute(Routes.MORE_HELP) }
-
-            SettingsRow(icon = DesktopIcons.hostSettings, titleRes = R.string.host_settings_title,
-                subtitleRes = R.string.host_settings_subtitle) { onOpenRoute(Routes.MORE_HOST_SETTINGS) }
-
-            if (ServerCapabilities.DOCKER in appContainer().capabilities) {
-                SettingsRow(icon = DesktopIcons.outboundProxy, titleRes = R.string.proxy_title,
-                    subtitleRes = R.string.proxy_subtitle) { onOpenRoute(Routes.MORE_NETWORK) }
-            }
-            SettingsRow(
-                icon = DesktopIcons.credentials,
-                titleRes = R.string.more_account_security,
-                subtitleRes = R.string.more_account_security_subtitle,
-            ) { onOpenRoute(Routes.MORE_ACCOUNT_SECURITY) }
-            SettingsRow(
-                icon = DesktopIcons.connections,
-                titleRes = R.string.more_connections,
-                subtitleRes = R.string.more_connections_subtitle,
-            ) { onOpenRoute(Routes.MORE_CONNECTIONS) }
-            SettingsRow(
-                icon = DesktopIcons.host,
-                titleRes = R.string.more_server_information,
-                subtitleRes = R.string.more_server_information_subtitle,
-            ) { onOpenRoute(Routes.MORE_SERVER_INFORMATION) }
-            SettingsRow(
-                icon = DesktopIcons.appearance,
-                titleRes = R.string.more_appearance,
-                subtitleRes = R.string.more_appearance_subtitle,
-            ) { onOpenRoute(Routes.MORE_APPEARANCE) }
-            SettingsRow(
-                icon = DesktopIcons.diagnostics,
-                titleRes = R.string.more_diagnostics,
-                subtitleRes = R.string.more_diagnostics_subtitle,
-            ) { onOpenRoute(Routes.MORE_DIAGNOSTICS) }
-            SettingsRow(
-                icon = DesktopIcons.about,
-                titleRes = R.string.more_about,
-                subtitleRes = R.string.more_about_subtitle,
-            ) { onOpenRoute(Routes.MORE_ABOUT) }
-        }
+        SettingsGroups(
+            selectedRoute = selectedRoute,
+            showProxy = ServerCapabilities.DOCKER in appContainer().capabilities,
+            onOpenRoute = onOpenRoute,
+        )
 
         OutlinedButton(onClick = onSwitchLogin, modifier = Modifier.fillMaxWidth()) {
             DesktopIcon(icon = DesktopIcons.connections, size = 18.dp)
@@ -140,12 +101,48 @@ fun MoreScreen(
 }
 
 @Composable
-private fun SettingsRow(@DrawableRes icon: Int, titleRes: Int, subtitleRes: Int, onOpen: () -> Unit) {
-    ListRow(
-        title = stringResource(titleRes),
-        subtitle = stringResource(subtitleRes),
-        leading = { IconBadge(icon = icon) },
-        trailing = { DesktopIcon(icon = DesktopIcons.disclosure, size = 20.dp) },
-        onClick = onOpen,
-    )
+internal fun SettingsGroups(
+    selectedRoute: String?,
+    showProxy: Boolean,
+    onOpenRoute: (String) -> Unit,
+) {
+    val selected = if (selectedRoute == Routes.MORE_SERVER_HTTPS) Routes.MORE_HOST_SETTINGS else selectedRoute
+
+    @Composable
+    fun SettingsEntry(route: String, @DrawableRes icon: Int, title: Int, subtitle: Int? = null) {
+        ListRow(
+            title = stringResource(title),
+            subtitle = subtitle?.let { stringResource(it) },
+            leading = { IconBadge(icon = icon) },
+            trailing = { DesktopIcon(icon = DesktopIcons.disclosure, size = 20.dp) },
+            selected = selected == route,
+            onClick = { onOpenRoute(route) },
+        )
+    }
+
+    Column {
+        SectionLabel(stringResource(R.string.more_group_personal))
+        SectionGroup {
+            SettingsEntry(Routes.MORE_ACCOUNT_SECURITY, DesktopIcons.credentials, R.string.more_account_security, R.string.more_account_security_subtitle)
+            SettingsEntry(Routes.MORE_CONNECTIONS, DesktopIcons.connections, R.string.more_connections, R.string.more_connections_subtitle)
+            SettingsEntry(Routes.MORE_APPEARANCE, DesktopIcons.appearance, R.string.more_appearance)
+        }
+    }
+    Column {
+        SectionLabel(stringResource(R.string.more_group_server))
+        SectionGroup {
+            SettingsEntry(Routes.MORE_SERVER_INFORMATION, DesktopIcons.host, R.string.more_server_information)
+            SettingsEntry(Routes.MORE_HOST_SETTINGS, DesktopIcons.hostSettings, R.string.host_settings_title, R.string.host_settings_subtitle)
+            if (showProxy) SettingsEntry(Routes.MORE_NETWORK, DesktopIcons.outboundProxy, R.string.proxy_title, R.string.proxy_subtitle)
+            SettingsEntry(Routes.MORE_DIAGNOSTICS, DesktopIcons.diagnostics, R.string.more_diagnostics, R.string.more_diagnostics_subtitle)
+        }
+    }
+    Column {
+        SectionLabel(stringResource(R.string.more_group_support))
+        SectionGroup {
+            SettingsEntry(Routes.MORE_APPLICATIONS, DesktopIcons.applications, R.string.mobile_apps_title, R.string.mobile_apps_subtitle)
+            SettingsEntry(Routes.MORE_HELP, DesktopIcons.help, R.string.help_title)
+            SettingsEntry(Routes.MORE_ABOUT, DesktopIcons.about, R.string.more_about, R.string.more_about_subtitle)
+        }
+    }
 }

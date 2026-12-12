@@ -40,7 +40,6 @@
     <string name="help_recovery_body">操作结果记录丢失不代表失败。再次提交前先查询原操作或恢复记录；刷新只读取事实，不重复变更。Server 任务按各自取消规则继续运行。SSH 转发可从通知停止，进程退出后不会自动重启。</string>
     <string name="help_recovery_title">中断或结果不确定的操作</string>
     <string name="help_sign_in">登录后查看服务器支持的任务。</string>
-    <string name="help_subtitle">连接、管理任务与恢复</string>
     <string name="help_tasks_body">入口按当前服务器能力显示。打开页面不执行服务器变更；写入动作需单独确认与授权。</string>
     <string name="help_tasks_title">管理功能</string>
     <string name="help_terminal">打开明确的服务器终端会话。离页或后台停止观察，会话生命周期由显式动作控制。</string>
@@ -90,6 +89,9 @@
     <string name="mobile_apps_remote_note">请在相应原生管理页面操作容器、修订与运行时安装。Android 应用权限不授予服务器管理员权限。</string>
     <string name="mobile_apps_subtitle">客户端版本、Android 权限与原生任务</string>
     <string name="mobile_apps_title">应用</string>
+    <string name="more_group_personal">个人设置</string>
+    <string name="more_group_server">当前服务器</string>
+    <string name="more_group_support">应用与支持</string>
     <string name="more_about">关于</string>
     <string name="more_about_subtitle">版本与开源许可</string>
     <string name="more_account_security">账户与安全</string>
@@ -103,7 +105,6 @@
     <string name="more_select_section">请在左侧选择一个分组。</string>
     <!-- Server information -->
     <string name="more_server_information">服务器信息</string>
-    <string name="more_server_information_subtitle">服务器基本信息与功能支持</string>
     <string name="more_sign_out">退出登录</string>
     <string name="more_sign_out_message">退出此服务器的登录？已保存的连接及其密码会保留在本机。</string>
     <string name="more_switch_login">切换登录</string>
