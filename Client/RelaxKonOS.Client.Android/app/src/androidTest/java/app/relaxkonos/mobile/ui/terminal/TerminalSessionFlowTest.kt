@@ -90,7 +90,29 @@ class TerminalSessionFlowTest {
         confirm.assertDoesNotExist()
         menu(); others.assertIsNotEnabled()
         rule.runOnIdle { state.value = initial.copy(sessionId = null) }
+        menu()
         others.assertDoesNotExist()
+    }
+
+    @Test fun sessionMenuDismissesAcrossReconnectAndNewMenuCreatesOnce() {
+        val state = mutableStateOf(initial)
+        val actions = mutableListOf<String?>()
+        rule.setContent {
+            MaterialTheme { Box(Modifier.size(360.dp, 600.dp)) {
+                ServerTerminalContent(owner, state.value, {}, { actions.add(it) }, { true }, { _, _ -> },
+                    {}, {}, imeInsets = WindowInsets(0))
+            } }
+        }
+        val menu = rule.onNodeWithContentDescription(label(R.string.terminal_session_actions))
+        val create = rule.onNodeWithText(label(R.string.terminal_new))
+        menu.performClick()
+        create.assertIsEnabled()
+        rule.runOnIdle { state.value = initial.copy(connectionGeneration = 1) }
+        create.assertDoesNotExist()
+        rule.runOnIdle { assertTrue(actions.isEmpty()) }
+        menu.performClick()
+        create.performClick()
+        rule.runOnIdle { assertEquals(listOf<String?>(null), actions) }
     }
 
     @Test fun closeOthersKeepsReviewedTargetsAcrossSelectionChangeAndBackCancels() {

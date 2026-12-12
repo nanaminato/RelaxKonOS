@@ -109,20 +109,21 @@ fun ServerTerminalScreen(owner: SessionState.Active, modifier: Modifier = Modifi
     val model: ServerTerminalViewModel = viewModel()
     val state by model.state.collectAsStateWithLifecycle()
     val inputSessionId = state.sessionId
-    val inputGeneration = state.connectionGeneration
+    val generation = state.connectionGeneration
     var chrome by rememberSaveable { mutableStateOf(TerminalChrome.Compact) }
     var inputCollapsed by rememberSaveable { mutableStateOf(false) }
     LifecycleStartEffect(owner) {
         model.connect(owner)
         onStopOrDispose { model.detach() }
     }
-        ServerTerminalContent(owner, state, { model.connect(owner) }, model::attach, { model.send(inputSessionId, inputGeneration, it) },
-            model::resize, { model.close(it, inputGeneration) }, { model.closeSessions(it, inputGeneration) }, modifier,
-            presentation = model.presentation, onClearOutput = model::clearOutput,
-            onReadSettings = { model.readSettings(owner) }, onSaveSettings = { model.saveSettings(owner, it) },
-            terminalType = appContainer().appearance.terminalType,
-            chrome = chrome, onChromeChange = { chrome = it },
-            inputCollapsed = inputCollapsed, onInputCollapsedChange = { inputCollapsed = it })
+    ServerTerminalContent(owner, state, { model.connect(owner) }, { model.attach(it, generation) },
+        { model.send(inputSessionId, generation, it) }, model::resize,
+        { model.close(it, generation) }, { model.closeSessions(it, generation) }, modifier,
+        presentation = model.presentation, onClearOutput = model::clearOutput,
+        onReadSettings = { model.readSettings(owner) }, onSaveSettings = { model.saveSettings(owner, it) },
+        terminalType = appContainer().appearance.terminalType,
+        chrome = chrome, onChromeChange = { chrome = it },
+        inputCollapsed = inputCollapsed, onInputCollapsedChange = { inputCollapsed = it })
 }
 
 @Composable
@@ -189,7 +190,7 @@ internal fun ServerTerminalContent(
         if (terminalType == TerminalType.Native) matches.forEachIndexed { index, match -> addStyle(searchSpan(index), match.start, match.end) }
     } }
     fun fontChange(delta: Int) { presentation.localFontSize = (fontSize + delta).coerceIn(8.0, 40.0) }
-    var menuOpen by remember(owner) { mutableStateOf(false) }
+    var menuOpen by remember(owner, state.connected, state.connectionGeneration) { mutableStateOf(false) }
     var closeReview by remember(owner, state.connected, state.connectionGeneration) { mutableStateOf<Pair<List<String>, String>?>(null) }
     val scroll = rememberScrollState()
     val outputHorizontal = rememberScrollState()

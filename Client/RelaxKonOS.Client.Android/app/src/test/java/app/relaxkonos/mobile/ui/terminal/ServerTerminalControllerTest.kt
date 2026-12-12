@@ -111,7 +111,7 @@ class ServerTerminalControllerTest {
         connection.output(vt.toByteArray()); runCurrent()
         assertEquals("中>", h.controller.state.value.output)
         assertEquals("prompt first" + vt, h.controller.state.value.rawOutput)
-        h.controller.attach("second"); runCurrent()
+        h.controller.attach("second", h.controller.state.value.connectionGeneration); runCurrent()
         assertEquals("prompt second", h.controller.state.value.output)
         assertEquals("prompt second", h.controller.state.value.rawOutput)
         assertEquals(1, h.connections.size)
@@ -143,7 +143,7 @@ class ServerTerminalControllerTest {
         assertTrue(h.controller.state.value.connected)
         assertFalse(h.controller.state.value.canInput)
         assertTrue(h.connections.single().attached.isEmpty())
-        h.controller.attach(null); runCurrent()
+        h.controller.attach(null, h.controller.state.value.connectionGeneration); runCurrent()
         assertEquals("new", h.controller.state.value.sessionId)
     }
 
@@ -241,7 +241,7 @@ class ServerTerminalControllerTest {
         val h = harness()
         h.controller.connect(h.owner); runCurrent()
         h.controller.resize(48, 7); runCurrent()
-        h.controller.attach("second"); runCurrent()
+        h.controller.attach("second", h.controller.state.value.connectionGeneration); runCurrent()
         advanceTimeBy(400); runCurrent()
         val connection = h.connections.single()
         assertEquals(listOf(80 to 24, 48 to 7), connection.attachedSizes)
@@ -312,7 +312,7 @@ class ServerTerminalControllerTest {
     @Test fun `disconnect restores selected session and does not replay command input`() = runTest {
         val h = harness()
         h.controller.connect(h.owner); runCurrent()
-        h.controller.attach("second"); runCurrent()
+        h.controller.attach("second", h.controller.state.value.connectionGeneration); runCurrent()
         assertTrue(h.controller.send("second", h.controller.state.value.connectionGeneration, "echo hello\r")); runCurrent()
         val previousGeneration = h.controller.state.value.connectionGeneration
         h.connections.first().closed(); runCurrent()
@@ -327,7 +327,7 @@ class ServerTerminalControllerTest {
     @Test fun `stale UI input cannot reach a newly selected session`() = runTest {
         val h = harness()
         h.controller.connect(h.owner); runCurrent()
-        h.controller.attach("second"); runCurrent()
+        h.controller.attach("second", h.controller.state.value.connectionGeneration); runCurrent()
         assertFalse(h.controller.send("first", h.controller.state.value.connectionGeneration, "stale command\r"))
         assertFalse(h.controller.send(null, h.controller.state.value.connectionGeneration, "unbound command\r"))
         assertTrue(h.controller.send("second", h.controller.state.value.connectionGeneration, "current command\r")); runCurrent()
@@ -374,7 +374,7 @@ class ServerTerminalControllerTest {
         assertTrue(h.controller.state.value.connected)
         assertEquals(0, h.controller.state.value.exitCode)
         assertFalse(h.controller.send("first", h.controller.state.value.connectionGeneration, "dangerous\r"))
-        h.controller.attach("second"); runCurrent()
+        h.controller.attach("second", h.controller.state.value.connectionGeneration); runCurrent()
         assertTrue(h.controller.state.value.canInput)
     }
 
@@ -383,8 +383,8 @@ class ServerTerminalControllerTest {
         h.controller.connect(h.owner); runCurrent()
         val gate = CompletableDeferred<Unit>()
         h.connections.single().attachGate = gate
-        h.controller.attach(null); runCurrent()
-        h.controller.attach(null)
+        h.controller.attach(null, h.controller.state.value.connectionGeneration); runCurrent()
+        h.controller.attach(null, h.controller.state.value.connectionGeneration)
         assertFalse(h.controller.send("first", h.controller.state.value.connectionGeneration, "wrong session\r"))
         assertTrue(h.controller.state.value.busy)
         gate.complete(Unit); runCurrent()
@@ -398,7 +398,7 @@ class ServerTerminalControllerTest {
         val gate = CompletableDeferred<Unit>()
         h.connections.single().inputGate = gate
         assertTrue(h.controller.send("first", h.controller.state.value.connectionGeneration, "old shell command\r")); runCurrent()
-        h.controller.attach("second"); runCurrent()
+        h.controller.attach("second", h.controller.state.value.connectionGeneration); runCurrent()
         assertEquals(listOf("first"), h.connections.single().attached)
         assertTrue(h.controller.state.value.busy)
         gate.complete(Unit); runCurrent()
@@ -409,7 +409,7 @@ class ServerTerminalControllerTest {
     @Test fun `returning from background reattaches the selected session`() = runTest {
         val h = harness()
         h.controller.connect(h.owner); runCurrent()
-        h.controller.attach("second"); runCurrent()
+        h.controller.attach("second", h.controller.state.value.connectionGeneration); runCurrent()
         h.controller.detach(); runCurrent()
         assertFalse(h.controller.state.value.connected)
         h.controller.connect(h.owner); runCurrent()
@@ -431,7 +431,7 @@ class ServerTerminalControllerTest {
         h.controller.connect(h.owner); runCurrent()
         val old = h.connections.single()
         old.attachGate = CompletableDeferred()
-        h.controller.attach("second"); runCurrent()
+        h.controller.attach("second", h.controller.state.value.connectionGeneration); runCurrent()
         h.controller.detach(); runCurrent()
         old.output("stale".toByteArray()); old.exited(9); old.closed(); runCurrent()
         assertFalse(h.controller.state.value.connected)
@@ -451,6 +451,24 @@ class ServerTerminalControllerTest {
         assertTrue(h.auth.state.value is SessionState.Active)
         h.controller.connect(h.owner); runCurrent()
         assertEquals(5, h.connections.size)
+        h.controller.detach(); runCurrent()
+    }
+
+    @Test fun `stale switch and new session callbacks cannot attach after reconnect`() = runTest {
+        val h = harness()
+        h.controller.connect(h.owner); runCurrent()
+        val old = h.controller.state.value.connectionGeneration
+        h.connections.single().closed(); runCurrent()
+        val current = h.controller.state.value.connectionGeneration
+        assertNotEquals(old, current)
+        h.controller.attach("second", old)
+        h.controller.attach(null, old)
+        assertFalse(h.controller.state.value.busy)
+        runCurrent()
+        assertEquals(listOf("first"), h.connections.last().attached)
+        h.controller.attach("second", current); runCurrent()
+        h.controller.attach(null, current); runCurrent()
+        assertEquals(listOf("first", "second", null), h.connections.last().attached)
         h.controller.detach(); runCurrent()
     }
 
@@ -483,7 +501,7 @@ class ServerTerminalControllerTest {
         assertEquals(1, connection.attached.size); h.controller.detach(); runCurrent()
     }
     @Test fun `explicit owner reset discards transcript and selected session without killing remote PTY`() = runTest {
-        val h = harness(); h.controller.connect(h.owner); runCurrent(); h.controller.attach("second"); runCurrent()
+        val h = harness(); h.controller.connect(h.owner); runCurrent(); h.controller.attach("second", h.controller.state.value.connectionGeneration); runCurrent()
         h.controller.resetOwner(); runCurrent()
         assertEquals(ServerTerminalState(), h.controller.state.value); assertEquals(1, h.connections.first().stops)
         assertEquals(2, h.connections.first().listed.size)

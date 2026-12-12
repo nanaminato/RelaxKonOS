@@ -204,7 +204,7 @@ internal class ServerTerminalController(
         }
     }
 
-    fun attach(id: String?) = operate(generation) { connection, current ->
+    fun attach(id: String?, expectedGeneration: Int) = operate(expectedGeneration) { connection, current ->
         val sessions = connection.sessions().filterNot { it.hasExited }
         if (current != generation) return@operate
         if (id != null && sessions.none { it.sessionId == id }) {
