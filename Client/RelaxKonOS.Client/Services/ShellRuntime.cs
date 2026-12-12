@@ -532,12 +532,13 @@ public sealed class DesktopShellOverlayService : IShellOverlayService
                 return await save();
             }
         }
-        vm.ShowDesktopPropertiesAsync = properties => Dialog<bool>(vm, LocalizedText.Get("explorer.properties"), new Size(720, 620), done => new FilePropertiesDialogView
-        { DataContext = new FilePropertiesDialogViewModel(properties,
-            (mode, recursive) => SaveMetadataAsync(properties.Path, () => vm.SetDesktopUnixPermissionsAsync(properties.Path, mode, recursive)),
-            () => done(true),
-            App.Services.GetRequiredService<IAuthSession>().CurrentServer?.Host?.Mode == ServerMode.System
-                ? (owner, group, recursive) => SaveMetadataAsync(properties.Path, () => metadataClient.SetUnixOwnershipAsync(properties.Path, owner, group, recursive)) : null) });
+        vm.ShowDesktopPropertiesAsync = properties => vm.WindowManager.ShowShellDialogAsync<bool>(LocalizedText.Get("explorer.properties"),
+            dialog => FilePropertiesDialogView.Create(dialog, new FilePropertiesDialogViewModel(properties,
+                (mode, recursive) => SaveMetadataAsync(properties.Path, () => vm.SetDesktopUnixPermissionsAsync(properties.Path, mode, recursive)),
+                dialog.Cancel,
+                App.Services.GetRequiredService<IAuthSession>().CurrentServer?.Host?.Mode == ServerMode.System
+                    ? (owner, group, recursive) => SaveMetadataAsync(properties.Path, () => metadataClient.SetUnixOwnershipAsync(properties.Path, owner, group, recursive))
+                    : null)), new Size(720, 620));
         vm.ShowDesktopPasteErrorAsync = async message => await Dialog<bool>(vm, LocalizedText.Get("explorer.paste"), new Size(460, 210), done =>
         {
             var button = new Button { Content = LocalizedText.Get("common.ok"), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };

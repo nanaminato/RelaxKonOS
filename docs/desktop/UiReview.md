@@ -580,7 +580,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-038 [ConfirmDialogView](../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/ConfirmDialogView.axaml) | 确认、取消、消息关闭 | 长消息独立滚动，默认聚焦取消。资源管理器纯提示仅显示关闭。 | 已验三语 320 × 180、长消息、键盘选择、安装向导、记事本与 Docker 草稿。 |
-| UI-039 [FilePropertiesDialogView](../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/FilePropertiesDialogView.axaml) | ScrollViewer；TextBox；入口：SavePermissionsCommand、CloseCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-039 [FilePropertiesDialogView](../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/FilePropertiesDialogView.axaml) | 权限、所有者和组、关闭 | 两组草稿独立，保存中锁定，关闭检查放弃，递归选项成功后重置。 | 已验桌面与资源管理器关闭保护、失败重试、无变化不提交及交叉保存。远程授权与递归写入待验收。 |
 | UI-040 [OpenWithDialogView](../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/OpenWithDialogView.axaml) | 应用选择、打开与默认关联 | 初始聚焦列表，支持 Enter、双击。提示显示扩展名，无扩展名时隐藏并禁止默认关联。 | 已验三语 320 × 260、长名称、方向键与双击各提交一次、无扩展名与空选择。真实应用启动与关联持久化待验收。 |
 | UI-041 [TextInputDialogView](../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/TextInputDialogView.axaml) | 新建文件夹、压缩、移动与桌面重命名 | 默认选中输入，空白禁用提交。文件夹按远端路径规则校验，压缩名称校验失败原位修改。 | 已验三语 320 × 180、Enter 提交及修正、Windows/POSIX 名称、切换目录中止创建。 |
 | UI-042 [ExplorerMainView](../../Applications/RelaxKonOS.App.Explorer/ExplorerMainView.axaml) | DataGrid；TreeView；ScrollViewer；TextBox；ContextMenu；入口：GoBackCommand、GoForwardCommand、GoUpCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证窄窗筛选标记、一键清除、标签隔离与多宽度布局。刷新和身份切换待验收 |

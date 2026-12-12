@@ -14,6 +14,8 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
     private bool _initializingPermissions;
     private bool _synchronizingPermissionOctalInput;
     private int _specialPermissionBits;
+    private bool _keepOwnershipDraft;
+    private bool _keepPermissionDraft;
 
     public FilePropertiesDialogViewModel(
         FilePropertiesDto properties,
@@ -37,16 +39,32 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
     public bool HasUnixOwnership => Properties.UnixOwnerId is not null;
     public bool CanEditOwnership => HasUnixOwnership && _saveUnixOwnership is not null && !IsSavingOwnership && !IsSavingPermissions;
 
-    [RelayCommand]
+    public bool IsBusy => IsSavingPermissions || IsSavingOwnership;
+    public bool HasChanges => PermissionsChanged || OwnershipChanged;
+    private bool PermissionsChanged => CanEditPermissions &&
+        (HasPermissionOctalError || CurrentUnixMode != Properties.UnixMode || IsDirectory && RecursivePermissions);
+    private bool OwnershipChanged => HasUnixOwnership && _saveUnixOwnership is not null &&
+        (OwnershipOwner.Trim() != OwnerId || OwnershipGroup.Trim() != GroupId || IsDirectory && RecursiveOwnership);
+    private string OwnerId => Properties.UnixOwnerId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+    private string GroupId => Properties.UnixGroupId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+    private bool CanSaveOwnership() => CanEditOwnership && OwnershipChanged;
+
+    [RelayCommand(CanExecute = nameof(CanSaveOwnership))]
     private async Task SaveOwnershipAsync()
     {
-        if (_saveUnixOwnership is null || IsSavingOwnership || IsSavingPermissions) return;
+        if (_saveUnixOwnership is null || !CanSaveOwnership()) return;
         if (string.IsNullOrWhiteSpace(OwnershipOwner) || string.IsNullOrWhiteSpace(OwnershipGroup))
         { OwnershipStatus = LocalizedText.Get("explorer.ownership.required"); return; }
         IsSavingOwnership = true;
+        OwnershipStatus = LocalizedText.Get("explorer.permissions.saving");
         try
         {
-            Properties = await _saveUnixOwnership(OwnershipOwner.Trim(), OwnershipGroup.Trim(), IsDirectory && RecursiveOwnership);
+            var result = await _saveUnixOwnership(OwnershipOwner.Trim(), OwnershipGroup.Trim(), IsDirectory && RecursiveOwnership);
+            _keepPermissionDraft = PermissionsChanged;
+            try { Properties = result; }
+            finally { _keepPermissionDraft = false; }
+            InitializeOwnership();
+            RecursiveOwnership = false;
             OwnershipStatus = LocalizedText.Get("explorer.ownership.saved");
         }
         catch (OperationCanceledException) { OwnershipStatus = LocalizedText.Get("explorer.status.elevation_required"); }
@@ -66,7 +84,7 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
     [ObservableProperty] private bool _isSavingPermissions;
     [ObservableProperty] private string _permissionOctalInput = string.Empty;
     [ObservableProperty] private string? _permissionOctalError;
-    [ObservableProperty] private string _permissionStatus = LocalizedText.Get("explorer.permissions.select_then_save");
+    [ObservableProperty] private string _permissionStatus = string.Empty;
 
     public string SizeText => Properties.Size is { } size ? LocalizedText.Format("explorer.properties.size_bytes", size) : "—";
     public bool CanEditPermissions => Properties.UnixMode is not null && _saveUnixPermissions is not null;
@@ -79,15 +97,49 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
         OnPropertyChanged(nameof(IsDirectory));
         OnPropertyChanged(nameof(CanEditOwnership));
         OnPropertyChanged(nameof(HasUnixOwnership));
-        OwnershipOwner = value.UnixOwnerId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
-        OwnershipGroup = value.UnixGroupId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
-        InitializePermissions();
+        if (!_keepOwnershipDraft) InitializeOwnership();
+        if (!_keepPermissionDraft) InitializePermissions();
+        NotifyEditors();
     }
 
-    partial void OnIsSavingPermissionsChanged(bool value)
+    private void InitializeOwnership()
     {
-        SavePermissionsCommand.NotifyCanExecuteChanged();
+        OwnershipOwner = OwnerId;
+        OwnershipGroup = GroupId;
+    }
+
+    partial void OnOwnershipOwnerChanged(string value) => OwnershipEdited();
+    partial void OnOwnershipGroupChanged(string value) => OwnershipEdited();
+    partial void OnRecursiveOwnershipChanged(bool value) => OwnershipEdited();
+
+    private void OwnershipEdited()
+    {
+        OwnershipStatus = string.Empty;
+        SaveOwnershipCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(HasChanges));
+    }
+
+    partial void OnIsSavingPermissionsChanged(bool value) => NotifyEditors();
+    partial void OnIsSavingOwnershipChanged(bool value) => NotifyEditors();
+
+    private void NotifyEditors()
+    {
+        OnPropertyChanged(nameof(IsBusy));
+        OnPropertyChanged(nameof(HasChanges));
         OnPropertyChanged(nameof(CanEditOwnership));
+        SaveOwnershipCommand.NotifyCanExecuteChanged();
+        SavePermissionsCommand.NotifyCanExecuteChanged();
+        CloseCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnRecursivePermissionsChanged(bool value) => PermissionEdited();
+
+    private void PermissionEdited()
+    {
+        PermissionStatus = PermissionsChanged && HasValidPermissionOctal
+            ? LocalizedText.Get("explorer.permissions.unsaved_changes") : string.Empty;
+        OnPropertyChanged(nameof(HasChanges));
+        SavePermissionsCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnPermissionOctalInputChanged(string value)
@@ -98,7 +150,7 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
         if (!TryParseUnixMode(value, out var mode))
         {
             PermissionOctalError = LocalizedText.Get("explorer.permissions.invalid_octal");
-            SavePermissionsCommand.NotifyCanExecuteChanged();
+            PermissionEdited();
             return;
         }
 
@@ -106,8 +158,7 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
         ApplyUnixMode(mode);
         _initializingPermissions = false;
         PermissionOctalError = null;
-        PermissionStatus = LocalizedText.Get("explorer.permissions.unsaved_changes");
-        SavePermissionsCommand.NotifyCanExecuteChanged();
+        PermissionEdited();
     }
 
     partial void OnPermissionOctalErrorChanged(string? value)
@@ -130,14 +181,18 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanSavePermissions))]
     private async Task SavePermissionsAsync()
     {
-        if (_saveUnixPermissions is null)
+        if (_saveUnixPermissions is null || !CanSavePermissions())
             return;
 
         IsSavingPermissions = true;
         PermissionStatus = LocalizedText.Get("explorer.permissions.saving");
         try
         {
-            Properties = await _saveUnixPermissions(CurrentUnixMode, IsDirectory && RecursivePermissions);
+            var result = await _saveUnixPermissions(CurrentUnixMode, IsDirectory && RecursivePermissions);
+            _keepOwnershipDraft = OwnershipChanged;
+            try { Properties = result; }
+            finally { _keepOwnershipDraft = false; }
+            RecursivePermissions = false;
             PermissionStatus = LocalizedText.Format("explorer.permissions.saved", PermissionOctalInput);
         }
         catch (OperationCanceledException)
@@ -154,16 +209,14 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
-    private void Close() => _close();
-
-    private bool CanSavePermissions() => CanEditPermissions && HasValidPermissionOctal && !IsSavingPermissions && !IsSavingOwnership;
-
-    partial void OnIsSavingOwnershipChanged(bool value)
+    [RelayCommand(CanExecute = nameof(CanClose))]
+    private void Close()
     {
-        SavePermissionsCommand.NotifyCanExecuteChanged();
-        OnPropertyChanged(nameof(CanEditOwnership));
+        if (CanClose()) _close();
     }
+
+    private bool CanClose() => !IsBusy;
+    private bool CanSavePermissions() => PermissionsChanged && HasValidPermissionOctal && !IsBusy;
 
     private void InitializePermissions()
     {
@@ -181,8 +234,9 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
         if (_initializingPermissions)
             return;
 
+        PermissionOctalError = null;
         SynchronizePermissionOctalInput();
-        PermissionStatus = LocalizedText.Get("explorer.permissions.unsaved_changes");
+        PermissionEdited();
     }
 
     private void ApplyUnixMode(int mode)

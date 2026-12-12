@@ -624,14 +624,12 @@ internal sealed partial class ExplorerHostWorkspace
             if (owner is null) return;
             var ownershipAvailable = (context.Services.GetService(typeof(IAuthSession)) as IAuthSession)
                 ?.CurrentServer?.Host?.Mode == ServerMode.System;
-            await context.ShowDialogAsync<bool>(owner, LocalizedText.Get("explorer.properties"), dialog => new FilePropertiesDialogView
-            {
-                DataContext = new FilePropertiesDialogViewModel(
+            await context.ShowDialogAsync<bool>(owner, LocalizedText.Get("explorer.properties"), dialog => FilePropertiesDialogView.Create(dialog,
+                new FilePropertiesDialogViewModel(
                     properties,
                     (unixMode, recursive) => vm.SetUnixPermissionsAsync(properties.Path, unixMode, recursive),
-                    () => dialog.Close(true),
-                    ownershipAvailable ? (owner, group, recursive) => vm.SetUnixOwnershipAsync(properties.Path, owner, group, recursive) : null),
-            }, new RelaxKonOS.Core.Primitives.Size(720, 620));
+                    dialog.Cancel,
+                    ownershipAvailable ? (owner, group, recursive) => vm.SetUnixOwnershipAsync(properties.Path, owner, group, recursive) : null)), new RelaxKonOS.Core.Primitives.Size(720, 620));
         };
     }
 

@@ -55,7 +55,7 @@
 
             <Border Grid.Row="2" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" Padding="16"
                     IsVisible="{Binding CanEditPermissions}" Classes="app-panel">
-                <StackPanel Spacing="14">
+                <StackPanel Spacing="14" IsEnabled="{Binding !IsBusy}">
                     <Grid ColumnDefinitions="*,Auto">
                         <StackPanel Spacing="3">
                             <TextBlock Text="{loc:Loc explorer.properties.linux_permissions}" FontSize="15" FontWeight="SemiBold" />

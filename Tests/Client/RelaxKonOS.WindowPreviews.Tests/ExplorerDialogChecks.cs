@@ -6,6 +6,9 @@ using Avalonia.Threading;
 using RelaxKonOS.Client.Apps.Explorer.Dialogs;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Core.Applications;
+using RelaxKonOS.Protocol.Files;
+using RelaxKonOS.WindowManager;
+using WindowManagerService = RelaxKonOS.WindowManager.WindowManager;
 
 internal static class ExplorerDialogChecks
 {
@@ -23,6 +26,7 @@ internal static class ExplorerDialogChecks
                 CheckInput(host);
                 CheckOpenWith(host);
             }
+            CheckPropertyGuards();
             Console.WriteLine("PASS: Explorer shared dialogs in three languages.");
         }
         finally
@@ -121,6 +125,42 @@ internal static class ExplorerDialogChecks
         vm.SelectedApplication = null;
         Check(!vm.OpenCommand.CanExecute(null), "Opening requires a selection.");
         host.Height = 180;
+    }
+
+    private static void CheckPropertyGuards()
+    {
+        var manager = new WindowManagerService();
+        manager.Attach(new Canvas { Width = 1000, Height = 700 });
+        var owner = manager.Create(new WindowCreateOptions(new AppId("test.explorer"), "Files", new TextBlock(),
+            new RelaxKonOS.Core.Primitives.Rect(0, 0, 800, 520)));
+        foreach (var desktop in new[] { false, true })
+        {
+            var entry = new FilePropertiesDto("/file", "file", FileSystemEntryType.File, 42, null, null, null, "0644", "", 420, 0, 0);
+            var write = new TaskCompletionSource<FilePropertiesDto>();
+            Control Create(ModalDialog<bool> dialog) => FilePropertiesDialogView.Create(dialog,
+                new FilePropertiesDialogViewModel(entry, (_, _) => write.Task, dialog.Cancel, null));
+            var result = desktop
+                ? manager.ShowShellDialogAsync<bool>("Properties", Create, new RelaxKonOS.Core.Primitives.Size(720, 620))
+                : manager.ShowDialogAsync<bool>(owner, "Properties", Create);
+            var window = manager.Windows.Last();
+            var vm = (FilePropertiesDialogViewModel)((Control)window.View.Content!).DataContext!;
+            vm.PermissionOctalInput = "600";
+            vm.CloseCommand.Execute(null);
+            var confirmation = (ConfirmDialogViewModel)((Control)manager.Windows.Last().View.Content!).DataContext!;
+            confirmation.NoCommand.Execute(null);
+            Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return manager.Windows.Count == 2; }, 2000) &&
+                vm.PermissionOctalInput == "600" && !result.IsCompleted, "Keep editing retains the permission draft.");
+            var save = vm.SavePermissionsCommand.ExecuteAsync(null);
+            manager.Close(window);
+            Check(!result.IsCompleted && manager.Windows.Count == 2, "Chrome cannot close a pending properties write.");
+            write.SetResult(entry with { UnixMode = 384 });
+            Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return save.IsCompletedSuccessfully; }, 2000),
+                "Permission update completes.");
+            manager.Close(window);
+            Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted && manager.Windows.Count == 1; }, 2000),
+                "Saved properties close without a discard prompt.");
+        }
+        manager.Close(owner);
     }
 
     private static void PressEnter(Window host)
