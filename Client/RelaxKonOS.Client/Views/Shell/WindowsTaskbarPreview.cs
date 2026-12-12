@@ -12,6 +12,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using ShapePath = Avalonia.Controls.Shapes.Path;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RelaxKonOS.Client.Localization;
@@ -188,11 +189,18 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         };
         title.Bind(TextBlock.TextProperty, new Binding(nameof(window.Title)) { Source = window });
         ThemeResources.Bind(title, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        var mark = new ShapePath { Classes = { "caption-glyph" }, IsHitTestVisible = false };
+        ThemeResources.Bind(mark, ShapePath.DataProperty, "WindowCaptionCloseGlyph");
+        ThemeResources.Bind(mark, ShapePath.WidthProperty, "WindowCaptionGlyphSize");
+        ThemeResources.Bind(mark, ShapePath.HeightProperty, "WindowCaptionGlyphSize");
         var close = new Button
         {
-            Content = "×", Width = 30, Height = 30, Padding = new Thickness(0),
+            Classes = { "caption", "close" },
+            // Use caption feedback while keeping the button inside the 30 DIP preview header.
+            Content = mark, MinWidth = 30, MinHeight = 30, Width = 30, Height = 30,
             Command = _vm.CloseTaskbarWindowCommand, CommandParameter = window,
         };
+        mark.Bind(ShapePath.StrokeProperty, close.GetObservable(Button.ForegroundProperty));
         var closeLabel = LocalizedText.Get("shell.overview.close", "Close window");
         close.Bind(AutomationProperties.NameProperty, new Binding(nameof(window.Title))
         {

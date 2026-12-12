@@ -268,6 +268,10 @@ internal static class DesktopShellSwitchChecks
                             throw new Exception("Tab must reach the selected preview's close button.");
                         if (Avalonia.Automation.AutomationProperties.GetName(close)?.Contains(extra.Title) != true)
                             throw new Exception("Accessible close action must identify the target document.");
+                        if (close.Content is not Avalonia.Controls.Shapes.Path { IsHitTestVisible: false, Data: not null } glyph
+                            || glyph.Bounds.Width <= 0 || glyph.Bounds.Height <= 0
+                            || !Equals(glyph.Stroke, close.Foreground) || close.Bounds.Width != 30 || close.Bounds.Height != 30)
+                            throw new Exception("The preview close target must retain its caption mark and hit area.");
                         ResizePreview(340);
                         var closeScroll = close.GetVisualAncestors().OfType<ScrollViewer>().First();
                         var closeLeft = close.TranslatePoint(default, closeScroll)!.Value.X;

@@ -754,6 +754,13 @@ Pump(50);
 var closeButton = panel.GetVisualDescendants().OfType<Button>().Single(button =>
     ReferenceEquals(button.Command, previewState.CloseTaskbarWindowCommand) && ReferenceEquals(button.CommandParameter, disposableWindow));
 var closePoint = closeButton.TranslatePoint(new Point(15, 15), host)!.Value;
+host.MouseMove(closePoint);
+Pump(50);
+Check(closeButton.IsPointerOver && closeButton.Content is Avalonia.Controls.Shapes.Path closeMark
+    && Equals(closeMark.Stroke, closeButton.Foreground)
+    && Equals(closeButton.Foreground, closeButton.FindResource("TextOnDangerBrush"))
+    && Equals(closeButton.Background, closeButton.FindResource("DangerBrush")),
+    "Taskbar preview close follows the caption hover colors.");
 host.MouseDown(closePoint, MouseButton.Left);
 host.MouseUp(closePoint, MouseButton.Left);
 Check(manager.Windows.All(window => window.Info.Id != disposableWindow.Info.Id), "A preview close button closes only its own window.");
