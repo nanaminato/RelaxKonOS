@@ -46,20 +46,24 @@ public partial class ServerCenterViewModel
         var target = SelectedHost;
         var platform = SelectedPlatform;
         var record = SelectedOperation;
-        if (target is null || platform is null || record is null) return;
+        if (target is null || platform is null || record is null || !CanRefreshOperation()) return;
+        var generation = _historyGeneration;
+        bool Current() => generation == _historyGeneration && SelectedOperation?.OperationId == record.OperationId
+            && SelectedHost?.HostId == target.HostId && SelectedPlatform == platform;
 
         IsBusy = true;
         ErrorMessage = string.Empty;
         try
         {
             var tools = await _releaseSource.ResolveToolsAsync(platform.Platform, cancellationToken).ConfigureAwait(true);
+            if (!Current()) return;
             if (tools is null)
             {
                 ErrorMessage = T("server_center.install_script_unavailable", "The bundled installation script is unavailable. Rebuild or reinstall this client.");
                 return;
             }
             var credential = await ResolveCredentialAsync(target, cancellationToken).ConfigureAwait(true);
-            if (credential is null) return;
+            if (credential is null || !Current()) return;
             await using var session = await _connections.ConnectAsync(
                 target.HostId,
                 credential,
@@ -77,31 +81,34 @@ public partial class ServerCenterViewModel
             await _operationJournal.RecordAsync(ServerCenterOperationRecord.From(target.HostId, receipt), cancellationToken)
                 .ConfigureAwait(true);
 
+            if (!Current()) return;
             if (receipt.Snapshot is not null)
                 await ApplySnapshotAsync(target, receipt.Snapshot, cancellationToken).ConfigureAwait(true);
+            if (!Current()) return;
             StatusMessage = T("server_center.operation_refreshed", "The selected operation receipt was refreshed from the host.");
             await ReloadOperationHistoryAsync(target.HostId, cancellationToken).ConfigureAwait(true);
-            SelectedOperation = Operations.FirstOrDefault(item => item.OperationId == record.OperationId);
+            if (!Current()) return;
             OperationDiagnostics = string.IsNullOrWhiteSpace(diagnostics)
                 ? T("server_center.diagnostics_empty", "The host returned no deployment log. This older operation may have no saved diagnostics; retry installation with the updated client.")
                 : diagnostics;
         }
         catch (ServerCenterHostKeyRejectedException rejected)
         {
-            await ApplyHostKeyRejectionAsync(rejected, cancellationToken).ConfigureAwait(true);
+            if (Current()) await ApplyHostKeyRejectionAsync(rejected, cancellationToken).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
-            StatusMessage = string.Empty;
+            if (Current()) StatusMessage = string.Empty;
         }
         catch (Exception)
         {
+            if (!Current()) return;
             ErrorMessage = T("server_center.operation_refresh_failed", "The remote operation receipt could not be refreshed. Check SSH access and try again.");
             OperationDiagnostics = T("server_center.diagnostics_failed", "Could not read the host deployment log. Check SSH access and refresh this operation again.");
         }
         finally
         {
-            SshPassword = string.Empty;
+            if (generation == _historyGeneration) SshPassword = string.Empty;
             IsBusy = false;
         }
     }

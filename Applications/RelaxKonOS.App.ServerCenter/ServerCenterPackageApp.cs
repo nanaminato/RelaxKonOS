@@ -22,8 +22,10 @@ public sealed class ServerCenterPackageApp : IExternalRemoteApplication
         workspace.Open(presentation =>
         {
             var content = new ServerCenterWorkspace(presentation);
-            var window = context.Windows.ShowWindow(presentation.Title, content,
-                new Rect(70, 50, 1120, 760), Manifest.IconGlyph).Window;
+            var host = context.Windows.ShowWindow(presentation.Title, content,
+                new Rect(70, 50, 1120, 760), Manifest.IconGlyph);
+            presentation.History.ConfirmClearHistoryAsync = host.ConfirmAsync;
+            var window = host.Window;
             content.AttachWindowHeader(window);
             return window;
         }, (review, dialog, localize) => new ServerRollbackConfirmationView(review, dialog, localize),

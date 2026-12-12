@@ -132,7 +132,9 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     [ObservableProperty] private string _operationDiagnostics = string.Empty;
     public bool ShowWorkspaceProgress => IsBusy && !InstallationWizardOpen;
     public string OperationDetailsText => SelectedOperation is { } operation
-        ? $"{operation.OperationId}\n{operation.Kind} · {operation.State} · {operation.Phase}\n{operation.ProblemCode}\n{operation.SafeMessage}\n{OperationDiagnostics}"
+        ? string.Join(Environment.NewLine, new[] { $"{operation.StartedAtLocalText} · {operation.Kind} · {operation.State} · {operation.Phase}",
+            operation.SafeMessage, operation.ProblemCode, operation.OperationId.ToString(), OperationDiagnostics }
+            .Where(line => !string.IsNullOrWhiteSpace(line)))
         : string.Empty;
     [ObservableProperty] private string _sshPassword = string.Empty;
     [ObservableProperty] private string _hostKeyFingerprint = string.Empty;
@@ -229,7 +231,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     public string HistoryStateHeader => T("server_center.history.state", "State");
     public string HistoryMessageHeader => T("server_center.history.message", "Message");
     public string HistoryPageTitle => T("server_center.page.history", "Operation history");
-    public string SelectHostHint => T("server_center.select_host_hint", "Select a server and user above.");
+    public string SelectHostHint => T("server_center.select_host_hint", "Select a server in the hosts list.");
     public string HostsLabel => T("server_center.hosts", "Managed hosts");
     public string EmptyHostsText => T("server_center.empty", "No managed hosts have been added on this device.");
     public string AddHostLabel => T("server_center.add_host", "Add host");
@@ -340,7 +342,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     private bool CanUninstall() => CanMaintain();
     private bool CanLoadOperationHistory() => !IsBusy && SelectedHost is not null;
     private bool CanRefreshOperation() => !IsBusy && SelectedHost is not null && SelectedPlatform is not null &&
-                                          SelectedOperation is not null && !HostKeyChanged;
+                                          SelectedOperation?.HostId == SelectedHost.HostId && !HostKeyChanged;
     private bool CanConfirmHostKey() => !IsBusy && SelectedHost is not null && NeedsHostKeyConfirmation && _pendingHostKey is not null;
 
     private async Task<ServerCenterSshCredential?> ResolveCredentialAsync(
@@ -379,9 +381,14 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
         MaintenanceAddFirewallRule = false;
         DeleteServerData = false;
         RemoveSmb = RemoveNginx = RemoveFrp = RemoveMihomo = false;
-        Operations.Clear();
-        SelectedOperation = null;
-        OnPropertyChanged(nameof(HasOperations));
+        if (changedTarget)
+        {
+            _historyGeneration++;
+            HistoryEmpty = false;
+            Operations.Clear();
+            SelectedOperation = null;
+            OnPropertyChanged(nameof(HasOperations));
+        }
         OnPropertyChanged(nameof(DeployText));
         OnPropertyChanged(nameof(HasManagedInstallation));
         OnPropertyChanged(nameof(CanManageFirewall));
@@ -486,11 +493,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
         OperationDiagnostics = string.Empty;
         OnPropertyChanged(nameof(OperationDetailsText));
         RefreshOperationCommand.NotifyCanExecuteChanged();
-        if (value is not null && CanRefreshOperation())
-        {
-            OperationDiagnostics = T("server_center.diagnostics_loading", "Reading deployment log from host…");
-            _ = RefreshOperationCommand.ExecuteAsync(null);
-        }
+        OnPropertyChanged(nameof(HasSelectedOperation));
     }
 
     private async Task ApplySnapshotAsync(
@@ -513,6 +516,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
             target, ServerHostTargetRules.VerifiedStateFrom(snapshot), DateTimeOffset.UtcNow);
         var saved = await _targets.UpsertAsync(verified, cancellationToken).ConfigureAwait(true);
         ReplaceHost(saved);
+        if (SelectedHost?.HostId != target.HostId) return;
         SelectedHost = saved;
         VerifiedStateText = FormatSnapshot(saved.LastVerified!);
     }

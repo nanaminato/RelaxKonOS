@@ -670,7 +670,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-087 [ServerCenterDeploymentPage](../../Client/RelaxKonOS.Client/Apps/ServerCenter/Views/ServerCenterDeploymentPage.axaml) | ScrollViewer；TextBox；入口：RecoverCommand、ProbeHostCommand、OpenInstallationWizardCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
-| UI-088 [ServerCenterHistoryPage](../../Client/RelaxKonOS.Client/Apps/ServerCenter/Views/ServerCenterHistoryPage.axaml) | DataGrid；TextBox；入口：LoadOperationHistoryCommand、RefreshOperationCommand、ClearOperationHistoryCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 结构初查完成，待流程深审与运行验收 |
+| UI-088 [ServerCenterHistoryPage](../../Applications/RelaxKonOS.App.ServerCenter/Views/ServerCenterHistoryPage.axaml) | DataGrid；TextBox；入口：LoadOperationHistoryCommand、RefreshOperationCommand、ClearOperationHistoryCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | Release 安装包验证 300 宽详情、打开读取本地记录、手动远端更新入口、跨主机迟到响应隔离、刷新保留选择、清除确认、空与失败区分。真实 SSH 待验收 |
 | UI-089 [ServerCenterHostsPage](../../Client/RelaxKonOS.Client/Apps/ServerCenter/Views/ServerCenterHostsPage.axaml) | ScrollViewer；TextBox；入口：ConfirmHostKeyCommand、RemoveHostCommand、AddHostCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
 | UI-090 [ServerCenterManagementDialog](../../Client/RelaxKonOS.Client/Apps/ServerCenter/Views/ServerCenterManagementDialog.axaml) | ScrollViewer；TextBox；入口：RepairCommand、UninstallCommand、Close_Click | 忙碌关闭和修改确认已修复；继续目标/事实/未知写入及真实业务 | 关闭保护实际视图 headless 回归通过，完整验收待完成 |
 | UI-091 [ServerCenterWorkspace](../../Applications/RelaxKonOS.App.ServerCenter/Views/ServerCenterWorkspace.axaml) | ContentControl；入口：NavigationButton_Click | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | Release 安装包验证重复启动复用、Alt+左右键导航、返回恢复编辑器与光标、卸载关闭。真实主机待验收 |

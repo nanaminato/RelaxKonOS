@@ -574,6 +574,7 @@ internal static class SettingsWindowChecks
                 var ssh = new SshDesktopSession(null!, settings);
                 var fixtureRoot = Path.Combine(Path.GetTempPath(), "rk-server-center-" + Guid.NewGuid().ToString("N"));
                 var targets = new HostTargetStore(fixtureRoot);
+                CheckHistoryIsolation();
                 var journal = new ServerCenterOperationJournal(fixtureRoot);
                 var target = HostAddressSshFixture.Target;
                 var hostKeys = new SshHostKeyTrustStore(fixtureRoot);
@@ -648,6 +649,72 @@ internal static class SettingsWindowChecks
         }
     }
 
+    private sealed class HistoryFixture : IServerCenterOperationJournal
+    {
+        public Task<IReadOnlyList<ServerCenterOperationRecord>> Records { get; set; } =
+            Task.FromResult<IReadOnlyList<ServerCenterOperationRecord>>([]);
+        public int Clears { get; private set; }
+        public Task<IReadOnlyList<ServerCenterOperationRecord>> LoadAsync(string hostId, CancellationToken cancellationToken = default) => Records;
+        public Task RecordAsync(ServerCenterOperationRecord record, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ServerCenterOperationRecord?> FindAsync(Guid operationId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task ClearCompletedAsync(string hostId, CancellationToken cancellationToken = default)
+        {
+            Clears++;
+            return Task.CompletedTask;
+        }
+    }
+
+    private static void CheckHistoryIsolation()
+    {
+        var journal = new HistoryFixture();
+        var model = new ServerCenterViewModel(null!, null!, null!, null!, null!, null!, journal,
+            new LoginLocalizationService(new LocalLanguageStore()));
+        var target = HostAddressSshFixture.Target;
+        var other = ServerHostTargetRules.Create("other.example", 22, "other", null, DateTimeOffset.UnixEpoch);
+        var now = DateTimeOffset.UtcNow;
+        var finished = new ServerCenterOperationRecord(Guid.NewGuid(), target.HostId, ServerDeploymentKind.Probe,
+            ServerDeploymentState.Succeeded, ServerDeploymentPhase.Completed, 1, null, null, "complete", now, now, now);
+        var pending = finished with { OperationId = Guid.NewGuid(), State = ServerDeploymentState.Running, CompletedAtUtc = null };
+        model.SelectedHost = target;
+        var late = new TaskCompletionSource<IReadOnlyList<ServerCenterOperationRecord>>();
+        journal.Records = late.Task;
+        var load = model.LoadOperationHistoryCommand.ExecuteAsync(null);
+        model.SelectedHost = other;
+        model.SelectedHost = target;
+        late.SetResult([finished]);
+        PumpUntil(() => load.IsCompleted);
+        Check(load.IsCompletedSuccessfully && model.Operations.Count == 0 && !model.HistoryEmpty,
+            "A late history read cannot populate a different host selection, even after returning.");
+        void Run(Task task)
+        {
+            PumpUntil(() => task.IsCompleted);
+            task.GetAwaiter().GetResult();
+        }
+        journal.Records = Task.FromResult<IReadOnlyList<ServerCenterOperationRecord>>([finished, pending]);
+        Run(model.LoadOperationHistoryCommand.ExecuteAsync(null));
+        model.SelectedPlatform = model.Platforms[0];
+        model.SelectedOperation = pending;
+        Check(model.RefreshOperationCommand.ExecutionTask is null && model.OperationDetailsText.Contains(pending.OperationId.ToString()),
+            "Local selection must not initiate SSH.");
+        var fresh = pending with { SafeMessage = "updated" };
+        journal.Records = Task.FromResult<IReadOnlyList<ServerCenterOperationRecord>>([fresh, finished]);
+        Run(model.LoadOperationHistoryCommand.ExecuteAsync(null));
+        Check(ReferenceEquals(model.SelectedOperation, fresh), "Refresh reselects by operation ID, not row index.");
+        model.ConfirmClearHistoryAsync = (_, _, _) => Task.FromResult(false);
+        Run(model.ClearOperationHistoryCommand.ExecuteAsync(null));
+        Check(journal.Clears == 0 && model.Operations.Count == 2, "Cancelled clear must leave the journal untouched.");
+        model.ConfirmClearHistoryAsync = (_, message, _) => Task.FromResult(message.Contains(target.DisplayName));
+        Run(model.ClearOperationHistoryCommand.ExecuteAsync(null));
+        Check(journal.Clears == 1 && model.Operations.Single() == fresh && model.SelectedOperation == fresh &&
+            !model.ClearOperationHistoryCommand.CanExecute(null), "Clearing completed records preserves the unfinished selection.");
+        journal.Records = Task.FromException<IReadOnlyList<ServerCenterOperationRecord>>(new IOException("offline"));
+        Run(model.LoadOperationHistoryCommand.ExecuteAsync(null));
+        Check(model.HasError && !model.HistoryEmpty && model.SelectedOperation == fresh, "A failed reload keeps the last visible record.");
+        journal.Records = Task.FromResult<IReadOnlyList<ServerCenterOperationRecord>>([]);
+        Run(model.LoadOperationHistoryCommand.ExecuteAsync(null));
+        Check(model.HistoryEmpty && !model.HasError && !model.HasSelectedOperation, "Only a successful empty read shows the empty state.");
+    }
+
     public class HostAddressSshFixture : DispatchProxy
     {
         internal static ServerHostTarget Target { get; } = ServerHostTargetRules.Create(
@@ -707,6 +774,16 @@ internal static class SettingsWindowChecks
             Pump();
             Check(model.Host == "fixture.example", "Editing the package hosts page did not update the host draft.");
             hostInput.SelectionStart = hostInput.SelectionEnd = 4;
+            if (target == HostAddressSshFixture.Target)
+            {
+                var now = DateTimeOffset.UtcNow;
+                var seed = journal.RecordAsync(new ServerCenterOperationRecord(Guid.NewGuid(), target.HostId,
+                    ServerDeploymentKind.Probe, ServerDeploymentState.Succeeded, ServerDeploymentPhase.Completed,
+                    1, null, null, "Host available", now, now, now));
+                PumpUntil(() => seed.IsCompleted);
+                seed.GetAwaiter().GetResult();
+                model.SelectedHost = target;
+            }
             var historyButton = workspace.GetLogicalDescendants().OfType<Button>().Single(button => Equals(button.Tag, "history"));
             historyButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Pump();
@@ -715,6 +792,32 @@ internal static class SettingsWindowChecks
             Check(history.GetType().Assembly == workspace.GetType().Assembly
                 && Equals(historyGrid.Columns[0].Header, model.HistoryTimeHeader),
                 "The package must own the history page and bind its localized columns.");
+            if (target == HostAddressSshFixture.Target)
+            {
+                PumpUntil(() => !model.IsBusy);
+                Check(model.Operations.Count == 1, "Opening history loads local records for the selected host.");
+                historyGrid.SelectedIndex = 0;
+                history.Width = 300;
+                history.Height = 540;
+                Pump();
+                Check(!history.FindControl<TextBlock>("SelectHostHint")!.IsVisible && model.HasSelectedOperation && !historyGrid.Columns[0].IsVisible && historyGrid.Columns[2].IsVisible
+                    && model.OperationDetailsText.Contains("Host available"), "Compact history keeps the state and selected message.");
+                var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "server-center");
+                Directory.CreateDirectory(output);
+                using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(300, 540));
+                frame.Render(history);
+                frame.Save(Path.Combine(output, "history-compact.png"), PngBitmapEncoderOptions.Default);
+                history.Width = history.Height = double.NaN;
+                Pump();
+                var clear = model.ClearOperationHistoryCommand.ExecuteAsync(null);
+                PumpUntil(() => windows.Windows.Any(item => item.IsModalDialog));
+                windows.Close(windows.Windows.Single(item => item.IsModalDialog));
+                PumpUntil(() => clear.IsCompleted);
+                Check(clear.IsCompletedSuccessfully && model.Operations.Count == 1, "Closing the actual confirmation preserves the record.");
+                model.SelectedHost = null;
+                model.Host = "fixture.example";
+                hostInput.SelectionStart = hostInput.SelectionEnd = 4;
+            }
             var deploymentButton = workspace.GetLogicalDescendants().OfType<Button>().Single(button => Equals(button.Tag, "deployment"));
             deploymentButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Pump();

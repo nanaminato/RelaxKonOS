@@ -2,38 +2,33 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:RelaxKonOS.AppSDK;assembly=RelaxKonOS.App.SDK"
              x:Class="RelaxKonOS.App.ServerCenter.Views.ServerCenterHistoryPage"
-             x:DataType="vm:IServerCenterHistoryPresentation" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="18" Margin="0,0,12,0">
+             x:DataType="vm:IServerCenterHistoryPresentation" Classes="builtin-app" Background="{DynamicResource AppBackgroundBrush}">
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
         <TextBlock Text="{Binding HistoryPageTitle}" FontSize="21" FontWeight="SemiBold" />
-        <TextBlock Grid.Row="1" Text="{Binding SelectHostHint}" IsVisible="{Binding !SelectedHost}" TextWrapping="Wrap" />
-        <Border Grid.Row="2" Classes="card" Padding="20" IsVisible="{Binding SelectedHost}">
-            <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
-                <StackPanel Spacing="12">
-                <TextBlock Text="{Binding SelectedHost.DisplayName}" FontSize="17" FontWeight="SemiBold" />
-                <TextBox Text="{Binding SshPassword}" PasswordChar="●" PlaceholderText="{Binding DeploymentPasswordHint}" />
-                <WrapPanel ItemSpacing="12">
-                    <ComboBox ItemsSource="{Binding Platforms}" SelectedItem="{Binding SelectedPlatform}"
-                              PlaceholderText="{Binding PlatformLabel}" MinWidth="180">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate><TextBlock Text="{ReflectionBinding DisplayName}" /></DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <Button Command="{Binding LoadOperationHistoryCommand}" Content="{Binding LoadOperationHistoryText}" />
-                    <Button Command="{Binding RefreshOperationCommand}" Content="{Binding RefreshOperationText}" />
-                    <Button Command="{Binding ClearOperationHistoryCommand}" Content="{Binding ClearOperationHistoryText}" />
-                </WrapPanel>
+        <TextBlock x:Name="SelectHostHint" Grid.Row="1" Text="{Binding SelectHostHint}" IsVisible="{Binding !HasSelectedHost}" TextWrapping="Wrap" />
+        <ScrollViewer x:Name="HistoryScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasSelectedHost}">
+            <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10" Margin="0,0,10,8">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="{Binding SelectedHost.DisplayName}" TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold" />
+                    <WrapPanel ItemSpacing="8" LineSpacing="6">
+                        <Button Command="{Binding LoadOperationHistoryCommand}" Content="{Binding LoadOperationHistoryText}" />
+                        <Button Command="{Binding ClearOperationHistoryCommand}" Content="{Binding ClearOperationHistoryText}" />
+                    </WrapPanel>
                 </StackPanel>
-                <DataGrid x:Name="HistoryGrid" Grid.Row="1" ItemsSource="{Binding Operations}" SelectedItem="{Binding SelectedOperation, Mode=TwoWay}"
+                <Grid Grid.Row="1" MinHeight="175">
+                    <TextBlock Text="{Binding HistoryEmptyText}" IsVisible="{Binding HistoryEmpty}" HorizontalAlignment="Center"
+                               VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                <DataGrid x:Name="HistoryGrid" IsVisible="{Binding !HistoryEmpty}" ItemsSource="{Binding Operations}" SelectedItem="{Binding SelectedOperation, Mode=TwoWay}"
                           AutoGenerateColumns="False" IsReadOnly="True"
                           SelectionMode="Single" CanUserSortColumns="True" CanUserResizeColumns="True"
                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" RowHeight="36" Classes="resource-table">
                     <DataGrid.Columns>
                         <DataGridTextColumn Binding="{ReflectionBinding StartedAtLocalText}"
-                                            SortMemberPath="StartedAtUtc" Width="230" MinWidth="160" />
+                                            SortMemberPath="StartedAtUtc" Width="190" MinWidth="160" />
                         <DataGridTextColumn Binding="{ReflectionBinding Kind}"
-                                            SortMemberPath="Kind" Width="120" MinWidth="80" />
+                                            SortMemberPath="Kind" Width="106" MinWidth="80" />
                         <DataGridTextColumn Binding="{ReflectionBinding State}"
-                                            SortMemberPath="State" Width="120" MinWidth="80" />
+                                            SortMemberPath="State" Width="106" MinWidth="80" />
                         <DataGridTemplateColumn SortMemberPath="SafeMessage" Width="*" MinWidth="200">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -44,8 +39,25 @@
                         </DataGridTemplateColumn>
                     </DataGrid.Columns>
                 </DataGrid>
-                <TextBox Grid.Row="2" Text="{Binding OperationDetailsText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="220" MinHeight="70" />
+                </Grid>
+                <Border Grid.Row="2" Classes="card" Padding="12" IsVisible="{Binding HasSelectedOperation}">
+                    <StackPanel Spacing="8">
+                        <TextBox Text="{Binding OperationDetailsText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
+                                 TextWrapping="Wrap" MaxHeight="180" MinHeight="70" AutomationProperties.Name="{Binding HistoryMessageHeader}" />
+                        <WrapPanel ItemSpacing="8" LineSpacing="6">
+                            <ComboBox ItemsSource="{Binding Platforms}" SelectedItem="{Binding SelectedPlatform}"
+                                      PlaceholderText="{Binding HistoryPlatformLabel}" ToolTip.Tip="{Binding HistoryPlatformLabel}" AutomationProperties.Name="{Binding HistoryPlatformLabel}" MinWidth="120">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate><TextBlock Text="{ReflectionBinding DisplayName}" /></DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <TextBox Text="{Binding SshPassword}" PasswordChar="●" PlaceholderText="{Binding SshPasswordLabel}" ToolTip.Tip="{Binding DeploymentPasswordHint}"
+                                     AutomationProperties.Name="{Binding DeploymentPasswordHint}" Width="220"/>
+                            <Button Command="{Binding RefreshOperationCommand}" Content="{Binding RefreshOperationText}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
             </Grid>
-        </Border>
+        </ScrollViewer>
     </Grid>
 </UserControl>

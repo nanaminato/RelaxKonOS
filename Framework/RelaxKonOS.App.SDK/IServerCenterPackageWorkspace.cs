@@ -86,15 +86,21 @@ public interface IServerCenterHistoryPresentation : INotifyPropertyChanged
 {
     string HistoryPageTitle { get; }
     string SelectHostHint { get; }
+    bool HasSelectedHost { get; }
     ServerHostTarget? SelectedHost { get; }
     string SshPassword { get; set; }
     string DeploymentPasswordHint { get; }
     IEnumerable Platforms { get; }
     object? SelectedPlatform { get; set; }
-    string PlatformLabel { get; }
+    string HistoryPlatformLabel { get; }
+    string SshPasswordLabel { get; }
     ICommand LoadOperationHistoryCommand { get; }
     ICommand RefreshOperationCommand { get; }
     ICommand ClearOperationHistoryCommand { get; }
+    Func<string, string, string, Task<bool>>? ConfirmClearHistoryAsync { get; set; }
+    bool HistoryEmpty { get; }
+    string HistoryEmptyText { get; }
+    bool HasSelectedOperation { get; }
     string LoadOperationHistoryText { get; }
     string RefreshOperationText { get; }
     string ClearOperationHistoryText { get; }

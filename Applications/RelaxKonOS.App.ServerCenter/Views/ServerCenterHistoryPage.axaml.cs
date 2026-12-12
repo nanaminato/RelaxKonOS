@@ -10,6 +10,20 @@ public partial class ServerCenterHistoryPage : UserControl
     {
         InitializeComponent();
         DataContext = presentation;
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (presentation.LoadOperationHistoryCommand.CanExecute(null))
+                presentation.LoadOperationHistoryCommand.Execute(null);
+        };
+        HistoryScroll.SizeChanged += (_, e) =>
+        {
+            HistoryGrid.MaxHeight = Math.Max(175, e.NewSize.Height - 100);
+            var narrow = e.NewSize.Width < 560;
+            HistoryGrid.Columns[0].IsVisible = !narrow;
+            HistoryGrid.Columns[3].IsVisible = !narrow;
+            HistoryGrid.Columns[1].Width = narrow ? new DataGridLength(1, DataGridLengthUnitType.Star) : new DataGridLength(106);
+            HistoryGrid.Columns[2].Width = HistoryGrid.Columns[1].Width;
+        };
         BindHeader(0, nameof(IServerCenterHistoryPresentation.HistoryTimeHeader));
         BindHeader(1, nameof(IServerCenterHistoryPresentation.HistoryKindHeader));
         BindHeader(2, nameof(IServerCenterHistoryPresentation.HistoryStateHeader));
