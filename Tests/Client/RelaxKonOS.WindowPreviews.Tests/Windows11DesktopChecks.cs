@@ -121,6 +121,21 @@ internal static class Windows11DesktopChecks
         Check(view.FindControl<Button>("QuickOpenSettings")!.IsFocused, "Shift+Tab wraps to the last quick setting.");
         Tab(false);
         Check(view.FindControl<Button>("QuickDisplaySettings")!.IsFocused, "Tab stays in the quick settings panel.");
+        var quickScroll = view.FindControl<ScrollViewer>("QuickScroll")!;
+        var personalization = view.FindControl<Button>("QuickPersonalization")!;
+        var openSettings = view.FindControl<Button>("QuickOpenSettings")!;
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(personalization.IsFocused, "Down moves to personalization.");
+        Move(Key.End, PhysicalKey.End);
+        Check(openSettings.IsFocused && quickScroll.Offset.Y > 0 &&
+            openSettings.TranslatePoint(default, quickScroll) is { } lastPoint &&
+            lastPoint.Y >= 0 && lastPoint.Y + openSettings.Bounds.Height <= quickScroll.Viewport.Height + 1,
+            "End reveals the complete final quick setting in a short window.");
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(personalization.IsFocused, "Up moves to the previous quick setting.");
+        Move(Key.Home, PhysicalKey.Home);
+        Check(view.FindControl<Button>("QuickDisplaySettings")!.IsFocused && quickScroll.Offset.Y == 0,
+            "Home restores the heading and first quick setting.");
         using var quickFrame = host.CaptureRenderedFrame();
         var outside = new Point(4, 4);
         host.MouseDown(outside, MouseButton.Left); host.MouseUp(outside, MouseButton.Left);
@@ -570,6 +585,11 @@ internal static class Windows11DesktopChecks
         Check(!view.FindControl<Button>("QuickDisplaySettings")!.IsEffectivelyVisible &&
             view.FindControl<Button>("QuickPersonalization")!.IsFocused,
             "Quick settings skips the unavailable display action.");
+        Move(Key.End, PhysicalKey.End);
+        Check(openSettings.IsFocused, "End reaches settings on SSH.");
+        Move(Key.Home, PhysicalKey.Home);
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(personalization.IsFocused, "Home and Up skip workspace-only actions on SSH.");
         Move(Key.Escape, PhysicalKey.Escape);
         filtered = false;
         state.PublishDesktop(state.Desktop! with { IsWorkspaceDesktop = true });
