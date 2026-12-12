@@ -38,5 +38,7 @@ public sealed class MonitorText(string language)
     public string Updated => Pick("更新于 {0:HH:mm:ss}", "Updated {0:HH:mm:ss}", "{0:HH:mm:ss} 更新");
     public string Uptime => Pick("{0} 核 · 已运行 {1}", "Cores: {0} · Uptime: {1}", "{0} コア · 稼働時間 {1}");
     public string Seconds => Pick("{0} 秒", "{0} s", "{0} 秒");
+    public string Peak => Pick("峰值 {0}", "Peak: {0}", "ピーク {0}");
+    public string NoSamples => Pick("暂无有效样本", "No valid samples yet", "有効なサンプルはまだありません");
     public string Maximum => Pick("上限 {0}", "Scale limit: {0}", "上限 {0}");
 }

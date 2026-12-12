@@ -38,6 +38,8 @@ internal static class ServerMonitorCapabilityChecks
         Check(model.SelectedRefreshOption?.Milliseconds == 1000 && model.SelectedHistoryOption?.Samples == 60,
             "Unsupported preferences resolve to selectable defaults.");
         Check(!model.ClearHistoryCommand.CanExecute(null), "Empty charts cannot be cleared.");
+        Check(model.CpuPeakText == model.Labels.NoSamples && model.MemoryPeakText == model.Labels.NoSamples &&
+            model.NetworkPeakText == model.Labels.NoSamples, "Empty charts never imply a zero peak.");
         var view = new ServerMonitorMainView { DataContext = model };
         var window = new Window { Width = 960, Height = 600, Content = view };
         window.Show();
@@ -46,6 +48,7 @@ internal static class ServerMonitorCapabilityChecks
             var refresh = model.RefreshCommand.ExecuteAsync(null);
             Dispatcher.UIThread.RunJobs();
             refresh.GetAwaiter().GetResult();
+            Check(model.NetworkPeakText == "Peak: 4 MB/s", "Network chart exposes its measured peak.");
             Check(model.NetworkMaximum == 4194304 && model.NetworkMaximumText == "Scale limit: 4 MB/s",
                 "Network scale includes the full combined transfer rate.");
             Check(model.ClearHistoryCommand.CanExecute(null), "Sample enables clear.");
@@ -104,20 +107,24 @@ internal static class ServerMonitorCapabilityChecks
             Check(!permissions.IsEffectivelyVisible && !model.OpenPermissionsCommand.CanExecute(null),
                 "The permission action disappears on the first authorized reading.");
             Check(model.NetworkMaximum == 4194304 && model.CpuHistory.Count == 1, "New permission starts a clean series.");
+            var networkPeak = view.FindControl<TextBlock>("NetworkPeak")!;
+            Check(networkPeak.Text == model.NetworkPeakText && networkPeak.Text != model.Labels.NoSamples,
+                "The throughput card displays the measured peak.");
             var chart = new RelaxKonOS.Examples.ServerMonitor.Controls.HistoryChart
             {
                 Width = 202, Height = 102, LineColor = Avalonia.Media.Colors.Red,
                 Values = new double?[] { null, 50, null, 50, null },
             };
-            chart.Measure(new Avalonia.Size(202, 102));
-            chart.Arrange(new Avalonia.Rect(0, 0, 202, 102));
-            using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(202, 102));
-            bitmap.Render(chart);
+            var card = new Border { Padding = new Avalonia.Thickness(12, 34, 12, 12), Child = chart };
+            card.Measure(new Avalonia.Size(226, 148));
+            card.Arrange(new Avalonia.Rect(0, 0, 226, 148));
+            using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(226, 148));
+            bitmap.Render(card);
             using var pixels = new Avalonia.Media.Imaging.WriteableBitmap(bitmap.PixelSize, bitmap.Dpi, bitmap.Format);
             using (var buffer = pixels.Lock())
             {
                 bitmap.CopyPixels(new Avalonia.PixelRect(bitmap.PixelSize), buffer.Address, buffer.RowBytes * buffer.Size.Height, buffer.RowBytes);
-                int Pixel(int x) => System.Runtime.InteropServices.Marshal.ReadInt32(buffer.Address, 51 * buffer.RowBytes + x * 4);
+                int Pixel(int x) => System.Runtime.InteropServices.Marshal.ReadInt32(buffer.Address, (34 + 51) * buffer.RowBytes + (12 + x) * 4);
                 Check(Pixel(51) == Pixel(151) && Pixel(51) != Pixel(101) && Pixel(101) == Pixel(81),
                     "Isolated readings render as points without drawing through the missing sample.");
             }
@@ -137,6 +144,10 @@ internal static class ServerMonitorCapabilityChecks
             model.ClearHistoryCommand.Execute(null);
             Check(model.NetworkMaximum == 1048576 && !model.ClearHistoryCommand.CanExecute(null),
                 "Clearing samples resets chart scale and command state.");
+            Check(model.NetworkPeakText == model.Labels.NoSamples, "Clear removes the previous peak.");
+            model.SelectLanguage("ja-JP");
+            Check(model.CpuPeakText == "有効なサンプルはまだありません" && networkPeak.Text == model.CpuPeakText, "Empty charts follow language changes.");
+            model.SelectLanguage("en-US");
             var charts = view.FindControl<Grid>("ChartsGrid")!;
             foreach (var width in new[] { 960, 420, 960 })
             {

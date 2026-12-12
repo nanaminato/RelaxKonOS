@@ -53,7 +53,7 @@ public sealed class HistoryChart : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        var rect = Bounds.Deflate(1);
+        var rect = new Rect(Bounds.Size).Deflate(1);
         var border = new Pen(ThemeResources.Brush("BorderDefaultBrush"));
         context.DrawRectangle(ThemeResources.Brush("SurfaceRaisedBrush"), border, rect);
         if (rect.Width <= 1 || rect.Height <= 1)

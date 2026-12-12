@@ -44,7 +44,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     {
         Labels = new MonitorText(language);
         OnPropertyChanged(nameof(Labels));
-        OnPropertyChanged(nameof(NetworkMaximumText));
+        NotifyChartLabels();
         StatusText = _status(Labels);
         UpdateIntervalLabels();
         if (_lastSample is not null) Present(_lastSample);
@@ -154,12 +154,28 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     public long NetworkMaximum => (long)Math.Max(1048576, NetworkHistory.Max() ?? 0);
     public string NetworkMaximumText => string.Format(Labels.Maximum, FormatRate(NetworkMaximum));
 
+    public string CpuPeakText => PeakPercent(CpuHistory);
+    public string MemoryPeakText => PeakPercent(MemoryHistory);
+    public string NetworkPeakText => NetworkHistory.Max() is { } peak
+        ? string.Format(Labels.Peak, FormatRate((long)peak)) : Labels.NoSamples;
+
+    private string PeakPercent(IEnumerable<double?> values) => values.Max() is { } peak
+        ? string.Format(Labels.Peak, Percent(peak)) : Labels.NoSamples;
+
+    private void NotifyChartLabels()
+    {
+        OnPropertyChanged(nameof(CpuPeakText));
+        OnPropertyChanged(nameof(MemoryPeakText));
+        OnPropertyChanged(nameof(NetworkPeakText));
+        OnPropertyChanged(nameof(NetworkMaximumText));
+    }
+
     private bool HasHistory() => CpuHistory.Count > 0;
 
     private void UpdateChartState()
     {
         OnPropertyChanged(nameof(NetworkMaximum));
-        OnPropertyChanged(nameof(NetworkMaximumText));
+        NotifyChartLabels();
         ClearHistoryCommand.NotifyCanExecuteChanged();
     }
 
