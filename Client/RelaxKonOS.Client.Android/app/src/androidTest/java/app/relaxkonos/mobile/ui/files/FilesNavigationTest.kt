@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import app.relaxkonos.mobile.ui.common.UiMessage
 import app.relaxkonos.mobile.ui.common.FileSearchField
 import app.relaxkonos.mobile.ui.common.rememberFileListState
 import androidx.activity.compose.BackHandler
@@ -50,6 +51,37 @@ import org.junit.Test
 
 class FilesNavigationTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test fun propertyFeedbackSeparatesLoadingAuthorizationAndRetry() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun label(id: Int) = rule.onNodeWithText(context.getString(id))
+        val loading = mutableStateOf(true)
+        val elevation = mutableStateOf(false)
+        val calls = mutableListOf<Boolean>()
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
+                    Column(Modifier.width(320.dp)) {
+                        FilePropertiesFeedback(loading.value, elevation.value, UiMessage(R.string.files_preview_elevation)) {
+                            calls.add(it)
+                        }
+                    }
+                }
+            }
+        }
+        label(R.string.common_loading).assertIsDisplayed()
+        label(R.string.common_retry).assertDoesNotExist()
+        label(R.string.files_detail_unavailable).assertDoesNotExist()
+        rule.runOnIdle { loading.value = false; elevation.value = true }
+        label(R.string.files_properties_elevation).assertIsDisplayed()
+        label(R.string.files_preview_authorize).assertDoesNotExist()
+        label(R.string.files_properties_authorize).assertIsDisplayed().performClick()
+        rule.runOnIdle { elevation.value = false }
+        label(R.string.files_preview_elevation).assertIsDisplayed()
+        label(R.string.files_detail_unavailable).assertDoesNotExist()
+        label(R.string.common_retry).assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(listOf(true, false), calls) }
+    }
 
     @Test fun fileSearchReturnsToFirstRowAndKeepsTypingFocusWhenCleared() {
         val query = mutableStateOf("")

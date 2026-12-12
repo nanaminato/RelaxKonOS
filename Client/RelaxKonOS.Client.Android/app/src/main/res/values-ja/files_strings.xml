@@ -63,6 +63,8 @@
     <string name="files_destination_path">保存先パス</string>
     <string name="files_detail_none">ファイルまたはフォルダーを選択するとプロパティを表示します。</string>
     <string name="files_detail_title">プロパティ</string>
+    <string name="files_properties_elevation">プロパティの表示には管理者権限が必要です。</string>
+    <string name="files_properties_authorize">認証してプロパティを表示</string>
     <string name="files_detail_unavailable">サーバーがこの項目のプロパティを返しませんでした。</string>
     <string name="files_device_unavailable">ストレージデバイスを利用できません。サーバーのデバイスを確認してから更新してください。</string>
     <string name="files_download_default_name">ダウンロード</string>

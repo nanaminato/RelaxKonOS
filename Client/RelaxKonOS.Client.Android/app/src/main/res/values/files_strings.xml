@@ -63,6 +63,8 @@
     <string name="files_destination_path">Destination path</string>
     <string name="files_detail_none">Select a file or folder to see its properties.</string>
     <string name="files_detail_title">Properties</string>
+    <string name="files_properties_elevation">Viewing properties requires administrator access.</string>
+    <string name="files_properties_authorize">Authorize and view properties</string>
     <string name="files_detail_unavailable">The server did not return properties for this entry.</string>
     <string name="files_device_unavailable">The storage device is unavailable. Check the server device, then refresh.</string>
     <string name="files_download_default_name">download</string>

@@ -692,16 +692,11 @@ fun FileDetailScreen(
                     }
                 }
                 if (properties == null) {
-                    viewModel.propertyMessage?.let { Text(it.text(), color = MaterialTheme.colorScheme.error) }
-                    TextButton(onClick = { viewModel.reloadProperties(viewModel.propertiesNeedsElevation) }, enabled = !viewModel.propertiesLoading) {
-                        Text(stringResource(if (viewModel.propertiesNeedsElevation) R.string.files_preview_authorize else R.string.common_retry))
-                    }
-                    Text(
-                        stringResource(
-                            if (viewModel.propertiesLoading) R.string.common_loading else R.string.files_detail_unavailable,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    FilePropertiesFeedback(
+                        loading = viewModel.propertiesLoading,
+                        needsElevation = viewModel.propertiesNeedsElevation,
+                        message = viewModel.propertyMessage,
+                        onReload = viewModel::reloadProperties,
                     )
                 }
             }
@@ -879,5 +874,29 @@ internal fun TransferDialog(request: TransferTarget, canConfirm: Boolean, onDism
                 browsing = false
             },
         )
+    }
+}
+
+@Composable
+internal fun FilePropertiesFeedback(
+    loading: Boolean,
+    needsElevation: Boolean,
+    message: UiMessage?,
+    onReload: (Boolean) -> Unit,
+) {
+    if (loading) {
+        Text(stringResource(R.string.common_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    if (needsElevation) {
+        Text(stringResource(R.string.files_properties_elevation))
+    } else {
+        Text(
+            message?.text() ?: stringResource(R.string.files_detail_unavailable),
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+    TextButton(onClick = { onReload(needsElevation) }) {
+        Text(stringResource(if (needsElevation) R.string.files_properties_authorize else R.string.common_retry))
     }
 }

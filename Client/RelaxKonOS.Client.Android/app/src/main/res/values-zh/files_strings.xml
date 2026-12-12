@@ -63,6 +63,8 @@
     <string name="files_destination_path">目标路径</string>
     <string name="files_detail_none">选择一个文件或目录以查看属性。</string>
     <string name="files_detail_title">属性</string>
+    <string name="files_properties_elevation">查看属性需要管理员权限。</string>
+    <string name="files_properties_authorize">授权并查看属性</string>
     <string name="files_detail_unavailable">服务器未返回该条目的属性。</string>
     <string name="files_device_unavailable">存储设备不可用。请检查服务器设备后刷新。</string>
     <string name="files_download_default_name">下载文件</string>
