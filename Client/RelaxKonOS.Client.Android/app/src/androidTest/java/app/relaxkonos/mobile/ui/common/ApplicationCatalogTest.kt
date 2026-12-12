@@ -3,6 +3,13 @@ package app.relaxkonos.mobile.ui.common
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.asAndroidBitmap
 import android.graphics.Bitmap
@@ -24,6 +31,42 @@ import androidx.compose.ui.unit.Density
 
 class ApplicationCatalogTest {
     @get:Rule val rule = createComposeRule()
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun largeTextTilesExposeOneNamedActionAndAdaptGridPositions() {
+        val title = "サーバーのファイルとストレージの管理"
+        lateinit var inputMode: InputModeManager
+        val scale = mutableFloatStateOf(1f)
+        var opened = 0
+        rule.setContent {
+            inputMode = LocalInputModeManager.current
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, scale.floatValue)) {
+                RelaxKonOSTheme(ColorMode.Light, false) {
+                    ApplicationTiles(listOf(
+                        CatalogApplication("files", title, "Remote files", DesktopIcons.navFiles) { opened++ },
+                        CatalogApplication("terminal", "Terminal", "Terminal", DesktopIcons.navTerminal) {},
+                    ), Modifier.requiredWidth(280.dp))
+                }
+            }
+        }
+        fun position() = rule.onNodeWithText("Terminal").fetchSemanticsNode().config[SemanticsProperties.CollectionItemInfo]
+        assertEquals(1, position().columnIndex)
+        rule.runOnIdle { scale.floatValue = 2f }
+        assertEquals(1, position().rowIndex)
+        assertEquals(0, position().columnIndex)
+        rule.onAllNodes(hasClickAction()).assertCountEquals(2)
+        val tile = rule.onNodeWithText(title).assertHasClickAction().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        assertEquals(listOf(title, "Remote files"), tile.fetchSemanticsNode().config[SemanticsProperties.ContentDescription])
+        assertEquals(listOf("Terminal"), rule.onNodeWithText("Terminal").fetchSemanticsNode().config[SemanticsProperties.ContentDescription])
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText(title, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        org.junit.Assert.assertTrue(layouts.single().lineCount > 1 && !layouts.single().hasVisualOverflow)
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        tile.performSemanticsAction(SemanticsActions.RequestFocus)
+        tile.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        rule.runOnIdle { assertEquals(1, opened) }
+    }
 
     @Test fun appearanceSupportsDarkHighContrastAndLargeText() {
         val mode = mutableStateOf(ColorMode.Light)

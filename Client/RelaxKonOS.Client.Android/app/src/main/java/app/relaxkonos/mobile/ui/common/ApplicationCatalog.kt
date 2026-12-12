@@ -12,7 +12,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.CollectionItemInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.*
@@ -89,13 +93,21 @@ internal fun ApplicationTiles(applications: List<CatalogApplication>, modifier: 
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columns = (maxWidth.value / (78 * fontScale)).toInt().coerceIn(1, 8)
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            applications.chunked(columns).forEach { row ->
+        val rows = applications.chunked(columns)
+        Column(
+            Modifier.semantics { collectionInfo = CollectionInfo(rows.size, minOf(columns, applications.size)) },
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            rows.forEachIndexed { rowIndex, row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    row.forEach { app ->
+                    row.forEachIndexed { columnIndex, app ->
                         Column(
                             Modifier.weight(1f).clickable(role = Role.Button, onClick = app.open)
-                                .semantics(mergeDescendants = true) { contentDescription = app.description }
+                                .semantics(mergeDescendants = true) {
+                                    this[SemanticsProperties.ContentDescription] = listOf(app.title, app.description)
+                                        .filter { it.isNotBlank() }.distinct()
+                                    collectionItemInfo = CollectionItemInfo(rowIndex, 1, columnIndex, 1)
+                                }
                                 .padding(vertical = Spacing.sm),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
