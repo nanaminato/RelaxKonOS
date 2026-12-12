@@ -22,15 +22,32 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
     public HelpLanguage SelectedLanguage => new(_content.Code, _content.DisplayName);
     public HelpDocument? CurrentDocument => _currentDocument;
     public string Status => _status;
+    public HelpLabels Labels => _content.Code switch
+    {
+        "zh-CN" => new("帮助中心", "目录", "返回正文", "搜索指南", "没有匹配的指南", "指南语言", "找不到此指南"),
+        "ja-JP" => new("ヘルプセンター", "目次", "本文に戻る", "ガイドを検索", "該当するガイドはありません", "ガイドの言語", "ガイドが見つかりません"),
+        _ => new("Help Center", "Contents", "Back to guide", "Search guides", "No matching guides", "Guide language", "Guide not found"),
+    };
+
+    public IReadOnlyList<HelpTreeNode> Search(string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Tree;
+        var term = query.Trim();
+        return _content.Documents.Values.Where(doc => doc.Title.Contains(term, StringComparison.OrdinalIgnoreCase))
+            .Select(doc => new HelpTreeNode(doc.Title, doc, [])).ToArray();
+    }
 
     public void SelectLanguage(string requestedLanguage)
     {
+        var next = _catalog.ResolveLanguage(requestedLanguage);
+        if (ReferenceEquals(_content, next)) return;
         var previousRoute = _currentDocument?.Route;
-        _content = _catalog.ResolveLanguage(requestedLanguage);
+        _content = next;
         _currentDocument = previousRoute is not null && _content.Routes.TryGetValue(previousRoute, out var translated)
             ? translated
             : _content.Documents.Values.FirstOrDefault();
         _status = string.Empty;
+        Notify(nameof(Labels));
         Notify(nameof(Tree));
         Notify(nameof(SelectedLanguage));
         Notify(nameof(CurrentDocument));
@@ -58,7 +75,7 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
             return;
         }
 
-        _status = $"The requested guide is unavailable: {route}";
+        _status = Labels.Unavailable;
         Notify(nameof(Status));
     }
 
@@ -76,3 +93,7 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
 
     private void Notify(string propertyName) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }
+
+
+public sealed record HelpLabels(string Title, string Contents, string Read, string Search, string NoMatches,
+    string Language, string Unavailable);

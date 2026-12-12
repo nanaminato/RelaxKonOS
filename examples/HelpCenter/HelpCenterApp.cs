@@ -50,8 +50,13 @@ public sealed class HelpCenterApp : IExternalRemoteApplication, IExternalAppActi
             EventHandler<SystemLanguageChangedEventArgs> languageChanged = (_, change) => viewModel.SelectLanguage(change.CurrentLanguage);
             context.SystemLanguage.LanguageChanged += languageChanged;
             var view = new HelpCenterView(viewModel);
-            var window = context.Windows.ShowWindow("Help Center", view,
+            var window = context.Windows.ShowWindow(viewModel.Labels.Title, view,
                 new RemoteRect(130, 75, 1120, 760), Manifest.IconGlyph);
+            viewModel.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(HelpCenterViewModel.Labels))
+                    window.Window.Title = viewModel.Labels.Title;
+            };
             window.Closed.Register(() =>
             {
                 context.SystemLanguage.LanguageChanged -= languageChanged;

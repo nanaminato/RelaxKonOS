@@ -21,6 +21,7 @@
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.Squid/RelaxKonOS.App.Squid.csproj" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.Tunnels/RelaxKonOS.App.Tunnels.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../../examples/HelpCenter/RelaxKonOS.Example.HelpCenter.csproj" />
     <ProjectReference Include="../../../examples/Windows11DesktopShell/RelaxKonOS.Example.Windows11DesktopShell.csproj" />
     <ProjectReference Include="../../../examples/ImageViewerPilot/RelaxKonOS.Example.ImageViewerPilot.csproj" />
     <ProjectReference Include="../../../examples/ServerMonitor/RelaxKonOS.Example.ServerMonitor.csproj" />

@@ -1,5 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
+using Avalonia.Input;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
@@ -47,15 +51,26 @@ public sealed class HelpCenterView : UserControl
                 Margin = new Thickness(2, 4),
             }, node => node.Children),
         };
-        _tree.SelectionChanged += (_, _) =>
+        _tree.Styles.Add(new Style(x => x.OfType<TreeViewItem>())
         {
-            if (_tree.SelectedItem is HelpTreeNode { Document: { } document })
+            Setters = { new Setter(TreeViewItem.IsExpandedProperty, true) }
+        });
+        _tree.Tapped += (_, e) =>
+        {
+            if (e.Source is Control target && target.FindAncestorOfType<TreeViewItem>(includeSelf: true)
+                ?.DataContext is HelpTreeNode { Document: { } document })
                 _viewModel.Open(document);
         };
 
         var left = new DockPanel { Margin = new Thickness(16), LastChildFill = true };
         DockPanel.SetDock(languagePicker, Dock.Top);
         left.Children.Add(languagePicker);
+        var search = new TextBox { Margin = new Thickness(0, 10, 0, 0) };
+        var empty = new TextBlock { Margin = new Thickness(0, 12), TextWrapping = TextWrapping.Wrap };
+        DockPanel.SetDock(search, Dock.Top);
+        DockPanel.SetDock(empty, Dock.Top);
+        left.Children.Add(search);
+        left.Children.Add(empty);
         left.Children.Add(_tree);
 
         _document = new MarkdownDocumentView { Margin = new Thickness(30, 24) };
@@ -77,26 +92,109 @@ public sealed class HelpCenterView : UserControl
         grid.Children.Add(left);
         Grid.SetColumn(right, 1);
         grid.Children.Add(right);
-        Content = grid;
+        var toggle = new Button { Margin = new Thickness(12, 8, 12, 0) };
+        DockPanel.SetDock(toggle, Dock.Top);
+        Content = new DockPanel { Children = { toggle, grid } };
+        var compact = false;
+        var browsing = false;
+        void ShowContents(bool show)
+        {
+            browsing = show;
+            toggle.IsVisible = compact;
+            toggle.Content = show ? viewModel.Labels.Read : viewModel.Labels.Contents;
+            left.IsVisible = !compact || show;
+            right.IsVisible = !compact || !show;
+        }
+        void Translate()
+        {
+            var labels = viewModel.Labels;
+            search.PlaceholderText = labels.Search;
+            AutomationProperties.SetName(search, labels.Search);
+            AutomationProperties.SetName(languagePicker, labels.Language);
+            empty.Text = labels.NoMatches;
+            ShowContents(browsing);
+        }
+        void Filter()
+        {
+            var nodes = viewModel.Search(search.Text);
+            _tree.ItemsSource = nodes;
+            _tree.SelectedItem = FindDocument(nodes, viewModel.CurrentDocument);
+            empty.IsVisible = nodes.Count == 0;
+        }
+        search.TextChanged += (_, _) => Filter();
+        toggle.Click += (_, _) =>
+        {
+            ShowContents(!browsing);
+            if (browsing) search.Focus();
+        };
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+            {
+                ShowContents(true);
+                search.Focus();
+                search.SelectAll();
+            }
+            else if (e.Key == Key.Escape && !string.IsNullOrEmpty(search.Text))
+                search.Clear();
+            else if (e.Key == Key.Escape && compact && browsing)
+            {
+                ShowContents(false);
+                toggle.Focus();
+            }
+            else if (_tree.IsKeyboardFocusWithin && e.Key == Key.Enter
+                     && _tree.SelectedItem is HelpTreeNode { Document: { } selected })
+                viewModel.Open(selected);
+            else if (search.IsFocused && e.Key == Key.Enter && !string.IsNullOrWhiteSpace(search.Text)
+                     && viewModel.Search(search.Text).FirstOrDefault()?.Document is { } match)
+                viewModel.Open(match);
+            else return;
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         SizeChanged += (_, e) =>
         {
             var narrow = e.NewSize.Width < 640;
-            if (narrow == (grid.RowDefinitions.Count == 2)) return;
+            if (compact == narrow) return;
+            compact = narrow;
             grid.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "280,*");
-            grid.RowDefinitions = new RowDefinitions(narrow ? "2*,3*" : "*");
             Grid.SetColumn(right, narrow ? 0 : 1);
-            Grid.SetRow(right, narrow ? 1 : 0);
+            _document.Margin = narrow ? new Thickness(16) : new Thickness(30, 24);
+            ShowContents(narrow && search.IsFocused);
         };
+        Loaded += (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is null)
+            {
+                if (compact) toggle.Focus();
+                else search.Focus();
+            }
+        };
+        Translate();
+        Filter();
 
         viewModel.PropertyChanged += (_, change) =>
         {
-            if (change.PropertyName is nameof(HelpCenterViewModel.Tree) or nameof(HelpCenterViewModel.SelectedLanguage))
+            if (change.PropertyName == nameof(HelpCenterViewModel.SelectedLanguage))
             {
-                _tree.ItemsSource = viewModel.Tree;
+                Translate();
+                search.Clear();
+                Filter();
                 languagePicker.SelectedItem = viewModel.SelectedLanguage;
             }
             if (change.PropertyName == nameof(HelpCenterViewModel.CurrentDocument))
             {
+                if (compact && browsing)
+                {
+                    ShowContents(false);
+                    toggle.Focus();
+                }
+                var current = FindDocument(_tree.ItemsSource!.Cast<HelpTreeNode>(), viewModel.CurrentDocument);
+                if (current is null && !string.IsNullOrEmpty(search.Text))
+                {
+                    search.Clear();
+                    Filter();
+                }
+                else _tree.SelectedItem = current;
                 _document.SetDocument(viewModel.CurrentDocument);
                 reader.ScrollToHome();
             }
@@ -104,5 +202,15 @@ public sealed class HelpCenterView : UserControl
                 UpdateStatus();
         };
         _document.SetDocument(viewModel.CurrentDocument);
+    }
+
+    private static HelpTreeNode? FindDocument(IEnumerable<HelpTreeNode> nodes, HelpDocument? document)
+    {
+        foreach (var node in nodes)
+        {
+            if (document is not null && node.Document == document) return node;
+            if (FindDocument(node.Children, document) is { } found) return found;
+        }
+        return null;
     }
 }
