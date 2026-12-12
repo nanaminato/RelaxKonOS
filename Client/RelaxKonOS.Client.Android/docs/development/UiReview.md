@@ -55,3 +55,7 @@ emulator-5580 的 `FilesNavigationTest` 和 `UploadNotificationTest` 共 10 项�
 ## 性能监控权限变化
 
 `PerformanceObserverTest` 13 项单元测试和 emulator-5580 的 `MonitorFeedbackFlowTest` 4 项界面测试通过。模拟历史读取或实时重订阅被拒时清空旧指标和历史，关闭原连接，虚拟时间推进 60 秒后未继续轮询。360 × 640 dp、1.6 倍字体下模拟快照读取返回 403，验证退出资源详情、关闭错误提示后仍显示恢复指引，以及授权恢复后手动重试可查看 CPU。未连接真实服务器。
+
+## 性能趋势图
+
+`MonitorPresentationTest` 验证无效速率不会进入峰值和刻度计算。emulator-5580 上 `MonitorFeedbackFlowTest` 5 项通过。新增 320 × 640 dp、1.6 倍字体场景，检查读写峰值分别显示真实零值和缺失标记，单独标注刻度上限。截图像素断言验证最近的零值点仍在图框内，清空历史后显示空提示。未验证真实服务器连续双曲线或 TalkBack 朗读。

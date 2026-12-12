@@ -20,7 +20,7 @@ internal fun monitorUsesTwoPanes(widthDp: Float, heightDp: Float, fontScale: Flo
     widthDp >= maxOf(840f, 720f * fontScale) && heightDp >= 240f * fontScale
 internal data class TrendPoint(val timeMillis: Long, val value: Double?)
 internal fun trendPoints(history: List<PerformanceSnapshot>, value: (PerformanceSnapshot) -> Double?): List<TrendPoint> = history.map {
-    TrendPoint(IsoInstant.requireEpochMillis(it.timestamp), if (it.health.isStale) null else value(it))
+    TrendPoint(IsoInstant.requireEpochMillis(it.timestamp), if (it.health.isStale) null else value(it)?.takeIf { n -> n.isFinite() && n >= 0 })
 }
 internal fun trendSegments(points: List<TrendPoint>): List<List<TrendPoint>> {
     val segments = mutableListOf<MutableList<TrendPoint>>()

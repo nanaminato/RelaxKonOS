@@ -138,6 +138,8 @@
     <string name="monitor_swap_used">Swap / 分页文件已用</string>
     <string name="monitor_thread_count">线程数</string>
     <string name="monitor_total">总量</string>
+    <string name="monitor_trend_peak">%1$s峰值 %2$s</string>
+    <string name="monitor_trend_scale">刻度上限 %1$s</string>
     <string name="monitor_trend">最近 60 秒</string>
     <string name="monitor_trend_description">%1$d 份服务器样本；空缺不补点。</string>
     <string name="monitor_trend_empty">暂无有效趋势样本。</string>

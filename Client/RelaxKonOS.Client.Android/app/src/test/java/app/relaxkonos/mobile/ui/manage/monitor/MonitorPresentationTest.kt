@@ -26,6 +26,13 @@ class MonitorPresentationTest {
         assertFalse(monitorUsesTwoPanes(1500f, 300f, 1.5f))
         assertTrue(monitorUsesTwoPanes(1500f, 500f, 1.5f))
     }
+    @Test fun invalidRatesAreExcludedBeforeComputingTheScaleAndPeaks() {
+        val sample = PerformanceWire.snapshot(PerformanceWireTest.SNAPSHOT)
+        val values = listOf(0.0, Double.NaN, Double.POSITIVE_INFINITY, -1.0, 4096.0)
+        val points = trendPoints(values.indices.map { sample.copy(sequence = it.toLong(), health = sample.health.copy(isStale = false, error = null)) }) { values[it.sequence.toInt()] }
+        assertEquals(listOf(0.0, null, null, null, 4096.0), points.map { it.value })
+    }
+
     @Test fun `trend paths split around actual missing stale and out of order samples`() {
         val values = listOf(TrendPoint(0, 0.0), TrendPoint(1000, 10.0), TrendPoint(2000, null), TrendPoint(3000, 30.0),
             TrendPoint(8000, 50.0), TrendPoint(7000, 60.0), TrendPoint(9000, Double.NaN))

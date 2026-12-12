@@ -1,6 +1,9 @@
 package app.relaxkonos.mobile.ui.manage.monitor
 
 import android.graphics.Bitmap
+import android.text.format.Formatter
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.toArgb
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
@@ -92,6 +95,33 @@ class MonitorFeedbackFlowTest {
             InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
+    @Test fun rateChartSeparatesZeroFromMissingAndKeepsTheLatestPointInsideThePlot() {
+        val read = text(R.string.monitor_read)
+        val write = text(R.string.monitor_write)
+        val samples = androidx.compose.runtime.mutableStateOf(listOf(sample))
+        var primary = 0
+        rule.setContent {
+            MaterialTheme {
+                primary = MaterialTheme.colorScheme.primary.toArgb()
+                CompositionLocalProvider(LocalDensity provides Density(1f, 1.6f)) {
+                    Box(Modifier.requiredSize(320.dp, 640.dp)) {
+                        TrendChart(samples.value, { 0.0 }, { Double.NaN }, read, write, true)
+                    }
+                }
+            }
+        }
+        fun rate(bytes: Long) = context.getString(R.string.monitor_rate, Formatter.formatFileSize(context, bytes))
+        rule.onNodeWithText(context.getString(R.string.monitor_trend_peak, read, rate(0))).assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.monitor_trend_peak, write, text(R.string.monitor_unknown))).assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.monitor_trend_scale, rate(1))).assertIsDisplayed()
+        val chart = rule.onNodeWithContentDescription(context.getString(R.string.monitor_trend_description, 1))
+        val pixels = chart.captureToImage().toPixelMap()
+        assertEquals(primary, pixels[pixels.width - 3, pixels.height - 3].toArgb())
+        rule.runOnIdle { samples.value = emptyList() }
+        chart.assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.monitor_trend_empty)).assertIsDisplayed()
+    }
+
     @Test fun invalidUtilizationDoesNotShowFullBars() {
         failed = false
         sample = sample.copy(cpu = sample.cpu.copy(totalPercent = 125.0),

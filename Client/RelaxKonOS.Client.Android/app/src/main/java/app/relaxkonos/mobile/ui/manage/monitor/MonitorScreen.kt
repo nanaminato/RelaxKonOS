@@ -13,6 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -290,39 +293,72 @@ private fun memoryPercent(memory: MemoryRealtimeMetrics): Double? = capacityPerc
     }
 }
 
+private fun DrawScope.trendDash() = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+
 @Composable
-private fun TrendChart(history: List<PerformanceSnapshot>, primary: (PerformanceSnapshot) -> Double?, secondary: ((PerformanceSnapshot) -> Double?)?,
+private fun TrendLegend(label: String, peak: Double?, rateChart: Boolean, color: Color, dashed: Boolean) {
+    val value = if (rateChart) rate(peak?.toLong()) else percent(peak)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Canvas(Modifier.size(28.dp, 8.dp)) {
+            drawLine(color, Offset(0f, center.y), Offset(size.width, center.y), 2.dp.toPx(),
+                pathEffect = if (dashed) trendDash() else null)
+        }
+        Text(stringResource(R.string.monitor_trend_peak, label, value), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (PerformanceSnapshot) -> Double?, secondary: ((PerformanceSnapshot) -> Double?)?,
     firstLabel: String, secondLabel: String?, rateChart: Boolean) {
-    val first = trendPoints(history, primary); val second = secondary?.let { trendPoints(history, it) }.orEmpty()
-    val values = (first + second).mapNotNull { it.value }
-    val ceiling = if (rateChart) maxOf(1.0, values.maxOrNull() ?: 1.0) else 100.0
-    val firstColor = MaterialTheme.colorScheme.primary; val secondColor = MaterialTheme.colorScheme.tertiary
+    val first = trendPoints(history, primary)
+    val second = secondary?.let { trendPoints(history, it) }.orEmpty()
+    val firstPeak = first.mapNotNull { it.value }.maxOrNull()
+    val secondPeak = second.mapNotNull { it.value }.maxOrNull()
+    val firstColor = MaterialTheme.colorScheme.primary
+    val secondColor = MaterialTheme.colorScheme.tertiary
     val grid = MaterialTheme.colorScheme.outlineVariant
     val description = stringResource(R.string.monitor_trend_description, history.size)
     SectionCard(title = stringResource(R.string.monitor_trend), leading = DesktopIcons.system) {
-        Text(firstLabel, color = firstColor)
-        if (secondLabel != null) Text(secondLabel, color = secondColor)
-        if (values.isEmpty()) EmptyHint(stringResource(R.string.monitor_trend_empty))
+        if (firstPeak == null && secondPeak == null) EmptyHint(stringResource(R.string.monitor_trend_empty))
         else {
-            Text(if (rateChart) rate(ceiling.toLong()) else percent(ceiling), style = MaterialTheme.typography.labelSmall)
+            val ceiling = if (rateChart) maxOf(1.0, firstPeak ?: 0.0, secondPeak ?: 0.0) else 100.0
+            TrendLegend(firstLabel, firstPeak, rateChart, firstColor, false)
+            if (secondLabel != null) TrendLegend(secondLabel, secondPeak, rateChart, secondColor, true)
+            val scale = if (rateChart) rate(ceiling.toLong()) else percent(ceiling)
+            Text(stringResource(R.string.monitor_trend_scale, scale), style = MaterialTheme.typography.labelSmall)
+            val latest = first.maxOf { it.timeMillis }
             Canvas(Modifier.fillMaxWidth().height(140.dp).semantics { contentDescription = description }) {
-                repeat(5) { level -> val y = size.height * level / 4; drawLine(grid, Offset(0f, y), Offset(size.width, y)) }
-                val latest = (first + second).maxOfOrNull { it.timeMillis } ?: return@Canvas
-                fun point(value: TrendPoint) = Offset(((value.timeMillis - (latest - 60_000)) / 60_000.0 * size.width).toFloat().coerceIn(0f, size.width),
-                    (size.height * (1 - (value.value!! / ceiling).coerceIn(0.0, 1.0))).toFloat())
-                fun series(values: List<TrendPoint>, color: androidx.compose.ui.graphics.Color) {
+                val radius = 2.dp.toPx().coerceAtMost(size.minDimension / 2)
+                val width = size.width - 2 * radius
+                val height = size.height - 2 * radius
+                repeat(5) { level ->
+                    val y = radius + height * level / 4
+                    drawLine(grid, Offset(radius, y), Offset(size.width - radius, y))
+                }
+                fun point(value: TrendPoint): Offset {
+                    val fraction = ((value.timeMillis - latest) / 60_000.0 + 1).coerceIn(0.0, 1.0)
+                    val ratio = (value.value!! / ceiling).coerceIn(0.0, 1.0)
+                    return Offset(radius + width * fraction.toFloat(), radius + height * (1 - ratio.toFloat()))
+                }
+                fun series(values: List<TrendPoint>, color: Color, dashed: Boolean) {
+                    val stroke = Stroke(2.dp.toPx(), pathEffect = if (dashed) trendDash() else null)
                     trendSegments(values).forEach { segment ->
-                        val path = Path(); segment.forEachIndexed { index, value -> val at = point(value); if (index == 0) path.moveTo(at.x, at.y) else path.lineTo(at.x, at.y); drawCircle(color, 2.dp.toPx(), at) }
-                        drawPath(path, color, style = Stroke(2.dp.toPx()))
+                        val path = Path()
+                        segment.forEachIndexed { index, value ->
+                            val at = point(value)
+                            if (index == 0) path.moveTo(at.x, at.y) else path.lineTo(at.x, at.y)
+                            if (index == segment.lastIndex) drawCircle(color, radius, at)
+                        }
+                        drawPath(path, color, style = stroke)
                     }
                 }
-                series(first, firstColor); series(second, secondColor)
+                series(first, firstColor, false)
+                series(second, secondColor, true)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(R.string.monitor_sixty_seconds), style = MaterialTheme.typography.labelSmall)
                 Text(stringResource(R.string.monitor_latest), style = MaterialTheme.typography.labelSmall)
             }
-            Text(stringResource(R.string.monitor_trend_description, history.size), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

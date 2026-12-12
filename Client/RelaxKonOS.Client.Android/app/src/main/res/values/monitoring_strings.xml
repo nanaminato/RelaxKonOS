@@ -138,6 +138,8 @@
     <string name="monitor_swap_used">Swap / page file used</string>
     <string name="monitor_thread_count">Threads</string>
     <string name="monitor_total">Total</string>
+    <string name="monitor_trend_peak">%1$s peak: %2$s</string>
+    <string name="monitor_trend_scale">Scale limit: %1$s</string>
     <string name="monitor_trend">Last 60 seconds</string>
     <string name="monitor_trend_description">%1$d server samples; gaps are not filled.</string>
     <string name="monitor_trend_empty">No valid trend samples yet.</string>
