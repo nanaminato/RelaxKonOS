@@ -16,40 +16,61 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     private CancellationTokenSource? _shutdown;
     private int _isRefreshing;
 
-    public ServerMonitorViewModel(IServerMonitor monitor, MonitorSettings settings, MonitorSettingsStore settingsStore)
+    public ServerMonitorViewModel(IServerMonitor monitor, MonitorSettings settings, MonitorSettingsStore settingsStore, string language)
     {
         _monitor = monitor;
         _settings = settings.Normalize();
         _settingsStore = settingsStore;
-        RefreshOptions = [
-            new RefreshOption("每 1 秒（最快）", 1000), new RefreshOption("每 2 秒", 2000),
-            new RefreshOption("每 5 秒", 5000), new RefreshOption("每 10 秒", 10000),
-        ];
-        HistoryOptions = [
-            new HistoryOption("30 个样本", 30), new HistoryOption("60 个样本", 60),
-            new HistoryOption("120 个样本", 120), new HistoryOption("240 个样本", 240),
-        ];
+        Labels = new MonitorText(language);
+        _statusText = Labels.Connecting;
         _selectedRefreshOption = RefreshOptions.First(option => option.Milliseconds == _settings.RefreshIntervalMilliseconds);
         _selectedHistoryOption = HistoryOptions.First(option => option.Samples == _settings.HistoryLength);
+        UpdateIntervalLabels();
+    }
+
+    public MonitorText Labels { get; private set; }
+    private ServerMetricsSnapshot? _lastSample;
+    private Func<MonitorText, string> _status = text => text.Connecting;
+
+    public void SelectLanguage(string language)
+    {
+        Labels = new MonitorText(language);
+        OnPropertyChanged(nameof(Labels));
+        OnPropertyChanged(nameof(NetworkMaximumText));
+        StatusText = _status(Labels);
+        UpdateIntervalLabels();
+        if (_lastSample is not null) Present(_lastSample);
+    }
+
+    private void UpdateIntervalLabels()
+    {
+        foreach (var option in RefreshOptions)
+            option.Label = string.Format(Labels.Seconds, option.Milliseconds / 1000);
+    }
+
+    private void SetStatus(Func<MonitorText, string> status)
+    {
+        _status = status;
+        StatusText = status(Labels);
     }
 
     public ObservableCollection<double> CpuHistory { get; } = [];
     public ObservableCollection<double> MemoryHistory { get; } = [];
     public ObservableCollection<double> NetworkHistory { get; } = [];
-    public IReadOnlyList<RefreshOption> RefreshOptions { get; }
-    public IReadOnlyList<HistoryOption> HistoryOptions { get; }
+    public IReadOnlyList<RefreshOption> RefreshOptions { get; } = [new(1000), new(2000), new(5000), new(10000)];
+    public IReadOnlyList<HistoryOption> HistoryOptions { get; } = [new(30), new(60), new(120), new(240)];
     public ObservableCollection<MetricRow> CpuCores { get; } = [];
     public ObservableCollection<MetricRow> Disks { get; } = [];
     public ObservableCollection<MetricRow> Networks { get; } = [];
     public ObservableCollection<MetricRow> Gpus { get; } = [];
 
-    [ObservableProperty] private string _statusText = "正在连接 RelaxKonOS 服务器性能指标…";
-    [ObservableProperty] private string _lastUpdatedText = "等待首个采样结果";
+    [ObservableProperty] private string _statusText;
+    [ObservableProperty] private string _lastUpdatedText = string.Empty;
     [ObservableProperty] private string _cpuPercentText = "—";
     [ObservableProperty] private string _memoryPercentText = "—";
     [ObservableProperty] private string _networkRateText = "—";
-    [ObservableProperty] private string _uptimeText = "运行时间：—";
-    [ObservableProperty] private string _gpuHint = "未检测到 GPU 数据。";
+    [ObservableProperty] private string _uptimeText = "—";
+    [ObservableProperty] private string _gpuHint = string.Empty;
     [ObservableProperty] private RefreshOption? _selectedRefreshOption;
     [ObservableProperty] private HistoryOption? _selectedHistoryOption;
 
@@ -76,7 +97,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     private Task RefreshAsync() => RefreshCoreAsync(_shutdown?.Token ?? CancellationToken.None);
 
     public long NetworkMaximum => (long)Math.Max(1048576, NetworkHistory.DefaultIfEmpty().Max());
-    public string NetworkMaximumText => FormatRate(NetworkMaximum);
+    public string NetworkMaximumText => string.Format(Labels.Maximum, FormatRate(NetworkMaximum));
 
     private bool HasHistory() => CpuHistory.Count > 0;
 
@@ -124,7 +145,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch
         {
-            await Dispatcher.UIThread.InvokeAsync(() => StatusText = "无法连接服务器性能指标服务。" );
+            await Dispatcher.UIThread.InvokeAsync(() => SetStatus(text => text.Offline));
         }
         finally
         {
@@ -136,39 +157,43 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     {
         if (result.Status == AppCapabilityResult.PermissionDenied)
         {
-            StatusText = "没有权限读取性能指标。请在 设置 → 应用程序 → Server Monitor 中授权。";
+            SetStatus(text => text.Denied);
             return;
         }
         if (result.Status != AppCapabilityResult.Succeeded || result.Snapshot is null)
         {
-            StatusText = "服务器性能指标暂时不可用。";
+            SetStatus(text => text.Unavailable);
             return;
         }
 
         var snapshot = result.Snapshot;
-        var send = snapshot.Networks.Sum(network => network.SendRateBytesPerSecond);
-        var receive = snapshot.Networks.Sum(network => network.ReceiveRateBytesPerSecond);
-        var totalNetwork = send + receive;
+        var totalNetwork = snapshot.Networks.Sum(network => network.SendRateBytesPerSecond + network.ReceiveRateBytesPerSecond);
+        NetworkRateText = FormatRate(totalNetwork);
         AppendHistory(CpuHistory, snapshot.CpuPercent);
         AppendHistory(MemoryHistory, snapshot.MemoryPercent);
         AppendHistory(NetworkHistory, totalNetwork);
         UpdateChartState();
 
+        _lastSample = snapshot;
+        SetStatus(_ => string.Empty);
+        Present(snapshot);
+    }
+
+    private void Present(ServerMetricsSnapshot snapshot)
+    {
         CpuPercentText = $"{snapshot.CpuPercent:0.0}%";
         MemoryPercentText = $"{snapshot.MemoryPercent:0.0}%";
-        NetworkRateText = FormatRate(totalNetwork);
-        UptimeText = $"{snapshot.CpuCoreCount} 核 · 已运行 {FormatUptime(snapshot.UptimeSeconds)}";
+        UptimeText = string.Format(Labels.Uptime, snapshot.CpuCoreCount, FormatUptime(snapshot.UptimeSeconds));
         Replace(CpuCores, snapshot.CpuPerCorePercent.Select((value, index) => new MetricRow($"CPU {index}", $"{value:0.0}%")));
         Replace(Disks, snapshot.Disks.Select(disk => new MetricRow(disk.Name,
-            $"{disk.Percent:0}% 已用 · {FormatBytes(disk.UsedBytes)} / {FormatBytes(disk.TotalBytes)}")));
+            $"{disk.Percent:0}% · {FormatBytes(disk.UsedBytes)} / {FormatBytes(disk.TotalBytes)}")));
         Replace(Networks, snapshot.Networks.Select(network => new MetricRow(network.Name,
             $"↓ {FormatRate(network.ReceiveRateBytesPerSecond)}    ↑ {FormatRate(network.SendRateBytesPerSecond)}")));
         Replace(Gpus, snapshot.Gpus.Select(gpu => new MetricRow(gpu.Name,
-            $"{(gpu.UsagePercent is { } usage ? $"{usage:0}%" : "利用率不可用")}" +
+            $"{(gpu.UsagePercent is { } usage ? $"{usage:0}%" : "—")}" +
             (gpu.TemperatureCelsius is { } temperature ? $" · {temperature:0}°C" : string.Empty))));
-        GpuHint = Gpus.Count == 0 ? "未检测到 GPU 数据。" : string.Empty;
-        StatusText = "正在显示实时服务器性能指标";
-        LastUpdatedText = $"上次更新：{snapshot.Timestamp.LocalDateTime:HH:mm:ss} · 当前刷新间隔 {_settings.RefreshIntervalMilliseconds / 1000.0:0.#} 秒";
+        GpuHint = Gpus.Count == 0 ? Labels.NoGpu : string.Empty;
+        LastUpdatedText = string.Format(Labels.Updated, snapshot.Timestamp.LocalDateTime);
     }
 
     private void SaveSettings(MonitorSettings settings)
@@ -208,14 +233,15 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     private static string FormatUptime(long seconds) => TimeSpan.FromSeconds(Math.Max(seconds, 0)).ToString(@"d\.hh\:mm\:ss");
 }
 
-public sealed record RefreshOption(string Label, int Milliseconds)
+public sealed partial class RefreshOption(int milliseconds) : ObservableObject
 {
-    public override string ToString() => Label;
+    public int Milliseconds { get; } = milliseconds;
+    [ObservableProperty] private string _label = string.Empty;
 }
 
-public sealed record HistoryOption(string Label, int Samples)
+public sealed record HistoryOption(int Samples)
 {
-    public override string ToString() => Label;
+    public override string ToString() => Samples.ToString();
 }
 
 public sealed record MetricRow(string Name, string Value);

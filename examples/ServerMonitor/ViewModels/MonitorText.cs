@@ -1,0 +1,38 @@
+namespace RelaxKonOS.Examples.ServerMonitor.ViewModels;
+
+public sealed class MonitorText(string language)
+{
+    private string Pick(string zh, string en, string ja) => language switch
+    {
+        "zh-CN" => zh,
+        "ja-JP" => ja,
+        _ => en
+    };
+
+    public string Title => Pick("服务器监控", "Server Monitor", "サーバー モニター");
+    public string Refresh => Pick("刷新", "Refresh", "更新");
+    public string Performance => Pick("性能", "Performance", "パフォーマンス");
+    public string Memory => Pick("内存", "Memory", "メモリ");
+    public string Physical => Pick("物理内存", "Physical memory", "物理メモリ");
+    public string Network => Pick("网络", "Network", "ネットワーク");
+    public string Total => Pick("收发合计", "Sent and received", "送受信の合計");
+    public string CpuUsage => Pick("CPU 使用率", "CPU usage", "CPU 使用率");
+    public string MemoryUsage => Pick("内存使用率", "Memory usage", "メモリ使用率");
+    public string Throughput => Pick("网络吞吐量", "Network throughput", "ネットワーク速度");
+    public string Cores => Pick("CPU 核心", "CPU cores", "CPU コア");
+    public string Disks => Pick("磁盘", "Disks", "ディスク");
+    public string Adapters => Pick("网络适配器", "Network adapters", "ネットワーク アダプター");
+    public string Settings => Pick("设置", "Settings", "設定");
+    public string Interval => Pick("刷新间隔", "Refresh interval", "更新間隔");
+    public string History => Pick("每张图的样本数", "Samples per chart", "グラフごとのサンプル数");
+    public string Clear => Pick("清空图表", "Clear charts", "グラフをクリア");
+    public string Connecting => Pick("正在连接…", "Connecting…", "接続中…");
+    public string Offline => Pick("无法连接到服务器。", "Can't connect to the server.", "サーバーに接続できません。");
+    public string Denied => Pick("请在“设置 → 应用程序 → 服务器监控”中允许读取性能指标。", "Allow access to metrics in Settings → Apps → Server Monitor.", "設定 → アプリ → サーバー モニターでメトリックの読み取りを許可してください。");
+    public string Unavailable => Pick("暂时无法获取性能指标。", "Metrics are unavailable.", "メトリックを取得できません。");
+    public string NoGpu => Pick("没有 GPU 数据", "No GPU data", "GPU データなし");
+    public string Updated => Pick("更新于 {0:HH:mm:ss}", "Updated {0:HH:mm:ss}", "{0:HH:mm:ss} 更新");
+    public string Uptime => Pick("{0} 核 · 已运行 {1}", "Cores: {0} · Uptime: {1}", "{0} コア · 稼働時間 {1}");
+    public string Seconds => Pick("{0} 秒", "{0} s", "{0} 秒");
+    public string Maximum => Pick("上限 {0}", "Scale limit: {0}", "上限 {0}");
+}

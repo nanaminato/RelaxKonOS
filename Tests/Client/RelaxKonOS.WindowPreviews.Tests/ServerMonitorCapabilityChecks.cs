@@ -19,7 +19,7 @@ internal static class ServerMonitorCapabilityChecks
     public static void CheckWorkspaceLayout()
     {
         var monitor = DispatchProxy.Create<IServerMonitor, MonitorSampleFixture>();
-        var model = new ServerMonitorViewModel(monitor, new MonitorSettings(3000, 31), new MonitorSettingsStore());
+        var model = new ServerMonitorViewModel(monitor, new MonitorSettings(3000, 31), new MonitorSettingsStore(), "en-US");
         Check(model.SelectedRefreshOption?.Milliseconds == 1000 && model.SelectedHistoryOption?.Samples == 60,
             "Unsupported preferences resolve to selectable defaults.");
         Check(!model.ClearHistoryCommand.CanExecute(null), "Empty charts cannot be cleared.");
@@ -31,9 +31,37 @@ internal static class ServerMonitorCapabilityChecks
             var refresh = model.RefreshCommand.ExecuteAsync(null);
             Dispatcher.UIThread.RunJobs();
             refresh.GetAwaiter().GetResult();
-            Check(model.NetworkMaximum == 4194304 && model.NetworkMaximumText == "4 MB/s",
+            Check(model.NetworkMaximum == 4194304 && model.NetworkMaximumText == "Scale limit: 4 MB/s",
                 "Network scale includes the full combined transfer rate.");
             Check(model.ClearHistoryCommand.CanExecute(null), "Sample enables clear.");
+            foreach (var (language, title, interval) in new[]
+            {
+                ("zh-CN", "服务器监控", "1 秒"),
+                ("ja-JP", "サーバー モニター", "1 秒"),
+                ("en-US", "Server Monitor", "1 s")
+            })
+            {
+                model.SelectLanguage(language);
+                Dispatcher.UIThread.RunJobs();
+                Check(model.Labels.Title == title && model.SelectedRefreshOption?.Label == interval
+                    && model.NetworkHistory.Count == 1 && model.CpuHistory.Count == 1,
+                    "Language changes preserve samples and refresh settings.");
+                Check(view.FindControl<TextBlock>("MonitorTitle")!.Text == title,
+                    "The visible dashboard follows the workspace language.");
+            }
+            var tabs = view.FindControl<TabControl>("MonitorTabs")!;
+            tabs.SelectedIndex = 1;
+            window.Width = 420;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            foreach (var name in new[] { "RefreshSetting", "HistorySetting" })
+            {
+                var row = view.FindControl<Grid>(name)!;
+                Check(row.IsEffectivelyVisible && Grid.GetRow(row.Children[1]) == 1
+                    && row.Children[1].Bounds.Right <= row.Bounds.Width + 1,
+                    "Narrow settings keep each dropdown below its label.");
+            }
+            tabs.SelectedIndex = 0;
             model.ClearHistoryCommand.Execute(null);
             Check(model.NetworkMaximum == 1048576 && !model.ClearHistoryCommand.CanExecute(null),
                 "Clearing samples resets chart scale and command state.");

@@ -26,4 +26,6 @@ dotnet run --project Tools/RelaxKonOS.DevCli -- pack ./examples/ServerMonitor --
 
 PowerShell 中只需将项目路径写为 `.\examples\ServerMonitor`。
 
-安装后，在 **设置 → 应用 → Server Monitor → 权限** 中批准 **读取服务器性能指标**，然后从桌面图标启动应用。
+安装后，在 **设置 → 应用 → 服务器监控 → 权限** 中批准 **读取服务器性能指标**，然后从桌面图标启动应用。
+
+界面跟随工作区的中文、英文或日文设置。切换语言时保留当前采样和刷新间隔。网络图的刻度上限随保留的流量峰值变化，最低为 1 MB/s。缩短每张图的样本数会立即移除最早的多余样本，清空图表后仍会继续采样。

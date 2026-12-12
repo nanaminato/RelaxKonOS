@@ -17,38 +17,38 @@
 
   <DockPanel LastChildFill="True">
     <Grid DockPanel.Dock="Top" Margin="20,18,20,10" ColumnDefinitions="*,Auto">
-      <TextBlock Text="Server Monitor" FontSize="25" FontWeight="SemiBold" />
-      <Button Grid.Column="1" Content="立即刷新" Command="{Binding RefreshCommand}" VerticalAlignment="Center" />
+      <TextBlock x:Name="MonitorTitle" Text="{Binding Labels.Title}" TextWrapping="Wrap" FontSize="25" FontWeight="SemiBold" />
+      <Button Grid.Column="1" Content="{Binding Labels.Refresh}" Command="{Binding RefreshCommand}" VerticalAlignment="Center" />
     </Grid>
 
-    <TabControl Margin="20,0,20,20">
-      <TabItem Header="性能">
+    <TabControl x:Name="MonitorTabs" Margin="20,0,20,20">
+      <TabItem Header="{Binding Labels.Performance}">
         <ScrollViewer Padding="0,10,0,0" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="14">
-            <TextBlock Text="{Binding StatusText}" Classes="muted" />
+            <TextBlock Text="{Binding StatusText}" IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" />
             <Grid x:Name="MetricsGrid" ColumnDefinitions="*,*,*" ColumnSpacing="12" RowSpacing="12">
               <Border Classes="card">
                 <StackPanel Spacing="4"><TextBlock Text="CPU" Classes="muted" /><TextBlock Text="{Binding CpuPercentText}" FontSize="28" FontWeight="SemiBold" /><TextBlock Text="{Binding UptimeText}" Classes="muted" /></StackPanel>
               </Border>
               <Border Grid.Column="1" Classes="card">
-                <StackPanel Spacing="4"><TextBlock Text="内存" Classes="muted" /><TextBlock Text="{Binding MemoryPercentText}" FontSize="28" FontWeight="SemiBold" /><TextBlock Text="物理内存使用率" Classes="muted" /></StackPanel>
+                <StackPanel Spacing="4"><TextBlock Text="{Binding Labels.Memory}" Classes="muted" /><TextBlock Text="{Binding MemoryPercentText}" FontSize="28" FontWeight="SemiBold" /><TextBlock Text="{Binding Labels.Physical}" Classes="muted" /></StackPanel>
               </Border>
               <Border Grid.Column="2" Classes="card">
-                <StackPanel Spacing="4"><TextBlock Text="网络" Classes="muted" /><TextBlock Text="{Binding NetworkRateText}" FontSize="28" FontWeight="SemiBold" /><TextBlock Text="所有网卡的上下行总计" Classes="muted" /></StackPanel>
+                <StackPanel Spacing="4"><TextBlock Text="{Binding Labels.Network}" Classes="muted" /><TextBlock Text="{Binding NetworkRateText}" FontSize="28" FontWeight="SemiBold" /><TextBlock Text="{Binding Labels.Total}" Classes="muted" /></StackPanel>
               </Border>
             </Grid>
 
             <Grid x:Name="ChartsGrid" ColumnDefinitions="*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="12">
-              <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="CPU 利用率" FontWeight="SemiBold" /><charts:HistoryChart Values="{Binding CpuHistory}" LineColor="{DynamicResource AccentColor}" /></StackPanel></Border>
-              <Border Grid.Column="1" Classes="card"><StackPanel Spacing="8"><TextBlock Text="内存利用率" FontWeight="SemiBold" /><charts:HistoryChart Values="{Binding MemoryHistory}" LineColor="{DynamicResource AccentColor}" /></StackPanel></Border>
-              <Border Grid.Row="1" Classes="card"><StackPanel Spacing="8"><TextBlock Text="网络吞吐量" FontWeight="SemiBold" /><TextBlock Text="{Binding NetworkMaximumText}" Classes="muted" /><charts:HistoryChart Values="{Binding NetworkHistory}" LineColor="{DynamicResource AccentColor}" Maximum="{Binding NetworkMaximum}" /></StackPanel></Border>
-              <Border Grid.Row="1" Grid.Column="1" Classes="card"><StackPanel Spacing="8"><TextBlock Text="CPU 核心" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding CpuCores}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><Border Background="{DynamicResource SurfaceBrush}" CornerRadius="4" Padding="8,5" Margin="0,0,6,6"><StackPanel><TextBlock Text="{Binding Name}" Classes="muted" FontSize="11" /><TextBlock Text="{Binding Value}" /></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel></Border>
+              <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.CpuUsage}" FontWeight="SemiBold" /><charts:HistoryChart Values="{Binding CpuHistory}" LineColor="{DynamicResource AccentColor}" /></StackPanel></Border>
+              <Border Grid.Column="1" Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.MemoryUsage}" FontWeight="SemiBold" /><charts:HistoryChart Values="{Binding MemoryHistory}" LineColor="{DynamicResource AccentColor}" /></StackPanel></Border>
+              <Border Grid.Row="1" Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Throughput}" FontWeight="SemiBold" /><TextBlock Text="{Binding NetworkMaximumText}" Classes="muted" /><charts:HistoryChart Values="{Binding NetworkHistory}" LineColor="{DynamicResource AccentColor}" Maximum="{Binding NetworkMaximum}" /></StackPanel></Border>
+              <Border Grid.Row="1" Grid.Column="1" Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Cores}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding CpuCores}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><Border Background="{DynamicResource SurfaceBrush}" CornerRadius="4" Padding="8,5" Margin="0,0,6,6"><StackPanel><TextBlock Text="{Binding Name}" Classes="muted" FontSize="11" /><TextBlock Text="{Binding Value}" /></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel></Border>
             </Grid>
 
             <Grid x:Name="ResourcesGrid" ColumnDefinitions="*,*" ColumnSpacing="12" RowSpacing="12">
-              <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="磁盘" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Disks}"><ItemsControl.ItemTemplate><DataTemplate><Grid ColumnDefinitions="*,Auto" Margin="0,3"><TextBlock Text="{Binding Name}" /><TextBlock Grid.Column="1" Text="{Binding Value}" Classes="muted" /></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel></Border>
+              <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Disks}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Disks}"><ItemsControl.ItemTemplate><DataTemplate><Grid ColumnDefinitions="*,Auto" Margin="0,3"><TextBlock Text="{Binding Name}" /><TextBlock Grid.Column="1" Text="{Binding Value}" Classes="muted" /></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel></Border>
               <StackPanel Grid.Column="1" Spacing="12">
-                <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="网络适配器" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Networks}"><ItemsControl.ItemTemplate><DataTemplate><Grid ColumnDefinitions="*,Auto" Margin="0,3"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="1" Text="{Binding Value}" Classes="muted" /></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel></Border>
+                <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Adapters}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Networks}"><ItemsControl.ItemTemplate><DataTemplate><Grid ColumnDefinitions="*,Auto" Margin="0,3"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="1" Text="{Binding Value}" Classes="muted" /></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel></Border>
                 <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="GPU" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Gpus}"><ItemsControl.ItemTemplate><DataTemplate><Grid ColumnDefinitions="*,Auto" Margin="0,3"><TextBlock Text="{Binding Name}" /><TextBlock Grid.Column="1" Text="{Binding Value}" Classes="muted" /></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl><TextBlock Text="{Binding GpuHint}" Classes="muted" /></StackPanel></Border>
               </StackPanel>
             </Grid>
@@ -56,14 +56,12 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
-      <TabItem Header="设置">
+      <TabItem Header="{Binding Labels.Settings}">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="4,20" Spacing="14" MaxWidth="720">
-          <TextBlock Text="监控设置" FontSize="20" FontWeight="SemiBold" />
-          <TextBlock Text="设置保存在此设备上。" Classes="muted" />
-          <Grid x:Name="RefreshSetting" ColumnDefinitions="*,Auto" Margin="0,6" RowSpacing="6"><StackPanel Spacing="3"><TextBlock Text="刷新频率" FontWeight="SemiBold" /><TextBlock Text="服务器端最低允许每秒一次采样。" Classes="muted" /></StackPanel><ComboBox Grid.Column="1" ItemsSource="{Binding RefreshOptions}" SelectedItem="{Binding SelectedRefreshOption}" MinWidth="140" /></Grid>
-          <Grid x:Name="HistorySetting" ColumnDefinitions="*,Auto" Margin="0,6" RowSpacing="6"><StackPanel Spacing="3"><TextBlock Text="图形历史记录" FontWeight="SemiBold" /><TextBlock Text="各项图形保留的采样数量。" Classes="muted" /></StackPanel><ComboBox Grid.Column="1" ItemsSource="{Binding HistoryOptions}" SelectedItem="{Binding SelectedHistoryOption}" MinWidth="140" /></Grid>
-          <Button Content="清空图形历史记录" Command="{Binding ClearHistoryCommand}" HorizontalAlignment="Left" />
+          <Grid x:Name="RefreshSetting" ColumnDefinitions="*,Auto" Margin="0,6" RowSpacing="6"><TextBlock Text="{Binding Labels.Interval}" FontWeight="SemiBold" VerticalAlignment="Center" /><ComboBox Grid.Column="1" AutomationProperties.Name="{Binding Labels.Interval}" ItemsSource="{Binding RefreshOptions}" DisplayMemberBinding="{Binding Label}" SelectedItem="{Binding SelectedRefreshOption}" MinWidth="140" /></Grid>
+          <Grid x:Name="HistorySetting" ColumnDefinitions="*,Auto" Margin="0,6" RowSpacing="6"><TextBlock Text="{Binding Labels.History}" FontWeight="SemiBold" VerticalAlignment="Center" /><ComboBox Grid.Column="1" AutomationProperties.Name="{Binding Labels.History}" ItemsSource="{Binding HistoryOptions}" SelectedItem="{Binding SelectedHistoryOption}" MinWidth="140" /></Grid>
+          <Button Content="{Binding Labels.Clear}" Command="{Binding ClearHistoryCommand}" HorizontalAlignment="Left" />
         </StackPanel></ScrollViewer>
       </TabItem>
     </TabControl>
