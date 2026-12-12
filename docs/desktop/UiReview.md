@@ -619,7 +619,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-064 [GitPushDialog](../../Applications/RelaxKonOS.App.Git/Views/GitPushDialog.axaml) | TreeView；入口：AllCommits_Click、Push_Click、Cancel_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 三语无头测试覆盖 320 / 850 DIP 切换、预览截断提示、迟到响应、目标不符、失败重试、取消与重复提交保护。使用模拟接口，未执行真实推送 |
 | UI-065 [GitRemoteBranchPickerDialog](../../Applications/RelaxKonOS.App.Git/Views/GitRemoteBranchPickerDialog.axaml) | 入口：Confirm_Click、Cancel_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 三语 320 × 240 DIP 无头测试已验证按远程筛选、草稿隔离、名称校验、失败重试、延迟响应、回车确认与 Esc 取消。未实际推送 |
 | UI-066 [GitRemotesView](../../Applications/RelaxKonOS.App.Git/Views/GitRemotesView.axaml) | DataGrid / ListBox；入口：AddRemoteCommand、RefreshRemotesCommand、EditRemoteCommand | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 三语无头测试已验证 320 / 1000 DIP 切换、刷新与改名保留选择、加载失败、取消与确认删除、切换项目后丢弃旧请求。未连接真实远程仓库 |
-| UI-067 [GitCommitToolView](../../Applications/RelaxKonOS.App.Git/Views/GitCommitToolView.axaml) | 项目编辑器的提交面板。原宿主 GitWorkspaceView 已移除 | 刷新保留选择与草稿、文件差异、提交和推送、窄窗口与键盘 | 待流程深审与运行验收 |
+| UI-067 [GitCommitToolView](../../Applications/RelaxKonOS.App.Git/Views/GitCommitToolView.axaml) | 项目编辑器的提交面板。原宿主 GitWorkspaceView 已移除 | 刷新保留选择与草稿、文件差异、提交和推送、窄窗口与键盘 | 三语无头测试验证 250 DIP 侧栏、短窗口滚动、刷新失败与重试、草稿隔离、修订确认、普通提交与推送分流。编辑器测试覆盖保存后按选中路径提交。真实仓库写入待验。 |
 
 ### ImageViewer
 

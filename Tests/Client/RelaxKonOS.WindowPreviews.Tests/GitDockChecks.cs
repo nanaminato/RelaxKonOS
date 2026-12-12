@@ -100,6 +100,107 @@ internal static class GitDockChecks
         finally { host.Close(); settings.Language = original; }
     }
 
+    private static async Task CheckCommitToolAsync(ShellSettings settings)
+    {
+        var original = settings.Language;
+        var host = new Window { Width = 250, Height = 440 };
+        void Layout() { Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); }
+        try
+        {
+            host.Show();
+            foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                settings.Language = culture;
+                var api = DispatchProxy.Create<IServerGit, DockGitClient>();
+                var fake = (DockGitClient)(object)api;
+                var repo = new GitRepositoryDto("one", "One", "/one");
+                var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = repo };
+                var view = new GitCommitToolView { DataContext = vm };
+                host.Content = view;
+                var message = view.FindControl<TextBox>("CommitMessageInput")!;
+                var commit = view.FindControl<Button>("CommitButton")!;
+                var push = view.FindControl<Button>("PushButton")!;
+                var status = new GitStatusDto("main", [new("work.cs", Staged: true)], [new("work.cs")],
+                    [new("src/" + new string('w', 90))], [], "v");
+                fake.ReadStatus = () => Task.FromResult(status);
+                await vm.RefreshChangesCommand.ExecuteAsync(null);
+                Layout();
+                message.Text = "  ";
+                vm.Changes[0].IsSelected = true;
+                Check(!commit.IsEffectivelyEnabled && !push.IsEffectivelyEnabled, "Blank messages cannot open a second commit form.");
+                message.Text = "Fix the editor";
+                await vm.RefreshChangesCommand.ExecuteAsync(null);
+                Layout();
+                Check(vm.SelectedCount == 1 && commit.IsEffectivelyEnabled && push.IsEffectivelyEnabled &&
+                    vm.CommitMessage == message.Text, "Refresh retains the draft and one selection for a partially staged file.");
+                foreach (var button in new[] { commit, push })
+                {
+                    var pos = button.TranslatePoint(default, host)!.Value;
+                    Check(pos.X >= 0 && pos.X + button.Bounds.Width <= 250 && pos.Y + button.Bounds.Height <= 440,
+                        "Both commit actions fit a 250 DIP sidebar.");
+                }
+                var folder = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "git-dock");
+                Directory.CreateDirectory(folder);
+                using var image = new RenderTargetBitmap(new PixelSize(250, 440));
+                image.Render(host);
+                image.Save(Path.Combine(folder, "commit-" + culture + ".png"), new PngBitmapEncoderOptions());
+                host.Height = 190;
+                Layout();
+                var scroller = view.FindControl<ScrollViewer>("PanelScroll")!;
+                scroller.Offset = new Vector(0, scroller.Extent.Height);
+                Layout();
+                var bottom = push.TranslatePoint(default, host)!.Value.Y;
+                Check(bottom >= 0 && bottom + push.Bounds.Height <= 190, "Short sidebars can scroll to both submit actions.");
+                host.Height = 440;
+                Layout();
+                fake.ReadStatus = () => Task.FromException<GitStatusDto>(new IOException("offline"));
+                await vm.RefreshChangesCommand.ExecuteAsync(null);
+                Check(vm.ChangesReadError?.Contains("offline") == true && vm.SelectedCount == 1 && !vm.ShowCleanWorkingTree &&
+                    !vm.CommitCommand.CanExecute(null), "A failed refresh keeps visible choices without submitting stale data.");
+                fake.ReadStatus = () => Task.FromResult(status);
+                await vm.RefreshChangesCommand.ExecuteAsync(null);
+                Check(vm.ChangesReadError == null && vm.CommitCommand.CanExecute(null), "A successful refresh revalidates the selection.");
+                vm.AmendCommit = true;
+                vm.ShowConfirmAsync = _ => Task.FromResult(false);
+                await vm.CommitCommand.ExecuteAsync(null);
+                Check(fake.CommitRequests.Count == 0 && vm.SelectedCount == 1, "Amend requires explicit confirmation.");
+                vm.AmendCommit = false;
+                var pending = new TaskCompletionSource<bool>();
+                vm.PrepareEditorOperationAsync = () => pending.Task;
+                var save = vm.CommitCommand.ExecuteAsync(null);
+                Check(!vm.IsBusy && !vm.CommitAndPushCommand.CanExecute(null) && !commit.IsEffectivelyEnabled,
+                    "Preparing the editor blocks duplicate submission without locking file saves.");
+                vm.SelectedRepository = new("two", "Two", "/two");
+                Check(string.IsNullOrEmpty(vm.CommitMessage) && vm.SelectedCount == 0 && !vm.AmendCommit, "Another project starts with its own draft.");
+                vm.SelectedRepository = repo;
+                await vm.RefreshChangesCommand.ExecuteAsync(null);
+                pending.SetResult(true);
+                await save;
+                Check(fake.CommitRequests.Count == 0 && vm.CommitMessage == "Fix the editor", "Switching away during save cancels submission and preserves the draft.");
+                vm.PrepareEditorOperationAsync = null;
+                await vm.RefreshChangesCommand.ExecuteAsync(null);
+                vm.Changes[0].IsSelected = true;
+                var previews = 0;
+                vm.ShowPushDialogAsync = () => { previews++; return Task.FromResult(false); };
+                await vm.CommitCommand.ExecuteAsync(null);
+                Check(fake.CommitRequests.Count == 1 && vm.SelectedCount == 1 && vm.CommitMessage == "Fix the editor" && previews == 0,
+                    "Commit failure retains the selection and message.");
+                fake.CommitSuccess = true;
+                await vm.CommitCommand.ExecuteAsync(null);
+                Check(fake.CommitRequests.Count == 2 && fake.CommitRequests[1].Paths is ["work.cs"] &&
+                    vm.CommitMessage == "" && vm.SelectedCount == 0 && previews == 0, "Plain commit clears only after success and never opens push.");
+                vm.CommitMessage = "Amend";
+                vm.AmendCommit = true;
+                vm.ShowConfirmAsync = _ => Task.FromResult(true);
+                vm.Changes[0].IsSelected = true;
+                await vm.CommitAndPushCommand.ExecuteAsync(null);
+                Check(fake.CommitRequests is [_, _, { Amend: true }] && previews == 1 && !vm.AmendCommit &&
+                    fake.Pushes.Count == 0, "Commit and push opens a single preview without sending a push.");
+            }
+        }
+        finally { host.Close(); settings.Language = original; }
+    }
+
     private static async Task CheckPushPreviewAsync(ShellSettings settings)
     {
         var original = settings.Language;
@@ -802,6 +903,7 @@ internal static class GitDockChecks
         await CheckConflictsAsync();
         await CheckConflictLayoutAsync(settings);
         await CheckDiffLayoutAsync(settings);
+        await CheckCommitToolAsync(settings);
         await CheckPushPreviewAsync(settings);
         await CheckPushTargetAsync(settings);
         await CheckRemotesAsync(settings);
@@ -823,8 +925,14 @@ internal static class GitDockChecks
         Check(!vm.CommitCommand.CanExecute(null) && !vm.CommitAndPushCommand.CanExecute(null), "Commit requires an open repository.");
         var repo = new GitRepositoryDto("dock", "Workspace", "/dock");
         vm.Repositories.Add(repo); await vm.OpenProjectCommand.ExecuteAsync(repo);
+        Check(!vm.CommitCommand.CanExecute(null) && !vm.CommitAndPushCommand.CanExecute(null),
+            "An empty repository cannot submit a commit.");
+        remote.ReadStatus = () => Task.FromResult(new GitStatusDto("main", [], [new("work.cs")], [], [], "v"));
+        await vm.RefreshChangesCommand.ExecuteAsync(null);
+        vm.SelectAllChangesCommand.Execute(null);
+        vm.CommitMessage = "Ready";
         Check(vm.CommitCommand.CanExecute(null) && vm.CommitAndPushCommand.CanExecute(null),
-            "Opening a repository re-enables both commit commands.");
+            "Both actions become available for a valid selection and message.");
         vm.IsBusy = true;
         Check(!vm.CommitCommand.CanExecute(null) && !vm.CommitAndPushCommand.CanExecute(null),
             "Both commit commands disable during repository operations.");
@@ -1168,6 +1276,9 @@ public class DockGitClient : DispatchProxy
     public Func<Task<IReadOnlyList<GitBranchDto>>>? ReadBranches;
     public Func<Task<GitPushPreviewDto>>? Preview;
     public TaskCompletionSource<GitOperationResult>? PendingPush;
+    public Func<Task<GitStatusDto>> ReadStatus = () => Task.FromResult(new GitStatusDto("main", [], [], [], [], "v"));
+    public List<GitCommitRequest> CommitRequests { get; } = [];
+    public bool CommitSuccess;
     public List<GitPushRequest> Pushes { get; } = [];
     public List<string> RemoteWrites { get; } = [];
     public List<GitConsoleEntryDto> ConsoleEntries { get; } = [];
@@ -1176,7 +1287,10 @@ public class DockGitClient : DispatchProxy
         switch (method!.Name)
         {
             case nameof(IServerGit.ListRepositoriesAsync): return ListProjects!();
-            case nameof(IServerGit.GetStatusAsync): return Task.FromResult(new GitStatusDto("main", [], [], [], [], "v"));
+            case nameof(IServerGit.GetStatusAsync): return ReadStatus();
+            case nameof(IServerGit.CommitAsync):
+                CommitRequests.Add((GitCommitRequest)args![1]!);
+                return Task.FromResult(new GitOperationResult(CommitSuccess, Message: "test"));
             case nameof(IServerGit.ListBranchesAsync): return ReadBranches?.Invoke() ?? Task.FromResult<IReadOnlyList<GitBranchDto>>([new("main", A, IsCurrent: true), new("feature/ui", B), new("origin/main", A, IsRemote: true)]);
             case nameof(IServerGit.GetGraphAsync): return Task.FromResult<IReadOnlyList<GitGraphCommitDto>>(new GitGraphCommitDto[] { new(A, [B, C], true), new(B, [D], false), new(C, [D], false), new(D, [ExtraSha(0)], false) }.Concat(Enumerable.Range(0, 20).Select(index => new GitGraphCommitDto(ExtraSha(index), index == 19 ? [] : [ExtraSha(index + 1)], false))).ToArray());
             case nameof(IServerGit.ListTagsAsync): return Task.FromResult<IReadOnlyList<GitTagDto>>([new("v1.0", D)]);

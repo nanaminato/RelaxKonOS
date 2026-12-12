@@ -50,6 +50,11 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     public ObservableCollection<GitEditorChangeItem> EditorUnstagedFiles { get; } = [];
     public ObservableCollection<GitEditorChangeItem> EditorUntrackedFiles { get; } = [];
     public ObservableCollection<GitEditorChangeItem> EditorConflictFiles { get; } = [];
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowCleanWorkingTree))]
+    [NotifyCanExecuteChangedFor(nameof(CommitCommand), nameof(CommitAndPushCommand))]
+    private string? _changesReadError;
+    public bool ShowCleanWorkingTree => Status is not null && ChangesReadError is null && !HasEditorChanges;
     public bool HasEditorChanges => EditorStagedFiles.Count + EditorUnstagedFiles.Count + EditorUntrackedFiles.Count + EditorConflictFiles.Count > 0;
     public ObservableCollection<GitFileChangeDto> CommitChangedFiles { get; } = [];
     public ObservableCollection<GitLogFilterOption> LogBranchOptions { get; } = [];
@@ -75,6 +80,8 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     {
         OnPropertyChanged(nameof(SelectedCount));
         OnPropertyChanged(nameof(SelectedCountLabel));
+        CommitCommand.NotifyCanExecuteChanged();
+        CommitAndPushCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>Gets the selected file paths for commit.</summary>
@@ -143,7 +150,9 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     [NotifyCanExecuteChangedFor(nameof(SetUpstreamBranchCommand), nameof(StageFileContextCommand), nameof(UndoCommitCommand), nameof(UnstageFileCommand))]
     private bool _isBusy;
     [ObservableProperty] private bool _isAutoRefresh = true;
-    [ObservableProperty] private string _commitMessage = string.Empty;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CommitCommand), nameof(CommitAndPushCommand))]
+    private string _commitMessage = string.Empty;
+    [ObservableProperty] private bool _amendCommit;
     [ObservableProperty] private bool _hasConflicts;
     [ObservableProperty] private GitCommitDetailDto? _commitDetail;
     [ObservableProperty] private string _branchSearchText = string.Empty;
@@ -240,8 +249,6 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     private int _logFilterRequestVersion;
     private bool _updatingLogFilterOptions;
 
-    /// <summary>Dialog callbacks assigned by the app shell.</summary>
-    public Func<Task<GitCommitRequest?>>? ShowCommitDialogAsync { get; set; }
     /// <summary>Shows the new-branch dialog.  The optional source drives the dialog
     /// title and default name when the action originates from a branch context menu.</summary>
     public Func<GitBranchDto?, Task<GitBranchCreateRequest?>>? ShowCreateBranchDialogAsync { get; set; }
@@ -419,11 +426,15 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
 
             await RefreshLogMetadataAsync(repository.Id);
             await RefreshConflictStateAsync();
+            if (!ReferenceEquals(SelectedRepository, repository)) return;
+            ChangesReadError = null;
             RebuildChangesList();
             SetStatus("git.status.ready_branch_format", Status?.Branch ?? localize("git.status.unknown_branch"));
         }
         catch (Exception ex)
         {
+            if (!ReferenceEquals(SelectedRepository, repository)) return;
+            ChangesReadError = FormatLabel("git.vm.refresh_failed_format", ex.Message);
             SetStatus("git.vm.refresh_failed_format", ex.Message);
             Log($"RefreshAllAsync 异常：{ex.GetType().Name} {ex.Message}\n{ex.StackTrace}");
         }
@@ -433,7 +444,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
         }
     }
 
-    private async Task RefreshStatusAsync()
+    private async Task RefreshStatusAsync(bool report = false)
     {
         if (SelectedRepository is null || IsBusy) return;
         if (Interlocked.CompareExchange(ref _refreshing, 1, 0) != 0) return;
@@ -441,7 +452,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
         try
         {
             var status = await client.GetStatusAsync(repository.Id);
-            if (SelectedRepository?.Id != repository.Id) return;
+            if (!ReferenceEquals(SelectedRepository, repository)) return;
             Status = status;
             StagedFiles.Clear();
             UnstagedFiles.Clear();
@@ -456,9 +467,17 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
                 if (ConflictFiles.Count > 0) HasConflicts = true;
             }
             await RefreshConflictStateAsync();
+            if (!ReferenceEquals(SelectedRepository, repository)) return;
+            ChangesReadError = null;
             RebuildChangesList();
+            if (report) SetStatus("git.status.refreshed_changes", Changes.Count);
         }
-        catch { /* silent — timer tick */ }
+        catch (Exception ex)
+        {
+            if (!ReferenceEquals(SelectedRepository, repository)) return;
+            ChangesReadError = FormatLabel("git.vm.refresh_failed_format", ex.Message);
+            if (report) SetStatus("git.vm.refresh_failed_format", ex.Message);
+        }
         finally
         {
             Interlocked.Exchange(ref _refreshing, 0);

@@ -7,7 +7,11 @@ namespace RelaxKonOS.App.Git.Views;
 
 public partial class GitCommitToolView : UserControl
 {
-    public GitCommitToolView() => InitializeComponent();
+    public GitCommitToolView()
+    {
+        InitializeComponent();
+        SizeChanged += (_, e) => PanelBody.Height = Math.Max(350, e.NewSize.Height);
+    }
     public void FocusMessage() => CommitMessageInput.Focus();
     private GitClientViewModel? Model => DataContext as GitClientViewModel;
     private async void Diff_Click(object? sender, RoutedEventArgs e)

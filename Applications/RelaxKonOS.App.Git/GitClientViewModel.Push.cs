@@ -300,52 +300,6 @@ public sealed partial class GitClientViewModel
         }
     }
 
-    /// <summary>Commits with the intention of pushing afterwards.
-    /// Same as CommitAsync but auto-opens the push dialog on success.</summary>
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task CommitAndPushAsync()
-    {
-        if (SelectedRepository is null) return;
-        if (SelectedCount == 0)
-        {
-            await NotifyAsync(localize("git.status.no_files_selected"));
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(CommitMessage))
-        {
-            await NotifyAsync(localize("git.status.commit_message_required"));
-            return;
-        }
-
-        if (!await PrepareEditorAsync()) return;
-
-        IsBusy = true;
-        try
-        {
-            var request = new GitCommitRequest(CommitMessage, SelectedFilePaths.ToArray(), false);
-            var result = await client.CommitAsync(SelectedRepository.Id, request);
-            if (result.Success)
-            {
-                SetStatus("git.status.committed");
-                CommitMessage = string.Empty;
-                await RefreshAllAsync();
-
-                await OpenPushPreviewAsync();
-            }
-            else
-            {
-                await NotifyAsync(FormatLabel("git.status.commit_failed_format", result.Message));
-                await RefreshAllAsync();
-            }
-        }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.status.error_format", ex.Message)); }
-        finally { IsBusy = false; }
-    }
-
-    /// <summary>Shows the push dialog for preview/confirmation after a regular commit.
-    /// Called from CommitAsync after successful commit.</summary>
-    public Task ShowPushDialogAfterCommitAsync() => OpenPushPreviewAsync();
-
     /// <summary>Executes the push from the preview dialog. If Git reports missing HTTPS credentials,
     /// prompts within that dialog and retries once with the supplied credentials.</summary>
     public async Task<bool> ExecutePushFromDialogAsync(ManagedWindow? owner)

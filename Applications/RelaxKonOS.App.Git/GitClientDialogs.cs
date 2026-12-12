@@ -18,7 +18,6 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
     public void Configure(ManagedWindow window, GitClientViewModel vm)
     {
         vm.ShowWorkspaceInputAsync = (key, fields) => ShowWorkspaceInputAsync(window, key, fields);
-        vm.ShowCommitDialogAsync = () => ShowCommitDialogAsync(window, vm);
         vm.ShowCreateBranchDialogAsync = source => ShowCreateBranchDialogAsync(window, vm, source);
         vm.ShowPullDialogAsync = () => ShowPullDialogAsync(window, vm);
         vm.ShowConflictResolutionDialogAsync = owner => ShowConflictResolutionDialogAsync(owner ?? window, vm);
@@ -56,11 +55,6 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
 
     private string Format(string key, params object?[] arguments) =>
         string.Format(CultureInfo.CurrentCulture, localize(key), arguments);
-
-    public Task<GitCommitRequest?> ShowCommitDialogAsync(ManagedWindow owner, GitClientViewModel vm) =>
-        presenter.ShowDialogAsync<GitCommitRequest?>(owner, localize("git.dialog.commit.title"),
-            dialog => BuildCommitDialog(vm, dialog),
-            new RelaxKonOS.Core.Primitives.Size(470, 380));
 
     public Task<GitBranchCreateRequest?> ShowCreateBranchDialogAsync(ManagedWindow owner,
         GitClientViewModel vm, GitBranchDto? sourceBranch = null) =>
@@ -315,81 +309,6 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
     }
 
     // ── Dialog builders (programmatic — no separate AXAML files needed) ──
-
-    private Control BuildCommitDialog(GitClientViewModel vm, ModalDialog<GitCommitRequest?> dialog)
-    {
-        var messageBox = new TextBox
-        {
-            PlaceholderText = localize("git.dialog.commit.message_placeholder"),
-            MinHeight = 60,
-            AcceptsReturn = true,
-            Text = vm.CommitMessage
-        };
-        // Sync edits back to ViewModel
-        messageBox.TextChanged += (_, _) => vm.CommitMessage = messageBox.Text ?? string.Empty;
-
-        var amendCheck = new CheckBox { Content = localize("git.dialog.commit.amend") };
-
-        var fileListTitle = new TextBlock
-        {
-            Text = Format("git.dialog.commit.files_to_commit_format", vm.SelectedCount),
-            FontSize = 12,
-            Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextSecondaryBrush"),
-            Margin = new Thickness(0, 8, 0, 4)
-        };
-
-        var fileListBox = new ListBox
-        {
-            Height = 100,
-            ItemsSource = vm.SelectedFilePaths,
-        };
-        fileListBox.SelectionChanged += async (_, _) =>
-        {
-            if (fileListBox.SelectedItem is not string path) return;
-            var file = vm.Changes.FirstOrDefault(change => string.Equals(change.Path, path, StringComparison.Ordinal))?.File;
-            if (file is not null)
-                await vm.ShowWorkingTreeFileDiffAsync(file, dialog.Window);
-            // A file name is an action here, allowing another click to reopen its diff.
-            fileListBox.SelectedItem = null;
-        };
-
-        var commitBtn = new Button
-        {
-            Content = localize("git.dialog.commit.commit_btn"),
-            HorizontalAlignment = HorizontalAlignment.Right
-        };
-        commitBtn.Click += (_, _) =>
-        {
-            if (string.IsNullOrWhiteSpace(messageBox.Text))
-                return;
-            var paths = vm.SelectedFilePaths.ToArray();
-            if (paths.Length == 0)
-                return;
-            dialog.Close(new GitCommitRequest(messageBox.Text!, paths, amendCheck.IsChecked == true));
-        };
-
-        var cancelBtn = new Button { Content = localize("git.dialog.commit.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
-        cancelBtn.Click += (_, _) => dialog.Cancel();
-
-        return new StackPanel
-        {
-            Margin = new Thickness(16),
-            Spacing = 8,
-            Children =
-            {
-                messageBox,
-                amendCheck,
-                fileListTitle,
-                fileListBox,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { commitBtn, cancelBtn }
-                }
-            }
-        };
-    }
 
     private static Grid DialogLayout(Control body, params Button[] buttons)
     {

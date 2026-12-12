@@ -26,7 +26,7 @@ public sealed partial class GitClientViewModel
             PrepareEditorOperationAsync = PrepareEditorOperationAsync,
             OpenEditorFileAsync = OpenEditorFileAsync, OpenEditorDiffAsync = OpenEditorDiffAsync,
             OpenFileHistoryTabAsync = OpenFileHistoryTabAsync, OpenPatchAsync = OpenPatchAsync,
-            ShowCommitDialogAsync = ShowCommitDialogAsync, ShowCreateBranchDialogAsync = ShowCreateBranchDialogAsync,
+            ShowCreateBranchDialogAsync = ShowCreateBranchDialogAsync,
             ShowPullDialogAsync = ShowPullDialogAsync, ShowConflictResolutionDialogAsync = ShowConflictResolutionDialogAsync,
             ShowPushRejectedDialogAsync = ShowPushRejectedDialogAsync, ShowConfirmAsync = ShowConfirmAsync,
             ShowMessageAsync = ShowMessageAsync, ShowRenameBranchDialogAsync = ShowRenameBranchDialogAsync,

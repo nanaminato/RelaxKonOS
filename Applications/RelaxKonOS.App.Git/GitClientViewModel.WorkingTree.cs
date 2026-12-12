@@ -67,87 +67,76 @@ public sealed partial class GitClientViewModel
         finally { IsBusy = false; }
     }
 
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task CommitAsync()
+    private readonly Dictionary<string, string> _commitDrafts = new(StringComparer.Ordinal);
+    private int _commitProjectVersion;
+
+    partial void OnSelectedRepositoryChanging(GitRepositoryDto? oldValue, GitRepositoryDto? newValue)
     {
-        if (SelectedRepository is null) return;
-
-        // 工作区已勾选文件且输入了提交消息 → 直接提交，不再弹对话框
-        if (SelectedCount > 0 && !string.IsNullOrWhiteSpace(CommitMessage))
+        _commitProjectVersion++;
+        ChangesReadError = null;
+        if (oldValue is not null)
         {
-            await CommitDirectAsync(amend: false);
-            return;
+            if (string.IsNullOrEmpty(CommitMessage)) _commitDrafts.Remove(oldValue.Id);
+            else _commitDrafts[oldValue.Id] = CommitMessage;
         }
-
-        // 兜底：工作区没输入消息或没勾选文件时，回退到对话框
-        if (ShowCommitDialogAsync is not null)
-        {
-            var request = await ShowCommitDialogAsync();
-            if (request is null) return;
-            if (!await PrepareEditorAsync()) return;
-            IsBusy = true;
-            try
-            {
-                var result = await client.CommitAsync(SelectedRepository.Id, request);
-                if (result.Success)
-                {
-                    SetStatus("git.status.committed");
-                    CommitMessage = string.Empty;
-                    await RefreshAllAsync();
-                    await ShowPushDialogAfterCommitAsync();
-                }
-                else
-                {
-                    await NotifyAsync(FormatLabel("git.status.commit_failed_format", result.Message));
-                }
-            }
-            catch (Exception ex) { await NotifyAsync(FormatLabel("git.status.error_format", ex.Message)); }
-            finally { IsBusy = false; }
-        }
-        else
-        {
-            if (SelectedCount == 0)
-                await NotifyAsync(localize("git.status.no_files_selected"));
-            else if (string.IsNullOrWhiteSpace(CommitMessage))
-                await NotifyAsync(localize("git.status.commit_message_required"));
-        }
+        CommitMessage = newValue is not null && _commitDrafts.Remove(newValue.Id, out var draft) ? draft : "";
+        AmendCommit = false;
     }
 
-    /// <summary>使用工作区已勾选的文件和已输入的提交消息直接发起提交，不经过对话框。
-    /// 仅在已具备这两个前置条件时调用，调用方需自行校验。</summary>
-    private async Task CommitDirectAsync(bool amend)
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CommitCommand), nameof(CommitAndPushCommand))]
+    private bool _preparingCommit;
+
+    private bool CanSubmitCommit => CanManage && ChangesReadError is null && !PreparingCommit && SelectedCount > 0 && !string.IsNullOrWhiteSpace(CommitMessage);
+
+    [RelayCommand(CanExecute = nameof(CanSubmitCommit))]
+    private Task CommitAsync() => SubmitCommitAsync(push: false);
+
+    [RelayCommand(CanExecute = nameof(CanSubmitCommit))]
+    private Task CommitAndPushAsync() => SubmitCommitAsync(push: true);
+
+    private async Task SubmitCommitAsync(bool push)
     {
-        if (SelectedRepository is null) return;
-        if (SelectedCount == 0)
-        {
-            await NotifyAsync(localize("git.status.no_files_selected"));
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(CommitMessage))
-        {
-            await NotifyAsync(localize("git.status.commit_message_required"));
-            return;
-        }
-        if (!await PrepareEditorAsync()) return;
-        IsBusy = true;
+        if (!CanSubmitCommit || SelectedRepository is not { } repository) return;
+        var version = _commitProjectVersion;
+        var branch = Status?.Branch;
+        var request = new GitCommitRequest(CommitMessage, SelectedFilePaths, AmendCommit);
+        bool Current() => version == _commitProjectVersion && branch == Status?.Branch;
+        PreparingCommit = true;
+        var writing = false;
         try
         {
-            var request = new GitCommitRequest(CommitMessage, SelectedFilePaths.ToArray(), amend);
-            var result = await client.CommitAsync(SelectedRepository.Id, request);
-            if (result.Success)
-            {
-                SetStatus("git.status.committed");
-                CommitMessage = string.Empty;
-                await RefreshAllAsync();
-                await ShowPushDialogAfterCommitAsync();
-            }
-            else
+            if (request.Amend && (ShowConfirmAsync is null ||
+                !await ShowConfirmAsync(localize("git.dialog.commit.confirm_amend")))) return;
+            if (!Current() || !CanManage || !await PrepareEditorAsync() || !Current() || !CanManage) return;
+            if (ChangesReadError is not null || request.Message != CommitMessage || request.Amend != AmendCommit ||
+                !request.Paths.ToHashSet(StringComparer.Ordinal).SetEquals(SelectedFilePaths)) return;
+
+            writing = true;
+            IsBusy = true;
+            var result = await client.CommitAsync(repository.Id, request);
+            if (!Current()) return;
+            if (!result.Success)
             {
                 await NotifyAsync(FormatLabel("git.status.commit_failed_format", result.Message));
+                return;
             }
+            if (CommitMessage == request.Message) CommitMessage = string.Empty;
+            AmendCommit = false;
+            ClearSelection();
+            await RefreshAllAsync();
+            if (!Current()) return;
+            SetStatus("git.status.committed");
+            if (push) await OpenPushPreviewAsync(branch);
         }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.status.error_format", ex.Message)); }
-        finally { IsBusy = false; }
+        catch (Exception ex)
+        {
+            if (Current()) await NotifyAsync(FormatLabel("git.status.error_format", ex.Message));
+        }
+        finally
+        {
+            if (writing) IsBusy = false;
+            PreparingCommit = false;
+        }
     }
 
     /// <summary>弹出单按钮模态消息框。优先使用注入的 <see cref="ShowMessageAsync"/>，
@@ -342,11 +331,7 @@ public sealed partial class GitClientViewModel
 
     /// <summary>Refreshes changes list (re-processes .gitignore rules by re-fetching status).</summary>
     [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task RefreshChangesAsync()
-    {
-        await RefreshStatusAsync();
-        SetStatus("git.status.refreshed_changes", Changes.Count);
-    }
+    private Task RefreshChangesAsync() => RefreshStatusAsync(report: true);
 
     /// <summary>Rebuilds the Changes list from UnstagedFiles + UntrackedFiles, preserving selection state.</summary>
     private void RebuildChangesList()
@@ -400,6 +385,7 @@ public sealed partial class GitClientViewModel
         Replace(EditorUntrackedFiles, UntrackedFiles);
         Replace(EditorConflictFiles, ConflictFiles);
         OnPropertyChanged(nameof(HasEditorChanges));
+        OnPropertyChanged(nameof(ShowCleanWorkingTree));
     }
 
     private void OnItemSelectionChanged(object? sender, EventArgs e)

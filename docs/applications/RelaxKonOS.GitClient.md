@@ -289,9 +289,10 @@ GitClientViewModel
 | `CheckoutCommand` | `POST checkout` (branch) | SelectedRepository != null && !IsBusy |
 | `CreateBranchCommand` | 弹新建分支对话框 → `POST branches` | SelectedRepository != null && !IsBusy |
 | `DeleteBranchCommand` | 二次确认 → `DELETE branches/{name}` | SelectedBranch != null && !IsCurrent |
-| `CommitCommand` | 弹提交对话框 → `POST commit` | SelectedRepository != null && StagedFiles 非空 && !IsBusy |
+| `CommitCommand` | 从提交面板提交选中的路径，成功后刷新工作区 | 仓库可用、读取正常、已选择文件、有非空说明且未在准备或执行操作 |
+| `CommitAndPushCommand` | 提交成功后打开推送预览，需另行确认推送 | 与 `CommitCommand` 相同 |
 | `PullCommand` | `POST pull` (Merge/Rebase 选择) → 冲突则进冲突视图 | HasUpstream && !IsBusy |
-| `PushCommand` | 先 `GET push/preview` 再弹推送对话框 → `POST push`；无 upstream 的本地分支同样可推（远端据此新建分支） | CanManage && !IsBusy |
+| `PushCommand` | 打开预览并读取 `GET push/preview`。仅当前目标预览成功且有新提交或需创建分支时允许确认 | CanManage |
 | `FetchCommand` | `POST fetch` | SelectedRepository != null && !IsBusy |
 | `RevertCommand` | 二次确认 → `POST revert` → 冲突则进冲突视图 | SelectedCommit != null && !IsBusy |
 | `StageCommand`/`UnstageCommand` | `POST stage` / `POST unstage` 暂存调整 | SelectedFile != null |
@@ -309,7 +310,7 @@ GitClientViewModel
 - **左侧导航**（190px，`#EEF3FA` 浅色）：概览 / 工作区 / 日志 / 冲突解决 / 远程 五个导航按钮（`NavigationButton_Click` 切换 `ActivePage`，高亮激活页）。
 - **右侧内容区**（`ScrollViewer` + `ContentControl`，按 `ActivePage` 切换子视图）：
   - **概览页**：仓库卡片（名称/路径/当前分支/upstream/远程 URL）+ 状态摘要卡片（已暂存/未暂存/未跟踪/冲突计数 + ahead/behind）+ 快捷操作按钮（拉取/推送/提交/新建分支）。
-  - **工作区页**：变更文件列表和提交消息输入框；点击文件（包括提交确认对话框中的文件）以原生只读统一 diff 打开（`DiffView`，见 5.6），带旧/新双列行号、整行增删底色和统计。未跟踪文件显示为相对空文件的新增内容。
+  - **提交面板**显示暂存、未暂存、未跟踪和冲突文件。点击路径查看差异。同一路径的暂存和未暂存条目共享勾选状态，提交使用磁盘内容。未跟踪文件显示为相对空文件的新增内容。
   - **日志页**（原分支+历史合并，三栏统一视图，选中文件时展开第四栏 diff）：
     - 左栏（220px）：分支/标签树（HEAD、本地分支分组、远程分支分组），支持右键菜单：新建分支、切换、重命名、删除、推送、拉取、更新、设置跟踪分支、显示与工作树差异、复制分支名。
     - 中栏：提交列表（带时间图元、hash、作者、时间、消息、分支标签），支持搜索过滤（文本/哈希、用户、日期、路径），右键菜单：复制修订号（SHA）、创建补丁、签出修订、在修订版中显示仓库、与本地比较、将当前分支重置到此处、还原提交、撤销提交、编辑提交消息、Fixup、压缩到、删除提交、压缩提交、交互式变基、推送此前所有提交、新建分支、新建标记。
@@ -326,7 +327,6 @@ GitClientViewModel
 
 | 对话框 | 用途 | 返回 |
 |--------|------|------|
-| `ShowCommitDialogAsync` | 提交消息输入 + 暂存文件勾选 + amend 选项 | `GitCommitRequest?` |
 | `ShowCreateBranchDialogAsync` | 分支名 + 起点 + 是否 track | `GitBranchCreateRequest?` |
 | `ShowPullDialogAsync` | merge/rebase 策略选择 | `GitPullRequest?` |
 | `ShowResolveConflictDialogAsync` | 冲突文件 + ours/theirs 选择 | `GitResolveRequest?` |
@@ -377,17 +377,12 @@ DispatcherTimer (10s tick) → RefreshStatusAsync (仅 status，轻量)
 
 ### 6.2 提交流
 
-```text
-用户点「提交」
-    ↓
-ShowCommitDialogAsync → GitCommitRequest(message, paths, amend)
-    ↓
-POST /api/v1.0/git/repositories/{id}/commit (JWT)
-    ↓
-GitOperationResult
-    ├── Success=true      → StatusText="已提交"；RefreshStatusAsync
-    └── Success=false     → StatusText="提交失败：{Message}"
-```
+在提交面板内选择路径并填写说明。刷新保留仍存在的路径选择，读取失败时保留上次列表并暂停提交。切换仓库时，当前编辑器窗口按仓库保留说明草稿，重置勾选和修订选项。
+
+1. 选择「提交」或「提交并推送」。勾选「修订上次提交」时需额外确认。
+2. 处理未保存的编辑器文档。取消、保存失败、切换仓库或提交内容选择改变时中止本次提交。
+3. 向 `POST /api/v1.0/git/repositories/{id}/commit` 发送 `GitCommitRequest(message, paths, amend)`。失败时保留说明和勾选。成功后清空本次说明与选择并刷新。
+4. 仅「提交并推送」打开推送预览，关闭预览不会撤销已经完成的本地提交。预览区分服务器返回的提交总数与实际列出的条数，文件汇总仅覆盖已列出的提交。
 
 ### 6.3 拉取与冲突解决流
 
