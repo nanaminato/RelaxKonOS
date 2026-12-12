@@ -175,13 +175,41 @@ internal static class DesktopShellSwitchChecks
                             throw new Exception("Tab must reach the selected preview's close button.");
                         if (Avalonia.Automation.AutomationProperties.GetName(close)?.Contains(extra.Title) != true)
                             throw new Exception("Accessible close action must identify the target document.");
+                        var decision = new TaskCompletionSource<bool>();
+                        if (round == 1) extra.CanCloseAsync = () => decision.Task;
                         Move(Key.Enter, PhysicalKey.Enter);
+                        if (round == 1)
+                        {
+                            if (!close.IsFocused || !windows.Windows.Contains(extra))
+                                throw new Exception("Pending close must preserve the focused preview.");
+                            decision.SetResult(true);
+                            Dispatcher.UIThread.RunJobs();
+                        }
                         if (windows.Windows.Contains(extra) || !windows.Windows.Contains(first))
                             throw new Exception("Close must remove only the chosen preview.");
                         ExpectPreview(first);
                         Move(Key.Escape, PhysicalKey.Escape);
                         if (!groupButton.IsFocused) throw new Exception("Esc must restore the surviving group.");
-                        Console.WriteLine("PASS Windows taskbar preview keyboard navigation and activation");
+                        var prompt = new TextBox();
+                        first.CanCloseAsync = () => windows.ShowDialogAsync<bool>(first, "Save changes?", _ => prompt);
+                        Move(Key.Up, PhysicalKey.ArrowUp);
+                        ExpectPreview(first);
+                        Move(Key.Tab, PhysicalKey.Tab);
+                        Move(Key.Enter, PhysicalKey.Enter);
+                        var confirmation = windows.Windows.Single(w => w.IsModalDialog);
+                        if (!prompt.IsFocused || vm.OpenTaskbarGroup is not null)
+                            throw new Exception("A close confirmation must take focus from the preview.");
+                        windows.Close(confirmation);
+                        SpinWait.SpinUntil(() =>
+                        {
+                            Dispatcher.UIThread.RunJobs();
+                            return !windows.Windows.Contains(confirmation);
+                        }, 2000);
+                        first.CanCloseAsync = null;
+                        if (windows.Windows.Contains(confirmation) || !windows.Windows.Contains(first) ||
+                            vm.OpenTaskbarGroup is not null)
+                            throw new Exception("Cancelling a guarded close must preserve the window without reopening previews.");
+                        Console.WriteLine("PASS Windows taskbar preview keyboard navigation, delayed close and confirmation");
                     }
                     else windows.ForceClose(extra);
                     Dispatcher.UIThread.RunJobs();

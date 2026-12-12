@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -48,6 +49,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     private Point? _pointerPosition;
     private bool _pointerPositionKnown;
     private bool _keyboardMode;
+    private ManagedWindow? _pendingClose;
 
     public Canvas Host { get; } = new() { ClipToBounds = true };
 
@@ -197,17 +199,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         ObserveCardButton(close, "close", window);
         close.Click += (_, _) =>
         {
-            if (!_keyboardMode || !close.IsFocused || _vm.OpenTaskbarGroup is not { } group) return;
-            var index = group.Windows.IndexOf(window);
-            if (index < 0) return;
-            // Click precedes the command. Let the host finish closing and rebuilding the cards.
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (!_keyboardMode || !ReferenceEquals(group, _vm.OpenTaskbarGroup) ||
-                    group.WindowCount == 0 || group.Windows.Contains(window)) return;
-                _panel.UpdateLayout();
-                FocusCard(group.Windows[Math.Min(index, group.WindowCount - 1)], _vm.ActivateTaskbarWindowCommand);
-            }, DispatcherPriority.Loaded);
+            if (_keyboardMode && close.IsFocused) _pendingClose = window;
         };
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         header.Children.Add(title);
@@ -229,6 +221,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         button.AddHandler(InputElement.PointerPressedEvent, (_, e) => TracePointer("card.press", e, Details()), RoutingStrategies.Tunnel, handledEventsToo: true);
         button.AddHandler(InputElement.PointerReleasedEvent, (_, e) => TracePointer("card.release", e, Details()), RoutingStrategies.Tunnel, handledEventsToo: true);
         button.PointerCaptureLost += (_, e) => Trace("card.captureLost", new { details = Details(), captured = Describe(e.Pointer.Captured) });
+        button.GotFocus += (_, _) => _pendingClose = null;
         button.Click += (_, _) => Trace("card.click", Details());
     }
 
@@ -253,6 +246,9 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         if (e.PropertyName == nameof(_vm.IsStartOpen) && _vm.IsStartOpen) Dismiss("start.open");
         if (e.PropertyName != nameof(_vm.OpenTaskbarGroup)) return;
         Trace("group.changed.begin");
+        _pendingClose = null;
+        if (_cards.ItemsSource is INotifyCollectionChanged previous)
+            previous.CollectionChanged -= OnPreviewWindowsChanged;
         var group = _vm.OpenTaskbarGroup;
         if (group is null)
         {
@@ -270,6 +266,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         _pending = null;
         _panel.IsVisible = true;
         _hoverBridge.IsVisible = true;
+        group.Windows.CollectionChanged += OnPreviewWindowsChanged;
         _cards.ItemsSource = group.Windows;
         if (_anchor is null || !_buttons.TryGetValue(_anchor, out var anchored) || !ReferenceEquals(anchored, group))
             _anchor = _buttons.FirstOrDefault(pair => ReferenceEquals(pair.Value, group)).Key;
@@ -277,6 +274,23 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         _refresh.Start();
         Position();
         Trace("group.changed.shown");
+    }
+
+    private void OnPreviewWindowsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action != NotifyCollectionChangedAction.Remove || _pendingClose is not { } closing ||
+            e.OldItems?.Contains(closing) != true || _vm.OpenTaskbarGroup is not { } group) return;
+
+        // A close guard may complete much later. Wait for the remaining cards to be laid out.
+        var index = e.OldStartingIndex;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_pendingClose != closing) return;
+            _pendingClose = null;
+            if (!_keyboardMode || !ReferenceEquals(group, _vm.OpenTaskbarGroup) || group.WindowCount == 0) return;
+            _panel.UpdateLayout();
+            FocusCard(group.Windows[Math.Clamp(index, 0, group.WindowCount - 1)], _vm.ActivateTaskbarWindowCommand);
+        }, DispatcherPriority.Loaded);
     }
 
     private void Position()
