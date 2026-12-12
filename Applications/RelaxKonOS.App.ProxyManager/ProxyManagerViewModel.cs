@@ -374,31 +374,41 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanToggleTun))]
     private Task ToggleTunAsync() => IsTunEnabled ? DisableTunAsync() : EnableTunAsync();
     [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task SaveSettingsAsync()
+    private async Task SaveSettingsAsync() => await TrySaveSettingsAsync();
+
+    internal async Task<bool> TrySaveSettingsAsync()
     {
-        var requiresRestart = _persistedMixedPort is { } persistedPort && persistedPort != MixedPort;
+        if (!CanManage || Settings is not { } draft || _lifetime.IsCancellationRequested) return false;
+        var requiresRestart = _persistedMixedPort is { } persistedPort && persistedPort != draft.MixedPort;
+        var applied = false;
         try
         {
             IsBusy = true;
             var proxyOptions = SystemProxyOptions with { UsePac = SystemProxyOptions.UsePac && IsSystemProxyPacAvailable };
-            await _repository.UpdateSettingsAsync(new UpdateProxySettingsRequest(SystemProxyEnabled, AllowLan, DnsEnabled, Ipv6Enabled, UnifiedDelay, LogLevel, MixedPort, AllowInsecureSubscriptionSources, SystemProxyHost, TunSettings, proxyOptions), _lifetime.Token);
-            _persistedMixedPort = MixedPort;
+            await _repository.UpdateSettingsAsync(new UpdateProxySettingsRequest(draft.SystemProxyEnabled, draft.AllowLan,
+                draft.DnsEnabled, draft.Ipv6Enabled, draft.UnifiedDelay, draft.LogLevel, draft.MixedPort,
+                draft.AllowInsecureSubscriptionSources, draft.SystemProxyHost, draft.Tun ?? ProxyTunSettingsDto.Default,
+                proxyOptions), _lifetime.Token);
+            if (_lifetime.IsCancellationRequested) return false;
+            applied = true;
+            _persistedMixedPort = draft.MixedPort;
             if (requiresRestart)
             {
                 if (RequestPortChangeRestartAsync is not null && await RequestPortChangeRestartAsync())
-                {
                     await LifecycleAsync(ProxyLifecycleAction.Restart);
-                    return;
-                }
-
-                StatusText = Message("proxy.status.port_restart_pending");
-                return;
+                else
+                    StatusText = Message("proxy.status.port_restart_pending");
             }
-            StatusText = Message("proxy.status.settings_saved");
-            await RefreshAsync();
+            else
+            {
+                StatusText = Message("proxy.status.settings_saved");
+                await RefreshAsync();
+            }
         }
         catch (Exception exception) { SetFailureStatus(exception); }
         finally { IsBusy = false; }
+        // A subsequent refresh or restart failure must not submit an accepted write twice.
+        return applied && !_lifetime.IsCancellationRequested;
     }
 
     [RelayCommand(CanExecute = nameof(CanPrepareResources))]
@@ -615,8 +625,11 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanManageSystemProxy))]
     private async Task ToggleSystemProxyAsync()
     {
+        if (!CanManageSystemProxy) return;
+        var before = Settings;
         SystemProxyEnabled = !SystemProxyEnabled;
-        await SaveSettingsAsync();
+        var submitted = Settings;
+        if (!await TrySaveSettingsAsync() && Settings == submitted) RestorePendingSettings(before);
     }
 
     [RelayCommand(CanExecute = nameof(CanManageSystemProxy))]

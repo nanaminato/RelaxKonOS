@@ -7,21 +7,10 @@
   <UserControl.Styles>
     <StyleInclude Source="avares://RelaxKonOS.App.ProxyManager/ProxyStyles.axaml" />
   </UserControl.Styles>
-  <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="14">
-    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-      <Border Classes="icon-chip">
-        <Path Classes="glyph" Stroke="{DynamicResource AccentBrush}"
-              Data="M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 M3 12 H21 M12 3 C15 6.5 15 17.5 12 21 M12 3 C9 6.5 9 17.5 12 21" />
-      </Border>
-      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-        <TextBlock Text="{Binding NetworkSettingsDialogTitle}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
+  <Grid Margin="16" RowDefinitions="*,Auto" RowSpacing="12">
+    <ScrollViewer x:Name="FormScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="12" Margin="0,0,14,8" IsEnabled="{Binding !IsBusy}">
         <TextBlock Text="{Binding SystemProxyScopeHint}" Classes="section-hint" IsVisible="{Binding IsSystemProxySettingsSelected}" />
-      </StackPanel>
-    </Grid>
-
-    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-      <!-- Leave enough trailing space to scroll the final field completely above the footer. -->
-      <StackPanel Spacing="12" Margin="0,0,0,16">
         <StackPanel Spacing="12" IsVisible="{Binding IsSystemProxySettingsSelected}">
           <Border Classes="notice">
             <TextBlock Text="{Binding SystemProxyModeHint}" Classes="section-hint" />
@@ -29,39 +18,39 @@
           <Border Classes="panel" Padding="14,10">
             <StackPanel>
               <Border Classes="row first">
-                <Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.runtime_state}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding SystemProxyState}" Classes="fact-value" /></Grid>
+                <Grid Classes="adaptive-field" ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.runtime_state}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding SystemProxyState}" Classes="fact-value" /></Grid>
               </Border>
               <Border Classes="row">
-                <Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.system_proxy_address}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding SystemProxyEndpoint}" Classes="fact-value" /></Grid>
+                <Grid Classes="adaptive-field" ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.system_proxy_address}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding SystemProxyEndpoint}" Classes="fact-value" /></Grid>
               </Border>
             </StackPanel>
           </Border>
           <Border Classes="inset">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-              <TextBlock Text="{loc:Loc proxy.system_proxy}" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <TextBlock Text="{loc:Loc proxy.system_proxy}" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" />
               <ToggleSwitch Grid.Column="1" IsChecked="{Binding SystemProxyEnabled, Mode=TwoWay}" />
             </Grid>
           </Border>
           <Border Classes="panel" Padding="14,10">
             <StackPanel>
               <Border Classes="row first">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                <Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16">
                   <TextBlock Text="{loc:Loc proxy.proxy_host}" Classes="field-label" />
-                  <TextBox Grid.Column="1" Width="200" Text="{Binding SystemProxyHost}" IsReadOnly="True" ToolTip.Tip="{loc:Loc proxy.proxy_host_follows_listener}" />
+                  <TextBox Grid.Column="1" MaxWidth="200" MinWidth="140" HorizontalAlignment="Stretch" Text="{Binding SystemProxyHost}" IsReadOnly="True" ToolTip.Tip="{loc:Loc proxy.proxy_host_follows_listener}" />
                 </Grid>
               </Border>
               <StackPanel Spacing="0" IsEnabled="{Binding IsSystemProxyOptionsEditable}">
                 <Border Classes="row" IsVisible="{Binding IsSystemProxyPacAvailable}">
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.system_proxy_pac}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding SystemProxyUsePac, Mode=TwoWay}" /></Grid>
+                  <Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.system_proxy_pac}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding SystemProxyUsePac, Mode=TwoWay}" /></Grid>
                 </Border>
                 <Border Classes="row">
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.system_proxy_guard}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding SystemProxyGuardEnabled, Mode=TwoWay}" /></Grid>
+                  <Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.system_proxy_guard}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding SystemProxyGuardEnabled, Mode=TwoWay}" /></Grid>
                 </Border>
                 <Border Classes="row">
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.system_proxy_guard_interval}" Classes="field-label" /><NumericUpDown Grid.Column="1" Width="120" Minimum="5" Maximum="3600" Value="{Binding SystemProxyGuardIntervalSeconds, Mode=TwoWay}" FormatString="0 's'" /></Grid>
+                  <Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.system_proxy_guard_interval}" Classes="field-label" /><NumericUpDown Grid.Column="1" Width="120" Minimum="5" Maximum="3600" Value="{Binding SystemProxyGuardIntervalSeconds, Mode=TwoWay}" FormatString="0 's'" /></Grid>
                 </Border>
                 <Border Classes="row">
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.system_proxy_default_bypass}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding SystemProxyUseDefaultBypass, Mode=TwoWay}" /></Grid>
+                  <Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.system_proxy_default_bypass}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding SystemProxyUseDefaultBypass, Mode=TwoWay}" /></Grid>
                 </Border>
                 <Border Classes="row">
                   <StackPanel Spacing="6">
@@ -80,7 +69,7 @@
             <TextBlock Text="{Binding TunModeHint}" Classes="section-hint" />
           </Border>
           <Border Classes="inset">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+            <Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16">
               <StackPanel Spacing="2">
                 <TextBlock Text="{loc:Loc proxy.tun_mode}" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding TunState}" Classes="section-hint" />
@@ -91,13 +80,13 @@
           <Border Classes="panel" Padding="14,10">
             <StackPanel>
               <TextBlock Text="{loc:Loc proxy.tun_managed_settings}" Classes="section-title" Margin="0,0,0,4" />
-              <Border Classes="row first"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_stack}" Classes="field-label" /><ComboBox Grid.Column="1" Width="200" ItemsSource="{Binding TunStacks}" SelectedItem="{Binding TunStack, Mode=TwoWay}" /></Grid></Border>
-              <Border Classes="row"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_device_name}" Classes="field-label" /><TextBox Grid.Column="1" Width="200" Text="{Binding TunDeviceName, Mode=TwoWay}" /></Grid></Border>
-              <Border Classes="row"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_auto_route}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding TunAutoRoute, Mode=TwoWay}" /></Grid></Border>
-              <Border Classes="row"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_strict_route}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding TunStrictRoute, Mode=TwoWay}" /></Grid></Border>
-              <Border Classes="row"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_auto_detect_interface}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding TunAutoDetectInterface, Mode=TwoWay}" /></Grid></Border>
-              <Border Classes="row"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_dns_hijack}" Classes="field-label" /><TextBox Grid.Column="1" Width="200" Text="{Binding TunDnsHijack, Mode=TwoWay}" /></Grid></Border>
-              <Border Classes="row"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_mtu}" Classes="field-label" /><NumericUpDown Grid.Column="1" Width="200" Minimum="576" Maximum="9000" Value="{Binding TunMtu, Mode=TwoWay}" /></Grid></Border>
+              <Border Classes="row first"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_stack}" Classes="field-label" /><ComboBox Grid.Column="1" MaxWidth="200" MinWidth="140" HorizontalAlignment="Stretch" ItemsSource="{Binding TunStacks}" SelectedItem="{Binding TunStack, Mode=TwoWay}" /></Grid></Border>
+              <Border Classes="row"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_device_name}" Classes="field-label" /><TextBox Grid.Column="1" MaxWidth="200" MinWidth="140" HorizontalAlignment="Stretch" Text="{Binding TunDeviceName, Mode=TwoWay}" /></Grid></Border>
+              <Border Classes="row"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_auto_route}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding TunAutoRoute, Mode=TwoWay}" /></Grid></Border>
+              <Border Classes="row"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_strict_route}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding TunStrictRoute, Mode=TwoWay}" /></Grid></Border>
+              <Border Classes="row"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_auto_detect_interface}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding TunAutoDetectInterface, Mode=TwoWay}" /></Grid></Border>
+              <Border Classes="row"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_dns_hijack}" Classes="field-label" /><TextBox Grid.Column="1" MaxWidth="200" MinWidth="140" HorizontalAlignment="Stretch" Text="{Binding TunDnsHijack, Mode=TwoWay}" /></Grid></Border>
+              <Border Classes="row"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.tun_mtu}" Classes="field-label" /><NumericUpDown Grid.Column="1" MaxWidth="200" MinWidth="140" HorizontalAlignment="Stretch" Minimum="576" Maximum="9000" Value="{Binding TunMtu, Mode=TwoWay}" /></Grid></Border>
               <TextBlock Text="{loc:Loc proxy.tun_managed_settings_hint}" Classes="section-hint" Margin="0,10,0,0" />
             </StackPanel>
           </Border>
@@ -106,11 +95,14 @@
       </StackPanel>
     </ScrollViewer>
 
-    <Border Grid.Row="2" Classes="app-statusbar" BorderThickness="0,1,0,0" Background="Transparent">
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-        <Button Classes="ghost-action" Content="{loc:Loc common.cancel}" Click="Cancel_Click" />
-        <Button Classes="primary" Content="{loc:Loc common.save}" Click="Save_Click" />
-      </StackPanel>
-    </Border>
+    <StackPanel Grid.Row="1" Spacing="8">
+      <ScrollViewer x:Name="SaveError" IsVisible="False" MaxHeight="64" HorizontalScrollBarVisibility="Disabled">
+        <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Classes="error" />
+      </ScrollViewer>
+      <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
+        <Button x:Name="SaveButton" Classes="primary" Content="{loc:Loc common.save}" Click="Save_Click" />
+        <Button x:Name="CancelButton" Classes="ghost-action" Content="{loc:Loc common.cancel}" Click="Cancel_Click" />
+      </WrapPanel>
+    </StackPanel>
   </Grid>
 </UserControl>

@@ -121,7 +121,9 @@ public sealed class ProxyManagerPackageApp : IExternalRemoteApplication
             }
             if (!window.Closed.IsCancellationRequested && connection.IsCurrent)
                 await window.ShowDialogAsync<bool>(model.NetworkSettingsDialogTitle,
-                    dialog => new ProxyNetworkSettingsDialogView(model, dialog), new Size(600, isTun ? 700 : 650));
+                    dialog => new ProxyNetworkSettingsDialogView(model, dialog,
+                        () => window.ConfirmNestedAsync(dialog, Label("proxy.discard_title"),
+                            Label("proxy.discard_message"), Label("proxy.discard"))), new Size(600, isTun ? 700 : 650));
         };
 
         void RefreshLanguage(object? sender, SystemLanguageChangedEventArgs args) => Dispatch(() =>

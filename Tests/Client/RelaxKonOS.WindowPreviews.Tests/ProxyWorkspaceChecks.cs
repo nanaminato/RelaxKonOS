@@ -33,6 +33,7 @@ internal static class ProxyWorkspaceChecks
             CheckConnectionIdentity(localization);
             CheckLogReads(localization);
             CheckGroupSelection(localization);
+            CheckSettingsDialog(localization);
             var directory = Path.Combine(AppContext.BaseDirectory, "preview-qa", "proxy-manager");
             Directory.CreateDirectory(directory);
 
@@ -193,7 +194,7 @@ internal static class ProxyWorkspaceChecks
                 window.Close();
                 Pump();
 
-                if (language != "zh-CN") continue;
+
                 foreach (var tun in new[] { false, true })
                 {
                     // The footer handle is only dereferenced by the save/cancel commands, which this
@@ -201,12 +202,21 @@ internal static class ProxyWorkspaceChecks
                     var dialogModel = new ProxyManagerViewModel(new ProxyRepositoryFixture(), (key, fallback) => ProxyManagerLocalization.Resolve(localization, key, fallback), canManage: true, canManageTun: true);
                     dialogModel.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
                     dialogModel.SelectNetworkSettingsPageForDialog(tun);
-                    var dialogWindow = new Window { Width = 600, Height = tun ? 700 : 650, Content = new ProxyNetworkSettingsDialogView(dialogModel, null!) };
+                    var dialogWindow = new Window { Width = 600, Height = tun ? 700 : 650, Content = new ProxyNetworkSettingsDialogView(dialogModel, null, () => Task.FromResult(false)) };
                     dialogWindow.Show();
                     Pump();
                     Pump();
                     CheckLocalized(dialogWindow, $"network-settings/{suffix}");
                     Capture(directory, $"proxy-network-settings-{(tun ? "tun" : "system")}-{suffix}", dialogWindow);
+                    dialogWindow.Width = 320;
+                    dialogWindow.Height = 340;
+                    Pump();
+                    var dialogPage = (ProxyNetworkSettingsDialogView)dialogWindow.Content!;
+                    var save = dialogPage.FindControl<Button>("SaveButton")!;
+                    Check(!save.IsEnabled && save.TranslatePoint(default, dialogPage)!.Value.Y + save.Bounds.Height <= 340 &&
+                        dialogPage.FindControl<ScrollViewer>("FormScroll")!.Bounds.Height > 150,
+                        "A compact settings dialog keeps its footer visible and unchanged drafts cannot save.");
+                    Capture(directory, $"proxy-network-compact-{(tun ? "tun" : "system")}-{suffix}", dialogWindow);
                     dialogWindow.Close();
                     Pump();
                 }
@@ -218,6 +228,84 @@ internal static class ProxyWorkspaceChecks
         {
             settings.Apply(original);
             Pump();
+        }
+    }
+
+    private static void CheckSettingsDialog(LocalizationService localization)
+    {
+        foreach (var tun in new[] { false, true })
+        {
+            var repository = new ProxyRepositoryFixture();
+            var model = new ProxyManagerViewModel(repository, (key, fallback) => ProxyManagerLocalization.Resolve(localization, key, fallback),
+                canManage: true, canManageTun: true);
+            model.StartAsync().GetAwaiter().GetResult();
+            model.SelectNetworkSettingsPageForDialog(tun);
+            var initial = model.Settings;
+            var manager = new RelaxKonOS.WindowManager.WindowManager();
+            var canvas = new Canvas { Width = 1000, Height = 820 };
+            manager.Attach(canvas);
+            var host = new Window { Width = 1000, Height = 820, Content = canvas };
+            host.Show();
+            var owner = manager.Create(new RelaxKonOS.WindowManager.WindowCreateOptions(new("test.proxy"), "Proxy", new TextBlock(),
+                new RelaxKonOS.Core.Primitives.Rect(0, 0, 800, 700)));
+            var discard = false;
+            var prompts = 0;
+            RelaxKonOS.WindowManager.ModalDialog<bool>? handle = null;
+            ProxyNetworkSettingsDialogView? page = null;
+            Task<bool> Open() => manager.ShowDialogAsync<bool>(owner, "Settings", dialog =>
+            {
+                handle = dialog;
+                return page = new ProxyNetworkSettingsDialogView(model, dialog, () => { prompts++; return Task.FromResult(discard); });
+            });
+            void Edit()
+            {
+                if (tun) model.TunMtu = 1400;
+                else model.SystemProxyGuardEnabled = true;
+                Pump();
+            }
+            try
+            {
+                var result = Open();
+                Pump();
+                Edit();
+                var draft = model.Settings;
+                handle!.Cancel();
+                Check(prompts == 1 && !result.IsCompleted && draft != initial && model.Settings == draft,
+                    "Keeping network settings retains the edited values.");
+                discard = true;
+                manager.Close(handle.Window!);
+                Pump();
+                Check(prompts == 2 && result.IsCompleted && model.Settings == initial && repository.Writes == 0,
+                    "Closing and discarding restores the original network settings without a write.");
+                result = Open();
+                Pump();
+                Edit();
+                var save = page!.FindControl<Button>("SaveButton")!;
+                void Submit() => save.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                repository.Write = Task.FromException(new InvalidOperationException("refused"));
+                Submit();
+                Pump();
+                Check(repository.Writes == 1 && !result.IsCompleted && model.Settings == draft && save.IsEnabled &&
+                    page.FindControl<ScrollViewer>("SaveError")!.IsVisible, "A refused save keeps the editor and exposes a retry.");
+                var pending = new TaskCompletionSource();
+                repository.Write = pending.Task;
+                Submit();
+                Submit();
+                handle!.Cancel();
+                Check(repository.Writes == 2 && !result.IsCompleted && !save.IsEnabled && prompts == 2,
+                    "A pending write prevents duplicate saves and cancellation.");
+                repository.FailSettingsRead = true;
+                pending.SetResult();
+                Pump();
+                Check(result.IsCompletedSuccessfully && result.Result && repository.Writes == 2,
+                    "An accepted settings write closes even if the follow-up read fails.");
+            }
+            finally
+            {
+                manager.ForceClose(owner);
+                host.Close();
+                Pump();
+            }
         }
     }
 
@@ -369,7 +457,7 @@ internal static class ProxyWorkspaceChecks
         foreach (var text in view.GetVisualDescendants().OfType<TextBlock>().Where(candidate => candidate.IsEffectivelyVisible))
         {
             if (string.IsNullOrEmpty(text.Text)) continue;
-            Check(!text.Text.Contains("proxy.", StringComparison.Ordinal) && !text.Text.Contains("common.", StringComparison.Ordinal),
+            Check(!System.Text.RegularExpressions.Regex.IsMatch(text.Text, @"\b(?:proxy|common)\.[a-zA-Z0-9_]"),
                 $"{where}: unresolved resource key '{text.Text}'.");
         }
     }
@@ -520,11 +608,19 @@ internal static class ProxyWorkspaceChecks
                 new(Now.AddSeconds(-30), "info", "Subscription refresh completed"),
             ]);
 
+        public bool FailSettingsRead { get; set; }
         public Task<ProxySettingsDto> GetSettingsAsync(CancellationToken cancellationToken = default) =>
+            FailSettingsRead ? Task.FromException<ProxySettingsDto>(new HttpRequestException("offline")) :
             Task.FromResult(new ProxySettingsDto(true, false, true, false, true, "warning", 7890, false, "127.0.0.1",
                 ProxyTunSettingsDto.Default, ProxySystemProxyOptionsDto.Default));
 
-        public Task UpdateSettingsAsync(UpdateProxySettingsRequest request, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public int Writes { get; private set; }
+        public Task Write { get; set; } = Task.CompletedTask;
+        public Task UpdateSettingsAsync(UpdateProxySettingsRequest request, CancellationToken cancellationToken = default)
+        {
+            Writes++;
+            return Write;
+        }
 
         public Task<RuntimeResourceSnapshot> GetResourcesAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new RuntimeResourceSnapshot(Guid.NewGuid(),
