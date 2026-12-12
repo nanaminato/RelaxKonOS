@@ -33,11 +33,11 @@ internal static class ApplicationReadinessShellChecks
         foreach (var id in new[] { "relaxkonos.proxy-server", "relaxkonos.component-center", "relaxkonos.settings", installerId, "test.no-component", packageId })
             applications.Register(new ReadinessApplication(id));
         var availability = new ReadinessProvider();
-        var session = DispatchProxy.Create<IAuthSession, UnusedPreviewServices>();
+        var session = DispatchProxy.Create<IAuthSession, ConnectionPreviewSession>();
         var ssh = new SshDesktopSession(null!, new ShellSettings(null!));
         var vm = new DesktopShellViewModel(windows, applications, settings, localization, session,
             ssh, () => { },
-            null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, availability);
+            null!, null!, new RelaxKonOS.Client.Apps.Explorer.RemoteFileClipboard(), null!, null!, null!, null!, null!, null!, null!, null!, null!, availability);
         var state = new ShellStateStore(); state.Publish(vm);
         using var adapter = new DesktopShellStateAdapter(vm, state, new NoShellCatalog());
         var appId = new AppId("relaxkonos.proxy-server");
@@ -111,9 +111,25 @@ internal static class ApplicationReadinessShellChecks
             Check(settings.ToPreferences([]).DesktopDisplay!.OnlyReadyApplications == false,
                 "Ready-only state is projected to the workspace preference contract");
             availability.Set(ComponentAvailabilityKind.Missing); vm.StartSearchQuery = ""; Dispatcher.UIThread.RunJobs();
+            Check(!vm.CanCopyServer && !vm.CanCopyUser && !vm.CanCopyWorkspace,
+                "Missing connection values do not offer to copy localized placeholders.");
+            var identity = (ConnectionPreviewSession)session;
+            var changed = new HashSet<string?>();
+            vm.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+            identity.ChangeAddress("https://fixture.invalid/");
+            Dispatcher.UIThread.RunJobs();
+            Check(vm.CanCopyServer && vm.ConnectionServer == identity.Address &&
+                changed.IsSupersetOf([nameof(vm.ConnectionServer), nameof(vm.ConnectionUser), nameof(vm.ConnectionWorkspace),
+                    nameof(vm.CanCopyServer), nameof(vm.CanCopyUser), nameof(vm.CanCopyWorkspace)]),
+                "A session change refreshes all displayed fields and copy actions.");
+            identity.ChangeAddress(null);
+            Dispatcher.UIThread.RunJobs();
+            Check(!vm.CanCopyServer, "Clearing a session removes its copy target.");
             Render(vm, settings, state, windows);
             typeof(SshDesktopSession).GetProperty(nameof(SshDesktopSession.Endpoint))!.SetValue(ssh,
                 ServerCenterSshEndpoint.Create("fixture.invalid", 22, "fixture"));
+            Check(vm.CanCopyServer && vm.CanCopyUser && vm.ConnectionUser == "fixture" &&
+                !vm.IsWorkspaceDesktop && !vm.CanCopyWorkspace, "SSH exposes only its own address and user.");
             settings.OnlyReadyApplications = true;
             vm.PopulateDesktop();
             Check(vm.StartApps.Any(app => app.Id.Value == installerId)
@@ -672,5 +688,28 @@ internal static class ApplicationReadinessShellChecks
         public IReadOnlyList<ShellDescriptor> Available => [];
         public event EventHandler? Changed { add { } remove { } }
         public bool TryGet(string id, out ShellDescriptor descriptor) { descriptor = null!; return false; }
+    }
+}
+
+public class ConnectionPreviewSession : UnusedPreviewServices
+{
+    private event EventHandler<AuthSessionStateChangedEventArgs>? Changed;
+    public string? Address { get; private set; }
+
+    public void ChangeAddress(string? address)
+    {
+        Address = address;
+        Changed?.Invoke(this, new AuthSessionStateChangedEventArgs(AuthSessionState.Unauthenticated));
+    }
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        switch (method?.Name)
+        {
+            case "get_EffectiveBaseUrl": return Address;
+            case "add_StateChanged": Changed += (EventHandler<AuthSessionStateChangedEventArgs>)args![0]!; return null;
+            case "remove_StateChanged": Changed -= (EventHandler<AuthSessionStateChangedEventArgs>)args![0]!; return null;
+            default: return base.Invoke(method, args);
+        }
     }
 }

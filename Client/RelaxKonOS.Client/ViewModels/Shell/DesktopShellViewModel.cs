@@ -130,17 +130,14 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
             _clockConnection = null;
             _lastClockAttempt = -60000;
             OnPropertyChanged(nameof(IsServerConnected));
-            OnPropertyChanged(nameof(ServerConnectionStatus));
+            NotifyConnectionDetails();
             PopulateDesktop();
         });
         _localization.LanguageChanged += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             PopulateDesktop();
             OnPropertyChanged(nameof(HostFullScreenMenuText));
-            OnPropertyChanged(nameof(ServerConnectionStatus));
-            OnPropertyChanged(nameof(ConnectionServer));
-            OnPropertyChanged(nameof(ConnectionUser));
-            OnPropertyChanged(nameof(ConnectionWorkspace));
+            NotifyConnectionDetails();
         });
         _settings.DesktopDisplayChanged += (_, _) => Dispatcher.UIThread.Post(PopulateDesktop);
         _settings.VisualEffectsChanged += (_, _) => Dispatcher.UIThread.Post(ApplyVisualEffects);
@@ -178,10 +175,27 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
 
     public WindowManagerService WindowManager => _windowManager;
     public ShellSettings Settings => _settings;
-    public string ConnectionServer => _sshDesktop.Endpoint?.DisplayName ?? _session.EffectiveBaseUrl ?? T("shell.connection.not_connected", "Not connected");
-    internal string? ConnectionUserName => _sshDesktop.Endpoint?.UserName ?? _session.CurrentUser?.Username;
+    private void NotifyConnectionDetails()
+    {
+        OnPropertyChanged(nameof(ServerConnectionStatus));
+        OnPropertyChanged(nameof(ConnectionServer));
+        OnPropertyChanged(nameof(ConnectionUser));
+        OnPropertyChanged(nameof(ConnectionWorkspace));
+        OnPropertyChanged(nameof(CanCopyServer));
+        OnPropertyChanged(nameof(CanCopyUser));
+        OnPropertyChanged(nameof(CanCopyWorkspace));
+    }
+
+    private static string? NonBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    private string? ConnectionAddress => NonBlank(_sshDesktop.Endpoint?.DisplayName ?? _session.EffectiveBaseUrl);
+    internal string? ConnectionUserName => NonBlank(_sshDesktop.Endpoint?.UserName ?? _session.CurrentUser?.Username);
+    private string? WorkspaceName => IsWorkspaceDesktop ? NonBlank(_session.CurrentWorkspace?.Name) : null;
+    public bool CanCopyServer => ConnectionAddress is not null;
+    public bool CanCopyUser => ConnectionUserName is not null;
+    public bool CanCopyWorkspace => WorkspaceName is not null;
+    public string ConnectionServer => ConnectionAddress ?? T("shell.connection.not_connected", "Not connected");
     public string ConnectionUser => ConnectionUserName ?? T("shell.connection.unknown_user", "Unknown user");
-    public string ConnectionWorkspace => _sshDesktop.IsConnected ? "SSH" : _session.CurrentWorkspace?.Name ?? T("shell.connection.default_workspace", "Default workspace");
+    public string ConnectionWorkspace => WorkspaceName ?? T("shell.connection.default_workspace", "Default workspace");
 
     /// <summary>Called by the view after WindowManager has attached the desktop window host.</summary>
     public Task RestoreDesktopStateAsync(CancellationToken cancellationToken = default) =>
