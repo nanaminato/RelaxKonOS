@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using RelaxKonOS.Client.Apps.Explorer.Dialogs;
 using RelaxKonOS.Client.Services;
+using RelaxKonOS.Core.Applications;
 
 internal static class ExplorerDialogChecks
 {
@@ -20,6 +21,7 @@ internal static class ExplorerDialogChecks
                 settings.Language = culture;
                 CheckConfirmation(host);
                 CheckInput(host);
+                CheckOpenWith(host);
             }
             Console.WriteLine("PASS: Explorer shared dialogs in three languages.");
         }
@@ -78,6 +80,47 @@ internal static class ExplorerDialogChecks
         Check(model.ErrorMessage is null, "Editing clears obsolete validation feedback.");
         PressEnter(host);
         Check(calls.SequenceEqual(["corrected"]), "Enter submits exactly one corrected value.");
+    }
+
+    private static void CheckOpenWith(Window host)
+    {
+        host.Height = 260;
+        var calls = new List<OpenWithChoice?>();
+        ApplicationInfo[] apps = [new(new AppId("first"), "First"), new(new AppId("second"), new string('x', 180))];
+        var vm = new OpenWithDialogViewModel(apps, ".txt", calls.Add);
+        var view = new OpenWithDialogView { DataContext = vm };
+        host.Content = view;
+        Dispatcher.UIThread.RunJobs();
+        var list = view.FindControl<ListBox>("Choices")!;
+        var useDefault = view.FindControl<CheckBox>("UseDefault")!;
+        Check(list.IsKeyboardFocusWithin && list.Bounds.Height >= 60 && vm.DefaultLabel.Contains(".txt") &&
+            Fits(useDefault, view) && Fits(view.FindControl<Button>("Open")!, view),
+            "Open With focuses the list and shows the extension and actions.");
+        host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        useDefault.IsChecked = true;
+        PressEnter(host);
+        Check(calls.Count == 1 && calls[0] == new OpenWithChoice("second", true),
+            "Down and Enter open the selected application once with the requested association.");
+        var first = list.ContainerFromIndex(0)!;
+        var point = first.TranslatePoint(new Point(20, first.Bounds.Height / 2), host)!.Value;
+        for (var click = 0; click < 2; click++)
+        {
+            host.MouseDown(point, MouseButton.Left);
+            host.MouseUp(point, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Check(calls.Count == 2 && calls.Last() == new OpenWithChoice("first", true),
+            "Double click opens the clicked row exactly once.");
+        vm = new OpenWithDialogViewModel(apps, "", calls.Add) { SetAsDefault = true };
+        view.DataContext = vm;
+        Dispatcher.UIThread.RunJobs();
+        Check(!useDefault.IsVisible, "Files without extensions have no default association action.");
+        vm.OpenCommand.Execute(null);
+        Check(calls.Last() is { SetAsDefault: false }, "No default is persisted without an extension.");
+        vm.SelectedApplication = null;
+        Check(!vm.OpenCommand.CanExecute(null), "Opening requires a selection.");
+        host.Height = 180;
     }
 
     private static void PressEnter(Window host)

@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.Core.Applications;
+using RelaxKonOS.Client.Localization;
 
 namespace RelaxKonOS.Client.Apps.Explorer.Dialogs;
 
@@ -22,14 +23,20 @@ public sealed partial class OpenWithDialogViewModel : ObservableObject
 
     public IReadOnlyList<ApplicationInfo> Applications { get; }
     public string Extension { get; }
-    [ObservableProperty] private ApplicationInfo? _selectedApplication;
+    public bool CanSetDefault => !string.IsNullOrWhiteSpace(Extension) && Extension != ".";
+    public string DefaultLabel => LocalizedText.Format("explorer.open_with.always_use", Extension);
+    private bool CanOpen => SelectedApplication is not null && Applications.Contains(SelectedApplication);
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(OpenCommand))]
+    private ApplicationInfo? _selectedApplication;
     [ObservableProperty] private bool _setAsDefault;
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanOpen))]
     private void Open()
     {
-        if (SelectedApplication is not null)
-            _complete(new OpenWithChoice(SelectedApplication.Id.Value, SetAsDefault));
+        if (CanOpen && SelectedApplication is { } selected)
+            _complete(new OpenWithChoice(selected.Id.Value, CanSetDefault && SetAsDefault));
     }
 
     [RelayCommand]
