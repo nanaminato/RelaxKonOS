@@ -840,7 +840,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Continues an unfinished upload the coordinator remembers. */
     fun resumeUpload(owner: SessionState.Active, entry: UploadResumeEntry) {
-        if (container.activeSession !== owner || !ownsUpload(entry) || isUploadBusy()) return
+        if (container.activeSession !== owner || !ownsUpload(entry) || entry !in resumableUploads.value || isUploadBusy()) return
         uploadCollapsed = false
         container.uploads.resume(entry)
         try { UploadForegroundService.start(getApplication()) }
@@ -853,7 +853,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Abandons an unfinished upload: session, resume entry and cache copy all go. */
     fun discardUpload(owner: SessionState.Active, entry: UploadResumeEntry) {
-        if (container.activeSession === owner) container.uploads.discard(entry)
+        if (container.activeSession === owner && entry in resumableUploads.value) container.uploads.discard(entry)
     }
 
     fun ownsUpload(entry: UploadResumeEntry) = container.uploads.owns(entry)

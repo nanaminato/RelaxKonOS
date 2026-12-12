@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.files
 
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import app.relaxkonos.mobile.ui.common.rememberUsageOpenDocument
@@ -317,7 +318,7 @@ fun FileUploadCard(viewModel: FilesViewModel, modifier: Modifier = Modifier) {
     val owner = appContainer().session.state.collectAsStateValue() as? SessionState.Active ?: return
     val state = viewModel.uploadState.collectAsStateValue() ?: return
     FileUploadProgress(
-        owner.sessionInstanceId, state, viewModel.resumableUploads.collectAsStateValue(),
+        owner.sessionInstanceId, state, viewModel.resumableUploads.collectAsStateValue().filter(viewModel::ownsUpload),
         collapsed = viewModel.uploadCollapsed,
         onCollapsedChange = viewModel::setUploadCollapsedState,
         onResume = { viewModel.resumeUpload(owner, it) },
@@ -357,11 +358,7 @@ internal fun FileUploadProgress(
                     ) {
                         Text(stringResource(R.string.files_upload_resume))
                     }
-                    OutlinedButton(
-                        onClick = { onDiscard(entry) },
-                    ) {
-                        Text(stringResource(R.string.files_upload_discard))
-                    }
+                    UploadDiscardButton(loginId, entry, onDiscard)
                 } else {
                     // Nothing is left to continue — a session the server refused outright, or a document
                     // that could not even be staged. Dismissing is the only honest action.
@@ -411,33 +408,62 @@ fun FileResumableUploadsCard(viewModel: FilesViewModel, modifier: Modifier = Mod
     val entries = viewModel.resumableUploads.collectAsStateValue().filter(viewModel::ownsUpload)
     val active = viewModel.uploadState.collectAsStateValue()?.uploadId
     val pending = entries.filterNot { it.uploadId == active }
+    FileResumableUploads(owner.sessionInstanceId, pending,
+        { viewModel.resumeUpload(owner, it) }, { viewModel.discardUpload(owner, it) }, modifier)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FileResumableUploads(
+    loginId: String,
+    pending: List<UploadResumeEntry>,
+    onResume: (UploadResumeEntry) -> Unit,
+    onDiscard: (UploadResumeEntry) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     if (pending.isEmpty()) return
     SectionCard(
         title = stringResource(R.string.files_upload_resumable),
         leading = DesktopIcons.upload,
         modifier = modifier,
     ) {
-        for (entry in pending) {
-            ListRow(
-                title = entry.fileName,
-                supporting = listOfNotNull(
-                    entry.targetDirectoryPath,
-                    formatSize(entry.confirmedOffset),
-                    formatSize(entry.totalLength),
-                ).joinToString(" · "),
-                leading = { IconBadge(DesktopIcons.fileFor(entry.fileName, false)) },
-                trailing = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        OutlinedButton(onClick = { viewModel.discardUpload(owner, entry) }) {
-                            Text(stringResource(R.string.files_upload_discard))
-                        }
-                        Button(onClick = { viewModel.resumeUpload(owner, entry) }) {
-                            Text(stringResource(R.string.files_upload_resume))
-                        }
+        for (entry in pending) key(entry.uploadId) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text(entry.fileName, style = MaterialTheme.typography.titleSmall)
+                Text(entry.targetDirectoryPath, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.files_upload_progress,
+                    formatSize(entry.confirmedOffset).orEmpty(), formatSize(entry.totalLength).orEmpty()),
+                    style = MaterialTheme.typography.bodySmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Button(onClick = { onResume(entry) }) {
+                        Text(stringResource(R.string.files_upload_resume))
                     }
-                },
-            )
+                    UploadDiscardButton(loginId, entry, onDiscard)
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun UploadDiscardButton(loginId: String, entry: UploadResumeEntry, onDiscard: (UploadResumeEntry) -> Unit) {
+    var confirming by remember(loginId, entry) { mutableStateOf(false) }
+    val label = stringResource(R.string.files_upload_discard)
+    OutlinedButton(onClick = { confirming = true }) { Text(label) }
+    if (confirming) {
+        ConfirmDangerousDialog(
+            title = stringResource(R.string.files_upload_discard_title),
+            message = stringResource(R.string.files_upload_discard_body, entry.fileName, entry.targetDirectoryPath),
+            confirmLabel = label,
+            onConfirm = {
+                if (confirming) {
+                    confirming = false
+                    onDiscard(entry)
+                }
+            },
+            onDismiss = { confirming = false },
+        )
     }
 }
 

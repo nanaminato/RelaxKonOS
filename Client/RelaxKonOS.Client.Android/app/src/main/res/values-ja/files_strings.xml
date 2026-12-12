@@ -147,6 +147,8 @@
     <string name="files_upload_channel">アップロード</string>
     <string name="files_upload_committing">完了処理中…</string>
     <string name="files_upload_default_name">アップロード</string>
+    <string name="files_upload_discard_title">アップロードを破棄しますか？</string>
+    <string name="files_upload_discard_body">%1$s\n保存先：%2$s\n\n進捗は失われます。元のファイルは残ります。</string>
     <string name="files_upload_discard">破棄</string>
     <string name="files_upload_failed_elevation">このフォルダーには管理者パスワードが必要です。</string>
     <string name="files_upload_failed_local_cache">端末の空き容量が不足しているため、ファイルを準備できません。</string>

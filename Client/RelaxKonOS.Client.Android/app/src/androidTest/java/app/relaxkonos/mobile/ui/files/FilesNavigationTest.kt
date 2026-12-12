@@ -8,6 +8,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import app.relaxkonos.mobile.data.UploadResumeEntry
@@ -65,7 +69,43 @@ class FilesNavigationTest {
         rule.onNodeWithText(context.getString(R.string.files_upload_resume)).assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(entry, resumed); assertEquals(null, discarded) }
         rule.onNodeWithText(context.getString(R.string.files_upload_discard)).assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(null, discarded) }
+        rule.onNodeWithText(context.getString(R.string.files_upload_discard_body, entry.fileName, "/")).assertExists()
+        rule.onNodeWithText(context.getString(R.string.common_cancel)).performClick()
+        rule.runOnIdle { assertEquals(null, discarded) }
+        val label = context.getString(R.string.files_upload_discard)
+        rule.onNodeWithText(label).performClick()
+        rule.onNode(hasText(label) and hasAnyAncestor(isDialog())).performClick()
         rule.runOnIdle { assertEquals(entry, discarded) }
+    }
+
+    @Test fun sameNameUploadConfirmationNeverMovesToAnotherEntryOrLogin() {
+        val first = UploadResumeEntry("test", "a", "/Projects/Alpha", "report.txt", "test", "source", 25, 100, 1)
+        val second = first.copy(uploadId = "b", targetDirectoryPath = "/Projects/Beta")
+        val pending = mutableStateOf(listOf(first, second))
+        val login = mutableStateOf("one")
+        val discarded = mutableListOf<UploadResumeEntry>()
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
+                    Box(Modifier.width(320.dp).testTag("transfer")) {
+                        FileResumableUploads(login.value, pending.value, {}, { discarded.add(it) })
+                    }
+                }
+            }
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val label = context.getString(R.string.files_upload_discard)
+        val title = context.getString(R.string.files_upload_discard_title)
+        capture("upload-pending.png")
+        rule.onAllNodesWithText(label)[0].performClick()
+        rule.onNodeWithText(context.getString(R.string.files_upload_discard_body, first.fileName, first.targetDirectoryPath)).assertExists()
+        rule.runOnIdle { pending.value = listOf(second) }
+        rule.onNodeWithText(title).assertDoesNotExist()
+        rule.onNodeWithText(label).performClick()
+        rule.runOnIdle { login.value = "two" }
+        rule.onNodeWithText(title).assertDoesNotExist()
+        rule.runOnIdle { assertEquals(emptyList<UploadResumeEntry>(), discarded) }
     }
 
     @Test fun interruptedUploadWithoutResumeRecordDoesNotPromiseSavedProgress() {

@@ -148,6 +148,8 @@
     <string name="files_upload_channel">Uploads</string>
     <string name="files_upload_committing">Finishing…</string>
     <string name="files_upload_default_name">upload</string>
+    <string name="files_upload_discard_title">Discard upload?</string>
+    <string name="files_upload_discard_body">%1$s\nDestination: %2$s\n\nUpload progress will be lost. The original file will be kept.</string>
     <string name="files_upload_discard">Discard</string>
     <string name="files_upload_failed_elevation">This folder needs an administrator password.</string>
     <string name="files_upload_failed_local_cache">This device has no room to prepare the file.</string>
