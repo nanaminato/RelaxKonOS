@@ -201,6 +201,48 @@ var savePicker = new ExplorerViewModel(client, new(Mode: ExplorerPickerMode.Save
 await savePicker.NavigateToAsync("/a");
 savePicker.SearchText = "missing";
 Check(savePicker.PickerEntryName == "draft.txt" && savePicker.CanConfirmPicker, "Save picker keeps explicitly entered filename");
+foreach (var mode in new[] { ExplorerPickerMode.SaveFile, ExplorerPickerMode.SelectFolder, ExplorerPickerMode.OpenFile })
+{
+    string? resultPath = null;
+    using var guarded = new ExplorerViewModel(client, new(Mode: mode, DefaultFileName: "draft.txt"),
+        paths => resultPath = paths.Single());
+    await guarded.NavigateToAsync("/a");
+    if (mode == ExplorerPickerMode.OpenFile) guarded.SelectedEntry = guarded.Entries.First(e => e.Type == FileSystemEntryType.File);
+    Check(guarded.ConfirmPickerCommand.CanExecute(null), $"{mode} accepts a loaded directory");
+    fake.Denied = "/a";
+    await guarded.RefreshCommand.ExecuteAsync(null);
+    fake.Denied = null;
+    Check(!guarded.CanConfirmPicker && !guarded.ConfirmPickerCommand.CanExecute(null),
+        $"{mode} cannot confirm a stale directory after a failed refresh");
+    await guarded.ConfirmPickerCommand.ExecuteAsync(null);
+    Check(resultPath is null, $"{mode} direct confirmation cannot return a stale path");
+    fake.AccessDenied = "/a";
+    await guarded.RefreshCommand.ExecuteAsync(null);
+    fake.AccessDenied = null;
+    Check(guarded.Entries.Count == 0 && !guarded.CanConfirmPicker, $"{mode} blocks access after permission withdrawal");
+    await guarded.RefreshCommand.ExecuteAsync(null);
+    if (mode == ExplorerPickerMode.OpenFile) guarded.SelectedEntry = guarded.Entries.First(e => e.Type == FileSystemEntryType.File);
+    Check(guarded.CanConfirmPicker && (mode != ExplorerPickerMode.SaveFile || guarded.PickerEntryName == "draft.txt"),
+        $"{mode} retry restores confirmation without losing a save draft");
+}
+using (var scopedPicker = new ExplorerViewModel(client, new(Mode: ExplorerPickerMode.SelectFolder),
+    _ => throw new Exception("Expired directory returned")))
+{
+    var pickerScope = "one";
+    scopedPicker.FileListCacheScope = () => pickerScope;
+    await scopedPicker.NavigateToAsync("/a");
+    pickerScope = "two";
+    Check(!scopedPicker.CanConfirmPicker, "A changed picker session cannot confirm the previous folder");
+    await scopedPicker.ConfirmPickerCommand.ExecuteAsync(null);
+    fake.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    var read = scopedPicker.NavigateToAsync("/slow");
+    scopedPicker.InvalidateFileListCache();
+    fake.Pending.SetResult(ExplorerFake.Directory("/slow"));
+    await read;
+    fake.Pending = null;
+    Check(!scopedPicker.CanConfirmPicker && scopedPicker.Entries.Count == 0,
+        "A late read cannot repopulate an invalidated picker");
+}
 Check(ExplorerPath.Combine("C:/Users/Alice", "New folder") == @"C:\Users\Alice\New folder", "Remote Windows combine is independent of client OS");
 Check(ExplorerPath.Combine(@"/data/back\slash", @"child\name") == @"/data/back\slash/child\name", "POSIX backslash names survive combining");
 Check(ExplorerPath.Equal(@"C:\USERS\Alice\", "c:/users/alice"), "Windows comparison accepts case and separator variants");

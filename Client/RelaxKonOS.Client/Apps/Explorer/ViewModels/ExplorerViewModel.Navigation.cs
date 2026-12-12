@@ -21,7 +21,8 @@ public sealed partial class ExplorerViewModel
     public void InvalidateFileListCache()
     {
         _listingGeneration++; _listingCache.Clear();
-        if (IsShowingCachedFiles) { _directoryEntries.Clear(); ApplyEntryFilter(); }
+        if (IsPickerMode) ClearDirectoryReadings();
+        else if (IsShowingCachedFiles) { _directoryEntries.Clear(); ApplyEntryFilter(); }
         IsShowingCachedFiles = false;
     }
     private long _listingGeneration;
@@ -282,7 +283,7 @@ public sealed partial class ExplorerViewModel
             if (path is null)
             {
                 var drives = GetNavigationDrives(await _client.GetDrivesAsync());
-                if (FileListCacheScope?.Invoke() != scope) return false;
+                if (_disposed || (IsPickerMode && generation != _listingGeneration) || FileListCacheScope?.Invoke() != scope) return false;
                 loaded.AddRange(drives.Select(ToDriveEntry));
                 if (FileListCacheEnabled) _listingCache.Put("\0roots", new DirectoryDto("", "", FileSystemEntryType.Drive,
                     loaded.ToArray(), [], null, null), loaded.Count);
@@ -292,7 +293,7 @@ public sealed partial class ExplorerViewModel
             else
             {
                 var dir = await _client.GetDirectoryAsync(path);
-                if (FileListCacheScope?.Invoke() != scope) return false;
+                if (_disposed || (IsPickerMode && generation != _listingGeneration) || FileListCacheScope?.Invoke() != scope) return false;
                 if (FileListCacheEnabled) _listingCache.Put(dir.Path, dir, dir.Directories.Count + dir.Files.Count);
                 loaded.AddRange(dir.Directories);
                 if (!IsFolderPickerMode)

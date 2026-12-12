@@ -344,7 +344,16 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         ConfirmPickerCommand.NotifyCanExecuteChanged();
     }
 
-    public bool CanConfirmPicker => IsPickerMode && !IsBusy && !HasPendingPickerAddress && (IsFolderPickerMode
+    partial void OnHasPickerListingChanged(bool value)
+    {
+        if (!value) ConfirmPickerCommand.Cancel();
+        ConfirmPickerCommand.NotifyCanExecuteChanged();
+    }
+
+    private bool CanUsePickerListing => IsPickerMode && !_disposed && !IsBusy && HasPickerListing &&
+        !HasPendingPickerAddress && (_usageMemory?.IsCurrent ?? true) && FileListCacheScope?.Invoke() == _listingScope;
+
+    public bool CanConfirmPicker => CanUsePickerListing && (IsFolderPickerMode
         ? SelectedEntries.Any(IsFolder) || !string.IsNullOrWhiteSpace(AddressbarPath)
         : IsSaveFilePickerMode
             ? !string.IsNullOrWhiteSpace(AddressbarPath) && IsValidSaveFileName(PickerEntryName)
@@ -386,7 +395,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanConfirmPicker))]
     private async Task ConfirmPickerAsync(CancellationToken cancellationToken)
     {
-        if (_disposed || IsBusy || !IsPickerMode || HasPendingPickerAddress || _selectPaths is null) return;
+        if (!CanUsePickerListing || _selectPaths is null) return;
 
         if (IsSaveFilePickerMode)
         {
@@ -439,7 +448,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
             }
         }
 
-        if (selected.Length > 0)
+        if (selected.Length > 0 && CanUsePickerListing && !cancellationToken.IsCancellationRequested)
             _selectPaths(selected);
     }
 
