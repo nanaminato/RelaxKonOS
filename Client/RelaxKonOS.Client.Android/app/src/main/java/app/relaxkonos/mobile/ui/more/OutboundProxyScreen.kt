@@ -94,16 +94,19 @@ internal fun OutboundProxyContent(
                 }
                 if (ServerCapabilities.PROXY in owner.capabilities && onOpenManagedProxy != null) {
                     TextButton(enabled = !editor.busy, onClick = { editor.leave(onOpenManagedProxy) }) { Text(stringResource(R.string.proxy_manage_mihomo)) }
-                    Text(stringResource(R.string.proxy_managed_note), style = MaterialTheme.typography.bodySmall)
                 }
                 if (draft.source == OutboundProxySource.ManagedProxy && status != null) {
+                    Text(stringResource(R.string.proxy_managed_note), style = MaterialTheme.typography.bodySmall)
                     KeyValueRow(stringResource(R.string.proxy_managed_endpoint), status.managedProxyEndpoint.ifEmpty { stringResource(R.string.proxy_empty) })
                 }
                 ProxyToggle(R.string.proxy_show_urls, showUrls, !editor.busy) { showUrls = it }
-                val custom = editable && draft.source == OutboundProxySource.Custom
-                ProxyUrlField(R.string.proxy_http, draft.httpProxy, custom, showUrls) { value -> editor.change { it.copy(httpProxy = value) } }
-                ProxyUrlField(R.string.proxy_https, draft.httpsProxy, custom, showUrls) { value -> editor.change { it.copy(httpsProxy = value) } }
-                Text(stringResource(R.string.proxy_https_hint), style = MaterialTheme.typography.bodySmall)
+                if (draft.source == OutboundProxySource.Custom) {
+                    ProxyUrlField(R.string.proxy_http, draft.httpProxy, editable, showUrls) { value -> editor.change { it.copy(httpProxy = value) } }
+                    ProxyUrlField(R.string.proxy_https, draft.httpsProxy, editable, showUrls) { value -> editor.change { it.copy(httpsProxy = value) } }
+                    Text(stringResource(R.string.proxy_https_hint), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            SectionCard(stringResource(R.string.proxy_targets)) {
                 OutlinedTextField(draft.noProxy, { value -> editor.change { it.copy(noProxy = value) } },
                     label = { Text(stringResource(R.string.proxy_no_proxy)) }, enabled = editable, modifier = Modifier.fillMaxWidth())
                 Text(stringResource(R.string.proxy_no_proxy_hint), style = MaterialTheme.typography.bodySmall)
@@ -111,9 +114,9 @@ internal fun OutboundProxyContent(
                 ProxyToggle(R.string.proxy_build, draft.applyToBuild, editable) { value -> editor.change { it.copy(applyToBuild = value) } }
                 ProxyToggle(R.string.proxy_image_tags, draft.applyToImageTags, editable) { value -> editor.change { it.copy(applyToImageTags = value) } }
                 ProxyToggle(R.string.proxy_runtime_downloads, draft.applyToRuntimeDownloads, editable) { value -> editor.change { it.copy(applyToRuntimeDownloads = value) } }
-                Button(onClick = editor::save, enabled = editor.canSubmit, modifier = Modifier.fillMaxWidth()) { ActionLabel(R.string.common_save) }
-                OutlinedButton(onClick = editor::clear, enabled = editor.canSubmit, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.proxy_clear)) }
             }
+            Button(onClick = editor::save, enabled = editor.canSubmit, modifier = Modifier.fillMaxWidth()) { ActionLabel(R.string.common_save) }
+            OutlinedButton(onClick = editor::clear, enabled = editor.canSubmit, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.proxy_clear)) }
         }
         status?.let { ProxyStatusCard(it, showUrls) }
     }

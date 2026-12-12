@@ -34,10 +34,11 @@
     <string name="proxy_manage_mihomo">Install, start or repair Mihomo</string>
     <string name="proxy_managed_available">Managed proxy listener is available</string>
     <string name="proxy_managed_endpoint">Host managed listener</string>
-    <string name="proxy_managed_note">The host resolves the listener from Mihomo settings. Changing its port does not install new Docker daemon settings; read actual scope status and confirm a new outbound save when needed.</string>
+    <string name="proxy_managed_note">Changing the Mihomo port does not update Docker automatically. Check the active settings and save again if needed.</string>
     <string name="proxy_managed_source">Source: managed Mihomo</string>
     <string name="proxy_no_proxy">NO_PROXY (bypass list)</string>
     <string name="proxy_no_proxy_hint">Separate hosts, domains or addresses with commas. Addresses refer to the server, not the phone.</string>
+    <string name="proxy_targets">Apply proxy to</string>
     <string name="proxy_preference">Host outbound preference</string>
     <string name="proxy_problem_configuration_invalid">The proxy URL or NO_PROXY format is invalid.</string>
     <string name="proxy_problem_confirmation_required">The engine change requires restart confirmation.</string>

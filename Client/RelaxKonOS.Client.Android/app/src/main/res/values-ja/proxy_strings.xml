@@ -34,10 +34,11 @@
     <string name="proxy_manage_mihomo">Mihomo のインストール、起動と修復</string>
     <string name="proxy_managed_available">管理対象プロキシのリスナーを利用できます</string>
     <string name="proxy_managed_endpoint">ホストの管理リスナー</string>
-    <string name="proxy_managed_note">ホストは Mihomo 設定からリスナーを解決します。ポート変更は Docker daemon 設定を自動更新しません。実際の状態を確認し、必要なら出力設定を再保存してください。</string>
+    <string name="proxy_managed_note">Mihomo のポートを変更しても Docker の設定は自動更新されません。現在の設定を確認し、必要に応じて再保存してください。</string>
     <string name="proxy_managed_source">接続元：管理対象 Mihomo</string>
     <string name="proxy_no_proxy">NO_PROXY（除外リスト）</string>
     <string name="proxy_no_proxy_hint">ホスト・ドメイン・アドレスをカンマで区切ります。アドレスはスマートフォンではなくサーバー基準です。</string>
+    <string name="proxy_targets">適用範囲</string>
     <string name="proxy_preference">ホストの送信設定</string>
     <string name="proxy_problem_configuration_invalid">プロキシ URL または NO_PROXY の形式が無効です。</string>
     <string name="proxy_problem_confirmation_required">エンジンの変更には再起動の確認が必要です。</string>

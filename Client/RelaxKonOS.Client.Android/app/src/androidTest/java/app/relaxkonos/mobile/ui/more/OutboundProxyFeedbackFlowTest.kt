@@ -59,13 +59,19 @@ class OutboundProxyFeedbackFlowTest {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
-                LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.DOCKER), true),
+                LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.DOCKER, ServerCapabilities.PROXY), true),
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun outboundProxyStatus(serverUrl: String, accessToken: String): ApiResult<OutboundProxyStatus> {
                 reads++
                 pendingRead?.let { return it.await() }
                 if (cancelRead) throw CancellationException("private cancelled read")
                 return ApiResult.Success(status)
+            }
+            override suspend fun saveOutboundProxy(
+                serverUrl: String, accessToken: String, settings: OutboundProxySettings, confirmed: Boolean
+            ): ApiResult<OutboundProxyStatus> {
+                writes++
+                throw CancellationException("unexpected save")
             }
             override suspend fun clearOutboundProxy(serverUrl: String, accessToken: String): ApiResult<OutboundProxyStatus> {
                 writes++
@@ -112,6 +118,28 @@ class OutboundProxyFeedbackFlowTest {
         rule.onNodeWithText(text(R.string.common_dismiss)).performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText(text(R.string.common_dismiss)).fetchSemanticsNodes().isEmpty() }
     }
+    @Test fun managedSourceHidesCustomFieldsAndKeepsScopeWithoutWriting() {
+        show()
+        val hint = rule.onNodeWithText(text(R.string.proxy_https_hint))
+        hint.performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.proxy_use_managed)).performScrollTo().performClick()
+        hint.assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.proxy_targets)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.proxy_show_urls)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.common_save)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.runOnIdle {
+            assertEquals(OutboundProxySource.ManagedProxy, editor.draft?.source)
+            assertEquals(0, writes)
+        }
+        rule.onNodeWithText(text(R.string.proxy_use_custom)).performScrollTo().performClick()
+        hint.performScrollTo().assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals("localhost", editor.draft?.noProxy)
+            assertEquals(0, writes)
+        }
+    }
+
     @Test fun retainedHiddenProxyDoesNotReadUntilSelected() {
         show(false)
         rule.runOnIdle { assertEquals(0, reads); assertNull(editor.draft); active.value = true }

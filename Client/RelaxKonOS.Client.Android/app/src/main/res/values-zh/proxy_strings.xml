@@ -34,10 +34,11 @@
     <string name="proxy_manage_mihomo">安装、启动或修复 Mihomo</string>
     <string name="proxy_managed_available">RelaxKonOS 管理的代理监听器可用</string>
     <string name="proxy_managed_endpoint">服务器 RelaxKonOS 管理的监听地址</string>
-    <string name="proxy_managed_note">服务器从 Mihomo 设置解析监听地址。修改端口不会自动安装新的 Docker daemon 设置；请读取范围实际状态，并在需要时确认重新保存出站设置。</string>
+    <string name="proxy_managed_note">更改 Mihomo 端口后，Docker 不会自动更新。请检查实际设置，必要时重新保存。</string>
     <string name="proxy_managed_source">来源：RelaxKonOS 管理的 Mihomo</string>
     <string name="proxy_no_proxy">NO_PROXY（绕过列表）</string>
     <string name="proxy_no_proxy_hint">用逗号分隔主机、域名或地址；这些地址相对于服务器，而非手机。</string>
+    <string name="proxy_targets">适用范围</string>
     <string name="proxy_preference">服务器出站代理设置</string>
     <string name="proxy_problem_configuration_invalid">代理地址或 NO_PROXY 格式无效。</string>
     <string name="proxy_problem_confirmation_required">引擎变更需要重启确认。</string>
