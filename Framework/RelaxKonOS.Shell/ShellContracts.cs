@@ -107,7 +107,8 @@ public sealed record ShellDesktopState(
     IReadOnlyList<ShellDesktopStyleEntry>? DesktopStyles = null,
     IBrush? Wallpaper = null,
     IBrush? DesktopItemLabelForeground = null,
-    IReadOnlyList<ShellTaskbarEntry>? TaskbarEntries = null);
+    IReadOnlyList<ShellTaskbarEntry>? TaskbarEntries = null,
+    string? ConnectionUser = null);
 
 public sealed record ShellTaskbarWindow(WindowId Id, string Title, bool IsActive);
 

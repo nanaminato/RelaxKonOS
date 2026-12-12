@@ -235,12 +235,16 @@
                     <Border x:Name="StartFooter" Grid.Row="3" Grid.ColumnSpan="2" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,1,0,0"
                             CornerRadius="{DynamicResource OverlayBottomCornerRadius}" Padding="36,14">
                         <Grid ColumnDefinitions="Auto,*,Auto">
-                            <Border Width="32" Height="32" CornerRadius="{DynamicResource OverlayCornerRadius}" Background="{DynamicResource AccentBrush}">
-                                <TextBlock Text="R" Foreground="{DynamicResource TextOnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Border Width="32" Height="32" CornerRadius="16" Background="{DynamicResource AccentBrush}"
+                                    IsVisible="{Binding HasConnectionUser}">
+                                <Path Data="M10,2 A4,4 0 1 1 10,10 A4,4 0 1 1 10,2 M2,19 C2,10 18,10 18,19 Z"
+                                      Fill="{DynamicResource TextOnAccentBrush}" Width="18" Height="18" Stretch="Uniform" />
                             </Border>
-                            <TextBlock Grid.Column="1" Classes="primary" Text="{Binding UserName}" FontSize="13" FontWeight="SemiBold"
-                                       VerticalAlignment="Center" Margin="10,0,0,0" />
-                            <Button Grid.Column="2" Classes="taskbar" Width="40" Command="{Binding ShowDesktopCommand}" ToolTip.Tip="{Binding ShowDesktop}">
+                            <TextBlock x:Name="ConnectionUserLabel" Grid.Column="1" Classes="primary" Text="{Binding ConnectionUser}"
+                                       IsVisible="{Binding HasConnectionUser}" ToolTip.Tip="{Binding ConnectionUser}"
+                                       TextTrimming="CharacterEllipsis" MaxLines="1" FontSize="13" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" Margin="10,0" />
+                            <Button x:Name="FooterShowDesktop" Grid.Column="2" Classes="taskbar" Width="40" AutomationProperties.Name="{Binding ShowDesktop}" Command="{Binding ShowDesktopCommand}" ToolTip.Tip="{Binding ShowDesktop}">
                                 <Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="2" Fill="Transparent" Width="21" Height="21" Stretch="Uniform" />
                             </Button>
                         </Grid>

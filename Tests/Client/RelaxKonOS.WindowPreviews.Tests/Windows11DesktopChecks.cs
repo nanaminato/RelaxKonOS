@@ -156,9 +156,19 @@ internal static class Windows11DesktopChecks
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(search.IsFocused && vm.SearchQuery == "tool", "Up from the first row preserves the query and restores search focus.");
         Move(Key.Down, PhysicalKey.ArrowDown);
+        var userLabel = view.FindControl<TextBlock>("ConnectionUserLabel")!;
+        Check(!userLabel.IsVisible, "No placeholder account appears without a connection user.");
+        var longUser = new string('W', 100);
+        state.PublishDesktop(state.Desktop! with { ConnectionUser = longUser });
         host.Width = 460;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Move(Key.Down, PhysicalKey.ArrowDown);
+        var footerAction = view.FindControl<Button>("FooterShowDesktop")!;
+        Check(userLabel.IsEffectivelyVisible && userLabel.Text == longUser && Equals(ToolTip.GetTip(userLabel), longUser)
+            && userLabel.Bounds.Right <= footerAction.Bounds.Left && footerAction.Bounds.Width == 40,
+            "A long connection username leaves room for Show desktop and exposes its full text.");
+        state.PublishDesktop(state.Desktop! with { ConnectionUser = null });
+        Check(!userLabel.IsVisible, "Disconnecting clears the previous username.");
         Check(tiles[2].IsFocused && vm.SearchQuery == "tool", "Resizing to two columns retains focus and changes the row stride.");
         host.Width = 1000;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

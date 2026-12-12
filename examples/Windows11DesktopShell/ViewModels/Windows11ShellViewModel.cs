@@ -170,7 +170,8 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public bool IsSearchEmpty => IsSearching && FilteredApplications.Count == 0;
     public bool IsApplicationListOpen => IsAllAppsOpen || IsSearching;
     public bool IsPinnedOpen => !IsApplicationListOpen;
-    public string UserName => T("start.user", "RelaxKonOS");
+    public string? ConnectionUser { get; private set; }
+    public bool HasConnectionUser => !string.IsNullOrWhiteSpace(ConnectionUser);
     public string OpenSettings => T("quick.open_settings", "Open settings");
     public string DesktopStylesTitle => T("desktop.styles", "Desktop styles");
     public string View => T("common.view", "View");
@@ -267,6 +268,12 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     private void ReloadDesktopState()
     {
         var state = _context.State.Desktop;
+        if (ConnectionUser != state?.ConnectionUser)
+        {
+            ConnectionUser = state?.ConnectionUser;
+            OnPropertyChanged(nameof(ConnectionUser));
+            OnPropertyChanged(nameof(HasConnectionUser));
+        }
         var taskbar = state?.TaskbarEntries ?? [];
         var pinned = taskbar.Where(item => item.IsPinned)
             .Join(state?.Applications ?? [], item => item.Id, app => app.Id, (_, app) => app)

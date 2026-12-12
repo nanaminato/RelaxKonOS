@@ -173,7 +173,8 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
     public WindowManagerService WindowManager => _windowManager;
     public ShellSettings Settings => _settings;
     public string ConnectionServer => _sshDesktop.Endpoint?.DisplayName ?? _session.EffectiveBaseUrl ?? T("shell.connection.not_connected", "Not connected");
-    public string ConnectionUser => _sshDesktop.Endpoint?.UserName ?? _session.CurrentUser?.Username ?? T("shell.connection.unknown_user", "Unknown user");
+    internal string? ConnectionUserName => _sshDesktop.Endpoint?.UserName ?? _session.CurrentUser?.Username;
+    public string ConnectionUser => ConnectionUserName ?? T("shell.connection.unknown_user", "Unknown user");
     public string ConnectionWorkspace => _sshDesktop.IsConnected ? "SSH" : _session.CurrentWorkspace?.Name ?? T("shell.connection.default_workspace", "Default workspace");
 
     /// <summary>Called by the view after WindowManager has attached the desktop window host.</summary>
