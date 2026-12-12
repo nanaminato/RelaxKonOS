@@ -246,13 +246,12 @@
 <StackPanel Spacing="4"><TextBlock Classes="field-label" Text="{loc:Loc proxy_server.name}" /><TextBox Text="{Binding CredentialName, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" MaxLength="128" /></StackPanel>
                 <StackPanel Spacing="4">
                   <TextBlock Classes="field-label" Text="{loc:Loc proxy_server.principal}" />
-                  <ComboBox ItemsSource="{Binding Principals}" SelectedItem="{Binding SelectedPrincipal, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" HorizontalAlignment="Stretch">
+                  <ComboBox ItemsSource="{Binding Principals}" SelectedItem="{Binding CredentialOwner, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" HorizontalAlignment="Stretch">
                     <ComboBox.ItemTemplate><DataTemplate x:DataType="protocol:ProxyServerPrincipal"><TextBlock Text="{Binding DisplayName}" /></DataTemplate></ComboBox.ItemTemplate>
                   </ComboBox>
                 </StackPanel>
                 <StackPanel Spacing="4">
                   <TextBlock Classes="field-label" Text="{loc:Loc proxy_server.grants}" />
-                  <TextBlock Classes="section-hint" Text="{loc:Loc proxy_server.grants_hint}" TextWrapping="Wrap" />
                   <ItemsControl ItemsSource="{Binding CredentialGrants}" IsEnabled="{Binding CanEdit}">
                     <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:InboundGrant">
                       <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}">
@@ -263,8 +262,9 @@
                 </StackPanel>
                 <StackPanel Spacing="4"><TextBlock Classes="field-label" Text="{loc:Loc proxy_server.expires}" /><TextBox Text="{Binding CredentialExpiresAt, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" Watermark="2026-12-31T00:00:00Z" /></StackPanel>
                 <CheckBox Content="{loc:Loc proxy_server.enabled}" IsChecked="{Binding CredentialEnabled, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" />
+                <TextBlock Classes="section-hint" Text="{Binding CredentialFeedback}" TextWrapping="Wrap" />
                 <WrapPanel>
-                  <Button Content="{loc:Loc proxy_server.save}" Command="{Binding SaveCredentialCommand}" IsEnabled="{Binding CanEdit}" Margin="0,0,8,0" />
+                  <Button Content="{loc:Loc proxy_server.save}" Command="{Binding SaveCredentialCommand}" IsEnabled="{Binding CanSaveCredential}" Margin="0,0,8,0" />
                   <Button Content="{loc:Loc proxy_server.rotate}" Command="{Binding RotateCredentialCommand}" IsEnabled="{Binding CanEdit}" Margin="0,0,8,0" />
                   <Button Content="{loc:Loc proxy_server.delete}" Command="{Binding DeleteCredentialCommand}" IsEnabled="{Binding CanEdit}" />
                 </WrapPanel>

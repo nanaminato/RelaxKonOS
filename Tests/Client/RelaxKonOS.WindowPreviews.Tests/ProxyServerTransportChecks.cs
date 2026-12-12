@@ -120,6 +120,55 @@ internal static class ProxyServerTransportChecks
                 throw new InvalidOperationException($"Proxy Server did not refresh its {culture} window resources.");
         }
         Console.WriteLine("Proxy Server workspace and shared labels resolved in all three languages.");
+        VerifyCredentialDraft(transport);
+    }
+
+    private static void VerifyCredentialDraft(IServerProxyServer transport)
+    {
+        using var model = new ProxyServerViewModel(transport, (key, _) => key) { CanManage = true };
+        var principal = new ProxyServerPrincipal(Guid.NewGuid(), "Team", null, 1);
+        var other = principal with { Id = Guid.NewGuid(), DisplayName = "Other" };
+        model.Principals.Add(principal);
+        model.Principals.Add(other);
+        model.SelectedPrincipal = other;
+        var inbound = new ProxyServerInbound(Guid.NewGuid(), "A", ProxyServerProtocol.VlessReality,
+            "0.0.0.0", 24443, "example.invalid", 24443, "example.invalid");
+        model.Inbounds.Add(inbound);
+        model.Inbounds.Add(inbound with { Id = Guid.NewGuid(), Protocol = ProxyServerProtocol.Trojan });
+        var expires = new DateTimeOffset(2032, 1, 30, 18, 24, 51, 37, TimeSpan.Zero);
+        var original = new ProxyServerCredential(Guid.NewGuid(), principal.Id, "Device", [inbound.Id], true, expires, true);
+        model.SelectedCredential = original;
+        if (model.SelectedPrincipal != other || model.CredentialOwner != principal || !model.CanSaveCredential ||
+            model.CredentialExpiresAt != expires.ToString("O") || model.HasUnsavedChanges)
+            throw new InvalidOperationException("Selecting a credential changed the principal or draft.");
+        model.SelectedPrincipal = principal;
+        model.SelectedPrincipal = other;
+        if (model.CredentialOwner != principal) throw new InvalidOperationException("List selection changed ownership.");
+        model.CredentialGrants[1].IsSelected = true;
+        if (!model.HasUnsavedChanges) throw new InvalidOperationException("Changing a grant did not mark the draft.");
+        Expect("grants_hint");
+        model.CredentialGrants[1].IsSelected = false;
+        model.CredentialGrants[0].IsSelected = false;
+        Expect("grants_required");
+        model.CredentialGrants[0].IsSelected = true;
+        model.CredentialExpiresAt = "2031-02-29";
+        Expect("expiry_invalid");
+        model.CredentialExpiresAt = "2032-02-29";
+        if (!model.CanSaveCredential) throw new InvalidOperationException("Corrected date still blocked.");
+        model.SelectedCredential = original with { PrincipalId = Guid.NewGuid() };
+        Expect("principal_required");
+        model.SelectedCredential = original with { InboundIds = [inbound.Id, Guid.NewGuid()] };
+        Expect("grant_missing");
+        Console.WriteLine("PASS: credential owner isolation, expiry and grant validation.");
+
+        void Expect(string error)
+        {
+            if (model.CanSaveCredential || model.CredentialFeedback.Resolve() != "proxy_server." + error)
+                throw new InvalidOperationException($"Expected {error}, got {model.CredentialFeedback.Resolve()}.");
+            model.SaveCredentialCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            if (model.OutcomeText.Resolve() != "proxy_server." + error)
+                throw new InvalidOperationException($"Save did not report {error} before transport.");
+        }
     }
 
     private sealed class PreviewLanguage : ISystemLanguage

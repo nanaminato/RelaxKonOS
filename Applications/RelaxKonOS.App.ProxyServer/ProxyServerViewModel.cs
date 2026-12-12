@@ -73,6 +73,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     [ObservableProperty] private ProxyServerInbound? _selectedInbound;
     [ObservableProperty] private ProxyServerPrincipal? _selectedPrincipal;
     [ObservableProperty] private ProxyServerCredential? _selectedCredential;
+    [ObservableProperty] private ProxyServerPrincipal? _credentialOwner;
     [ObservableProperty] private ProxyServerSubscription? _selectedSubscription;
 
     [ObservableProperty] private int _protocolIndex;
@@ -168,6 +169,10 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
             or nameof(PrincipalUserId) or nameof(CredentialName) or nameof(CredentialExpiresAt) or nameof(CredentialEnabled)
             or nameof(SubscriptionBaseUrl))
             HasUnsavedChanges = true;
+        if (e.PropertyName is nameof(CredentialName) or nameof(CredentialOwner) or nameof(CredentialExpiresAt)
+            or nameof(CanEdit) or nameof(CanManage) or nameof(IsBusy))
+            NotifyCredentialValidation();
+        if (!_loading && e.PropertyName == nameof(CredentialOwner)) HasUnsavedChanges = true;
         if (e.PropertyName == nameof(ProtocolIndex))
         {
             NotifyDerived();
@@ -200,16 +205,54 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     {
         ClearExport();
         _exportOptionsLoaded = false;
+        var loading = _loading;
+        _loading = true;
+        foreach (var grant in CredentialGrants) grant.PropertyChanged -= GrantChanged;
         CredentialGrants.Clear();
         foreach (var inbound in Inbounds)
-            CredentialGrants.Add(new InboundGrant(inbound, Key("proxy_server.protocol." + inbound.Protocol)) { IsSelected = value?.InboundIds.Contains(inbound.Id) == true });
-        if (value is null) return;
-        _loading = true;
-        CredentialName = value.Name; CredentialEnabled = value.Enabled;
-        CredentialExpiresAt = value.ExpiresAt?.ToString("O") ?? "";
-        SelectedPrincipal = Principals.FirstOrDefault(p => p.Id == value.PrincipalId) ?? SelectedPrincipal;
-        _loading = false;
+        {
+            var grant = new InboundGrant(inbound, Key("proxy_server.protocol." + inbound.Protocol))
+            {
+                IsSelected = value?.InboundIds.Contains(inbound.Id) == true
+            };
+            grant.PropertyChanged += GrantChanged;
+            CredentialGrants.Add(grant);
+        }
+        CredentialName = value?.Name ?? "";
+        CredentialEnabled = value?.Enabled ?? true;
+        CredentialExpiresAt = value?.ExpiresAt?.ToString("O", CultureInfo.InvariantCulture) ?? "";
+        CredentialOwner = value is null ? SelectedPrincipal : Principals.FirstOrDefault(p => p.Id == value.PrincipalId);
+        _loading = loading;
+        NotifyCredentialValidation();
     }
+
+    private void GrantChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (!_loading) HasUnsavedChanges = true;
+        NotifyCredentialValidation();
+    }
+
+    private void NotifyCredentialValidation()
+    {
+        OnPropertyChanged(nameof(CredentialFeedback));
+        OnPropertyChanged(nameof(CanSaveCredential));
+    }
+
+    private string? CredentialProblem()
+    {
+        if (CredentialOwner is null || !Principals.Contains(CredentialOwner)) return "proxy_server.principal_required";
+        if (string.IsNullOrWhiteSpace(CredentialName)) return "proxy_server.credential_name_required";
+        if (SelectedCredential?.InboundIds.Any(id => !CredentialGrants.Any(g => g.Inbound.Id == id)) == true)
+            return "proxy_server.grant_missing";
+        var selected = CredentialGrants.Where(g => g.IsSelected).ToArray();
+        if (selected.Length == 0) return "proxy_server.grants_required";
+        if (selected.Select(g => ProxyServerPresets.CredentialKind(g.Inbound.Protocol)).Distinct().Count() > 1)
+            return "proxy_server.grants_hint";
+        return TryParseExpiry(CredentialExpiresAt, out _) ? null : "proxy_server.expiry_invalid";
+    }
+
+    public bool CanSaveCredential => CanEdit && CredentialProblem() is null;
+    public ApplicationMessage CredentialFeedback => CredentialProblem() is { } key ? Key(key) : ApplicationMessage.Literal("");
 
     [RelayCommand] private Task RefreshAsync() => RunAsync(LoadAsync);
 
@@ -331,22 +374,22 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
 
     [RelayCommand] private void NewCredential()
     {
-        SelectedCredential = null;
-        _loading = true; CredentialName = ""; CredentialEnabled = true; CredentialExpiresAt = "";
-        CredentialGrants.Clear();
-        foreach (var inbound in Inbounds) CredentialGrants.Add(new InboundGrant(inbound, Key("proxy_server.protocol." + inbound.Protocol)));
-        _loading = false;
+        if (SelectedCredential is null) LoadCredentialEditor(null);
+        else SelectedCredential = null;
         HasUnsavedChanges = true;
     }
 
     [RelayCommand] private Task SaveCredentialAsync() => RunAsync(async () =>
     {
         RequireManage();
-        if (SelectedPrincipal is null) throw new InvalidOperationException("proxy_server.principal_required");
+        if (CredentialProblem() is { } problem)
+        {
+            OutcomeText = Key(problem);
+            return;
+        }
         var grants = CredentialGrants.Where(g => g.IsSelected).Select(g => g.Inbound.Id).ToArray();
-        if (grants.Length == 0) throw new InvalidOperationException("proxy_server.grants_required");
         var expires = ParseExpiry(CredentialExpiresAt);
-        var request = new ProxyServerCredentialRequest(SelectedCredential?.Id, SelectedPrincipal.Id, CredentialName.Trim(), grants, CredentialEnabled, expires);
+        var request = new ProxyServerCredentialRequest(SelectedCredential?.Id, CredentialOwner!.Id, CredentialName.Trim(), grants, CredentialEnabled, expires);
         await SubmitAsync(key => client.SaveCredentialAsync(request, key, _lifetime.Token), "proxy_server.credential_saved");
         HasUnsavedChanges = false;
     });
@@ -503,14 +546,18 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
 
     private static string? NullIfEmpty(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static DateTimeOffset? ParseExpiry(string value)
+    private static bool TryParseExpiry(string value, out DateTimeOffset? expires)
     {
-        if (string.IsNullOrWhiteSpace(value)) return null;
-        if (!DateTimeOffset.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed))
-            throw new InvalidOperationException("proxy_server.expiry_invalid");
-        return parsed.ToUniversalTime();
+        expires = null;
+        if (string.IsNullOrWhiteSpace(value)) return true;
+        if (!DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
+            return false;
+        expires = parsed.ToUniversalTime();
+        return true;
     }
+
+    private static DateTimeOffset? ParseExpiry(string value) => TryParseExpiry(value, out var expires)
+        ? expires : throw new InvalidOperationException("proxy_server.expiry_invalid");
 
     private ApplicationMessage Key(string key, string? fallback = null) => new(() => localize(key, fallback ?? key));
 
