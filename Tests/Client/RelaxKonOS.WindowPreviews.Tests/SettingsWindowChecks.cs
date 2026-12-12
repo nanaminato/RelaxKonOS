@@ -734,7 +734,8 @@ internal static class SettingsWindowChecks
             {
                 auth.Logout();
                 Pump();
-                CheckExplorerPackage(packageSource, windows, apps, factory, auth);
+                CheckExplorerPackage(packageSource, windows, apps, factory, auth,
+                    (ExplorerPackageFiles)services.GetRequiredService<IExplorerClient>());
             }
             else if (packageSource is not null)
             {
@@ -1233,7 +1234,7 @@ internal static class SettingsWindowChecks
     }
 
     private static void CheckExplorerPackage(string source, RelaxKonOS.WindowManager.WindowManager windows,
-        ApplicationManager applications, ExternalAppContextFactory factory, SettingsWindowSession auth)
+        ApplicationManager applications, ExternalAppContextFactory factory, SettingsWindowSession auth, ExplorerPackageFiles files)
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), "rk-explorer-package-" + Guid.NewGuid().ToString("N"));
         var drive = new RelaxKonOS.Client.Services.VirtualSystemDrive.VirtualSystemDrive(Path.Combine(tempRoot, "drive"));
@@ -1316,8 +1317,22 @@ internal static class SettingsWindowChecks
             explorer.RenameCommand.Execute(null);
             Pump();
             Check(explorer.EditingEntry == folder, "The installed Explorer could not start renaming.");
-            explorer.RenameDraft = "new name";
-            workspace.CloseCommand.Execute(null);
+            var host = (Window)TopLevel.GetTopLevel(workspace.View)!;
+            host.UpdateLayout(); Pump();
+            var editor = workspace.View.GetVisualDescendants().OfType<TextBox>()
+                .Single(box => box.Classes.Contains("inline-rename") && box.IsEffectivelyVisible);
+            Check(editor.IsFocused, "Rename must focus the inline editor.");
+            editor.Text = "new name";
+            Pump();
+            Check(explorer.RenameDraft == "new name", "The editor did not update the draft.");
+            var close = workspace.View.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PART_Close");
+            using var renameFrame = host.CaptureRenderedFrame();
+            host.UpdateLayout();
+            var pt = close.TranslatePoint(new Point(close.Bounds.Width / 2, close.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(pt, MouseButton.Left); Pump();
+            Check(files.RenameCalls == 0 && !editor.IsFocused, "Caption press must not submit the rename.");
+            host.MouseUp(pt, MouseButton.Left); Pump();
+            Check(files.RenameCalls == 0, "Caption release must not submit the rename.");
             PumpUntil(() => windows.Windows.Any(w => w.IsModalDialog));
             var prompt = (RelaxKonOS.Client.Apps.Explorer.Dialogs.ConfirmDialogViewModel)
                 ((Control)windows.Windows.Single(w => w.IsModalDialog).View.Content!).DataContext!;
@@ -1326,8 +1341,16 @@ internal static class SettingsWindowChecks
             PumpUntil(() => !explorer.IsRenameBusy);
             Check(windows.Windows.Contains(workspace) && explorer.EditingEntry == folder && explorer.RenameDraft == "new name",
                 "Cancelling the window close lost the rename draft.");
-            explorer.CancelRename();
-            Console.WriteLine("PASS: installed Explorer protects inline rename drafts on window close.");
+            Pump();
+            Check(editor.IsFocused && editor.Text == "new name", "The rename editor did not regain focus after cancellation.");
+            editor.Text = folder.Name;
+            Pump();
+            var search = workspace.View.GetVisualDescendants().OfType<TextBox>()
+                .Single(box => box.Name == "SearchBox" && box.IsEffectivelyVisible);
+            search.Focus();
+            Pump();
+            Check(!explorer.IsRenaming && files.RenameCalls == 0, "Moving within Explorer must finish an unchanged edit.");
+            Console.WriteLine("PASS: installed Explorer title-bar close protects the draft and restores inline focus.");
             var archive = explorer.InvokeEntryAsync(new FileSystemEntryDto(directoryPath + "/test.zip", "test.zip", 25,
                 FileSystemEntryType.File, null, null, null, false, false, null));
             PumpUntil(() => archive.IsCompleted);
@@ -1736,8 +1759,17 @@ public class ExplorerPackageFiles : DispatchProxy, IArchiveClient
     public Task<byte[]> ReadArchiveEntryAsync(string path, string entryName, ArchiveCredentials? credentials, CancellationToken ct) =>
         Task.FromResult("test"u8.ToArray());
 
+    public int RenameCalls { get; private set; }
+
+    private object UnexpectedRename()
+    {
+        RenameCalls++;
+        throw new InvalidOperationException("Unexpected Explorer rename request.");
+    }
+
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
+        nameof(IExplorerClient.RenameAsync) => UnexpectedRename(),
         nameof(IExplorerClient.GetDrivesAsync) => Task.FromResult<IReadOnlyList<DriveDto>>([]),
         nameof(IExplorerClient.GetSpecialLocationsAsync) => Task.FromResult<IReadOnlyList<SpecialLocationDto>>([]),
         nameof(IExplorerClient.ElevateFileAccessAsync) => Task.FromResult(new FileElevationResult(false, false)),

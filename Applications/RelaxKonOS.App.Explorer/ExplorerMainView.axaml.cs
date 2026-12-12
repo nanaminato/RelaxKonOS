@@ -747,10 +747,17 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
 
     private async void RenameBox_LostFocus(object? sender, RoutedEventArgs e)
     {
-        if (sender is TextBox { DataContext: FileSystemEntryDto entry } editor
-            && ViewModel is { IsRenameBusy: false } vm
-            && ReferenceEquals(vm.EditingEntry, entry))
-            await CommitRenameFromEditorAsync(vm, entry, editor);
+        if (sender is not TextBox { DataContext: FileSystemEntryDto entry } editor
+            || ViewModel is not { IsRenameBusy: false } vm || !ReferenceEquals(vm.EditingEntry, entry)) return;
+
+        // LostFocus runs before the new target is published. Caption and shell gestures must
+        // leave the draft for the window close guard instead of submitting it on pointer-down.
+        await Task.Yield();
+        if (editor.IsFocused || vm.IsRenameBusy || !ReferenceEquals(ViewModel, vm)
+            || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not Control target
+            || (target != this && !this.IsVisualAncestorOf(target)
+                && !NavigationToolbar.IsVisualAncestorOf(target) && !HeaderTabs.IsVisualAncestorOf(target))) return;
+        await CommitRenameFromEditorAsync(vm, entry, editor);
     }
 
     private async Task CommitRenameFromEditorAsync(IExplorerBrowserModel vm, FileSystemEntryDto entry, TextBox editor)

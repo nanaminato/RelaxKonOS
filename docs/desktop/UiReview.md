@@ -431,7 +431,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 - 回归：新增 `TopLevelWindowCloseGuardChecks`（12 项）与 `EditorDraftStateChecks`（17 项），`/d/tmp/rk-uicheck/RelaxKonOS.WindowPreviews.Tests.exe --ui-review-only` 与完整 WindowPreviews 套件均通过（exit 0）。Explorer（253 项）与 FileServices 整套回归也通过。
 - 构建：`dotnet build Client/RelaxKonOS.Client.Desktop/RelaxKonOS.Client.Desktop.csproj -c Debug -o D:/tmp/rk-ui` 与 9 个客户端测试项目增量构建 0 错误、5 个既有客户端警告。
 - 真实服务只读复核：指定测试账号认证 200，`/files/drives`、`/files/special`、`/files/list`、`/files/content` 均 200，读取 `.profile`/`.bashrc`/`/etc/hostname` 成功，随后登出；未执行任何写入。
-- Explorer 内联改名使用窗口关闭保护。名称未改时直接退出，已改时确认放弃，取消后保留草稿并请求恢复编辑焦点。`IExplorerBrowserModel.IsRenameBusy` 在确认和提交期间阻止失焦重复提交。已验证模型取消、放弃、提交中拒绝关闭，以及安装包窗口关闭命令取消后保留草稿。原生手势和焦点仍需验收。
+- Explorer 内联改名使用窗口关闭保护。名称未改时直接退出，已改时确认放弃，取消后保留草稿并请求恢复编辑焦点。`IExplorerBrowserModel.IsRenameBusy` 在确认和提交期间阻止失焦重复提交。切到浏览区、导航工具栏或标签页内的控件时才处理失焦提交。已验证模型取消、放弃和提交中拒绝关闭。安装包无头界面测试验证标题栏关闭按钮按下和释放均未发送改名请求，取消后草稿和编辑焦点恢复，切到搜索框可结束未修改的编辑。原生手势和焦点仍需验收。
 - 未完成：原生四种关闭手势的视觉/焦点验收、未知写入核实、Terminal 真实断网验收。
 
 ### 2026-10-11：终端标签栏的 + 落位与溢出浏览
