@@ -2,6 +2,7 @@ using RelaxKonOS.WindowPreviews.Tests;
 using RelaxKonOS.App.Git;
 using RelaxKonOS.App.Git.Views;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.WindowManager;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
@@ -28,6 +29,77 @@ internal static class GitDockChecks
         if (!task.IsCompleted) throw new TimeoutException("Git dock checks timed out.");
         task.GetAwaiter().GetResult();
     }
+    private sealed class BranchPresenter(Window host) : IGitDialogPresenter
+    {
+        public Task<TResult?> ShowDialogAsync<TResult>(ManagedWindow owner, string title,
+            Func<ModalDialog<TResult>, Control> content, RelaxKonOS.Core.Primitives.Size preferredSize)
+        {
+            var manager = new RelaxKonOS.WindowManager.WindowManager();
+            manager.Attach(new Canvas { Width = 800, Height = 600 });
+            return manager.ShowShellDialogAsync<TResult>(title, dialog =>
+            {
+                host.Content = content(dialog);
+                return new TextBlock();
+            }, preferredSize);
+        }
+    }
+
+    private static async Task CheckBranchDialogsAsync(ShellSettings settings)
+    {
+        var host = new Window { Width = 320, Height = 200 };
+        var original = settings.Language;
+        var dialogs = new GitClientDialogs(new BranchPresenter(host), LocalizedText.Get);
+        var vm = new GitClientViewModel(DispatchProxy.Create<IServerGit, DockGitClient>(), LocalizedText.Get);
+        vm.Branches.Add(new("main", "a", IsCurrent: true));
+        vm.Branches.Add(new("feature", "b"));
+        void Enter()
+        {
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        }
+        try
+        {
+            host.Show();
+            foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                settings.Language = culture;
+                var creating = dialogs.ShowCreateBranchDialogAsync(null!, vm, new GitBranchDto("origin/feature", "b", IsRemote: true));
+                Dispatcher.UIThread.RunJobs();
+                var root = (Grid)host.Content!;
+                var name = root.GetVisualDescendants().OfType<TextBox>().Single();
+                var overwrite = root.GetVisualDescendants().OfType<CheckBox>().Last();
+                var submit = root.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("primary"));
+                Check(name.IsFocused && name.SelectedText == "feature" && overwrite.IsVisible && !submit.IsEnabled,
+                    "A suggested tracking name does not implicitly overwrite a local branch.");
+                overwrite.IsChecked = true;
+                Check(submit.IsEnabled && Equals(submit.Content, LocalizedText.Get("git.dialog.new_branch.overwrite")),
+                    "Explicit overwrite changes the action label.");
+                foreach (var invalid in new[] { "main", "  ", "bad name", "-option", "ref..name" })
+                {
+                    name.Text = invalid;
+                    Enter();
+                    Check(!submit.IsEnabled && !creating.IsCompleted && overwrite.IsChecked == false,
+                        "Changing the target clears overwrite and rejects invalid or current names.");
+                }
+                name.Text = "feature/new";
+                Enter();
+                Check(await creating is { Name: "feature/new", Track: true, Checkout: true, ResetExisting: false, StartPoint: "origin/feature" },
+                    "Enter creates the requested tracking branch without overwriting.");
+                var confirming = dialogs.ShowConfirmAsync(null!, new string('W', 260));
+                Dispatcher.UIThread.RunJobs();
+                root = (Grid)host.Content!;
+                var scroll = root.Children.OfType<ScrollViewer>().Single();
+                var no = root.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, LocalizedText.Get("git.dialog.confirm.no")));
+                Check(no.IsFocused && scroll.Extent.Height > scroll.Viewport.Height &&
+                    no.TranslatePoint(default, root)!.Value.Y + no.Bounds.Height <= root.Bounds.Height + 1,
+                    "Long Git confirmations scroll while No remains focused and visible.");
+                Enter();
+                Check(!await confirming, "Enter declines a Git confirmation by default.");
+            }
+        }
+        finally { host.Close(); settings.Language = original; }
+    }
+
     private static async Task CheckBranchTargetsAsync()
     {
         var api = DispatchProxy.Create<IServerGit, DockGitClient>();
@@ -70,6 +142,13 @@ internal static class GitDockChecks
         creation.SetResult(new("new"));
         await creating;
         Check(remote.BranchWrites == 0, "A new branch cannot be created in a replacement repository.");
+        creation = new();
+        creating = vm.CreateBranchCommand.ExecuteAsync(null);
+        vm.Branches[0] = branch with { Sha = "moved" };
+        creation.SetResult(new("feature", ResetExisting: true));
+        await creating;
+        Check(remote.BranchWrites == 0, "An overwrite decision cannot follow a changed branch tip.");
+        vm.Branches[0] = branch;
         await vm.DeleteBranchCommand.ExecuteAsync(branch);
         Check(remote.BranchWrites == 1, "An explicitly confirmed local branch deletion submits once.");
     }
@@ -78,6 +157,7 @@ internal static class GitDockChecks
     {
         var api = DispatchProxy.Create<IServerGit, DockGitClient>();
         var remote = (DockGitClient)(object)api;
+        await CheckBranchDialogsAsync(settings);
         await CheckBranchTargetsAsync();
         var files = DispatchProxy.Create<IExplorerClient, ProjectFiles>();
         ((ProjectFiles)(object)files).Directories.Add("/dock");

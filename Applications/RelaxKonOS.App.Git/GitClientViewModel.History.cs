@@ -208,23 +208,7 @@ public sealed partial class GitClientViewModel
     private async Task CreateBranchAtCommitAsync(GitCommitDto? commit)
     {
         commit ??= SelectedCommit;
-        if (commit is null || ShowCreateBranchDialogAsync is null || SelectedRepository is null) return;
-        var request = await ShowCreateBranchDialogAsync(null);
-        if (request is null) return;
-        var startPoint = string.IsNullOrWhiteSpace(request.StartPoint) ? commit.Sha : request.StartPoint;
-        IsBusy = true;
-        try
-        {
-            var result = await client.CreateBranchAsync(SelectedRepository.Id,
-                request with { StartPoint = startPoint });
-            if (result.Success)
-                SetStatus("git.vm.branch_created_at_format", request.Name, commit.ShortSha);
-            else
-                await NotifyAsync(FormatLabel("git.vm.create_failed_format", result.Message));
-            await RefreshAllAsync();
-        }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.vm.create_failed_format", ex.Message)); }
-        finally { IsBusy = false; }
+        if (commit is not null) await CreateBranchCoreAsync(null, commit);
     }
 
     // ── 文件（工作区/提交详情）右键菜单命令 ──

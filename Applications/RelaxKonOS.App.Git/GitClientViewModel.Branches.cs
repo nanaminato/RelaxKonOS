@@ -50,25 +50,31 @@ public sealed partial class GitClientViewModel
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task CreateBranchFromHereAsync(GitBranchDto? baseBranch)
+    private Task CreateBranchFromHereAsync(GitBranchDto? baseBranch) => CreateBranchCoreAsync(baseBranch, null);
+
+    private async Task CreateBranchCoreAsync(GitBranchDto? baseBranch, GitCommitDto? commit)
     {
         if (ShowCreateBranchDialogAsync is null || SelectedRepository is not { } repository) return;
         bool Current() => CanManage && ReferenceEquals(SelectedRepository, repository) &&
             (baseBranch is null || Branches.Contains(baseBranch));
         if (!Current()) return;
+        var original = Branches.Where(branch => !branch.IsRemote).ToArray();
         var request = await ShowCreateBranchDialogAsync(baseBranch);
-        if (request is null || !Current() || !await PrepareEditorAsync() || !Current()) return;
-        // 若用户对话框未指定起点，则以右键选中的分支作为起点
-        var startPoint = string.IsNullOrWhiteSpace(request.StartPoint) && baseBranch is not null
-            ? baseBranch.Name
-            : request.StartPoint;
+        if (request is null) return;
+        var target = original.FirstOrDefault(branch => branch.Name == request.Name);
+        bool CanSubmit() => Current() && (!request.ResetExisting ||
+            target is { IsCurrent: false } && Branches.Contains(target));
+        if (!CanSubmit() || !await PrepareEditorAsync() || !CanSubmit()) return;
+        var startPoint = string.IsNullOrWhiteSpace(request.StartPoint) ? baseBranch?.Name ?? commit?.Sha : request.StartPoint;
         IsBusy = true;
         try
         {
             var result = await client.CreateBranchAsync(repository.Id,
                 request with { StartPoint = startPoint });
             if (!ReferenceEquals(repository, SelectedRepository)) return;
-            if (result.Success)
+            if (result.Success && commit is not null)
+                SetStatus("git.vm.branch_created_at_format", request.Name, commit.ShortSha);
+            else if (result.Success)
                 SetStatus("git.vm.branch_created_format", request.Name);
             else
                 await NotifyAsync(FormatLabel("git.vm.create_failed_format", result.Message));

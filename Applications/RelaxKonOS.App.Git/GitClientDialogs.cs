@@ -68,8 +68,8 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             sourceBranch is null
                 ? localize("git.dialog.new_branch.title")
                 : Format("git.dialog.new_branch.from_title_format", sourceBranch.Name),
-            dialog => BuildCreateBranchDialog(dialog, sourceBranch),
-            new RelaxKonOS.Core.Primitives.Size(430, 205));
+            dialog => BuildCreateBranchDialog(dialog, sourceBranch, vm.Branches.ToArray()),
+            new RelaxKonOS.Core.Primitives.Size(460, 300));
 
     public Task<GitPullRequest?> ShowPullDialogAsync(ManagedWindow owner, GitClientViewModel vm) =>
         presenter.ShowDialogAsync<GitPullRequest?>(owner, localize("git.dialog.pull.title"),
@@ -391,69 +391,79 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         };
     }
 
-    private Control BuildCreateBranchDialog(ModalDialog<GitBranchCreateRequest?> dialog, GitBranchDto? sourceBranch)
+    private static Grid DialogLayout(Control body, params Button[] buttons)
     {
-        var suggestedName = sourceBranch is null
-            ? string.Empty
-            : sourceBranch.IsRemote && sourceBranch.Name.Contains('/')
-                ? sourceBranch.Name[(sourceBranch.Name.IndexOf('/') + 1)..]
-                : sourceBranch.Name;
-        var nameBox = new TextBox
+        var footer = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, ItemSpacing = 8, LineSpacing = 6 };
+        foreach (var button in buttons) footer.Children.Add(button);
+        Grid.SetRow(footer, 1);
+        body.Margin = new Thickness(0, 0, 12, 0);
+        return new Grid
         {
-            PlaceholderText = localize("git.dialog.new_branch.name_placeholder"),
-            Text = suggestedName,
-        };
-        // The suggested source name is meant to be overwritten, just like IDEA's
-        // branch dialog.  SelectAll also keeps keyboard input fast for a new name.
-        nameBox.SelectAll();
-        var checkoutCheck = new CheckBox
-        {
-            Content = localize("git.dialog.new_branch.checkout"),
-            IsChecked = true,
-        };
-        var resetExistingCheck = new CheckBox
-        {
-            Content = localize("git.dialog.new_branch.reset_existing"),
-            IsChecked = false,
-            Margin = new Thickness(14, 0, 0, 0),
-        };
-
-        var createBtn = new Button { Content = localize("git.dialog.new_branch.create"), HorizontalAlignment = HorizontalAlignment.Right };
-        createBtn.Click += (_, _) =>
-        {
-            if (string.IsNullOrWhiteSpace(nameBox.Text)) return;
-            dialog.Close(new GitBranchCreateRequest(
-                nameBox.Text!.Trim(),
-                sourceBranch?.Name,
-                Track: sourceBranch?.IsRemote == true,
-                Checkout: checkoutCheck.IsChecked == true,
-                ResetExisting: resetExistingCheck.IsChecked == true));
-        };
-
-        var cancelBtn = new Button { Content = localize("git.dialog.new_branch.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
-        cancelBtn.Click += (_, _) => dialog.Cancel();
-
-        return new StackPanel
-        {
-            Margin = new Thickness(16),
-            Spacing = 12,
+            Margin = new Thickness(16), RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 10,
             Children =
             {
-                new TextBlock { Text = localize("git.dialog.new_branch.name_label"), FontSize = 13 },
-                nameBox,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Children = { checkoutCheck, resetExistingCheck }
-                },
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { createBtn, cancelBtn }
-                }
+                new ScrollViewer { Content = body, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled },
+                footer
             }
         };
+    }
+
+    private Control BuildCreateBranchDialog(ModalDialog<GitBranchCreateRequest?> dialog, GitBranchDto? sourceBranch,
+        IReadOnlyList<GitBranchDto> branches)
+    {
+        string Label(string key) => localize("git.dialog.new_branch." + key);
+        var suggested = sourceBranch?.Name ?? "";
+        if (sourceBranch?.IsRemote == true) suggested = suggested[(suggested.IndexOf('/') + 1)..];
+        var name = new TextBox { PlaceholderText = Label("name_placeholder"), Text = suggested };
+        Avalonia.Automation.AutomationProperties.SetName(name, Label("name_label"));
+        var checkout = new CheckBox { Content = Label("checkout"), IsChecked = true };
+        var overwrite = new CheckBox
+        {
+            Content = new TextBlock { Text = Label("reset_existing"), TextWrapping = TextWrapping.Wrap }
+        };
+        var problem = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+        var submit = new Button();
+        submit.Classes.Add("primary");
+        var cancel = new Button { Content = Label("cancel") };
+        void Update()
+        {
+            var value = name.Text?.Trim() ?? "";
+            var existing = branches.FirstOrDefault(b => !b.IsRemote && b.Name == value);
+            var invalid = value.StartsWith('-') || value.Contains(' ') || value.Contains("..", StringComparison.Ordinal)
+                || value.StartsWith('/') || value.EndsWith('/') || value.Contains("//", StringComparison.Ordinal);
+            overwrite.IsVisible = existing is { IsCurrent: false };
+            problem.Text = invalid ? Label("invalid") : existing?.IsCurrent == true ? Label("current") : null;
+            problem.IsVisible = problem.Text is not null;
+            var replacing = overwrite.IsVisible && overwrite.IsChecked == true;
+            submit.Content = Label(replacing ? "overwrite" : "create");
+            submit.IsEnabled = value.Length > 0 && !problem.IsVisible && (existing is null || replacing);
+        }
+        void Submit()
+        {
+            if (!submit.IsEnabled || string.IsNullOrWhiteSpace(name.Text)) return;
+            dialog.Close(new GitBranchCreateRequest(name.Text.Trim(), sourceBranch?.Name,
+                Track: sourceBranch?.IsRemote == true, Checkout: checkout.IsChecked == true,
+                ResetExisting: overwrite.IsVisible && overwrite.IsChecked == true));
+        }
+        name.TextChanging += (_, _) => { overwrite.IsChecked = false; Update(); };
+        overwrite.IsCheckedChanged += (_, _) => Update();
+        name.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            if (overwrite.IsVisible) overwrite.Focus();
+            else Submit();
+        };
+        submit.Click += (_, _) => Submit();
+        cancel.Click += (_, _) => dialog.Cancel();
+        Update();
+        var layout = DialogLayout(new StackPanel
+        {
+            Spacing = 6,
+            Children = { new TextBlock { Text = Label("name_label") }, name, problem, checkout, overwrite }
+        }, submit, cancel);
+        layout.Loaded += (_, _) => { name.Focus(); name.SelectAll(); };
+        return layout;
     }
 
     private Control BuildPullDialog(ModalDialog<GitPullRequest?> dialog)
@@ -526,24 +536,11 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         var yesBtn = new Button { Content = localize("git.dialog.confirm.yes"), HorizontalAlignment = HorizontalAlignment.Right };
         yesBtn.Click += (_, _) => dialog.Close(true);
 
-        var noBtn = new Button { Content = localize("git.dialog.confirm.no"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
+        var noBtn = new Button { Content = localize("git.dialog.confirm.no") };
         noBtn.Click += (_, _) => dialog.Close(false);
-
-        return new StackPanel
-        {
-            Margin = new Thickness(16),
-            Spacing = 16,
-            Children =
-            {
-                new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = 14 },
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { yesBtn, noBtn }
-                }
-            }
-        };
+        var layout = DialogLayout(new SelectableTextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, yesBtn, noBtn);
+        layout.Loaded += (_, _) => noBtn.Focus();
+        return layout;
     }
 
     private Control BuildMessageDialog(string message, ModalDialog<bool?> dialog)
