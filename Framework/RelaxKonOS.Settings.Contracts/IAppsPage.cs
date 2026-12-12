@@ -14,6 +14,10 @@ public interface IAppsPage : INotifyPropertyChanged
 {
     Func<string, string> Labels { get; }
     IReadOnlyList<ISettingsAppEntry> RegisteredApps { get; }
+    string AppFilter { get; set; }
+    IReadOnlyList<ISettingsAppEntry> VisibleApps { get; }
+    bool HasFilter { get; }
+    bool HasVisibleApps { get; }
     ApplicationInfo? SelectedApp { get; }
     IImage? SelectedAppIconImage { get; }
     object? ActionStatus { get; }

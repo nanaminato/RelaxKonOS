@@ -45,6 +45,23 @@ internal sealed partial class InstalledAppsEditor : ObservableObject, ISettingsI
 
     public ObservableCollection<SettingsAppEntry> RegisteredApps { get; } = new();
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasFilter))]
+    private string _appFilter = "";
+    public bool HasFilter => !string.IsNullOrEmpty(AppFilter);
+    public IReadOnlyList<ISettingsAppEntry> VisibleApps { get; private set; } = [];
+    public bool HasVisibleApps => VisibleApps.Count > 0;
+    partial void OnAppFilterChanged(string value) => FilterApps();
+
+    private void FilterApps()
+    {
+        var query = AppFilter?.Trim();
+        VisibleApps = string.IsNullOrEmpty(query) ? RegisteredApps :
+            RegisteredApps.Where(entry => entry.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                || entry.Id.Value.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        OnPropertyChanged(nameof(VisibleApps));
+        OnPropertyChanged(nameof(HasVisibleApps));
+    }
+
     /// <summary>Provided by Settings to open the selected application's permission page.</summary>
     public Func<ApplicationInfo, Task>? RequestPermissionEditorAsync { get; set; }
     public Action<string>? RequestDetailsNavigation { get; set; }
@@ -132,6 +149,7 @@ internal sealed partial class InstalledAppsEditor : ObservableObject, ISettingsI
         var previous = RegisteredApps.ToArray();
         var apps = _source.Registered.Select(Localize).Select(app => new SettingsAppEntry(app)).ToArray();
         Replace(RegisteredApps, apps);
+        FilterApps();
         if (SelectedApp is not null)
             SelectedApp = apps.FirstOrDefault(app => app.Id == SelectedApp.Id)?.App;
         foreach (var entry in previous) entry.Dispose();

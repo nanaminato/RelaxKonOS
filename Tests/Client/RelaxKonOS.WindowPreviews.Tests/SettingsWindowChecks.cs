@@ -482,6 +482,15 @@ internal static class SettingsWindowChecks
             var firstApp = appsEditor.RegisteredApps.Single(entry => entry.App.Id.Value == "relaxkonos.taskmanager").App;
             var secondApp = appsEditor.RegisteredApps.Single(entry => entry.App.Id.Value == "relaxkonos.breadcrumb-test").App;
             model.OpenPageCommand.Execute("apps"); Pump();
+            var searchApps = view.GetVisualDescendants().OfType<AppsPageView>().Single().FindControl<TextBox>("AppSearch")!;
+            searchApps.Focus();
+            searchApps.Text = "missing-application-query"; Pump();
+            Check(!appsEditor.HasVisibleApps && appsEditor.RegisteredApps.Count >= 2, "Filtering modified the registered app list.");
+            searchApps.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape }); Pump();
+            Check(searchApps.IsFocused && !appsEditor.HasFilter && appsEditor.HasVisibleApps, "Escape lost application search focus.");
+            searchApps.Text = " TASKMANAGER "; Pump();
+            Check(appsEditor.VisibleApps.Count == 1 && appsEditor.VisibleApps[0].App.Id == firstApp.Id,
+                "Application ID search did not find the requested app.");
             var appButton = view.GetVisualDescendants().OfType<Button>()
                 .Single(button => ReferenceEquals(button.CommandParameter, firstApp));
             Click(window, appButton); Pump();
@@ -509,6 +518,11 @@ internal static class SettingsWindowChecks
             abandonedPermissionEditor.SaveCommand.Execute(null);
             Check(permissionStore.GetStatus(firstApp.Id, permission.PermissionId) == RelaxKonOS.AppSDK.AppPermissionStatus.Granted, "Permission cancel persisted a draft.");
             Click(window, view.FindControl<Button>("ParentBreadcrumb")!);
+            Check(appsEditor.IsInstalledApps && appsEditor.AppFilter == " TASKMANAGER " && appsEditor.VisibleApps.Count == 1,
+                "Returning from app details lost the filter.");
+            appsEditor.AppFilter = secondApp.DisplayName; Pump();
+            Check(appsEditor.VisibleApps.Any(item => item.App.Id == secondApp.Id), "Localized name search omitted a matching app.");
+            appsEditor.AppFilter = ""; Pump();
             appsEditor.ShowAppDetailsCommand.Execute(secondApp); Pump();
             model.BackCommand.Execute(null); Pump(); model.BackCommand.Execute(null); Pump();
             Check(model.SelectedPage?.Route == "apps/detail" && appsEditor.SelectedApp?.Id == firstApp.Id, "Back history restored a different application.");

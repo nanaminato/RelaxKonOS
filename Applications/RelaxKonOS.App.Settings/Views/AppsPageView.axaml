@@ -7,9 +7,16 @@
              x:Name="Root" Classes="builtin-app">
     <StackPanel Spacing="16">
         <StackPanel IsVisible="{Binding IsInstalledApps}" Spacing="16">
-            <TextBlock Text="{loc:Loc settings.apps.description}" Opacity="0.68" TextWrapping="Wrap" />
-            <Border loc:SettingsSearchTarget.Id="client.apps" Classes="card">
-                <ItemsControl ItemsSource="{Binding RegisteredApps}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBox x:Name="AppSearch" Text="{Binding AppFilter, Mode=TwoWay}" PlaceholderText="{loc:Loc settings.apps.find}"
+                         AutomationProperties.Name="{loc:Loc settings.apps.find}" />
+                <Button Grid.Column="1" IsVisible="{Binding HasFilter}" Click="ClearFilter" Content="×"
+                        AutomationProperties.Name="{loc:Loc settings.apps.clear_filter}" ToolTip.Tip="{loc:Loc settings.apps.clear_filter}" />
+            </Grid>
+            <TextBlock IsVisible="{Binding !HasVisibleApps}" Text="{loc:Loc settings.apps.no_matches}" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" />
+            <Border loc:SettingsSearchTarget.Id="client.apps" Classes="card" IsVisible="{Binding HasVisibleApps}">
+                <ItemsControl ItemsSource="{Binding VisibleApps}">
                     <ItemsControl.Styles>
                         <!-- Item presenters otherwise size to the button's content instead of the list width. -->
                         <Style Selector="ContentPresenter">
@@ -20,26 +27,27 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="contracts:ISettingsAppEntry">
                             <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                    AutomationProperties.Name="{Binding DisplayName}" ToolTip.Tip="{Binding App.Id.Value}"
                                     Command="{Binding DataContext.ShowAppDetailsCommand, ElementName=Root}" CommandParameter="{Binding App}">
-                                <Grid Height="56" ColumnDefinitions="36,*,Auto" Margin="2" ColumnSpacing="8">
+                                <Grid MinHeight="56" ColumnDefinitions="32,*" Margin="2" ColumnSpacing="8">
                                     <Grid Width="28" Height="28" VerticalAlignment="Center">
                                         <Image Source="{Binding IconImage}" IsVisible="{Binding HasIconImage}" Stretch="Uniform" />
                                         <TextBlock Text="{Binding IconGlyph}" IsVisible="{Binding !HasIconImage}" FontSize="20" VerticalAlignment="Center" />
                                     </Grid>
-                                    <Grid Grid.Column="1" RowDefinitions="Auto,Auto" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                    <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2" />
                                         <TextBlock Grid.Row="1" Text="{Binding Description}" FontSize="12" Opacity="0.65"
                                                    TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                        <TextBlock Grid.Row="2" Text="{Binding Version}" FontSize="12" Opacity="0.7"
+                                                   TextTrimming="CharacterEllipsis" MaxLines="1" />
                                     </Grid>
-                                    <TextBlock Grid.Column="2" Text="{Binding Version}" FontSize="12" Opacity="0.62"
-                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" MaxWidth="110" />
                                 </Grid>
                             </Button>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </Border>
-            <TextBlock Text="{Binding ActionStatus}" IsVisible="{Binding HasActionStatus}" Opacity="0.68" />
+            <TextBlock Text="{Binding ActionStatus}" IsVisible="{Binding HasActionStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
 
         <StackPanel IsVisible="{Binding IsAppDetails}" Spacing="16">
