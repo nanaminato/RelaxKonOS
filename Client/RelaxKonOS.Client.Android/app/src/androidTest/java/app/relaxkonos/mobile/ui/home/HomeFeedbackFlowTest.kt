@@ -41,6 +41,7 @@ class HomeFeedbackFlowTest {
     private var failRead = false
     private var cancelRead = false
     private var reads = 0
+    private var pendingRead: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     private var sample = PerformanceSnapshot(1, "2026-10-01T00:00:00Z",
         CpuRealtimeMetrics(12.5, null, null, null, null, emptyList(), null, null, null, null),
         MemoryRealtimeMetrics(1024, 256, 768, null, null, null, null),
@@ -60,6 +61,7 @@ class HomeFeedbackFlowTest {
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun performanceSnapshot(serverUrl: String, accessToken: String): ApiResult<PerformanceSnapshot> {
                 reads++
+                pendingRead?.await()
                 if (cancelRead) throw CancellationException("isolated cancelled read")
                 if (failRead) error("private home metrics detail")
                 return ApiResult.Success(sample)
@@ -98,6 +100,29 @@ class HomeFeedbackFlowTest {
         File(context.getExternalFilesDir(null), name).outputStream().use {
             InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
+    }
+    @Test fun pendingRefreshLabelsPreviousReadingsAndPreventsDuplicateRequests() {
+        show()
+        rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
+        val response = kotlinx.coroutines.CompletableDeferred<Unit>()
+        rule.runOnIdle {
+            pendingRead = response
+            sample = sample.copy(sequence = 2, cpu = sample.cpu.copy(totalPercent = 50.0))
+        }
+        refresh()
+        rule.waitUntil(5_000) { reads == 2 && model.loading }
+        val status = rule.onNodeWithText(text(R.string.home_metrics_refreshing))
+        status.performScrollTo().assertIsDisplayed()
+        assertSample(12.5)
+        rule.onNodeWithContentDescription(text(R.string.common_refresh)).assertIsNotEnabled()
+        screenshot("home-refreshing-large-font.png")
+        rule.runOnIdle { model.refresh(); response.complete(Unit) }
+        rule.waitUntil(5_000) { !model.loading && model.snapshot?.cpuPercent == 50.0 }
+        rule.runOnIdle { check(reads == 2) }
+        status.assertDoesNotExist()
+        rule.onNodeWithText(percent(12.5)).assertDoesNotExist()
+        assertSample(50.0)
+        rule.onNodeWithContentDescription(text(R.string.common_refresh)).assertIsEnabled()
     }
     @Test fun failedRefreshClearsOldMetricsAndRetryRestoresVisibleReadings() {
         show(); rule.waitUntil(5_000) { model.snapshot != null && !model.loading }

@@ -11,6 +11,7 @@
     <string name="home_label_user">アカウント</string>
     <string name="home_label_workspace">ワークスペース</string>
     <string name="home_metrics_absent">このサーバーはホスト指標を報告していません。</string>
+    <string name="home_metrics_refreshing">更新中です。前回の測定値を表示しています。</string>
     <string name="home_metrics_empty">まだ計測値がありません。</string>
     <string name="home_metric_unavailable">データなし</string>
     <string name="home_metrics_stale_without_time">最後の計測値は古くなっています。</string>

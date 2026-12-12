@@ -11,6 +11,7 @@
     <string name="home_label_user">Account</string>
     <string name="home_label_workspace">Workspace</string>
     <string name="home_metrics_absent">This server does not report host metrics.</string>
+    <string name="home_metrics_refreshing">Refreshing… Showing previous readings.</string>
     <string name="home_metrics_empty">No reading has been taken yet.</string>
     <string name="home_metric_unavailable">Unavailable</string>
     <string name="home_metrics_stale_without_time">The last reading is out of date.</string>

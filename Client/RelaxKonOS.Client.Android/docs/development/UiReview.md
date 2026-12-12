@@ -13,3 +13,7 @@
 - 状态：未查询、加载、失败、过期、空集合与真实成功分别展示；不把连接成功当作所有服务健康，不把定义备份当作业务数据备份。
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
+
+## 首页指标刷新
+
+`HomeViewModelTest` 的 4 项单元测试和 `HomeFeedbackFlowTest` 的 6 项模拟器测试通过。延迟刷新场景在 emulator-5580 的 360 × 640 dp 测试区域、英文浅色、1.6 倍字体下检查提示换行、旧值可见、刷新禁用与重复请求拦截。响应返回后提示消失，CPU 从 12.5% 更新到 50%。截图为 `home-refreshing-large-font.png`。测试使用模拟网关，未验证真实服务器或 TalkBack 朗读。

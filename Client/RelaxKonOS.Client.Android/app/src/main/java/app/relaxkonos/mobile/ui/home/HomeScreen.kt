@@ -23,6 +23,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -118,6 +121,13 @@ internal fun HomeContent(
                     !viewModel.metricsAvailable -> Text(stringResource(R.string.home_metrics_absent), style = MaterialTheme.typography.bodySmall)
                     snapshot == null -> Text(stringResource(if (viewModel.loading) R.string.common_loading else R.string.home_metrics_empty), style = MaterialTheme.typography.bodySmall)
                     else -> {
+                        if (viewModel.loading) {
+                            Text(
+                                stringResource(R.string.home_metrics_refreshing),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                         if (snapshot.isStale) {
                             val time = formatTimestamp(snapshot.lastSampleMillis)
                             Text(
