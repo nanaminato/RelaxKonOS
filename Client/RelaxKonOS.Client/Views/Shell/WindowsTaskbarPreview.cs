@@ -34,6 +34,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     // Keep the short trip from the icon to its elevated strip inside the hover region.
     private readonly Border _hoverBridge = new() { Background = Brushes.Transparent, IsVisible = false };
     private readonly ItemsControl _cards;
+    private readonly ScrollViewer _previewScroll;
     private readonly Dictionary<Button, TaskbarGroupViewModel> _buttons = [];
     private readonly DispatcherTimer _open = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly DispatcherTimer _close = new() { Interval = TimeSpan.FromMilliseconds(250) };
@@ -62,16 +63,18 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 }),
             ItemTemplate = new FuncDataTemplate<ManagedWindow>((window, _) => CreateCard(window)),
         };
+        _previewScroll = new ScrollViewer
+        {
+            Content = _cards,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        _previewScroll.ScrollChanged += RevealFocusedPreview;
         _panel = new Border
         {
             IsVisible = false,
             Padding = new Thickness(8),
-            Child = new ScrollViewer
-            {
-                Content = _cards,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            },
+            Child = _previewScroll,
         };
         KeyboardNavigation.SetTabNavigation(_panel, KeyboardNavigationMode.Cycle);
         ThemeResources.BindSurface(_panel, "SurfaceRaisedBrush", borderKey: "BorderDefaultBrush",
@@ -429,6 +432,15 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         e.Handled = true;
     }
 
+    private void RevealFocusedPreview(object? sender, ScrollChangedEventArgs e)
+    {
+        // Offset-only changes are deliberate scrolling, not a reason to move the viewport back.
+        if (!_keyboardMode || !_panel.IsKeyboardFocusWithin ||
+            (e.ViewportDelta == default && e.ExtentDelta == default)) return;
+        if (TopLevel.GetTopLevel(_panel)?.FocusManager?.GetFocusedElement() is Button { CommandParameter: ManagedWindow window })
+            _cards.ContainerFromItem(window)?.BringIntoView();
+    }
+
     private void FocusCard(ManagedWindow window, System.Windows.Input.ICommand? command)
     {
         var button = _cards.GetVisualDescendants().OfType<Button>().FirstOrDefault(candidate =>
@@ -586,6 +598,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         _root.RemoveHandler(InputElement.KeyDownEvent, OnKeyDown);
         Host.SizeChanged -= OnHostSizeChanged;
         _panel.SizeChanged -= OnHostSizeChanged;
+        _previewScroll.ScrollChanged -= RevealFocusedPreview;
         Host.AttachedToVisualTree -= OnAttached;
         Host.DetachedFromVisualTree -= OnDetached;
         _open.Tick -= OnOpen;

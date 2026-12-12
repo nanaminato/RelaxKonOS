@@ -150,6 +150,30 @@ internal static class DesktopShellSwitchChecks
                                 throw new Exception($"Preview did not focus {target.Title}.");
                         }
                         ExpectPreview(extra);
+                        var focusedCard = ((Button)host.FocusManager!.GetFocusedElement()!).GetVisualAncestors()
+                            .OfType<ItemsControl>().First().ContainerFromItem(extra)!;
+                        var previewScroll = focusedCard.GetVisualAncestors().OfType<ScrollViewer>().First();
+                        void ResizePreview(double width)
+                        {
+                            host.Width = width;
+                            Dispatcher.UIThread.RunJobs();
+                            host.UpdateLayout();
+                            Dispatcher.UIThread.RunJobs();
+                            host.UpdateLayout();
+                        }
+                        ResizePreview(340);
+                        ExpectPreview(extra);
+                        var left = focusedCard.TranslatePoint(default, previewScroll)!.Value.X;
+                        if (previewScroll.Extent.Width <= previewScroll.Viewport.Width || left < -1 ||
+                            left + focusedCard.Bounds.Width > previewScroll.Viewport.Width + 1)
+                            throw new Exception($"Focused window preview clipped after resize: {left} / {previewScroll.Viewport.Width}.");
+                        previewScroll.Offset = default;
+                        Dispatcher.UIThread.RunJobs();
+                        host.UpdateLayout();
+                        if (previewScroll.Offset.X != 0)
+                            throw new Exception("Manual preview scrolling must not snap back to the focused card.");
+                        ResizePreview(1000);
+                        ExpectPreview(extra);
                         for (var step = 0; step < 4; step++)
                         {
                             Move(Key.Tab, PhysicalKey.Tab);
@@ -188,6 +212,12 @@ internal static class DesktopShellSwitchChecks
                             throw new Exception("Tab must reach the selected preview's close button.");
                         if (Avalonia.Automation.AutomationProperties.GetName(close)?.Contains(extra.Title) != true)
                             throw new Exception("Accessible close action must identify the target document.");
+                        ResizePreview(340);
+                        var closeScroll = close.GetVisualAncestors().OfType<ScrollViewer>().First();
+                        var closeLeft = close.TranslatePoint(default, closeScroll)!.Value.X;
+                        if (!close.IsFocused || closeLeft < -1 || closeLeft + close.Bounds.Width > closeScroll.Viewport.Width + 1)
+                            throw new Exception("The focused close button must remain visible in a narrow preview strip.");
+                        ResizePreview(1000);
                         var decision = new TaskCompletionSource<bool>();
                         if (round == 1) extra.CanCloseAsync = () => decision.Task;
                         Move(Key.Enter, PhysicalKey.Enter);
