@@ -97,8 +97,61 @@ internal static class TaskManagerSortingChecks
         host.Width = 1300;
         Pump();
         Check(Grid.GetRow(options) == 0, "Process controls return to one row.");
+        CheckMetricGaps(host, language);
         CheckInvalidation(host, language);
         Console.WriteLine("PASS: Actual mouse clicks sort all six process columns in both directions; column resize does not trigger sorting.");
+    }
+
+    private static void CheckMetricGaps(Window host, ISystemLanguage language)
+    {
+        var vm = new TaskManagerViewModel(null!, null!, null!, language) { IsAutoRefresh = false };
+        foreach (var kind in Enum.GetValues<PerformanceResourceKind>())
+            vm.PerformanceItems.Add(new PerformanceResourceItem(kind, "test", "Test", "", Avalonia.Media.Colors.Blue, ""));
+        var apply = typeof(TaskManagerViewModel).GetMethod("ApplySnapshot", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        void Sample(long sequence, double cpu, long total, bool stale = false)
+        {
+            var snapshot = new PerformanceRealtimeSnapshotDto(sequence, DateTimeOffset.UtcNow,
+                new(cpu, null, null, null, null, [], null), new(total, 0, 0, null, null, null, null),
+                [], [], [], 10, new(stale, null, null));
+            apply.Invoke(vm, [snapshot, false]);
+        }
+        Sample(1, 50, 100);
+        Sample(2, 80, 100);
+        Sample(3, double.NaN, 0);
+        Check(vm.PerformanceItems.All(item => item.History.Last() == null && item.Metric.ToString() == "—"),
+            "Missing resources and invalid CPU or memory readings leave a gap.");
+        Sample(4, 65, 100, true);
+        Check(vm.PerformanceItems.All(item => item.History.Last() == null) && !vm.StatusText.ToString().Contains("65%"),
+            "Stale readings never extend a trend.");
+        Sample(5, 0, 100);
+        Sample(6, 100, 100);
+        var history = vm.PerformanceItems.Single(item => item.Kind == PerformanceResourceKind.Cpu).History;
+        Check(history.SequenceEqual(new double?[] { 50, 80, null, null, 0, 100 }),
+            "Real zero and full utilization survive recovery.");
+        var chart = new RelaxKonOS.App.TaskManager.Controls.PerformanceLineChart { Values = history };
+        host.Content = chart;
+        Pump();
+        using var frame = host.CaptureRenderedFrame()!;
+        chart.Values = [];
+        Pump();
+        using var blank = host.CaptureRenderedFrame()!;
+        using (var actual = frame.Lock())
+        using (var grid = blank.Lock())
+        {
+            bool HasInk(double fraction)
+            {
+                var x = (int)(actual.Size.Width * fraction) * 4;
+                for (var y = 2; y < actual.Size.Height - 2; y++)
+                    if (System.Runtime.InteropServices.Marshal.ReadInt32(actual.Address, actual.RowBytes * y + x)
+                        != System.Runtime.InteropServices.Marshal.ReadInt32(grid.Address, grid.RowBytes * y + x))
+                        return true;
+                return false;
+            }
+            Check(HasInk(0.1) && !HasInk(0.5) && HasInk(0.9),
+                "Both line and fill break across missing samples and resume on recovery.");
+        }
+        Console.WriteLine("PASS: Task Manager leaves gaps in the rendered trend and preserves valid zero readings.");
+        host.Content = null;
     }
 
     private static void CheckInvalidation(Window host, ISystemLanguage language)

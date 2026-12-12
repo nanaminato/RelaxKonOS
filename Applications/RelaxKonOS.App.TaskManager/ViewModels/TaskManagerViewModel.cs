@@ -316,7 +316,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             if (_disposed != 0 || generation != _processModeGeneration || !_connection.IsCurrent) return;
             _allProcesses = page.Items.ToList();
             RebuildFilteredProcesses(SelectedProcess);
-            StatusText = _text.Ref("task_manager.status.updated", page.SampledAt.LocalDateTime, Snapshot?.Cpu.TotalPercent ?? 0, ProcessTotalCount);
+            StatusText = UpdatedStatus(page.SampledAt, Snapshot);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex)
@@ -420,17 +420,23 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         _lastSequence = Math.Max(_lastSequence, snapshot.Sequence);
         Snapshot = snapshot;
         foreach (var item in PerformanceItems) UpdateItem(item, snapshot);
-        StatusText = _text.Ref("task_manager.status.updated", snapshot.Timestamp.LocalDateTime, snapshot.Cpu.TotalPercent, ProcessTotalCount);
+        StatusText = UpdatedStatus(snapshot.Timestamp, snapshot);
     }
 
     private void UpdateItem(PerformanceResourceItem item, PerformanceRealtimeSnapshotDto snapshot)
     {
+        if (snapshot.Health.IsStale)
+        {
+            item.MarkUnavailable();
+            return;
+        }
         switch (item.Kind)
         {
             case PerformanceResourceKind.Cpu:
                 var cpu = snapshot.Cpu;
-                item.Update(cpu.TotalPercent, 100, $"{cpu.TotalPercent:0}%", $"{cpu.TotalPercent:0}%  {FormatFrequency(cpu.CurrentFrequencyMHz)}",
-                    _text.Get("task_manager.metric.utilization"), $"{cpu.TotalPercent:0}%", _text.Get("task_manager.metric.speed"), FormatFrequency(cpu.CurrentFrequencyMHz),
+                var load = ValidPercent(cpu.TotalPercent);
+                item.Update(load, 100, FormatPercent(load), $"{FormatPercent(load)}  {FormatFrequency(cpu.CurrentFrequencyMHz)}",
+                    _text.Get("task_manager.metric.utilization"), FormatPercent(load), _text.Get("task_manager.metric.speed"), FormatFrequency(cpu.CurrentFrequencyMHz),
                     _text.Get("task_manager.metric.processes"), FormatCount(cpu.ProcessCount), _text.Get("task_manager.threads"), FormatCount(cpu.ThreadCount));
                 item.SetAdditionalDetails(
                     (_text.Get("task_manager.metric.handles"), FormatCount(cpu.HandleCount)),
@@ -446,8 +452,9 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                 break;
             case PerformanceResourceKind.Memory:
                 var memory = snapshot.Memory;
-                var percent = memory.TotalBytes <= 0 ? 0 : memory.UsedBytes * 100d / memory.TotalBytes;
-                item.Update(percent, 100, $"{FormatBytes(memory.UsedBytes)} / {FormatBytes(memory.TotalBytes)}", $"{percent:0}%",
+                double? percent = memory.TotalBytes > 0 && memory.UsedBytes >= 0 && memory.UsedBytes <= memory.TotalBytes
+                    ? memory.UsedBytes * 100d / memory.TotalBytes : null;
+                item.Update(percent, 100, percent is null ? "—" : $"{FormatBytes(memory.UsedBytes)} / {FormatBytes(memory.TotalBytes)}", FormatPercent(percent),
                     _text.Get("task_manager.metric.used"), FormatBytes(memory.UsedBytes), _text.Get("task_manager.metric.available"), FormatBytes(memory.AvailableBytes),
                     _text.Get("task_manager.metric.cached"), FormatBytes(memory.CachedBytes), _text.Get("task_manager.metric.swap_used"), FormatBytes(memory.SwapUsedBytes));
                 item.SetAdditionalDetails(
@@ -462,6 +469,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                     var rate = disk.ReadBytesPerSecond + disk.WriteBytesPerSecond;
                     item.Update(rate, Math.Max(1_048_576, rate * 1.25), _text.Format("task_manager.metric.read", FormatRate(disk.ReadBytesPerSecond)), _text.Format("task_manager.metric.write", FormatRate(disk.WriteBytesPerSecond)), _text.Get("task_manager.metric.read_speed"), FormatRate(disk.ReadBytesPerSecond), _text.Get("task_manager.metric.write_speed"), FormatRate(disk.WriteBytesPerSecond), _text.Get("task_manager.metric.active_time"), FormatPercent(disk.ActivityPercent), _text.Get("task_manager.metric.average_response_time"), FormatLatency(disk.LatencyMs));
                 }
+                else item.MarkUnavailable();
                 break;
             case PerformanceResourceKind.Network:
                 var network = snapshot.Networks.FirstOrDefault(x => x.Id == item.Id);
@@ -470,6 +478,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                     var rate = network.ReceiveBytesPerSecond + network.SendBytesPerSecond;
                     item.Update(rate, Math.Max(1_048_576, rate * 1.25), _text.Format("task_manager.metric.send", FormatRate(network.SendBytesPerSecond)), _text.Format("task_manager.metric.receive", FormatRate(network.ReceiveBytesPerSecond)), _text.Get("task_manager.metric.sent"), FormatRate(network.SendBytesPerSecond), _text.Get("task_manager.metric.received"), FormatRate(network.ReceiveBytesPerSecond), _text.Get("task_manager.metric.bytes_sent"), FormatBytes(network.BytesSent), _text.Get("task_manager.metric.bytes_received"), FormatBytes(network.BytesReceived));
                 }
+                else item.MarkUnavailable();
                 break;
         }
     }
@@ -674,7 +683,13 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
     private static string FormatBytes(long? bytes) => bytes is null or < 0 ? "—" : Converters.BytesConverter.FormatBytes(bytes.Value);
     private string FormatRate(long bytes) => Converters.BytesConverter.FormatBytes(bytes) + _text.Get("task_manager.metric.per_second");
-    private static string FormatPercent(double? percent) => percent is null ? "—" : $"{percent.Value:0}%";
+    private static double? ValidPercent(double? percent) => percent is >= 0 and <= 100 ? percent : null;
+    private static string FormatPercent(double? percent) => ValidPercent(percent) is { } value ? $"{value:0}%" : "—";
+    private TaskManagerLabel UpdatedStatus(DateTimeOffset time, PerformanceRealtimeSnapshotDto? sample) =>
+        sample?.Health.IsStale == true
+            ? _text.Ref("task_manager.status.stale", ProcessTotalCount)
+            : _text.Ref("task_manager.status.updated", time.LocalDateTime,
+                ValidPercent(sample?.Cpu.TotalPercent) is { } value ? $"{value:0.0}%" : "—", ProcessTotalCount);
     private static string FormatLatency(double? milliseconds) => milliseconds is null ? "—" : $"{milliseconds.Value:0.0} ms";
     private string DiskSortKey(DiskInfoDto disk)
     {
@@ -732,7 +747,7 @@ public sealed partial class PerformanceResourceItem : ObservableObject
     public string Title { get; }
     public string Subtitle { get; }
     public Color AccentColor { get; }
-    public ObservableCollection<double> History { get; }
+    public ObservableCollection<double?> History { get; }
     [ObservableProperty] private TaskManagerLabel _metric;
     [ObservableProperty] private string _sideDetail = string.Empty;
     [ObservableProperty] private double _chartMaximum = 100;
@@ -766,11 +781,17 @@ public sealed partial class PerformanceResourceItem : ObservableObject
     [ObservableProperty] private string _detail14Value = "—";
 
     public void ClearHistory() => History.Clear();
-    public void Update(double value, double maximum, string metric, string sideDetail, string l1, string v1, string l2, string v2, string l3, string v3, string l4, string v4)
+    public void MarkUnavailable()
+    {
+        Update(null, ChartMaximum, "—", "—", Detail1Label, "—", Detail2Label, "—", Detail3Label, "—", Detail4Label, "—");
+        SetAdditionalDetails();
+    }
+
+    public void Update(double? value, double maximum, string metric, string sideDetail, string l1, string v1, string l2, string v2, string l3, string v3, string l4, string v4)
     {
         Metric = metric; SideDetail = sideDetail; ChartMaximum = Math.Max(maximum, 1);
         Detail1Label = l1; Detail1Value = v1; Detail2Label = l2; Detail2Value = v2; Detail3Label = l3; Detail3Value = v3; Detail4Label = l4; Detail4Value = v4;
-        History.Add(Math.Max(0, value));
+        History.Add(value is >= 0 and <= double.MaxValue ? value : null);
         while (History.Count > 60) History.RemoveAt(0);
     }
 
