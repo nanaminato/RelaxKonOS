@@ -79,6 +79,46 @@ internal static class SettingsInteractionChecks
             !enable.Explanation.StartsWith("settings.") && !disable.Explanation.StartsWith("settings."), "Login actions are ambiguous.");
     }
 
+    private static void CheckClearDialog(string culture, LocalizationService localization)
+    {
+        foreach (var mode in new[] { -1, 0, 1, 2, 3 })
+        {
+            var calls = 0;
+            RelaxKonOS.Settings.Contracts.AppDataClearSelection? result = null;
+            var editor = new AppDataClearDialogViewModel(string.Format(localization.Get("settings.apps.clear_data_title", "{0}"), "Workspace Manager"),
+                key => localization.Get(key, key), value => { result = value; calls++; });
+            var view = new AppDataClearDialogView { DataContext = editor };
+            var window = new Window { Content = view, Width = 320, Height = 300 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var cancel = view.FindControl<Button>("CancelButton")!;
+            var scroll = view.FindControl<ScrollViewer>("Options")!;
+            Check(cancel.IsFocused && !editor.ClearPermissionDecisions && !editor.ClearServerData,
+                "Clear data must start with cancel focused and optional choices off.");
+            view.FindControl<CheckBox>("ClearPermissionDecisionsOption")!.IsChecked = (mode & 1) != 0;
+            view.FindControl<CheckBox>("ClearServerDataOption")!.IsChecked = (mode & 2) != 0;
+            scroll.ScrollToEnd();
+            Dispatcher.UIThread.RunJobs();
+            Check(cancel.TranslatePoint(default, window)!.Value.Y + cancel.Bounds.Height <= 300 &&
+                scroll.Extent.Width <= scroll.Viewport.Width + 1, "Clear options overflow the dialog.");
+            if (mode < 0)
+            {
+                using var image = new RenderTargetBitmap(new PixelSize(320, 300));
+                image.Render(window);
+                image.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"clear-{culture}.png"), PngBitmapEncoderOptions.Default);
+                view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                Check(calls == 1 && result is null, "Escape confirmed clear data.");
+            }
+            else
+            {
+                editor.ClearCommand.Execute(null);
+                Check(calls == 1 && result == new RelaxKonOS.Settings.Contracts.AppDataClearSelection((mode & 1) != 0, (mode & 2) != 0),
+                    "Clear data changed the selection.");
+            }
+            window.Close();
+        }
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -135,6 +175,7 @@ internal static class SettingsInteractionChecks
             settings.Language = culture;
             Dispatcher.UIThread.RunJobs();
             CheckAliasDialog(culture);
+            CheckClearDialog(culture, localization);
             Check(!localization.Get("settings.search.location_unavailable", "missing").Equals("missing"), "Missing translated location status.");
             Check(ReferenceEquals(SettingsSearchTarget.Find(view, "workspace.region"), region), "Language change invalidated the setting target.");
         }
