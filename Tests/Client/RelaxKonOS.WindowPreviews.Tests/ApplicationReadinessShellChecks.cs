@@ -21,7 +21,7 @@ using RelaxKonOS.Shell;
 
 internal static class ApplicationReadinessShellChecks
 {
-    public static void Run(ShellSettings settings, LocalizationService localization, IServiceProvider services)
+    public static void Run(ShellSettings settings, LocalizationService localization, IServiceProvider services, string? startupPackage = null)
     {
         var previous = settings.ToPreferences([]);
         var windows = new RelaxKonOS.WindowManager.WindowManager();
@@ -42,6 +42,11 @@ internal static class ApplicationReadinessShellChecks
         var appId = new AppId("relaxkonos.proxy-server");
         try
         {
+            if (startupPackage is not null)
+            {
+                ShellPackageStartupChecks.Run(startupPackage, windows, applications, localization, vm);
+                return;
+            }
             var originalTime = vm.Clock;
             var originalDate = vm.DateText;
             var catalog = adapter.Current.Applications;

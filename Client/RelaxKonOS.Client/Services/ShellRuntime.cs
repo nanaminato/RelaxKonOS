@@ -106,15 +106,25 @@ public sealed class ShellRuntime
         var local = await _preferences.LoadAsync();
         cancellationToken.ThrowIfCancellationRequested();
         var requested = ShellApi.ResolveId(_settings.ShellSelection?.ShellId ?? local.ShellId);
-        if (!_catalog.TryGet(requested, out var descriptor) || !descriptor.IsAvailable)
-            requested = ShellApi.DefaultShellId;
-        await SwitchAsync(requested, persist: false, cancellationToken);
+        await ActivateInitialShellAsync(host, requested, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         await workspace.RestoreDesktopStateAsync(cancellationToken);
         // First-time desktop setup shows a modal dialog. It must not run while the host's
         // "Getting your desktop ready" overlay is still covering the shell, or the user
         // cannot interact with it. The caller invokes TryTriggerFirstTimeSetupAsync after
         // hiding that overlay.
+    }
+
+    internal async Task ActivateInitialShellAsync(ContentControl host, string requested, CancellationToken cancellationToken)
+    {
+        if (!_catalog.TryGet(requested, out var descriptor) || !descriptor.IsAvailable)
+            requested = ShellApi.DefaultShellId;
+        if (await SwitchAsync(requested, persist: false, cancellationToken)) return;
+        cancellationToken.ThrowIfCancellationRequested();
+        // Discovery checks the manifest, but loading the assembly can still fail. Keep the
+        // requested preference so a repaired package can be selected on the next sign-in.
+        if (!ReferenceEquals(_host, host) || host.Content is not null || requested == ShellApi.DefaultShellId) return;
+        await SwitchAsync(ShellApi.DefaultShellId, persist: false, cancellationToken);
     }
 
     public async Task<bool> SwitchAsync(string requestedId, bool persist = true, CancellationToken cancellationToken = default,
