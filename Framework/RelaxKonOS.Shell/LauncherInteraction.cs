@@ -1,0 +1,84 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+
+namespace RelaxKonOS.Shell;
+
+/// <summary>Search and keyboard behavior shared by desktop application launchers.</summary>
+public static class LauncherInteraction
+{
+    /// <summary>Preserves catalog order within each match group and for empty queries.</summary>
+    public static IEnumerable<T> Search<T>(IEnumerable<T> apps, string text,
+        Func<T, string> name, Func<T, string> id, Func<T, string?> description)
+    {
+        var query = text.Trim();
+        if (query.Length == 0) return apps;
+
+        int Rank(T app)
+        {
+            var title = name(app);
+            if (title.Equals(query, StringComparison.CurrentCultureIgnoreCase)
+                || id(app).Equals(query, StringComparison.OrdinalIgnoreCase)) return 0;
+            if (title.StartsWith(query, StringComparison.CurrentCultureIgnoreCase)) return 1;
+            if (title.Contains(query, StringComparison.CurrentCultureIgnoreCase)) return 2;
+            if (id(app).Contains(query, StringComparison.OrdinalIgnoreCase)) return 3;
+            return description(app)?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true ? 4 : 5;
+        }
+
+        return apps.Select(app => (App: app, Rank: Rank(app))).Where(item => item.Rank < 5)
+            .OrderBy(item => item.Rank).Select(item => item.App);
+    }
+
+    /// <summary>Attach once when creating the launcher's search box and scrollable result list.</summary>
+    public static void Attach(TextBox search, ItemsControl items, ScrollViewer scroller, string tileClass)
+    {
+        search.TextChanged += (_, _) => scroller.Offset = default;
+        items.AddHandler(InputElement.KeyDownEvent, NavigateTiles, RoutingStrategies.Tunnel);
+        search.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && scroller.IsEffectivelyVisible
+                && ResultButtons().FirstOrDefault() is { } first)
+                e.Handled = FocusResult(first);
+        };
+
+        IEnumerable<Button> ResultButtons() => items.GetVisualDescendants().OfType<Button>()
+            .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Classes.Contains(tileClass));
+
+        static bool FocusResult(Button button)
+        {
+            if (!button.Focus(NavigationMethod.Directional)) return false;
+            button.BringIntoView();
+            return true;
+        }
+
+        void NavigateTiles(object? sender, KeyEventArgs e)
+        {
+            if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End))
+                return;
+            var buttons = ResultButtons().ToArray();
+            if (buttons.FirstOrDefault(button => button.IsFocused) is not { } current) return;
+            if (e.Key is Key.Home or Key.End)
+            {
+                e.Handled = FocusResult(e.Key == Key.Home ? buttons[0] : buttons[^1]);
+                return;
+            }
+
+            // Use arranged tile positions so wrapping, zoom and a partial final row are respected.
+            if (current.TranslatePoint(default, items) is not { } origin) return;
+            var vertical = e.Key is Key.Up or Key.Down;
+            var direction = e.Key is Key.Up or Key.Left ? -1 : 1;
+            var next = buttons.Select(button => (Button: button, Point: button.TranslatePoint(default, items)))
+                .Where(item => item.Point.HasValue)
+                .Select(item => (item.Button, Delta: item.Point!.Value - origin))
+                .Where(item => vertical ? item.Delta.Y * direction > 1
+                    : Math.Abs(item.Delta.Y) < 1 && item.Delta.X * direction > 1)
+                .OrderBy(item => Math.Abs(item.Delta.Y)).ThenBy(item => Math.Abs(item.Delta.X))
+                .FirstOrDefault().Button;
+            if (next is not null) FocusResult(next);
+            else if (e.Key == Key.Up) search.Focus(NavigationMethod.Directional);
+            e.Handled = true;
+        }
+    }
+}

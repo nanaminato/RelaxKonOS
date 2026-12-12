@@ -1,3 +1,4 @@
+using RelaxKonOS.Shell;
 using RelaxKonOS.Client.Apps.ComponentCenter;
 using Avalonia.Threading;
 using RelaxKonOS.Client.Services.Auth;
@@ -137,11 +138,8 @@ public partial class DesktopShellViewModel
 
     private void RefreshStartSearchResults()
     {
-        var query = StartSearchQuery.Trim();
-        var entries = string.IsNullOrEmpty(query)
-            ? StartApps
-            : StartApps.Where(app => app.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase)
-                || app.Description?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true);
+        var entries = LauncherInteraction.Search(StartApps, StartSearchQuery,
+            app => app.DisplayName, app => app.Id.Value, app => app.Description);
 
         StartSearchResults.Clear();
         foreach (var entry in entries)

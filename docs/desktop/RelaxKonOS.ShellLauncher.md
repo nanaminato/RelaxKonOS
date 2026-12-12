@@ -16,6 +16,12 @@ Shell 渲染桌面、启动器、任务栏/Dock、菜单栏及布局相关弹层
 | `ShellStateStore` | 客户端发布的只读状态投影与变化通知 |
 | `IShellActions` | 通过稳定应用/窗口/桌面项 ID 请求操作 |
 
+### 启动器搜索与键盘
+
+内置 Windows、macOS、Ubuntu 布局和 Windows 11 示例使用 `LauncherInteraction.Search` 对可见应用排序。应用名称或 ID 完全匹配时优先，其次按名称前缀、名称包含、ID 包含和描述包含排列。同组保持目录顺序，清空搜索恢复原顺序。
+
+创建结果列表时调用一次 `LauncherInteraction.Attach`，传入搜索框、结果控件、滚动区和应用按钮的样式类。搜索框按 ↓ 进入首项，方向键按当前布局移动，首行按 ↑ 返回搜索框。Home 和 End 定位到首尾，焦点移动时滚动到目标。输入新查询后滚动区回到顶部。搜索框有查询时按 Enter 启动首项。
+
 ## 2. 窗口承载与切换
 
 Shell 通过 `IShellSurfaceRegistry` 登记 `ShellSurfaces`：普通窗口 `WindowHost`、全屏窗口 `FullScreenWindowHost`、Shell 覆盖层 `ShellOverlayHost` 和桌面输入背景 `InputBackdrop`。工作区变化交给客户端协调窗口边界；任务栏和 Dock 不得遮挡最大化窗口。

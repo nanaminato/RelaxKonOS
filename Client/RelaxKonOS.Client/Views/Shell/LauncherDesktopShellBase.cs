@@ -34,20 +34,13 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 
     protected static Grid LauncherResults(ItemsControl items, TextBox search)
     {
-        Button? FirstResult() => items.GetVisualDescendants().OfType<Button>()
-            .FirstOrDefault(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
-
-        search.KeyDown += (_, e) =>
+        var scroller = new ScrollViewer
         {
-            if (e.Key != Key.Down || e.KeyModifiers != KeyModifiers.None || FirstResult() is not { } first) return;
-            first.BringIntoView();
-            e.Handled = first.Focus(NavigationMethod.Directional);
+            Content = items,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
-        items.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.None && FirstResult()?.IsFocused == true)
-                e.Handled = search.Focus(NavigationMethod.Directional);
-        };
+        LauncherInteraction.Attach(search, items, scroller, "launcher-app");
 
         var message = new TextBlock
         {
@@ -59,19 +52,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         };
         ThemeResources.Bind(message, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         message.Bind(Visual.IsVisibleProperty, new Binding(nameof(DesktopShellViewModel.HasNoSearchMatches)));
-        return new Grid
-        {
-            Children =
-            {
-                new ScrollViewer
-                {
-                    Content = items,
-                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                },
-                message,
-            },
-        };
+        return new Grid { Children = { scroller, message } };
     }
 
     protected static Grid TaskbarActivityMark(TaskbarGroupViewModel group, bool vertical = false)
@@ -148,7 +129,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         };
         search.KeyDown += (_, e) =>
         {
-            if (e.Key != Key.Enter || string.IsNullOrWhiteSpace(search.Text)) return;
+            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || string.IsNullOrWhiteSpace(search.Text)) return;
             var result = vm.StartSearchResults.FirstOrDefault();
             if (result is null || !vm.LaunchCommand.CanExecute(result.Id)) return;
             vm.LaunchCommand.Execute(result.Id);

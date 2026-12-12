@@ -9,6 +9,7 @@ using Avalonia.VisualTree;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Apps.ComponentCenter;
 using RelaxKonOS.Client.Services;
+using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.ServerCenter;
 using RelaxKonOS.Client.ViewModels.Shell;
@@ -146,7 +147,6 @@ internal static class ApplicationReadinessShellChecks
             }
             using var bitmap = new RenderTargetBitmap(new PixelSize(1000, 720)); bitmap.Render(host);
             bitmap.Save(Path.Combine(directory, kind + "-" + language + (dark ? "-dark.png" : "-light.png")), new PngBitmapEncoderOptions());
-            if (language == "zh-CN" && !dark)
             {
                 vm.IsStartOpen = false;
                 host.Width = 560;
@@ -159,7 +159,7 @@ internal static class ApplicationReadinessShellChecks
                 search.Text = "no-matching-application-in-this-catalog";
                 Dispatcher.UIThread.RunJobs();
                 var empty = shell.View.GetVisualDescendants().OfType<TextBlock>()
-                    .Single(text => text.Text == "没有匹配的应用" && text.IsEffectivelyVisible);
+                    .Single(text => text.Text == LocalizedText.Get("shell.launcher.no_matching_apps") && text.IsEffectivelyVisible);
                 var point = empty.TranslatePoint(default, host);
                 Check(point is { } position && position.X >= 0 && position.X + empty.Bounds.Width <= host.ClientSize.Width,
                     kind + " keeps localized empty results inside the narrow window.");
@@ -176,12 +176,45 @@ internal static class ApplicationReadinessShellChecks
                 host.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
                 host.KeyRelease(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
                 Check(search.IsFocused, kind + " returns from the first result to search.");
+                search.Text = "RELAXKONOS.PROXY-SERVER";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(vm.StartSearchResults.First().Id.Value == "relaxkonos.proxy-server",
+                    kind + " matches a full app ID independently of display language.");
+                search.Text = "";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var results = shell.View.GetVisualDescendants().OfType<Button>()
+                    .Where(b => b.Classes.Contains("launcher-app") && b.IsEffectivelyVisible).ToArray();
+                void Move(Key key, PhysicalKey code)
+                {
+                    host.KeyPress(key, RawInputModifiers.None, code, null);
+                    host.KeyRelease(key, RawInputModifiers.None, code, null);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                }
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                Move(Key.End, PhysicalKey.End);
+                Check(results[^1].IsFocused, kind + " End focuses the last result.");
+                Move(Key.Home, PhysicalKey.Home);
+                Check(results[0].IsFocused, kind + " Home returns to the first result.");
+                if (kind == "windows")
+                {
+                    Move(Key.Down, PhysicalKey.ArrowDown);
+                    Check(results[1].IsFocused, "Windows Down moves one list entry.");
+                    Move(Key.Up, PhysicalKey.ArrowUp);
+                }
+                else
+                {
+                    Move(Key.Right, PhysicalKey.ArrowRight);
+                    Check(results[1].IsFocused, kind + " Right moves within a grid row.");
+                }
+                Move(Key.Up, PhysicalKey.ArrowUp);
+                Check(search.IsFocused, kind + " Up from the top row returns to search.");
+                Console.WriteLine($"PASS: narrow launcher {kind} {language} dark={dark}");
                 search.Text = "missing";
                 vm.IsStartOpen = false;
                 Check(string.IsNullOrEmpty(vm.StartSearchQuery), kind + " clears the query on dismissal.");
                 if (kind == "ubuntu")
                 {
-                    var activities = shell.View.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "活动"));
+                    var activities = shell.View.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, LocalizedText.Get("shell.launcher.activities")));
                     activities.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                     Check(overviewCalls == 1 && !vm.IsStartOpen, "Ubuntu Activities opens the window overview.");
                     overviewAvailable = false;
