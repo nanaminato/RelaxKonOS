@@ -365,11 +365,7 @@ internal fun FileUploadProgress(
     ProgressSheet(
         title = stringResource(uploadTitle(state)),
         detail = state.fileName,
-        progress = when {
-            stopped -> state.progress ?: 0f
-            state.stage == UploadStage.Preparing -> null
-            else -> state.progress ?: 0f
-        },
+        progress = if (stopped) state.progress ?: 0f else state.progress,
         collapsed = collapsed,
         onCollapsedChange = onCollapsedChange,
         onCancel = if (stopped) null else onCancel,
@@ -377,11 +373,12 @@ internal fun FileUploadProgress(
         footnote = when {
             stopped -> stringResource(uploadFailureText(state.failure!!))
             state.resynchronising -> stringResource(R.string.files_upload_reconciling)
-            state.totalBytes != null -> stringResource(
+            state.stage == UploadStage.Uploading && state.totalBytes != null -> stringResource(
                 R.string.files_upload_progress,
                 formatSize(state.displayedBytes) ?: "",
                 formatSize(state.totalBytes) ?: "",
             ) + (state.progress?.let { " · ${(it * 100).toInt()}%" } ?: "")
+            state.stage == UploadStage.Uploading -> formatSize(state.displayedBytes)
             else -> null
         },
         actions = actions,

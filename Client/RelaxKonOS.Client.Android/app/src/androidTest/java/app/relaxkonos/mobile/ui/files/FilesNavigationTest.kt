@@ -19,6 +19,21 @@ import org.junit.Test
 class FilesNavigationTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun progressShowsPercentOnlyDuringMeasuredTransfer() {
+        val transfer = mutableStateOf(UploadState("sample.txt", UploadStage.Uploading, 25, 0, 100, loginId = "login"))
+        rule.setContent {
+            FileUploadProgress("login", transfer.value, emptyList(), false, {}, {}, {}, {}, {})
+        }
+        rule.onNodeWithText("25%", substring = true).assertIsDisplayed()
+        rule.runOnIdle { transfer.value = transfer.value.copy(resynchronising = true) }
+        rule.onNodeWithText("%", substring = true).assertDoesNotExist()
+        rule.runOnIdle { transfer.value = transfer.value.copy(resynchronising = false, totalBytes = null) }
+        rule.onNodeWithText(android.text.format.Formatter.formatFileSize(InstrumentationRegistry.getInstrumentation().targetContext, 25L)).assertIsDisplayed()
+        rule.onNodeWithText("%", substring = true).assertDoesNotExist()
+        rule.runOnIdle { transfer.value = transfer.value.copy(stage = UploadStage.Committing, totalBytes = 25) }
+        rule.onNodeWithText("%", substring = true).assertDoesNotExist()
+    }
+
     @Test fun switchingLoginHidesOldProgressAndCancelUntilANewTransferStarts() {
         val login = mutableStateOf("first")
         val transfer = mutableStateOf(UploadState("private.txt", UploadStage.Uploading, 10, 0, 100, loginId = "first"))

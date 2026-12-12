@@ -49,7 +49,7 @@ class UploadForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
-            if (intent.getLongExtra(LEASE, -1L) == uploads.lease) uploads.cancel()
+            uploads.cancel(intent.getLongExtra(LEASE, -1L))
             if (!uploads.isRunning) stopSelf(startId)
             else observe(startId)
             return START_NOT_STICKY
@@ -89,7 +89,7 @@ class UploadForegroundService : Service() {
     private fun observe(startId: Int) {
         observer?.cancel()
         observer = scope.launch {
-            uploads.state.takeWhile { it?.isRunning == true }.collect { state ->
+            uploads.state.takeWhile { uploads.lease == lease && it?.isRunning == true }.collect { state ->
                 notify(buildNotification(state))
             }
             stopSelf(startId)
@@ -121,63 +121,7 @@ class UploadForegroundService : Service() {
         )
     }
 
-    private fun buildNotification(state: UploadState?): Notification {
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification_upload)
-            .setContentTitle(state?.fileName ?: getString(R.string.files_upload_default_name))
-            .setContentText(describe(state))
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setShowWhen(false)
-            .setContentIntent(openAppIntent())
-            .addAction(0, getString(R.string.common_cancel), cancelIntent())
-        val progress = state?.progress
-        if (progress == null) {
-            // Staging, committing, or an unknown length: an honest indeterminate bar rather than a
-            // percentage the client cannot compute.
-            builder.setProgress(0, 0, true)
-        } else {
-            builder.setProgress(PROGRESS_SCALE, (progress * PROGRESS_SCALE).toInt(), false)
-        }
-        return builder.build()
-    }
-
-    private fun describe(state: UploadState?): String {
-        if (state == null) return getString(R.string.files_uploading)
-        // The same wording the transfer card uses, for the same reason: while the authoritative offset is
-        // being read there is no number worth showing, and the notification must not disagree with the app.
-        if (state.resynchronising) return getString(R.string.files_upload_reconciling)
-        return when (state.stage) {
-            UploadStage.Preparing -> getString(R.string.files_upload_preparing)
-            UploadStage.Committing -> getString(R.string.files_upload_committing)
-            else -> {
-                val total = state.totalBytes
-                if (total == null) {
-                    getString(R.string.files_uploading)
-                } else {
-                    getString(
-                        R.string.files_upload_progress,
-                        Formatter.formatFileSize(this, state.displayedBytes),
-                        Formatter.formatFileSize(this, total),
-                    )
-                }
-            }
-        }
-    }
-
-    private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
-        this,
-        0,
-        Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP },
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-
-    private fun cancelIntent(): PendingIntent = PendingIntent.getService(
-        this,
-        (lease % Int.MAX_VALUE).toInt(),
-        Intent(this, UploadForegroundService::class.java).setAction(ACTION_CANCEL).putExtra(LEASE, lease),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
+    private fun buildNotification(state: UploadState?) = buildNotification(this, state, lease)
 
     companion object {
         const val ACTION_CANCEL = "app.relaxkonos.mobile.uploads.CANCEL"
@@ -188,6 +132,66 @@ class UploadForegroundService : Service() {
 
         /** Resolution of the notification's determinate bar. */
         private const val PROGRESS_SCALE = 1000
+
+        internal fun buildNotification(context: Context, state: UploadState?, lease: Long): Notification = with(context) {
+            val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_upload)
+                .setContentTitle(getString(R.string.files_upload_channel))
+                .setContentText(describe(state))
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setContentIntent(openAppIntent())
+                .addAction(0, getString(R.string.common_cancel), cancelIntent(lease))
+            val progress = state?.progress
+            if (progress == null) {
+                // Staging, committing, or an unknown length: an honest indeterminate bar rather than a
+                // percentage the client cannot compute.
+                builder.setProgress(0, 0, true)
+            } else {
+                builder.setProgress(PROGRESS_SCALE, (progress * PROGRESS_SCALE).toInt(), false)
+            }
+            builder.build()
+        }
+
+        private fun Context.describe(state: UploadState?): String {
+            if (state == null) return getString(R.string.files_uploading)
+            // The same wording the transfer card uses, for the same reason: while the authoritative offset is
+            // being read there is no number worth showing, and the notification must not disagree with the app.
+            if (state.resynchronising) return getString(R.string.files_upload_reconciling)
+            return when (state.stage) {
+                UploadStage.Preparing -> getString(R.string.files_upload_preparing)
+                UploadStage.Committing -> getString(R.string.files_upload_committing)
+                else -> {
+                    val total = state.totalBytes
+                    if (total == null) {
+                        Formatter.formatFileSize(this, state.displayedBytes)
+                    } else {
+                        getString(
+                            R.string.files_upload_progress,
+                            Formatter.formatFileSize(this, state.displayedBytes),
+                            Formatter.formatFileSize(this, total),
+                        )
+                    }
+                }
+            }
+        }
+
+        private fun Context.openAppIntent(): PendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        private fun Context.cancelIntent(lease: Long): PendingIntent = PendingIntent.getService(
+            this,
+            (lease % Int.MAX_VALUE).toInt(),
+            Intent(this, UploadForegroundService::class.java).setAction(ACTION_CANCEL)
+                .setData(android.net.Uri.fromParts("upload", lease.toString(), null))
+                .putExtra(LEASE, lease),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
         /**
          * Brings the service up for one transfer.

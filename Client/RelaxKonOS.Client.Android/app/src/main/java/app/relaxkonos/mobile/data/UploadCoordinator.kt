@@ -133,7 +133,8 @@ data class UploadState(
         get() = totalBytes?.let { minOf(confirmedBytes + inFlightBytes, it) } ?: (confirmedBytes + inFlightBytes)
 
     val progress: Float?
-        get() = totalBytes?.takeIf { it > 0L }?.let { (displayedBytes.toFloat() / it).coerceIn(0f, 1f) }
+        get() = totalBytes?.takeIf { stage == UploadStage.Uploading && !resynchronising && it > 0L }
+            ?.let { (displayedBytes.toFloat() / it).coerceIn(0f, 1f) }
 
     /** True while the coordinator is still working on this transfer. */
     val isRunning: Boolean get() = failure == null && stage != UploadStage.Finished
@@ -188,7 +189,7 @@ class UploadCoordinator(
     val resumable: StateFlow<List<UploadResumeEntry>> = resumableFlow.asStateFlow()
 
     @Volatile private var job: Job? = null
-    var lease: Long = 0
+    @Volatile var lease: Long = UUID.randomUUID().mostSignificantBits and Long.MAX_VALUE
         private set
 
     /** The session the running transfer is using, so [cancel] can abandon exactly that one. */
@@ -266,12 +267,13 @@ class UploadCoordinator(
      * only a commit can create the file. A transfer that merely failed keeps all three instead, which is
      * what makes "continue" possible.
      */
-    fun cancel() {
+    @Synchronized
+    fun cancel(expectedLease: Long = lease) {
+        if (expectedLease != lease) return
         val owner = stateFlow.value?.loginId ?: return
         if (owner != currentLogin()) return
         val running = job ?: return
         val uploadId = activeUploadId
-        val expectedLease = lease
         running.cancel()
         if (uploadId == null) return
         // The abandon work belongs to the coordinator, not to the job being cancelled: running it inside

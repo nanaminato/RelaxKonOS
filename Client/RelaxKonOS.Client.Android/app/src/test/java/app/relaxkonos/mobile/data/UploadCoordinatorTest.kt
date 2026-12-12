@@ -630,6 +630,10 @@ class UploadCoordinatorTest {
         advanceUntilIdle()
         assertTrue(uploads.isRunning)
 
+        uploads.cancel(uploads.lease - 1)
+        advanceUntilIdle()
+        assertTrue(uploads.isRunning)
+        assertTrue(gateway.abortedUploadIds.isEmpty())
         uploads.cancel()
         advanceUntilIdle()
 

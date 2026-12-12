@@ -25,3 +25,7 @@
 ## 续传上传的登录隔离
 
 `UploadCoordinatorTest` 的 19 项单元测试覆盖同账号重新登录、旧取消动作、会话监听器执行前收到迟到分块回执，以及显式放弃和中断保留的区别。emulator-5580 上 `FilesNavigationTest`、`HomeFeedbackFlowTest`、`ProcessFeedbackFlowTest` 共 17 项通过。进度卡用模拟状态验证更换登录后旧文件名与取消按钮消失，新任务可取消。未覆盖系统通知栏实测或真实跨服务器上传。
+
+## 上传通知与进度卡
+
+emulator-5580 上 `UploadNotificationTest` 和 `FilesNavigationTest` 共 7 项通过。检查 Android 通知对象的通用标题、正文、进度字段和取消动作，覆盖请求码碰撞、准备、总量未知、核对与提交。Compose 进度卡验证 25% 在核对与提交阶段消失，总量未知时显示已传字节。`UploadCoordinatorTest` 另验证过期任务标识无法取消当前传输。模拟器未授予通知权限，未验证系统通知栏渲染。
