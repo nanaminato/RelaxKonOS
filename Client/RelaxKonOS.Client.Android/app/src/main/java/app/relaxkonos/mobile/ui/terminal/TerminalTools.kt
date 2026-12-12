@@ -9,6 +9,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.Alignment
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -70,18 +79,49 @@ internal fun terminalHardwarePayload(event: KeyEvent, applicationCursor: Boolean
 }
 
 @Composable
-internal fun TerminalOutputToolbar(p: TerminalPresentation, state: ServerTerminalState, count: Int,
+internal fun TerminalSearch(p: TerminalPresentation, count: Int) {
+    val focus = remember { FocusRequester() }
+    fun close() {
+        p.searchOpen = false
+        p.search = ""
+        p.searchIndex = 0
+    }
+    fun move(step: Int) {
+        if (count > 0) p.searchIndex = (p.searchIndex + step + count) % count
+    }
+    BackHandler { close() }
+    LaunchedEffect(focus) { focus.requestFocus() }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(p.search, { p.search = TerminalInputPolicy.boundedText(it, 256); p.searchIndex = 0 },
+            singleLine = true, modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) false
+                else when (event.key) {
+                    Key.Escape -> { close(); true }
+                    Key.Enter, Key.NumPadEnter -> { move(if (event.isShiftPressed) -1 else 1); true }
+                    Key.F -> if (event.isCtrlPressed && event.isShiftPressed) { close(); true } else false
+                    else -> false
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { move(1) }),
+            label = { Text(stringResource(R.string.terminal_search_count, (p.searchIndex + 1).coerceAtMost(count), count), maxLines = 1) })
+        IconButton(onClick = { move(-1) }, enabled = count > 1, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.terminal_previous_match))
+        }
+        IconButton(onClick = { move(1) }, enabled = count > 1, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.terminal_next_match))
+        }
+        IconButton(onClick = ::close, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Default.Close, stringResource(R.string.common_close))
+        }
+    }
+}
+
+@Composable
+internal fun TerminalOutputToolbar(p: TerminalPresentation, state: ServerTerminalState,
     onCopy: () -> Unit, onPaste: () -> Unit, onClear: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    if (p.searchOpen) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        OutlinedTextField(p.search, { p.search = TerminalInputPolicy.boundedText(it, 256); p.searchIndex = 0 }, singleLine = true, modifier = Modifier.weight(1f),
-            label = { Text(stringResource(R.string.terminal_search_count, if (count == 0) 0 else p.searchIndex + 1, count)) })
-        TextButton(onClick = { p.searchIndex = (p.searchIndex - 1 + count) % count }, enabled = count > 0) { Text("‹") }
-        TextButton(onClick = { p.searchIndex = (p.searchIndex + 1) % count }, enabled = count > 0) { Text("›") }
-        IconButton(onClick = { p.searchOpen = false; p.search = "" }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.common_close), modifier = Modifier.size(24.dp))
-        }
-    } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
         TextButton(onClick = { p.searchOpen = true }) { Text(stringResource(R.string.terminal_search)) }
         TextButton(onClick = onCopy, enabled = state.output.isNotEmpty()) { Text(stringResource(R.string.terminal_copy_output)) }
         TextButton(onClick = onPaste, enabled = state.canInput) { Text(stringResource(R.string.terminal_paste)) }

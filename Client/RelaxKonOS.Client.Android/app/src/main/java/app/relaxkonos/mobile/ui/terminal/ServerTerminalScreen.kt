@@ -353,7 +353,7 @@ internal fun ServerTerminalContent(
     ) }
     TerminalScreenLayout(modifier = modifier, imeInsets = imeInsets,
         chrome = chrome,
-        inputCollapsed = inputCollapsed,
+        inputCollapsed = inputCollapsed || presentation.searchOpen,
         immersiveAllowed = state.connected && !state.error,
         sidebar = {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
@@ -385,7 +385,7 @@ internal fun ServerTerminalContent(
                     retryLabel = stringResource(R.string.terminal_reconnect),
                     actions = { actions(TerminalChrome.Compact, wide) },
                 )
-                if (!inputCollapsed && !compact) TerminalOutputToolbar(presentation, state, matches.size, ::copyOutput, ::reviewClipboard, onClearOutput)
+                if (!inputCollapsed && !compact && !presentation.searchOpen) TerminalOutputToolbar(presentation, state, ::copyOutput, ::reviewClipboard, onClearOutput)
                 state.exitCode?.let { Text(stringResource(R.string.terminal_exit_code, it), style = MaterialTheme.typography.bodySmall) }
             }
             TerminalChrome.Full -> {
@@ -455,7 +455,7 @@ internal fun ServerTerminalContent(
                 }
             }
         }
-        if (!inputCollapsed && !compact) TerminalOutputToolbar(presentation, state, matches.size, ::copyOutput, ::reviewClipboard, onClearOutput)
+        if (!inputCollapsed && !compact && !presentation.searchOpen) TerminalOutputToolbar(presentation, state, ::copyOutput, ::reviewClipboard, onClearOutput)
         state.exitCode?.let { Text(stringResource(R.string.terminal_exit_code, it), style = MaterialTheme.typography.bodySmall) }
             }
         }
@@ -540,7 +540,8 @@ internal fun ServerTerminalContent(
             Button(onClick = { sendLine() }, enabled = state.canInput) { Text(stringResource(R.string.terminal_send)) }
         }
     }, collapsedInput = {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        if (presentation.searchOpen) TerminalSearch(presentation, matches.size)
+        else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = { onInputCollapsedChange(false) },
                 modifier = Modifier.testTag("terminal-input-collapsed")) {
                 Text(stringResource(R.string.terminal_input_show))

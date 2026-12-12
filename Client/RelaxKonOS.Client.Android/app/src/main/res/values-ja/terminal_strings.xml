@@ -71,6 +71,8 @@
     <string name="terminal_reconnect">再接続</string>
     <string name="terminal_recovering">リモートセッションに再接続中…</string>
     <string name="terminal_search">検索</string>
+    <string name="terminal_previous_match">前の検索結果</string>
+    <string name="terminal_next_match">次の検索結果</string>
     <string name="terminal_search_count">検索 · %1$d / %2$d</string>
     <string name="terminal_send">送信</string>
     <string name="terminal_server_title">Server ターミナル</string>

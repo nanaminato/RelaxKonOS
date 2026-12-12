@@ -27,6 +27,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -222,6 +227,40 @@ class TerminalKeyboardLayoutTest {
         rule.onNode(hasSetTextAction()).performTextInput("second draft")
         rule.runOnIdle { selected.value = "first" }
         rule.onNodeWithText("first draft").assertIsDisplayed()
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun findSurvivesKeyboardAndNeverSendsTheCommandDraft() {
+        val transcript = TerminalTranscript()
+        val plain = transcript.append("item one item two".toByteArray())
+        val p = TerminalPresentation().apply { bindOwner(owner) }
+        val writes = AtomicInteger()
+        val keyboard = mutableStateOf(0.dp)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        rule.setContent {
+            MaterialTheme {
+                Box(Modifier.size(360.dp, 640.dp)) {
+                    ServerTerminalContent(owner, state.copy(output = plain, frame = transcript.frame), {}, {},
+                        { writes.incrementAndGet(); true }, { _, _ -> }, {}, {},
+                        imeInsets = WindowInsets(bottom = keyboard.value), presentation = p)
+                }
+            }
+        }
+        rule.onNodeWithTag("terminal-output").assertIsDisplayed()
+        rule.runOnIdle { p.edit("unsent") }
+        rule.onNodeWithText(context.getString(R.string.terminal_search)).performClick()
+        rule.runOnIdle { keyboard.value = 280.dp }
+        val search = rule.onNode(hasSetTextAction())
+        search.assertIsFocused().assertIsDisplayed().performTextInput("item")
+        rule.onNodeWithContentDescription(context.getString(R.string.terminal_previous_match)).performClick()
+        rule.runOnIdle { assertEquals(1, p.searchIndex) }
+        rule.onNodeWithContentDescription(context.getString(R.string.terminal_next_match)).performClick()
+        rule.runOnIdle { assertEquals(0, p.searchIndex) }
+        search.performImeAction()
+        rule.runOnIdle { assertEquals(1, p.searchIndex) }
+        search.performKeyInput { pressKey(Key.Escape) }
+        rule.onNodeWithText("unsent").assertIsDisplayed()
+        rule.runOnIdle { assertEquals("", p.search); assertEquals(0, writes.get()) }
     }
 
     @Test fun ansiAndWideOutputUsesRenderedTextAndSearchWithoutSendingInput() {

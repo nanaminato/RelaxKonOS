@@ -71,6 +71,8 @@
     <string name="terminal_reconnect">Reconnect</string>
     <string name="terminal_recovering">Reconnecting to the remote session…</string>
     <string name="terminal_search">Find</string>
+    <string name="terminal_previous_match">Previous match</string>
+    <string name="terminal_next_match">Next match</string>
     <string name="terminal_search_count">Find · %1$d / %2$d</string>
     <string name="terminal_send">Send</string>
     <string name="terminal_server_title">Server terminal</string>

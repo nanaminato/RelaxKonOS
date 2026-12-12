@@ -91,3 +91,9 @@ emulator-5580 的 `FilesNavigationTest` 和 `UploadNotificationTest` 共 10 项�
 ## 性能趋势图
 
 `MonitorPresentationTest` 验证无效速率不会进入峰值和刻度计算。emulator-5580 上 `MonitorFeedbackFlowTest` 5 项通过。新增 320 × 640 dp、1.6 倍字体场景，检查读写峰值分别显示真实零值和缺失标记，单独标注刻度上限。截图像素断言验证最近的零值点仍在图框内，清空历史后显示空提示。未验证真实服务器连续双曲线或 TalkBack 朗读。
+
+## 服务器终端查找
+
+原查找框随软键盘弹出被紧凑工具栏隐藏。查找期间改用底部编辑区，自动聚焦并隐藏发送与扩展按键。上一项、下一项使用 48dp 按钮和中英日无障碍名称。搜索键和 Enter 前进，Shift+Enter 后退，Esc 或关闭按钮退出并恢复命令草稿。
+
+2026-12-13 在 emulator-5580 验证。原始 1080×2400、420dpi 下查找用例通过，两项要求平板侧栏的用例未满足宽度条件。临时使用 2800×1800 后 TerminalKeyboardLayoutTest 全部 13 项通过，已恢复尺寸。新增用例使用 360dp 宽度和模拟键盘 Insets，检查焦点、循环定位、输入法搜索、Esc、草稿和零发送。实际系统键盘用例覆盖命令输入。未验证 TalkBack 朗读和真实远程会话。
