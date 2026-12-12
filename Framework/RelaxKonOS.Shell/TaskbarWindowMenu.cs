@@ -38,7 +38,13 @@ public sealed class TaskbarWindowMenu : ContextMenu
         Populate(current);
         Open(button);
         var active = current.FirstOrDefault(window => window.IsActive) ?? current[0];
-        Items.OfType<MenuItem>().First(item => Equals(item.Tag, active.Id)).Focus(NavigationMethod.Tab);
+        var target = Items.OfType<MenuItem>().First(item => Equals(item.Tag, active.Id));
+        if (target.Focus(NavigationMethod.Tab))
+        {
+            // Scrolling reveals the menu's scroll buttons, which reduce the available viewport.
+            UpdateLayout();
+            target.BringIntoView();
+        }
         return true;
     }
 

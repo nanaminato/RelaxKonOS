@@ -795,6 +795,27 @@ internal static class Windows11DesktopChecks
         stale.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(!groupButton.ContextMenu.IsOpen && activated == 20,
             "A stale menu item cannot activate a window removed while the list was open.");
+        documents = Enumerable.Range(1, 48).Select(index => new ShellTaskbarWindow(
+            new(index), $"Document {index} " + new string('W', 100), index == 48)).ToArray();
+        groupButton.Focus();
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        var groupMenu = groupButton.ContextMenu;
+        groupMenu.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var lastDocument = groupMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, documents[^1].Id));
+        var windowScroll = lastDocument.GetVisualAncestors().OfType<ScrollViewer>().First();
+        var windowViewport = lastDocument.GetVisualAncestors().OfType<Avalonia.Controls.Presenters.ScrollContentPresenter>().First();
+        Check(lastDocument.IsFocused && windowScroll.Viewport.Height > 0 &&
+            windowScroll.Viewport.Height < windowScroll.Extent.Height &&
+            lastDocument.TranslatePoint(default, windowViewport) is { } activePoint && activePoint.Y >= -1 &&
+            activePoint.Y + lastDocument.Bounds.Height <= windowScroll.Viewport.Height + 1,
+            "The last active document is fully visible in a long window list.");
+        Check(Avalonia.Automation.AutomationProperties.GetName(lastDocument) == documents[^1].Title &&
+            Equals(ToolTip.GetTip(lastDocument), documents[^1].Title),
+            "Trimming keeps the full document title available to assistive technology and pointer users.");
+        Move(Key.Escape, PhysicalKey.Escape);
+        Check(!groupMenu.IsOpen && groupButton.IsFocused && activated == 20 && closedId == 10,
+            "Escape returns from a crowded window list to the taskbar without changing windows.");
         var manager = new RelaxKonOS.WindowManager.WindowManager();
         manager.Attach(view.WindowHostSurface);
         manager.AttachFullScreenHost(view.FullScreenHostSurface);
