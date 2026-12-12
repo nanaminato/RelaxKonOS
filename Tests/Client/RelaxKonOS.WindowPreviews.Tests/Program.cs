@@ -294,6 +294,27 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         systemUi.HandleKey(Key.Home, KeyModifiers.None);
         Dispatcher.UIThread.RunJobs();
         Check(systemUi.SelectedIndex == 0 && scroll.Offset.Y < 10, "Home reveals the first window.");
+        systemUi.HandleKey(Key.End, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        var previousCard = systemUi.Cards[7].WindowId;
+        systemUi.HandleKey(Key.Delete, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Check(systemUi.Cards.Count == 8 && systemUi.SelectedIndex == 7 && controller.SelectedWindowId == previousCard,
+            "Closing the last card keeps the adjacent window highlighted.");
+        systemUi.HandleKey(Key.Left, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        systemUi.HandleKey(Key.Delete, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Check(systemUi.Cards.Count == 7 && systemUi.SelectedIndex == 6 && controller.SelectedWindowId == previousCard,
+            "Closing a middle card selects the window that took its place.");
+        var remaining = grid.ContainerFromIndex(systemUi.SelectedIndex)!;
+        var remainingTop = remaining.TranslatePoint(default, scroll)!.Value.Y;
+        Check(remainingTop >= -1 && remainingTop + remaining.Bounds.Height <= scroll.Bounds.Height + 1,
+            "The new selection remains visible after closing a window.");
+        systemUi.CloseWindow(systemUi.Cards[1].WindowId);
+        Dispatcher.UIThread.RunJobs();
+        Check(systemUi.SelectedIndex == 5 && controller.SelectedWindowId == previousCard,
+            "Closing another card preserves the selected window by identity.");
         Console.WriteLine("PASS: overview keyboard selection scrolls in both directions.");
     }
     finally { window.Close(); }

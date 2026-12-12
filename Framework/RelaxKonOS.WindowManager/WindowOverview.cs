@@ -264,11 +264,12 @@ public sealed class WindowOverviewController : IWindowOverviewController, IDispo
 
         Observe(ordered);
 
-        _selectedIndex = previous is null
-            ? (_items.Count > 0 ? 0 : -1)
-            : Math.Max(0, IndexOfWindow(previous.Value));
-
-        if (_selectedIndex >= _items.Count) _selectedIndex = _items.Count - 1;
+        // Keep the same window through reordering. If it closed, prefer its successor
+        // at the same position, or the preceding window at the end of the list.
+        var retained = previous is { } id ? IndexOfWindow(id) : -1;
+        _selectedIndex = _items.Count == 0 ? -1
+            : retained >= 0 ? retained
+            : Math.Clamp(_selectedIndex, 0, _items.Count - 1);
     }
 
     private static WindowOverviewItem Project(ManagedWindow window)
