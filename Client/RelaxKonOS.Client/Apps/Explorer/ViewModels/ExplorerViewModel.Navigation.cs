@@ -101,7 +101,7 @@ public sealed partial class ExplorerViewModel
             thisPc.IsExpanded = true;
             StatusText = LocalizedText.Ref("explorer.status.root_ready", drives.Count, specials.Count);
         }
-        catch (Exception ex) { StatusText = LocalizedText.Ref("explorer.status.load_failed", ex.Message); }
+        catch (Exception) { StatusText = LocalizedText.Ref("explorer.status.load_failed"); }
         finally { IsBusy = false; }
         if (IsPickerMode && (_usageMemory is null || _usageMemory.IsCurrent))
         {
@@ -139,11 +139,11 @@ public sealed partial class ExplorerViewModel
             }
             node.MarkChildrenLoaded();
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             // 展开操作由 TreeNodeModel 以 fire-and-forget 方式发起，不能让异常丢失，
             // 否则权限、网络或服务端错误都会表现为一个无法展开的空节点。
-            StatusText = LocalizedText.Ref("explorer.status.path_load_failed", node.Path, ex.Message);
+            StatusText = LocalizedText.Ref("explorer.status.path_load_failed", node.Path);
         }
         finally { node.IsLoading = false; }
     }
@@ -251,7 +251,11 @@ public sealed partial class ExplorerViewModel
         // Ignore overlapping navigation while a request (including tree synchronization) is active.
         if ((_isSwitchingTabs && !tabSwitch) || _isNavigating || _isRenameBusy || (IsBatchActive && !batchRefresh)) return false;
         var scope = FileListCacheScope?.Invoke();
-        if (scope != _listingScope) { _listingScope = scope; _listingCache.Clear(); }
+        if (scope != _listingScope)
+        {
+            _listingScope = scope;
+            ClearDirectoryReadings();
+        }
         var generation = ++_listingGeneration;
         if (batchRefresh) _listingCache.Clear();
         if (FileListCacheEnabled && !forceRefresh && _listingCache.TryGet(path ?? "\0roots", out var cached))
@@ -260,7 +264,6 @@ public sealed partial class ExplorerViewModel
             _cacheRefreshTask = RevalidateDirectoryAsync(path, generation);
             return true;
         }
-        IsShowingCachedFiles = false;
         _isNavigating = true;
         var wasBusy = IsBusy;
         IsBusy = true;
@@ -293,6 +296,7 @@ public sealed partial class ExplorerViewModel
                 status = LocalizedText.Format("explorer.status.directory_ready", dir.Directories.Count, dir.Files.Count);
             }
             if (_usageMemory is not null && !_usageMemory.IsCurrent) return false;
+            IsShowingCachedFiles = false;
             var locationChanged = !PathEquals(AddressbarPath, confirmedPath);
             CancelRename();
             _directoryEntries.Clear();
@@ -315,7 +319,8 @@ public sealed partial class ExplorerViewModel
         }
         catch (Exception ex)
         {
-            StatusText = LocalizedText.Ref("explorer.status.load_failed", ex.Message);
+            if (!_disposed && generation == _listingGeneration && FileListCacheScope?.Invoke() == scope)
+                ReportDirectoryFailure(path, ex);
             return false;
         }
         finally
@@ -359,9 +364,32 @@ public sealed partial class ExplorerViewModel
         catch (Exception error)
         {
             if (_disposed || generation != _listingGeneration || FileListCacheScope?.Invoke() != scope) return;
-            if (error is RelaxKonOsAuthException { Status: 401 or 403 })
-            { _listingCache.Clear(); _directoryEntries.Clear(); ApplyEntryFilter(); IsShowingCachedFiles = false; }
-            StatusText = LocalizedText.Ref("explorer.cache.refresh_failed", error.Message);
+            ReportDirectoryFailure(path, error);
+        }
+    }
+
+    private void ClearDirectoryReadings()
+    {
+        _listingCache.Clear();
+        CancelRename();
+        _directoryEntries.Clear();
+        ApplyEntryFilter();
+        IsShowingCachedFiles = false;
+    }
+
+    private void ReportDirectoryFailure(string? path, Exception error)
+    {
+        var sameLocation = PathEquals(AddressbarPath, path);
+        if (error is RelaxKonOsAuthException { Status: 401 or 403 } or UnauthorizedAccessException)
+        {
+            if (sameLocation || error is RelaxKonOsAuthException { Status: 401 }) ClearDirectoryReadings();
+            else _listingCache.Clear();
+            StatusText = LocalizedText.Ref("explorer.status.directory_denied");
+        }
+        else
+        {
+            StatusText = LocalizedText.Ref(sameLocation && _directoryEntries.Count > 0
+                ? "explorer.cache.refresh_failed" : "explorer.status.load_failed");
         }
     }
 

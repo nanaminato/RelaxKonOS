@@ -366,13 +366,25 @@ using (var cachedView = new ExplorerViewModel(cachedClient))
     Check(cachedNavigation.IsCompleted && cachedView.IsShowingCachedFiles && !cachedView.IsBusy
         && cachedView.AddressbarPath == "/slow", "Cached directory appears without waiting for the slow server");
     var revalidation = (Task)typeof(ExplorerViewModel).GetField("_cacheRefreshTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cachedView)!;
+    cacheFake.Denied = "/other";
     await cachedView.NavigateToAsync("/other");
     cacheFake.Pending.SetResult(ExplorerFake.Directory("/slow"));
     await revalidation;
     Check(cachedView.AddressbarPath == "/other", "Late cached-directory refresh cannot replace newer navigation");
+    Check(cachedView.IsShowingCachedFiles, "Failed revalidation leaves the cached listing visible");
+    await cachedView.RefreshCommand.ExecuteAsync(null);
+    Check(cachedView.IsShowingCachedFiles && cachedView.Entries.Count > 0 &&
+        cachedView.StatusText.ToString().Contains("cache.refresh_failed") && !cachedView.StatusText.ToString().Contains("Denied"),
+        "A failed forced refresh keeps the cache marker and reports stale data without raw errors");
+    cacheFake.Denied = null;
     var reads = cacheFake.DirectoryReads;
     await cachedView.RefreshCommand.ExecuteAsync(null);
     Check(cacheFake.DirectoryReads > reads && !cachedView.IsShowingCachedFiles, "Explicit refresh bypasses and invalidates snapshots");
+    cacheFake.AccessDenied = "/other";
+    await cachedView.RefreshCommand.ExecuteAsync(null);
+    Check(!cachedView.IsShowingCachedFiles && cachedView.Entries.Count == 0 &&
+        cachedView.StatusText.ToString().Contains("directory_denied"), "Revoked access clears the visible directory");
+    cacheFake.AccessDenied = null;
     cachedView.FileListCacheEnabled = false;
     reads = cacheFake.DirectoryReads;
     await cachedView.NavigateToAsync("/other");
@@ -386,7 +398,7 @@ using (var scopedView = new ExplorerViewModel(cachedClient) { FileListCacheEnabl
     scopeIdentity = "second-session";
     cacheFake.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
     var newSessionRead = scopedView.NavigateToAsync("/slow");
-    Check(!newSessionRead.IsCompleted && !scopedView.IsShowingCachedFiles,
+    Check(!newSessionRead.IsCompleted && !scopedView.IsShowingCachedFiles && scopedView.Entries.Count == 0,
         "A new authenticated session cannot reuse an earlier user's directory snapshot");
     cacheFake.Pending.SetResult(ExplorerFake.Directory("/slow"));
     await newSessionRead;
@@ -418,6 +430,7 @@ public class ExplorerFake : DispatchProxy
     public DriveDto Drive { get; set; } = new("/", "/", null, null, true, true);
     public int DirectoryReads { get; private set; }
     public string? Denied { get; set; }
+    public string? AccessDenied { get; set; }
     public string? CreatedPath { get; set; }
     public bool RequireElevation { get; set; }
     public string? RenamedSource { get; set; }
@@ -433,6 +446,7 @@ public class ExplorerFake : DispatchProxy
         {
             DirectoryReads++;
             var path = (string)args![0]!;
+            if (path == AccessDenied) return Task.FromException<DirectoryDto>(new UnauthorizedAccessException());
             if (path == "/denied" || path == Denied) return Task.FromException<DirectoryDto>(new IOException("Denied"));
             if (path == ProtectedDirectory && path != ElevatedDirectory)
                 return Task.FromException<DirectoryDto>(new RelaxKonOS.Client.Services.Auth.RelaxKonOsAuthException(

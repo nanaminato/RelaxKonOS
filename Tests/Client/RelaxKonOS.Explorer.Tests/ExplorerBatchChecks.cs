@@ -224,7 +224,8 @@ public static class ExplorerBatchChecks
         fake.Reset();
         fake.FailRefresh = true;
         result = await vm.TransferEntriesToDirectoryAsync([files[0]], "/destination", copy: true);
-        check(result is { Completed.Count: 1 } && vm.LastOperationDetails.Contains("load_failed"), "Refresh failure does not hide successful mutation or its refresh error");
+        check(result is { Completed.Count: 1 } && vm.LastOperationDetails.Contains("cache.refresh_failed") &&
+            !vm.LastOperationDetails.Contains("Refresh failed"), "A successful copy retains the stale listing warning without raw exception text");
     }
 }
 
