@@ -5,13 +5,10 @@
              xmlns:views="clr-namespace:RelaxKonOS.App.FileServices.Views"
              x:Class="RelaxKonOS.App.FileServices.Views.FileServicesUsersView" x:DataType="fsApp:FileServicesViewModel" Classes="builtin-app">
     <Grid RowDefinitions="Auto,*" RowSpacing="12">
-        <StackPanel Spacing="12">
-            <TextBlock Text="{loc:Loc file_services.users_help}" TextWrapping="Wrap" />
-            <WrapPanel>
-                <Button Content="{Binding UserToggleText}" Command="{Binding ToggleUserCommand}" />
-                <Button Content="{loc:Loc file_services.user_password}" Command="{Binding SetSambaPasswordCommand}" />
-            </WrapPanel>
-        </StackPanel>
+        <WrapPanel ItemSpacing="8" LineSpacing="6">
+            <Button Content="{Binding UserToggleText}" Command="{Binding ToggleUserCommand}" />
+            <Button Content="{loc:Loc file_services.user_password}" Command="{Binding SetSambaPasswordCommand}" />
+        </WrapPanel>
         <DataGrid Grid.Row="1" ItemsSource="{Binding Users}" SelectedItem="{Binding SelectedUser, Mode=TwoWay}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" MinHeight="160" Classes="resource-table">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="{loc:Loc file_services.column.Username}" Binding="{ReflectionBinding Username}" Width="*" MinWidth="160" />

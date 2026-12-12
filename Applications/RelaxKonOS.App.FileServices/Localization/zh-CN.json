@@ -68,7 +68,7 @@
     "file_services.windows_help": "Windows SMB：可选择任意已存在的本地目录。共享磁盘根目录或系统目录可能暴露敏感信息；权限可选择常用组或输入 Windows SID。",
     "file_services.linux_help": "Linux Samba：可选择任意已存在的目录，权限填写系统用户名。共享根目录或系统目录可能暴露敏感信息。",
     "file_services.shares_help": "选择 RelaxKonOS 管理的共享进行编辑或删除。列表为空时，请先安装或启动 SMB，再新建共享。",
-    "file_services.users_help": "选择符合条件的系统用户。Samba 密码须为 12–1024 个字符且不含控制字符。",
+    "file_services.password_rules": "请输入 12–1024 个字符，不含控制字符。",
     "file_services.validation": "共享名称和路径不能为空。",
     "file_services.delete_confirm": "停止通过此共享访问文件？目录和文件将保留。",
     "file_services.operation_failed": "SMB 操作失败。",

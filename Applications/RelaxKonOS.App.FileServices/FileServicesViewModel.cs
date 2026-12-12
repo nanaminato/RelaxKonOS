@@ -242,6 +242,9 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         ? Apply(() => client.SetUserEnabledAsync(user.Username, !user.Enabled), targetCurrent: () => UserCurrent(user), targetFailure: "user_target_changed") : Task.CompletedTask;
     private bool UserCurrent(FileServiceUserDto user) => FactsAvailable && SupportsSambaCredentials
         && Users.Any(current => current.Username == user.Username && current.Eligible && current.Enabled == user.Enabled);
+    public static bool ValidSambaPassword(string password) =>
+        password.Length is >= 12 and <= 1024 && !password.Any(char.IsControl);
+
     [RelayCommand(CanExecute = nameof(CanUser))] private async Task SetSambaPasswordAsync()
     {
         if (!CanUser() || SelectedUser is not { } user || RequestSambaPasswordAsync is null) return;
@@ -249,7 +252,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         string? password;
         try { password = await RequestSambaPasswordAsync(); }
         finally { IsAwaitingInput = false; }
-        if (string.IsNullOrEmpty(password)) return;
+        if (password is null || !ValidSambaPassword(password)) return;
         try
         {
             if (!isWindowSessionCurrent()) { InvalidateWindowSession(); return; }

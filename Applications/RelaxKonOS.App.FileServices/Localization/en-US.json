@@ -68,7 +68,7 @@
     "file_services.windows_help": "Windows SMB: choose any existing local directory. Sharing drive roots or system directories may expose sensitive data. Select a group or enter a Windows SID.",
     "file_services.linux_help": "Linux Samba: choose any existing directory and use system usernames. Sharing root or system directories may expose sensitive data.",
     "file_services.shares_help": "Select a managed share to edit or remove it. If the list is empty, create a share after starting or installing SMB.",
-    "file_services.users_help": "Select an eligible system user. Samba passwords require 12–1024 characters and no control characters.",
+    "file_services.password_rules": "Use 12–1024 characters without control characters.",
     "file_services.validation": "Name and path are required.",
     "file_services.delete_confirm": "Stop sharing this folder? The folder and its files will remain.",
     "file_services.operation_failed": "SMB operation failed.",

@@ -68,7 +68,7 @@
     "file_services.windows_help": "Windows SMB：既存のローカルディレクトリを選択できます。ルートやシステムディレクトリの共有は機密情報を公開する恐れがあります。グループを選択するか SID を入力してください。",
     "file_services.linux_help": "Linux Samba：既存のディレクトリとシステムユーザー名を使用します。ルートやシステムディレクトリの共有に注意してください。",
     "file_services.shares_help": "管理対象の共有を選択して編集・削除します。一覧が空の場合は SMB をインストールまたは起動して共有を作成してください。",
-    "file_services.users_help": "対象のシステムユーザーを選択します。Samba パスワードは制御文字を含まない12〜1024文字です。",
+    "file_services.password_rules": "制御文字を含まない 12～1024 文字で入力してください。",
     "file_services.validation": "名前とパスは必須です。",
     "file_services.delete_confirm": "このフォルダーの共有を停止しますか？フォルダーとファイルは残ります。",
     "file_services.operation_failed": "SMB 操作に失敗しました。",

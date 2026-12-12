@@ -248,7 +248,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
             target.PasswordPromptAsync = () => ShowOwnedAsync<string?>(
                 LocalizedText.Get("installation.elevation_title"),
                 dialog => new RelaxKonOS.WindowManager.FileServicesPasswordDialogView(dialog, LocalizedText.Get,
-                    LocalizedText.Get("installation.elevation_message")),
+                    LocalizedText.Get("installation.elevation_title"), LocalizedText.Get("installation.elevation_message")),
                 new Size(460, 230));
         }
         if (context.Services.GetService(typeof(RelaxKonOS.Client.Services.Installation.InstallationClient))

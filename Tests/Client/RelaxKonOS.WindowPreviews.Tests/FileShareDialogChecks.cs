@@ -135,15 +135,70 @@ internal static class FileShareDialogChecks
 
     private static void CheckPasswordPrompt(WindowManagerService manager, ManagedWindow owner)
     {
+        foreach (var enter in new[] { false, true })
+        {
+            var host = new Window { Width = 320, Height = 180 };
+            try
+            {
+                ModalDialog<string?>? handle = null;
+                var result = manager.ShowDialogAsync<string?>(owner, "Password", dialog =>
+                {
+                    handle = dialog;
+                    return new TextBlock();
+                });
+                var view = new FileServicesPasswordDialogView(handle!, RelaxKonOS.Client.Localization.LocalizedText.Get,
+                    "Password", "Prompt", new string('W', 300));
+                host.Content = view;
+                host.Show();
+                Dispatcher.UIThread.RunJobs();
+                var password = view.FindControl<TextBox>("PasswordBox")!;
+                var scroll = view.FindControl<ScrollViewer>("Instructions")!;
+                var cancel = view.FindControl<Button>("CancelButton")!;
+                Check(password.IsFocused && scroll.Extent.Height > scroll.Viewport.Height &&
+                      cancel.TranslatePoint(default, view)!.Value.Y + cancel.Bounds.Height <= view.Bounds.Height + 1,
+                      "Long errors leave the password focused and actions visible.");
+                password.Text = "test";
+                if (enter)
+                {
+                    host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                }
+                else manager.Close(handle!.Window!);
+                PumpUntil(() => result.IsCompleted && manager.Windows.Count == 1);
+                host.Content = null;
+                Check(result.Result == (enter ? "test" : null) && string.IsNullOrEmpty(password.Text),
+                      "Enter submits the administrator password and dismissal clears it.");
+            }
+            finally { host.Close(); }
+        }
         foreach (var confirm in new[] { true, false })
         {
             FileServicesPasswordDialogView? view = null;
             var result = manager.ShowDialogAsync<string?>(owner, "Password", dialog =>
-                view = new FileServicesPasswordDialogView(dialog, key => key, "Prompt", confirm ? "Retry" : null));
+                view = new FileServicesPasswordDialogView(dialog, key => key, "Password", "Prompt", confirm ? "Retry" : null,
+                    confirm ? FileServicesViewModel.ValidSambaPassword : null));
             var password = view!.FindControl<TextBox>("PasswordBox")!;
             var error = view.FindControl<TextBlock>("ErrorText")!;
             Check(password.PasswordChar != default && error.IsVisible == confirm,
                 "The shared password prompt masks input and only displays supplied errors.");
+            var submit = view.FindControl<Button>("ConfirmButton")!;
+            Check(!submit.IsEnabled, "Empty passwords cannot be submitted.");
+            password.Text = "short";
+            Check(submit.IsEnabled == !confirm, "Only Samba applies new password rules.");
+            if (confirm)
+            {
+                foreach (var invalid in new[] { new string('a', 11), new string('a', 1025), "password\u0001test" })
+                {
+                    password.Text = invalid;
+                    submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(!result.IsCompleted && !submit.IsEnabled, "Invalid Samba input stays editable.");
+                }
+                foreach (var length in new[] { 12, 1024 })
+                {
+                    password.Text = new string('a', length);
+                    Check(submit.IsEnabled, "Samba password length boundaries are accepted.");
+                }
+            }
             password.Text = "fixture-password";
             view.FindControl<Button>(confirm ? "ConfirmButton" : "CancelButton")!
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
