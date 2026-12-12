@@ -1,3 +1,5 @@
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -605,6 +607,27 @@ internal static class ModalCancellationChecks
         Console.WriteLine("Docker container creation checks passed.");
     }
 
+    internal static void CheckTabCycle(Window host, ManagedWindow dialog, Control start, Control? required = null)
+    {
+        foreach (var reverse in new[] { false, true })
+        {
+            var modifiers = reverse ? RawInputModifiers.Shift : RawInputModifiers.None;
+            var visited = required is null;
+            var returned = false;
+            for (var step = 0; step < 24; step++)
+            {
+                host.KeyPress(Key.Tab, modifiers, PhysicalKey.Tab, null);
+                host.KeyRelease(Key.Tab, modifiers, PhysicalKey.Tab, null);
+                Dispatcher.UIThread.RunJobs();
+                Check(dialog.View.IsKeyboardFocusWithin, $"Tab left {dialog.Title} (reverse={reverse}).");
+                if (required?.IsFocused == true) visited = true;
+                if (start.IsFocused) { returned = true; break; }
+            }
+            Check(visited && returned, $"Incomplete Tab cycle in {dialog.Title} (reverse={reverse}).");
+        }
+        Console.WriteLine($"PASS: {dialog.Title} contains forward and reverse Tab navigation.");
+    }
+
     private static void CheckFocusReturn()
     {
         var manager = new WindowManagerService();
@@ -634,6 +657,8 @@ internal static class ModalCancellationChecks
             Dispatcher.UIThread.RunJobs();
             var field = ((Control)settings!.Window!.View.Content!).FindControl<TextBox>("HomePageBox")!;
             Check(field.IsFocused, "The hosted settings editor focuses the home page.");
+            var cancel = ((Control)settings.Window.View.Content!).FindControl<Button>("CancelSettings")!;
+            CheckTabCycle(host, settings.Window, field, cancel);
             ModalDialog<bool>? nested = null;
             manager.ShowDialogAsync<bool>(settings.Window, "Nested", dialog =>
             {

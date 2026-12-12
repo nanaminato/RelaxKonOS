@@ -333,6 +333,7 @@ internal static class Windows11DesktopChecks
         var shellResult = manager.ShowShellDialogAsync<bool>("Shell dialog", handle => { shellModal = handle; return shellInput; }, new RelaxKonOS.Core.Primitives.Size(400, 300));
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
         Check(shellInput.IsFocused, "shell dialog focuses its input before a pointer click.");
+        ModalCancellationChecks.CheckTabCycle(host, shellModal!.Window!, shellInput);
         using var shellFrame = host.CaptureRenderedFrame();
         var shellPoint = shellInput.TranslatePoint(new Point(30, 15), host)!.Value;
         var shellHit = host.InputHitTest(shellPoint) as Visual;
@@ -340,16 +341,21 @@ internal static class Windows11DesktopChecks
         host.MouseDown(shellPoint, MouseButton.Left); host.MouseUp(shellPoint, MouseButton.Left);
         Check(shellInput.IsKeyboardFocusWithin, "shell dialog field keeps focus after a pointer click.");
         var nestedField = new TextBox();
+        var nestedAction = new Button { Content = "Continue" };
         RelaxKonOS.WindowManager.ModalDialog<bool>? nestedSystem = null;
         manager.ShowSystemDialogAsync<bool>("Approval", handle =>
         {
             nestedSystem = handle;
-            return new StackPanel { Children = { new Button { IsVisible = false }, nestedField } };
+            return new StackPanel { Children = { new Button { IsVisible = false }, nestedField, nestedAction } };
         }, new RelaxKonOS.Core.Primitives.Size(360, 240));
         host.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
         Check(nestedField.IsFocused && nestedSystem!.Window!.IsActive, "nested system dialog owns keyboard input.");
-        nestedSystem!.Cancel();
+        Tab(false);
+        Check(nestedAction.IsFocused, "Tab reaches the nested action.");
+        ModalCancellationChecks.CheckTabCycle(host, nestedSystem!.Window!, nestedAction, nestedField);
+        host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return shellInput.IsFocused; }, 2000);
         Check(shellInput.IsFocused && manager.IsSystemModalOpen && shellModal!.Window!.IsActive,
             "cancelling approval restores the underlying shell field and keeps its blocker.");

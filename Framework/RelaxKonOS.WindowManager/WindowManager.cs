@@ -159,6 +159,10 @@ public sealed class WindowManager : IWindowManager
             ShowShadow = _showWindowShadows,
             ShowContentWhileDragging = _showWindowContentsWhileDragging,
         };
+        // The pointer shield cannot constrain keyboard traversal. Keep the entire modal
+        // (including its caption controls) in one Tab cycle without changing ordinary windows.
+        if (options.IsModalDialog)
+            KeyboardNavigation.SetTabNavigation(view, KeyboardNavigationMode.Cycle);
         var managed = new ManagedWindow(info, view, options.IsModalDialog);
         view.DataContext = managed;
 
