@@ -427,27 +427,16 @@ internal sealed partial class ExplorerHostWorkspace
                 return new ServerFilePickerView { DataContext = picker };
             });
         };
-        vm.RequestTextInputAsync = async (title, prompt, defaultValue, confirmLabel) =>
-        {
-            string? result = null;
-            var tcs = new TaskCompletionSource<string?>();
+        vm.RequestTextInputAsync = async (title, prompt, defaultValue, confirmLabel, validate) =>
             await Dispatcher.UIThread.InvokeAsync(async () =>
             {
                 var owner = FindOwnerWindow(vm);
-                if (owner is null) { tcs.TrySetResult(null); return; }
-                await context.ShowDialogAsync<string?>(owner, title, dialog =>
+                if (owner is null) return null;
+                return await context.ShowDialogAsync<string?>(owner, title, dialog => new TextInputDialogView
                 {
-                    var dvm = new TextInputDialogViewModel(prompt, defaultValue, r =>
-                    {
-                        result = r;
-                        dialog.Close(r);
-                    }, confirmLabel);
-                    return new TextInputDialogView { DataContext = dvm };
+                    DataContext = new TextInputDialogViewModel(prompt, defaultValue, dialog.Close, confirmLabel, validate)
                 });
-                tcs.TrySetResult(result);
             });
-            return await tcs.Task;
-        };
 
         vm.RequestConfirmAsync = async (title, message, confirmLabel) =>
         {

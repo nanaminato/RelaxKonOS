@@ -18,8 +18,10 @@ public static class ArchiveCommandChecks
         var second = first with { Path = "/source/second.txt", Name = "second.txt" };
         vm.SelectedEntry = first; vm.UpdatePickerSelection([first, second]);
         check(vm.CanCompress && !vm.CanExtract, "Multiple files enable ZIP compression only");
-        vm.RequestTextInputAsync = async (_, _, _, _) =>
+        vm.RequestTextInputAsync = async (_, _, _, _, validate) =>
         {
+            check(validate is not null && validate("invalid:name") is not null && validate("archive.zip") is null,
+                "Archive editor validates the destination name inline");
             vm.SelectedEntry = second; vm.UpdatePickerSelection([second]);
             await vm.NavigateToAsync("/other");
             return "bundle";
@@ -32,7 +34,7 @@ public static class ArchiveCommandChecks
         var archive = first with { Name = "bundle.ZIP", Path = "/source/bundle.ZIP" };
         await vm.NavigateToAsync("/source"); vm.SelectedEntry = archive; vm.UpdatePickerSelection([archive]);
         check(vm.CanExtract, "Single ZIP selection enables extraction case-insensitively");
-        vm.RequestTextInputAsync = (_, _, name, _) => Task.FromResult<string?>(name);
+        vm.RequestTextInputAsync = (_, _, name, _, _) => Task.FromResult<string?>(name);
         await vm.ExtractCommand.ExecuteAsync(null);
         check(requests.Count == 2 && requests[1].Kind == FileOperationKind.Extract && requests[1].Items.Single().DestinationPath == "/source",
             "Extraction submits into the current directory without a name prompt");
@@ -51,11 +53,11 @@ public static class ArchiveCommandChecks
             var item = archive with { Name = "bundle" + suffix, Path = "/source/bundle" + suffix };
             vm.SelectedEntry = item; vm.UpdatePickerSelection([item]);
             check(vm.CanExtract, suffix + " enables extraction");
-            vm.RequestTextInputAsync = (_, _, name, _) => Task.FromResult<string?>(name);
+            vm.RequestTextInputAsync = (_, _, name, _, _) => Task.FromResult<string?>(name);
             await vm.ExtractCommand.ExecuteAsync(null);
             check(requests[++expectedCount - 1].Items.Single().DestinationPath == "/source", suffix + " extracts into the current directory");
         }
-        vm.RequestTextInputAsync = (_, _, name, _) => Task.FromResult<string?>(name);
+        vm.RequestTextInputAsync = (_, _, name, _, _) => Task.FromResult<string?>(name);
         await vm.CompressTarCommand.ExecuteAsync(null);
         check(requests.Last().Items.Single().DestinationPath!.EndsWith(".tar", StringComparison.Ordinal), "TAR compression command selects TAR output");
         await vm.CompressTarGZipCommand.ExecuteAsync(null);

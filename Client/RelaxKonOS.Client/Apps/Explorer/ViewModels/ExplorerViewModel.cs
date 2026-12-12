@@ -269,8 +269,10 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _pickerEntryName = string.Empty;
 
     // 对话框/宿主回调（由 ExplorerApp 注入）
-    /// <summary>请求文本输入对话框。参数：(title, prompt, defaultValue, confirmLabel) → 返回输入或 null（取消）。</summary>
-    public Func<string, string, string, string, Task<string?>>? RequestTextInputAsync { get; set; }
+    /// <summary>校验器返回错误提示或 null。取消时对话框返回 null。</summary>
+    public delegate Task<string?> TextInputRequest(string title, string prompt, string defaultValue,
+        string confirmLabel, Func<string, string?>? validate);
+    public TextInputRequest? RequestTextInputAsync { get; set; }
     /// <summary>请求确认对话框。参数：(title, message, confirmLabel) → 返回 true/false。</summary>
     public Func<string, string, string, Task<bool>>? RequestConfirmAsync { get; set; }
     /// <summary>读取宿主机剪贴板及最近一次远端复制的标记。</summary>

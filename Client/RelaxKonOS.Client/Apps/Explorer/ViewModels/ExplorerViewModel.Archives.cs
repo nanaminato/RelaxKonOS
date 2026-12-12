@@ -60,12 +60,14 @@ public sealed partial class ExplorerViewModel
                     selection.Select(entry => new FileOperationItem(entry.Path, target)).ToArray());
                 return;
             }
+            string? ValidateArchiveName(string value) =>
+                ExplorerPath.IsValidName(value, directory) && !value.Contains('\\') && !value.Contains(':') && !value.Any(char.IsControl)
+                    ? null : LocalizedText.Get("explorer.archive.invalid_name");
             var name = await (RequestTextInputAsync?.Invoke(LocalizedText.Get("explorer.archive.compress"),
                 LocalizedText.Get("explorer.archive.compress_prompt"), defaultName,
-                LocalizedText.Get("explorer.archive.compress")) ?? Task.FromResult<string?>(null));
+                LocalizedText.Get("explorer.archive.compress"), ValidateArchiveName) ?? Task.FromResult<string?>(null));
             if (string.IsNullOrWhiteSpace(name) || _disposed || scope != FileListCacheScope?.Invoke()) return;
-            if (!ExplorerPath.IsValidName(name, directory) || name.Contains('\\') || name.Contains(':') || name.Any(char.IsControl))
-                throw new ArgumentException(LocalizedText.Get("explorer.archive.invalid_name"));
+            if (ValidateArchiveName(name) is { } error) throw new ArgumentException(error);
             if (FileArchiveFormats.Detect(name) != format) name += extension;
             var destination = ExplorerPath.Combine(directory, name);
             ArchiveCredentials? credentials = null;

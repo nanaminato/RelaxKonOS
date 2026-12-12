@@ -19,6 +19,7 @@ internal static class ExplorerDialogChecks
             {
                 settings.Language = culture;
                 CheckConfirmation(host);
+                CheckInput(host);
             }
             Console.WriteLine("PASS: Explorer shared dialogs in three languages.");
         }
@@ -51,6 +52,32 @@ internal static class ExplorerDialogChecks
         Dispatcher.UIThread.RunJobs();
         Check(!view.FindControl<Button>("Cancel")!.IsVisible && view.FindControl<Button>("Confirm")!.IsFocused,
             "Informational messages have one dismissal action.");
+    }
+
+    private static void CheckInput(Window host)
+    {
+        var calls = new List<string?>();
+        var model = new TextInputDialogViewModel("Name", "original", calls.Add,
+            validate: name => name.Contains('/') ? "Invalid name" : null);
+        var view = new TextInputDialogView { DataContext = model };
+        host.Content = view;
+        Dispatcher.UIThread.RunJobs();
+        var input = view.FindControl<TextBox>("InputBox")!;
+        var confirm = view.FindControl<Button>("Confirm")!;
+        Check(input.IsFocused && input.SelectedText == "original", "Input starts selected for direct replacement.");
+        input.Text = "   ";
+        Dispatcher.UIThread.RunJobs();
+        Check(!confirm.IsEffectivelyEnabled, "Whitespace alone cannot submit.");
+        input.Text = "a/b";
+        PressEnter(host);
+        Check(calls.Count == 0 && input.Text == "a/b" && model.ErrorMessage == "Invalid name" &&
+            view.FindControl<TextBlock>("Problem")!.IsEffectivelyVisible && Fits(confirm, view),
+            "Enter validates without losing the draft or hiding actions.");
+        input.Text = "corrected";
+        Dispatcher.UIThread.RunJobs();
+        Check(model.ErrorMessage is null, "Editing clears obsolete validation feedback.");
+        PressEnter(host);
+        Check(calls.SequenceEqual(["corrected"]), "Enter submits exactly one corrected value.");
     }
 
     private static void PressEnter(Window host)

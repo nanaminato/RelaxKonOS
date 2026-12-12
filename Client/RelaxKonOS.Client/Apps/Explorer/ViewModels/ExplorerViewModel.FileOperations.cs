@@ -239,13 +239,18 @@ public sealed partial class ExplorerViewModel
             StatusText = LocalizedText.Ref("explorer.status.enter_directory_first");
             return;
         }
-        var name = await (RequestTextInputAsync?.Invoke(LocalizedText.Get("explorer.new_folder"), LocalizedText.Get("explorer.new_folder_prompt"), LocalizedText.Get("explorer.new_folder"), LocalizedText.Get("common.create")) ?? Task.FromResult<string?>(null));
-        if (string.IsNullOrWhiteSpace(name)) return;
+        var directory = AddressbarPath;
+        var scope = FileListCacheScope?.Invoke();
+        var name = await (RequestTextInputAsync?.Invoke(LocalizedText.Get("explorer.new_folder"),
+            LocalizedText.Get("explorer.new_folder_prompt"), LocalizedText.Get("explorer.new_folder"), LocalizedText.Get("common.create"),
+            value => ExplorerPath.IsValidName(value, directory) ? null : LocalizedText.Get("explorer.status.file_name_invalid"))
+            ?? Task.FromResult<string?>(null));
+        if (string.IsNullOrWhiteSpace(name) || _disposed || scope != FileListCacheScope?.Invoke() || AddressbarPath != directory) return;
         try
         {
-            var target = CombineRemotePath(AddressbarPath, name);
+            var target = CombineRemotePath(directory, name);
             if (!await RetryWithOperationElevationAsync(
-                    async () => { await _client.CreateDirectoryAsync(target); }, FileElevationCapability.CreateDirectory, AddressbarPath)) return;
+                    async () => { await _client.CreateDirectoryAsync(target); }, FileElevationCapability.CreateDirectory, directory)) return;
             StatusText = LocalizedText.Ref("explorer.status.folder_created", name);
             await RefreshAsync();
         }
@@ -448,7 +453,7 @@ public sealed partial class ExplorerViewModel
     {
         if (!CanRenameSelection) return;
         if (SelectedEntry is not { } entry) return;
-        var dest = await (RequestTextInputAsync?.Invoke(LocalizedText.Get("common.move"), LocalizedText.Get("explorer.destination_path_prompt"), entry.Path, LocalizedText.Get("common.move"))
+        var dest = await (RequestTextInputAsync?.Invoke(LocalizedText.Get("common.move"), LocalizedText.Get("explorer.destination_path_prompt"), entry.Path, LocalizedText.Get("common.move"), null)
             ?? Task.FromResult<string?>(null));
         if (string.IsNullOrWhiteSpace(dest) || dest == entry.Path) return;
         try

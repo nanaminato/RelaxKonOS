@@ -5,15 +5,19 @@
              x:Class="RelaxKonOS.Client.Apps.Explorer.Dialogs.TextInputDialogView"
              x:DataType="vm:TextInputDialogViewModel"
              Background="{DynamicResource SurfaceBrush}"
-             Width="440" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto" Margin="20" RowSpacing="10">
-        <TextBlock Grid.Row="0" Text="{Binding Prompt}" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" />
-        <TextBox Grid.Row="1" x:Name="InputBox" Text="{Binding Input, Mode=TwoWay}" />
-        <TextBlock Grid.Row="2" Text="{Binding ErrorMessage}" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12"
-                   IsVisible="{Binding ErrorMessage, Converter={x:Static vm:StringToVisibilityConverter.Instance}}" />
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Content="{loc:Loc common.cancel}" Command="{Binding CancelCommand}" Padding="16,6" />
-            <Button Classes="primary" Content="{Binding ConfirmLabel}" Command="{Binding ConfirmCommand}" Padding="16,6" />
-        </StackPanel>
+             Classes="builtin-app">
+    <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="10">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="6" Margin="0,0,12,0">
+                <TextBlock Text="{Binding Prompt}" TextWrapping="Wrap" />
+                <TextBox x:Name="InputBox" Text="{Binding Input, Mode=TwoWay}" AutomationProperties.Name="{Binding Prompt}" />
+                <TextBlock x:Name="Problem" Text="{Binding ErrorMessage}" Foreground="{DynamicResource DangerBrush}" FontSize="12"
+                           TextWrapping="Wrap" IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+        </ScrollViewer>
+        <WrapPanel Grid.Row="1" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
+            <Button x:Name="Confirm" Classes="primary" Content="{Binding ConfirmLabel}" Command="{Binding ConfirmCommand}" />
+            <Button x:Name="Cancel" Content="{loc:Loc common.cancel}" Command="{Binding CancelCommand}" />
+        </WrapPanel>
     </Grid>
 </UserControl>

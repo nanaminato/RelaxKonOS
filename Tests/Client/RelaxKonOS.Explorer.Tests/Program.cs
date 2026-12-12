@@ -256,13 +256,32 @@ await vm.SaveDefaultViewCommand.ExecuteAsync(null);
 Check(vm.StatusText.ToString().Contains("view_save_failed"), "Preference save failure is visible");
 
 await vm.NavigateToAsync(@"C:\data");
-vm.RequestTextInputAsync = (_, _, _, _) => Task.FromResult<string?>("New folder");
+vm.RequestTextInputAsync = (_, _, _, _, validate) =>
+{
+    Check(validate is not null && validate("CON") is not null && validate("a/b") is not null && validate("New folder") is null,
+        "New folder dialog validates Windows reserved names and path separators inline");
+    return Task.FromResult<string?>("New folder");
+};
 await vm.NewFolderCommand.ExecuteAsync(null);
 Check(fake.CreatedPath == @"C:\data\New folder", "New folder API receives a Windows path on any client OS");
-vm.RequestTextInputAsync = (_, _, _, _) => Task.FromResult<string?>("../escape");
+vm.RequestTextInputAsync = (_, _, _, _, _) => Task.FromResult<string?>("../escape");
 fake.CreatedPath = null;
 await vm.NewFolderCommand.ExecuteAsync(null);
 Check(fake.CreatedPath is null, "New folder rejects path traversal before calling API");
+vm.RequestTextInputAsync = async (_, _, _, _, _) =>
+{
+    await vm.NavigateToAsync("/a");
+    return "wrong-target";
+};
+await vm.NewFolderCommand.ExecuteAsync(null);
+Check(fake.CreatedPath is null, "Navigation while prompting cannot create a folder at the new location");
+vm.RequestTextInputAsync = (_, _, _, _, validate) =>
+{
+    Check(validate is not null && validate("a:b") is null && validate("../a") is not null,
+        "New folder dialog accepts POSIX colons and rejects traversal");
+    return Task.FromResult<string?>(null);
+};
+await vm.NewFolderCommand.ExecuteAsync(null);
 await vm.NavigateToAsync("/a");
 var renameEntry = vm.Entries.Single(e => e.Name == "note.txt");
 vm.SelectedEntry = renameEntry;
