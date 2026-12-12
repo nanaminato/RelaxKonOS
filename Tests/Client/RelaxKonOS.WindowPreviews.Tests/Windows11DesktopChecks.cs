@@ -606,7 +606,7 @@ internal static class Windows11DesktopChecks
             Check(entry.button.Bounds == entry.Bounds && entry.button.TranslatePoint(default, host) == entry.point, "multi-column shortcut positions do not change on selection.");
         var selectedEntry = vm.DesktopEntries.First(entry => entry.IsSelected);
         var batchMenu = (ContextMenu)typeof(DesktopShortcutsView).GetMethod("CreateContextMenu", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [vm, selectedEntry])!;
-        Check(batchMenu.ItemsSource!.OfType<MenuItem>().Count() == 1, "multi-shortcut context menu exposes only the shared delete action.");
+        Check(Equals(batchMenu.ItemsSource!.OfType<MenuItem>().Single().Header, vm.RemoveFromDesktop), "multi-shortcut menu offers removal from the desktop.");
 
         foreach (var command in new[] { vm.OpenSettingsCommand, vm.OpenPersonalizationCommand, vm.RefreshDesktopCommand, vm.ShowDesktopCommand })
         {

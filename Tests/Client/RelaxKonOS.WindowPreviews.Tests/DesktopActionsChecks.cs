@@ -1,3 +1,4 @@
+using RelaxKonOS.Client.Localization;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Headless;
@@ -149,7 +150,7 @@ internal static class DesktopActionsChecks
         }
         vm.SetDesktopSelection([first, second]);
         var menu = (ContextMenu)typeof(LauncherDesktopShellBase).GetMethod("CreateDesktopItemContextMenu", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [vm, first])!;
-        Check(menu.ItemsSource!.OfType<MenuItem>().Count() == 1 && ReferenceEquals(menu.ItemsSource!.OfType<MenuItem>().Single().Command, vm.DeleteDesktopItemsCommand), "multi-application menu hides single-item actions.");
+        Check(Equals(menu.ItemsSource!.OfType<MenuItem>().Single().Header, LocalizedText.Get("shell.desktop.remove")) && ReferenceEquals(menu.ItemsSource!.OfType<MenuItem>().Single().Command, vm.DeleteDesktopItemsCommand), "multi-application menu hides single-item actions.");
         await vm.ToggleTaskbarPinCommand.ExecuteAsync(first.Id);
         Dispatcher.UIThread.RunJobs();
         Check(vm.TaskbarGroups.Single().IsPinned && vm.TaskbarGroups.Single().WindowCount == 0, "pinning creates a taskbar entry before launch.");
@@ -201,12 +202,18 @@ internal static class DesktopActionsChecks
         vm.PublishRemoteFilesAsync = _ => { publications++; return Task.CompletedTask; };
         await vm.CopyDesktopEntryCommand.ExecuteAsync(firstFile);
         Check(publications == 0, "mixed shortcut/file selection does not silently copy only its files.");
+        string? prompt = null;
+        vm.RequestDesktopConfirmAsync = (_, message, _) => { prompt = message; return Task.FromResult(false); };
+        await vm.DeleteDesktopItemsCommand.ExecuteAsync(firstFile);
+        Check(prompt == LocalizedText.Format("shell.desktop.delete_mixed", firstFile.DisplayName, first.DisplayName)
+            && deleted.Count == 0, "Mixed confirmation distinguishes files from shortcuts before any removal.");
         vm.DesktopItems.Remove(first);
         vm.SetDesktopSelection([firstFile, secondFile]);
         var prompts = 0;
-        vm.RequestDesktopConfirmAsync = (_, _, _) => { prompts++; return Task.FromResult(false); };
+        vm.RequestDesktopConfirmAsync = (_, message, _) => { prompt = message; prompts++; return Task.FromResult(false); };
         await vm.DeleteDesktopItemsCommand.ExecuteAsync(firstFile);
-        Check(deleted.Count == 0 && prompts == 1, "cancelling a file batch deletes no files.");
+        Check(prompt == LocalizedText.Format("shell.desktop.delete_selection", firstFile.DisplayName + "\n" + secondFile.DisplayName)
+            && deleted.Count == 0 && prompts == 1, "cancelling a file batch deletes no files.");
         vm.RequestDesktopConfirmAsync = (_, _, _) => { prompts++; return Task.FromResult(true); };
         await vm.DeleteDesktopItemsCommand.ExecuteAsync(firstFile);
         Check(deleted.SequenceEqual(new[] { firstFile.Entry.Path, secondFile.Entry.Path }) && prompts == 2, "confirmed multi-file deletion processes every selected file with one confirmation.");

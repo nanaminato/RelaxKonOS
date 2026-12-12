@@ -44,15 +44,18 @@ public partial class DesktopShellViewModel
         if (files.Length > 0)
         {
             if (RequestDesktopConfirmAsync is null) return;
-            var names = string.Join("\n", selected.Select(value => value switch
+            var names = string.Join("\n", files.Select(file => file.DisplayName));
+            var shortcuts = selected.Select(value => value switch
             {
                 AppEntryViewModel app => app.DisplayName,
                 ShortcutEntryViewModel shortcut => shortcut.DisplayName,
-                DesktopFileEntryViewModel file => file.DisplayName,
-                _ => string.Empty,
-            }));
-            if (!await RequestDesktopConfirmAsync(T("common.delete", "Delete"),
-                LocalizedText.Format("shell.desktop.delete_selection", names), T("common.delete", "Delete"))) return;
+                _ => null,
+            }).OfType<string>().ToArray();
+            var message = shortcuts.Length == 0
+                ? LocalizedText.Format("shell.desktop.delete_selection", names)
+                : LocalizedText.Format("shell.desktop.delete_mixed", names, string.Join("\n", shortcuts));
+            var delete = T("common.delete", "Delete");
+            if (!await RequestDesktopConfirmAsync(delete, message, delete)) return;
         }
         try
         {

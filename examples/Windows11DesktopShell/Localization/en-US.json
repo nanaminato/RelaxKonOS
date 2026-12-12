@@ -33,6 +33,7 @@
     "common.copy": "Copy",
     "common.cut": "Cut",
     "common.paste": "Paste",
+    "desktop.context.remove": "Remove from desktop",
     "common.delete": "Delete",
     "desktop.context.show_icons": "Show desktop icons",
     "desktop.context.configure_display": "Configure desktop display...",

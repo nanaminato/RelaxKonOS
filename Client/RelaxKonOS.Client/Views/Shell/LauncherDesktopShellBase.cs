@@ -837,6 +837,13 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
     private static ContextMenu CreateDesktopItemContextMenu(DesktopShellViewModel vm, object item)
     {
         var selected = vm.DesktopSelectionFor(item);
+        MenuItem RemoveSelection() => new()
+        {
+            Header = selected.Any(value => value is DesktopFileEntryViewModel)
+                ? LocalizedText.Get("common.delete", "Delete")
+                : LocalizedText.Get("shell.desktop.remove", "Remove from desktop"),
+            Command = vm.DeleteDesktopItemsCommand, CommandParameter = item,
+        };
         if (selected.Length > 1)
         {
             var multiple = new List<object>();
@@ -846,10 +853,9 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 multiple.Add(new MenuItem { Header = LocalizedText.Get("common.copy", "Copy"), Command = vm.CopyDesktopEntryCommand, CommandParameter = first });
                 multiple.Add(new Separator());
             }
-            multiple.Add(new MenuItem { Header = LocalizedText.Get("common.delete", "Delete"), Command = vm.DeleteDesktopItemsCommand, CommandParameter = item });
+            multiple.Add(RemoveSelection());
             return new ContextMenu { ItemsSource = multiple };
         }
-        MenuItem Delete() => new() { Header = LocalizedText.Get("common.delete", "Delete"), Command = vm.DeleteDesktopItemsCommand, CommandParameter = item };
         MenuItem Pin(AppId id) => new()
         {
             Header = LocalizedText.Get(vm.IsTaskbarPinned(id) ? "shell.taskbar.unpin" : "shell.taskbar.pin", vm.IsTaskbarPinned(id) ? "Unpin from taskbar" : "Pin to taskbar"),
@@ -865,7 +871,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                         new MenuItem { Header = LocalizedText.Get("common.open", "Open"), Command = vm.OpenDesktopAppCommand, CommandParameter = app },
                         new Separator(),
                         new MenuItem { Header = LocalizedText.Get("shell.desktop.context.app_details", "App details"), Command = vm.ShowDesktopAppDetailsCommand, CommandParameter = app },
-                        Pin(app.Id), Delete(),
+                        Pin(app.Id), RemoveSelection(),
                     },
                 };
             case ShortcutEntryViewModel shortcut:
@@ -874,7 +880,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                     ItemsSource = new object[]
                     {
                         new MenuItem { Header = LocalizedText.Get("common.open", "Open"), Command = shortcut.ActivateCommand },
-                        new Separator(), Delete(),
+                        new Separator(), RemoveSelection(),
                     },
                 };
         }
@@ -892,7 +898,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         if (file.IsDirectory)
             items.Add(new MenuItem { Header = LocalizedText.Get("common.paste", "Paste"), IsVisible = vm.IsWorkspaceDesktop, Command = vm.PasteDesktopCommand, CommandParameter = file });
         items.Add(new Separator());
-        items.Add(new MenuItem { Header = LocalizedText.Get("common.delete", "Delete"), Command = vm.DeleteDesktopItemsCommand, CommandParameter = file });
+        items.Add(RemoveSelection());
         items.Add(new MenuItem { Header = LocalizedText.Get("common.rename", "Rename"), Command = vm.RenameDesktopEntryCommand, CommandParameter = file });
         items.Add(new Separator());
         items.Add(new MenuItem { Header = LocalizedText.Get("shell.desktop.context.show_in_explorer", "Show in File Explorer"), Command = vm.ShowDesktopEntryInExplorerCommand, CommandParameter = file });

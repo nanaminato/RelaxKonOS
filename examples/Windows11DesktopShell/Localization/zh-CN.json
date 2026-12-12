@@ -33,6 +33,7 @@
     "common.copy": "复制",
     "common.cut": "剪切",
     "common.paste": "粘贴",
+    "desktop.context.remove": "从桌面移除",
     "common.delete": "删除",
     "desktop.context.show_icons": "显示桌面图标",
     "desktop.context.configure_display": "配置桌面显示...",

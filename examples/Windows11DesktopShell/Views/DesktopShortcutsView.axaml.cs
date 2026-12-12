@@ -153,7 +153,7 @@ public partial class DesktopShortcutsView : UserControl
                 batch.Add(new MenuItem { Header = viewModel.Cut, Command = viewModel.CutDesktopEntryCommand, CommandParameter = entry });
                 batch.Add(new Separator());
             }
-            batch.Add(new MenuItem { Header = viewModel.Delete, Command = viewModel.DeleteDesktopEntryCommand, CommandParameter = entry });
+            batch.Add(new MenuItem { Header = selected.All(item => item.IsShortcut) ? viewModel.RemoveFromDesktop : viewModel.Delete, Command = viewModel.DeleteDesktopEntryCommand, CommandParameter = entry });
             return new ContextMenu { ItemsSource = batch };
         }
         var items = new List<object>
@@ -188,7 +188,7 @@ public partial class DesktopShortcutsView : UserControl
             if (entry.ApplicationId is not null)
                 items.Add(new MenuItem { Header = entry.IsTaskbarPinned ? viewModel.UnpinFromTaskbar : viewModel.PinToTaskbar,
                     Command = entry.IsTaskbarPinned ? viewModel.UnpinDesktopEntryCommand : viewModel.PinDesktopEntryCommand, CommandParameter = entry });
-            items.Add(new MenuItem { Header = viewModel.Delete, Command = viewModel.DeleteDesktopEntryCommand, CommandParameter = entry });
+            items.Add(new MenuItem { Header = viewModel.RemoveFromDesktop, Command = viewModel.DeleteDesktopEntryCommand, CommandParameter = entry });
         }
         return new ContextMenu { ItemsSource = items };
     }

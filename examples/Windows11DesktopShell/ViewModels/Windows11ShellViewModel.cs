@@ -191,6 +191,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string OpenWith => T("desktop.context.open_with", "Open with...");
     public string Copy => T("common.copy", "Copy");
     public string Cut => T("common.cut", "Cut");
+    public string RemoveFromDesktop => T("desktop.context.remove", "Remove from desktop");
     public string Delete => T("common.delete", "Delete");
     public string ShowInExplorer => T("desktop.context.show_in_explorer", "Show in File Explorer");
     public string Rename => T("desktop.context.rename", "Rename");
