@@ -48,7 +48,7 @@ public sealed class VideoPlayerApp : IExternalRemoteApplication, IExternalFileOp
         BindWindowTitle(window, localizer);
         window.Closed.Register(viewModel.Dispose);
         _ = new VideoPlayerWindowLifetime(window, playback);
-        _ = viewModel.OpenAsync(window.Closed);
+        _ = viewModel.OpenAsync(context.ServerConnection, window.Closed);
         return Task.CompletedTask;
     }
 

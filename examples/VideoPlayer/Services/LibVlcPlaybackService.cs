@@ -71,18 +71,21 @@ public sealed class LibVlcPlaybackService : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        var lease = Interlocked.Exchange(ref _lease, null);
         _player?.Stop();
         if (_videoView is not null)
+        {
+            _videoView.IsVisible = false;
             _videoView.MediaPlayer = null;
+            _videoView = null;
+        }
         _media?.Dispose();
         _player?.Dispose();
         _libVlc?.Dispose();
         _media = null;
         _player = null;
         _libVlc = null;
-        if (_lease is not null)
-            await _lease.DisposeAsync();
-        _lease = null;
+        if (lease is not null) await lease.DisposeAsync();
     }
 
     private static void InitializeCore()

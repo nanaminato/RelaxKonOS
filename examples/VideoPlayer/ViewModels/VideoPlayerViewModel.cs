@@ -11,7 +11,9 @@ namespace RelaxKonOS.Examples.VideoPlayer.ViewModels;
 public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
 {
     private readonly IExternalMediaService _media;
-    private readonly string _path;
+    private string _path;
+    private IDisposable? _observation;
+    private CancellationTokenSource? _opening;
     private readonly LibVlcPlaybackService _playback;
     private readonly VideoPlayerLocalizer _localizer;
     private PlaybackStatus _playbackStatus = PlaybackStatus.Preparing;
@@ -82,13 +84,20 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         CanSeek = active && _playback.CanSeek;
     }
 
-    public async Task OpenAsync(CancellationToken cancellationToken)
+    public async Task OpenAsync(IExternalServerConnection connection, CancellationToken closed)
     {
+        if (_disposed || closed.IsCancellationRequested) return;
+        using var opening = CancellationTokenSource.CreateLinkedTokenSource(closed);
+        _opening = opening;
+        var cancellationToken = opening.Token;
+        _observation = connection.ObserveInvalidation(ExpireConnection);
+        if (!connection.IsCurrent) ExpireConnection();
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             SetStatus(PlaybackStatus.CreatingLease);
             var result = await _media.OpenPlaybackAsync(_path, cancellationToken);
-            if (_disposed || cancellationToken.IsCancellationRequested)
+            if (_disposed || cancellationToken.IsCancellationRequested || !connection.IsCurrent)
             {
                 if (result.Lease is not null) await result.Lease.DisposeAsync();
                 return;
@@ -110,8 +119,30 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception)
         {
-            SetStatus(PlaybackStatus.Failed);
+            if (!_disposed && !cancellationToken.IsCancellationRequested) SetStatus(PlaybackStatus.Failed);
         }
+        finally { _opening = null; }
+    }
+
+    private void ExpireConnection()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(ExpireConnection);
+            return;
+        }
+        if (_disposed || _playbackStatus == PlaybackStatus.Expired) return;
+        SetStatus(PlaybackStatus.Expired);
+        _opening?.Cancel();
+        _clock.Stop();
+        _playback.StateChanged -= OnPlaybackChanged;
+        CanControlPlayback = false;
+        CanSeek = false;
+        _path = FileName = string.Empty;
+        Duration = 0;
+        DurationText = "–:––";
+        ReadTimeline(null, EventArgs.Empty);
+        _ = _playback.DisposeAsync().AsTask();
     }
 
     [RelayCommand(CanExecute = nameof(CanControlPlayback))]
@@ -143,6 +174,8 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _observation?.Dispose();
+        _opening?.Cancel();
         _clock.Stop();
         _clock.Tick -= ReadTimeline;
         CanSeek = false;
@@ -184,6 +217,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             PlaybackStatus.Playing => _localizer.Get("status.playing", "Playing"),
             PlaybackStatus.Paused => _localizer.Get("status.paused", "Paused"),
             PlaybackStatus.Stopped => _localizer.Get("status.stopped", "Stopped"),
+            PlaybackStatus.Expired => _localizer.Get("status.expired", "Connection changed. Reopen the video."),
             PlaybackStatus.Failed => _localizer.Get("status.failed", "Unable to play this video."),
             _ => string.Empty,
         };
@@ -199,6 +233,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         Playing,
         Paused,
         Stopped,
+        Expired,
         Failed,
     }
 }

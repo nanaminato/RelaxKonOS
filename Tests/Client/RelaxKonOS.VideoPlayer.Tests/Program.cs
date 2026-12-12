@@ -59,7 +59,8 @@ try
             using var model = new VideoPlayerViewModel(source, path, player, localizer);
             view.DataContext = model;
             if (model.TogglePlayPauseCommand.CanExecute(null)) throw new Exception("Enabled before opening");
-            await model.OpenAsync(default);
+            var connection = new PlaybackConnection();
+            await model.OpenAsync(connection, default);
             Expect("Playing", "Pause");
             model.TogglePlayPauseCommand.Execute(null);
             Expect("Paused", "Play");
@@ -92,6 +93,17 @@ try
             model.TogglePlayPauseCommand.Execute(null);
             Expect("Playing", "Pause");
 
+            Task.Run(connection.Expire).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            player.SetSurfaceVisible(true);
+            if (view.VideoSurface.IsVisible || model.CanControlPlayback || model.CanSeek || model.Duration != 0
+                || model.FileName.Length != 0 || source.Releases != 1 || !model.StatusText.StartsWith("Connection changed"))
+                throw new Exception("Expired playback retained media or controls.");
+            language.Change("zh-CN");
+            if (!model.StatusText.Contains("连接已更改")) throw new Exception("Expired message lost localization.");
+            language.Change("en-US");
+            Console.WriteLine("PASS active connection replacement");
+
             void Expect(string status, string action)
             {
                 var limit = Environment.TickCount64 + 6000;
@@ -119,13 +131,25 @@ try
     var late = new LocalMedia(path, pending.Task);
     await using var closedPlayer = new LibVlcPlaybackService();
     var closed = new VideoPlayerViewModel(late, path, closedPlayer, localizer);
-    var opening = closed.OpenAsync(default);
+    var opening = closed.OpenAsync(new PlaybackConnection(), default);
     closed.Dispose();
     pending.SetResult(new(AppCapabilityResult.Succeeded, late));
     await opening;
     if (late.Releases != 1 || closed.CanControlPlayback)
         throw new Exception("Late lease was not released on close");
     Console.WriteLine("PASS late lease released");
+    var delayed = new TaskCompletionSource<ExternalMediaLeaseResult>();
+    var media = new LocalMedia(path, delayed.Task);
+    var expired = new PlaybackConnection();
+    await using var delayedPlayer = new LibVlcPlaybackService();
+    using var delayedModel = new VideoPlayerViewModel(media, path, delayedPlayer, localizer);
+    var loading = delayedModel.OpenAsync(expired, default);
+    expired.Expire();
+    delayed.SetResult(new(AppCapabilityResult.Succeeded, media));
+    await loading;
+    if (media.Releases != 1 || delayedModel.FileName.Length != 0 || !delayedModel.StatusText.StartsWith("Connection changed"))
+        throw new Exception("A delayed response revived an expired session.");
+    Console.WriteLine("PASS delayed lease after replacement");
 }
 finally { File.Delete(path); }
 
@@ -149,4 +173,24 @@ sealed class Language : ISystemLanguage
         CurrentLanguage = language;
         LanguageChanged?.Invoke(this, new(old, language));
     }
+}
+
+sealed class PlaybackConnection : IExternalServerConnection
+{
+    private Action? _expired;
+    public bool IsCurrent { get; private set; } = true;
+    public bool IsController => false;
+    public RelaxKonOS.Protocol.Common.HostPlatformKind? Platform => null;
+    public IReadOnlyList<string> Capabilities => [];
+    public IDisposable ObserveInvalidation(Action invalidated)
+    {
+        _expired = invalidated;
+        return new Observation(() => _expired = null);
+    }
+    public void Expire()
+    {
+        IsCurrent = false;
+        _expired?.Invoke();
+    }
+    private sealed class Observation(Action dispose) : IDisposable { public void Dispose() => dispose(); }
 }

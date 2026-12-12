@@ -13,6 +13,7 @@
     "status.playing": "再生中",
     "status.paused": "一時停止中",
     "status.stopped": "停止しました",
+    "status.expired": "接続が変更されました。動画を開き直してください。",
     "status.failed": "この動画を再生できません。",
     "command.play": "再生",
     "command.pause": "一時停止",

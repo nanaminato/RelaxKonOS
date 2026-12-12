@@ -13,6 +13,7 @@
     "status.playing": "正在播放",
     "status.paused": "已暂停",
     "status.stopped": "已停止",
+    "status.expired": "连接已更改，请重新打开视频。",
     "status.failed": "无法播放此视频。",
     "command.play": "播放",
     "command.pause": "暂停",

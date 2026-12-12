@@ -295,7 +295,7 @@ public sealed class ExternalAppContextFactory
         appId.Value is "relaxkonos.notepad" or "relaxkonos.codeeditor"
             ? new EditorEncodingPreferences(_textEncoding, fileSession, appId.Value == "relaxkonos.codeeditor") : null,
         new ExternalFileApiAccess(appId, _permissions, _session, _capabilities),
-        new ExternalMediaService(appId, _permissions, _session, _capabilities),
+        new ExternalMediaService(appId, _permissions, connection, _capabilities),
         new ExternalAppSettings(appId, _appSettings),
         _systemLanguage,
         new ExternalAppActivation(appId, _activations),
@@ -775,10 +775,10 @@ public sealed class ExternalAppContextFactory
         }
     }
 
-    private sealed class ExternalMediaService(
+    internal sealed class ExternalMediaService(
         AppId appId,
         IAppPermissionManager permissions,
-        IAuthSession session,
+        ExternalServerConnection connection,
         IAppCapabilityClient capabilities) : IExternalMediaService
     {
         public async Task<ExternalMediaLeaseResult> OpenPlaybackAsync(string path, CancellationToken cancellationToken = default)
@@ -787,16 +787,18 @@ public sealed class ExternalAppContextFactory
                 return new ExternalMediaLeaseResult(AppCapabilityResult.PermissionDenied, null);
             if (string.IsNullOrWhiteSpace(path))
                 return new ExternalMediaLeaseResult(AppCapabilityResult.InvalidArgument, null);
-            if (session.EffectiveBaseUrl is null)
+            if (!connection.IsCurrent || connection.Session.EffectiveBaseUrl is not { } baseUrl)
                 return new ExternalMediaLeaseResult(AppCapabilityResult.Unavailable, null);
 
             try
             {
                 var created = await capabilities.CreateMediaLeaseAsync(appId.Value, path, cancellationToken);
-                var playbackUri = new Uri(new Uri(session.EffectiveBaseUrl, UriKind.Absolute),
+                if (!connection.IsCurrent)
+                    return new ExternalMediaLeaseResult(AppCapabilityResult.Unavailable, null);
+                var playbackUri = new Uri(new Uri(baseUrl, UriKind.Absolute),
                     AppCapabilityRoutes.MediaStream(created.LeaseId).TrimStart('/'));
                 return new ExternalMediaLeaseResult(AppCapabilityResult.Succeeded,
-                    new HostMediaLease(playbackUri, created, capabilities,
+                    new HostMediaLease(playbackUri, created, capabilities, connection,
                         () => permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead)));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -827,6 +829,7 @@ public sealed class ExternalAppContextFactory
     private sealed class HostMediaLease : IExternalMediaLease
     {
         private readonly IAppCapabilityClient _capabilities;
+        private readonly IExternalServerConnection _connection;
         private readonly Func<bool> _canRenew;
         private readonly CancellationTokenSource _shutdown = new();
         private readonly Task _renewal;
@@ -835,12 +838,13 @@ public sealed class ExternalAppContextFactory
         private DateTimeOffset _expiresAt;
         private bool _disposed;
 
-        public HostMediaLease(Uri playbackUri, MediaLeaseDto created, IAppCapabilityClient capabilities, Func<bool> canRenew)
+        public HostMediaLease(Uri playbackUri, MediaLeaseDto created, IAppCapabilityClient capabilities, IExternalServerConnection connection, Func<bool> canRenew)
         {
             PlaybackUri = playbackUri;
             _leaseId = created.LeaseId;
             _expiresAt = created.ExpiresAt;
             _capabilities = capabilities;
+            _connection = connection;
             _canRenew = canRenew;
             _renewal = RenewUntilDisposedAsync();
         }
@@ -863,7 +867,7 @@ public sealed class ExternalAppContextFactory
             await _shutdown.CancelAsync();
             try { await _renewal; }
             catch (OperationCanceledException) { }
-            try { await _capabilities.RevokeMediaLeaseAsync(_leaseId); }
+            try { if (_connection.IsCurrent) await _capabilities.RevokeMediaLeaseAsync(_leaseId); }
             catch { /* The short server-side expiry is the fallback revocation path. */ }
             _shutdown.Dispose();
         }
@@ -875,6 +879,7 @@ public sealed class ExternalAppContextFactory
                 while (true)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(45), _shutdown.Token);
+                    if (!_connection.IsCurrent) return;
                     if (!_canRenew())
                     {
                         try { await _capabilities.RevokeMediaLeaseAsync(_leaseId, _shutdown.Token); }

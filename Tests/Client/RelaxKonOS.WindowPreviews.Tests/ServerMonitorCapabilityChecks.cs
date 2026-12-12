@@ -12,6 +12,7 @@ using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.Privileged;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Protocol.SystemMonitor;
+using RelaxKonOS.Protocol.Capabilities;
 using RelaxKonOS.Protocol.Privileged;
 
 internal static class ServerMonitorCapabilityChecks
@@ -158,6 +159,17 @@ internal static class ServerMonitorCapabilityChecks
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "monitor-memory.json"));
         var permissions = new Permission(AppPermissions.ServerMetricsRead);
         var connection = new ExternalServerConnection(memory.Capture(auth));
+        var mediaClient = DispatchProxy.Create<IAppCapabilityClient, MediaLeaseFixture>();
+        var leases = (MediaLeaseFixture)(object)mediaClient;
+        var media = new ExternalAppContextFactory.ExternalMediaService(new AppId("relaxkonos.taskmanager"),
+            new Permission(AppPermissions.ServerFilesRead) { Granted = true }, connection, mediaClient);
+        var firstLease = await media.OpenPlaybackAsync("/first.mp4");
+        Check(firstLease.Lease != null, "The current connection can open a video.");
+        await firstLease.Lease!.DisposeAsync();
+        Check(leases.Revocations == 1, "Closing a current lease revokes it on its original server.");
+        var playing = await media.OpenPlaybackAsync("/playing.mp4");
+        leases.Pending = new();
+        var pendingMedia = media.OpenPlaybackAsync("/pending.mp4");
         var monitor = new ServerMonitorCapability(new AppId("relaxkonos.taskmanager"), permissions, connection, client);
         var invalidations = 0;
         using var observation = connection.ObserveInvalidation(() => invalidations++);
@@ -183,6 +195,13 @@ internal static class ServerMonitorCapabilityChecks
         session.NotifyStateChanged();
         session.NotifyStateChanged();
         Check(invalidations == 1 && !connection.IsCurrent, "A replaced connection must notify its applications exactly once.");
+        leases.Pending.SetResult(new("late", DateTimeOffset.UtcNow.AddMinutes(2)));
+        Check(await pendingMedia is { Status: AppCapabilityResult.Unavailable, Lease: null },
+            "A late media response cannot create a playback address for the next server.");
+        await playing.Lease!.DisposeAsync();
+        Check(await media.OpenPlaybackAsync("/other.mp4") is { Status: AppCapabilityResult.Unavailable }
+            && leases.Creates == 3 && leases.Revocations == 1, "An expired context cannot create or revoke leases on another server.");
+        Console.WriteLine("PASS: Media lease creation, late responses and revocation stay bound to the original server.");
         using var lateObservation = connection.ObserveInvalidation(() => invalidations++);
         Check(invalidations == 2, "Observing after a server replacement must detect the expired connection.");
         transport.Pending.SetResult([]);
@@ -337,5 +356,26 @@ public class MonitorSampleFixture : DispatchProxy
         return Task.FromResult(Next ?? new ServerMetricsResult(AppCapabilityResult.Succeeded,
             new ServerMetricsSnapshot(DateTimeOffset.Now, 10, 1, [10], 100, 10, 90, 10, [],
                 [new ServerNetworkMetric("eth0", 1048576, 3145728)], [], 42)));
+    }
+}
+
+public class MediaLeaseFixture : DispatchProxy
+{
+    public int Creates { get; private set; }
+    public int Revocations { get; private set; }
+    public TaskCompletionSource<MediaLeaseDto>? Pending { get; set; }
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        switch (method?.Name)
+        {
+            case nameof(IAppCapabilityClient.CreateMediaLeaseAsync):
+                Creates++;
+                return Pending?.Task ?? Task.FromResult(new MediaLeaseDto($"sample-{Creates}", DateTimeOffset.UtcNow.AddMinutes(2)));
+            case nameof(IAppCapabilityClient.RevokeMediaLeaseAsync):
+                Revocations++;
+                return Task.CompletedTask;
+            default: throw new NotSupportedException();
+        }
     }
 }
