@@ -78,7 +78,7 @@
     <string name="manage_processes_started_at">Started at (full instance timestamp)</string>
     <string name="manage_processes_subtitle">Browse and end processes</string>
     <string name="manage_processes_title">Processes</string>
-    <string name="manage_search_applications">Search applications</string>
+    <string name="manage_search_applications">Search apps</string>
     <string name="catalog_no_applications">No apps are available for this connection.</string>
     <string name="manage_search_empty">No applications match your search.</string>
     <string name="manage_select_domain">Select a section on the left.</string>

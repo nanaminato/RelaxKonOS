@@ -113,6 +113,20 @@ class ApplicationCatalogTest {
         capture("catalog-dark-high-contrast")
         rule.runOnIdle { fontScale.floatValue = 2f }
         capture("catalog-large-text")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val label = context.getString(R.string.manage_search_applications)
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText(label, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("Dock")
+        val clear = rule.onNodeWithContentDescription(context.getString(R.string.catalog_clear_search))
+        clear.assertHasClickAction().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        capture("catalog-large-query")
+        clear.performClick()
+        field.assertIsFocused()
+        clear.assertDoesNotExist()
         rule.onNodeWithText("Terminal").performScrollTo().assertIsDisplayed()
     }
 
@@ -206,7 +220,7 @@ class ApplicationCatalogTest {
         restoration.emulateSavedInstanceStateRestore()
         rule.onNodeWithText("Tool 25").assertIsDisplayed()
         val clear = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.catalog_clear_search)
-        rule.onNodeWithText(clear).performClick()
+        rule.onNodeWithContentDescription(clear).performClick()
         rule.onNodeWithText("Tool 40").assertIsDisplayed()
     }
 
@@ -405,8 +419,8 @@ class ApplicationCatalogTest {
         rule.onNode(hasSetTextAction()).performTextReplacement("no-match")
         rule.onNodeWithText("Files").assertDoesNotExist()
         val clearSearch = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.catalog_clear_search)
-        rule.onNodeWithText(clearSearch).performClick()
-        rule.onNodeWithText(clearSearch).assertDoesNotExist()
+        rule.onNodeWithContentDescription(clearSearch).performClick()
+        rule.onNodeWithContentDescription(clearSearch).assertDoesNotExist()
         rule.onNode(hasSetTextAction()).assertIsFocused()
         rule.onNodeWithText("Docker").assertIsDisplayed()
     }
