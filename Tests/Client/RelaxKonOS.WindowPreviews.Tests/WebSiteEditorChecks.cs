@@ -135,11 +135,13 @@ public class SiteEditorClient : DispatchProxy
     public UpsertWebServerSiteRequest? Request;
     public int Calls;
     public string CurrentServerId = "first";
+    public Func<string, string, DeleteWebServerSiteRequest, Task> Delete = (_, _, _) => throw new InvalidOperationException();
     public Func<string, Task<IReadOnlyList<WebServerSiteDto>?>> ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([]);
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
         "GetCurrentNginxAsync" => Task.FromResult(new CurrentNginxDto(CurrentServerId)),
         "GetStatusAsync" => Task.FromResult<WebServerStatusDto?>(null),
+        "DeleteSiteAsync" => Delete((string)args![0]!, (string)args[1]!, (DeleteWebServerSiteRequest)args[2]!),
         "ListSitesAsync" => ReadSites((string)args![0]!),
         "UpsertSiteAsync" => Save(args),
         _ => throw new NotSupportedException(method.Name)

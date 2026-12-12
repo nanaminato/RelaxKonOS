@@ -95,6 +95,7 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
         if (existing is not null) owner.Window.View.Content = workspace;
         workspace.AttachWindowHeader(owner.Window);
         model.Reopen = () => Relaunch(context, owner);
+        model.ConfirmSiteDeletionAsync = (title, message) => owner.ConfirmAsync(title, message, Text("webservers.site.delete"));
         model.ConfirmServiceActionAsync = (action, message) => owner.ConfirmAsync(action, message, action);
         model.OpenFileBrowserAtPathAsync = path =>
         {

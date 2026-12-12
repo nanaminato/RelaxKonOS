@@ -293,8 +293,12 @@ internal static class CurrentNginxChecks
             platform + " manager has no application installation command.");
         Check(typeof(WebServerManagerViewModel).GetProperty("SelectCurrentNginxCommand") is null,
             "The manager cannot set the host selection.");
-        Capture(new RelaxKonOS.App.WebServers.Views.WebServerSitesPageView { DataContext = manager },
-            platform + "-sites", 1060);
+        host.ReadSites = id => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>(
+            [new("docs", id, "Docs", [new("docs.example.test", 80), new("documentation.example.test", 8080)],
+                "/var/www/docs", true, [], null, false, true, false, DateTimeOffset.UtcNow)]);
+        manager.RefreshSitesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        foreach (var width in new[] { 320, 520, 1060 })
+            Capture(new WebServerSitesPageView { DataContext = manager }, platform + "-sites-" + width, width);
         foreach (var width in new[] { 1060, 520 })
         {
             Capture(new WebServerInstancesPageView { DataContext = manager }, platform + "-manager-" + width, width);
@@ -375,10 +379,21 @@ internal static class CurrentNginxChecks
         try
         {
             window.Show(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-            if (view is RelaxKonOS.App.WebServers.Views.WebServerSitesPageView)
+            if (view is WebServerSitesPageView { DataContext: WebServerManagerViewModel model })
+            {
+                var list = view.GetVisualDescendants().OfType<DataGrid>().Single();
+                list.SelectedItem = model.Sites.Single();
+                var edited = false;
+                model.ShowSiteEditorAsync = edit => { edited = edit; return Task.CompletedTask; };
+                list.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+                    Key = Avalonia.Input.Key.Enter });
+                Dispatcher.UIThread.RunJobs();
+                Check(edited && model.SelectedSite?.Id == "docs", "Enter edits the selected website.");
+                model.ShowSiteEditorAsync = null;
                 Check(view.GetVisualDescendants().OfType<DataGrid>().Single().Columns[0].Header as string
                     == WebServerLocalization.Resolve(Language, "webservers.site.column.name"),
                     "The application site table resolves its localized column header.");
+            }
             var output = Path.Combine(System.AppContext.BaseDirectory, "current-nginx-previews");
             Directory.CreateDirectory(output);
             using var image = new RenderTargetBitmap(new PixelSize(width, 760));

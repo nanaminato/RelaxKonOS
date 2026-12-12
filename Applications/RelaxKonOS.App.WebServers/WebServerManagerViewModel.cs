@@ -148,6 +148,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     [NotifyCanExecuteChangedFor(nameof(RefreshSitesCommand))]
     private WebServerDto? _selectedServer;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(EditSiteCommand))]
+    [NotifyCanExecuteChangedFor(nameof(OpenSiteTimelineCommand))]
     private WebServerSiteDto? _selectedSite;
     [ObservableProperty] private WebServerStatusText _statusText;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasOperationActivity))]
@@ -179,11 +180,13 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     private bool _isSavingSite;
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand))]
+    [NotifyCanExecuteChangedFor(nameof(OpenSiteTimelineCommand))]
     private bool _siteFactsAvailable;
     private long _siteReadVersion;
     [ObservableProperty] private WebServerStatusText _siteStatusText = string.Empty;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(EnableAcmeHttp01Command), nameof(ToggleManagedCommand), nameof(RestartCommand), nameof(ReloadCommand), nameof(TestConfigurationCommand), nameof(RefreshStatusCommand), nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand))]
     [NotifyCanExecuteChangedFor(nameof(RefreshSitesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(OpenSiteTimelineCommand))]
     private bool _isLoading;
     // Every action uses IsOperationRunning in its CanExecute predicate. Keep the command state
     // in sync before and after polling, otherwise controls can retain a stale disabled state.
@@ -209,6 +212,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         : Text("webservers.action.start");
     public bool HasInstance => SelectedServer is not null;
     public bool ShowPowerAction => IsManagedServer && SelectedRuntimeState != WebServerRuntimeState.Unknown;
+    public Func<string, string, Task<bool>>? ConfirmSiteDeletionAsync { get; set; }
     public Func<string, string, Task<bool>>? ConfirmServiceActionAsync { get; set; }
     private long _statusRequest;
     private bool _disposed;
@@ -406,10 +410,14 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
 
     public IAppActivation? TimelineActivation { get; set; }
 
-    [RelayCommand]
+    private bool HasCurrentSite => SiteFactsAvailable && SelectedSite is { } site
+        && site.ServerId == SelectedServer?.Id && Sites.Contains(site);
+    private bool CanOpenSiteTimeline => HasReadPermission && HasCurrentSite && !IsLoading && TimelineActivation is not null;
+
+    [RelayCommand(CanExecute = nameof(CanOpenSiteTimeline))]
     private void OpenSiteTimeline()
     {
-        if (SelectedSite is { } site)
+        if (CanOpenSiteTimeline && SelectedSite is { } site)
             TimelineActivation?.OpenLogsTimeline(RelaxKonOS.Protocol.Observability.LogsTimelineSource.WebsiteSite, site.Id);
     }
 
@@ -549,27 +557,56 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     [RelayCommand(CanExecute = nameof(CanDeleteSite))]
     private async Task DeleteSiteAsync()
     {
-        if (!CanDeleteSite) return;
-        var server = SelectedServer;
-        var site = SelectedSite;
-        if (server is null || site is null || !HasManagePermission) return;
+        if (!CanDeleteSite || SelectedServer is not { } server || SelectedSite is not { } site
+            || ConfirmSiteDeletionAsync is not { } confirm) return;
+        var target = _siteTargetVersion;
+        var selection = _siteSelectionVersion;
+        bool SameServer() => target == _siteTargetVersion && HasManagePermission;
+        bool Current() => SameServer() && selection == _siteSelectionVersion && HasCurrentSite
+            && SelectedSite == site && !_siteEditorOpen;
+        var dispatched = false;
+        IsLoading = true;
         try
         {
-            await _authorization.ExecuteAsync(HostElevationCapability.NginxConfigurationWrite, server.Id, async () =>
+            if (!await confirm(Text("webservers.site.delete_title"),
+                Status("webservers.site.delete_confirm", site.Name, site.DomainsDisplay, server.ExecutablePath).Resolve())
+                || !Current()) return;
+            var deleted = await _authorization.ExecuteAsync(HostElevationCapability.NginxConfigurationWrite, server.Id, async () =>
             {
+                if (!Current()) return false;
+                var current = await _client.GetCurrentNginxAsync();
+                if (!Current()) return false;
+                if (current?.ServerId != server.Id)
+                {
+                    SelectedServer = null;
+                    StatusText = Status("webservers.current.changed");
+                    return false;
+                }
+                dispatched = true;
                 await _client.DeleteSiteAsync(server.Id, site.Id, new DeleteWebServerSiteRequest(site.UpdatedAt));
                 return true;
             });
-            ResetSiteEditor();
-            await LoadSitesAsync();
-            SiteStatusText = Status("webservers.site.delete_succeeded");
+            if (!deleted || !SameServer()) return;
+            SiteFactsAvailable = false;
+            if (SelectedSite == site) ResetSiteEditor();
+            Sites.Remove(site);
+            var refreshed = await LoadSitesAsync();
+            if (SameServer()) SiteStatusText = Status(refreshed
+                ? "webservers.site.delete_succeeded" : "webservers.site.delete_refresh_failed");
         }
-        catch (WebServerApiException exception) when (IsConfigurationElevationRequired(exception))
+        catch (WebServerApiException exception)
         {
-            SiteStatusText = Status("webservers.problem.site_elevation_required");
+            if (SameServer()) SiteStatusText = IsConfigurationElevationRequired(exception)
+                ? Status("webservers.problem.site_elevation_required")
+                : WebServerStatusText.Literal(ProblemText(exception.ProblemCode));
         }
-        catch (WebServerApiException exception) { SiteStatusText = WebServerStatusText.Literal(ProblemText(exception.ProblemCode)); }
-        catch (Exception) { SiteStatusText = Status("webservers.site.delete_failed"); }
+        catch (Exception)
+        {
+            if (!SameServer()) return;
+            if (dispatched) SiteFactsAvailable = false;
+            SiteStatusText = Status(dispatched ? "webservers.site.delete_unknown" : "webservers.site.delete_failed");
+        }
+        finally { IsLoading = false; }
     }
 
     private static bool IsConfigurationElevationRequired(WebServerApiException exception) =>
@@ -948,8 +985,8 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     private bool CanManageSites => HasManagePermission && SiteFactsAvailable && !IsSavingSite && !IsLoading && !IsOperationRunning && SelectedServer?.ManagementMode is WebServerManagementMode.Integrated or WebServerManagementMode.Managed;
     private bool CanSaveSite => UnverifiedSiteName is null && CanManageSites && _siteEditorOpen && _siteEditorTargetVersion == _siteTargetVersion && SelectedSite?.Id == _siteEditorSiteId;
     private bool CanOpenSiteEditor => CanManageSites;
-    private bool CanEditSite => CanManageSites && SelectedSite is not null;
-    private bool CanDeleteSite => CanManageSites && SelectedSite is not null;
+    private bool CanEditSite => CanManageSites && HasCurrentSite;
+    private bool CanDeleteSite => CanEditSite && !_siteEditorOpen && ConfirmSiteDeletionAsync is not null;
     private bool CanCancelOperation => HasManagePermission && IsOperationRunning && _currentOperationId.HasValue && !_cancelRequested;
 
     private string OperationName(string kind) => kind switch

@@ -19,6 +19,7 @@ internal static class WebSiteReadRecoveryChecks
             new WebServerAuthorization(DispatchProxy.Create<IHostElevationBroker, SiteEditorElevation>()), CurrentNginxChecks.Language);
         var server = new WebServerDto("first", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated,
             "/nginx", "/nginx.conf", "test", DateTimeOffset.UtcNow, new(true, true, true));
+        VerifyDeletion(vm, stub, server);
         vm.SelectedServer = server;
         var original = Site("original", "first");
         vm.Sites.Add(original);
@@ -125,6 +126,52 @@ internal static class WebSiteReadRecoveryChecks
         Save();
         Check(stub.Calls == 3 && vm.SiteEditorTargetChanged && vm.SiteName == "draft",
             "A changed current Nginx prevents dispatch and leaves the draft readable.");
+    }
+
+    private static void VerifyDeletion(WebServerManagerViewModel vm, SiteEditorClient stub, WebServerDto server)
+    {
+        var site = Site("example", server.Id);
+        stub.ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([site]);
+        vm.SelectedServer = server;
+        vm.SelectedSite = site;
+        var calls = 0;
+        stub.Delete = (instance, id, request) =>
+        {
+            calls++;
+            Check(instance == server.Id && id == site.Id && request.ExpectedUpdatedAt == site.UpdatedAt,
+                "Deletion targets the confirmed revision.");
+            return calls == 1 ? Task.FromException(new IOException()) : Task.CompletedTask;
+        };
+        string? prompt = null;
+        vm.ConfirmSiteDeletionAsync = (_, message) => { prompt = message; return Task.FromResult(false); };
+        Task Delete() => vm.DeleteSiteCommand.ExecuteAsync(null);
+        Delete().GetAwaiter().GetResult();
+        Check(prompt?.Contains("example.test") == true && prompt.Contains("/nginx") && calls == 0, "Cancel preserves the site.");
+        var pending = new TaskCompletionSource<bool>();
+        vm.ConfirmSiteDeletionAsync = (_, _) => pending.Task;
+        var deleting = Delete();
+        vm.SelectedSite = null;
+        vm.SelectedSite = site;
+        pending.SetResult(true);
+        PumpUntil(() => deleting.IsCompleted);
+        Check(calls == 0, "Reselecting invalidates the confirmation.");
+        vm.ConfirmSiteDeletionAsync = (_, _) => Task.FromResult(true);
+        stub.CurrentServerId = "other";
+        Delete().GetAwaiter().GetResult();
+        Check(calls == 0 && vm.SelectedServer is null, "Host selection changes prevent deletion.");
+        stub.CurrentServerId = server.Id;
+        vm.SelectedServer = server;
+        vm.SelectedSite = site;
+        Delete().GetAwaiter().GetResult();
+        Check(calls == 1 && !vm.DeleteSiteCommand.CanExecute(null) && vm.Sites.Contains(site), "Unknown result requires refresh.");
+        vm.RefreshSitesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        stub.ReadSites = _ => Task.FromException<IReadOnlyList<WebServerSiteDto>?>(new IOException());
+        Delete().GetAwaiter().GetResult();
+        Check(calls == 2 && !vm.SiteFactsAvailable && !vm.Sites.Contains(site)
+            && vm.SiteStatusText.Resolve() == WebServerLocalization.Resolve(CurrentNginxChecks.Language, "webservers.site.delete_refresh_failed"),
+            "Confirmed deletion survives a failed refresh.");
+        vm.SelectedServer = null;
+        stub.ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([]);
     }
 
     private static WebServerSiteDto Site(string id, string server)

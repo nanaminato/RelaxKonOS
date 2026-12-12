@@ -7,48 +7,47 @@
              x:DataType="webservers:WebServerManagerViewModel"
              MinWidth="0"
              MinHeight="0" Classes="builtin-app">
-    <Grid MaxWidth="1440" HorizontalAlignment="Stretch" Margin="32,28,32,32"
-          RowDefinitions="Auto,*" RowSpacing="16" MinWidth="0" MinHeight="0" ClipToBounds="True">
-        <Border Grid.Row="0" Padding="20" Classes="app-panel">
-            <StackPanel Spacing="14">
-                <StackPanel Spacing="3">
-                    <TextBlock Text="{loc:Loc webservers.sites}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <TextBlock Text="{loc:Loc webservers.sites.subtitle}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-                </StackPanel>
-                <WrapPanel ItemHeight="34">
-                    <Button Classes="primary" Content="{loc:Loc webservers.site.new}" Command="{Binding NewSiteCommand}" />
-                    <Button Content="{loc:Loc webservers.site.edit}" Command="{Binding EditSiteCommand}" Margin="8,0,0,0" />
-                    <Button Content="{loc:Loc webservers.site.delete}" Command="{Binding DeleteSiteCommand}" Margin="8,0,0,0" />
-                    <Button Content="{loc:Loc web_servers.logs_timeline}" Command="{Binding OpenSiteTimelineCommand}" Margin="8,0,0,0" />
-                    <Button Content="{loc:Loc webservers.site.reload}" Command="{Binding ReloadCommand}" Margin="8,0,0,0"
+    <Grid MaxWidth="1440" HorizontalAlignment="Stretch" Margin="16"
+          RowDefinitions="Auto,*" RowSpacing="8" MinWidth="0" MinHeight="0" ClipToBounds="True">
+        <StackPanel Spacing="6">
+            <WrapPanel ItemHeight="40">
+                <Button Classes="primary" Margin="0,0,6,0" Content="{loc:Loc webservers.site.new}" Command="{Binding NewSiteCommand}" />
+                <Button Content="{loc:Loc webservers.site.edit}" Command="{Binding EditSiteCommand}" Margin="0,0,6,0" />
+                <Button Content="{loc:Loc webservers.site.delete}" Command="{Binding DeleteSiteCommand}" Margin="0,0,6,0" />
+                <Button Content="{loc:Loc web_servers.logs_timeline}" Command="{Binding OpenSiteTimelineCommand}" Margin="0,0,6,0" />
+                <Button Content="{loc:Loc webservers.refresh}" Command="{Binding RefreshSitesCommand}" Margin="0,0,6,0" />
+                <Button Content="{loc:Loc webservers.site.reload}" Command="{Binding ReloadCommand}" Margin="0,0,6,0"
                             ToolTip.Tip="{loc:Loc webservers.site.reload_tooltip}" />
-                </WrapPanel>
-                <TextBlock Text="{Binding SiteStatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-            </StackPanel>
-        </Border>
-        <Border Grid.Row="1" Padding="20" MinWidth="0" MinHeight="0" Classes="app-panel">
-            <Grid RowDefinitions="Auto,*" RowSpacing="12" MinWidth="0" MinHeight="0">
-                <TextBlock Text="{loc:Loc webservers.sites.deployed}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                <DataGrid Grid.Row="1" ItemsSource="{Binding Sites}" SelectedItem="{Binding SelectedSite, Mode=TwoWay}"
-                          AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="True" CanUserReorderColumns="False" SelectionMode="Single" HorizontalScrollBarVisibility="Auto"
-                          VerticalScrollBarVisibility="Auto" MinWidth="0" MinHeight="0" VerticalAlignment="Stretch" Classes="resource-table">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="{ReflectionBinding #SitesPage.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.column.name}" Binding="{ReflectionBinding Name}" Width="150" />
-                        <DataGridTextColumn Header="{ReflectionBinding #SitesPage.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.column.routing}" Binding="{ReflectionBinding RoutingDisplay}" Width="140" />
-                        <DataGridTextColumn Header="{ReflectionBinding #SitesPage.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.column.domain}" Binding="{ReflectionBinding DomainsDisplay}" Width="*" />
-                        <DataGridTemplateColumn Header="{ReflectionBinding #SitesPage.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.column.service_address}" Width="300">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate x:DataType="protocol:WebServerSiteDto">
-                                    <Button Content="{Binding ServiceAddress}" Tag="{Binding RootPath}" Click="ServiceAddress_Click"
-                                            IsEnabled="{Binding HasRootPath}" HorizontalContentAlignment="Left"
-                                            ToolTip.Tip="{ReflectionBinding $parent[UserControl].DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.service_address_tooltip}" />
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                        <DataGridCheckBoxColumn Header="{ReflectionBinding #SitesPage.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.column.https}" Binding="{ReflectionBinding HttpsEnabled}" Width="90" />
-                    </DataGrid.Columns>
-                </DataGrid>
-            </Grid>
+            </WrapPanel>
+            <TextBlock Text="{Binding SiteStatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+        </StackPanel>
+        <Border Grid.Row="1" Padding="4" Classes="app-panel">
+            <DataGrid x:Name="SiteList" AutomationProperties.Name="{loc:Loc webservers.sites}" ItemsSource="{Binding Sites}" SelectedItem="{Binding SelectedSite, Mode=TwoWay}"
+                      AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="True" CanUserReorderColumns="False" SelectionMode="Single" HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Auto" MinWidth="0" MinHeight="0" VerticalAlignment="Stretch" Classes="resource-table">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="{ReflectionBinding #SitesPage.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.column.name}" Binding="{ReflectionBinding Name}" Width="150" MinWidth="120" />
+                    <DataGridTemplateColumn Header="{ReflectionBinding #SitesPage.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.column.domain}" Width="*" MinWidth="180" SortMemberPath="DomainsDisplay">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate x:DataType="protocol:WebServerSiteDto">
+                                <TextBlock Text="{Binding DomainsDisplay}" ToolTip.Tip="{Binding DomainsDisplay}"
+                                           TextTrimming="CharacterEllipsis" Margin="8,0" VerticalAlignment="Center" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="{ReflectionBinding #SitesPage.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.column.routing}" Binding="{ReflectionBinding RoutingDisplay}" Width="140" MinWidth="100" />
+                    <DataGridTemplateColumn Header="{ReflectionBinding #SitesPage.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.column.service_address}" Width="300" MinWidth="190">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate x:DataType="protocol:WebServerSiteDto">
+                                <Button Content="{Binding ServiceAddress}" Tag="{Binding RootPath}" Click="ServiceAddress_Click"
+                                        IsEnabled="{Binding HasRootPath}" HorizontalContentAlignment="Left"
+                                        ToolTip.Tip="{ReflectionBinding $parent[UserControl].DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.service_address_tooltip}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridCheckBoxColumn Header="{ReflectionBinding #SitesPage.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.column.https}" Binding="{ReflectionBinding HttpsEnabled}" Width="90" MinWidth="84" />
+                </DataGrid.Columns>
+            </DataGrid>
         </Border>
     </Grid>
 </UserControl>

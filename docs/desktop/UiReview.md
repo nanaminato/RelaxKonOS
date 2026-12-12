@@ -760,7 +760,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-144 [WebServerManagerWorkspace](../../Applications/RelaxKonOS.App.WebServers/Views/WebServerManagerWorkspace.axaml) | 保留页面与输入，紧凑菜单显示当前页，F6 切换焦点，区分请求取消、已取消和结果未确认 | 窄窗口、状态与目标一致性 | 920 与 320 宽切换、实际菜单、设置测试控件、模拟取消与重试、身份变化清理和 Release 包通过，未取消真实服务操作 |
 | UI-145 [WebServerSiteDialogView](../../Applications/RelaxKonOS.App.WebServers/Views/WebServerSiteDialogView.axaml) | 恢复域名端口与路由编辑，校验输入，保存前核对当前实例，响应不明时保留草稿并核对列表 | 窄窗口、状态与目标一致性 | 实际窗口编辑、移除、IPv6、关闭保护、模拟身份变化、同名站点与版本变化、丢失回执和 Release 包通过，未写入真实站点 |
 | UI-146 [WebServerSiteSaveErrorDialogView](../../Applications/RelaxKonOS.App.WebServers/Views/WebServerSiteSaveErrorDialogView.axaml) | 可复制和滚动的错误详情，固定返回按钮，区分明确拒绝、结果未知和保存成功后读取失败 | 窄窗口、状态与目标一致性 | 280 宽长消息、按钮焦点与返回、模拟保存失败和 Release 包通过 |
-| UI-147 [WebServerSitesPageView](../../Client/RelaxKonOS.Client/Apps/WebServers/Views/WebServerSitesPageView.axaml) | DataGrid；入口：NewSiteCommand、EditSiteCommand、DeleteSiteCommand | 读取失败保留列表、旧事实写入门禁与迟到响应已修复；继续危险确认/长列/键盘 | 列表状态模型受控回归通过，完整页面验收待完成 |
+| UI-147 [WebServerSitesPageView](../../Applications/RelaxKonOS.App.WebServers/Views/WebServerSitesPageView.axaml) | 刷新与重载分开，回车编辑，删除确认实例与版本，结果未知时要求刷新 | 窄窗口、状态与目标一致性 | Windows/Linux 模拟主机 320/520/1060 列表、取消、切换目标、删除后刷新失败和 Release 包通过，未操作真实 Nginx |
 
 ### Welcome
 
