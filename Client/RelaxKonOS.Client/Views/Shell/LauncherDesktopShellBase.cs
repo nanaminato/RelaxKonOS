@@ -571,7 +571,11 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         if (image is not null)
             content.Children.Add(new Image { Source = image, Width = 48, Height = 48, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center });
         else
-            content.Children.Add(new TextBlock { Text = glyph, FontSize = 42, Height = 48, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center });
+        {
+            var fallback = new TextBlock { Text = glyph, FontSize = 42, Height = 48, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center };
+            fallback.Classes.Add("desktop-label");
+            content.Children.Add(fallback);
+        }
         var label = new TextBlock
         {
             Text = name, MaxWidth = 88, MaxLines = 2, TextWrapping = TextWrapping.Wrap,

@@ -71,6 +71,19 @@ internal static class Windows11DesktopChecks
         var view = new Windows11ShellView { DataContext = vm };
         var host = new Window { Width = 1000, Height = 700, Content = view };
         host.Show(); host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        void CheckWallpaperText(Avalonia.Media.Color expected)
+        {
+            Dispatcher.UIThread.RunJobs();
+            var labels = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.Classes.Contains("desktop-label") && text.IsEffectivelyVisible).ToArray();
+            Check(labels.Length == 4 && labels.All(label => label.Foreground is Avalonia.Media.ISolidColorBrush brush && brush.Color == expected),
+                "Both shortcut names and fallback glyphs use the wallpaper foreground.");
+        }
+        CheckWallpaperText(Avalonia.Media.Colors.White);
+        state.PublishDesktop(state.Desktop! with { DesktopItemLabelForeground = Avalonia.Media.Brushes.Gold });
+        CheckWallpaperText(Avalonia.Media.Colors.Gold);
+        state.PublishDesktop(state.Desktop! with { DesktopItemLabelForeground = null });
+        CheckWallpaperText(Avalonia.Media.Colors.White);
         var taskView = view.GetVisualDescendants().OfType<Button>().Single(button => Equals(ToolTip.GetTip(button), vm.TaskView));
         var taskViewPoint = taskView.TranslatePoint(new Point(taskView.Bounds.Width / 2, taskView.Bounds.Height / 2), host)!.Value;
         host.MouseDown(taskViewPoint, MouseButton.Left); host.MouseUp(taskViewPoint, MouseButton.Left);

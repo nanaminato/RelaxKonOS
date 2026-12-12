@@ -138,7 +138,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     /// <summary>Host-owned wallpaper shared by every desktop shell, including custom images.</summary>
     public IBrush? Wallpaper { get => _wallpaper; private set => SetProperty(ref _wallpaper, value); }
     /// <summary>Theme-resolved label foreground supplied by the host's built-in desktop.</summary>
-    public IBrush? DesktopItemLabelForeground { get => _desktopItemLabelForeground; private set => SetProperty(ref _desktopItemLabelForeground, value); }
+    public IBrush? DesktopItemLabelForeground { get => _desktopItemLabelForeground ?? Brushes.White; private set => SetProperty(ref _desktopItemLabelForeground, value); }
     public string Clock { get => _clock; private set => SetProperty(ref _clock, value); }
     public string Date { get => _date; private set => SetProperty(ref _date, value); }
 

@@ -23,7 +23,7 @@
             <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
             <Setter Property="BorderThickness" Value="1" />
         </Style>
-        <Style Selector="TextBlock.desktop-label">
+        <Style Selector="TextBlock.desktop-caption">
             <Setter Property="FontSize" Value="12" />
             <Setter Property="TextAlignment" Value="Center" />
             <Setter Property="TextWrapping" Value="Wrap" />
@@ -50,11 +50,12 @@
                         AttachedToVisualTree="DesktopShortcut_OnAttachedToVisualTree"
                         DoubleTapped="DesktopShortcut_OnDoubleTapped"
                         KeyDown="DesktopShortcut_OnKeyDown"
-                        ToolTip.Tip="{Binding DisplayName}">
+                        AutomationProperties.Name="{Binding DisplayName}" ToolTip.Tip="{Binding DisplayName}">
                     <StackPanel Spacing="4">
                         <Grid Width="48" Height="48">
                             <Image Source="{Binding IconImage}" IsVisible="{Binding HasIconImage}" Stretch="Uniform" />
-                            <TextBlock Classes="desktop-icon" Text="{Binding IconGlyph}" IsVisible="{Binding !HasIconImage}" />
+                            <TextBlock Classes="desktop-label desktop-icon" Text="{Binding IconGlyph}"
+                                       Foreground="{Binding DataContext.DesktopItemLabelForeground, ElementName=DesktopShortcutsRoot}" IsVisible="{Binding !HasIconImage}" />
                             <Border IsVisible="{Binding IsShortcut}" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="White" CornerRadius="2">
                                 <TextBlock Text="↗" Foreground="Black" FontSize="13" Margin="1,0" />
                             </Border>
@@ -63,7 +64,7 @@
                                 <TextBlock Text="•" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="14" />
                             </Border>
                         </Grid>
-                        <TextBlock Classes="desktop-label" Text="{Binding DisplayName}"
+                        <TextBlock Classes="desktop-label desktop-caption" Text="{Binding DisplayName}"
                                    Foreground="{Binding DataContext.DesktopItemLabelForeground, ElementName=DesktopShortcutsRoot}" />
                     </StackPanel>
                 </Button>
