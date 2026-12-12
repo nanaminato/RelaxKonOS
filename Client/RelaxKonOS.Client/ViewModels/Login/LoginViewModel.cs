@@ -113,7 +113,6 @@ public partial class LoginViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
     [NotifyCanExecuteChangedFor(nameof(BootstrapWindowsOwnerDeviceCommand))]
     [NotifyCanExecuteChangedFor(nameof(ConnectOwnerDeviceCommand))]
-    [NotifyPropertyChangedFor(nameof(ConnectionInstructions))]
     [NotifyPropertyChangedFor(nameof(ConnectionSettingsDescription))]
     [NotifyPropertyChangedFor(nameof(IdentityNotice))]
     private bool _useSshLogin;
@@ -192,7 +191,6 @@ public partial class LoginViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OwnerDeviceOptionsToggleText))]
-    [NotifyPropertyChangedFor(nameof(CredentialsInstructions))]
     [NotifyPropertyChangedFor(nameof(StandardAuthenticationVisible))]
     [NotifyPropertyChangedFor(nameof(PasswordAuthenticationVisible))]
     private bool _showOwnerDeviceOptions;
@@ -240,12 +238,7 @@ public partial class LoginViewModel : ObservableObject
     public string RelaxLoginText => T("login.mode.relaxkonos", "RelaxKonOS Server");
     public string SshLoginText => T("login.mode.ssh", "SSH");
     public string DisplayLanguageText => T("login.display_language", "Display language:");
-    public string ConnectionInstructions => UseSshLogin
-        ? T("login.ssh_instructions", "Enter the SSH host name and credentials.")
-        : T("login.connection_instructions", "Enter the name of the remote computer you want to connect to.");
-    public string CredentialsInstructions => ShowOwnerDeviceOptions && !UseSshLogin
-        ? T("login.owner_device.server_only", "For paired-device sign-in, only this Server address is required. Your private key identifies your account.")
-        : T("login.credentials_instructions", "The credentials below will be used when connecting.");
+    public string PairedDeviceHint => T("login.owner_device.server_only", "For paired-device sign-in, only this Server address is required. Your private key identifies your account.");
     public string ComputerLabel => T("login.computer", "Computer:");
     public string SavedConnectionsText => T("login.saved_connections", "Saved connections");
     public string IdentifierLabel => T("login.username", "Identifier:");
@@ -261,7 +254,6 @@ public partial class LoginViewModel : ObservableObject
     public string ConnectionSettingsDescription => UseSshLogin
         ? T("login.ssh_connection_description", "SSH opens a desktop with Terminal, Server Centre, SFTP files, Code Editor, and Image Viewer.")
         : T("login.connection_settings_description", "RelaxKonOS will open the workspace using this computer's name and local display settings.");
-    public string ClientNameText => T("login.client_name", "RelaxKonOS Remote Desktop Client");
     public string ConnectText => T("common.connect", "Connect");
     public bool OwnerDeviceAvailable => !UseSshLogin && !UseLoginTunnel;
     public bool StandardAuthenticationVisible => !ShowOwnerDeviceOptions;
