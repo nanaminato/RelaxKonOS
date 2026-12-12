@@ -23,7 +23,7 @@ public partial class Windows11ShellView : UserControl
         LauncherInteraction.Attach(LauncherSearch, AppTiles, AppResults, "start-tile");
         PinnedTiles.ItemsPanel = AppTiles.ItemsPanel;
         PinnedTiles.ItemTemplate = AppTiles.ItemTemplate;
-        LauncherInteraction.Attach(LauncherSearch, PinnedTiles, QuickActionsScroll, "start-tile");
+        LauncherInteraction.Attach(LauncherSearch, StartHome, QuickActionsScroll, "start-tile");
         Windows11ShellViewModel? launcher = null;
         DataContextChanged += (_, _) =>
         {
@@ -56,6 +56,7 @@ public partial class Windows11ShellView : UserControl
             var reserve = SystemTray.Bounds.Width + SystemTray.Margin.Right;
             TaskbarCenter.Margin = new Thickness(Math.Clamp(Bounds.Width - reserve - 242, 0, reserve), 0, 0, 0);
         }
+        StartActions.SizeChanged += (_, e) => StartActions.Columns = e.NewSize.Width < 390 ? 2 : 3;
         SystemTray.SizeChanged += (_, _) => AlignTaskbar();
         SizeChanged += (_, e) =>
         {

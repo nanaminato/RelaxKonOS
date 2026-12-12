@@ -250,6 +250,34 @@ internal static class Windows11DesktopChecks
             "Removing the focused last pin restores search focus and quick actions.");
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [] });
         var pinnedOverview = view.FindControl<Button>("StartTaskView")!;
+        host.Width = 320;
+        host.Height = 420;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var actionGrid = view.FindControl<Control>("StartActions")!;
+        var quickTiles = actionGrid.GetVisualDescendants().OfType<Button>().ToArray();
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(quickTiles[0].IsFocused, "Down enters quick actions when there are no pins.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        using (var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(320,420)))
+        {
+            frame.Render(view);
+            frame.Save(Path.Combine(previewDirectory, "windows11-quick.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
+        Check(quickTiles[2].IsFocused, "Narrow quick actions use two columns.");
+        host.Height = 340;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.End, PhysicalKey.End);
+        Check(pinnedOverview.IsFocused && view.FindControl<ScrollViewer>("QuickActionsScroll")!.Offset.Y > 0,
+            "End reveals the final quick action.");
+        Move(Key.Home, PhysicalKey.Home);
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(search.IsFocused, "Up returns to search.");
+        host.Width = 1000;
+        host.Height = 700;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(quickTiles[3].IsFocused, "Wide quick actions use three columns.");
         host.UpdateLayout();
         var overviewPoint = pinnedOverview.TranslatePoint(new Point(pinnedOverview.Bounds.Width / 2, pinnedOverview.Bounds.Height / 2), host)!.Value;
         host.MouseDown(overviewPoint, MouseButton.Left); host.MouseUp(overviewPoint, MouseButton.Left);

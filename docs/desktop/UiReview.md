@@ -842,6 +842,8 @@ macOS 风格启动台在 Windows 上通过 Release `--readiness-only` 的 Avalon
 
 内置桌面在 Windows 上通过 Release `--readiness-only` 的 Avalonia headless 回归，覆盖默认缩放、深浅主题和中英日三种语言。窗口高度 720，Windows 风格从宽 1000 收至 320 时关闭已打开的音频提示，焦点移到相邻的网络按钮。macOS 风格在宽 799、800 和 520 间调整，帮助和设置收进“更多”时保留键盘入口，展开后恢复对应命令，启动台快捷按钮隐藏时移到左侧启动台。Ubuntu 风格在宽 320 至 1000 间保留顶栏按钮，宽度低于 520 时隐藏日期。
 
+Windows 11 示例开始菜单的固定应用与快捷操作共用方向键导航。无固定应用时，从搜索框按 ↓ 可进入设置。快捷操作区可用宽度小于 390 DIP 时改排两列。Release `--windows11-only` 已验证 320×420 英文布局、320×340 下 End 滚动到任务视图、Home 后按 ↑ 返回搜索，以及恢复宽屏后的三列导航。已核对重新打包的示例与 Shell 程序集。
+
 Windows 11 示例开始菜单在 Windows 上通过 Release `--windows11-only` 回归。Avalonia headless 默认主题和缩放、英文界面下，输入 `tool`，从搜索框按 Shift+Tab 聚焦底栏的“显示桌面”。窗口从 1000×700 缩至 1000×360 时，底栏隐藏，焦点回到搜索框，查询不变。按 ↓ 可选中首项，恢复窗口高度后焦点仍在该项。此项检查不覆盖原生显示器切换。
 
 Windows 原生单屏验收使用 `dotnet run --project Tests/Client/RelaxKonOS.WindowPreviews.Tests -c Release -- --native-shell-scale`。在 800×520 宿主窗口、系统渲染倍率 1 下，三种内置布局和 Windows 11 示例分别覆盖应用缩放 100%、125%、150%、175%、200%。检查搜索框边界、完整首项、示例末项滚动可达与退出全屏后的客户区尺寸。200% 下四套布局均使用 18 个模拟固定分组验证首尾按钮完整可见且启动器入口保留。Windows 11 示例另以 400 宽 headless 窗口验证滚轮往返与系统托盘边界。使用隔离偏好和测试目录数据，不覆盖跨显示器 DPI 切换或实际服务器登录。
