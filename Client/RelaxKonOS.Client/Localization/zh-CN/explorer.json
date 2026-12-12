@@ -32,6 +32,7 @@
         "explorer.entry_type.directory": "文件夹",
         "explorer.entry_type.file": "文件",
         "explorer.picker.all_files": "所有文件 (*.*)",
+        "explorer.picker.folder_count": "{0} 个文件夹",
         "explorer.picker.folder_label": "文件夹：",
         "explorer.picker.file_name_label": "文件名：",
         "explorer.picker.select_folder": "选择文件夹",

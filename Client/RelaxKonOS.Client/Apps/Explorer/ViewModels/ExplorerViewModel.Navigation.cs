@@ -325,7 +325,7 @@ public sealed partial class ExplorerViewModel
             ApplyEntryFilter();
             UpdatePickerEntryName();
             UpdateBreadcrumbs();
-            StatusText = status;
+            ShowListingStatus(status);
             await SyncTreeSelectionAsync(confirmedPath);
             return true;
         }
@@ -370,8 +370,8 @@ public sealed partial class ExplorerViewModel
             if (_disposed || generation != _listingGeneration || FileListCacheScope?.Invoke() != scope || !FileListCacheEnabled || IsBusy || IsRenaming || IsBatchActive) return;
             _listingCache.Put(path ?? "\0roots", directory, directory.Directories.Count + directory.Files.Count);
             ApplyCachedDirectory(directory); IsShowingCachedFiles = false;
-            StatusText = path is null ? LocalizedText.Ref("explorer.status.drives_ready", directory.Directories.Count)
-                : LocalizedText.Ref("explorer.status.directory_ready", directory.Directories.Count, directory.Files.Count);
+            ShowListingStatus(path is null ? LocalizedText.Ref("explorer.status.drives_ready", directory.Directories.Count)
+                : LocalizedText.Ref("explorer.status.directory_ready", directory.Directories.Count, directory.Files.Count));
             await SyncTreeSelectionAsync(path is null ? null : directory.Path);
         }
         catch (Exception error)

@@ -257,10 +257,16 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         SelectedEntry = null;
         SelectedEntries.Clear();
         Entries.Clear();
+        var folderCount = 0;
         foreach (var entry in _directoryEntries.Where(e => (ShowHiddenFiles || !e.IsHidden)
                      && e.Name.Contains(SearchText.Trim(), StringComparison.OrdinalIgnoreCase))
                      .OrderBy(e => e, new ExplorerEntryComparer(SortField, SortDescending)))
+        {
+            if (entry.Type == FileSystemEntryType.Directory) folderCount++;
             Entries.Add(entry);
+        }
+        _visibleFolderCount = folderCount;
+        if (_showPickerCounts) ShowPickerCounts();
         NotifySelectionCommands();
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(ShowPickerEmptyState));
@@ -283,6 +289,26 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     [ObservableProperty, NotifyPropertyChangedFor(nameof(PickerStatusText))]
     private LocalizedStatus _statusText;
     public string PickerStatusText => StatusText.ToString();
+
+    private int _visibleFolderCount;
+    private bool _showPickerCounts;
+    partial void OnStatusTextChanged(LocalizedStatus value) => _showPickerCounts = false;
+
+    private void ShowListingStatus(LocalizedStatus directoryStatus)
+    {
+        if (IsPickerMode) ShowPickerCounts();
+        else StatusText = directoryStatus;
+    }
+
+    private void ShowPickerCounts()
+    {
+        StatusText = AddressbarPath is null
+            ? LocalizedText.Ref("explorer.status.drives_ready", Entries.Count)
+            : IsFolderPickerMode
+                ? LocalizedText.Ref("explorer.picker.folder_count", _visibleFolderCount)
+                : LocalizedText.Ref("explorer.status.directory_ready", _visibleFolderCount, Entries.Count - _visibleFolderCount);
+        _showPickerCounts = true;
+    }
 
     internal void RefreshPickerLabels()
     {

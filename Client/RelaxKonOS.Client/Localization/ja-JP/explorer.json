@@ -32,6 +32,7 @@
         "explorer.entry_type.directory": "フォルダー",
         "explorer.entry_type.file": "ファイル",
         "explorer.picker.all_files": "すべてのファイル (*.*)",
+        "explorer.picker.folder_count": "フォルダー {0} 件",
         "explorer.picker.folder_label": "フォルダー：",
         "explorer.picker.file_name_label": "ファイル名：",
         "explorer.picker.select_folder": "フォルダーを選択",

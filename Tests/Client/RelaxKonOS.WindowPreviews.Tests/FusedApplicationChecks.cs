@@ -540,6 +540,17 @@ internal static class FusedApplicationChecks
                         && packages.Entries.Where(entry => entry.Type == FileSystemEntryType.File)
                             .Select(entry => entry.Name).Order().SequenceEqual(expected) && fake.DirectoryReads == before,
                         $"Package filter changed its scope at {locale}: {key}.");
+                    var counts = packageView.FindControl<TextBlock>("PickerStatus")!;
+                    Check(counts.Text == LocalizedText.Format("explorer.status.directory_ready", 1, expected.Length),
+                        $"Package count includes files excluded by {key}.");
+                    packages.SearchText = expected[0];
+                    Pump();
+                    Check(counts.Text == LocalizedText.Format("explorer.status.directory_ready", 0, 1),
+                        "Search counts only the visible matching package.");
+                    packages.SearchText = "";
+                    Pump();
+                    Check(counts.Text == LocalizedText.Format("explorer.status.directory_ready", 1, expected.Length)
+                        && fake.DirectoryReads == before, "Clearing search restores filtered counts locally.");
                 }
                 fake.Pending = new();
                 var pendingNavigation = packages.NavigateToAsync("/late-package-list");
@@ -822,6 +833,11 @@ internal static class FusedApplicationChecks
                 && status.TextLayout.TextLines.Count == 2 && status.TextLayout.TextLines.All(line => !line.HasCollapsed)
                 && status.Text == ToolTip.GetTip(status)?.ToString() && table.Bounds.Height > 34,
                 "The narrow picker shows the complete Japanese retry message and keeps the file list usable.");
+            var retryMessage = status.Text;
+            save.SearchText = "note";
+            Pump();
+            Check(status.Text == retryMessage, "Filtering the old folder cannot hide a failed navigation.");
+            save.SearchText = "";
             Check(!confirm.IsEffectivelyEnabled && save.AddressbarPath == "/a" && !saveDialog.IsCompleted,
                 "A failed address cannot save to the previous directory.");
             PickerKey(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);

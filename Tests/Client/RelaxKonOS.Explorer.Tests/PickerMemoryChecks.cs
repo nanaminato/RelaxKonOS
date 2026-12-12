@@ -12,6 +12,9 @@ internal static class PickerMemoryChecks
         using (var picker = new ExplorerViewModel(client, new ExplorerPickerOptions(), _ => { }))
         {
             await picker.LoadRootAsync();
+            picker.SearchText = "no-such-drive";
+            check(picker.PickerStatusText == "explorer.status.drives_ready: 0", "Drive count follows the picker search.");
+            picker.SearchText = "";
             check(fake.DriveReads == 1 && picker.Entries.Count == 1, "The picker shares one drive read between the tree and initial listing.");
             await picker.RefreshCommand.ExecuteAsync(null);
             check(fake.DriveReads == 2, "Explicit refresh fetches a fresh drive listing.");
@@ -85,6 +88,8 @@ internal static class PickerMemoryChecks
         {
             await picker.LoadRootAsync();
             await picker.NavigateToAsync("/chosen-folder");
+            check(picker.PickerStatusText == $"explorer.picker.folder_count: {picker.Entries.Count}",
+                "Folder-only selection never reports hidden files.");
             await picker.ConfirmPickerCommand.ExecuteAsync(null);
             check(memory.Values["folder:SelectFolder"] == selected, "Confirmed remote folder selection remembers the selected folder.");
         }
