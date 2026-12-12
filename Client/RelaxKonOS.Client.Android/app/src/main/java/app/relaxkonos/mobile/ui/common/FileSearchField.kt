@@ -20,7 +20,10 @@ import app.relaxkonos.mobile.R
 
 @Composable
 internal fun rememberFileListState(path: String, query: String, hostId: String? = null) =
-    key(hostId, path, query) { rememberLazyListState() }
+    key(hostId, path) {
+        val directory = rememberLazyListState()
+        if (query.isEmpty()) directory else key(query) { rememberLazyListState() }
+    }
 
 @Composable
 internal fun FileSearchField(

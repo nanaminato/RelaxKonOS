@@ -54,13 +54,14 @@ class FilesNavigationTest {
     @Test fun fileSearchReturnsToFirstRowAndKeepsTypingFocusWhenCleared() {
         val query = mutableStateOf("")
         val path = mutableStateOf("/home")
+        val host = mutableStateOf("first")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         rule.setContent {
             RelaxKonOSTheme(ColorMode.Light, false) {
                 Column(Modifier.width(300.dp)) {
                     FileSearchField(query.value, { query.value = it }, "Files", focusOnOpen = true)
                     LazyColumn(Modifier.height(120.dp).testTag("entries"),
-                        state = rememberFileListState(path.value, query.value)) {
+                        state = rememberFileListState(path.value, query.value, host.value)) {
                         items(80, key = { it }) { Text("file-$it", Modifier.height(48.dp)) }
                     }
                 }
@@ -73,10 +74,12 @@ class FilesNavigationTest {
         field.performTextInput("file")
         field.performImeAction()
         rule.onNodeWithText("file-0").assertIsDisplayed()
-        entries.performScrollToIndex(40)
+        entries.performScrollToIndex(20)
         rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).performClick()
         field.assertIsFocused()
         rule.runOnIdle { assertEquals("", query.value) }
+        rule.onNodeWithText("file-40").assertIsDisplayed()
+        rule.runOnIdle { host.value = "second" }
         rule.onNodeWithText("file-0").assertIsDisplayed()
         entries.performScrollToIndex(40)
         rule.runOnIdle { path.value = "/tmp" }

@@ -73,6 +73,31 @@ class RemotePathResultsTest {
         rule.runOnIdle { assertEquals("/home/Pictures", path.value) }
     }
 
+    @Test fun clearingEmptySearchRestoresScrolledFolderWithoutSelecting() {
+        val entries = (100..179).map { RemoteEntry("/home/item-$it", "item-$it", true, null, null, null) }
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                Column(Modifier.size(310.dp, 300.dp)) {
+                    RemotePathResults("/home", DirectoryListing("/home", "/home", entries), false,
+                        RemotePathKind.Directory, { true }, R.string.remote_path_empty,
+                        { error("Unexpected navigation") }, { error("Unexpected selection") })
+                }
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        val list = rule.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(40)
+        rule.onNodeWithText("item-140").assertIsDisplayed()
+        field.performTextInput("item")
+        rule.onNodeWithText("item-100").assertIsDisplayed()
+        list.performScrollToIndex(20)
+        field.performTextReplacement("missing")
+        rule.onNodeWithText(context.getString(R.string.remote_path_no_matches)).assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).performClick()
+        field.assertIsFocused()
+        rule.onNodeWithText("item-140").assertIsDisplayed()
+    }
+
     @Test fun clearingNoMatchesPreservesAllowedTypes() {
         show(RemotePathKind.File)
         val field = rule.onNode(hasSetTextAction())

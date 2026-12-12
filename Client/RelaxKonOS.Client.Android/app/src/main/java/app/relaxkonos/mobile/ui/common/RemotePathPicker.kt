@@ -204,9 +204,10 @@ internal fun ColumnScope.RemotePathResults(
     val keyboard = LocalSoftwareKeyboardController.current
     FileSearchField(query, { query = it }, stringResource(R.string.common_search), Modifier.fillMaxWidth())
     RefreshProgressIndicator(visible = loading)
+    val term = query.trim()
+    val listState = rememberFileListState(path, term)
     Box(Modifier.weight(1f).fillMaxWidth()) {
         if (listing == null) return@Box
-        val term = query.trim()
         val entries = listing.entries.filter {
             (it.isDirectory || (kind == RemotePathKind.File && fileFilter(it.name))) &&
                 it.name.contains(term, ignoreCase = true)
@@ -215,7 +216,7 @@ internal fun ColumnScope.RemotePathResults(
             Text(stringResource(if (term.isEmpty()) emptyMessage else R.string.remote_path_no_matches),
                 modifier = Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            LazyColumn(Modifier.fillMaxSize(), state = rememberFileListState(path, term)) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 items(entries, key = { it.path }) { entry ->
                     ListItem(modifier = Modifier.clickable(role = Role.Button) {
                         keyboard?.hide()

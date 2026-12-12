@@ -183,6 +183,7 @@ fun FilesScreen(
 
         val listing = viewModel.listing
         val visible = viewModel.visibleEntries
+        val fileListState = rememberFileListState(viewModel.path, viewModel.query, appContainer().activeSession?.sessionInstanceId)
         if (viewModel.directoryReadFailed && visible.isNotEmpty()) {
             Text(stringResource(R.string.files_listing_stale), color = MaterialTheme.colorScheme.error)
         }
@@ -199,7 +200,7 @@ fun FilesScreen(
             )
         } else {
             LazyColumn(
-                state = rememberFileListState(viewModel.path, viewModel.query),
+                state = fileListState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
