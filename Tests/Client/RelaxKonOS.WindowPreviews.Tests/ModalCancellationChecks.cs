@@ -24,6 +24,14 @@ using WindowManagerService = RelaxKonOS.WindowManager.WindowManager;
 
 internal static class ModalCancellationChecks
 {
+    // The dialog result completes before WindowManager posts removal of its modal session.
+    private static bool WaitForDialogClosed(WindowManagerService manager, Task result) =>
+        SpinWait.SpinUntil(() =>
+        {
+            Dispatcher.UIThread.RunJobs();
+            return result.IsCompletedSuccessfully && manager.Windows.Count == 1;
+        }, 2000);
+
     public static void RunDocker(ShellSettings settings, ISystemLanguage language)
     {
         var manager = new WindowManagerService();
@@ -162,7 +170,7 @@ internal static class ModalCancellationChecks
         stub.RenameResult = new();
         rename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         stub.RenameResult.SetResult(new(true, ""));
-        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return renameResult.IsCompleted; }, 2000)
+        Check(WaitForDialogClosed(manager, renameResult)
             && renameModel.ContainerName == "create-draft" && stub.Renames.Count == 2,
             "Successful retry closes the dialog without changing the create draft.");
         Console.WriteLine("Docker rename dialog checks passed.");
@@ -204,7 +212,7 @@ internal static class ModalCancellationChecks
         confirm = (ConfirmDialogViewModel)((Control)manager.Windows.Last().View.Content!).DataContext!;
         confirm.YesCommand.Execute(null);
         SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return manager.Windows.Count == 1; }, 2000);
-        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted; }, 2000) &&
+        Check(WaitForDialogClosed(manager, result) &&
             manager.Windows.Count == 1 && !model.HasStackPreview && model.ComposeYaml == "" && model.StackName == "",
             "Discarding closes both modals and clears the Compose draft.");
         manager.Close(owner.Window);
@@ -226,7 +234,7 @@ internal static class ModalCancellationChecks
             close.TranslatePoint(default, view)!.Value.Y + close.Bounds.Height <= view.Bounds.Height,
             "Long errors remain selectable with a visible close action.");
         close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return failure.IsCompleted; }, 2000),
+        Check(WaitForDialogClosed(manager, failure),
             "Error dialog closes.");
         vm.IsLoading = true;
         vm.StatusText = "original failure";
@@ -245,7 +253,7 @@ internal static class ModalCancellationChecks
         stub.StatusCheck = new();
         refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         stub.StatusCheck.SetResult(new(true, "", "27", "Linux", "amd64"));
-        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted; }, 2000) &&
+        Check(WaitForDialogClosed(manager, result) &&
             vm.IsDockerAvailable && vm.StatusText.Resolve() == "original failure" && vm.IsLoading,
             "Successful check closes without overwriting the pending operation.");
         stub.StatusCheck = new();
@@ -253,7 +261,7 @@ internal static class ModalCancellationChecks
         view = (UserControl)manager.Windows.Last().View.Content!;
         view.FindControl<Button>("Refresh")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         manager.Close(manager.Windows.Last());
-        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted; }, 2000), "Close during probe is allowed.");
+        Check(WaitForDialogClosed(manager, result), "Close during probe is allowed.");
         stub.StatusCheck.SetResult(new(false, "docker.unavailable", null, null, null));
         Dispatcher.UIThread.RunJobs();
         Check(vm.IsDockerAvailable, "Closed dialog ignores a late result.");
@@ -407,7 +415,7 @@ internal static class ModalCancellationChecks
         Dispatcher.UIThread.RunJobs();
         Check(vm.HasStackPreview, "Validating an existing project exposes feedback.");
         manager.Close(window);
-        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return edit.IsCompleted; }, 2000)
+        Check(WaitForDialogClosed(manager, edit)
             && !vm.HasStackPreview && !vm.HasStackInput, "Unchanged edit closes without leaving a preview.");
         var deploy = DockerManagerDialogs.ShowDeployStackAsync(owner, vm);
         window = manager.Windows.Last();
@@ -416,7 +424,7 @@ internal static class ModalCancellationChecks
         Check(!view.FindControl<TextBox>("ProjectName")!.IsReadOnly && !view.FindControl<Button>("Deploy")!.IsEnabled &&
             !view.FindControl<Button>("Validate")!.IsEnabled && vm.ComposeYaml == "", "New deployment starts blank.");
         manager.Close(window);
-        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return deploy.IsCompleted; }, 2000),
+        Check(WaitForDialogClosed(manager, deploy),
             "Blank deployment closes without a discard prompt.");
     }
 
@@ -532,7 +540,7 @@ internal static class ModalCancellationChecks
             stub.ResourceResult = new();
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             stub.ResourceResult.SetResult(new(true, ""));
-            Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted; }, 2000)
+            Check(WaitForDialogClosed(manager, result)
                 && stub.ResourceRequests.Count == 2 && stub.ResourceRequests[0].Equals(stub.ResourceRequests[1]),
                 "Retry uses the same inputs and closes on success.");
         }
@@ -584,7 +592,7 @@ internal static class ModalCancellationChecks
         stub.CreateResult = new();
         create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         stub.CreateResult.SetResult(new(true, ""));
-        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted; }, 2000)
+        Check(WaitForDialogClosed(manager, result)
             && stub.Created.Count == 2 && vm.ContainerEnvironment == "" && vm.ContainerName == "",
             "A successful retry closes the editor and clears its draft.");
         result = DockerManagerDialogs.ShowCreateContainerAsync(owner, vm);
@@ -592,7 +600,7 @@ internal static class ModalCancellationChecks
         manager.Close(manager.Windows.Last());
         confirm = (ConfirmDialogViewModel)((Control)manager.Windows.Last().View.Content!).DataContext!;
         confirm.YesCommand.Execute(null);
-        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted; }, 2000)
+        Check(WaitForDialogClosed(manager, result)
             && vm.ContainerArguments == "", "Discard restores optional fields even if required fields were untouched.");
         Console.WriteLine("Docker container creation checks passed.");
     }
