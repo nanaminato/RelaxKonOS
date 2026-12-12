@@ -882,6 +882,8 @@ Windows、macOS 和 Ubuntu 内置桌面在 Windows 无头宿主中通过 `--read
 
 桌面样式快捷入口在 Windows 无头宿主运行 `--host-titlebar-only`。以默认语言、主题和缩放在宿主标题栏测试窗口中注入两次工厂失败，确认原内容和原偏好保留、错误可关闭、相同目标可重试。第三次聚焦提示中的重试按钮，按 Enter 使用进程内 Windows 11 示例工厂激活成功，检查提示消失、视图和选择更新。测试使用隔离目录，未验证外部包磁盘加载或远端偏好同步。
 
+宿主任务视图每次按下 Delete 只关闭一个窗口。松键前的重复事件在退出任务视图后仍由宿主拦截，宿主失活时重置按键状态。Windows Release 无头测试 `--host-titlebar-only` 在 Windows 11 示例桌面打开三个编辑器，验证按住、松开重按、切回编辑器保护选区及恢复正常删除。`--overview-keyboard-only` 验证相邻窗口选择和滚动可见性。
+
 四种桌面启动器的结果区支持 Page Up 和 Page Down。焦点按可见高度移动，优先落在同列，末行不足时选择最近的可用项。Windows Release 无头测试 `--readiness-only` 覆盖 Windows、macOS、Ubuntu 样式的首行边界及往返翻页，`--windows11-only` 验证示例桌面跨多行滚动、保持列和查询。已核对示例包内的桌面与共享 Shell 程序集。
 
 Windows 11 示例的桌面样式列表在 Windows 无头宿主的默认语言、主题和缩放下通过 `--windows11-only`。320 × 210 窗口加载八个中英文长名称，检查 Home 和 End 滚动、完整提示及无障碍名称。方向键仅移动焦点，Enter 向模拟宿主发送一次对应 ID 的切换请求。只有当前样式或清空目录时隐藏列表。移除焦点项前后的其他样式后焦点保持，旧命令不能切换到已移除或当前样式。截图为 `preview-qa/readiness/windows11-styles.png`。本项未安装外部样式包。

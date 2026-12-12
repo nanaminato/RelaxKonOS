@@ -112,6 +112,38 @@ internal static class HostTitleBarChecks
             Check(retry.IsEnabled && !failure.IsVisible && runtime.FailedShellId is null && attempts == 3 &&
                 shellHost.Content == activated?.View && shellSettings.SelectedShellId == factory.Descriptor.Id,
                 "A successful retry activates Windows 11, commits the selection and clears the failure.");
+            var editors = Enumerable.Range(0, 3).Select(_ => new TextBox { Text = "draft" }).ToArray();
+            for (var index = 0; index < editors.Length; index++)
+                windows.Create(new WindowCreateOptions(new RelaxKonOS.Core.Applications.AppId("preview.tests"),
+                    $"Overview {index}", editors[index]));
+            coordinator.ShowOverview();
+            Pump();
+            Check(coordinator.Cards.Count == 3, "Task view lists three open windows.");
+            void PressDelete()
+            {
+                window.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
+                Pump();
+            }
+            PressDelete();
+            Check(coordinator.Cards.Count == 2, "Delete closes the selected window.");
+            PressDelete();
+            Check(coordinator.Cards.Count == 2, "Holding Delete must not close the adjacent window.");
+            window.KeyRelease(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
+            PressDelete();
+            Check(coordinator.Cards.Count == 1, "A new Delete press can close the next window.");
+            coordinator.HideOverview();
+            Pump();
+            var survivor = (TextBox)windows.Windows.Single().View.Content!;
+            Check(survivor.Focus(), "The surviving editor accepts keyboard input.");
+            survivor.SelectAll();
+            PressDelete();
+            Check(survivor.Text == "draft", "Held Delete cannot erase text after task view closes.");
+            window.KeyRelease(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
+            PressDelete();
+            window.KeyRelease(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
+            Check(string.IsNullOrEmpty(survivor.Text), "Releasing Delete restores normal editor input.");
+            windows.ForceClose(windows.Windows.Single());
+            Pump();
             loading.IsVisible = true;
             runtime.DetachHostAsync(shellHost).GetAwaiter().GetResult();
             activated!.DisposeAsync().GetAwaiter().GetResult();
