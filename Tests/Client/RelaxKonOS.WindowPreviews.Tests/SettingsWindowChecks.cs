@@ -468,6 +468,10 @@ internal static class SettingsWindowChecks
             var originalMappings = defaultAppsPage.ToMappings();
             defaultAppsPage.SetMappings([new(".custom-fixture", "relaxkonos.breadcrumb-test")]);
             model.OpenPageCommand.Execute("default-apps"); Pump();
+            var mappingRow = view.GetVisualDescendants().OfType<Button>().Single(button =>
+                button.CommandParameter is DefaultAppMappingDto { Scheme: ".custom-fixture" } &&
+                button.Content is StackPanel);
+            Click(window, mappingRow); Pump();
             Check(view.GetVisualDescendants().OfType<AutoCompleteBox>().Any(input =>
                     input.Text == ".custom-fixture" && input.ItemsSource!.Cast<string>().Contains(".custom-fixture")),
                 "The default apps page lost the persisted custom extension or its autocomplete entry.");

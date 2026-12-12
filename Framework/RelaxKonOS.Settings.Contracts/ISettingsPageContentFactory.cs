@@ -55,4 +55,5 @@ public sealed record SettingsApplicationOption(
     string Id,
     string DisplayName,
     IReadOnlyList<string> SupportedFileExtensions,
-    IReadOnlyList<string> SupportedUriSchemes);
+    IReadOnlyList<string> SupportedUriSchemes,
+    bool SupportsTextFiles);

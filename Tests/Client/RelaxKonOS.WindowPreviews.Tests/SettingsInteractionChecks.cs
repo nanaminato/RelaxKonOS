@@ -476,6 +476,70 @@ internal static class SettingsInteractionChecks
         }
     }
 
+    private static void CheckDefaultApps(LocalizationService labels, string culture)
+    {
+        var saves = 0;
+        var model = new DefaultAppsPageContent(() => saves++, key => labels.Get(key, key));
+        model.SetApplications([
+            new("image", "Image viewer", [".png"], [], false),
+            new("editor", "Text editor", [".txt"], [], true),
+            new("browser", "Browser", [], ["https"], false)]);
+        model.SetMappings([new(".png", "image")]);
+        var view = new DefaultAppsPageView { DataContext = model };
+        var window = new Window { Width = 320, Height = 560, Content = view };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var input = view.FindControl<AutoCompleteBox>("TypeInput")!;
+        var choice = view.FindControl<ComboBox>("Choice")!;
+        void Type(string text)
+        {
+            input.Text = text;
+            Dispatcher.UIThread.RunJobs();
+        }
+        Type(".PNG");
+        Check(!model.ApplyCommand.CanExecute(null) && model.Hint.Length > 0 && model.CompatibleApps.Single().Id == "image",
+            "Duplicate extension was accepted or offered incompatible handlers.");
+        Type("https");
+        Check(model.CompatibleApps.Single().Id == "browser", "Protocol accepted an undeclared handler.");
+        Type("not supported");
+        Check(!model.ApplyCommand.CanExecute(null) && model.Hint.Length > 0, "Invalid scheme reached save.");
+        Type(".custom");
+        choice.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        Check(model.SelectedApp?.Id == "editor" && saves == 0 && model.ApplyCommand.CanExecute(null),
+            "Custom extension draft did not require a text-capable app.");
+        model.ApplyCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(saves == 1 && model.ToMappings().Count == 2 && model.AvailableSchemes.Contains(".custom"),
+            "Adding a mapping did not save exactly once.");
+        model.EditCommand.Execute(model.Mappings.Last());
+        Dispatcher.UIThread.RunJobs();
+        Check(!model.ApplyCommand.CanExecute(null) && model.SelectedApp?.Id == "editor", "Unchanged edit was enabled.");
+        Type(".other");
+        model.CancelCommand.Execute(null);
+        Check(saves == 1 && model.ToMappings().Last().Scheme == ".custom", "Cancel persisted an edit.");
+        model.RequestResetCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        using var image = new RenderTargetBitmap(new PixelSize(320, 560));
+        image.Render(window);
+        image.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"defaults-{culture}.png"), PngBitmapEncoderOptions.Default);
+        model.CancelResetCommand.Execute(null);
+        Check(model.HasMappings && saves == 1, "Cancel cleared defaults.");
+        model.EditCommand.Execute(model.Mappings.Last());
+        Type(".other");
+        choice.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        model.ApplyCommand.Execute(null);
+        Check(saves == 2 && model.ToMappings().Count == 2 && model.ToMappings().Last().Scheme == ".other",
+            "Editing created a duplicate mapping or saved an intermediate draft.");
+        model.RemoveCommand.Execute(model.Mappings.Last());
+        Check(saves == 3 && model.ToMappings().Single().Scheme == ".png", "Remove changed another association.");
+        model.RequestResetCommand.Execute(null);
+        model.ResetMappingsCommand.Execute(null);
+        Check(!model.HasMappings && saves == 4, "Confirmed reset did not clear mappings once.");
+        window.Close();
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -539,6 +603,7 @@ internal static class SettingsInteractionChecks
             CheckAbout(culture, localization);
             CheckAccessibility(settings, culture);
             CheckDaily(settings, culture);
+            CheckDefaultApps(localization, culture);
             CheckAccount(settings, culture);
             CheckInstalledApps(localization, culture);
             Check(!localization.Get("settings.search.location_unavailable", "missing").Equals("missing"), "Missing translated location status.");

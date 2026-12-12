@@ -6,37 +6,59 @@
              x:Class="RelaxKonOS.App.Settings.Views.DefaultAppsPageView"
              x:DataType="nav:DefaultAppsPageContent"
              x:Name="Root" Classes="builtin-app">
-    <StackPanel Spacing="16">
-        <Border Classes="card" nav:SettingsSearchTarget.Id="workspace.defaultApps">
-            <StackPanel Spacing="10">
-                <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Grid.Column="0" Text="{loc:Loc settings.default_apps}" Classes="title" />
-                    <Button Grid.Column="1" Content="{loc:Loc settings.add}" Command="{Binding AddMappingCommand}" Padding="14,6" />
-                </Grid>
-                <TextBlock Text="{loc:Loc settings.default_apps.description}" Opacity="0.7" TextWrapping="Wrap" />
-                <ItemsControl ItemsSource="{Binding Mappings}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="nav:DefaultAppMappingViewModel">
-                            <Grid ColumnDefinitions="*,*,Auto" Margin="0,3">
-                                <AutoCompleteBox Grid.Column="0" Margin="0,0,8,0"
-                                                 ItemsSource="{Binding DataContext.AvailableSchemes, ElementName=Root}"
-                                                 Text="{Binding Scheme, Mode=TwoWay}"
-                                                 IsTextCompletionEnabled="True"
-                                                 FilterMode="ContainsOrdinal" />
-                                <ComboBox Grid.Column="1" Margin="0,0,8,0"
-                                          ItemsSource="{Binding CompatibleApps}"
-                                          SelectedItem="{Binding SelectedApp, Mode=TwoWay}">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate x:DataType="contracts:SettingsApplicationOption"><TextBlock Text="{Binding DisplayName}" /></DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
-                                <Button Grid.Column="2" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Content="×" Command="{Binding RemoveCommand}" Width="36" Height="32" Padding="0" ToolTip.Tip="{loc:Loc settings.remove_mapping}" />
-                            </Grid>
+    <StackPanel Spacing="12">
+        <Border Classes="card" nav:SettingsSearchTarget.Id="workspace.defaultApps" IsEnabled="{Binding !ConfirmReset}">
+            <StackPanel Spacing="8">
+                <TextBlock Text="{loc:Loc settings.mapping.type}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <AutoCompleteBox x:Name="TypeInput" ItemsSource="{Binding AvailableSchemes}" Text="{Binding Scheme, Mode=TwoWay}"
+                                 AutomationProperties.Name="{loc:Loc settings.mapping.type}" FilterMode="ContainsOrdinal" />
+                <TextBlock Text="{Binding Hint}" IsVisible="{Binding !!Hint}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <ComboBox x:Name="Choice" IsEnabled="{Binding CanChoose}" ItemsSource="{Binding CompatibleApps}" HorizontalAlignment="Stretch"
+                          PlaceholderText="{loc:Loc settings.mapping.choose}" AutomationProperties.Name="{loc:Loc settings.mapping.choose}"
+                          SelectedItem="{Binding SelectedApp, Mode=TwoWay}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="contracts:SettingsApplicationOption">
+                            <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Id}" />
                         </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <WrapPanel>
+                    <Button Content="{Binding ApplyLabel}" Classes="primary" Command="{Binding ApplyCommand}" Margin="0,0,8,0" />
+                    <Button Content="{loc:Loc common.cancel}" IsVisible="{Binding HasDraft}" Command="{Binding CancelCommand}" />
+                </WrapPanel>
             </StackPanel>
         </Border>
-        <Button Content="{loc:Loc settings.reset.default_apps}" Command="{Binding ResetMappingsCommand}" />
+        <ItemsControl ItemsSource="{Binding Rows}" IsEnabled="{Binding !ConfirmReset}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="nav:DefaultAppsPageContent+MappingRow">
+                    <Border Classes="card" Margin="0,0,0,4">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <Button Command="{Binding DataContext.EditCommand, ElementName=Root}" CommandParameter="{Binding Mapping}"
+                                    Click="FocusEditor" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Mapping.Scheme}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Button>
+                            <Button Grid.Column="1" Command="{Binding DataContext.RemoveCommand, ElementName=Root}"
+                                    CommandParameter="{Binding Mapping}" Content="×" VerticalAlignment="Center"
+                                    AutomationProperties.Name="{loc:Loc settings.remove_mapping}" ToolTip.Tip="{loc:Loc settings.remove_mapping}" />
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel IsVisible="{Binding HasMappings}" Spacing="8">
+            <Button IsVisible="{Binding !ConfirmReset}" Command="{Binding RequestResetCommand}" Click="FocusCancel">
+                <TextBlock Text="{loc:Loc settings.reset.default_apps}" TextWrapping="Wrap" />
+            </Button>
+            <StackPanel IsVisible="{Binding ConfirmReset}" Spacing="8">
+                <TextBlock Text="{loc:Loc settings.mapping.confirm}" TextWrapping="Wrap" />
+                <WrapPanel>
+                    <Button x:Name="CancelReset" Content="{loc:Loc common.cancel}" Command="{Binding CancelResetCommand}" Margin="0,0,8,4" />
+                    <Button Content="{loc:Loc settings.mapping.reset}" Command="{Binding ResetMappingsCommand}" />
+                </WrapPanel>
+            </StackPanel>
+        </StackPanel>
     </StackPanel>
 </UserControl>

@@ -36,11 +36,14 @@ public sealed class DefaultAppsPageViewModel : SettingsPageViewModel
     {
         if (IsDisposed) return;
         Content.SetApplications(_apps.Registered
-            .Select(app => new SettingsApplicationOption(app.Id.Value, app.DisplayName, app.FileExtensions, app.UriSchemes)).ToArray());
+            .Select(app => new SettingsApplicationOption(app.Id.Value,
+                T($"application.{app.Id.Value}.display_name", app.GetLocalizedMetadata(Settings.Language).DisplayName),
+                app.FileExtensions, app.UriSchemes, app.SupportsTextFiles)).ToArray());
     }
 
     protected override void OnLanguageChanged(object? sender, SystemLanguageChangedEventArgs e)
     {
+        RefreshApplications();
         Content.RefreshLanguage();
         base.OnLanguageChanged(sender, e);
     }
