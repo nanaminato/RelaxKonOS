@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using AvaloniaEdit.Search;
+using AvaloniaEdit.Editing;
 using RelaxKonOS.WindowManager;
 using AvaloniaEdit.Highlighting;
 using Avalonia.Input;
@@ -210,11 +211,15 @@ public partial class CodeEditorView : UserControl
     {
         if (_viewModel is null) return;
         var document = _viewModel.ActiveDocument;
-        if (!ReferenceEquals(_displayedDocument, document))
+        var switched = !ReferenceEquals(_displayedDocument, document);
+        if (switched)
         {
             if (_displayedDocument is { } previous)
             {
                 previous.CaretOffset = Editor.CaretOffset;
+                var selection = Editor.TextArea.Selection;
+                previous.SavedSelection = selection.IsEmpty ? null :
+                    (selection.StartPosition, selection.EndPosition, selection is RectangleSelection);
                 previous.VerticalOffset = Editor.VerticalOffset;
                 previous.HorizontalOffset = Editor.HorizontalOffset;
             }
@@ -227,10 +232,20 @@ public partial class CodeEditorView : UserControl
             Editor.ScrollToVerticalOffset(document?.VerticalOffset ?? 0);
             Editor.ScrollToHorizontalOffset(document?.HorizontalOffset ?? 0);
         }
-        if (Editor.Text != _viewModel.Text)
+        if (Editor.Text == _viewModel.Text)
+        {
+            // Keep the anchor and the moving end distinct for backwards selections.
+            if (switched && document?.SavedSelection is { } saved)
+                Editor.TextArea.Selection = saved.Rectangular
+                    ? new RectangleSelection(Editor.TextArea, saved.Start, saved.End)
+                    : Selection.Create(Editor.TextArea, Editor.Document.GetOffset(saved.Start.Location),
+                        Editor.Document.GetOffset(saved.End.Location));
+        }
+        else
         {
             var caret = Editor.CaretOffset;
             Editor.Document.TextChanged -= OnEditorTextChanged;
+            Editor.TextArea.ClearSelection();
             Editor.Text = _viewModel.Text;
             Editor.Document.UndoStack.ClearAll();
             Editor.Document.TextChanged += OnEditorTextChanged;

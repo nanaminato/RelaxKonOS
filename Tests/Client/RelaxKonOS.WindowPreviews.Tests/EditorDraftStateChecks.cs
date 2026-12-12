@@ -32,6 +32,7 @@ internal static class EditorDraftStateChecks
         NotepadSearch();
         CodeEditor();
         CodeEditorUndo();
+        CodeEditorSelections();
         CodeEditorWindowClose();
         CodeEditorWriteReceipt();
         CodeEditorPreviews();
@@ -393,6 +394,61 @@ internal static class EditorDraftStateChecks
             "A late read does not replace the document the user started meanwhile.");
 
         host.Close();
+    }
+
+    private static void CodeEditorSelections()
+    {
+        var files = new RecordingExplorerClient { ReadResult = "alpha\nbeta\ngamma"u8.ToArray() };
+        using var model = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files));
+        var view = new CodeEditorView { DataContext = model };
+        var host = new Window { Width = 900, Height = 600, Content = view };
+        host.Show();
+        try
+        {
+            model.OpenPathAsync("/remote/one.cs").GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            var editor = view.FindControl<AvaloniaEdit.TextEditor>("Editor")!;
+
+            editor.CaretOffset = 2;
+            editor.TextArea.Selection = AvaloniaEdit.Editing.Selection.Create(editor.TextArea, 9, 2);
+            model.NewDocumentCommand.Execute(null);
+
+            Check(editor.SelectionLength == 0, "A new tab never inherits a selection.");
+            editor.Document.Insert(0, "second");
+            editor.Select(1, 3);
+            editor.CaretOffset = 4;
+            view.CycleDocument(-1);
+            Dispatcher.UIThread.RunJobs();
+            Check(editor.SelectedText == "pha\nbet" && editor.CaretOffset == 2 && !model.IsDirty,
+                "A reverse multiline selection returns with the caret at its leading edge.");
+            editor.TextArea.Focus();
+            Dispatcher.UIThread.RunJobs();
+            host.KeyPress(Key.Right, RawInputModifiers.Shift, PhysicalKey.ArrowRight, null);
+            host.KeyRelease(Key.Right, RawInputModifiers.Shift, PhysicalKey.ArrowRight, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(editor.SelectedText == "ha\nbet" && editor.CaretOffset == 3,
+                "Shift+Right shrinks the restored reverse selection.");
+            view.CycleDocument(1);
+            Check(editor.SelectedText == "eco" && editor.CaretOffset == 4, "The other tab restores its forward selection.");
+            view.CycleDocument(-1);
+            editor.CaretOffset = 9;
+            editor.TextArea.Selection = new AvaloniaEdit.Editing.RectangleSelection(editor.TextArea,
+                new AvaloniaEdit.TextViewPosition(1, 2), new AvaloniaEdit.TextViewPosition(2, 4));
+            view.CycleDocument(1);
+            view.CycleDocument(-1);
+            Check(editor.TextArea.Selection is AvaloniaEdit.Editing.RectangleSelection &&
+                editor.TextArea.Selection.Segments.Select(segment => editor.Document.GetText(segment))
+                    .SequenceEqual(new[] { "lp", "et" }) && editor.CaretOffset == 9,
+                "Switching tabs preserves a two-line rectangular selection.");
+            view.CycleDocument(1);
+            files.ReadResult = "new contents of the file"u8.ToArray();
+            model.RefreshOpenDocumentsAsync().GetAwaiter().GetResult();
+            view.CycleDocument(-1);
+            Dispatcher.UIThread.RunJobs();
+            Check(editor.Text == "new contents of the file" && editor.SelectionLength == 0,
+                "External refresh invalidates the previous selection.");
+        }
+        finally { host.Close(); }
     }
 
     private static void CodeEditorUndo()

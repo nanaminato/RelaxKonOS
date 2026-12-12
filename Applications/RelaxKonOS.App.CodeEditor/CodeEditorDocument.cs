@@ -39,6 +39,7 @@ public sealed partial class CodeEditorDocument : ObservableObject, IDisposable
     private string? _tabTitle;
     public TextDocument? EditorBuffer { get; set; }
     public int CaretOffset { get; set; }
+    internal (AvaloniaEdit.TextViewPosition Start, AvaloniaEdit.TextViewPosition End, bool Rectangular)? SavedSelection { get; set; }
     public double VerticalOffset { get; set; }
     public double HorizontalOffset { get; set; }
     public bool ShowSource { get; set; }
