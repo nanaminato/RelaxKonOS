@@ -3,9 +3,11 @@ package app.relaxkonos.mobile.ui.common
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
@@ -42,7 +44,9 @@ internal data class CatalogApplication(
 internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier: Modifier = Modifier) {
     var query by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val field = remember { FocusRequester() }
+    val results = remember { FocusRequester() }
     val term = query.trim()
     val matches = if (term.isEmpty()) applications else applications.mapNotNull { app ->
         val rank = when {
@@ -62,17 +66,38 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             previousTerm = term
         }
     }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+    fun clearSearch() {
+        query = ""
+        field.requestFocus()
+    }
+    Column(
+        modifier.onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed || event.isShiftPressed)
+                return@onPreviewKeyEvent false
+            when {
+                event.isCtrlPressed && event.key == Key.F -> field.requestFocus()
+                !event.isCtrlPressed && event.key == Key.Escape && query.isNotEmpty() -> {
+                    clearSearch()
+                    true
+                }
+                else -> false
+            }
+        },
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+    ) {
         OutlinedTextField(
             value = query, onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth().focusRequester(field), singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            keyboardActions = KeyboardActions(onSearch = {
+                if (matches.isEmpty() || !results.requestFocus()) focus.clearFocus()
+                keyboard?.hide()
+            }),
             label = { Text(stringResource(R.string.manage_search_applications)) },
             leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
-                    TextButton(onClick = { query = ""; field.requestFocus() }) {
+                    TextButton(onClick = ::clearSearch) {
                         Text(stringResource(R.string.catalog_clear_search))
                     }
                 }
@@ -82,7 +107,9 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         if (matches.isEmpty()) {
             EmptyState(stringResource(R.string.manage_search_empty), icon = DesktopIcons.search)
         } else {
-            Column(Modifier.weight(1f).verticalScroll(scroll)) { ApplicationTiles(matches) }
+            Column(Modifier.weight(1f).verticalScroll(scroll)) {
+                ApplicationTiles(matches, Modifier.focusRequester(results))
+            }
         }
     }
 }

@@ -141,6 +141,34 @@ class ApplicationCatalogTest {
         rule.onNodeWithText("Tool 1").assertIsDisplayed()
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun restoredSearchSupportsHardwareKeyboardFromResults() {
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
+        var width by mutableStateOf(280.dp)
+        restoration.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(listOf("Files", "Terminal").map {
+                    CatalogApplication(it, it, "", DesktopIcons.navFiles) { error("Unexpected launch") }
+                }, Modifier.requiredSize(width, 320.dp))
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("Term")
+        rule.runOnIdle { width = 360.dp }
+        restoration.emulateSavedInstanceStateRestore()
+        field.assertTextContains("Term")
+        rule.onNodeWithText("Files").assertDoesNotExist()
+        val result = rule.onNodeWithText("Terminal")
+        result.performSemanticsAction(SemanticsActions.RequestFocus)
+        result.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.assertIsFocused().assertTextContains("Term")
+        field.performImeAction()
+        result.assertIsFocused()
+        result.performKeyInput { pressKey(Key.Escape) }
+        field.assertIsFocused()
+        rule.onNodeWithText("Files").assertIsDisplayed()
+    }
+
     @Test fun searchFiltersLocallyAndOnlyClickOpensAnApplication() {
         var opened = 0
         rule.setContent {
