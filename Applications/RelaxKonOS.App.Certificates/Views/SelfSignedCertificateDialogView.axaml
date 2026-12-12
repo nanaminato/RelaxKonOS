@@ -4,37 +4,42 @@
              xmlns:certificateApp="clr-namespace:RelaxKonOS.App.Certificates"
              x:Class="RelaxKonOS.App.Certificates.Views.SelfSignedCertificateDialogView"
              x:DataType="certificateApp:CertificateManagerViewModel" Classes="builtin-app">
-    <Grid Margin="20" RowDefinitions="*,Auto" RowSpacing="16">
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="12" IsEnabled="{Binding CanEditCertificateDraft}">
-            <TextBlock Text="{loc:Loc certificates.self_signed.help}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-            <StackPanel Spacing="4">
-                <TextBlock Text="{loc:Loc certificates.request.domains}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                <TextBox Text="{Binding SelfSignedDomains, Mode=TwoWay}" PlaceholderText="{loc:Loc certificates.self_signed.identifiers_hint}" />
-            </StackPanel>
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+    <Grid Margin="16" RowDefinitions="*,Auto" RowSpacing="12">
+        <ScrollViewer x:Name="FormScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12" Margin="0,0,14,6" IsEnabled="{Binding CanEditCertificateDraft}">
+                <TextBlock Text="{loc:Loc certificates.self_signed.help}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
                 <StackPanel Spacing="4">
-                    <TextBlock Text="{loc:Loc certificates.request.key_algorithm}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <ComboBox ItemsSource="{Binding KeyAlgorithms}" DisplayMemberBinding="{ReflectionBinding Label}"
-                              SelectedItem="{Binding SelectedKeyAlgorithm, Mode=TwoWay}" />
+                    <TextBlock Text="{loc:Loc certificates.self_signed.identifiers}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBox x:Name="DomainInput" AutomationProperties.Name="{loc:Loc certificates.self_signed.identifiers}" Text="{Binding SelfSignedDomains, Mode=TwoWay}" PlaceholderText="{loc:Loc certificates.self_signed.identifiers_hint}" />
                 </StackPanel>
-                <StackPanel Grid.Column="1" Spacing="4">
-                    <TextBlock Text="{loc:Loc certificates.self_signed.validity_days}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <NumericUpDown Value="{Binding SelfSignedValidityDays, Mode=TwoWay}" Minimum="1" Maximum="825" />
-                </StackPanel>
-            </Grid>
-            <Border IsVisible="{Binding HasOperationActivity}" Background="{DynamicResource AccentMutedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
-                <TextBlock Text="{Binding OperationText}" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" />
-            </Border>
-        </StackPanel>
+                <Grid x:Name="Options" ColumnDefinitions="*,*" ColumnSpacing="12" RowSpacing="12">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{loc:Loc certificates.request.key_algorithm}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <ComboBox HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Loc certificates.request.key_algorithm}" ItemsSource="{Binding KeyAlgorithms}" DisplayMemberBinding="{ReflectionBinding Label}"
+                                  SelectedItem="{Binding SelectedKeyAlgorithm, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel x:Name="SecondOption" Grid.Column="1" Spacing="4">
+                        <TextBlock Text="{loc:Loc certificates.self_signed.validity_days}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <NumericUpDown AutomationProperties.Name="{loc:Loc certificates.self_signed.validity_days}" Value="{Binding SelfSignedValidityDays, Mode=TwoWay}" Minimum="1" Maximum="825" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
         </ScrollViewer>
         <StackPanel Grid.Row="1" Spacing="8">
-          <TextBlock x:Name="EditorValidationFeedback" Text="{Binding EditorStatus}" IsVisible="{Binding HasEditorStatus}" TextWrapping="Wrap" Classes="error" />
-          <WrapPanel HorizontalAlignment="Right">
-            <Button Classes="primary" Content="{loc:Loc certificates.self_signed.create}" Click="Create_Click" IsEnabled="{Binding CanEditCertificateDraft}" />
-            <Button x:Name="StopOperationButton" Content="{loc:Loc certificates.stop}" Command="{Binding CancelOperationCommand}" IsVisible="{Binding IsOperationRunning}" />
-            <Button Content="{loc:Loc certificates.cancel}" Click="Cancel_Click" IsEnabled="{Binding CanEditCertificateDraft}" />
-          </WrapPanel>
+            <ScrollViewer MaxHeight="64" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasEditorStatus}">
+                <TextBlock x:Name="EditorValidationFeedback" Text="{Binding EditorStatus}" IsVisible="{Binding HasEditorStatus}"
+                           TextWrapping="Wrap" Classes="error" />
+            </ScrollViewer>
+            <TextBlock Text="{Binding OperationText}" IsVisible="{Binding IsOperationRunning}"
+                       TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding OperationText}" />
+            <WrapPanel x:Name="Actions" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
+                <Button x:Name="SubmitButton" Classes="primary" Content="{loc:Loc certificates.self_signed.create}"
+                        Click="Create_Click" IsEnabled="{Binding CanEditCertificateDraft}" IsVisible="{Binding !IsOperationRunning}" />
+                <Button x:Name="StopOperationButton" Content="{loc:Loc certificates.stop}" Command="{Binding CancelOperationCommand}"
+                        IsVisible="{Binding IsOperationRunning}" />
+                <Button Content="{loc:Loc certificates.cancel}" Click="Cancel_Click" IsEnabled="{Binding CanEditCertificateDraft}"
+                        IsVisible="{Binding !IsOperationRunning}" />
+            </WrapPanel>
         </StackPanel>
     </Grid>
 </UserControl>

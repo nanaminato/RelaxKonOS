@@ -208,6 +208,12 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         CertificateChallengeType.DirectHttp01 or CertificateChallengeType.WebRootHttp01;
 
     partial void OnDomainsChanged(string value) => ResetPreflight();
+    partial void OnSelfSignedDomainsChanged(string value) => EditorStatus = default;
+    partial void OnSelfSignedValidityDaysChanged(int value) => EditorStatus = default;
+    partial void OnContactEmailChanged(string value) => EditorStatus = default;
+    partial void OnSelectedKeyAlgorithmChanged(CertificateOption<CertificateKeyAlgorithm>? value) => EditorStatus = default;
+    partial void OnAcceptedTermsChanged(bool value) => EditorStatus = default;
+    partial void OnPublicReachabilityConfirmedChanged(bool value) => EditorStatus = default;
 
     partial void OnSelectedChallengeTypeChanged(CertificateOption<CertificateChallengeType>? value)
     {
@@ -347,11 +353,13 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
             AcceptedTerms,
             keyAlgorithm.Value,
             UsesHttpChallenge && PublicReachabilityConfirmed);
-        return await RunOperationAsync(
+        var succeeded = await RunOperationAsync(
             Text("certificates.operation.request"),
             ct => _client.RequestAsync(request, ct),
             onSuccess: async op => { if (op.CertificateId is { } id) await SelectCertificateAsync(id, ct: default); },
             ct: default);
+        if (!succeeded) EditorStatus = OperationText;
+        return succeeded;
     }
 
     /// <summary>Creates a locally-issued certificate without contacting an ACME provider.</summary>
@@ -364,7 +372,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
             .Where(domain => domain.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (parsed.Length == 0)
         {
-            return ReportEditorError(Status("certificates.validation.domains_required"));
+            return ReportEditorError(Status("certificates.validation.identifiers_required"));
         }
         if (SelectedKeyAlgorithm is not { } keyAlgorithm)
         {
@@ -375,10 +383,12 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
             return ReportEditorError(Status("certificates.validation.validity_days_invalid"));
         }
         var request = new CreateSelfSignedCertificateRequest(parsed, keyAlgorithm.Value, SelfSignedValidityDays);
-        return await RunOperationAsync(
+        var succeeded = await RunOperationAsync(
             Text("certificates.operation.create_self_signed"),
             ct => _client.CreateSelfSignedAsync(request, ct),
             onSuccess: async op => { if (op.CertificateId is { } id) await SelectCertificateAsync(id, ct: default); }, ct: default);
+        if (!succeeded) EditorStatus = OperationText;
+        return succeeded;
     }
 
     [RelayCommand(CanExecute = nameof(CanActOnSelected))]

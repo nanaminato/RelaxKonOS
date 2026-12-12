@@ -101,6 +101,89 @@ internal static class CertificateEditorChecks
         VerifyCancellationObservation(language);
         Console.WriteLine("Certificate editor checks passed.");
     }
+    private static void CheckEditorLayout(ISystemLanguage language)
+    {
+        foreach (var selfSigned in new[] { false, true })
+        {
+            var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
+            var stub = (CertificateEditorClient)(object)client;
+            var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language);
+            var manager = new WindowManagerService();
+            manager.Attach(new Canvas { Width = 1024, Height = 768 });
+            var owner = manager.Create(new WindowCreateOptions(new("test.layout"), "Owner", new TextBlock(),
+                new RelaxKonOS.Core.Primitives.Rect(0, 0, 800, 600)));
+            ModalDialog<bool>? handle = null;
+            var result = manager.ShowDialogAsync<bool>(owner, "Editor", dialog =>
+            {
+                handle = dialog;
+                return new Border();
+            });
+            UserControl editor = selfSigned
+                ? new SelfSignedCertificateDialogView(vm, handle!, DraftDialogGuard.Attach)
+                : new CertificateRequestDialogView(vm, handle!, DraftDialogGuard.Attach);
+            var window = new Window { Width = 320, Height = 300, Content = editor };
+            void Pump()
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+            }
+            try
+            {
+                window.Show();
+                Pump();
+                var domain = editor.FindControl<TextBox>("DomainInput")!;
+                var submit = editor.FindControl<Button>("SubmitButton")!;
+                var options = editor.FindControl<Grid>("Options")!;
+                var scroll = editor.FindControl<ScrollViewer>("FormScroll")!;
+                Check(domain.IsFocused && options.ColumnDefinitions.Count == 1 && scroll.Extent.Height > scroll.Viewport.Height,
+                    "Compact certificate editor starts at the domain field with stacked options.");
+                submit.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                Check(vm.HasEditorStatus && scroll.Bounds.Height > 80 &&
+                    submit.TranslatePoint(default, editor)!.Value.Y + submit.Bounds.Height <= 300,
+                    "Validation keeps the form and decision buttons reachable at 320 x 300.");
+                domain.Text = "app.example.test";
+                Pump();
+                Check(!vm.HasEditorStatus, "Correcting a missing domain clears the previous validation message.");
+                var output = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "certificates");
+                using (var compact = new RenderTargetBitmap(new PixelSize(320, 300)))
+                {
+                    compact.Render(window);
+                    compact.Save(Path.Combine(output, $"compact-{selfSigned}-{language.CurrentLanguage}.png"), PngBitmapEncoderOptions.Default);
+                }
+                window.Width = 600;
+                window.Height = 620;
+                Pump();
+                Check(options.ColumnDefinitions.Count == 2 && options.Bounds.Width <= 600,
+                    "Wide certificate editor restores side-by-side fields.");
+                if (!selfSigned)
+                {
+                    stub.Preflight.SetResult(new(true, true, false, [], ""));
+                    vm.PreflightCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                    Pump();
+                    var report = editor.FindControl<Border>("PreflightReport")!;
+                    Check(report.IsVisible && report.TranslatePoint(default, scroll)!.Value.Y < scroll.Bounds.Height,
+                        "The completed preflight is brought into the viewport.");
+                    vm.SelectedChallengeType = vm.ChallengeTypes.Single(item => item.Value == CertificateChallengeType.Dns01);
+                    Pump();
+                    Check(!editor.FindControl<CheckBox>("Reachability")!.IsVisible && !report.IsVisible,
+                        "DNS hides the HTTP confirmation and its previous report.");
+                }
+                using var bitmap = new RenderTargetBitmap(new PixelSize(600, 620));
+                bitmap.Render(window);
+                bitmap.Save(Path.Combine(output, $"editor-{selfSigned}-{language.CurrentLanguage}.png"), PngBitmapEncoderOptions.Default);
+            }
+            finally
+            {
+                window.Close();
+                handle!.Close(false);
+                PumpUntil(() => result.IsCompleted);
+                manager.Close(owner);
+            }
+        }
+    }
+
     private static void CheckPreflight(ISystemLanguage language)
     {
         var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
@@ -340,6 +423,7 @@ internal static class CertificateEditorChecks
         CheckList(language, target);
         CheckOverview(language, target);
         CheckRuns(language);
+        CheckEditorLayout(language);
         vm.SelectedCertificate = target;
         vm.DeleteCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(stub.Calls == 0, "Deletion requires a confirmation surface.");

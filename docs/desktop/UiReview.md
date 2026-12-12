@@ -538,8 +538,8 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-009 [CertificateManagerWorkspace](../../Applications/RelaxKonOS.App.Certificates/Views/CertificateManagerWorkspace.axaml) | ScrollViewer；TextBox；ContentControl；入口：CancelOperationCommand、NavigationButton_Click | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 已验证 320 到 1040 DIP 切换、列表复用、切页保留选中证书、到期条目跳转与键盘焦点。远程身份切换待验收 |
 | UI-010 [CertificateOverviewView](../../Applications/RelaxKonOS.App.Certificates/Views/CertificateOverviewView.axaml) | 入口：RequestCertificate_Click、CreateSelfSignedCertificate_Click、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证中英日窄窗概览、长域名、到期排序、排除吊销证书及定位到列表目标行。 |
 | UI-011 [CertificateRenewalRunsView](../../Applications/RelaxKonOS.App.Certificates/Views/CertificateRenewalRunsView.axaml) | DataGrid；入口：RefreshRenewalRunsCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 中英日 296 DIP 已验证时间倒序、可选取任务 ID、刷新保留目标、空结果、断网、拒绝读取及取消后忽略迟到响应。系统剪贴板待验收 |
-| UI-012 [CertificateRequestDialogView](../../Applications/RelaxKonOS.App.Certificates/Views/CertificateRequestDialogView.axaml) | ScrollViewer；TextBox；入口：PreflightCommand、Request_Click、Cancel_Click | 草稿关闭、提交门禁及页内校验已修复，独立保留停止操作 | 已验证放弃后还原表单、预检结果与域名绑定、切换验证类型时清除 HTTP 确认。窄窗和实际签发待验收 |
-| UI-013 [SelfSignedCertificateDialogView](../../Applications/RelaxKonOS.App.Certificates/Views/SelfSignedCertificateDialogView.axaml) | ScrollViewer；TextBox；入口：Create_Click、Cancel_Click | 草稿关闭、提交/有效期快照、正文滚动及页内校验已修复 | 已验证放弃还原域名、有效期和算法，失败可继续编辑。窄窗和真实创建待验收 |
+| UI-012 [CertificateRequestDialogView](../../Applications/RelaxKonOS.App.Certificates/Views/CertificateRequestDialogView.axaml) | ScrollViewer；TextBox；入口：PreflightCommand、Request_Click、Cancel_Click | 草稿关闭、提交门禁及页内校验已修复，独立保留停止操作 | 中英日 320×300 与 600×620 已验证焦点、字段换行、预检显示、切换域名及 DNS 清除旧确认、放弃还原与失败保留。真实签发待验收 |
+| UI-013 [SelfSignedCertificateDialogView](../../Applications/RelaxKonOS.App.Certificates/Views/SelfSignedCertificateDialogView.axaml) | ScrollViewer；TextBox；入口：Create_Click、Cancel_Click | 草稿关闭、提交/有效期快照、正文滚动及页内校验已修复 | 中英日 320×300 与 600×620 已验证焦点、字段换行、有效期快照、校验提示更新、放弃还原与失败保留。真实创建待验收 |
 
 ### CodeEditor
 

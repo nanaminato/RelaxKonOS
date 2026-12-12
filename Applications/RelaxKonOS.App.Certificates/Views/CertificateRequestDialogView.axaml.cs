@@ -16,6 +16,13 @@ public partial class CertificateRequestDialogView : UserControl
         _viewModel = viewModel;
         _dialog = dialog;
         InitializeComponent();
+        CertificateEditorLayout.Attach(this, DomainInput, Options, SecondOption);
+        PreflightMessage.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.TextProperty && viewModel.HasPreflightResult)
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => PreflightReport.BringIntoView(),
+                    Avalonia.Threading.DispatcherPriority.Loaded);
+        };
         DataContext = viewModel;
         viewModel.EditorStatus = default;
         var initial = (viewModel.Domains, viewModel.ContactEmail, viewModel.SelectedChallengeType,

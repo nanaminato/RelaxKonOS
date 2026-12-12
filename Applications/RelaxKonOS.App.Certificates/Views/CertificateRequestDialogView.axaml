@@ -4,61 +4,65 @@
              xmlns:certificateApp="clr-namespace:RelaxKonOS.App.Certificates"
              x:Class="RelaxKonOS.App.Certificates.Views.CertificateRequestDialogView"
              x:DataType="certificateApp:CertificateManagerViewModel" Classes="builtin-app">
-    <!-- The form scrolls independently, so the decision controls remain visible at the lower right. -->
-    <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="16">
-        <!-- Fixed description -> scrolling form -> fixed action row. The help text stays pinned while
-             the form below scrolls. -->
-        <TextBlock Grid.Row="0" Text="{loc:Loc certificates.request.help}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-
-        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" MinWidth="0" MinHeight="0">
-            <StackPanel Spacing="12" Margin="0,0,12,0" IsEnabled="{Binding CanEditCertificateDraft}">
+    <Grid Margin="16" RowDefinitions="*,Auto" RowSpacing="12">
+        <ScrollViewer x:Name="FormScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12" Margin="0,0,14,6" IsEnabled="{Binding CanEditCertificateDraft}">
+                <TextBlock Text="{loc:Loc certificates.request.help}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
                 <StackPanel Spacing="4">
                     <TextBlock Text="{loc:Loc certificates.request.domains}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBox Text="{Binding Domains, Mode=TwoWay}" PlaceholderText="{loc:Loc certificates.request.domains_hint}" />
+                    <TextBox x:Name="DomainInput" AutomationProperties.Name="{loc:Loc certificates.request.domains}" Text="{Binding Domains, Mode=TwoWay}" PlaceholderText="{loc:Loc certificates.request.domains_hint}" />
                 </StackPanel>
 
                 <StackPanel Spacing="4">
                     <TextBlock Text="{loc:Loc certificates.request.contact_email}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBox Text="{Binding ContactEmail, Mode=TwoWay}" PlaceholderText="{loc:Loc certificates.request.contact_email_hint}" />
+                    <TextBox AutomationProperties.Name="{loc:Loc certificates.request.contact_email}" Text="{Binding ContactEmail, Mode=TwoWay}" PlaceholderText="{loc:Loc certificates.request.contact_email_hint}" />
                 </StackPanel>
 
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                <Grid x:Name="Options" ColumnDefinitions="*,*" ColumnSpacing="12" RowSpacing="12">
                     <StackPanel Spacing="4">
                         <TextBlock Text="{loc:Loc certificates.request.challenge}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        <ComboBox ItemsSource="{Binding ChallengeTypes}"
+                        <ComboBox HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Loc certificates.request.challenge}" ItemsSource="{Binding ChallengeTypes}"
                                   DisplayMemberBinding="{ReflectionBinding Label}"
                                   SelectedItem="{Binding SelectedChallengeType, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Spacing="4">
+                    <StackPanel x:Name="SecondOption" Grid.Column="1" Spacing="4">
                         <TextBlock Text="{loc:Loc certificates.request.key_algorithm}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        <ComboBox ItemsSource="{Binding KeyAlgorithms}"
+                        <ComboBox HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Loc certificates.request.key_algorithm}" ItemsSource="{Binding KeyAlgorithms}"
                                   DisplayMemberBinding="{ReflectionBinding Label}"
                                   SelectedItem="{Binding SelectedKeyAlgorithm, Mode=TwoWay}" />
                     </StackPanel>
                 </Grid>
 
-                <StackPanel Spacing="6">
-                    <CheckBox Content="{loc:Loc certificates.request.accept_terms}" IsChecked="{Binding AcceptedTerms, Mode=TwoWay}" />
-                    <CheckBox IsVisible="{Binding UsesHttpChallenge}" Content="{loc:Loc certificates.request.confirm_reachability}" IsChecked="{Binding PublicReachabilityConfirmed, Mode=TwoWay}" />
-                </StackPanel>
-
-                <Border IsVisible="{Binding HasPreflightResult}" Background="{DynamicResource AccentMutedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
-                    <TextBlock Text="{Binding PreflightText}" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" />
+                <Button x:Name="PreflightButton" Content="{loc:Loc certificates.request.preflight}"
+                        Command="{Binding PreflightCommand}" HorizontalAlignment="Left" />
+                <Border x:Name="PreflightReport" IsVisible="{Binding HasPreflightResult}" Background="{DynamicResource AccentMutedBrush}"
+                        CornerRadius="6" Padding="12">
+                    <TextBlock x:Name="PreflightMessage" Text="{Binding PreflightText}" TextWrapping="Wrap" />
                 </Border>
-                <Border IsVisible="{Binding HasOperationActivity}" Background="{DynamicResource AccentMutedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
-                    <TextBlock Text="{Binding OperationText}" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" />
-                </Border>
+                <CheckBox x:Name="Reachability" IsVisible="{Binding UsesHttpChallenge}"
+                          IsChecked="{Binding PublicReachabilityConfirmed, Mode=TwoWay}">
+                    <TextBlock Text="{loc:Loc certificates.request.confirm_reachability}" TextWrapping="Wrap" />
+                </CheckBox>
+                <CheckBox IsChecked="{Binding AcceptedTerms, Mode=TwoWay}">
+                    <TextBlock Text="{loc:Loc certificates.request.accept_terms}" TextWrapping="Wrap" />
+                </CheckBox>
             </StackPanel>
         </ScrollViewer>
-
-        <StackPanel Grid.Row="2" Spacing="8">
-          <TextBlock x:Name="EditorValidationFeedback" Text="{Binding EditorStatus}" IsVisible="{Binding HasEditorStatus}" TextWrapping="Wrap" Classes="error" />
-          <WrapPanel HorizontalAlignment="Right">
-            <Button Content="{loc:Loc certificates.request.preflight}" Command="{Binding PreflightCommand}" HorizontalContentAlignment="Center" />
-            <Button Classes="primary" Content="{loc:Loc certificates.request.submit}" Click="Request_Click" HorizontalContentAlignment="Center" IsEnabled="{Binding CanEditCertificateDraft}" />
-            <Button x:Name="StopOperationButton" Content="{loc:Loc certificates.stop}" Command="{Binding CancelOperationCommand}" IsVisible="{Binding IsOperationRunning}" />
-            <Button Content="{loc:Loc certificates.cancel}" Click="Cancel_Click" HorizontalContentAlignment="Center" IsEnabled="{Binding CanEditCertificateDraft}" />
-          </WrapPanel>
+        <StackPanel Grid.Row="1" Spacing="8">
+            <ScrollViewer MaxHeight="64" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasEditorStatus}">
+                <TextBlock x:Name="EditorValidationFeedback" Text="{Binding EditorStatus}" IsVisible="{Binding HasEditorStatus}"
+                           TextWrapping="Wrap" Classes="error" />
+            </ScrollViewer>
+            <TextBlock Text="{Binding OperationText}" IsVisible="{Binding IsOperationRunning}"
+                       TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding OperationText}" />
+            <WrapPanel x:Name="Actions" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
+                <Button x:Name="SubmitButton" Classes="primary" Content="{loc:Loc certificates.request.submit}"
+                        Click="Request_Click" IsEnabled="{Binding CanEditCertificateDraft}" IsVisible="{Binding !IsOperationRunning}" />
+                <Button x:Name="StopOperationButton" Content="{loc:Loc certificates.stop}" Command="{Binding CancelOperationCommand}"
+                        IsVisible="{Binding IsOperationRunning}" />
+                <Button Content="{loc:Loc certificates.cancel}" Click="Cancel_Click" IsEnabled="{Binding CanEditCertificateDraft}"
+                        IsVisible="{Binding !IsOperationRunning}" />
+            </WrapPanel>
         </StackPanel>
     </Grid>
 </UserControl>
