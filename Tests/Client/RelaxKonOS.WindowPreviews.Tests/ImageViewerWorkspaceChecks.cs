@@ -206,12 +206,29 @@ internal static class ImageViewerWorkspaceChecks
                 "Image controls were enabled without an image.");
             Check(!denied.HasImage && denied.StatusText == "请在设置中允许此应用读取服务器文件。", "The pilot did not explain the denied capability in the workspace language.");
             Check(denied.NeedsPermission && denied.PermissionsText == "应用权限", "No permission recovery action.");
-            denied.ShowPermissionsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-            Check(fixture.SettingsVisits == 1 && !denied.HasImage, "Settings action did not isolate the permission request.");
+            void OpenPermissions() => denied.ShowPermissionsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            fixture.SettingsResult = Task.FromException(new InvalidOperationException());
+            OpenPermissions();
+            Check(denied.NeedsPermission && denied.StatusText == "无法打开权限设置。", "Settings failure must keep the retry action.");
+            fixture.SettingsResult = Task.FromCanceled(new CancellationToken(true));
+            OpenPermissions();
+            Check(denied.NeedsPermission && denied.StatusText == "无法打开权限设置。", "Cancelling settings lost the retry action.");
+            fixture.SettingsResult = Task.CompletedTask;
+            OpenPermissions();
+            Check(fixture.SettingsVisits == 3 && !denied.HasImage && denied.NeedsPermission
+                && denied.StatusText == "请在设置中允许此应用读取服务器文件。", "Retry should clear the settings error without assuming a grant.");
+            var pendingSettings = new TaskCompletionSource();
+            fixture.SettingsResult = pendingSettings.Task;
+            var openingSettings = denied.ShowPermissionsCommand.ExecuteAsync(null);
             fixture.ReadPermission = AppPermissionStatus.Granted;
             fixture.PickResult = new(AppCapabilityResult.Succeeded, "/test/retry.svg");
             denied.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(denied.HasImage && !denied.NeedsPermission && fixture.ReadPath == "/test/retry.svg", "Retry after grant failed.");
+            var openedStatus = denied.StatusText;
+            pendingSettings.SetException(new InvalidOperationException());
+            openingSettings.GetAwaiter().GetResult();
+            Check(!denied.NeedsPermission && denied.StatusText == openedStatus, "Late settings failure replaced the new image status.");
+            Console.WriteLine("PASS IMAGE VIEWER: settings retry, cancellation and stale failure.");
             Console.WriteLine("PASS IMAGE VIEWER: picker, cancellation, permission recovery, fit and manual zoom.");
             Console.WriteLine("PASS IMAGE VIEWER: official identity, shared SVG view and icon, shortcuts, live localization and SDK file permissions.");
         }
@@ -338,11 +355,12 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
         ReadPermission = AppPermissionStatus.Granted;
         return Task.FromResult(ReadPermission);
     }
+    public Task SettingsResult { get; set; } = Task.CompletedTask;
     public int SettingsVisits { get; private set; }
     public Task OpenSettingsAsync()
     {
         SettingsVisits++;
-        return Task.CompletedTask;
+        return SettingsResult;
     }
 
     public IExternalAppWindowHandle ShowWindow(string title, Control content, Rect? bounds = null, string? iconGlyph = null,

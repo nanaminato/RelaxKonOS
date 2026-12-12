@@ -17,6 +17,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private readonly bool _isSshSession;
     private readonly Func<string, string?, string?>? _title;
     private CancellationTokenSource? _loadCts;
+    private int _statusVersion;
     private string _statusKey = "image_viewer.status.open_hint";
     private bool _disposed;
     private bool _expired;
@@ -52,19 +53,27 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         : Path.GetExtension(CurrentPath).TrimStart('.').ToUpperInvariant();
     public string SessionText => _isSshSession ? Text("image_viewer.session.ssh") : Text("image_viewer.session.server");
     public string PermissionsText => Text("image_viewer.permissions");
-    public bool NeedsPermission => _statusKey == "image_viewer.status.permission_denied" && OpenPermissionsAsync is not null;
+    public bool NeedsPermission => OpenPermissionsAsync is not null &&
+        _statusKey is "image_viewer.status.permission_denied" or "image_viewer.status.settings_failed";
     internal Func<Task>? OpenPermissionsAsync { get; set; }
 
     [RelayCommand]
     private async Task ShowPermissionsAsync()
     {
-        if (_disposed || !NeedsPermission) return;
-        try { await OpenPermissionsAsync!(); }
-        catch (OperationCanceledException) { }
+        if (!CanReadFiles || !NeedsPermission) return;
+        var version = _statusVersion;
+        try
+        {
+            await OpenPermissionsAsync!();
+        }
+        catch (OperationCanceledException) { return; }
         catch (Exception)
         {
-            if (CanReadFiles) SetStatus("image_viewer.status.settings_failed");
+            if (CanReadFiles && version == _statusVersion) SetStatus("image_viewer.status.settings_failed");
+            return;
         }
+        // Opening Settings does not confirm a grant. Only the next read can do that.
+        if (CanReadFiles && version == _statusVersion) SetStatus("image_viewer.status.permission_denied");
     }
 
     public string OpenText => Text("image_viewer.open");
@@ -299,6 +308,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
 
     private void SetStatus(string key)
     {
+        _statusVersion++;
         _statusKey = key;
         OnPropertyChanged(nameof(NeedsPermission));
         OnPropertyChanged(nameof(StatusText));
