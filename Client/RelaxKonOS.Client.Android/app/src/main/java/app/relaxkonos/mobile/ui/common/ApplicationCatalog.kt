@@ -27,8 +27,6 @@ import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -124,13 +122,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 keyboardActions = KeyboardActions(onSearch = { focusFirstResult() }),
                 label = { Text(stringResource(R.string.manage_search_applications)) },
                 leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
-                trailingIcon = if (query.isEmpty()) null else {
-                    {
-                        IconButton(onClick = ::clearSearch, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.catalog_clear_search))
-                        }
-                    }
-                },
+                trailingIcon = searchClearIcon(query, onClear = ::clearSearch),
                 shape = MaterialTheme.shapes.large,
             )
             val body = if (short) Modifier else Modifier.weight(1f).verticalScroll(scroll)

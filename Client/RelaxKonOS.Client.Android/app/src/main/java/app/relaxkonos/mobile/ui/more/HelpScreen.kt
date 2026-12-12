@@ -104,11 +104,7 @@ internal fun HelpContent(
                         scroll.scrollTo(if (noMatches) fieldTop else resultTop)
                     }
                 }),
-                trailingIcon = {
-                    if (query.isNotEmpty()) TextButton(onClick = ::clearSearch) {
-                        Text(stringResource(R.string.catalog_clear_search))
-                    }
-                },
+                trailingIcon = searchClearIcon(query, onClear = ::clearSearch),
             )
             val results = if (short) Modifier else Modifier.weight(1f).verticalScroll(scroll)
             Column(results.onPlaced { resultTop = it.positionInParent().y.toInt() }.padding(bottom = Spacing.lg),

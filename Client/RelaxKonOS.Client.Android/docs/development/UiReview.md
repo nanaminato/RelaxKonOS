@@ -122,6 +122,8 @@ xterm 查找（2026-12-13）：原生文本的匹配位置无法定位 WebView �
 
 `emulator-5580` 上 `HomeFeedbackFlowTest` 和 `ApplicationCatalogTest` 共 18 项通过。首页使用 360 × 320 dp、两倍字体，打开 Docker 入口后返回，图标顶部坐标与离开前相差不超过 2 px，模拟 CPU 读数从 12.5% 更新至 50%。切换主导航后保留位置，首页可见时同账号重新登录回到页首。使用生产首页内容、导航器与状态保存逻辑，登录和指标使用模拟网关，未加载 Docker 业务页面。
 
+应用目录、文件筛选、帮助和时区列表共用 48 dp 清除图标，保留各页面的禁用状态和清空行为。英文模拟器 `emulator-5580` 上 `ApplicationCatalogTest`、`RemotePathResultsTest`、`FilesNavigationTest`、`HelpScreenTest`、`SettingsGroupsTest` 共 40 项通过，另有 `SshBundlePickerTest` 5 项通过。文件、路径和帮助用例按本地化无障碍名称操作图标。未连接真实 SSH 服务器。
+
 应用目录搜索框仅在有输入时显示带本地化名称的清除图标。英文模拟器 `emulator-5580` 的首页及目录 19 项测试通过。360 × 640 dp 深色高对比、两倍字体下验证空查询标签单行、清除按钮至少 48 × 48 dp、清空后焦点保留。已检查输入 Dock 时的截图。
 
 首页与目录的应用网格按同行最高入口统一点击区域，按压反馈沿圆角裁切。模拟器 `emulator-5580` 上 19 项首页及目录测试通过。280 dp 宽度下验证日文长标题与 Terminal 同行等高，点击 Terminal 底部只触发该入口一次。两倍字体下验证自动分行、日文标题无溢出。已检查深色大字截图。

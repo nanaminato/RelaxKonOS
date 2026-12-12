@@ -1,6 +1,15 @@
 package app.relaxkonos.mobile.ui.common
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.relaxkonos.mobile.R
 import androidx.compose.ui.input.key.*
 
 internal fun Modifier.searchShortcuts(query: String, focus: () -> Unit, clear: () -> Unit): Modifier =
@@ -19,3 +28,12 @@ internal fun Modifier.searchShortcuts(query: String, focus: () -> Unit, clear: (
             else -> false
         }
     }
+
+internal fun searchClearIcon(query: String, enabled: Boolean = true, onClear: () -> Unit): (@Composable () -> Unit)? {
+    if (query.isEmpty()) return null
+    return {
+        IconButton(onClick = onClear, enabled = enabled, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.catalog_clear_search))
+        }
+    }
+}

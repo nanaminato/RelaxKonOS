@@ -284,7 +284,7 @@ class FilesNavigationTest {
         field.performImeAction()
         rule.onNodeWithText("file-0").assertIsDisplayed()
         entries.performScrollToIndex(20)
-        rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).performClick()
+        rule.onNodeWithContentDescription(context.getString(R.string.catalog_clear_search)).performClick()
         field.assertIsFocused()
         rule.runOnIdle { assertEquals("", query.value) }
         rule.onNodeWithText("file-40").assertIsDisplayed()

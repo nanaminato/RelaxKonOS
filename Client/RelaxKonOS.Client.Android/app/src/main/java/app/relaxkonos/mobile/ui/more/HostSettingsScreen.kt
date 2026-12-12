@@ -285,13 +285,9 @@ internal fun HostTimeZonePicker(zones: List<String>, hostZone: String, deviceZon
                         singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth().focusRequester(field),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                        trailingIcon = {
-                            if (query.isNotEmpty()) IconButton(enabled = enabled, onClick = {
-                                query = ""
-                                field.requestFocus()
-                            }) {
-                                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.catalog_clear_search))
-                            }
+                        trailingIcon = searchClearIcon(query, enabled) {
+                            query = ""
+                            field.requestFocus()
                         }
                     )
                     val directory = rememberLazyListState()

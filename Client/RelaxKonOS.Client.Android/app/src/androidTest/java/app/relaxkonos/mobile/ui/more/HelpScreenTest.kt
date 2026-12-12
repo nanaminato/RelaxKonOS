@@ -105,7 +105,7 @@ class HelpScreenTest {
         search.performImeAction()
         rule.onNodeWithText(label(R.string.help_connect_title)).assertIsDisplayed()
         guides.assertDoesNotExist()
-        rule.onNodeWithText(label(R.string.catalog_clear_search)).performClick()
+        rule.onNodeWithContentDescription(label(R.string.catalog_clear_search)).performClick()
         search.assertIsFocused()
         guides.assertIsDisplayed()
     }
