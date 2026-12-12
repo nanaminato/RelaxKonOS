@@ -1117,6 +1117,40 @@ internal static class OfficialRoappChecks
                             var collection = view.FindControl<Border>("SidebarPanel")!;
                             void ExecuteBrowserCommand(string command) =>
                                 ((System.Windows.Input.ICommand)model.GetType().GetProperty(command)!.GetValue(model)!).Execute(null);
+                            bool PressBrowserKey(Avalonia.Input.Key key, bool shift = false)
+                            {
+                                var modifiers = Avalonia.Input.KeyModifiers.Control;
+                                if (shift) modifiers |= Avalonia.Input.KeyModifiers.Shift;
+                                var down = new Avalonia.Input.KeyEventArgs
+                                {
+                                    RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+                                    Key = key, KeyModifiers = modifiers
+                                };
+                                browserWindow.View.RaiseEvent(down);
+                                browserWindow.View.RaiseEvent(new Avalonia.Input.KeyEventArgs
+                                {
+                                    RoutedEvent = Avalonia.Input.InputElement.KeyUpEvent,
+                                    Key = key, KeyModifiers = modifiers
+                                });
+                                return down.Handled;
+                            }
+
+                            var address = model.GetType().GetProperty("AddressText")!;
+                            address.SetValue(model, "pending page");
+                            Check(PressBrowserKey(Avalonia.Input.Key.T) && !surface.IsVisible,
+                                "Ctrl+T hides the existing native page.");
+                            address.SetValue(model, "second draft");
+                            Check(PressBrowserKey(Avalonia.Input.Key.T), "Ctrl+T opens a third tab.");
+                            Check(PressBrowserKey(Avalonia.Input.Key.Tab) && ReachedDestination()
+                                && surface.IsEffectivelyVisible && Equals(address.GetValue(model), "pending page"),
+                                "Ctrl+Tab wraps to the loaded page and restores its draft.");
+                            Check(PressBrowserKey(Avalonia.Input.Key.Tab, shift: true) && !surface.IsVisible
+                                && Equals(address.GetValue(model), ""), "Ctrl+Shift+Tab wraps to the blank third tab.");
+                            Check(PressBrowserKey(Avalonia.Input.Key.W) && Equals(address.GetValue(model), "second draft"),
+                                "Closing the blank tab restores the adjacent draft.");
+                            Check(PressBrowserKey(Avalonia.Input.Key.W) && surface.IsEffectivelyVisible && ReachedDestination(),
+                                "Closing the second tab restores the original native surface.");
+                            Console.WriteLine("Installed Browser handled routed tab shortcuts and restored the original WebView.");
                             host.Width = 420;
                             ExecuteBrowserCommand("SwitchToHistoryCommand");
                             for (var attempt = 0; attempt < 50 && (surface.IsVisible || collection.Bounds.Width < 350); attempt++)
