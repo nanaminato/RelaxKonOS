@@ -125,16 +125,50 @@ try
         if (selected != null || model.FileName != "old.mp4" || !picker.NeedsPermission)
             throw new Exception("Cancelling the playback picker changed the selection");
         var retry = view.FindControl<Button>("RetryVideo")!;
-        if (!retry.IsEffectivelyVisible || !retry.IsEffectivelyEnabled || retry.TranslatePoint(default, window)!.Value.X < 0)
-            throw new Exception("Retry is not reachable after permission denial");
+        var permissions = view.FindControl<Button>("VideoPermissions")!;
+        var name = view.FindControl<TextBlock>("VideoName")!;
+        var timeline = view.FindControl<Slider>("Timeline")!;
+        void CheckBounds(Control control)
+        {
+            var origin = control.TranslatePoint(default, window)!.Value;
+            if (!control.IsEffectivelyVisible || control.Bounds.Width <= 0 || control.Bounds.Height <= 0 ||
+                origin.X < 0 || origin.Y < 0 || origin.X + control.Bounds.Width > window.ClientSize.Width ||
+                origin.Y + control.Bounds.Height > window.ClientSize.Height)
+                throw new Exception($"Clipped {control.Name} at {origin} {control.Bounds}");
+        }
+        foreach (var culture in new[] { "zh-CN", "ja-JP", "en-US" })
+        {
+            language.Change(culture);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            foreach (var control in new Control[] { open, name, permissions, retry }) CheckBounds(control);
+            if (name.Bounds.Width < 110 || timeline.IsEffectivelyVisible || !permissions.Focus() || !retry.Focus() ||
+                !Equals(retry.Content, model.RetryText) || !Equals(permissions.Content, picker.SettingsText))
+                throw new Exception($"Compact permission actions failed in {culture}, name width {name.Bounds.Width}");
+        }
+        Console.WriteLine("PASS three-language compact permission layout and keyboard focus");
         var pendingRetry = new TaskCompletionSource<ExternalMediaLeaseResult>();
         denied.Response = pendingRetry.Task;
-        var attempt = model.RetryCommand.ExecuteAsync(null);
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+        Dispatcher.UIThread.RunJobs();
+        var attempt = model.RetryCommand.ExecutionTask ?? throw new Exception("Enter did not retry");
         if (picker.NeedsPermission || model.CanRetry || model.RetryCommand.CanExecute(null) || denied.Requests != 2 ||
             denied.LastPath != "/videos/old.mp4" || selected != null) throw new Exception("Retry did not isolate the current file");
         pendingRetry.SetResult(new ExternalMediaLeaseResult(AppCapabilityResult.Unavailable, null, "private diagnostic"));
+        var retryDeadline = Environment.TickCount64 + 3000;
+        while (!attempt.IsCompleted && Environment.TickCount64 < retryDeadline)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+        if (!attempt.IsCompleted) throw new TimeoutException("Keyboard retry did not finish");
         await attempt;
         if (!model.CanRetry || model.StatusText.Contains("private diagnostic")) throw new Exception("Retry did not recover safely");
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        CheckBounds(retry);
+        if (permissions.IsEffectivelyVisible || timeline.IsEffectivelyVisible) throw new Exception("Unavailable video shows unrelated controls");
         nextFile = new(AppCapabilityResult.Succeeded, "/videos/next.mp4");
         window.UpdateLayout();
         var point = open.TranslatePoint(new Point(open.Bounds.Width / 2, open.Bounds.Height / 2), window)!.Value;
@@ -201,7 +235,7 @@ try
             Press(Key.P, RawInputModifiers.Control);
             Expect("Paused", "Play");
             var slider = view.FindControl<Slider>("Timeline")!;
-            if (!slider.IsEnabled || slider.Maximum != 12 || model.DurationText != "0:12")
+            if (!slider.IsEffectivelyVisible || !slider.IsEnabled || slider.Maximum != 12 || model.DurationText != "0:12")
                 throw new Exception($"Unexpected timeline: {slider.IsEnabled} {slider.Maximum} {model.DurationText}");
             slider.SetCurrentValue(Slider.ValueProperty, 1.25d);
             Dispatcher.UIThread.RunJobs();
