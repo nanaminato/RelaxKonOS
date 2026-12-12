@@ -1,6 +1,8 @@
 {
   "Culture": "en-US",
   "Strings": {
+    "ssh_files.target_changed": "The connection or folder changed. Reopen the destination folder.",
+    "ssh_files.create": "Create",
     "application.relaxkonos.ssh-files.display_name": "SSH files",
     "common.back": "Back",
     "common.cancel": "Cancel",

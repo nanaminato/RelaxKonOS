@@ -1,6 +1,8 @@
 {
   "Culture": "zh-CN",
   "Strings": {
+    "ssh_files.target_changed": "连接或目录已更改，请重新打开目标目录。",
+    "ssh_files.create": "创建",
     "application.relaxkonos.ssh-files.display_name": "SSH 文件浏览器",
     "common.back": "后退",
     "common.cancel": "取消",

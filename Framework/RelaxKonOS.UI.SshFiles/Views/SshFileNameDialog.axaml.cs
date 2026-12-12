@@ -9,28 +9,83 @@ internal partial class SshFileNameDialog : Window
 {
     public SshLabels Labels { get; }
 
-    public SshFileNameDialog(string title, string initial, ISystemLanguage language)
+    private readonly Func<string, Task<bool>> _create;
+    private bool _saving;
+
+    public SshFileNameDialog(string directory, ISystemLanguage language, Func<string, Task<bool>> create)
     {
+        _create = create;
         Labels = new SshLabels(language);
         InitializeComponent();
-        Title = title;
-        NameEditor.Text = initial;
-        Opened += (_, _) => { NameEditor.Focus(); NameEditor.SelectAll(); };
+        Title = Labels.Get("ssh_files.new_folder");
+        DirectoryText.Text = directory;
+        ToolTip.SetTip(DirectoryText, directory);
+        NameEditor.TextChanged += (_, _) =>
+        {
+            ErrorText.IsVisible = false;
+            CreateButton.IsEnabled = !_saving && !string.IsNullOrWhiteSpace(NameEditor.Text);
+        };
+        Opened += (_, _) => NameEditor.Focus();
+        Closing += (_, e) =>
+        {
+            if (_saving && e.CloseReason == WindowCloseReason.WindowClosing) e.Cancel = true;
+        };
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            if (!_saving) Close(null);
+        }, RoutingStrategies.Tunnel);
     }
 
-    private void Save_Click(object? sender, RoutedEventArgs e) => Close(NameEditor.Text);
-    private void Cancel_Click(object? sender, RoutedEventArgs e) => Close(null);
-
-    private void NameEditor_KeyDown(object? sender, KeyEventArgs e)
+    private async void Save_Click(object? sender, RoutedEventArgs e) => await SaveAsync();
+    private void Cancel_Click(object? sender, RoutedEventArgs e)
     {
-        switch (e.Key)
+        if (!_saving) Close(null);
+    }
+
+    private async void NameEditor_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        await SaveAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        var name = NameEditor.Text;
+        if (_saving || string.IsNullOrWhiteSpace(name)) return;
+        if (!SshFileBrowserView.ValidName(name))
         {
-            case Key.Enter:
-                e.Handled = true; Close(NameEditor.Text);
-                break;
-            case Key.Escape:
-                e.Handled = true; Close(null);
-                break;
+            ShowError(Labels.Get("explorer.status.file_name_invalid"));
+            return;
         }
+
+        _saving = true;
+        ErrorText.IsVisible = false;
+        CreateButton.IsEnabled = CancelButton.IsEnabled = NameEditor.IsEnabled = false;
+        string? error = null;
+        try
+        {
+            if (!await _create(name)) error = Labels.Get("ssh_files.exists");
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { _saving = false; }
+        if (!IsVisible) return;
+        if (error is null)
+        {
+            Close(name);
+            return;
+        }
+        CreateButton.IsEnabled = CancelButton.IsEnabled = NameEditor.IsEnabled = true;
+        ShowError(error);
+    }
+
+    private void ShowError(string message)
+    {
+        ErrorText.Text = message;
+        ErrorText.IsVisible = true;
+        NameEditor.Focus();
+        NameEditor.SelectAll();
     }
 }

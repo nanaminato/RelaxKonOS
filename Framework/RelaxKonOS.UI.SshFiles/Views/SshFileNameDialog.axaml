@@ -2,12 +2,22 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:RelaxKonOS.UI.SshFiles.Views"
         x:Class="RelaxKonOS.UI.SshFiles.Views.SshFileNameDialog"
-        Width="390" Height="145" WindowStartupLocation="CenterOwner">
-    <StackPanel Margin="12" Spacing="12">
-        <TextBox x:Name="NameEditor" KeyDown="NameEditor_KeyDown" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Content="{views:Loc ssh_files.cancel}" Click="Cancel_Click" />
-            <Button Content="{views:Loc ssh_files.ok}" Click="Save_Click" />
-        </StackPanel>
-    </StackPanel>
+        Width="420" Height="240" MinWidth="280" MinHeight="190" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource AppBackgroundBrush}" Classes="builtin-app">
+    <Grid RowDefinitions="*,Auto">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="16" Spacing="8">
+                <TextBlock x:Name="DirectoryText" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock Text="{views:Loc ssh_files.name}" FontWeight="SemiBold"/>
+                <TextBox x:Name="NameEditor" AutomationProperties.Name="{views:Loc ssh_files.name}" KeyDown="NameEditor_KeyDown"/>
+                <TextBlock x:Name="ErrorText" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" IsVisible="False"/>
+            </StackPanel>
+        </ScrollViewer>
+        <Border Grid.Row="1" Background="{DynamicResource SurfaceSunkenBrush}" Padding="16,12">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button x:Name="CreateButton" Classes="primary" Content="{views:Loc ssh_files.create}" Click="Save_Click" IsEnabled="False"/>
+                <Button x:Name="CancelButton" Content="{views:Loc ssh_files.cancel}" Click="Cancel_Click"/>
+            </StackPanel>
+        </Border>
+    </Grid>
 </Window>

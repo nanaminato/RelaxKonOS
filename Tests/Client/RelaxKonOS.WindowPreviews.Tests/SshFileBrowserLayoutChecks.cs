@@ -358,6 +358,45 @@ internal static class SshFileBrowserLayoutChecks
             frame.Render(dialog);
             frame.Save(Path.Combine(directory, $"{name}-{language}-{(dark ? "dark" : "light")}.png"), PngBitmapEncoderOptions.Default);
         }
+        var calls = 0;
+        var pending = new TaskCompletionSource<bool>();
+        var create = new SshFileNameDialog(path, labels, _ =>
+        {
+            calls++;
+            return calls == 1 ? pending.Task : Task.FromResult(true);
+        }) { Width = 320, Height = 260 };
+        var created = create.ShowDialog<string?>(host);
+        Pump();
+        var input = create.FindControl<TextBox>("NameEditor")!;
+        var submit = create.FindControl<Button>("CreateButton")!;
+        var error = create.FindControl<TextBlock>("ErrorText")!;
+        void Enter()
+        {
+            input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Pump();
+        }
+        Check(input.IsFocused && !submit.IsEnabled, "A blank folder name is not submittable.");
+        input.Text = "../wrong";
+        Pump();
+        Enter();
+        Check(calls == 0 && error.IsVisible && !created.IsCompleted, "A path cannot be submitted as a folder name.");
+        input.Text = "documents";
+        Pump();
+        Enter();
+        Enter();
+        create.Close();
+        Pump();
+        Check(calls == 1 && !input.IsEnabled && !submit.IsEnabled && !created.IsCompleted, "Pending creation blocks repeat submits and title-bar closure.");
+        pending.SetResult(false);
+        Pump();
+        Check(error.IsVisible && error.Text == create.Labels.Get("ssh_files.exists") && input.Text == "documents" && input.IsFocused,
+            "A duplicate folder retains the draft and restores focus.");
+        Capture(create, "create");
+        input.Text = "documents 2";
+        Pump();
+        Enter();
+        Check(created.IsCompletedSuccessfully && created.Result == "documents 2" && calls == 2, "Correcting the name completes exactly one retry.");
+
         var removal = new SshFileDeleteDialog(entries, labels) { Width = 320, Height = 260 };
         var result = removal.ShowDialog<bool>(host);
         Capture(removal, "delete");

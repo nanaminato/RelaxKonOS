@@ -1,6 +1,8 @@
 {
   "Culture": "ja-JP",
   "Strings": {
+    "ssh_files.target_changed": "接続またはフォルダーが変更されました。対象フォルダーを開き直してください。",
+    "ssh_files.create": "作成",
     "application.relaxkonos.ssh-files.display_name": "SSH ファイル",
     "common.back": "戻る",
     "common.cancel": "キャンセル",

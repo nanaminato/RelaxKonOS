@@ -25,23 +25,37 @@ internal partial class SshFileBrowserView
         await new SshFilePropertiesDialog(entry, _language).ShowDialog(owner);
     }
 
-    private async Task<string?> PromptAsync(string title, string initial = "")
-    {
-        if (TopLevel.GetTopLevel(this) is not Window owner) return null;
-        return await new SshFileNameDialog(title, initial, _language).ShowDialog<string?>(owner);
-    }
-
     private async Task CreateDirectoryAsync()
     {
-        if (_busy || IsPackagePicker || _session.Connection is not { } endpoint) return;
+        if (_busy || IsPackagePicker || _session.Connection is not { } endpoint ||
+            TopLevel.GetTopLevel(this) is not Window owner) return;
         var directory = _path;
-        var name = await PromptAsync(T("ssh_files.new_folder", "New folder"));
-        if (!ValidName(name) || !ReferenceEquals(endpoint, _session.Connection)) return;
-        await ChangeAsync(async () =>
+        var tab = ActiveTab;
+        bool Current() => ReferenceEquals(endpoint, _session.Connection) && ReferenceEquals(tab, ActiveTab)
+            && directory == _path && ReferenceEquals(TopLevel.GetTopLevel(this), owner);
+
+        var dialog = new SshFileNameDialog(directory, _language, async name =>
         {
-            if (!await _session.CreateDirectoryAsync(endpoint, Child(directory, name!)))
-                throw new IOException(T("ssh_files.exists", "Destination already exists"));
+            if (_busy || !Current()) throw new InvalidOperationException(T("ssh_files.target_changed", "Reopen the folder and try again."));
+            _busy = true;
+            UpdateControls();
+            try
+            {
+                var created = await _session.CreateDirectoryAsync(endpoint, Child(directory, name));
+                if (created)
+                {
+                    _listingGeneration++;
+                    _listingCache.Clear();
+                }
+                return created;
+            }
+            finally { _busy = false; UpdateControls(); }
         });
+        var createdName = await dialog.ShowDialog<string?>(owner);
+        if (createdName is null || !Current()) return;
+        await RefreshAsync();
+        if (Current() && _entries.FirstOrDefault(item => item.Path == Child(directory, createdName)) is { } createdEntry)
+            EntriesGrid.SelectedItem = createdEntry;
     }
 
     private Task RenameAsync()
@@ -132,7 +146,7 @@ internal partial class SshFileBrowserView
         else Dispatcher.UIThread.Post(() => FindRenameEditor(entry)?.Focus());
     }
 
-    private static bool ValidName(string? name) => !string.IsNullOrWhiteSpace(name)
+    internal static bool ValidName(string? name) => !string.IsNullOrWhiteSpace(name)
         && name == name.Trim() && name is not ("." or "..") && !name.Contains('/') && !name.Contains('\\') && !name.Contains('\0');
 
     private async Task DeleteAsync()
