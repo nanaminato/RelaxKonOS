@@ -53,13 +53,18 @@ internal static class TopLevelWindowCloseGuardChecks
             Check(manager.Windows.Count == 2 && AnyConfirmation(manager),
                 "Pending state opens one discard confirmation.");
 
+            Check(Confirmation(manager).Message.Contains(window.Title, StringComparison.Ordinal),
+                "The discard prompt identifies the window.");
             Confirmation(manager).NoCommand.Execute(null);
             PumpUntil(() => manager.Windows.Count == 1);
             Check(manager.Windows.Contains(window), "Declining the confirmation keeps the window open.");
 
+            window.Title = "Renamed draft";
             manager.Close(window);
             PumpUntil(() => AnyConfirmation(manager));
             Check(manager.Windows.Count == 2, "A later close gesture asks again.");
+            Check(Confirmation(manager).Message.Contains(window.Title, StringComparison.Ordinal),
+                "A later close uses the current title.");
             Confirmation(manager).YesCommand.Execute(null);
             PumpUntil(() => manager.Windows.Count == 0);
             Check(!manager.Windows.Contains(window), "Accepting the confirmation discards and closes the window.");

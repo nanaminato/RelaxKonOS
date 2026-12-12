@@ -18,15 +18,17 @@ public static class DraftWindowCloseGuard
     public static void Attach(IExternalAppWindowHandle owner, Func<bool> isBusy, Func<bool> hasChanges)
         => Attach(owner.Window, isBusy, hasChanges, () => owner.ConfirmAsync(
             LocalizedText.Get("common.discard_title"),
-            LocalizedText.Get("common.discard_message"),
+            DraftDialogGuard.Message(owner.Window),
             LocalizedText.Get("common.discard")));
 
     /// <summary>Guards a window whose unsaved state is changes to be discarded.</summary>
     public static void Attach(IWindowManager manager, ManagedWindow window, Func<bool> isBusy, Func<bool> hasChanges)
-        => Attach(manager, window, isBusy, hasChanges,
-            LocalizedText.Get("common.discard_title"),
-            LocalizedText.Get("common.discard_message"),
-            LocalizedText.Get("common.discard"));
+        => Attach(window, isBusy, hasChanges, () => manager.ShowDialogAsync<bool>(window,
+            LocalizedText.Get("common.discard_title"), confirmation => new ConfirmDialogView
+            {
+                DataContext = new ConfirmDialogViewModel(DraftDialogGuard.Message(window),
+                    result => confirmation.Close(result), LocalizedText.Get("common.discard"))
+            }, DraftDialogGuard.PromptSize));
 
     /// <summary>
     /// Guards a window where closing loses state that is not "changes to discard" — for example a

@@ -5,6 +5,7 @@
     "Strings": {
         "common.editor_draft_hint": "Closing keeps the local draft. Only Save, Apply or a confirmed action submits changes to the server.",
         "common.discard_title": "Discard changes?",
+        "common.discard_target": "Unsaved changes in “{0}” will be lost.",
         "common.discard_message": "Discard unsaved changes and close this editor?",
         "common.discard": "Discard",
         "common.apply": "Apply",
