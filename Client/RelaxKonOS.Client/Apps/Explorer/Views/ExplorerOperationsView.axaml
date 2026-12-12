@@ -171,7 +171,7 @@
                                         <TextBlock Text="{Binding CompactProgress}" Classes="compact-progress"
                                                    IsVisible="{Binding Compact}" VerticalAlignment="Center" Margin="0,1,2,0" />
                                         <Button Classes="operation-close" Command="{Binding CancelCommand}"
-                                                IsVisible="{Binding CanCancel}" ToolTip.Tip="{loc:Loc common.cancel}"
+                                                IsEnabled="{Binding !IsActing}" IsVisible="{Binding CanCancel}" ToolTip.Tip="{loc:Loc common.cancel}"
                                                 AutomationProperties.Name="{loc:Loc common.cancel}">
                                             <Path Data="M0,0 L9,9 M9,0 L0,9" Stroke="{Binding $parent[Button].Foreground}"
                                                   StrokeThickness="1" StrokeLineCap="Round" />
@@ -217,7 +217,7 @@
                                 </StackPanel>
 
                                 <!-- A conflict replaces the details instead of pushing them down. -->
-                                <Border IsVisible="{Binding HasIssue}" Background="{DynamicResource WarningMutedBrush}"
+                                <Border IsEnabled="{Binding !IsActing}" IsVisible="{Binding HasIssue}" Background="{DynamicResource WarningMutedBrush}"
                                         CornerRadius="6" Padding="12,10">
                                     <StackPanel Spacing="8">
                                         <TextBlock Text="{Binding IssueTitle}" FontSize="13" FontWeight="SemiBold"
@@ -226,8 +226,10 @@
                                                    IsVisible="{Binding HasIssueRoute}" ToolTip.Tip="{Binding IssueRoute}" />
                                         <TextBlock Text="{Binding IssueMessage}" Classes="operation-metric" TextWrapping="Wrap"
                                                    IsVisible="{Binding HasIssueMessage}" />
-                                        <CheckBox Content="{loc:Loc explorer.operations.apply_all}" IsChecked="{Binding ApplyToAll}"
-                                                  IsVisible="{Binding CanApplyToAll}" FontSize="12" MinHeight="24" />
+                                        <CheckBox IsChecked="{Binding ApplyToAll}"
+                                                  IsVisible="{Binding CanApplyToAll}" FontSize="12" MinHeight="24">
+                                            <TextBlock Text="{loc:Loc explorer.operations.apply_all}" TextWrapping="Wrap" />
+                                        </CheckBox>
                                         <WrapPanel HorizontalAlignment="Right">
                                             <Button Content="{Binding RetryLabel}" Command="{Binding RetryCommand}" Classes="dialog-action"
                                                     IsVisible="{Binding CanRetry}" Margin="0,0,8,0" />
@@ -235,7 +237,7 @@
                                                     Classes="dialog-action" IsVisible="{Binding CanReplace}" Margin="0,0,8,0" />
                                             <Button Content="{loc:Loc explorer.operations.keep_both}" Command="{Binding KeepBothCommand}"
                                                     Classes="dialog-action" IsVisible="{Binding CanKeepBoth}" Margin="0,0,8,0" />
-                                            <Button Content="{loc:Loc explorer.operations.skip}" Command="{Binding SkipCommand}"
+                                            <Button Content="{loc:Loc explorer.operations.skip}" Command="{Binding SkipCommand}" IsVisible="{Binding CanSkip}"
                                                     Classes="dialog-action" />
                                         </WrapPanel>
                                     </StackPanel>

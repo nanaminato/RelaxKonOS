@@ -282,7 +282,17 @@ public sealed partial class ExplorerOperationCenter(IExplorerClient client) : Ob
     {
         var session = _session;
         if (!IsCurrent(session)) { BindSession(); return; }
+        if (card.IsActing || !Jobs.Contains(card) || !card.Allows(action)) return;
+        card.IsActing = true;
+        try { await PerformActionAsync(card, action); }
+        finally { card.IsActing = false; }
+    }
+
+    private async Task PerformActionAsync(ExplorerOperationCard card, FileOperationDecision? action)
+    {
+        var session = _session;
         var snapshot = card.Snapshot;
+        var applyToAll = card.CanApplyToAll && card.ApplyToAll;
         if (_localTransfers.TryGetValue(snapshot.Id, out var transferCancellation))
         {
             if (action is null)
@@ -313,8 +323,9 @@ public sealed partial class ExplorerOperationCenter(IExplorerClient client) : Ob
                     if (password is null || !IsCurrent(session)) return;
                     credentials = new ArchiveCredentials(password); credentials.Validate();
                 }
+                if (!Jobs.Contains(card) || card.Snapshot.Issue?.Id != issue.Id || !card.Allows(action)) return;
                 dto = await client.DecideOperationAsync(snapshot.Id, new FileOperationDecisionRequest(snapshot.Issue.Id, action.Value,
-                    passwordIssue ? false : card.ApplyToAll, credentials), _sessionCancellation.Token);
+                    applyToAll, credentials), _sessionCancellation.Token);
             }
             if (IsCurrent(session)) Update(dto);
         }
@@ -326,6 +337,7 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
 {
     [ObservableProperty] private FileOperationDto _snapshot = snapshot;
     [ObservableProperty] private bool _applyToAll;
+    [ObservableProperty] private bool _isActing;
     [ObservableProperty] private string _error = string.Empty;
     [ObservableProperty] private bool _missing;
     private readonly FileTransferMetrics _metrics = new();
@@ -428,9 +440,13 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
         && Snapshot.CurrentTotalBytes == 0;
     public bool CanCancel => !Missing && !Snapshot.IsTerminal && Snapshot.State != FileOperationState.Cancelling;
     public bool HasIssue => Snapshot.Issue is not null;
-    public bool CanReplace => Snapshot.Issue?.Choices.Contains(FileOperationDecision.Replace) == true;
-    public bool CanKeepBoth => Snapshot.Issue?.Choices.Contains(FileOperationDecision.KeepBoth) == true;
-    public bool CanRetry => Snapshot.Issue?.Choices.Contains(FileOperationDecision.Retry) == true;
+    internal bool Allows(FileOperationDecision? action) => action is null ? CanCancel :
+        !Missing && Snapshot.State == FileOperationState.WaitingForDecision &&
+        Snapshot.Issue?.Choices.Contains(action.Value) == true;
+    public bool CanSkip => Allows(FileOperationDecision.Skip);
+    public bool CanReplace => Allows(FileOperationDecision.Replace);
+    public bool CanKeepBoth => Allows(FileOperationDecision.KeepBoth);
+    public bool CanRetry => Allows(FileOperationDecision.Retry);
     public bool CanApplyToAll => Snapshot.Issue?.Code is not
         ("archive-password-required" or "archive-password-invalid" or CloudStorageApi.CredentialsRejected);
     public string RetryLabel => LocalizedText.Get(Snapshot.Issue?.Code is "archive-password-required" or "archive-password-invalid"
@@ -447,7 +463,11 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
     public bool HasIssueMessage => !string.IsNullOrWhiteSpace(IssueMessage);
     public string Details => string.Join(Environment.NewLine, Snapshot.Details.Select(d => $"{d.Path}: {LocalizedText.Get("explorer.operations.outcome." + d.Outcome)} {d.Message}"))
         + (Snapshot.DetailsTruncated ? Environment.NewLine + LocalizedText.Get("explorer.operations.truncated") : string.Empty);
-    partial void OnSnapshotChanged(FileOperationDto value) => RefreshMeasurements();
+    partial void OnSnapshotChanged(FileOperationDto oldValue, FileOperationDto newValue)
+    {
+        if (oldValue.Issue?.Id != newValue.Issue?.Id) ApplyToAll = false;
+        RefreshMeasurements();
+    }
     public void RefreshMeasurements()
     {
         _metrics.Observe(Snapshot.CurrentBytes, IsLocalTransfer ? null : Snapshot.CurrentPath,
@@ -461,7 +481,7 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
             nameof(DetailsToggleLabel), nameof(ShowTransferDetails), nameof(ShowDetailsToggle), nameof(ShowMetrics), nameof(HasError), nameof(NeedsAttention), nameof(HasDestination), nameof(HasCurrentFile), nameof(HasMeasuredProgress), nameof(ProgressText), nameof(ProgressScope),
             nameof(Summary), nameof(CurrentFileName), nameof(SourceLocation), nameof(DestinationLocation), nameof(SpeedText),
             nameof(CompactProgress), nameof(CompactRoute), nameof(ShowCompactRoute),
-            nameof(TransferSize), nameof(RemainingTime), nameof(BytesPerSecond), nameof(QuickMetrics), nameof(ShowQuickMetrics), nameof(Progress), nameof(Indeterminate), nameof(CanCancel), nameof(HasIssue), nameof(CanReplace), nameof(CanKeepBoth), nameof(CanRetry), nameof(CanApplyToAll), nameof(IssueTitle), nameof(IssueRoute), nameof(IssueMessage), nameof(HasIssueRoute), nameof(HasIssueMessage), nameof(RetryLabel), nameof(Details) })
+            nameof(TransferSize), nameof(RemainingTime), nameof(BytesPerSecond), nameof(QuickMetrics), nameof(ShowQuickMetrics), nameof(Progress), nameof(Indeterminate), nameof(CanCancel), nameof(HasIssue), nameof(CanSkip), nameof(CanReplace), nameof(CanKeepBoth), nameof(CanRetry), nameof(CanApplyToAll), nameof(IssueTitle), nameof(IssueRoute), nameof(IssueMessage), nameof(HasIssueRoute), nameof(HasIssueMessage), nameof(RetryLabel), nameof(Details) })
             OnPropertyChanged(name);
     }
     [RelayCommand] private void ToggleDetails() => DetailsExpanded = !DetailsExpanded;

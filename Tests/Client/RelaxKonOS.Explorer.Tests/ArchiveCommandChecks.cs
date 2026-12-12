@@ -95,6 +95,18 @@ public static class ArchiveCommandChecks
         var center = new RelaxKonOS.Client.Apps.Explorer.Models.ExplorerOperationCenter(client);
         await center.RestoreAsync();
         var card = center.Jobs.Single(); card.ApplyToAll = true;
+        await card.ReplaceCommand.ExecuteAsync(null);
+        check(fake.Decisions.Count == 0, "Reject choices absent from the current conflict");
+        var prompt = new TaskCompletionSource<string?>();
+        center.RequestArchivePasswordAsync = (_, _) => prompt.Task;
+        var retry = card.RetryCommand.ExecuteAsync(null);
+        await card.SkipCommand.ExecuteAsync(null);
+        check(card.IsActing && fake.Decisions.Count == 0, "A password prompt blocks competing decisions");
+        fake.Jobs[job.Id] = card.Snapshot = job with { Issue = issue with { Id = Guid.NewGuid(), Choices = [FileOperationDecision.Retry] } };
+        prompt.SetResult("obsolete");
+        await retry;
+        check(!card.IsActing && !card.ApplyToAll && !card.CanSkip && fake.Decisions.Count == 0,
+            "New conflicts reset scope and discard obsolete prompt results");
         center.RequestArchivePasswordAsync = (_, _) => Task.FromResult<string?>(null);
         await card.RetryCommand.ExecuteAsync(null);
         check(fake.Decisions.Count == 0 && !card.CanApplyToAll, "Cancelling a task password prompt keeps the task waiting");
