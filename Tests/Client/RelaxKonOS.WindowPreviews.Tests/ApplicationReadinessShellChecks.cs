@@ -118,7 +118,16 @@ internal static class ApplicationReadinessShellChecks
             Dispatcher.UIThread.RunJobs(); vm.IsStartOpen = true;
             LauncherDesktopShellBase shell = kind switch { "windows" => new WindowsLikeDesktopShell(), "macos" => new MacosLikeDesktopShell(), _ => new UbuntuLikeDesktopShell() };
             var surfaces = new PreviewSurfaceRegistry(windows);
-            shell.InitializeAsync(new ShellPresentationContext(state, null!, null!, surfaces, null!), default).GetAwaiter().GetResult();
+            var overviewCalls = 0;
+            var overviewAvailable = true;
+            var actions = DispatchProxy.Create<IShellActions, DesktopClipboardProxy>();
+            ((DesktopClipboardProxy)(object)actions).Handler = (method, _) =>
+            {
+                if (method.Name != nameof(IShellActions.ShowWindowOverview)) throw new InvalidOperationException(method.Name);
+                overviewCalls++;
+                return overviewAvailable;
+            };
+            shell.InitializeAsync(new ShellPresentationContext(state, actions, null!, surfaces, null!), default).GetAwaiter().GetResult();
             var host = new Window { Width = 1000, Height = 720, Content = shell.View };
             host.Show(); Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             var expected = vm.AllApplications.Single(app => app.Id.Value == "relaxkonos.proxy-server").AvailabilityText.Resolve();
@@ -126,6 +135,35 @@ internal static class ApplicationReadinessShellChecks
                 kind + " displays the separate localized dependency label in " + language);
             using var bitmap = new RenderTargetBitmap(new PixelSize(1000, 720)); bitmap.Render(host);
             bitmap.Save(Path.Combine(directory, kind + "-" + language + (dark ? "-dark.png" : "-light.png")), new PngBitmapEncoderOptions());
+            if (language == "zh-CN" && !dark)
+            {
+                vm.IsStartOpen = false;
+                host.Width = 560;
+                host.Height = 400;
+                vm.IsStartOpen = true;
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                var search = shell.View.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsEffectivelyVisible);
+                Check(search.IsFocused, kind + " focuses search when reopening the launcher at narrow width.");
+                search.Text = "no-matching-application-in-this-catalog";
+                Dispatcher.UIThread.RunJobs();
+                var empty = shell.View.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(text => text.Text == "没有匹配的应用" && text.IsEffectivelyVisible);
+                var point = empty.TranslatePoint(default, host);
+                Check(point is { } position && position.X >= 0 && position.X + empty.Bounds.Width <= host.ClientSize.Width,
+                    kind + " keeps localized empty results inside the narrow window.");
+                vm.IsStartOpen = false;
+                Check(string.IsNullOrEmpty(vm.StartSearchQuery), kind + " clears the query on dismissal.");
+                if (kind == "ubuntu")
+                {
+                    var activities = shell.View.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "活动"));
+                    activities.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    Check(overviewCalls == 1 && !vm.IsStartOpen, "Ubuntu Activities opens the window overview.");
+                    overviewAvailable = false;
+                    activities.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    Check(overviewCalls == 2 && vm.IsStartOpen, "Ubuntu Activities opens applications when the overview is unavailable.");
+                }
+            }
             host.Close(); shell.DisposeAsync().GetAwaiter().GetResult(); Dispatcher.UIThread.RunJobs();
         }
         Console.WriteLine("Readiness shell previews: " + directory);

@@ -34,6 +34,8 @@
         <EmbeddedResource Include="$(IntermediateOutputPath)deployment-launcher/RelaxKonOS-Deploy.ps1" LogicalName="RelaxKonOS.Deployment.RelaxKonOS-Deploy.ps1" />
         <EmbeddedResource Include="$(IntermediateOutputPath)deployment-launcher/relaxkonos-deploy.sh" LogicalName="RelaxKonOS.Deployment.relaxkonos-deploy.sh" />
         <AvaloniaResource Include="Assets\**"/>
+        <AvaloniaResource Include="../../Applications/RelaxKonOS.App.TaskManager/Assets/taskmanager.png"
+                          Link="Assets/AppIcons/taskmanager.png" />
         <Content Include="Localization\**\*.json" CopyToOutputDirectory="PreserveNewest" />
         <Content Include="../../Applications/RelaxKonOS.App.ProxyServer/Localization/Shared/*.json"
                  Link="Localization/%(Filename)/proxy_server_shared.json" CopyToOutputDirectory="PreserveNewest" />

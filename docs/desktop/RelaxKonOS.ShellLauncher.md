@@ -24,6 +24,8 @@ Shell 通过 `IShellSurfaceRegistry` 登记 `ShellSurfaces`：普通窗口 `Wind
 
 桌面图标、运行应用、窗口组和本地化由同一状态适配层提供。桌面名称采用主题解析后的前景色；有图片图标时优先使用图片，没有图片时再使用 `IconGlyph`。窗口概览与系统对话框复用宿主协调器和 WindowManager。
 
+Windows 与 Windows 11 示例通过任务栏的任务视图进入窗口概览，macOS 布局通过「窗口」菜单进入。Ubuntu 布局点击「活动」查看窗口，概览不可用时切换应用列表。Dock 底部的应用入口始终直接打开或收起列表。
+
 ## 3. 偏好与设备可用性
 
 当前选择位于 `WorkspacePreferencesDto.DesktopExperience.Shell`，使用 `ShellSelectionDto`。内置选择仅保存 `shellId`；外置选择包含包 ID 和版本。设备本地解析由 `ShellPreferenceStore` 维护，内置实现版本不属于外置包元数据。

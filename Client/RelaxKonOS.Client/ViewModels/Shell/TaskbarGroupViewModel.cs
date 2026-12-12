@@ -38,6 +38,7 @@ public sealed partial class TaskbarGroupViewModel : ObservableObject
     public ObservableCollection<ManagedWindow> Windows { get; } = new();
 
     public int WindowCount => Windows.Count;
+    public bool IsRunning => WindowCount > 0;
     public bool HasMultipleWindows => WindowCount > 1;
     public bool IsActive => Windows.Any(window => window.IsActive);
     public string? IconGlyph => Windows.FirstOrDefault()?.IconGlyph ?? _application?.IconGlyph;
@@ -59,6 +60,7 @@ public sealed partial class TaskbarGroupViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(WindowCount));
+        OnPropertyChanged(nameof(IsRunning));
         OnPropertyChanged(nameof(HasMultipleWindows));
         OnPropertyChanged(nameof(IsActive));
         OnPropertyChanged(nameof(IconGlyph));

@@ -59,7 +59,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         return menu;
     }
 
-    private static Control MacosMenuBar(DesktopShellViewModel vm)
+    private Control MacosMenuBar(DesktopShellViewModel vm)
     {
         var bar = new Border
         {
@@ -125,7 +125,12 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         ThemeResources.Bind(dockDivider2, Border.BackgroundProperty, "BorderSubtleBrush");
         apps.Children.Add(dockDivider2);
         apps.Children.Add(MacosDockButton("launchpad", LocalizedText.Get("shell.launcher.launchpad", "Launchpad"), vm.ToggleStartCommand));
-        dock.Child = apps;
+        dock.Child = new ScrollViewer
+        {
+            Content = apps,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
         return dock;
     }
 
@@ -142,14 +147,15 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 26, Margin = new Thickness(80, 58, 80, 78) };
         var search = new TextBox
         {
-            Width = 430,
+            MaxWidth = 430,
             Height = 38,
             PlaceholderText = LocalizedText.Get("shell.launcher.search_applications", "Search applications"),
             FontSize = 14,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         ThemeResources.Bind(search, TextBox.CornerRadiusProperty, "OverlayCornerRadius");
         search.Bind(TextBox.TextProperty, new Binding(nameof(vm.StartSearchQuery)) { Mode = BindingMode.TwoWay });
+        ConfigureLauncherSearch(search, overlay, vm);
         search.PointerPressed += (_, eventArgs) => eventArgs.Handled = true;
         layout.Children.Add(search);
         var apps = new ItemsControl
@@ -159,12 +165,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        var scroller = new ScrollViewer
-        {
-            Content = apps,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
+        var scroller = LauncherResults(apps);
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
         overlay.Child = layout;
@@ -217,7 +218,10 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         var icon = MacosIcon(group, 31);
         icon.HorizontalAlignment = HorizontalAlignment.Center;
         icon.VerticalAlignment = VerticalAlignment.Center;
-        var button = MacosInteractiveButton(icon, vm.ToggleTaskbarGroupCommand, group, group.DisplayName);
+        var content = new Grid { Width = 44, Height = 44 };
+        content.Children.Add(icon);
+        content.Children.Add(TaskbarActivityMark(group));
+        var button = MacosInteractiveButton(content, vm.ToggleTaskbarGroupCommand, group, group.DisplayName);
         button.ContextMenu = TaskbarContextMenu(vm, group);
         return button;
     }
@@ -277,7 +281,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
     }
 
     /// <summary>Creates the macOS Window menu rather than treating it as a Task Manager shortcut.</summary>
-    private static Button MacosWindowMenuButton(DesktopShellViewModel vm)
+    private Button MacosWindowMenuButton(DesktopShellViewModel vm)
     {
         var button = MacosMenuButton(
             LocalizedText.Get("shell.macos.menu.window", "Window"),
@@ -289,7 +293,13 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         var label = new TextBlock();
         label.Bind(TextBlock.TextProperty, new Binding(nameof(vm.HostFullScreenMenuText)) { Source = vm });
         fullScreenItem.Header = label;
-        var menu = new ContextMenu { ItemsSource = new object[] { fullScreenItem } };
+        var overviewItem = new MenuItem { Header = LocalizedText.Get("shell.overview.title", "Window overview") };
+        overviewItem.Click += (_, _) =>
+        {
+            vm.CloseStartCommand.Execute(null);
+            Actions?.ShowWindowOverview();
+        };
+        var menu = new ContextMenu { ItemsSource = new object[] { overviewItem, fullScreenItem } };
         button.ContextMenu = menu;
         button.Click += (_, _) => menu.Open(button);
         return button;

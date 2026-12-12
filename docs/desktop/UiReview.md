@@ -791,6 +791,10 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 ### Shell
 
+三种内置启动器共用应用搜索的焦点与回车行为。任务栏和 Dock 以短标记表示后台运行，以较长的强调色标记表示活动窗口。Windows 11 外置示例的快速设置接入宿主显示设置和个性化入口。三种内置 Shell 的窄窗口、键盘焦点恢复及主题切换仍需运行验收。
+
+桌面专项验证可通过 `RelaxKonOS.WindowPreviews.Tests` 的 `--windows11-only` 和 `--image-viewer-only` 入口复核。前者覆盖搜索结果、空结果、桌面选择、菜单与模态窗口，后者覆盖图像查看器工作区。
+
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-155 [DesktopDisplayDialogs](../../Client/RelaxKonOS.Client/Views/Shell/DesktopDisplayDialogs.axaml) | ScrollViewer；入口：CancelOrSkipButton_OnClick、SaveButton_OnClick | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |

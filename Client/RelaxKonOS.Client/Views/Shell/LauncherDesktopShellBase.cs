@@ -31,6 +31,77 @@ namespace RelaxKonOS.Client.Views.Shell;
 public abstract class LauncherDesktopShellBase : IDesktopShell
 {
     protected readonly Grid Root = new();
+
+    protected static Grid LauncherResults(ItemsControl items)
+    {
+        var message = new TextBlock
+        {
+            Text = LocalizedText.Get("shell.launcher.no_matching_apps", "No matching applications"),
+            TextWrapping = TextWrapping.Wrap,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(12),
+            IsHitTestVisible = false,
+        };
+        ThemeResources.Bind(message, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        message.Bind(Visual.IsVisibleProperty, new Binding(nameof(DesktopShellViewModel.HasNoSearchMatches)));
+        return new Grid
+        {
+            Children =
+            {
+                new ScrollViewer
+                {
+                    Content = items,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                },
+                message,
+            },
+        };
+    }
+
+    protected static Grid TaskbarActivityMark(TaskbarGroupViewModel group, bool vertical = false)
+    {
+        var mark = new Grid
+        {
+            HorizontalAlignment = vertical ? HorizontalAlignment.Left : HorizontalAlignment.Center,
+            VerticalAlignment = vertical ? VerticalAlignment.Center : VerticalAlignment.Bottom,
+            IsHitTestVisible = false,
+        };
+        foreach (var active in new[] { false, true })
+        {
+            var length = active ? 16 : 5;
+            var segment = new Border
+            {
+                Width = vertical ? 3 : length,
+                Height = vertical ? length : 3,
+                CornerRadius = new CornerRadius(2),
+            };
+            ThemeResources.Bind(segment, Border.BackgroundProperty, active ? "AccentBrush" : "TextSecondaryBrush");
+            segment.Bind(Visual.IsVisibleProperty, new Binding(active ? nameof(group.IsActive) : nameof(group.IsRunning)) { Source = group });
+            mark.Children.Add(segment);
+        }
+        return mark;
+    }
+
+    protected static void ConfigureLauncherSearch(TextBox search, Control launcher, DesktopShellViewModel vm)
+    {
+        launcher.PropertyChanged += (_, change) =>
+        {
+            if (change.Property != Visual.IsVisibleProperty || !launcher.IsVisible) return;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (search.IsEffectivelyVisible) search.Focus();
+            });
+        };
+        search.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || string.IsNullOrWhiteSpace(search.Text)) return;
+            var result = vm.StartSearchResults.FirstOrDefault();
+            if (result is null || !vm.LaunchCommand.CanExecute(result.Id)) return;
+            vm.LaunchCommand.Execute(result.Id);
+            e.Handled = true;
+        };
+    }
     private readonly Canvas _windowHost = new() { ClipToBounds = true };
     private readonly Canvas _fullScreenHost = new() { ClipToBounds = true, IsHitTestVisible = false };
     private readonly Panel _overlayHost = new() { IsHitTestVisible = false };

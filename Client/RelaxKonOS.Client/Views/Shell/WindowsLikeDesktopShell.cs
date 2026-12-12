@@ -73,28 +73,35 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         };
         ThemeResources.BindSurface(panel, "StartMenuBackgroundBrush", borderKey: "BorderDefaultBrush",
             borderThicknessKey: "ControlBorderThickness", cornerRadiusKey: "OverlayTopCornerRadius");
-        panel.Bind(Border.BackgroundProperty, panel.GetResourceObservable("StartMenuBackgroundBrush", TranslucentShellBrushConverter.ConvertBrush));
         ThemeResources.Bind(panel, Border.BoxShadowProperty, "ElevationShadow");
         // Keep clicks inside Start available to its controls; only the transparent surrounding
         // area should dismiss the list.
         panel.PointerPressed += (_, eventArgs) => eventArgs.Handled = true;
 
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*") };
-        layout.Children.Add(WindowsSystemRail(vm));
+        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*"), RowDefinitions = new RowDefinitions("Auto,*") };
+        var rail = WindowsSystemRail(vm);
+        Grid.SetRowSpan(rail, 2);
+        layout.Children.Add(rail);
+        var search = new TextBox
+        {
+            Margin = new Thickness(12, 12, 12, 0),
+            PlaceholderText = LocalizedText.Get("shell.launcher.search_applications", "Search applications"),
+        };
+        search.Bind(TextBox.TextProperty, new Binding(nameof(vm.StartSearchQuery)) { Mode = BindingMode.TwoWay });
+        ConfigureLauncherSearch(search, overlay, vm);
+        overlay.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Escape"), Command = vm.CloseStartCommand });
+        Grid.SetColumn(search, 1);
+        layout.Children.Add(search);
 
         var appList = new ItemsControl
         {
             Margin = new Thickness(12, 12, 8, 12),
             ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) => WindowsStartAppButton(vm, app)),
         };
-        appList.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartApps)));
-        var scroller = new ScrollViewer
-        {
-            Content = appList,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
+        appList.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
+        var scroller = LauncherResults(appList);
         Grid.SetColumn(scroller, 1);
+        Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
         panel.Child = layout;
         overlay.Children.Add(panel);
@@ -252,15 +259,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         icon.HorizontalAlignment = HorizontalAlignment.Center;
         icon.VerticalAlignment = VerticalAlignment.Center;
         content.Children.Add(icon);
-        var activeIndicator = new Border
-        {
-            Height = 3,
-            Width = 22,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            IsVisible = group.IsActive,
-        };
-        ThemeResources.Bind(activeIndicator, Border.BackgroundProperty, "AccentBrush");
-        activeIndicator.Bind(Visual.IsVisibleProperty, new Binding(nameof(group.IsActive)));
+        var activeIndicator = TaskbarActivityMark(group);
         Grid.SetRow(activeIndicator, 1);
         content.Children.Add(activeIndicator);
         var button = new Button

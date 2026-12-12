@@ -127,6 +127,8 @@ public partial class DesktopShellViewModel
 
     partial void OnStartSearchQueryChanged(string value) => RefreshStartSearchResults();
 
+    public bool HasNoSearchMatches => !string.IsNullOrWhiteSpace(StartSearchQuery) && StartSearchResults.Count == 0;
+
     partial void OnIsStartOpenChanged(bool value)
     {
         if (!value && !string.IsNullOrEmpty(StartSearchQuery))
@@ -144,6 +146,7 @@ public partial class DesktopShellViewModel
         StartSearchResults.Clear();
         foreach (var entry in entries)
             StartSearchResults.Add(entry);
+        OnPropertyChanged(nameof(HasNoSearchMatches));
     }
 
     [RelayCommand]

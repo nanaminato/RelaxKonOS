@@ -79,13 +79,15 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         };
         var search = new TextBox
         {
-            Width = 480,
+            MaxWidth = 480,
             Height = 42,
             PlaceholderText = LocalizedText.Get("shell.launcher.search_applications", "Search applications"),
             FontSize = 14,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         search.Bind(TextBox.TextProperty, new Binding(nameof(vm.StartSearchQuery)) { Mode = BindingMode.TwoWay });
+        ConfigureLauncherSearch(search, panel, vm);
+        panel.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Escape"), Command = vm.CloseStartCommand });
         layout.Children.Add(search);
         var apps = new ItemsControl
         {
@@ -94,19 +96,14 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        var scroller = new ScrollViewer
-        {
-            Content = apps,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
+        var scroller = LauncherResults(apps);
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
         panel.Child = layout;
         return panel;
     }
 
-    private static Control UbuntuTopBar(DesktopShellViewModel vm)
+    private Control UbuntuTopBar(DesktopShellViewModel vm)
     {
         var bar = new Border
         {
@@ -119,10 +116,18 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         var activities = new Button
         {
             Content = LocalizedText.Get("shell.launcher.activities", "Activities"),
-            Command = vm.ToggleStartCommand, Height = 30, Padding = new Thickness(14, 0),
+            Height = 30, Padding = new Thickness(14, 0),
             Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
         };
         ThemeResources.Bind(activities, Button.ForegroundProperty, "TaskbarForegroundBrush");
+        ToolTip.SetTip(activities, LocalizedText.Get("shell.overview.title", "Window overview"));
+        activities.Click += (_, _) =>
+        {
+            if (Actions?.ShowWindowOverview() == true)
+                vm.CloseStartCommand.Execute(null);
+            else
+                vm.ToggleStartCommand.Execute(null);
+        };
         layout.Children.Add(activities);
 
         var clock = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
@@ -230,14 +235,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         icon.VerticalAlignment = VerticalAlignment.Center;
         var content = new Grid();
         content.Children.Add(icon);
-        var runningIndicator = new Border
-        {
-            Width = 3, Height = 16, CornerRadius = new CornerRadius(2),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        ThemeResources.Bind(runningIndicator, Border.BackgroundProperty, "AccentBrush");
-        content.Children.Add(runningIndicator);
+        content.Children.Add(TaskbarActivityMark(group, vertical: true));
         var button = new Button
         {
             Content = content,
