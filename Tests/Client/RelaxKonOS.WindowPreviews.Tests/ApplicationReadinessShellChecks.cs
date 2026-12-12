@@ -430,8 +430,10 @@ internal static class ApplicationReadinessShellChecks
                         host.Width = 799;
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         Check(more.IsFocused, "Collapsing Help moves keyboard focus to More.");
-                        more.ContextMenu!.Open(more);
-                        Dispatcher.UIThread.RunJobs();
+                        LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+                        var choices = more.ContextMenu!.Items.OfType<MenuItem>().ToArray();
+                        Check(more.ContextMenu.IsOpen && choices.Last().IsFocused && choices.Last().Command == help.Command,
+                            "Opening More resumes the collapsed Help command.");
                         host.Width = 800;
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         Check(!more.ContextMenu.IsOpen && help.IsFocused, "Widening closes More and restores Help focus.");
@@ -440,6 +442,14 @@ internal static class ApplicationReadinessShellChecks
                         host.Width = 520;
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         Check(more.IsFocused, "Collapsed Settings shortcut moves focus to More.");
+                        LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+                        Check(choices.Single(item => item.Command == vm.OpenSettingsCommand).IsFocused,
+                            "Opening More resumes the collapsed Settings command.");
+                        LauncherShortcut(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
+                        Check(!more.ContextMenu.IsOpen && more.IsFocused, "Escape returns to More.");
+                        LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                        Check(choices.First().IsFocused, "Down enters More at its first command.");
+                        LauncherShortcut(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
                         host.Width = 800;
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         Check(settingsButtons.First().IsFocused, "Widening restores the Settings command.");
@@ -579,6 +589,11 @@ internal static class ApplicationReadinessShellChecks
                     var windowMenu = shell.View.GetVisualDescendants().OfType<Button>()
                         .Single(button => Equals(button.Content, LocalizedText.Get("shell.macos.menu.window")));
                     var commands = windowMenu.ContextMenu!.Items.OfType<MenuItem>().ToArray();
+                    Check(windowMenu.Focus(), "The Window menu is keyboard accessible.");
+                    LauncherShortcut(Key.Up, PhysicalKey.ArrowUp, RawInputModifiers.None);
+                    Check(commands.Last().IsFocused, "Up enters Window at its last command.");
+                    LauncherShortcut(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
+                    Check(windowMenu.IsFocused && !windowMenu.ContextMenu.IsOpen, "Escape returns to Window.");
                     Check(Equals(commands[0].Header, LocalizedText.Get("shell.overview.title")) &&
                         commands[1].Header is TextBlock fullScreen && fullScreen.Text == vm.HostFullScreenMenuText,
                         "The macOS Window menu follows language changes without toggling full screen.");

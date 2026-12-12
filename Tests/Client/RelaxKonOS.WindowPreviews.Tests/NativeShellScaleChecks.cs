@@ -59,13 +59,13 @@ internal static class NativeShellScaleChecks
         result.Task.GetAwaiter().GetResult();
     }
 
-    private static void CheckVisible(Button button, ScrollViewer scroller)
+    private static void CheckVisible(Control item, Control viewport)
     {
-        var corner = button.TranslatePoint(default, scroller)!.Value;
-        if (!button.IsEffectivelyVisible || button.Bounds.Height <= 0 || corner.Y < -1 || corner.X < -1 ||
-            corner.Y + button.Bounds.Height > scroller.Bounds.Height + 1 ||
-            corner.X + button.Bounds.Width > scroller.Bounds.Width + 1)
-            throw new InvalidOperationException($"Clipped tile {button.Bounds} at {corner} in {scroller.Bounds}.");
+        var corner = item.TranslatePoint(default, viewport)!.Value;
+        if (!item.IsEffectivelyVisible || item.Bounds.Width <= 0 || item.Bounds.Height <= 0 || corner.Y < -1 || corner.X < -1 ||
+            corner.Y + item.Bounds.Height > viewport.Bounds.Height + 1 ||
+            corner.X + item.Bounds.Width > viewport.Bounds.Width + 1)
+            throw new InvalidOperationException($"Clipped control {item.Bounds} at {corner} in {viewport.Bounds}.");
     }
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -432,6 +432,24 @@ internal static class NativeShellScaleChecks
                 }
                 vm.IsStartOpen = false;
                 await Task.Delay(120);
+                if (shell is MacosLikeDesktopShell)
+                {
+                    var more = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MacosMore");
+                    if (!more.IsEffectivelyVisible || !more.Focus())
+                        throw new InvalidOperationException("Compact menu button is unreachable.");
+                    more.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    await Task.Delay(120);
+                    var menu = more.ContextMenu!;
+                    try
+                    {
+                        var choices = menu.Items.OfType<MenuItem>().ToArray();
+                        if (!menu.IsOpen || choices.Length != 4 || !choices[0].IsFocused)
+                            throw new InvalidOperationException("Compact menu did not focus the first command.");
+                        foreach (var choice in choices) CheckVisible(choice, menu);
+                        Console.WriteLine("PASS: macOS More focuses Files and shows all four commands at 200%.");
+                    }
+                    finally { menu.Close(); }
+                }
                 var buttons = shell.View.GetVisualDescendants().OfType<Button>()
                     .Where(b => b.CommandParameter is TaskbarGroupViewModel or ShellTaskbarEntry).ToArray();
                 if (buttons.Length != groups.Length) throw new InvalidOperationException($"Found {buttons.Length} groups.");

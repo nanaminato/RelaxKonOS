@@ -99,8 +99,8 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             ActionItem(settings, "shell.launcher.system_settings"),
             ActionItem(help, "shell.macos.menu.help"),
         } };
-        more.ContextMenu = menu;
-        more.Click += (_, _) => menu.Open(more);
+        var returnTarget = files;
+        AttachTopMenu(more, menu, () => returnTarget.Command);
         menus.Children.Add(more);
         layout.Children.Add(menus);
 
@@ -125,7 +125,6 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         status.Children.Add(date);
         status.Children.Add(MacosStatusButton(ShellIconFactory.Power("TextPrimaryBrush", 20), "shell.launcher.power", vm.ShutdownCommand));
         var collapsible = new[] { settings, files, desktop, help };
-        var returnTarget = files;
         layout.Name = "MacosTopBar";
         layout.SizeChanged += (_, e) =>
         {
@@ -378,6 +377,33 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         return button;
     }
 
+    private static void AttachTopMenu(Button button, ContextMenu menu,
+        Func<System.Windows.Input.ICommand?>? preferred = null)
+    {
+        button.ContextMenu = menu;
+        menu.Placement = PlacementMode.Bottom;
+        void Open(Key key)
+        {
+            menu.Open(button);
+            var enabled = menu.Items.OfType<MenuItem>().Where(item => item.IsVisible && item.IsEffectivelyEnabled);
+            var target = key switch
+            {
+                Key.Up => enabled.LastOrDefault(),
+                Key.Down => enabled.FirstOrDefault(),
+                _ => enabled.FirstOrDefault(item => item.Command == preferred?.Invoke()) ?? enabled.FirstOrDefault()
+            };
+            target?.Focus(NavigationMethod.Tab);
+        }
+
+        button.Click += (_, _) => Open(Key.Enter);
+        button.AddHandler(InputElement.KeyDownEvent, (_, args) =>
+        {
+            if (args.KeyModifiers != KeyModifiers.None || args.Key is not (Key.Up or Key.Down)) return;
+            args.Handled = true;
+            Open(args.Key);
+        }, RoutingStrategies.Tunnel);
+    }
+
     /// <summary>Creates the macOS Window menu rather than treating it as a Task Manager shortcut.</summary>
     private Button MacosWindowMenuButton(DesktopShellViewModel vm)
     {
@@ -399,8 +425,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             Actions?.ShowWindowOverview();
         };
         var menu = new ContextMenu { ItemsSource = new object[] { overviewItem, fullScreenItem } };
-        button.ContextMenu = menu;
-        button.Click += (_, _) => menu.Open(button);
+        AttachTopMenu(button, menu);
         return button;
     }
 
