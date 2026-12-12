@@ -74,26 +74,34 @@
                         <views:DesktopShortcutsView Margin="14" />
                     </Grid>
                 </ScrollViewer>
-                <Border Grid.Column="1" Margin="0,16,20,0" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding HasDesktopStyles}"
+                <Border Grid.Column="1" Margin="0,12,12,12" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding HasDesktopStyles}"
                         Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
                         BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" Padding="8">
-                    <StackPanel Width="96" Spacing="4">
-                        <TextBlock Text="{Binding DesktopStylesTitle}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" TextAlignment="Center" />
-                        <ItemsControl ItemsSource="{Binding DesktopStyleEntries}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Button Classes="desktop-shortcut" Height="86"
-                                            Command="{Binding $parent[UserControl].DataContext.OpenDesktopStyleCommand}"
-                                            CommandParameter="{Binding}" ToolTip.Tip="{Binding DisplayName}">
-                                        <StackPanel Spacing="3">
-                                            <TextBlock Text="▣" FontSize="32" Height="40" Foreground="{DynamicResource TextPrimaryBrush}" TextAlignment="Center" />
-                                            <TextBlock Classes="desktop-label" Text="{Binding DisplayName}" />
-                                        </StackPanel>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
+                    <Grid Width="124" RowDefinitions="Auto,*" RowSpacing="6">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" Margin="4,2">
+                            <Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource TextSecondaryBrush}"
+                                  StrokeThickness="1.6" Fill="Transparent" Width="16" Height="16" Stretch="Uniform" />
+                            <TextBlock Grid.Column="1" Text="{Binding DesktopStylesTitle}" FontSize="12"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding DesktopStylesTitle}" />
+                        </Grid>
+                        <ScrollViewer x:Name="StyleScroller" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto" Focusable="False">
+                            <ItemsControl x:Name="StyleChoices" ItemsSource="{Binding DesktopStyleEntries}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Classes="quick-action" Padding="6,4" Margin="0,1,6,1"
+                                                Command="{Binding $parent[UserControl].DataContext.OpenDesktopStyleCommand}"
+                                                CommandParameter="{Binding}" ToolTip.Tip="{Binding DisplayName}"
+                                                AutomationProperties.Name="{Binding DisplayName}">
+                                            <TextBlock Classes="primary" Text="{Binding DisplayName}" TextWrapping="Wrap"
+                                                       MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
                 </Border>
             </Grid>
             <!-- This is a required surface for shell-hosted modal input. It must not consume

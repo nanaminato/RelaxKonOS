@@ -26,10 +26,12 @@ internal static class Windows11DesktopChecks
         state.PublishDesktop(new ShellDesktopState([], entries, true, IsWorkspaceDesktop: true, Wallpaper: Avalonia.Media.Brushes.Black));
         var actions = DispatchProxy.Create<IShellActions, DesktopClipboardProxy>();
         var overviewCalls = 0;
+        var activatedStyles = new List<string>();
         var openedDesktopIds = new List<string>();
         var pasteCalls = 0;
         ((DesktopClipboardProxy)(object)actions).Handler = (method, args) =>
         {
+            if (method.Name == nameof(IShellActions.ActivateDesktopStyleAsync)) activatedStyles.Add((string)args![0]!);
             if (method.Name == nameof(IShellActions.OpenDesktopEntryAsync)) openedDesktopIds.Add((string)args![0]!);
             if (method.Name == nameof(IShellActions.PasteDesktopAsync)) pasteCalls++;
             if (method.Name == nameof(IShellActions.ShowWindowOverview))
@@ -248,6 +250,40 @@ internal static class Windows11DesktopChecks
             "Quick settings closes Start without retaining a stale search.");
         vm.CloseFlyoutsCommand.Execute(null);
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
+        var styleEntries = Enumerable.Range(1, 8).Select(i =>
+            new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
+        host.Width = 320;
+        host.Height = 210;
+        state.PublishDesktop(state.Desktop! with { DesktopStyles = styleEntries });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var styles = view.FindControl<ItemsControl>("StyleChoices")!;
+        var styleScroll = view.FindControl<ScrollViewer>("StyleScroller")!;
+        var choices = styles.GetVisualDescendants().OfType<Button>().ToArray();
+        bool VisibleChoice(Button choice) => choice.TranslatePoint(default, styleScroll) is { } pt &&
+            pt.Y >= -1 && pt.Y + choice.Bounds.Height <= styleScroll.Viewport.Height + 1 &&
+            pt.X >= 0 && pt.X + choice.Bounds.Width <= styleScroll.Viewport.Width + 1;
+        Check(choices.Length == 8 && VisibleChoice(choices[0]) && choices[0].Focus(NavigationMethod.Tab),
+            "The first desktop style fits a compact desktop.");
+        Move(Key.End, PhysicalKey.End);
+        Check(choices[^1].IsFocused && VisibleChoice(choices[^1]) &&
+            Avalonia.Automation.AutomationProperties.GetName(choices[^1]) == styleEntries[^1].DisplayName &&
+            Equals(ToolTip.GetTip(choices[^1]), styleEntries[^1].DisplayName), "End reveals the last style with its full name.");
+        using (var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(320, 210)))
+        {
+            frame.Render(view);
+            frame.Save(Path.Combine(previewDirectory, "windows11-styles.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
+        Move(Key.Home, PhysicalKey.Home);
+        Check(choices[0].IsFocused && VisibleChoice(choices[0]), "Home scrolls to the first style.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(choices[1].IsFocused && activatedStyles.Count == 0, "Moving focus does not switch desktop style.");
+        Move(Key.Enter, PhysicalKey.Enter);
+        Check(activatedStyles.SequenceEqual(["style-2"]), "Enter activates only the focused style.");
+        state.PublishDesktop(state.Desktop! with { DesktopStyles = [] });
+        host.Width = 1000;
+        host.Height = 700;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(!styles.IsEffectivelyVisible, "The empty style list releases its desktop column.");
         state.PublishDesktop(state.Desktop! with { DesktopEntries = state.Desktop!.DesktopEntries.Select(entry => entry.Id == "app"
             ? entry with { Availability = new("Stopped", "Stopped", true) } : entry).ToArray() });
         Check(vm.DesktopEntries.Single(entry => entry.Id == "app").Availability is { State: "Stopped", IsReady: true },
