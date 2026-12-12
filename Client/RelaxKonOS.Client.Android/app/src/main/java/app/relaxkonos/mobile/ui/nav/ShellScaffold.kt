@@ -18,9 +18,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -32,10 +35,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import app.relaxkonos.mobile.AppContainer
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.security.model.SavedLogin
@@ -107,7 +115,7 @@ fun ShellScaffold(
                     if (!terminalKeyboardOpen && !terminalImmersive.value) Column {
                         HorizontalDivider(
                             thickness = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            color = MaterialTheme.colorScheme.outlineVariant,
                         )
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface,
@@ -115,6 +123,10 @@ fun ShellScaffold(
                         ) {
                             destinations.forEach { destination ->
                                 NavigationBarItem(
+                                    colors = NavigationBarItemDefaults.colors(
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    ),
                                     selected = navigator.currentDestination == destination.route,
                                     onClick = { select(destination) },
                                     icon = {
@@ -134,7 +146,7 @@ fun ShellScaffold(
 
             maxWidth < 1200.dp * LocalDensity.current.fontScale.coerceAtLeast(1f) -> Row(Modifier.fillMaxSize().safeDrawingPadding()) {
                 NavigationRail(
-                    modifier = Modifier.fillMaxHeight(),
+                    modifier = Modifier.fillMaxHeight().verticalScroll(rememberScrollState()),
                     containerColor = MaterialTheme.colorScheme.surface,
                     // The surrounding Row already applied the window insets.
                     windowInsets = WindowInsets(0),
@@ -142,12 +154,15 @@ fun ShellScaffold(
                 ) {
                     destinations.forEach { destination ->
                         NavigationRailItem(
+                            colors = NavigationRailItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                            ),
                             selected = navigator.currentDestination == destination.route,
                             onClick = { select(destination) },
-                            icon = { DesktopIcon(icon = destination.iconRes, size = 26.dp,
-                                contentDescription = stringResource(destination.labelRes)) },
+                            icon = { DesktopIcon(icon = destination.iconRes, size = 26.dp) },
                             label = {
-                                Text(stringResource(destination.labelRes), maxLines = 1)
+                                Text(stringResource(destination.labelRes))
                             },
                         )
                     }
@@ -165,13 +180,28 @@ fun ShellScaffold(
                     ) {
                         RailHeader()
                         destinations.forEach { destination ->
+                            val selected = navigator.currentDestination == destination.route
+                            val accent = MaterialTheme.colorScheme.primary
                             NavigationDrawerItem(
-                                selected = navigator.currentDestination == destination.route,
+                                selected = selected,
+                                colors = NavigationDrawerItemDefaults.colors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ),
                                 onClick = { select(destination) },
                                 icon = { DesktopIcon(icon = destination.iconRes, size = 26.dp) },
                                 label = { Text(stringResource(destination.labelRes)) },
                                 shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.padding(vertical = Spacing.xs),
+                                modifier = Modifier.padding(vertical = Spacing.xs).drawWithContent {
+                                    drawContent()
+                                    if (selected) {
+                                        val width = 3.dp.toPx()
+                                        val height = 18.dp.toPx()
+                                        val x = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
+                                        drawRoundRect(accent, Offset(x, (size.height - height) / 2),
+                                            Size(width, height), CornerRadius(width / 2))
+                                    }
+                                },
                             )
                         }
                     }

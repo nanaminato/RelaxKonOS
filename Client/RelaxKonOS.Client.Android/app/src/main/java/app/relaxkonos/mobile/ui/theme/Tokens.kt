@@ -34,19 +34,19 @@ object Spacing {
     val xxl = 32.dp
 }
 
-/** Corner radii. Larger, softer radii are what separates the current look from the flat original. */
+/** Corner radii for embedded controls, grouped content and floating surfaces. */
 object Radius {
-    /** 10dp — chips, badges, small inner surfaces. */
-    val sm = 10.dp
+    /** 4dp — chips, badges, small inner surfaces. */
+    val sm = 4.dp
 
-    /** 14dp — buttons and text fields. */
-    val md = 14.dp
+    /** 6dp — buttons and text fields. */
+    val md = 6.dp
 
-    /** 20dp — cards. */
-    val lg = 20.dp
+    /** 10dp — cards. */
+    val lg = 10.dp
 
-    /** 28dp — hero panels and sheets. */
-    val xl = 28.dp
+    /** 16dp — hero panels and sheets. */
+    val xl = 16.dp
 
     /** Fully rounded, for pills. */
     val pill = 999.dp
@@ -76,7 +76,7 @@ object Layout {
 /**
  * Shape scale.
  *
- * `medium` is what buttons and text fields resolve against, so it carries the 14dp radius; cards and
+ * `medium` is what buttons and text fields resolve against, so it carries the control radius; cards and
  * hero panels use `large`/`extraLarge`.
  */
 internal val RelaxKonShapes = Shapes(
