@@ -23,7 +23,6 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
 {
     public string InstancesPageTitle => Text("webservers.current.server_management");
     public string CurrentLanguage => _language.CurrentLanguage;
-    public string ActionsTitle => Text("webservers.current.server_management");
     public async Task SynchronizeCurrentNginxAsync()
     {
         if (!CanRefresh) return;
@@ -126,8 +125,8 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     public IReadOnlyList<SiteCertificateSourceOption> SiteCertificateSources { get; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(EnableAcmeHttp01Command), nameof(StartManagedCommand), nameof(StopCommand), nameof(ToggleManagedCommand), nameof(RestartCommand), nameof(ReloadCommand), nameof(TestConfigurationCommand), nameof(RefreshStatusCommand), nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand))]
-    [NotifyPropertyChangedFor(nameof(IsIntegratedServer), nameof(IsManagedServer), nameof(IsIntegratedOrManagedServer), nameof(IsManagedServerRunning), nameof(ManagementHint), nameof(ManagedLifecycleActionText))]
+    [NotifyCanExecuteChangedFor(nameof(EnableAcmeHttp01Command), nameof(ToggleManagedCommand), nameof(RestartCommand), nameof(ReloadCommand), nameof(TestConfigurationCommand), nameof(RefreshStatusCommand), nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand))]
+    [NotifyPropertyChangedFor(nameof(IsIntegratedServer), nameof(IsManagedServer), nameof(IsIntegratedOrManagedServer), nameof(IsManagedServerRunning), nameof(HasInstance), nameof(ShowPowerAction), nameof(ManagedLifecycleActionText))]
     [NotifyCanExecuteChangedFor(nameof(RefreshSitesCommand))]
     private WebServerDto? _selectedServer;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(EditSiteCommand))]
@@ -135,11 +134,13 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     [ObservableProperty] private WebServerStatusText _statusText;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasOperationActivity))]
     private WebServerStatusText _operationText = string.Empty;
-    [ObservableProperty] private WebServerStatusText _testResultText = string.Empty;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasTestResult))]
+    private WebServerStatusText _testResultText = string.Empty;
+    public bool HasTestResult => !string.IsNullOrWhiteSpace(TestResultText.Resolve());
     [ObservableProperty] private WebServerStatusText _selectedStatusText = string.Empty;
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ToggleManagedCommand))]
-    [NotifyPropertyChangedFor(nameof(IsManagedServerRunning), nameof(ManagedLifecycleActionText), nameof(ManagedRuntimeStateLabel), nameof(ManagedRuntimeStateDescription))]
+    [NotifyCanExecuteChangedFor(nameof(ToggleManagedCommand), nameof(RestartCommand), nameof(ReloadCommand))]
+    [NotifyPropertyChangedFor(nameof(IsManagedServerRunning), nameof(ManagedLifecycleActionText), nameof(ShowPowerAction))]
     private WebServerRuntimeState _selectedRuntimeState = WebServerRuntimeState.Unknown;
     [ObservableProperty] private string _siteName = string.Empty;
     [ObservableProperty] private string _siteBindingsBatch = string.Empty;
@@ -163,12 +164,12 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     private bool _siteFactsAvailable;
     private long _siteReadVersion;
     [ObservableProperty] private WebServerStatusText _siteStatusText = string.Empty;
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(EnableAcmeHttp01Command), nameof(StartManagedCommand), nameof(StopCommand), nameof(ToggleManagedCommand), nameof(RestartCommand), nameof(ReloadCommand), nameof(TestConfigurationCommand), nameof(RefreshStatusCommand), nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand))]
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(EnableAcmeHttp01Command), nameof(ToggleManagedCommand), nameof(RestartCommand), nameof(ReloadCommand), nameof(TestConfigurationCommand), nameof(RefreshStatusCommand), nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand))]
     [NotifyCanExecuteChangedFor(nameof(RefreshSitesCommand))]
     private bool _isLoading;
     // Every action uses IsOperationRunning in its CanExecute predicate. Keep the command state
     // in sync before and after polling, otherwise controls can retain a stale disabled state.
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(EnableAcmeHttp01Command), nameof(StartManagedCommand), nameof(StopCommand), nameof(ToggleManagedCommand), nameof(RestartCommand), nameof(ReloadCommand), nameof(TestConfigurationCommand), nameof(RefreshStatusCommand), nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand), nameof(CancelOperationCommand))]
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(EnableAcmeHttp01Command), nameof(ToggleManagedCommand), nameof(RestartCommand), nameof(ReloadCommand), nameof(TestConfigurationCommand), nameof(RefreshStatusCommand), nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand), nameof(CancelOperationCommand))]
     [NotifyCanExecuteChangedFor(nameof(RefreshSitesCommand))]
     private bool _isOperationRunning;
 
@@ -188,16 +189,12 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     public string ManagedLifecycleActionText => IsManagedServerRunning
         ? Text("webservers.action.stop")
         : Text("webservers.action.start");
-    public string ManagedRuntimeStateLabel => RuntimeStateText(SelectedRuntimeState);
-    public string ManagedRuntimeStateDescription => SelectedRuntimeState switch
-    {
-        WebServerRuntimeState.Running => Text("webservers.runtime.running_hint"),
-        WebServerRuntimeState.Stopped => Text("webservers.runtime.stopped_hint"),
-        _ => Text("webservers.runtime.unknown_hint"),
-    };
-    public string ManagementHint => Text("webservers.current.management_hint");
+    public bool HasInstance => SelectedServer is not null;
+    public bool ShowPowerAction => IsManagedServer && SelectedRuntimeState != WebServerRuntimeState.Unknown;
+    public Func<string, string, Task<bool>>? ConfirmServiceActionAsync { get; set; }
+    private long _statusRequest;
+    private bool _disposed;
 
-    /// <summary>Supplied by the application shell so the view model never constructs UI directly.</summary>
     /// <summary>Routes a known static-site directory into RemoteExplorer.</summary>
     public Func<string, Task>? OpenFileBrowserAtPathAsync { get; set; }
     /// <summary>Opens the RemoteExplorer picker for certificate or key files on the server.</summary>
@@ -265,13 +262,17 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         if (!HasReadPermission) return;
         var server = SelectedServer;
         if (server is null) return;
+        var request = ++_statusRequest;
+        var target = _siteTargetVersion;
+        bool IsCurrent() => HasReadPermission && target == _siteTargetVersion && request == _statusRequest;
         IsLoading = true;
         try
         {
             var status = await _client.GetStatusAsync(server.Id);
             // A selection can change while the host request is in flight. Do not paint the
             // previous instance's process state onto the newly selected instance.
-            if (SelectedServer?.Id != server.Id) return;
+            if (!IsCurrent()) return;
+            if (status?.InstanceId != server.Id) status = null;
             SelectedRuntimeState = status?.RuntimeState ?? WebServerRuntimeState.Unknown;
             SelectedStatusText = status is null
                 ? Status("webservers.status.unavailable")
@@ -282,22 +283,24 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         }
         catch (Exception)
         {
-            if (SelectedServer?.Id != server.Id) return;
+            if (!IsCurrent()) return;
             SelectedRuntimeState = WebServerRuntimeState.Unknown;
             SelectedStatusText = Status("webservers.status.failed", Text("webservers.error.request_failed"));
         }
-        finally { IsLoading = false; }
+        finally { if (request == _statusRequest) IsLoading = false; }
     }
 
     [RelayCommand(CanExecute = nameof(CanTestConfiguration))]
     private async Task TestConfigurationAsync()
     {
-        if (SelectedServer is null) return;
+        if (!CanTestConfiguration || SelectedServer is not { } server) return;
+        var target = _siteTargetVersion;
         IsLoading = true;
         TestResultText = Status("webservers.test.running");
         try
         {
-            var result = await _client.TestConfigurationAsync(SelectedServer.Id);
+            var result = await _client.TestConfigurationAsync(server.Id);
+            if (!HasReadPermission || target != _siteTargetVersion) return;
             TestResultText = result is null
                 ? Status("webservers.test.unavailable")
                 : result.Valid
@@ -307,6 +310,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         }
         catch (Exception)
         {
+            if (!HasReadPermission || target != _siteTargetVersion) return;
             TestResultText = Status("webservers.test.failed", Text("webservers.error.request_failed"));
         }
         finally { IsLoading = false; }
@@ -316,16 +320,10 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     private Task EnableAcmeHttp01Async() => RunElevatedLifecycleAsync("enable-acme-http01", WebServerLifecycleAction.EnableAcmeHttp01,
         HostElevationCapability.NginxConfigurationWrite);
 
-    [RelayCommand(CanExecute = nameof(CanStart))]
-    private Task StartManagedAsync() => RunElevatedLifecycleAsync("start", WebServerLifecycleAction.Start, HostElevationCapability.NginxLifecycle);
-
-    [RelayCommand(CanExecute = nameof(CanStop))]
-    private Task StopAsync() => RunElevatedLifecycleAsync("stop", WebServerLifecycleAction.Stop, HostElevationCapability.NginxLifecycle);
-
-    /// <summary>Uses the observed runtime state so the primary control always performs the
-    /// inverse action: start when stopped or unknown, stop when running.</summary>
     [RelayCommand(CanExecute = nameof(CanToggleManaged))]
-    private Task ToggleManagedAsync() => IsManagedServerRunning ? StopAsync() : StartManagedAsync();
+    private Task ToggleManagedAsync() => IsManagedServerRunning
+        ? RunElevatedLifecycleAsync("stop", WebServerLifecycleAction.Stop, HostElevationCapability.NginxLifecycle)
+        : RunElevatedLifecycleAsync("start", WebServerLifecycleAction.Start, HostElevationCapability.NginxLifecycle);
 
     [RelayCommand(CanExecute = nameof(CanRestart))]
     private Task RestartAsync() => RunElevatedLifecycleAsync("restart", WebServerLifecycleAction.Restart, HostElevationCapability.NginxLifecycle);
@@ -333,13 +331,46 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     [RelayCommand(CanExecute = nameof(CanReload))]
     private Task ReloadAsync() => RunElevatedLifecycleAsync("reload", WebServerLifecycleAction.Reload, HostElevationCapability.NginxLifecycle);
 
-    private Task RunElevatedLifecycleAsync(string kind, WebServerLifecycleAction action, HostElevationCapability capability)
+    private async Task RunElevatedLifecycleAsync(string kind, WebServerLifecycleAction action, HostElevationCapability capability)
     {
-        var server = SelectedServer;
-        return server is null
-            ? Task.CompletedTask
-            : RunOperationAsync(kind, ct => _authorization.ExecuteAsync(capability, server.Id,
-                () => _client.ApplyLifecycleAsync(server.Id, action, ct), ct));
+        bool Allowed() => action switch
+        {
+            WebServerLifecycleAction.Start => CanStart,
+            WebServerLifecycleAction.Stop => CanStop,
+            WebServerLifecycleAction.Restart => CanRestart,
+            WebServerLifecycleAction.Reload => CanReload,
+            WebServerLifecycleAction.EnableAcmeHttp01 => CanEnableAcmeHttp01,
+            _ => false
+        };
+        if (!Allowed() || SelectedServer is not { } server) return;
+        var target = _siteTargetVersion;
+        if (action is WebServerLifecycleAction.Stop or WebServerLifecycleAction.Restart)
+        {
+            if (ConfirmServiceActionAsync is not { } confirm) return;
+            IsLoading = true;
+            try
+            {
+                if (!await confirm(Text($"webservers.action.{kind}"),
+                    Status($"webservers.confirm.{kind}", server.ExecutablePath).Resolve())) return;
+            }
+            finally { IsLoading = false; }
+        }
+        if (!Allowed() || target != _siteTargetVersion) return;
+        await RunOperationAsync(kind, ct => _authorization.ExecuteAsync(capability, server.Id, async () =>
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!HasManagePermission || target != _siteTargetVersion) throw new OperationCanceledException();
+            var current = await _client.GetCurrentNginxAsync(ct);
+            if (!HasManagePermission || target != _siteTargetVersion) throw new OperationCanceledException();
+            if (current?.ServerId != server.Id)
+            {
+                SelectedServer = null;
+                StatusText = Status("webservers.current.changed");
+                throw new OperationCanceledException();
+            }
+            ct.ThrowIfCancellationRequested();
+            return await _client.ApplyLifecycleAsync(server.Id, action, ct);
+        }, ct));
     }
 
     [RelayCommand(CanExecute = nameof(CanOpenSiteEditor))]
@@ -532,7 +563,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         OnPropertyChanged(nameof(SiteEditorTargetChangeText));
         SiteFactsAvailable = false;
         _siteReadVersion++;
-        SelectedStatusText = WebServerStatusText.Literal(ManagementHint);
+        SelectedStatusText = string.Empty;
         SelectedRuntimeState = WebServerRuntimeState.Unknown;
         TestResultText = string.Empty;
         SelectedSite = null;
@@ -730,15 +761,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         return new WebServerSiteBindingEditor(domain, port);
     }
 
-    private async Task RunOperationAsync(string kindKey, WebServerDto server, Func<string, CancellationToken, Task<WebServerOperationDto?>> start)
-        => await RunOperationAsync(kindKey, ct => start(server.Id, ct));
-
-    /// <summary>
-    /// Starts and monitors an operation. <paramref name="rethrowApiProblemCode"/> is reserved for
-    /// the one install response that requires a follow-up UI choice; all other API errors remain
-    /// user-facing operation failures and must never escape an async command.
-    /// </summary>
-    private async Task RunOperationAsync(string kindKey, Func<CancellationToken, Task<WebServerOperationDto?>> start, string? rethrowApiProblemCode = null)
+    private async Task RunOperationAsync(string kindKey, Func<CancellationToken, Task<WebServerOperationDto?>> start)
     {
         if (!HasManagePermission)
         {
@@ -749,6 +772,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         _operationCts?.Dispose();
         _operationCts = new CancellationTokenSource();
         var token = _operationCts.Token;
+        var target = _siteTargetVersion;
         OperationLog = string.Empty;
         _lastOperationLogText = string.Empty;
         IsOperationRunning = true;
@@ -756,6 +780,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         try
         {
             var operation = await start(token);
+            if (!HasReadPermission || target != _siteTargetVersion) return;
             if (operation is null)
             {
                 OperationText = Status("webservers.operation.not_found");
@@ -769,13 +794,12 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
             }
             _currentOperationId = operation.OperationId;
             operation = await PollOperationAsync(operation, token);
+            if (!HasReadPermission || target != _siteTargetVersion) return;
             switch (operation.State)
             {
                 case WebServerOperationState.Succeeded:
                 {
                     OperationText = Status("webservers.operation.succeeded", OperationName(kindKey));
-                    if (kindKey == "integrate") await RefreshAsync();
-                    else await RefreshStatusAsync();
                     break;
                 }
                 case WebServerOperationState.Cancelled:
@@ -790,10 +814,6 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         catch (OperationCanceledException)
         {
             OperationText = Status("webservers.operation.cancelled");
-        }
-        catch (WebServerApiException exception) when (exception.ProblemCode == rethrowApiProblemCode)
-        {
-            throw;
         }
         catch (WebServerApiException exception)
         {
@@ -810,6 +830,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
             IsOperationRunning = false;
             _operationCts?.Dispose();
             _operationCts = null;
+            if (target == _siteTargetVersion && HasReadPermission) await RefreshStatusAsync();
         }
     }
 
@@ -827,7 +848,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         return operation;
     }
 
-    private bool HasReadPermission => _windowConnection.IsCurrent && _permissions.IsGranted(AppPermissions.ServerWebServersRead);
+    private bool HasReadPermission => !_disposed && _windowConnection.IsCurrent && _permissions.IsGranted(AppPermissions.ServerWebServersRead);
     private bool HasManagePermission => HasReadPermission && _permissions.IsGranted(AppPermissions.ServerWebServersManage);
     private bool CanRefresh => HasReadPermission && !IsSavingSite && !IsLoading && !IsOperationRunning;
     private bool CanRefreshSites => HasReadPermission && !IsSavingSite && !IsLoading && !IsOperationRunning && SelectedServer is not null;
@@ -836,11 +857,11 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     private bool CanRefreshStatus => HasReadPermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanRead == true;
     private bool CanTestConfiguration => HasReadPermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanTestConfiguration == true;
     private bool CanEnableAcmeHttp01 => CanManageSites;
-    private bool CanStart => HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanStart == true;
-    private bool CanStop => HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanStop == true;
+    private bool CanStart => IsManagedServer && SelectedRuntimeState == WebServerRuntimeState.Stopped && HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanStart == true;
+    private bool CanStop => IsManagedServerRunning && HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanStop == true;
     private bool CanToggleManaged => IsManagedServerRunning ? CanStop : CanStart;
-    private bool CanRestart => HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanRestart == true;
-    private bool CanReload => HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanReload == true;
+    private bool CanRestart => IsManagedServerRunning && HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanRestart == true;
+    private bool CanReload => SelectedRuntimeState == WebServerRuntimeState.Running && HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanReload == true;
     private bool CanManageSites => HasManagePermission && SiteFactsAvailable && !IsSavingSite && !IsLoading && !IsOperationRunning && SelectedServer?.ManagementMode is WebServerManagementMode.Integrated or WebServerManagementMode.Managed;
     private bool CanSaveSite => CanManageSites && _siteEditorOpen && _siteEditorTargetVersion == _siteTargetVersion && SelectedSite?.Id == _siteEditorSiteId;
     private bool CanOpenSiteEditor => CanManageSites;
@@ -908,6 +929,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
 
     public void Dispose()
     {
+        _disposed = true;
         _connectionObservation.Dispose();
         _siteSaveCancellation?.Cancel();
         _operationCts?.Cancel();

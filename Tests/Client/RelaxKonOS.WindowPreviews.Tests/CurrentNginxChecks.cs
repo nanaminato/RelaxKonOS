@@ -176,13 +176,53 @@ internal static class CurrentNginxChecks
         center.RequestIntegrationConfirmationAsync = _ => Task.FromResult(true);
         center.IntegrateCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(host.IntegrationCalls == 1, "Component Center integration uses the domain flow without an installation panel.");
+        var managed = host.Servers[1] with
+        {
+            ManagementMode = WebServerManagementMode.Managed,
+            Capabilities = new(true, true, true, true, true, true),
+            ExecutablePath = "/opt/" + new string('x', 95) + "/nginx"
+        };
+        host.Servers[1] = managed;
+        host.State = WebServerRuntimeState.Unknown;
+        manager.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!manager.ShowPowerAction && !manager.ToggleManagedCommand.CanExecute(null)
+            && !manager.RestartCommand.CanExecute(null) && !manager.ReloadCommand.CanExecute(null),
+            "Unknown Nginx state does not offer start, stop, restart or reload.");
+        manager.ToggleManagedCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(host.Actions.Count == 0, "Unknown state cannot dispatch a start.");
+        host.State = WebServerRuntimeState.Stopped;
+        manager.RefreshStatusCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(manager.ToggleManagedCommand.CanExecute(null) && !manager.RestartCommand.CanExecute(null),
+            "Stopped Nginx can start but cannot restart.");
+        manager.ToggleManagedCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(host.Actions.SequenceEqual(new[] { WebServerLifecycleAction.Start }) && manager.IsManagedServerRunning,
+            "Start reconciles the observed runtime state.");
+        Capture(new WebServerInstancesPageView { DataContext = manager }, platform + "-manager-320", 320);
+        manager.ConfirmServiceActionAsync = (_, message) =>
+        {
+            Check(message.Contains(managed.ExecutablePath) && !manager.RefreshCommand.CanExecute(null),
+                "Stop confirmation identifies the target and prevents a concurrent refresh.");
+            return Task.FromResult(false);
+        };
+        manager.ToggleManagedCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(host.Actions.Count == 1 && !manager.IsLoading, "Cancelled stop does not reach the server.");
+        manager.ConfirmServiceActionAsync = (_, _) => Task.FromResult(true);
+        host.FailAfterStop = true;
+        manager.ToggleManagedCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(host.Actions.Count == 2 && !manager.IsManagedServerRunning && manager.ToggleManagedCommand.CanExecute(null),
+            "Lost stop response triggers a fresh status read.");
+        host.State = WebServerRuntimeState.Running;
+        manager.RefreshStatusCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        host.Current = "first";
+        manager.RestartCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(host.Actions.Count == 2 && manager.SelectedServer is null, "Current instance change blocks restart.");
         host.Current = null;
         manager.SynchronizeCurrentNginxAsync().GetAwaiter().GetResult();
         Check(manager.SelectedServer is null && !manager.NewSiteCommand.CanExecute(null), "An unavailable selection disables site creation.");
         host.Fail = true;
         manager.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(manager.SelectedServer is null && manager.Servers.Count == 0, "A failed selection read clears old management targets.");
-        Console.WriteLine("Current Nginx desktop checks passed (4 previews).");
+        Console.WriteLine("Current Nginx desktop checks passed.");
     }
     private static void Capture(Control view, string name, int width)
     {
@@ -213,6 +253,9 @@ public class CurrentNginxClient : SiteEditorClient
     public bool Fail;
     public int IntegrationCalls;
     public int CandidateReads, StatusReads;
+    public WebServerRuntimeState State = WebServerRuntimeState.Running;
+    public List<WebServerLifecycleAction> Actions = [];
+    public bool FailAfterStop;
     public WebServerDto[] Servers = [
         new("first", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated, "/usr/sbin/nginx", "/etc/nginx/nginx.conf", "1.26", DateTimeOffset.UtcNow, new(true, true, true)),
         new("second", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated, "/opt/nginx", "/opt/nginx.conf", "1.28", DateTimeOffset.UtcNow, new(true, true, true))];
@@ -222,6 +265,7 @@ public class CurrentNginxClient : SiteEditorClient
         "ListAsync" => Task.FromResult<IReadOnlyList<WebServerDto>>(Servers),
         "ListIntegrationCandidatesAsync" => Candidates(),
         "GetStatusAsync" => ReadStatus((string)args![0]!),
+        "ApplyLifecycleAsync" => Apply((string)args![0]!, (WebServerLifecycleAction)args[1]!),
         "GetCurrentNginxAsync" => Fail ? Task.FromException<CurrentNginxDto>(new IOException("Unavailable")) : Task.FromResult(new CurrentNginxDto(Current)),
         "SelectCurrentNginxAsync" => Select((CurrentNginxDto)args![0]!),
         _ => base.Invoke(method, args)
@@ -234,7 +278,16 @@ public class CurrentNginxClient : SiteEditorClient
     private Task<WebServerStatusDto?> ReadStatus(string id)
     {
         StatusReads++;
-        return Task.FromResult<WebServerStatusDto?>(new(id, WebServerRuntimeState.Running));
+        return Task.FromResult<WebServerStatusDto?>(new(id, State));
+    }
+    private Task<WebServerOperationDto?> Apply(string id, WebServerLifecycleAction action)
+    {
+        Actions.Add(action);
+        State = action == WebServerLifecycleAction.Stop ? WebServerRuntimeState.Stopped : WebServerRuntimeState.Running;
+        if (FailAfterStop && action == WebServerLifecycleAction.Stop)
+            return Task.FromException<WebServerOperationDto?>(new IOException());
+        return Task.FromResult<WebServerOperationDto?>(new(Guid.NewGuid(), id, action.ToString(), WebServerOperationState.Succeeded,
+            "complete", "", null, null, null));
     }
     private Task<WebServerOperationDto?> Integrate() { IntegrationCalls++; return Task.FromResult<WebServerOperationDto?>(null); }
     private Task<CurrentNginxDto> Select(CurrentNginxDto request) { Current = request.ServerId; return Task.FromResult(request); }
