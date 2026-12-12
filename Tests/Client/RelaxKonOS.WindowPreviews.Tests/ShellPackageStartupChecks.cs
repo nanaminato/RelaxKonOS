@@ -64,13 +64,13 @@ internal static class ShellPackageStartupChecks
             using (File.Open(entry, FileMode.Open, FileAccess.Read, FileShare.None))
                 Wait(runtime.ActivateInitialShellAsync(host, requested, default));
             window.UpdateLayout();
-            if (failures != 1 || runtime.ActiveShellId != ShellApi.DefaultShellId ||
+            if (failures != 1 || runtime.FailedShellId != requested || runtime.ActiveShellId != ShellApi.DefaultShellId ||
                 host.Content is not Control { Bounds.Width: > 0 } || settings.ShellSelection != selection ||
                 Wait(store.LoadAsync()).ShellId != requested)
                 throw new InvalidOperationException($"Fallback failed: failures={failures}, active={runtime.ActiveShellId}, content={host.Content}");
             Capture("fallback");
             Console.WriteLine("PASS: An unreadable desktop package falls back without overwriting the saved choice.");
-            if (!Wait(runtime.SelectDesktopStyleAsync(requested)) || runtime.ActiveShellId != requested ||
+            if (!Wait(runtime.SelectDesktopStyleAsync(requested)) || runtime.FailedShellId is not null || runtime.ActiveShellId != requested ||
                 host.Content is not Control view || AssemblyLoadContext.GetLoadContext(view.GetType().Assembly)?.IsCollectible != true ||
                 !string.Equals(view.GetType().Assembly.Location, entry, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The installed package did not replace the fallback.");

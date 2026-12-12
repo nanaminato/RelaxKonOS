@@ -99,12 +99,19 @@ internal static class HostTitleBarChecks
                 dismiss.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 Check(!failure.IsVisible, "The desktop switch error can be dismissed.");
             }
-            var retry = runtime.SelectDesktopStyleAsync(factory.Descriptor.Id);
+            var loading = Control<Border>(window, "DesktopLoadingOverlay");
+            loading.IsVisible = false;
+            Pump();
+            var retry = Control<Button>(window, "RetryShellButton");
+            Check(retry.Focus(NavigationMethod.Tab), "Retry can receive keyboard focus.");
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             var timeout = System.Diagnostics.Stopwatch.StartNew();
-            while (!retry.IsCompleted && timeout.Elapsed < TimeSpan.FromSeconds(5)) { Pump(); Thread.Sleep(5); }
-            Check(retry.IsCompletedSuccessfully && retry.Result && !failure.IsVisible &&
+            while (!retry.IsEnabled && timeout.Elapsed < TimeSpan.FromSeconds(5)) { Pump(); Thread.Sleep(5); }
+            Check(retry.IsEnabled && !failure.IsVisible && runtime.FailedShellId is null && attempts == 3 &&
                 shellHost.Content == activated?.View && shellSettings.SelectedShellId == factory.Descriptor.Id,
                 "A successful retry activates Windows 11, commits the selection and clears the failure.");
+            loading.IsVisible = true;
             runtime.DetachHostAsync(shellHost).GetAwaiter().GetResult();
             activated!.DisposeAsync().GetAwaiter().GetResult();
             Console.WriteLine("PASS: desktop style activation failure, dismissal, repeated failure and successful retry.");

@@ -810,9 +810,9 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 Windows、macOS 和 Ubuntu 内置桌面在 Windows 无头宿主中通过 `--readiness-only` 图标回归。使用 800 × 600、默认缩放、日文深色和模拟 SSH 会话。验证完整提示及无障碍名称、空格选择、上下移动、图标区改为 110 DIP 高后的列边界与左右方向（含 macOS 反向排布），以及 Enter 打开应用安装器测试窗口。将图标视口限制到 164 DIP 宽，确认首列起始位置、滚轮往返、滚动后框选和键盘移动时整列可见。macOS 另检查横向滚动条位于 Dock 预留区上方。未使用屏幕阅读器。
 
-启动时外部桌面包加载失败的回归使用 `--shell-package-startup artifacts/modern-ui/packages/Windows11DesktopShell.roapp`。Windows 无头宿主在隔离虚拟盘安装 Release 包，发现后独占锁定入口程序集。800 × 520、默认语言和缩放、浅色下验证内置桌面可用且原偏好保留。释放锁并调用切换操作后验证视图来自安装目录的独立加载上下文。两次渲染见 `preview-qa/startup/fallback.png` 和 `installed.png`。测试从宿主选择初始样式开始，未连接远程登录服务。
+启动时外部桌面包加载失败的回归使用 `--shell-package-startup artifacts/modern-ui/packages/Windows11DesktopShell.roapp`。Windows 无头宿主在隔离虚拟盘安装 Release 包，发现后独占锁定入口程序集。800 × 520、默认语言和缩放、浅色下验证内置桌面可用、重试目标仍为已安装包且原偏好保留。释放锁并调用切换操作后验证视图来自安装目录的独立加载上下文。两次渲染见 `preview-qa/startup/fallback.png` 和 `installed.png`。测试从宿主选择初始样式开始，未连接远程登录服务。
 
-桌面样式快捷入口在 Windows 无头宿主运行 `--host-titlebar-only`。以默认语言、主题和缩放在宿主标题栏测试窗口中注入两次工厂失败，确认原内容和原偏好保留、错误可关闭、相同目标可重试。第三次使用进程内 Windows 11 示例工厂激活成功，检查提示消失、视图和选择更新。测试使用隔离目录，未验证外部包磁盘加载或远端偏好同步。
+桌面样式快捷入口在 Windows 无头宿主运行 `--host-titlebar-only`。以默认语言、主题和缩放在宿主标题栏测试窗口中注入两次工厂失败，确认原内容和原偏好保留、错误可关闭、相同目标可重试。第三次聚焦提示中的重试按钮，按 Enter 使用进程内 Windows 11 示例工厂激活成功，检查提示消失、视图和选择更新。测试使用隔离目录，未验证外部包磁盘加载或远端偏好同步。
 
 Windows 11 示例的桌面样式列表在 Windows 无头宿主的默认语言、主题和缩放下通过 `--windows11-only`。320 × 210 窗口加载八个中英文长名称，检查 Home 和 End 滚动、完整提示及无障碍名称。方向键仅移动焦点，Enter 向模拟宿主发送一次对应 ID 的切换请求。只有当前样式或清空目录时隐藏列表。移除焦点项前后的其他样式后焦点保持，旧命令不能切换到已移除或当前样式。截图为 `preview-qa/readiness/windows11-styles.png`。本项未安装外部样式包。
 

@@ -148,7 +148,19 @@ public partial class MainWindow : Window
     }
 
     private void OnShellActivationFailed(object? sender, string diagnostic) => ShellFailure.IsVisible = true;
-    private void OnShellChanged(object? sender, string id) => ShellFailure.IsVisible = false;
+    private void OnShellChanged(object? sender, string id)
+    {
+        if (_runtime?.FailedShellId is null) ShellFailure.IsVisible = false;
+    }
+
+    private async void RetryShell(object? sender, RoutedEventArgs e)
+    {
+        if (!RetryShellButton.IsEnabled || _runtime?.FailedShellId is not { } id) return;
+        RetryShellButton.IsEnabled = false;
+        try { await _runtime.SelectDesktopStyleAsync(id); }
+        finally { RetryShellButton.IsEnabled = true; }
+    }
+
     private void DismissShellFailure(object? sender, RoutedEventArgs e) => ShellFailure.IsVisible = false;
 
     private Task PublishDesktopFilesAsync(IReadOnlyList<FileSystemEntryDto> entries)

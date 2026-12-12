@@ -65,6 +65,7 @@ public sealed class ShellRuntime
     }
 
     public string ActiveShellId => _activeShellId;
+    internal string? FailedShellId { get; private set; }
     public event EventHandler<string>? ShellChanged;
     public event EventHandler<string>? ShellActivationFailed;
 
@@ -99,6 +100,7 @@ public sealed class ShellRuntime
         if (!ReferenceEquals(previousHost, host) && previousHost is not null)
             previousHost.Content = null;
         _host = host;
+        FailedShellId = null;
         _desktopState?.Dispose();
         _desktopState = new DesktopShellStateAdapter(workspace, _state, _catalog);
         _state.Publish(workspace, _desktopState.Current);
@@ -145,7 +147,7 @@ public sealed class ShellRuntime
                 if (!ReferenceEquals(_host.Content, _active.View))
                 {
                     if (_activeSurfaces?.Surfaces is not { } surfaces)
-                        return Fail("Active shell has no registered surfaces.");
+                        return Fail(id, "Active shell has no registered surfaces.");
 
                     _windows.Detach();
                     _host.Content = _active.View;
@@ -156,7 +158,7 @@ public sealed class ShellRuntime
                 return true;
             }
             if (!_catalog.TryCreate(id, out var candidate, out var createError) || candidate is null)
-                return Fail(createError ?? "Shell is unavailable.");
+                return Fail(id, createError ?? "Shell is unavailable.");
 
             var registry = new SurfaceRegistry();
             try
@@ -197,6 +199,9 @@ public sealed class ShellRuntime
                         var selection = _settings.ShellSelection;
                         await _preferences.SaveAsync(selection.ShellId, selection.PackageId, selection.PackageVersion);
                     }
+                    // A temporary startup fallback must leave the requested package retryable.
+                    if (persist || FailedShellId != _settings.SelectedShellId || _activeShellId == FailedShellId)
+                        FailedShellId = null;
                     ShellChanged?.Invoke(this, _activeShellId);
                     if (old is not null) await DisposeQuietly(old);
                     return true;
@@ -217,14 +222,19 @@ public sealed class ShellRuntime
             }
             catch (Exception ex)
             {
-                ShellActivationFailed?.Invoke(this, $"{id}: {ex.GetType().Name}");
-                return false;
+                if (intentVersion is not null && intentVersion != Volatile.Read(ref _switchIntentVersion)) return false;
+                return Fail(id, $"{id}: {ex.GetType().Name}");
             }
         }
         finally { _switchGate.Release(); }
     }
 
-    private bool Fail(string diagnostic) { ShellActivationFailed?.Invoke(this, diagnostic); return false; }
+    private bool Fail(string id, string diagnostic)
+    {
+        FailedShellId = id;
+        ShellActivationFailed?.Invoke(this, diagnostic);
+        return false;
+    }
     private static async Task DisposeQuietly(IDesktopShell shell) { try { await shell.DisposeAsync(); } catch { } }
 
     private void QueueSelectedShellSwitch(string id)
