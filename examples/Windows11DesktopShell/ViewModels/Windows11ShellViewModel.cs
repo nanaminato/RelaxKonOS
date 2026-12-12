@@ -161,7 +161,10 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string AllApps => T("start.all_apps", "All apps  ›");
     public string BackToPinned => T("start.back_to_pinned", "‹ Back");
     public string AllApplications => T("start.all_applications", "All apps");
-    public string StartSectionTitle => IsSearching ? Search : IsAllAppsOpen ? AllApplications : QuickActions;
+    public IReadOnlyList<ShellApplicationEntry> PinnedApplications { get; private set; } = [];
+    public bool HasPinnedApplications => PinnedApplications.Count != 0;
+    public string StartSectionTitle => IsSearching ? Search : IsAllAppsOpen ? AllApplications :
+        HasPinnedApplications ? T("start.pinned", "Pinned to taskbar") : QuickActions;
     public string AllAppsButtonText => IsAllAppsOpen ? BackToPinned : AllApps;
     public bool IsSearching => !string.IsNullOrWhiteSpace(SearchQuery);
     public bool IsSearchEmpty => IsSearching && FilteredApplications.Count == 0;
@@ -265,6 +268,16 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     {
         var state = _context.State.Desktop;
         var taskbar = state?.TaskbarEntries ?? [];
+        var pinned = taskbar.Where(item => item.IsPinned)
+            .Join(state?.Applications ?? [], item => item.Id, app => app.Id, (_, app) => app)
+            .ToArray();
+        if (!PinnedApplications.SequenceEqual(pinned))
+        {
+            PinnedApplications = pinned;
+            OnPropertyChanged(nameof(PinnedApplications));
+            OnPropertyChanged(nameof(HasPinnedApplications));
+            OnPropertyChanged(nameof(StartSectionTitle));
+        }
         if (!TaskbarEntries.SequenceEqual(taskbar))
         {
             TaskbarEntries.Clear();

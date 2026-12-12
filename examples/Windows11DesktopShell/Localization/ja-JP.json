@@ -14,6 +14,7 @@
     "common.show_desktop": "デスクトップを表示",
     "start.search_placeholder": "アプリを検索",
     "start.clear_search": "検索をクリア",
+    "start.pinned": "タスク バーにピン留め済み",
     "start.quick_actions": "クイック操作",
     "start.no_matches": "一致するアプリはありません",
     "start.all_apps": "すべてのアプリ  ›",

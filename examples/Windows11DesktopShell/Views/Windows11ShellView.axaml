@@ -176,26 +176,32 @@
                     </Grid>
                     <ScrollViewer x:Name="QuickActionsScroll" Grid.Row="2" Grid.ColumnSpan="2" HorizontalScrollBarVisibility="Disabled"
                                   Margin="30,0,30,26" IsVisible="{Binding IsPinnedOpen}">
-                    <UniformGrid Columns="3" Rows="2">
-                        <Button Classes="start-tile" Command="{Binding OpenSettingsCommand}">
-                            <StackPanel Spacing="7"><Path Data="{StaticResource IconSettings}" Fill="{DynamicResource AccentBrush}" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding Settings}" FontSize="12" TextAlignment="Center" /></StackPanel>
-                        </Button>
-                        <Button Classes="start-tile" Command="{Binding OpenPersonalizationCommand}">
-                            <StackPanel Spacing="7"><Path Data="{StaticResource IconSun}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding Personalization}" FontSize="12" TextAlignment="Center" /></StackPanel>
-                        </Button>
-                        <Button Classes="start-tile" Command="{Binding OpenDisplaySettingsCommand}">
-                            <StackPanel Spacing="7"><Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="27" Height="27" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding DisplaySettings}" FontSize="12" TextAlignment="Center" /></StackPanel>
-                        </Button>
-                        <Button Classes="start-tile" Command="{Binding RefreshDesktopCommand}">
-                            <StackPanel Spacing="7"><Path Data="{StaticResource IconRefresh}" Fill="{DynamicResource AccentBrush}" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding RefreshDesktop}" FontSize="12" TextAlignment="Center" /></StackPanel>
-                        </Button>
-                        <Button Classes="start-tile" Command="{Binding ShowDesktopCommand}">
-                            <StackPanel Spacing="7"><Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding ShowDesktop}" FontSize="12" TextAlignment="Center" /></StackPanel>
-                        </Button>
-                        <Button x:Name="StartTaskView" Classes="start-tile" Command="{Binding ShowWindowOverviewCommand}">
-                            <StackPanel Spacing="7"><Path Data="{StaticResource IconTaskView}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding TaskView}" FontSize="12" TextAlignment="Center" /></StackPanel>
-                        </Button>
-                    </UniformGrid>
+                    <StackPanel>
+                        <ItemsControl x:Name="PinnedTiles" ItemsSource="{Binding PinnedApplications}"
+                                      IsVisible="{Binding HasPinnedApplications}" />
+                        <TextBlock Classes="primary" Text="{Binding QuickActions}" IsVisible="{Binding HasPinnedApplications}"
+                                   Margin="8,14,8,8" FontSize="15" FontWeight="SemiBold" />
+                        <UniformGrid Columns="3" Rows="2">
+                            <Button Classes="start-tile" Command="{Binding OpenSettingsCommand}">
+                                <StackPanel Spacing="7"><Path Data="{StaticResource IconSettings}" Fill="{DynamicResource AccentBrush}" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding Settings}" FontSize="12" TextAlignment="Center" /></StackPanel>
+                            </Button>
+                            <Button Classes="start-tile" Command="{Binding OpenPersonalizationCommand}">
+                                <StackPanel Spacing="7"><Path Data="{StaticResource IconSun}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding Personalization}" FontSize="12" TextAlignment="Center" /></StackPanel>
+                            </Button>
+                            <Button Classes="start-tile" Command="{Binding OpenDisplaySettingsCommand}">
+                                <StackPanel Spacing="7"><Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="27" Height="27" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding DisplaySettings}" FontSize="12" TextAlignment="Center" /></StackPanel>
+                            </Button>
+                            <Button Classes="start-tile" Command="{Binding RefreshDesktopCommand}">
+                                <StackPanel Spacing="7"><Path Data="{StaticResource IconRefresh}" Fill="{DynamicResource AccentBrush}" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding RefreshDesktop}" FontSize="12" TextAlignment="Center" /></StackPanel>
+                            </Button>
+                            <Button Classes="start-tile" Command="{Binding ShowDesktopCommand}">
+                                <StackPanel Spacing="7"><Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding ShowDesktop}" FontSize="12" TextAlignment="Center" /></StackPanel>
+                            </Button>
+                            <Button x:Name="StartTaskView" Classes="start-tile" Command="{Binding ShowWindowOverviewCommand}">
+                                <StackPanel Spacing="7"><Path Data="{StaticResource IconTaskView}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding TaskView}" FontSize="12" TextAlignment="Center" /></StackPanel>
+                            </Button>
+                        </UniformGrid>
+                    </StackPanel>
                     </ScrollViewer>
                     <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Margin="38,12" IsVisible="{Binding IsSearchEmpty}" Text="{Binding NoMatchingApps}" Foreground="{DynamicResource TextSecondaryBrush}" />
                     <ScrollViewer x:Name="AppResults" Grid.Row="2" Grid.ColumnSpan="2" Margin="30,0,30,26" IsVisible="{Binding IsApplicationListOpen}"

@@ -21,6 +21,9 @@ public partial class Windows11ShellView : UserControl
             LauncherSearch.Focus();
         };
         LauncherInteraction.Attach(LauncherSearch, AppTiles, AppResults, "start-tile");
+        PinnedTiles.ItemsPanel = AppTiles.ItemsPanel;
+        PinnedTiles.ItemTemplate = AppTiles.ItemTemplate;
+        LauncherInteraction.Attach(LauncherSearch, PinnedTiles, QuickActionsScroll, "start-tile");
         LauncherSearch.KeyDown += (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None) return;

@@ -193,6 +193,26 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs();
         Check(vm.IsStartOpen && vm.IsPinnedOpen && search.IsFocused && !clear.IsVisible,
             "Clearing a search restores quick actions and keeps typing focus.");
+        var pin = new ShellTaskbarEntry(terminal.Id, terminal.DisplayName, "T", null, true, false, false);
+        var hiddenPin = pin with { Id = new RelaxKonOS.Core.Applications.AppId("test.hidden") };
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [hiddenPin, pin] });
+        Dispatcher.UIThread.RunJobs();
+        host.UpdateLayout();
+        var pins = view.FindControl<ItemsControl>("PinnedTiles")!;
+        var pinTile = pins.GetVisualDescendants().OfType<Button>().Single();
+        Check(Equals(pinTile.DataContext, terminal) && pinTile.IsEffectivelyVisible &&
+            pinTile.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Needs components"),
+            "Start shows only catalog pins with their current availability.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin] });
+        Dispatcher.UIThread.RunJobs();
+        Check(pinTile.IsFocused, "Unrelated taskbar changes preserve keyboard focus on a pin.");
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin with { IsPinned = false }] });
+        Dispatcher.UIThread.RunJobs();
+        Check(search.IsFocused && !pins.IsVisible && vm.StartSectionTitle == vm.QuickActions,
+            "Removing the last visible pin restores quick actions.");
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [] });
         var pinnedOverview = view.FindControl<Button>("StartTaskView")!;
         host.UpdateLayout();
         var overviewPoint = pinnedOverview.TranslatePoint(new Point(pinnedOverview.Bounds.Width / 2, pinnedOverview.Bounds.Height / 2), host)!.Value;
