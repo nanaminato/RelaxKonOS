@@ -522,6 +522,8 @@ internal static class FusedApplicationChecks
             Check(pickerFiles.DirectoryReads == reads + 1 && picker.AddressbarPath == "/long-picker",
                 "F5 reads the current directory exactly once.");
             var fileList = pickerView.FindControl<Grid>("FileList")!;
+            var empty = pickerView.FindControl<TextBlock>("PickerEmpty")!;
+            var noMatches = pickerView.FindControl<TextBlock>("PickerNoMatches")!;
             foreach (var mode in Enum.GetValues<RelaxKonOS.UI.FileBrowser.ExplorerViewMode>())
             {
                 picker.ViewMode = mode;
@@ -546,9 +548,42 @@ internal static class FusedApplicationChecks
                 filter.Text = "no-such-entry";
                 Pump();
                 PickerKey(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                Check(noMatches.IsEffectivelyVisible && !empty.IsEffectivelyVisible && noMatches.Bounds.Width > 0,
+                    $"{mode}: A filter with no results needs a visible explanation.");
                 Check(filter.IsFocused && !picker.CanConfirmPicker, $"{mode}: No matches leaves typing focus in the filter.");
             }
-            filter.Text = "again";
+            picker.NavigateToAsync("/empty").GetAwaiter().GetResult();
+            Pump(); host.UpdateLayout();
+            Check(empty.IsEffectivelyVisible && !noMatches.IsEffectivelyVisible, "Empty listing differs from no search matches.");
+            fake.Pending = new();
+            var pendingRefresh = picker.RefreshCommand.ExecuteAsync(null);
+            Pump();
+            Check(!empty.IsEffectivelyVisible, "A pending refresh must not look like an empty directory.");
+            fake.Pending.SetException(new IOException("missing"));
+            fake.Pending = null;
+            Pump();
+            Check(pendingRefresh.IsCompletedSuccessfully && !empty.IsEffectivelyVisible && !noMatches.IsEffectivelyVisible,
+                "A failed refresh must not look like an empty directory.");
+            picker.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Pump();
+            Check(empty.IsEffectivelyVisible, "Retry restores the empty state after a successful read.");
+            var pickerLanguage = settings.Language;
+            foreach (var (locale, expectedFeedback) in new[]
+            {
+                ("en-US", "No matching items"), ("zh-CN", "没有匹配的项目"), ("ja-JP", "一致する項目がありません")
+            })
+            {
+                settings.Language = locale;
+                filter.Text = "again";
+                Pump();
+                Check(noMatches.IsEffectivelyVisible && noMatches.Text == expectedFeedback, $"Missing picker search feedback in {locale}.");
+                pickerAddress.Text = "/draft";
+                Pump();
+                Check(!noMatches.IsEffectivelyVisible, "An uncommitted path must not show the old filter result.");
+                picker.CancelAddressEdit();
+                Pump();
+            }
+            settings.Language = pickerLanguage;
             Pump();
             clear.Focus();
             PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
@@ -711,6 +746,8 @@ public class HeaderFiles : DispatchProxy
         {
             DirectoryReads++;
             var path = (string)args![0]!;
+            if (path == "/empty" && Pending is null)
+                return Task.FromResult(new DirectoryDto(path, path, FileSystemEntryType.Directory, [], [], null, null));
             return path == FailPath ? Task.FromException<DirectoryDto>(new IOException("Test read failure")) : Pending?.Task ?? Task.FromResult(Directory(path));
         }
         if (method.Name == nameof(IExplorerClient.GetInfoAsync) && PendingInfo is not null)

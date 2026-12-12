@@ -183,6 +183,7 @@
         "explorer.more": "その他の操作",
         "explorer.compact": "コンパクト表示",
         "explorer.show_hidden": "隠し項目",
+        "explorer.picker.no_matches": "一致する項目がありません",
         "explorer.empty_view": "表示する項目がありません",
         "explorer.status.selection": "{0} 個の項目 · {1} 個を選択",
         "explorer.sort": "並べ替え",

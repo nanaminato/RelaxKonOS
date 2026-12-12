@@ -183,6 +183,7 @@
         "explorer.more": "更多操作",
         "explorer.compact": "紧凑视图",
         "explorer.show_hidden": "隐藏的项目",
+        "explorer.picker.no_matches": "没有匹配的项目",
         "explorer.empty_view": "此视图没有项目",
         "explorer.status.selection": "{0} 个项目 · 已选择 {1} 个",
         "explorer.sort": "排序",

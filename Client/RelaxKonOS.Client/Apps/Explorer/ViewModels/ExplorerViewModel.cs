@@ -201,10 +201,21 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     }
     public ObservableCollection<ExplorerBreadcrumb> Breadcrumbs { get; } = [];
     public double EntryRowHeight => IsCompactView ? 28 : 36;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowPickerEmptyState))]
+    private bool _hasPickerListing;
+
+    public bool ShowPickerEmptyState => HasPickerListing && IsEmpty && !HasPendingPickerAddress;
+    public bool HasPickerSearch => !string.IsNullOrWhiteSpace(SearchText);
+
     public bool IsEmpty => !IsBusy && Entries.Count == 0;
     public string SelectionSummary => LocalizedText.Format("explorer.status.selection", Entries.Count, SelectedEntries.Count);
 
-    partial void OnSearchTextChanged(string value) => ApplyEntryFilter();
+    partial void OnSearchTextChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasPickerSearch));
+        ApplyEntryFilter();
+    }
     partial void OnShowHiddenFilesChanged(bool value) => ApplyEntryFilter();
     partial void OnIsCompactViewChanged(bool value) => OnPropertyChanged(nameof(EntryRowHeight));
 
@@ -245,6 +256,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
             Entries.Add(entry);
         NotifySelectionCommands();
         OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(ShowPickerEmptyState));
         OnPropertyChanged(nameof(SelectionSummary));
         UpdatePickerEntryName();
     }
@@ -328,6 +340,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         if (!IsPickerMode) return;
         ConfirmPickerCommand.Cancel();
         OnPropertyChanged(nameof(HasPendingPickerAddress));
+        OnPropertyChanged(nameof(ShowPickerEmptyState));
         ConfirmPickerCommand.NotifyCanExecuteChanged();
     }
 

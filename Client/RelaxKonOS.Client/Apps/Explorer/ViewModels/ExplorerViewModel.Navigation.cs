@@ -170,6 +170,7 @@ public sealed partial class ExplorerViewModel
         if (IsPickerMode)
         {
             OnPropertyChanged(nameof(HasPendingPickerAddress));
+            OnPropertyChanged(nameof(ShowPickerEmptyState));
             ConfirmPickerCommand.NotifyCanExecuteChanged();
         }
         if (!_isSwitchingTabs && ActiveTab is { } tab) tab.Path = value;
@@ -207,6 +208,7 @@ public sealed partial class ExplorerViewModel
         CloseTabCommand.NotifyCanExecuteChanged();
         SaveDefaultViewCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(ShowPickerEmptyState));
         OnPropertyChanged(nameof(HasSelection));
         NotifySelectionCommands();
         PasteCommand.NotifyCanExecuteChanged();
@@ -306,6 +308,7 @@ public sealed partial class ExplorerViewModel
             CancelRename();
             _directoryEntries.Clear();
             _directoryEntries.AddRange(loaded);
+            HasPickerListing = IsPickerMode;
             AddressbarPath = confirmedPath;
             AddressInput = confirmedPath;
             IsEditingAddress = false;
@@ -346,6 +349,7 @@ public sealed partial class ExplorerViewModel
                 file.Created, file.Modified, file.Accessed, file.IsHidden, file.IsSystem, file.MimeType)));
         AddressbarPath = AddressInput = confirmedPath; IsEditingAddress = false;
         if (changed) SearchText = string.Empty;
+        HasPickerListing = IsPickerMode;
         ApplyEntryFilter(); UpdatePickerEntryName(); UpdateBreadcrumbs();
         IsShowingCachedFiles = true;
         StatusText = LocalizedText.Ref("explorer.cache.refreshing");
@@ -375,6 +379,7 @@ public sealed partial class ExplorerViewModel
 
     private void ClearDirectoryReadings()
     {
+        HasPickerListing = false;
         _listingCache.Clear();
         CancelRename();
         _directoryEntries.Clear();
@@ -385,6 +390,7 @@ public sealed partial class ExplorerViewModel
     private void ReportDirectoryFailure(string? path, Exception error)
     {
         var sameLocation = PathEquals(AddressbarPath, path);
+        if (sameLocation) HasPickerListing = false;
         if (error is RelaxKonOsAuthException { Status: 401 or 403 } or UnauthorizedAccessException)
         {
             if (sameLocation || error is RelaxKonOsAuthException { Status: 401 }) ClearDirectoryReadings();
