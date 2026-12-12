@@ -71,6 +71,9 @@ internal static class DesktopShellSwitchChecks
                         .Single(b => b.CommandParameter is TaskbarGroupViewModel g && g.AppId == first.Info.OwnerAppId);
                     host.UpdateLayout();
                     Dispatcher.UIThread.RunJobs();
+                    var mark = groupButton.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "MultipleWindowMark");
+                    if (!mark.IsEffectivelyVisible || mark.Bounds.Width < 3 || mark.Bounds.Height < 3)
+                        throw new InvalidOperationException("A minimized second window must still show the group indicator.");
                     var point = groupButton.TranslatePoint(new Point(15, 15), host)!.Value;
                     using var frame = host.CaptureRenderedFrame();
                     if (round == 0)
@@ -150,6 +153,9 @@ internal static class DesktopShellSwitchChecks
                         Console.WriteLine("PASS Windows taskbar preview keyboard navigation and activation");
                     }
                     windows.ForceClose(extra);
+                    Dispatcher.UIThread.RunJobs();
+                    if (mark.IsVisible)
+                        throw new InvalidOperationException("Single windows must drop the group indicator.");
                     Console.WriteLine($"PASS {next.Descriptor.Id} grouped window selection");
                 }
                 finally { settings.ShowTaskbarWindowPreviews = previews; }

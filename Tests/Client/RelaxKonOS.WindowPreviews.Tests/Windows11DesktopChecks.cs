@@ -203,7 +203,7 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs();
         Check(vm.IsStartOpen && vm.IsPinnedOpen && search.IsFocused && !clear.IsVisible,
             "Clearing a search restores quick actions and keeps typing focus.");
-        var pin = new ShellTaskbarEntry(terminal.Id, terminal.DisplayName, "T", null, true, false, false);
+        var pin = new ShellTaskbarEntry(terminal.Id, terminal.DisplayName, "T", null, true, 0, false);
         var hiddenPin = pin with { Id = new RelaxKonOS.Core.Applications.AppId("test.hidden") };
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [hiddenPin, pin] });
         Dispatcher.UIThread.RunJobs();
@@ -312,7 +312,7 @@ internal static class Windows11DesktopChecks
         Check(!vm.IsStartOpen, "Escape dismisses Start.");
         host.Width = 400;
         var taskbarItems = Enumerable.Range(0, 18).Select(index => new ShellTaskbarEntry(
-            new($"test.item{index}"), $"Item {index}", "I", null, true, false, false)).ToArray();
+            new($"test.item{index}"), $"Item {index}", "I", null, true, 0, false)).ToArray();
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = taskbarItems });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var strip = view.FindControl<ScrollViewer>("TaskbarApplicationScroller")!;
@@ -329,7 +329,7 @@ internal static class Windows11DesktopChecks
         Check(strip.Offset.X == 0, "Reverse scrolling returns to the first application.");
         host.Width = 1000;
         var taskbarId = new RelaxKonOS.Core.Applications.AppId("test.pinned");
-        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [new ShellTaskbarEntry(taskbarId, "Pinned application", "P", null, true, false, false)] });
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [new ShellTaskbarEntry(taskbarId, "Pinned application", "P", null, true, 0, false)] });
         host.UpdateLayout();
         using var taskbarFrame = host.CaptureRenderedFrame();
         var taskbarButton = view.GetVisualDescendants().OfType<Button>().Single(button => button.DataContext is ShellTaskbarEntry);
@@ -359,9 +359,11 @@ internal static class Windows11DesktopChecks
         Check(forwarded == 1, "clicking a pinned application forwards activation to the host.");
         vm.ToggleTaskbarPinCommand.Execute(vm.TaskbarEntries.Single());
         Check(vm.TaskbarEntries.Count == 0, "unpinning a closed application removes the external taskbar entry.");
-        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [new ShellTaskbarEntry(taskbarId, "Documents", "D", null, true, true, true)] });
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [new ShellTaskbarEntry(taskbarId, "Documents", "D", null, true, 2, true)] });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var groupButton = view.GetVisualDescendants().OfType<Button>().Single(b => b.DataContext is ShellTaskbarEntry);
+        Check(groupButton.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "MultipleWindowMark").IsEffectivelyVisible,
+            "A second activity mark identifies grouped windows before opening the list.");
         using var groupFrame = host.CaptureRenderedFrame();
         var groupPoint = groupButton.TranslatePoint(new Point(20, 20), host)!.Value;
         host.MouseDown(groupPoint, MouseButton.Left); host.MouseUp(groupPoint, MouseButton.Left);

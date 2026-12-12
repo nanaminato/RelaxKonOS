@@ -61,10 +61,14 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         return new Grid { Children = { scroller, message } };
     }
 
-    protected static Grid TaskbarActivityMark(TaskbarGroupViewModel group, bool vertical = false)
+    protected static StackPanel TaskbarActivityMark(TaskbarGroupViewModel group, bool vertical = false)
     {
-        var mark = new Grid
+        var activity = new Grid();
+        var mark = new StackPanel
         {
+            Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal,
+            Spacing = 3,
+            Children = { activity },
             HorizontalAlignment = vertical ? HorizontalAlignment.Left : HorizontalAlignment.Center,
             VerticalAlignment = vertical ? VerticalAlignment.Center : VerticalAlignment.Bottom,
             IsHitTestVisible = false,
@@ -80,8 +84,18 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             };
             ThemeResources.Bind(segment, Border.BackgroundProperty, active ? "AccentBrush" : "TextSecondaryBrush");
             segment.Bind(Visual.IsVisibleProperty, new Binding(active ? nameof(group.IsActive) : nameof(group.IsRunning)) { Source = group });
-            mark.Children.Add(segment);
+            activity.Children.Add(segment);
         }
+        var multiple = new Border
+        {
+            Name = "MultipleWindowMark",
+            Width = vertical ? 3 : 5,
+            Height = vertical ? 5 : 3,
+            CornerRadius = new CornerRadius(2),
+        };
+        ThemeResources.Bind(multiple, Border.BackgroundProperty, "TextSecondaryBrush");
+        multiple.Bind(Visual.IsVisibleProperty, new Binding(nameof(group.HasMultipleWindows)) { Source = group });
+        mark.Children.Add(multiple);
         return mark;
     }
 

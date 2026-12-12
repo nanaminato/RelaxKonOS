@@ -79,7 +79,7 @@ internal static class NativeShellScaleChecks
             null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null);
         vm.StartSearchResults.Add(new AppEntryViewModel(new(new("test.native"), "Native", "N"), apps));
         var groups = Enumerable.Range(0, 18).Select(index => new ShellTaskbarEntry(
-            new($"test.app{index}"), $"Application {index}", "A", null, true, false, false)).ToArray();
+            new($"test.app{index}"), $"Application {index}", "A", null, true, 0, false)).ToArray();
         foreach (var group in groups)
         {
             var entry = new TaskbarGroupViewModel(group.Id, group.DisplayName, []);

@@ -132,8 +132,13 @@
                                         <Grid RowDefinitions="*,3" Width="32" Height="34">
                                             <Image Source="{Binding IconImage}" IsVisible="{Binding HasIconImage}" Width="24" Height="24" />
                                             <TextBlock Text="{Binding IconGlyph}" IsVisible="{Binding !HasIconImage}" FontSize="23" HorizontalAlignment="Center" />
-                                            <Border Grid.Row="1" IsVisible="{Binding IsRunning}" Height="3" Width="5" CornerRadius="2" Background="{DynamicResource TextSecondaryBrush}" />
-                                            <Border Grid.Row="1" IsVisible="{Binding IsActive}" Height="3" Width="18" CornerRadius="2" Background="{DynamicResource AccentBrush}" />
+                                            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="3">
+                                                <Grid>
+                                                    <Border IsVisible="{Binding IsRunning}" Height="3" Width="5" CornerRadius="2" Background="{DynamicResource TextSecondaryBrush}" />
+                                                    <Border IsVisible="{Binding IsActive}" Height="3" Width="18" CornerRadius="2" Background="{DynamicResource AccentBrush}" />
+                                                </Grid>
+                                                <Border x:Name="MultipleWindowMark" IsVisible="{Binding HasMultipleWindows}" Height="3" Width="5" CornerRadius="2" Background="{DynamicResource TextSecondaryBrush}" />
+                                            </StackPanel>
                                         </Grid>
                                     </Button>
                                 </DataTemplate>
