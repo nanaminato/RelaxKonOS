@@ -90,7 +90,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     [NotifyCanExecuteChangedFor(nameof(CheckoutAndUpdateBranchCommand), nameof(CheckoutBranchCommand), nameof(CheckoutCommand), nameof(CheckoutCommitCommand), nameof(CherryPickCommitCommand), nameof(CommitAndPushCommand))]
     [NotifyCanExecuteChangedFor(nameof(CommitCommand), nameof(CompareBranchCommand), nameof(CreateBranchCommand), nameof(CreateBranchFromHereCommand), nameof(DeleteBranchCommand), nameof(DeleteBranchContextCommand))]
     [NotifyCanExecuteChangedFor(nameof(FetchBranchCommand), nameof(MergeBranchCommand), nameof(PullBranchCommand), nameof(PushAllBeforeCommand), nameof(PushBranchCommand), nameof(RebaseBranchCommand))]
-    [NotifyCanExecuteChangedFor(nameof(RefreshChangesCommand), nameof(RenameBranchCommand), nameof(ResetToCommitCommand), nameof(RevertCommand), nameof(RevertCommitContextCommand), nameof(RevertFileChangeCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RefreshChangesCommand), nameof(RenameBranchCommand), nameof(ResetToCommitCommand), nameof(RevertCommand), nameof(RevertFileChangeCommand))]
     [NotifyCanExecuteChangedFor(nameof(SetUpstreamBranchCommand), nameof(StageFileContextCommand), nameof(UndoCommitCommand), nameof(UnstageFileCommand))]
     private GitRepositoryDto? _selectedRepository;
     [ObservableProperty] private GitClientPage _activePage = GitClientPage.Overview;
@@ -130,7 +130,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     [NotifyCanExecuteChangedFor(nameof(CheckoutAndUpdateBranchCommand), nameof(CheckoutBranchCommand), nameof(CheckoutCommand), nameof(CheckoutCommitCommand), nameof(CherryPickCommitCommand), nameof(CommitAndPushCommand))]
     [NotifyCanExecuteChangedFor(nameof(CommitCommand), nameof(CompareBranchCommand), nameof(CreateBranchCommand), nameof(CreateBranchFromHereCommand), nameof(DeleteBranchCommand), nameof(DeleteBranchContextCommand))]
     [NotifyCanExecuteChangedFor(nameof(FetchBranchCommand), nameof(MergeBranchCommand), nameof(PullBranchCommand), nameof(PushAllBeforeCommand), nameof(PushBranchCommand), nameof(RebaseBranchCommand))]
-    [NotifyCanExecuteChangedFor(nameof(RefreshChangesCommand), nameof(RenameBranchCommand), nameof(ResetToCommitCommand), nameof(RevertCommand), nameof(RevertCommitContextCommand), nameof(RevertFileChangeCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RefreshChangesCommand), nameof(RenameBranchCommand), nameof(ResetToCommitCommand), nameof(RevertCommand), nameof(RevertFileChangeCommand))]
     [NotifyCanExecuteChangedFor(nameof(SetUpstreamBranchCommand), nameof(StageFileContextCommand), nameof(UndoCommitCommand), nameof(UnstageFileCommand))]
     private bool _isBusy;
     [ObservableProperty] private bool _isAutoRefresh = true;
@@ -478,23 +478,39 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
         System.Diagnostics.Debug.WriteLine($"[TRACE] {message}");
     }
 
+    private long _detailRequest;
+    [ObservableProperty] private bool _isLoadingCommit;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CommitDetailError))]
+    private string? _detailFailure;
+    public string? CommitDetailError => DetailFailure is null ? null : FormatLabel("git.vm.load_commit_detail_failed_format", DetailFailure);
+
+    [RelayCommand]
+    private Task RetryCommitDetailAsync() => LoadCommitDetailAsync(SelectedCommit);
+
     private async Task LoadCommitDetailAsync(GitCommitDto? commit)
     {
+        var request = ++_detailRequest;
+        SelectedCommitFile = null;
         CommitChangedFiles.Clear();
         CommitDetail = null;
+        DetailFailure = null;
+        IsLoadingCommit = false;
         if (commit is null || SelectedRepository is not { } repo) return;
+        IsLoadingCommit = true;
+        bool Current() => request == _detailRequest && ReferenceEquals(SelectedRepository, repo) && SelectedCommit?.Sha == commit.Sha;
         try
         {
             var detail = await client.GetCommitDetailAsync(repo.Id, commit.Sha);
-            if (SelectedRepository?.Id != repo.Id || SelectedCommit?.Sha != commit.Sha) return;
+            if (!Current()) return;
             CommitDetail = detail;
-            foreach (var f in detail.ChangedFiles) CommitChangedFiles.Add(f);
+            foreach (var file in detail.ChangedFiles) CommitChangedFiles.Add(file);
         }
         catch (Exception ex)
         {
-            // Keep the history list usable if this individual detail request fails.
-            SetStatus("git.vm.load_commit_detail_failed_format", ex.Message);
+            if (Current()) DetailFailure = ex.Message;
         }
+        finally { if (Current()) IsLoadingCommit = false; }
     }
 
 }

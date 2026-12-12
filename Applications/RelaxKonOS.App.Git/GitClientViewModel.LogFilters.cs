@@ -135,6 +135,7 @@ public sealed partial class GitClientViewModel
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(CommitChangedFiles));
+        OnPropertyChanged(nameof(CommitDetailError));
         NotifySelectedCountChanged();
     }
 

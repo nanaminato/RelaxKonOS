@@ -269,26 +269,25 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task RevertAsync(GitCommitDto commit)
     {
-        if (SelectedRepository is null || commit is null) return;
-        if (ShowConfirmAsync is not null && !await ShowConfirmAsync(FormatLabel("git.vm.revert_confirm_format", commit.ShortSha)))
-            return;
-        if (!await PrepareEditorAsync()) return;
+        if (SelectedRepository is not { } repo || commit is null || ShowConfirmAsync is null) return;
+        bool Current() => ReferenceEquals(SelectedRepository, repo) && Commits.Any(item => item.Sha == commit.Sha);
+        if (!Current() || IsBusy || !await ShowConfirmAsync(FormatLabel("git.vm.revert_confirm_format", commit.ShortSha, commit.Subject))) return;
+        if (!Current() || IsBusy || !await PrepareEditorAsync() || !Current() || IsBusy) return;
         IsBusy = true;
         try
         {
-            var result = await client.RevertAsync(SelectedRepository.Id, new GitRevertRequest(commit.Sha));
-            if (result.Success)
-                SetStatus("git.vm.reverted");
-            if (result.Conflicts is not null && result.Conflicts.Count > 0)
-            {
-                await RefreshAllAsync();
-                await PresentConflictResolutionAsync();
-            }
-            else if (!result.Success)
-                await NotifyAsync(FormatLabel("git.vm.revert_failed_format", result.Message));
+            var result = await client.RevertAsync(repo.Id, new GitRevertRequest(commit.Sha));
+            if (!ReferenceEquals(SelectedRepository, repo)) return;
             await RefreshAllAsync();
+            if (!ReferenceEquals(SelectedRepository, repo)) return;
+            if (result.Conflicts is { Count: > 0 }) await PresentConflictResolutionAsync();
+            else if (result.Success) SetStatus("git.vm.reverted");
+            else await NotifyAsync(FormatLabel("git.vm.revert_failed_format", result.Message));
         }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.status.error_format", ex.Message)); }
+        catch (Exception ex)
+        {
+            if (ReferenceEquals(SelectedRepository, repo)) await NotifyAsync(FormatLabel("git.status.error_format", ex.Message));
+        }
         finally { IsBusy = false; }
     }
 

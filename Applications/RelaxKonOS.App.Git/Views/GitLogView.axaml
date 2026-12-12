@@ -115,7 +115,7 @@
      <MenuItem Header="{loc:Loc git.log.menu.cherry_pick}" Command="{Binding $parent[UserControl].DataContext.CherryPickCommitCommand}" CommandParameter="{Binding Commit}"/>
      <MenuItem Header="{loc:Loc git.log.menu.checkout_revision}" Command="{Binding $parent[UserControl].DataContext.CheckoutCommitCommand}" CommandParameter="{Binding Commit}"/>
      <MenuItem Header="{loc:Loc git.log.menu.reset_to_here}" Command="{Binding $parent[UserControl].DataContext.ResetToCommitCommand}" CommandParameter="{Binding Commit}"/>
-     <MenuItem Header="{loc:Loc git.log.menu.revert_commit}" Command="{Binding $parent[UserControl].DataContext.RevertCommitContextCommand}" CommandParameter="{Binding Commit}"/>
+     <MenuItem Header="{loc:Loc git.log.menu.revert_commit}" Command="{Binding $parent[UserControl].DataContext.RevertCommand}" CommandParameter="{Binding Commit}"/>
      <MenuItem Header="{loc:Loc git.log.menu.undo_commit}" Command="{Binding $parent[UserControl].DataContext.UndoCommitCommand}" CommandParameter="{Binding Commit}"/>
      <MenuItem Header="{loc:Loc git.log.menu.new_branch}" Command="{Binding $parent[UserControl].DataContext.CreateBranchAtCommitCommand}" CommandParameter="{Binding Commit}"/>
      <MenuItem Header="{loc:Loc git.log.menu.new_tag}" Command="{Binding $parent[UserControl].DataContext.CreateTagFromCommitCommand}" CommandParameter="{Binding Commit}"/>
@@ -142,8 +142,25 @@
       <MenuItem Header="{loc:Loc git.workspace.file_history}" Command="{Binding $parent[UserControl].DataContext.ShowFileHistoryCommand}" CommandParameter="{Binding File}" IsVisible="{Binding IsFile}"/>
      </ContextMenu></Setter></Style></TreeView.Styles>
     </TreeView>
+    <ProgressBar Grid.Row="1" Height="3" VerticalAlignment="Top" IsIndeterminate="True" IsVisible="{Binding IsLoadingCommit}" />
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding !!CommitDetailError}">
+     <StackPanel Margin="8,4,16,8" Spacing="6">
+      <SelectableTextBlock x:Name="DetailError" Text="{Binding CommitDetailError}" TextWrapping="Wrap" FontSize="12" />
+      <Button x:Name="DetailRetry" Content="{loc:Loc git.log.retry}" Command="{Binding RetryCommitDetailCommand}" />
+     </StackPanel>
+    </ScrollViewer>
     <GridSplitter Grid.Row="2" Height="4" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="{DynamicResource SurfaceSunkenBrush}"/>
-    <Border Grid.Row="3" Padding="12,9" IsVisible="{Binding !!SelectedCommit}"><ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"><StackPanel Spacing="8"><TextBlock Text="{Binding SelectedCommit.Subject}" FontSize="14" TextWrapping="Wrap"/><TextBlock Text="{Binding SelectedCommit.Body}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !!SelectedCommit.Body}"/><TextBlock Text="{Binding SelectedCommit.Sha}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/><TextBlock Text="{Binding SelectedCommit.Author}" FontSize="11"/><TextBlock Text="{Binding SelectedCommit.AuthorDate}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/></StackPanel></ScrollViewer></Border>
+    <Border Grid.Row="3" Padding="10,6" IsVisible="{Binding !!SelectedCommit}">
+     <ScrollViewer x:Name="MetadataScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="6" Margin="0,0,12,0">
+       <SelectableTextBlock Text="{Binding SelectedCommit.Subject}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+       <SelectableTextBlock Text="{Binding SelectedCommit.Body}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !!SelectedCommit.Body}"/>
+       <SelectableTextBlock x:Name="CommitHash" Text="{Binding SelectedCommit.Sha}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+       <SelectableTextBlock Text="{Binding SelectedCommit.Author}" TextWrapping="Wrap" FontSize="12"/>
+       <SelectableTextBlock Text="{Binding SelectedCommit.AuthorDate}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+      </StackPanel>
+     </ScrollViewer>
+    </Border>
    </Grid>
   </Border>
   <GridSplitter Grid.Column="5" Width="4" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" IsVisible="{Binding IsInlineDiffOpen}"/>

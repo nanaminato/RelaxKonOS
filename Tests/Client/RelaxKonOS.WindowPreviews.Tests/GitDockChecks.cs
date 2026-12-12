@@ -100,6 +100,76 @@ internal static class GitDockChecks
         finally { host.Close(); settings.Language = original; }
     }
 
+    private static async Task CheckHistoryAsync(ShellSettings settings)
+    {
+        var original = settings.Language;
+        var api = DispatchProxy.Create<IServerGit, DockGitClient>();
+        var fake = (DockGitClient)(object)api;
+        var repo = new GitRepositoryDto("one", "First", "/one");
+        var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = repo };
+        await vm.RefreshCommand.ExecuteAsync(null);
+        var first = vm.Commits[0];
+        var second = vm.Commits[1];
+        var log = new GitLogView(vm);
+        var host = new Window { Width = 960, Height = 580, Content = log };
+        try
+        {
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            var pending = new TaskCompletionSource<GitCommitDetailDto>();
+            fake.DetailRead = _ => pending.Task;
+            vm.SelectedCommit = first;
+            Check(vm.IsLoadingCommit && vm.CommitDetail is null, "No file count is inferred while the detail request is pending.");
+            fake.DetailRead = null;
+            vm.SelectedCommit = second;
+            vm.SelectedCommit = first;
+            pending.SetException(new IOException("old request"));
+            Dispatcher.UIThread.RunJobs();
+            Check(vm.CommitDetail?.Sha == first.Sha && vm.DetailFailure is null && vm.CommitChangedFiles.Count > 0,
+                "A late error cannot replace a newer result for the same commit.");
+            foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                settings.Language = language;
+                vm.SelectedCommit = null;
+                fake.DetailRead = _ => Task.FromException<GitCommitDetailDto>(new IOException("offline"));
+                vm.SelectedCommit = second;
+                Dispatcher.UIThread.RunJobs();
+                var retry = log.FindControl<Button>("DetailRetry")!;
+                var count = log.FindControl<TextBlock>("CommitFileCount")!;
+                Check(retry.IsEffectivelyVisible && string.IsNullOrEmpty(count.Text) &&
+                    log.FindControl<SelectableTextBlock>("DetailError")!.Text?.Contains("offline") == true &&
+                    log.FindControl<SelectableTextBlock>("CommitHash")!.Text == second.Sha,
+                    "A failed detail read keeps selectable commit metadata and offers retry instead of zero files.");
+                fake.DetailRead = sha => Task.FromResult(new GitCommitDetailDto(sha, "author", "date", "subject", [], []));
+                await vm.RetryCommitDetailCommand.ExecuteAsync(null);
+                Dispatcher.UIThread.RunJobs();
+                Check(!retry.IsEffectivelyVisible && count.Text == LocalizedText.Format("git.log.file_count_format", 0) &&
+                      vm.SelectedCommit == second, "Successful retry reports an actual empty file list without changing selection.");
+            }
+            await vm.RevertCommand.ExecuteAsync(second);
+            Check(fake.Reverted.Count == 0, "Revert requires explicit confirmation.");
+            var confirmation = new TaskCompletionSource<bool>();
+            vm.ShowConfirmAsync = message =>
+            {
+                Check(message.Contains(second.ShortSha) && message.Contains(second.Subject), "Revert confirmation identifies the commit.");
+                return confirmation.Task;
+            };
+            var reverting = vm.RevertCommand.ExecuteAsync(second);
+            vm.SelectedRepository = new("two", "Second", "/two");
+            vm.Commits.Add(second);
+            confirmation.SetResult(true);
+            await reverting;
+            Check(fake.Reverted.Count == 0, "A different repository cannot inherit the revert confirmation.");
+            vm.PrepareEditorOperationAsync = () => Task.FromResult(false);
+            await vm.RevertCommand.ExecuteAsync(second);
+            Check(fake.Reverted.Count == 0, "Cancelling draft preparation prevents revert.");
+            vm.PrepareEditorOperationAsync = () => Task.FromResult(true);
+            await vm.RevertCommand.ExecuteAsync(second);
+            Check(fake.Reverted.Single() == ("two", second.Sha), "The confirmed revert submits the selected full SHA once.");
+        }
+        finally { host.Close(); settings.Language = original; }
+    }
+
     private static async Task CheckDiffLayoutAsync(ShellSettings settings)
     {
         var original = settings.Language;
@@ -352,6 +422,7 @@ internal static class GitDockChecks
         await CheckConflictsAsync();
         await CheckConflictLayoutAsync(settings);
         await CheckDiffLayoutAsync(settings);
+        await CheckHistoryAsync(settings);
         await CheckBranchDialogsAsync(settings);
         await CheckBranchTargetsAsync();
         var files = DispatchProxy.Create<IExplorerClient, ProjectFiles>();
@@ -652,6 +723,8 @@ public class DockGitClient : DispatchProxy
     public int OperationWrites;
     public bool ResolveSuccess;
     public List<GitResolveRequest> Resolutions { get; } = [];
+    public Func<string, Task<GitCommitDetailDto>>? DetailRead;
+    public List<(string Repo, string Sha)> Reverted { get; } = [];
     public int BranchWrites;
     public TaskCompletionSource<GitOperationResult>? PendingCheckout;
     public TaskCompletionSource<IReadOnlyList<GitConsoleEntryDto>>? PendingConsole;
@@ -680,7 +753,11 @@ public class DockGitClient : DispatchProxy
                 var query = args![3] as GitLogQuery;
                 if (query?.Search == "slow" && PendingLog is not null) return PendingLog.Task;
                 return Task.FromResult<IReadOnlyList<GitCommitDto>>(query?.Path is { Length: > 0 } ? [Commits[2], Commits[3]] : query?.Reference == "feature/ui" ? [Commits[1], Commits[3]] : Commits);
+            case nameof(IServerGit.RevertAsync):
+                Reverted.Add(((string)args![0]!, ((GitRevertRequest)args[1]!).Sha));
+                return Task.FromResult(new GitOperationResult(true));
             case nameof(IServerGit.GetCommitDetailAsync):
+                if (DetailRead is not null) return DetailRead((string)args![1]!);
                 var commit = Commits.Single(commit => commit.Sha == (string)args![1]!);
                 return Task.FromResult(new GitCommitDetailDto(commit.Sha, commit.Author, commit.AuthorDate, commit.Subject, [B, C], [new("Client/Views/Workspace.axaml"), new("Client/Views/Workspace.axaml.cs"), new("Client/ViewModels/GitLog.cs"), new("docs/Git.md")], commit.Body));
             case nameof(IServerGit.GetDiffAsync): return Task.FromResult(new GitDiffDto((string)args![1]!, "v", Patch: "diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new\n"));

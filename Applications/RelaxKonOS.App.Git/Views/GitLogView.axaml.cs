@@ -149,12 +149,13 @@ public partial class GitLogView : UserControl
                 _selectedBranchName = _vm?.SelectedLogBranch?.Value; RestoreBranchSelection();
                 break;
             case nameof(GitClientViewModel.SelectedCommit):
+                MetadataScroll.ScrollToHome();
                 CommitList.SelectedItem = LogRows.FirstOrDefault(row => row.Commit.Sha == _vm?.SelectedCommit?.Sha);
                 break;
             case nameof(GitClientViewModel.IsInlineDiffOpen):
                 ApplyDiffPaneLayout();
                 break;
-            case nameof(GitClientViewModel.Status) or nameof(GitClientViewModel.CommitChangedFiles):
+            case nameof(GitClientViewModel.Status) or nameof(GitClientViewModel.CommitChangedFiles) or nameof(GitClientViewModel.CommitDetail):
                 QueueCommitFileTreeRebuild();
                 break;
         }
@@ -421,7 +422,7 @@ public partial class GitLogView : UserControl
 
     private void UpdateCommitFileCount()
     {
-        if (_vm is not null) CommitFileCount.Text = _vm.FormatLabel("git.log.file_count_format", _vm.CommitChangedFiles.Count);
+        CommitFileCount.Text = _vm?.CommitDetail is null ? string.Empty : _vm.FormatLabel("git.log.file_count_format", _vm.CommitChangedFiles.Count);
     }
 
     private void ChangedFileTree_SelectionChanged(object? sender, SelectionChangedEventArgs e)

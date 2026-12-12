@@ -109,14 +109,6 @@ public sealed partial class GitClientViewModel
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task RevertCommitContextAsync(GitCommitDto? commit)
-    {
-        commit ??= SelectedCommit;
-        if (commit is null) return;
-        await RevertAsync(commit);
-    }
-
-    [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task UndoCommitAsync(GitCommitDto? commit)
     {
         commit ??= SelectedCommit;
