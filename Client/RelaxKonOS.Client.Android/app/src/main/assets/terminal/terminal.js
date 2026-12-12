@@ -1,6 +1,14 @@
 /* Local-only terminal host. Remote output is data passed to write(), never HTML. */
+const defaultTheme = {background:'#101820', foreground:'#f2f5f7'};
 const terminal = new Terminal({cols:80, rows:24, fontSize:13, fontFamily:'monospace',
-  scrollback:2000, theme:{background:'#101820', foreground:'#f2f5f7'}});
+  scrollback:2000, theme:defaultTheme});
+window.setTerminalPalette = palette => {
+  const theme = palette || defaultTheme;
+  terminal.options.theme = theme;
+  // xterm paints its viewport but the host also owns the padding outside the grid.
+  document.documentElement.style.backgroundColor = theme.background;
+  document.body.style.backgroundColor = theme.background;
+};
 const fit = new FitAddon.FitAddon();
 terminal.loadAddon(fit);
 terminal.open(document.getElementById('terminal'));

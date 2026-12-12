@@ -1,5 +1,7 @@
 package app.relaxkonos.mobile.ui.terminal
 
+import app.relaxkonos.mobile.core.net.TerminalSettings
+import app.relaxkonos.mobile.core.net.TerminalSettingsWire
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +16,38 @@ import org.junit.Test
 
 class XtermTerminalTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test fun workspaceColorsUpdateInPlaceWithoutResettingScrollback() {
+        lateinit var view: XtermView
+        val appearance = mutableStateOf<TerminalSettings?>(TerminalSettingsWire.scheme(TerminalSettings.Default, "Light"))
+        val sent = mutableListOf<String>()
+        val output = "keep\r\n" + "history\r\n".repeat(80)
+        rule.setContent {
+            AndroidView(factory = { XtermView(it).also { created ->
+                view = created
+                created.bridge.send = { sent += it }
+            } }, modifier = Modifier.width(320.dp).height(200.dp),
+                onRelease = { it.release() }, update = { it.update(output, 13f, true, appearance = appearance.value) })
+        }
+        fun awaitJs(condition: String) {
+            rule.waitUntil(10000) {
+                val answer = AtomicReference<String?>()
+                rule.runOnIdle { view.evaluateJavascript("typeof terminal !== 'undefined' && ($condition)") { answer.set(it) } }
+                rule.waitUntil(5000) { answer.get() != null }
+                answer.get() == "true"
+            }
+        }
+        awaitJs("terminal.buffer.active.baseY > 50 && terminal.rows < 24 && terminal.options.theme.background === '#FFFFFF' && getComputedStyle(document.body).backgroundColor === 'rgb(255, 255, 255)'")
+        rule.runOnIdle {
+            view.evaluateJavascript("terminal.scrollToTop(); terminal.select(0,0,4); window.beforeRows = terminal.buffer.active.length", null)
+            appearance.value = TerminalSettings.Default.copy(backgroundColor = "#102030", foregroundColor = "#ABCDEF", cursorColor = "#00AA55")
+        }
+        awaitJs("terminal.options.theme.foreground === '#ABCDEF' && terminal.options.theme.cursor === '#00AA55' && getComputedStyle(document.querySelector('.xterm-scrollable-element')).backgroundColor === 'rgb(16, 32, 48)'")
+        awaitJs("terminal.getSelection() === 'keep' && terminal.buffer.active.viewportY === 0 && terminal.buffer.active.length === window.beforeRows")
+        rule.runOnIdle { appearance.value = null }
+        awaitJs("terminal.options.theme.background === '#101820' && getComputedStyle(document.body).backgroundColor === 'rgb(16, 24, 32)'")
+        rule.runOnIdle { assertTrue(sent.isEmpty()) }
+    }
 
     @Test fun searchNavigatesRenderedScrollbackAndClearsWithoutWriting() {
         lateinit var view: XtermView

@@ -482,6 +482,7 @@ internal fun ServerTerminalContent(
             if (terminalType == TerminalType.Xterm) {
                 XtermTerminal(
                 sessionId = state.sessionId.orEmpty(), output = state.rawOutput,
+                appearance = presentation.settings,
                 query = presentation.search, matchIndex = presentation.searchIndex, onMatches = { xtermCount = it },
                 fontSize = fontSize.toFloat() * fontScale, connected = state.canInput,
                 onSend = { onSend(it) }, onResize = onResize,
