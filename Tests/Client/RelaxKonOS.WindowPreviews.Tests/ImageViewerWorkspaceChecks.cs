@@ -72,6 +72,20 @@ internal static class ImageViewerWorkspaceChecks
             var compact = officialView.FindControl<TextBlock>("CompactZoomLabel")!;
             Check(compact.IsEffectivelyVisible && compact.Text == model.ZoomText && model.ZoomPercent < 400,
                 "Narrow view lost the current zoom.");
+            officialView.Height = 215;
+            host.UpdateLayout();
+            KeyPress(officialWindow, Key.D0, KeyModifiers.Control);
+            KeyPress(officialWindow, Key.OemPlus, KeyModifiers.Control | KeyModifiers.Shift);
+            Check(model.ZoomPercent == 125, "Shifted plus key did not zoom in.");
+            for (var i = 0; i < 12; i++) KeyPress(officialWindow, Key.Add, KeyModifiers.Control);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            viewport.Offset = default;
+            KeyPress(officialWindow, Key.Right, KeyModifiers.None);
+            KeyPress(officialWindow, Key.Down, KeyModifiers.None);
+            Check(viewport.Offset.X > 0 && viewport.Offset.Y > 0, "Arrow keys pan the enlarged image.");
+            KeyPress(officialWindow, Key.Left, KeyModifiers.None);
+            KeyPress(officialWindow, Key.Up, KeyModifiers.None);
+            Check(viewport.Offset == default, "Reverse arrows return to the origin.");
             CheckFit(model);
             settings.Language = "ja-JP";
             Dispatcher.UIThread.RunJobs();
@@ -201,8 +215,11 @@ internal static class ImageViewerWorkspaceChecks
         return view;
     }
 
-    private static void KeyPress(ManagedWindow window, Key key, KeyModifiers modifiers) =>
+    private static void KeyPress(ManagedWindow window, Key key, KeyModifiers modifiers)
+    {
         window.View.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
+        window.View.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = key, KeyModifiers = modifiers });
+    }
 
     private static void Check(bool condition, string message)
     {

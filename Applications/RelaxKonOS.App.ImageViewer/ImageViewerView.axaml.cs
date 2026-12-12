@@ -27,13 +27,27 @@ public partial class ImageViewerView : UserControl
         };
         window.KeyDown += (_, e) =>
         {
+            if (!e.Handled && e.Modifiers == RemoteKeyModifiers.None && viewModel.HasImage)
+            {
+                var offset = ImageViewport.Offset;
+                if (e.Key == RemoteKey.Left) ImageViewport.LineLeft();
+                else if (e.Key == RemoteKey.Right) ImageViewport.LineRight();
+                else if (e.Key == RemoteKey.Up) ImageViewport.LineUp();
+                else if (e.Key == RemoteKey.Down) ImageViewport.LineDown();
+                if (ImageViewport.Offset != offset)
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
             switch (e.Modifiers)
             {
                 case RemoteKeyModifiers.Control when e.Key == RemoteKey.Letter('O'):
                     WindowShortcut.TryExecute(e, e.Key, RemoteKeyModifiers.Control, viewModel.OpenImageCommand);
                     break;
+                case RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift when e.Key.Value == "OemPlus":
                 case RemoteKeyModifiers.Control when e.Key.Value is "Add" or "OemPlus":
-                    WindowShortcut.TryExecute(e, e.Key, RemoteKeyModifiers.Control, viewModel.ZoomInCommand);
+                    WindowShortcut.TryExecute(e, e.Key, e.Modifiers, viewModel.ZoomInCommand);
                     break;
                 case RemoteKeyModifiers.Control when e.Key.Value is "Subtract" or "OemMinus":
                     WindowShortcut.TryExecute(e, e.Key, RemoteKeyModifiers.Control, viewModel.ZoomOutCommand);
