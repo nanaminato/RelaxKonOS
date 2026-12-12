@@ -1,4 +1,6 @@
 using Avalonia.Headless;
+using Avalonia.VisualTree;
+using RelaxKonOS.Examples.ServerMonitor.Controls;
 using Avalonia.Input;
 using RelaxKonOS.Examples.ServerMonitor.Services;
 using RelaxKonOS.Examples.ServerMonitor.ViewModels;
@@ -166,12 +168,47 @@ internal static class ServerMonitorCapabilityChecks
             model.SelectLanguage("ja-JP");
             Check(model.CpuPeakText == "有効なサンプルはまだありません" && networkPeak.Text == model.CpuPeakText, "Empty charts follow language changes.");
             model.SelectLanguage("en-US");
+            var gpuHint = view.FindControl<TextBlock>("GpuEmpty")!;
+            Check(gpuHint.IsEffectivelyVisible && gpuHint.Text == model.Labels.NoGpu, "Missing GPU data has a visible explanation.");
+            Read(new(AppCapabilityResult.Succeeded, new ServerMetricsSnapshot(DateTimeOffset.Now, 10, 1, [10],
+                100, 10, 90, 10,
+                [new("/mnt/远程存储/プロジェクト/" + new string('x', 65), 122L << 40, 112L << 40, 10L << 40, 92)],
+                [new("eth0", 1048576, 3145728), new("Virtual Ethernet Adapter for Workspace", 895798476, 1074266112)],
+                [new("GPU 0", 75, null, null, 68)], 42)));
+            Check(!gpuHint.IsVisible && model.Gpus.Count == 1, "GPU readings replace the empty state.");
             var charts = view.FindControl<Grid>("ChartsGrid")!;
-            foreach (var width in new[] { 960, 420, 960 })
+            foreach (var width in new[] { 960, 340, 420, 680, 960 })
             {
                 window.Width = width;
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
+                var rows = view.GetVisualDescendants().OfType<MetricRowPanel>().ToArray();
+                Check(rows.Length >= 3 && rows.All(row => row.Children.Count == 2 &&
+                    row.Children.All(child => child.Bounds.Width > 0 && child.Bounds.Right <= row.Bounds.Width + 1
+                        && child.Bounds.Bottom <= row.Bounds.Height + 1)
+                    && !row.Children[0].Bounds.Intersects(row.Children[1].Bounds)),
+                    $"Device names and readings fit without overlap at {width}.");
+                var disk = rows.Single(row => row.DataContext == model.Disks.Last());
+                var gpu = rows.Single(row => row.DataContext == model.Gpus.Last());
+                Check(disk.Children[1].Bounds.Top > disk.Children[0].Bounds.Bottom
+                    && gpu.Children[1].Bounds.Top == gpu.Children[0].Bounds.Top,
+                    "Long paths stack above readings while short readings stay inline.");
+                Check(Math.Abs(gpu.Children[1].Bounds.Right - gpu.Bounds.Width) < 1 &&
+                    rows.SelectMany(row => row.Children).OfType<TextBlock>().All(label =>
+                        label.TextLayout.TextLines.All(line => !line.HasCollapsed) &&
+                        label.TextLayout.Height <= label.Bounds.Height + 1),
+                    "Readings align to the trailing edge and wrapped labels remain complete.");
+                if (width is 340 or 680)
+                {
+                    var resources = view.FindControl<Grid>("ResourcesGrid")!;
+                    var target = Path.Combine(System.AppContext.BaseDirectory, "preview-qa");
+                    Directory.CreateDirectory(target);
+                    using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(
+                        new Avalonia.PixelSize((int)resources.Bounds.Width, (int)resources.Bounds.Height));
+                    frame.Render(resources);
+                    frame.Save(Path.Combine(target, $"monitor-devices-{width}.png"),
+                        new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                }
                 var columns = width < 680 ? 1 : 2;
                 Check(charts.ColumnDefinitions.Count == columns && Grid.GetRow(charts.Children[3]) == 3 / columns,
                     "Chart positions follow the available workspace width.");

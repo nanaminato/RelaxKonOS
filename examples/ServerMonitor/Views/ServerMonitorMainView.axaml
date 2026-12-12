@@ -3,6 +3,14 @@
              xmlns:charts="clr-namespace:RelaxKonOS.Examples.ServerMonitor.Controls"
              x:Class="RelaxKonOS.Examples.ServerMonitor.Views.ServerMonitorMainView"
              Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
+  <UserControl.Resources>
+    <DataTemplate x:Key="MetricTemplate">
+      <charts:MetricRowPanel Margin="0,4">
+        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" ToolTip.Tip="{Binding Name}" />
+        <TextBlock Text="{Binding Value}" Classes="muted" />
+      </charts:MetricRowPanel>
+    </DataTemplate>
+  </UserControl.Resources>
   <UserControl.KeyBindings>
     <KeyBinding Gesture="F5" Command="{Binding RefreshCommand}" />
   </UserControl.KeyBindings>
@@ -57,10 +65,10 @@
             </Grid>
 
             <Grid x:Name="ResourcesGrid" ColumnDefinitions="*,*" ColumnSpacing="12" RowSpacing="12">
-              <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Disks}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Disks}"><ItemsControl.ItemTemplate><DataTemplate><Grid ColumnDefinitions="*,Auto" Margin="0,3"><TextBlock Text="{Binding Name}" /><TextBlock Grid.Column="1" Text="{Binding Value}" Classes="muted" /></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel></Border>
+              <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Disks}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Disks}" ItemTemplate="{StaticResource MetricTemplate}" /></StackPanel></Border>
               <StackPanel Grid.Column="1" Spacing="12">
-                <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Adapters}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Networks}"><ItemsControl.ItemTemplate><DataTemplate><Grid ColumnDefinitions="*,Auto" Margin="0,3"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="1" Text="{Binding Value}" Classes="muted" /></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel></Border>
-                <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="GPU" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Gpus}"><ItemsControl.ItemTemplate><DataTemplate><Grid ColumnDefinitions="*,Auto" Margin="0,3"><TextBlock Text="{Binding Name}" /><TextBlock Grid.Column="1" Text="{Binding Value}" Classes="muted" /></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl><TextBlock Text="{Binding GpuHint}" Classes="muted" /></StackPanel></Border>
+                <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Adapters}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Networks}" ItemTemplate="{StaticResource MetricTemplate}" /></StackPanel></Border>
+                <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="GPU" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Gpus}" ItemTemplate="{StaticResource MetricTemplate}" /><TextBlock x:Name="GpuEmpty" Text="{Binding GpuHint}" IsVisible="{Binding GpuHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" /></StackPanel></Border>
               </StackPanel>
             </Grid>
             <TextBlock Text="{Binding LastUpdatedText}" Classes="muted" FontSize="12" Margin="2,0,0,0" />
