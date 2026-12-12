@@ -18,7 +18,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import app.relaxkonos.mobile.ui.common.rememberFileListState
+import app.relaxkonos.mobile.ui.common.FileSearchField
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -183,9 +184,8 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
     var launchedDownload by remember(hostId, workspaceRevision) { mutableStateOf<SshDownloadIntent?>(null) }
     var showTransferHelp by remember(hostId) { mutableStateOf(false) }
     var editAddress by remember(hostId) { mutableStateOf(false) }
-    val fileListState = rememberLazyListState()
-    LaunchedEffect(hostId, state.path) { fileListState.scrollToItem(0) }
-    var showSearch by remember(hostId) { mutableStateOf(false) }
+    val fileListState = rememberFileListState(state.path, state.search, hostId)
+    var showSearch by remember(hostId) { mutableStateOf(state.search.isNotEmpty()) }
     var showSort by remember(hostId) { mutableStateOf(false) }
     var fileActions by remember(hostId) { mutableStateOf(false) }
     val pickUpload = rememberLauncherForActivityResult(rememberUsageOpenMultipleDocuments("SshFilesScreen.upload-files.$hostId")) { uris ->
@@ -269,10 +269,10 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                     TextButton({ editAddress = false }) { Text(stringResource(R.string.common_cancel)) }
                 }
                 }
-                if (showSearch || state.search.isNotEmpty()) {
-                    OutlinedTextField(value = state.search, onValueChange = model::search, enabled = !state.busy, singleLine = true,
-                        modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ssh_files_search)) },
-                        trailingIcon = { TextButton(onClick = { model.search(""); showSearch = false }) { Text(stringResource(R.string.common_close)) } })
+                val searching = showSearch || state.search.isNotEmpty()
+                if (searching) {
+                    FileSearchField(state.search, model::search, stringResource(R.string.ssh_files_search),
+                        Modifier.fillMaxWidth(), enabled = !state.busy, focusOnOpen = showSearch)
                 }
                 if (showSort) {
                 FlowRow {
@@ -284,8 +284,11 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                 }
                 Text(stringResource(R.string.ssh_files_counts, state.visibleEntries.size, state.entries.size, state.selectedPaths.size), style = MaterialTheme.typography.bodySmall)
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { showSearch = !showSearch }, enabled = !state.busy) {
-                        Text(stringResource(R.string.files_search) + if (state.search.isNotEmpty()) " •" else "")
+                    TextButton(onClick = {
+                        if (state.search.isNotEmpty()) model.search("")
+                        showSearch = !searching
+                    }, enabled = !state.busy) {
+                        Text(stringResource(if (searching) R.string.common_close else R.string.files_search))
                     }
                     Spacer(Modifier.weight(1f))
                     androidx.compose.foundation.layout.Box {

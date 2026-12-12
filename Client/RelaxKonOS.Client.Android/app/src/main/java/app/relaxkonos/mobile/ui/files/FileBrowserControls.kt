@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.files
 
+import app.relaxkonos.mobile.ui.common.FileSearchField
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.CheckboxOption
 import androidx.compose.foundation.selection.toggleable
@@ -33,12 +34,7 @@ fun FileBrowserControls(
     var options by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        OutlinedTextField(vm.query, { vm.query = it }, label = { Text(stringResource(R.string.files_search)) },
-            singleLine = true, modifier = Modifier.weight(1f), trailingIcon = {
-                if (vm.query.isNotEmpty()) {
-                    TextButton(onClick = { vm.query = "" }) { Text(stringResource(R.string.catalog_clear_search)) }
-                }
-            })
+        FileSearchField(vm.query, { vm.query = it }, stringResource(R.string.files_search), Modifier.weight(1f))
         Box {
             TextButton(onClick = { options = true }) { Text(stringResource(R.string.files_actions)) }
             DropdownMenu(options, onDismissRequest = { options = false }) {

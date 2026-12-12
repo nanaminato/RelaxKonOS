@@ -1,5 +1,15 @@
 package app.relaxkonos.mobile.ui.files
 
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
+import app.relaxkonos.mobile.ui.common.FileSearchField
+import app.relaxkonos.mobile.ui.common.rememberFileListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Box
@@ -40,6 +50,38 @@ import org.junit.Test
 
 class FilesNavigationTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test fun fileSearchReturnsToFirstRowAndKeepsTypingFocusWhenCleared() {
+        val query = mutableStateOf("")
+        val path = mutableStateOf("/home")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                Column(Modifier.width(300.dp)) {
+                    FileSearchField(query.value, { query.value = it }, "Files", focusOnOpen = true)
+                    LazyColumn(Modifier.height(120.dp).testTag("entries"),
+                        state = rememberFileListState(path.value, query.value)) {
+                        items(80, key = { it }) { Text("file-$it", Modifier.height(48.dp)) }
+                    }
+                }
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        val entries = rule.onNodeWithTag("entries")
+        field.assertIsFocused()
+        entries.performScrollToIndex(40)
+        field.performTextInput("file")
+        field.performImeAction()
+        rule.onNodeWithText("file-0").assertIsDisplayed()
+        entries.performScrollToIndex(40)
+        rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).performClick()
+        field.assertIsFocused()
+        rule.runOnIdle { assertEquals("", query.value) }
+        rule.onNodeWithText("file-0").assertIsDisplayed()
+        entries.performScrollToIndex(40)
+        rule.runOnIdle { path.value = "/tmp" }
+        rule.onNodeWithText("file-0").assertIsDisplayed()
+    }
 
     private fun capture(name: String) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
