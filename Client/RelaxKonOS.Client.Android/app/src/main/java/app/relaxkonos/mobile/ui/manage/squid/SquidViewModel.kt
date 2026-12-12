@@ -46,6 +46,23 @@ internal data class SquidState(val owner: SessionState.Active? = null, val busy:
     val snapshot: SquidSnapshot? = null, val accounts: List<SquidAccount> = emptyList(), val accountsKnown: Boolean = false, val draft: SquidDraft = SquidDraft(), val initial: SquidDraft = SquidDraft(),
     val initialized: Boolean = false, val preview: String = "", val validation: SquidValidation? = null,
     val pending: PendingSquidRequest? = null, val operation: ProxyOperation? = null, val problem: String? = null)
+internal fun SquidState.protects(account: SquidAccount): Boolean =
+    account.enabled && accounts.singleOrNull { it.enabled } == account &&
+        (snapshot?.configuration?.accessMode != SquidAccessMode.IpWhitelist || draft.accessMode != SquidAccessMode.IpWhitelist)
+
+internal fun SquidState.allows(request: SquidAccountMutation): Boolean {
+    if (!accountsKnown) return false
+    val matches = accounts.filter { it.username == request.username }
+    if (request.action == SquidAccountAction.Create) return matches.isEmpty()
+    val target = matches.singleOrNull() ?: return false
+    return when (request.action) {
+        SquidAccountAction.SetPassword -> true
+        SquidAccountAction.SetEnabled -> request.enabled != target.enabled && !protects(target)
+        SquidAccountAction.Delete -> !protects(target)
+        SquidAccountAction.Create -> false
+    }
+}
+
 internal class SquidViewModel(private val session: AuthSession, private val repository: SquidRepository) : ViewModel() {
     var state by mutableStateOf(SquidState()); private set
     private var job: Job? = null
@@ -96,14 +113,15 @@ internal class SquidViewModel(private val session: AuthSession, private val repo
             watch(owner, repository.begin(owner, SquidRequest(action = action)))
         }
     }
-    fun account(request: SquidAccountMutation) = work { owner ->
-        require(owner.controller && owner.privilegedOperations && state.pending == null)
-        require(state.snapshot?.status?.let { it.supported && it.installed && !it.recoveryRequired } == true)
-        require(state.accountsKnown)
-        val last = state.accounts.singleOrNull { it.enabled }
-        val passwordRequired = state.snapshot?.configuration?.accessMode != SquidAccessMode.IpWhitelist || state.draft.accessMode != SquidAccessMode.IpWhitelist
-        require(!(passwordRequired && last?.username == request.username && (request.action == SquidAccountAction.Delete || (request.action == SquidAccountAction.SetEnabled && request.enabled == false))))
-        watch(owner, repository.begin(owner, SquidRequest(account = request)))
+    fun account(expected: SquidState, request: SquidAccountMutation) {
+        if (state !== expected || !expected.allows(request)) return
+        work { owner ->
+            verify(owner)
+            require(owner.controller && owner.privilegedOperations && state.pending == null)
+            require(state.snapshot?.status?.let { it.supported && it.installed && !it.recoveryRequired } == true)
+            require(state.allows(request))
+            watch(owner, repository.begin(owner, SquidRequest(account = request)))
+        }
     }
     fun resume() = work { owner -> watch(owner, repository.resume(owner)) }
     private suspend fun watch(owner: SessionState.Active, result: ApiResult<String>) {

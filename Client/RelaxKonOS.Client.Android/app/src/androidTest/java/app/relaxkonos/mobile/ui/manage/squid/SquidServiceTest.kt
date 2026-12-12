@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.squid
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,6 +33,60 @@ class SquidServiceTest {
                 }
             }
         }
+    }
+
+    @Test fun createAccountRejectsDuplicatesAndNeverOffersExistingAccountActions() {
+        val existing = SquidAccount("sample", true)
+        val state = SquidState(accounts = listOf(existing), accountsKnown = true)
+        val requests = mutableListOf<SquidAccountMutation>()
+        rule.setContent {
+            Column(Modifier.width(320.dp)) { SquidAccountEditor(state, null, true) { requests.add(it) } }
+        }
+        rule.onNodeWithText(label(R.string.squid_account_delete)).assertDoesNotExist()
+        rule.onNodeWithText(label(R.string.squid_account_reset)).assertDoesNotExist()
+        val name = rule.onAllNodes(hasSetTextAction())[0]
+        val password = rule.onAllNodes(hasSetTextAction())[1]
+        val create = rule.onNodeWithText(label(R.string.squid_account_create))
+        name.performTextReplacement("-test")
+        rule.onNodeWithText(label(R.string.squid_name_format)).assertExists()
+        name.performTextReplacement("sample")
+        password.performTextReplacement("test-only")
+        rule.onNodeWithText(label(R.string.squid_name_taken)).assertExists()
+        create.assertIsNotEnabled()
+        name.performTextReplacement("new-user")
+        create.performClick()
+        rule.runOnIdle {
+            assertEquals(SquidAccountAction.Create, requests.single().action)
+            assertEquals("new-user", requests.single().username)
+        }
+        create.assertIsNotEnabled()
+    }
+
+    @Test fun existingAccountKeepsItsIdentityAndProtectsLastPasswordLogin() {
+        val target = SquidAccount("sample", true)
+        val state = mutableStateOf(SquidState(snapshot = facts.value, accounts = listOf(target), accountsKnown = true))
+        val requests = mutableListOf<SquidAccountMutation>()
+        rule.setContent {
+            Column(Modifier.width(320.dp)) { SquidAccountEditor(state.value, target, true) { requests.add(it) } }
+        }
+        rule.onNodeWithText("sample").assertExists()
+        rule.onNodeWithText(label(R.string.squid_account_create)).assertDoesNotExist()
+        rule.onNodeWithText(label(R.string.squid_last_account)).assertExists()
+        val delete = label(R.string.squid_account_delete)
+        rule.onNodeWithText(delete).assertDoesNotExist()
+        rule.onNode(hasSetTextAction()).performTextReplacement("test-only")
+        rule.onNodeWithText(label(R.string.squid_account_reset)).performClick()
+        rule.runOnIdle {
+            assertEquals(SquidAccountAction.SetPassword, requests.single().action)
+            assertEquals(false, state.value.allows(SquidAccountMutation(SquidAccountAction.Delete, target.username)))
+            state.value = state.value.copy(accounts = listOf(target, SquidAccount("other", true)))
+        }
+        rule.onNodeWithText(delete).performClick()
+        rule.onNodeWithText(label(R.string.common_cancel)).performClick()
+        rule.runOnIdle { assertEquals(1, requests.size) }
+        rule.onNodeWithText(delete).performClick()
+        rule.onNode(hasText(delete) and hasAnyAncestor(isDialog()) and hasClickAction()).performClick()
+        rule.runOnIdle { assertEquals(SquidAccountMutation(SquidAccountAction.Delete, "sample"), requests.last()) }
     }
 
     @Test fun invalidPortsBlockSubmissionButNotDraftReplacement() {

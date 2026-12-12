@@ -35,15 +35,12 @@ import app.relaxkonos.mobile.ui.theme.Spacing
     val accountManage = normal && state.accountsKnown
     var editor by remember(owner) { mutableStateOf<String?>(null) }
     var section by rememberSaveable(owner) { mutableStateOf("overview") }
-    var deleteAccount by remember(owner) { mutableStateOf<SquidAccount?>(null) }
-    var username by remember(owner) { mutableStateOf("") }
-    var password by remember(owner) { mutableStateOf("") }
     var selected by remember(owner) { mutableStateOf<SquidAccount?>(null) }
     var leave by remember(owner) { mutableStateOf<(() -> Unit)?>(null) }
-    val dirty = visible && (state.draft != state.initial || password.isNotEmpty())
+    val dirty = visible && state.draft != state.initial
     val navigate: (() -> Unit) -> Unit = { action -> if (dirty || state.busy || pending != null) leave = action else action() }
     LaunchedEffect(owner, state.owner) { if (owner != null && visible) model.refresh() }
-    DisposableEffect(owner) { onDispose { password = ""; model.stop() } }
+    DisposableEffect(owner) { onDispose { model.stop() } }
     BackHandler(dirty || state.busy || pending != null) { navigate(onBack) }
     WorkspaceColumn(stringResource(R.string.squid_title), { navigate(onBack) },
         listOf(WorkspaceDestination("overview", R.string.workspace_overview), WorkspaceDestination("access", R.string.squid_access), WorkspaceDestination("configuration", R.string.squid_preview), WorkspaceDestination("records", R.string.workspace_records)),
@@ -87,11 +84,11 @@ import app.relaxkonos.mobile.ui.theme.Spacing
         }
         WorkspaceSection(section == "access") {
             Button(enabled = manage, onClick = { editor = "access" }) { Text(stringResource(R.string.squid_edit_access)) }
-            Button(enabled = accountManage, onClick = { selected = null; username = ""; password = ""; editor = "account" }) { Text(stringResource(R.string.squid_account_create)) }
+            Button(enabled = accountManage, onClick = { selected = null; editor = "account" }) { Text(stringResource(R.string.squid_account_create)) }
             Text(stringResource(R.string.squid_auth_hint))
             if (draft.accessMode != SquidAccessMode.IpWhitelist && state.accounts.none { it.enabled }) Text(stringResource(R.string.squid_no_accounts), color = MaterialTheme.colorScheme.error)
             state.accounts.takeIf { visible }?.forEach { account ->
-                OutlinedButton(onClick = { selected = account; username = account.username; password = ""; editor = "account" }, enabled = ready) {
+                OutlinedButton(onClick = { selected = account; editor = "account" }, enabled = accountManage) {
                     Text(account.username + " · " + stringResource(if (account.enabled) R.string.squid_account_enabled else R.string.squid_account_disabled))
                 }
             }
@@ -126,9 +123,13 @@ import app.relaxkonos.mobile.ui.theme.Spacing
         if (pending != null && section != "records") TextButton(onClick = { section = "records" }) { Text(stringResource(R.string.squid_resume)) }
     }
     editor?.let { activeEditor -> WorkspaceEditorDialog(
-        stringResource(when (activeEditor) { "configuration" -> R.string.squid_edit_configuration; "access" -> R.string.squid_edit_access; else -> R.string.squid_access }),
-        visible && state.busy, { editor = null; password = "" }) {
-        Text(stringResource(R.string.proxy_editor_draft_hint))
+        stringResource(when (activeEditor) {
+            "configuration" -> R.string.squid_edit_configuration
+            "access" -> R.string.squid_edit_access
+            else -> if (selected == null) R.string.squid_account_create else R.string.squid_access
+        }),
+        visible && state.busy, { editor = null }) {
+        if (activeEditor != "account") Text(stringResource(R.string.proxy_editor_draft_hint))
         state.problem?.takeIf { visible }?.let { Text(squidProblem(it), color = MaterialTheme.colorScheme.error) }
         when (activeEditor) {
             "configuration" -> {
@@ -165,39 +166,71 @@ import app.relaxkonos.mobile.ui.theme.Spacing
 
                 Text(stringResource(R.string.squid_auth_hint))
             }
-            "account" -> {
-                SquidField(R.string.squid_account_name, username, accountManage) { username = it; selected = null }
-                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text(stringResource(R.string.squid_account_password)) },
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), enabled = accountManage, singleLine = true, modifier = Modifier.fillMaxWidth())
-                val validName = Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}").matches(username)
-                val validPassword = password.length in 8..128 && password.none { Character.isISOControl(it) }
-                val current = selected?.let { item -> state.accounts.singleOrNull { it.username == item.username } }
-                val protected = current?.enabled == true && state.accounts.count { it.enabled } == 1 &&
-                    (draft.accessMode != SquidAccessMode.IpWhitelist || snapshot?.configuration?.accessMode != SquidAccessMode.IpWhitelist)
-                if (protected) Text(stringResource(R.string.squid_last_account))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    Button(enabled = accountManage && validName && validPassword && state.accounts.none { it.username == username }, onClick = {
-                        model.account(SquidAccountMutation(SquidAccountAction.Create, username, password)); password = ""
-                    }) { Text(stringResource(R.string.squid_account_create)) }
-                    OutlinedButton(enabled = accountManage && current != null && validPassword, onClick = {
-                        model.account(SquidAccountMutation(SquidAccountAction.SetPassword, requireNotNull(current).username, password)); password = ""
-                    }) { Text(stringResource(R.string.squid_account_reset)) }
-                    OutlinedButton(enabled = accountManage && current != null && !protected, onClick = {
-                        model.account(SquidAccountMutation(SquidAccountAction.SetEnabled, requireNotNull(current).username, enabled = !current.enabled))
-                    }) { Text(stringResource(if (current?.enabled == true) R.string.squid_account_disable else R.string.squid_account_enable)) }
-                    OutlinedButton(enabled = accountManage && current != null && !protected, onClick = { deleteAccount = current }) { Text(stringResource(R.string.squid_account_delete)) }
-                }
+            "account" -> if (visible) SquidAccountEditor(state, selected, accountManage) { request ->
+                model.account(state, request)
+                editor = null
             }
         }
     } }
-    deleteAccount?.let { account -> AlertDialog(onDismissRequest = { deleteAccount = null },
-        text = { Text(stringResource(R.string.squid_delete_message, account.username)) },
-        confirmButton = { TextButton(enabled = normal, onClick = { deleteAccount = null; model.account(SquidAccountMutation(SquidAccountAction.Delete, account.username)) }) { Text(stringResource(R.string.squid_account_delete)) } },
-        dismissButton = { TextButton(onClick = { deleteAccount = null }) { Text(stringResource(R.string.squid_cancel)) } }) }
     if (leave != null) AlertDialog(onDismissRequest = { leave = null }, text = { Text(stringResource(R.string.squid_close_message)) },
         confirmButton = { TextButton(onClick = { val action = leave; leave = null; action?.invoke() }) { Text(stringResource(R.string.squid_confirm)) } },
         dismissButton = { TextButton(onClick = { leave = null }) { Text(stringResource(R.string.squid_cancel)) } })
 }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SquidAccountEditor(state: SquidState, selected: SquidAccount?, enabled: Boolean, submit: (SquidAccountMutation) -> Unit) {
+    var username by remember(state.owner, selected) { mutableStateOf(selected?.username.orEmpty()) }
+    var password by remember(state.owner, selected) { mutableStateOf("") }
+    var deleting by remember(state, selected, enabled) { mutableStateOf(false) }
+    val nameError = when {
+        !Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}").matches(username) -> R.string.squid_name_format
+        selected == null && state.accounts.any { it.username == username } -> R.string.squid_name_taken
+        else -> null
+    }
+    val validPassword = password.length in 8..128 && password.none { Character.isISOControl(it) }
+    if (selected == null) {
+        SquidField(R.string.squid_account_name, username, enabled, error = nameError.takeIf { username.isNotEmpty() }) { username = it }
+    } else {
+        Text(selected.username, style = MaterialTheme.typography.titleMedium)
+        if (selected !in state.accounts) return
+    }
+    OutlinedTextField(value = password, onValueChange = { password = it },
+        label = { Text(stringResource(R.string.squid_account_password)) },
+        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+        isError = password.isNotEmpty() && !validPassword,
+        supportingText = { Text(stringResource(R.string.squid_password_format)) },
+        enabled = enabled, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Button(enabled = enabled && nameError == null && validPassword, onClick = {
+        val action = if (selected == null) SquidAccountAction.Create else SquidAccountAction.SetPassword
+        val request = SquidAccountMutation(action, username, password)
+        password = ""
+        submit(request)
+    }) { Text(stringResource(if (selected == null) R.string.squid_account_create else R.string.squid_account_reset)) }
+    if (selected == null) return
+    if (state.protects(selected)) {
+        Text(stringResource(R.string.squid_last_account))
+        return
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        OutlinedButton(enabled = enabled, onClick = {
+            submit(SquidAccountMutation(SquidAccountAction.SetEnabled, username, enabled = !selected.enabled))
+        }) { Text(stringResource(if (selected.enabled) R.string.squid_account_disable else R.string.squid_account_enable)) }
+        OutlinedButton(enabled = enabled, onClick = { deleting = true }) { Text(stringResource(R.string.squid_account_delete)) }
+    }
+    if (deleting) ConfirmDangerousDialog(
+        title = stringResource(R.string.squid_account_delete),
+        message = stringResource(R.string.squid_delete_message, username),
+        confirmLabel = stringResource(R.string.squid_account_delete),
+        onDismiss = { deleting = false },
+        onConfirm = {
+            if (deleting) {
+                deleting = false
+                submit(SquidAccountMutation(SquidAccountAction.Delete, username))
+            }
+        },
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SquidDraftActions(

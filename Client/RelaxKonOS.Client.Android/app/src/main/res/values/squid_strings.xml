@@ -62,8 +62,8 @@
     <string name="squid_mode_both">Password and IP whitelist</string>
     <string name="squid_auth_hint">Proxy accounts are independent of login accounts. Basic authentication does not encrypt passwords; use a trusted network or secure tunnel.</string>
     <string name="squid_no_accounts">Password access requires an enabled proxy account.</string>
-    <string name="squid_account_name">Username (letters, digits, dot, underscore, hyphen; up to 64)</string>
-    <string name="squid_account_password">Password (8–128 characters, no control characters)</string>
+    <string name="squid_account_name">Username</string>
+    <string name="squid_account_password">Password</string>
     <string name="squid_account_enabled">Enabled</string>
     <string name="squid_account_disabled">Disabled</string>
     <string name="squid_account_enable">Enable account</string>
@@ -85,4 +85,7 @@
     <string name="squid_stop_message">Connections may be interrupted. Clients cannot use this proxy until you start it again.</string>
     <string name="squid_restart_title">Restart Squid?</string>
     <string name="squid_restart_message">The proxy will be briefly unavailable. Connections may be interrupted.</string>
+    <string name="squid_name_format">Start with a letter or digit. Use up to 64 English letters, digits, dots, underscores or hyphens.</string>
+    <string name="squid_name_taken">This username is already in use.</string>
+    <string name="squid_password_format">8–128 characters, no control characters.</string>
 </resources>
