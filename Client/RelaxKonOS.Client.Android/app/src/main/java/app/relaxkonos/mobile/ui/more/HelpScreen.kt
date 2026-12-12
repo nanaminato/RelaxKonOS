@@ -12,6 +12,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -65,57 +69,76 @@ internal fun HelpContent(
         it.available(capabilities) && (allTasks || matches(it.title, it.description))
     }
     val tasks = features.isNotEmpty() || (capabilities == null && (allTasks || matches(R.string.help_sign_in)))
-    Column(modifier.fillMaxSize().padding(horizontal = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        ScreenHeader(stringResource(R.string.help_title), onBack = onBack)
-        OutlinedTextField(
-            query, { query = it }, Modifier.fillMaxWidth().focusRequester(field),
-            singleLine = true, label = { Text(stringResource(R.string.help_search)) },
-            leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-            trailingIcon = {
-                if (query.isNotEmpty()) TextButton(onClick = {
-                    query = ""
-                    field.requestFocus()
-                }) { Text(stringResource(R.string.catalog_clear_search)) }
-            },
-        )
-        Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = Spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            if (!connect && !install && !tasks && !recovery && !guides) EmptyHint(stringResource(R.string.help_no_match))
-            if (connect) SectionCard(stringResource(R.string.help_connect_title)) {
-                Text(stringResource(R.string.help_connect_body))
-                TextButton(onClick = onOpenServerCenter) { Text(stringResource(R.string.server_center_open)) }
-            }
-            if (install) SectionCard(stringResource(R.string.help_install_title)) {
-                Text(stringResource(R.string.help_install_body))
-                Text(stringResource(R.string.help_packages_body))
-            }
-            if (tasks) SectionCard(stringResource(R.string.help_tasks_title), contentSpacing = Spacing.sm) {
-                if (capabilities == null) Text(stringResource(R.string.help_sign_in))
-                features.forEach { feature ->
-                    key(feature.route) {
-                        Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { onFeature(feature) }
-                                .heightIn(min = 48.dp).padding(vertical = Spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                                Text(stringResource(feature.title), style = MaterialTheme.typography.titleSmall)
-                                Text(stringResource(feature.description), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val short = maxHeight < 240.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val scope = rememberCoroutineScope()
+        var resultTop by remember { mutableIntStateOf(0) }
+        var fieldTop by remember { mutableIntStateOf(0) }
+        fun focusSearch(target: androidx.compose.foundation.ScrollState) {
+            field.requestFocus()
+            if (short) scope.launch { target.scrollTo(fieldTop) }
+        }
+        fun clearSearch() {
+            query = ""
+            focusSearch(directory)
+        }
+        val keys = Modifier.searchShortcuts(query, { focusSearch(scroll) }, ::clearSearch)
+        val page = if (short) keys.verticalScroll(scroll) else keys
+        Column(page.fillMaxWidth().padding(horizontal = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            ScreenHeader(stringResource(R.string.help_title), onBack = onBack, compact = short)
+            OutlinedTextField(
+                query, { query = it }, Modifier.fillMaxWidth().focusRequester(field).onPlaced { fieldTop = it.positionInParent().y.toInt() },
+                singleLine = true, label = { Text(stringResource(R.string.help_search)) },
+                leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = {
+                    keyboard?.hide()
+                    if (short && term.isNotEmpty()) scope.launch { scroll.scrollTo(resultTop) }
+                }),
+                trailingIcon = {
+                    if (query.isNotEmpty()) TextButton(onClick = ::clearSearch) {
+                        Text(stringResource(R.string.catalog_clear_search))
+                    }
+                },
+            )
+            val results = if (short) Modifier else Modifier.weight(1f).verticalScroll(scroll)
+            Column(results.onPlaced { resultTop = it.positionInParent().y.toInt() }.padding(bottom = Spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                if (!connect && !install && !tasks && !recovery && !guides) EmptyHint(stringResource(R.string.help_no_match))
+                if (connect) SectionCard(stringResource(R.string.help_connect_title)) {
+                    Text(stringResource(R.string.help_connect_body))
+                    TextButton(onClick = onOpenServerCenter) { Text(stringResource(R.string.server_center_open)) }
+                }
+                if (install) SectionCard(stringResource(R.string.help_install_title)) {
+                    Text(stringResource(R.string.help_install_body))
+                    Text(stringResource(R.string.help_packages_body))
+                }
+                if (tasks) SectionCard(stringResource(R.string.help_tasks_title), contentSpacing = Spacing.sm) {
+                    if (capabilities == null) Text(stringResource(R.string.help_sign_in))
+                    features.forEach { feature ->
+                        key(feature.route) {
+                            Row(
+                                Modifier.fillMaxWidth().clickable(role = Role.Button) { onFeature(feature) }
+                                    .heightIn(min = 48.dp).padding(vertical = Spacing.sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                                    Text(stringResource(feature.title), style = MaterialTheme.typography.titleSmall)
+                                    Text(stringResource(feature.description), style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                DesktopIcon(DesktopIcons.disclosure, size = 20.dp)
                             }
-                            DesktopIcon(DesktopIcons.disclosure, size = 20.dp)
                         }
                     }
                 }
-            }
-            if (recovery) SectionCard(stringResource(R.string.help_recovery_title)) {
-                Text(stringResource(R.string.help_recovery_body))
-            }
-            if (guides) SectionCard(stringResource(R.string.help_guides_title)) {
-                Text(stringResource(R.string.help_guides_body))
-                ServiceAccess(listOf(ExternalServiceAddress("https://github.com/nanaminato/RelaxKonOS/tree/master/examples/HelpCenter/content"))) { true }
+                if (recovery) SectionCard(stringResource(R.string.help_recovery_title)) {
+                    Text(stringResource(R.string.help_recovery_body))
+                }
+                if (guides) SectionCard(stringResource(R.string.help_guides_title)) {
+                    Text(stringResource(R.string.help_guides_body))
+                    ServiceAccess(listOf(ExternalServiceAddress("https://github.com/nanaminato/RelaxKonOS/tree/master/examples/HelpCenter/content"))) { true }
+                }
             }
         }
     }

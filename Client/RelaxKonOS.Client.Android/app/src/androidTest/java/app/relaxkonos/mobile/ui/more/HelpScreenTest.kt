@@ -7,6 +7,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -52,6 +57,34 @@ class HelpScreenTest {
         rule.onNode(files).assertDoesNotExist()
         search.performTextReplacement("no-match-987654")
         rule.onNodeWithText(label(R.string.help_no_match)).assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun shortWindowKeepsResultsReachableAndSupportsKeyboardSearch() {
+        lateinit var inputMode: InputModeManager
+        rule.setContent {
+            inputMode = LocalInputModeManager.current
+            MaterialTheme {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
+                    Box(Modifier.requiredSize(460.dp, 128.dp)) {
+                        HelpContent({}, {}, capabilities = setOf(ServerCapabilities.FILES)) { error("Unexpected navigation") }
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText(label(R.string.help_guides_title)).performScrollTo().assertIsDisplayed()
+        val files = rule.onNode(hasText(label(R.string.help_files)) and hasClickAction())
+        files.performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        files.performSemanticsAction(SemanticsActions.RequestFocus)
+        files.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        val field = rule.onNode(hasSetTextAction())
+        field.assertIsFocused().assertIsDisplayed().performTextInput("missing-123456")
+        field.performImeAction()
+        rule.onNodeWithText(label(R.string.help_no_match)).assertIsDisplayed()
+        field.performKeyInput { pressKey(Key.Escape) }
+        field.assertIsFocused().assertIsDisplayed()
+        files.performScrollTo().assertIsDisplayed()
     }
 
     @Test fun clearingBodySearchReturnsToThePreviousGuide() {

@@ -81,18 +81,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         field.requestFocus()
     }
     Column(
-        modifier.onPreviewKeyEvent { event ->
-            if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed || event.isShiftPressed)
-                return@onPreviewKeyEvent false
-            when {
-                event.isCtrlPressed && event.key == Key.F -> field.requestFocus()
-                !event.isCtrlPressed && event.key == Key.Escape && query.isNotEmpty() -> {
-                    clearSearch()
-                    true
-                }
-                else -> false
-            }
-        },
+        modifier.searchShortcuts(query, { field.requestFocus() }, ::clearSearch),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         OutlinedTextField(
