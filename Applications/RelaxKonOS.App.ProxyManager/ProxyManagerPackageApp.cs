@@ -100,15 +100,8 @@ public sealed class ProxyManagerPackageApp : IExternalRemoteApplication
                 Children = { new TextBlock { Text = Label(HelperKey), TextWrapping = TextWrapping.Wrap }, close },
             };
         }, new Size(560, 270));
-        model.ShowRuntimeSubscriptionWindow = async () =>
-        {
-            try
-            {
-                await window.ShowDialogAsync<bool>(Label("proxy.subscription_content"),
-                    dialog => new ProxySubscriptionContentDialogView(model, dialog), new Size(840, 560));
-            }
-            finally { model.RuntimeSubscriptionText = ""; }
-        };
+        model.ShowRuntimeSubscriptionWindowAsync = () => window.ShowDialogAsync<bool>(Label("proxy.subscription_content"),
+            dialog => new ProxySubscriptionContentDialogView(model, dialog), new Size(840, 560));
         model.OpenNetworkSettingsDialogAsync = async isTun =>
         {
             if (window.Closed.IsCancellationRequested || !connection.IsCurrent) return;

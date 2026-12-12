@@ -655,7 +655,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-080 [ProxyOverviewView](../../Applications/RelaxKonOS.App.ProxyManager/Views/ProxyOverviewView.axaml) | ScrollViewer；入口：ToggleProxyCommand、SelectNetworkSettingsPageCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 中英日浅深色预览通过，验证 320、420、850、1180 宽度下运行控制与卡片独立换列，移除无数据的运行时间、规则数与开机状态。真实服务器待验收 |
 | UI-081 [ProxyProfilesView](../../Applications/RelaxKonOS.App.ProxyManager/Views/ProxyProfilesView.axaml) | ScrollViewer；TextBox；入口：ImportSubscriptionCommand、ActivateSubscriptionCommand、ViewRuntimeSubscriptionsCommand、UpdateAllSubscriptionsCommand | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 中英日浅深色 320 宽预览通过，验证未确认切换不改变查看目标、导入期间新输入保留及同 ID 去重。真实服务器待验收 |
 | UI-082 [ProxySettingsView](../../Client/RelaxKonOS.Client/Apps/Proxy/Views/ProxySettingsView.axaml) | ScrollViewer；入口：UninstallRuntimeCommand、RollbackRuntimeCommand、InstallRuntimeCommand | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
-| UI-083 [ProxySubscriptionContentDialogView](../../Client/RelaxKonOS.Client/Apps/Proxy/Views/ProxySubscriptionContentDialogView.axaml) | TextBox；入口：Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-083 [ProxySubscriptionContentDialogView](../../Applications/RelaxKonOS.App.ProxyManager/Views/ProxySubscriptionContentDialogView.axaml) | 只读 TextBox，Ctrl+F、Enter、Shift+Enter、关闭 | 查找与定位、无结果、窗口关闭与会话失效清理 | 只读内容窗口已验证忽略大小写查找、前后循环、无结果、取消与会话失效清空正文。真实服务器待验收 |
 
 ### Registry
 

@@ -87,7 +87,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     public Func<Task<bool>>? RequestSystemProxySubscriptionDownloadAsync { get; set; }
     /// <summary>Asks whether a saved listener-port change should restart Mihomo immediately.</summary>
     public Func<Task<bool>>? RequestPortChangeRestartAsync { get; set; }
-    public Action? ShowRuntimeSubscriptionWindow { get; set; }
+    public Func<Task>? ShowRuntimeSubscriptionWindowAsync { get; set; }
     /// <summary>Provided by the window to surface unavailable privileged operations prominently.</summary>
     public Func<string?, Task>? ShowPrivilegedHelperUnavailableAsync { get; set; }
     /// <summary>Opens the settings dialog for one concrete network mode; the two modes never share an ambiguous entry point.</summary>
@@ -450,10 +450,10 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
             if (_lifetime.IsCancellationRequested) return;
             RuntimeSubscriptionText = content.Content;
             StatusText = Message("proxy.status.runtime_subscriptions_shown");
-            ShowRuntimeSubscriptionWindow?.Invoke();
+            if (ShowRuntimeSubscriptionWindowAsync is not null) await ShowRuntimeSubscriptionWindowAsync();
         }
         catch (Exception exception) { SetFailureStatus(exception); }
-        finally { IsBusy = false; }
+        finally { RuntimeSubscriptionText = ""; IsBusy = false; }
     }
 
     [RelayCommand(CanExecute = nameof(CanActivateSubscription))]

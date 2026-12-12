@@ -4,14 +4,25 @@
              xmlns:proxy="clr-namespace:RelaxKonOS.App.ProxyManager"
              x:Class="RelaxKonOS.App.ProxyManager.Views.ProxySubscriptionContentDialogView"
              x:DataType="proxy:ProxyManagerViewModel" Classes="builtin-app">
-  <Grid Margin="20" RowDefinitions="*,Auto" RowSpacing="14">
-    <TextBox Text="{Binding RuntimeSubscriptionText}"
+  <Grid Margin="16" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+      <TextBox x:Name="Query" PlaceholderText="{loc:Loc proxy.content_find}" AutomationProperties.Name="{loc:Loc proxy.content_find}" />
+      <Button x:Name="Previous" Grid.Column="1" Content="↑" Click="Previous_Click" IsEnabled="False"
+              ToolTip.Tip="{loc:Loc proxy.content_previous}" AutomationProperties.Name="{loc:Loc proxy.content_previous}" />
+      <Button x:Name="Next" Grid.Column="2" Content="↓" Click="Next_Click" IsEnabled="False"
+              ToolTip.Tip="{loc:Loc proxy.content_next}" AutomationProperties.Name="{loc:Loc proxy.content_next}" />
+    </Grid>
+    <TextBox Grid.Row="1" x:Name="Document" Text="{Binding RuntimeSubscriptionText, Mode=OneWay}"
+             AutomationProperties.Name="{loc:Loc proxy.subscription_content}"
              IsReadOnly="True"
              AcceptsReturn="True"
              TextWrapping="NoWrap"
              FontFamily="Cascadia Mono,Consolas,monospace"
              ScrollViewer.HorizontalScrollBarVisibility="Auto"
              ScrollViewer.VerticalScrollBarVisibility="Auto" />
-    <Button Grid.Row="1" Content="{loc:Loc common.close}" HorizontalAlignment="Right" Click="Close_Click" />
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBlock x:Name="NoMatch" Text="{loc:Loc proxy.content_no_match}" IsVisible="False" VerticalAlignment="Center" TextWrapping="Wrap" />
+      <Button Grid.Column="1" Content="{loc:Loc common.close}" Click="Close_Click" />
+    </Grid>
   </Grid>
 </UserControl>

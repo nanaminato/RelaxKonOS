@@ -35,6 +35,7 @@ internal static class ProxyWorkspaceChecks
             CheckGroupSelection(localization);
             CheckSettingsDialog(localization);
             CheckSubscriptionTarget(localization);
+            CheckContentSearch(localization);
             var directory = Path.Combine(AppContext.BaseDirectory, "preview-qa", "proxy-manager");
             Directory.CreateDirectory(directory);
 
@@ -240,6 +241,61 @@ internal static class ProxyWorkspaceChecks
         finally
         {
             settings.Apply(original);
+            Pump();
+        }
+    }
+
+    private static void CheckContentSearch(LocalizationService localization)
+    {
+        var model = new ProxyManagerViewModel(new ProxyRepositoryFixture(),
+            (key, fallback) => ProxyManagerLocalization.Resolve(localization, key, fallback), canManage: false, canManageTun: false);
+        model.StartAsync().GetAwaiter().GetResult();
+        var manager = new RelaxKonOS.WindowManager.WindowManager();
+        var canvas = new Canvas { Width = 1000, Height = 820 };
+        manager.Attach(canvas);
+        var host = new Window { Width = 1000, Height = 820, Content = canvas };
+        host.Show();
+        var owner = manager.Create(new RelaxKonOS.WindowManager.WindowCreateOptions(new("test.proxy"), "Proxy", new TextBlock(),
+            new RelaxKonOS.Core.Primitives.Rect(0, 0, 800, 700)));
+        try
+        {
+            RelaxKonOS.WindowManager.ModalDialog<bool>? handle = null;
+            ProxySubscriptionContentDialogView? page = null;
+            model.ShowRuntimeSubscriptionWindowAsync = () => manager.ShowDialogAsync<bool>(owner, "Subscription", dialog =>
+            {
+                handle = dialog;
+                return page = new ProxySubscriptionContentDialogView(model, dialog);
+            });
+            var viewing = model.ViewRuntimeSubscriptionsCommand.ExecuteAsync(null);
+            Pump();
+            var query = page!.FindControl<TextBox>("Query")!;
+            var document = page.FindControl<TextBox>("Document")!;
+            void Click(string name) => page.FindControl<Button>(name)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            query.Text = "M";
+            Pump();
+            Check(document.IsReadOnly && document.SelectedText == "m" && document.SelectionStart == 0, "Find selects the first match without editing the configuration.");
+            Click("Previous");
+            Check(document.SelectionStart > 0 && document.SelectedText == "m", "Previous wraps to the last match.");
+            Click("Next");
+            Check(document.SelectionStart == 0, "Next wraps to the first match.");
+            query.Text = "not present";
+            Pump();
+            Check(page.FindControl<TextBlock>("NoMatch")!.IsVisible && !page.FindControl<Button>("Next")!.IsEnabled, "Missing text clears navigation.");
+            handle!.Cancel();
+            Pump();
+            Check(viewing.IsCompletedSuccessfully && model.RuntimeSubscriptionText.Length == 0, "Dialog cancellation clears the subscription text.");
+            viewing = model.ViewRuntimeSubscriptionsCommand.ExecuteAsync(null);
+            Pump();
+            model.InvalidateSession();
+            Pump();
+            Check(string.IsNullOrEmpty(page.FindControl<TextBox>("Document")!.Text), "Session invalidation clears an open viewer.");
+            handle!.Cancel();
+            Pump();
+        }
+        finally
+        {
+            manager.ForceClose(owner);
+            host.Close();
             Pump();
         }
     }
