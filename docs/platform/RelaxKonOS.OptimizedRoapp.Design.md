@@ -45,3 +45,13 @@ dotnet run --project Tools/RelaxKonOS.DevCli -- optimize-roapp ./relaxkonos.note
 试点归档省略 15 个 DLL，从 7,605,498 字节降至 5,271,570 字节，减少 30.7%。逐项核对确认省略文件与宿主对应文件字节相同，归档中保留的文件除 manifest 版本字段之外均与输入一致。
 
 Windows 无头验收使用测试签名的 `.rkoffline`，分别覆盖原始归档升级到优化归档，以及优化归档首次安装后再升级。两条路径都打开了对应版本安装目录中的实际记事本编辑器，测试传输记录的网络请求数为零。沿用原有的篡改和旧目录回放拒绝检查。
+
+## Windows x64 批量优化
+
+使用同一 Windows x64 Release 宿主优化全部 29 个官方归档。批处理脚本为每个输出递增补丁版本，并生成 SHA-256 文件和 `sizes.json`。输入目录中的归档继续作为发行基线。优化产物只与本次核对的宿主组合验收。
+
+```powershell
+./deployment/packaging/New-RelaxKonOSOptimizedApps.ps1 -DevCli ./Tools/RelaxKonOS.DevCli/bin/Release/net10.0/RelaxKonOS.DevCli.dll -HostPublishDirectory ./desktop-publish -ArchiveDirectory ./official-apps -OutputDirectory ./optimized-apps
+```
+
+29 个归档总计从 223,829,017 字节降至 156,146,211 字节，减少 30.2%。逐项核对了省略的 435 项 DLL 和宿主文件字节一致，包内保留文件除 manifest 版本字段外保持原内容，Browser 的私有 WebView 继续随包交付。批量优化产物尚未接入正式发行目录。
