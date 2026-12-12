@@ -44,6 +44,7 @@ class ApplicationCatalogTest {
         lateinit var inputMode: InputModeManager
         val scale = mutableFloatStateOf(1f)
         var opened = 0
+        var terminalOpened = 0
         rule.setContent {
             inputMode = LocalInputModeManager.current
             val density = LocalDensity.current
@@ -51,13 +52,21 @@ class ApplicationCatalogTest {
                 RelaxKonOSTheme(ColorMode.Light, false) {
                     ApplicationTiles(listOf(
                         CatalogApplication("files", title, "Remote files", DesktopIcons.navFiles) { opened++ },
-                        CatalogApplication("terminal", "Terminal", "Terminal", DesktopIcons.navTerminal) {},
+                        CatalogApplication("terminal", "Terminal", "Terminal", DesktopIcons.navTerminal) { terminalOpened++ },
                     ), Modifier.requiredWidth(280.dp))
                 }
             }
         }
         fun position() = rule.onNodeWithText("Terminal").fetchSemanticsNode().config[SemanticsProperties.CollectionItemInfo]
         assertEquals(1, position().columnIndex)
+        val terminal = rule.onNodeWithText("Terminal")
+        val longTile = rule.onNodeWithText(title).fetchSemanticsNode().boundsInRoot
+        assertEquals(longTile.height, terminal.fetchSemanticsNode().boundsInRoot.height, 1f)
+        terminal.performTouchInput { click(androidx.compose.ui.geometry.Offset(center.x, height - 12f)) }
+        rule.runOnIdle {
+            assertEquals(1, terminalOpened)
+            assertEquals(0, opened)
+        }
         rule.runOnIdle { scale.floatValue = 2f }
         assertEquals(1, position().rowIndex)
         assertEquals(0, position().columnIndex)

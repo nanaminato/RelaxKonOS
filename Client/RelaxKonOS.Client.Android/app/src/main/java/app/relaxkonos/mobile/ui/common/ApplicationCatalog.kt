@@ -5,6 +5,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
@@ -167,7 +168,7 @@ internal fun ApplicationTiles(
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             rows.forEachIndexed { rowIndex, row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     row.forEachIndexed { columnIndex, app ->
                         val target = when (rowIndex * columns + columnIndex) {
                             0 -> Modifier.focusRequester(first)
@@ -175,7 +176,8 @@ internal fun ApplicationTiles(
                             else -> Modifier
                         }
                         Column(
-                            target.weight(1f).clickable(role = Role.Button, onClick = app.open)
+                            target.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.medium)
+                                .clickable(role = Role.Button, onClick = app.open)
                                 .semantics(mergeDescendants = true) {
                                     this[SemanticsProperties.ContentDescription] = listOf(app.title, app.description)
                                         .filter { it.isNotBlank() }.distinct()
