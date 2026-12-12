@@ -402,6 +402,33 @@ internal static class FusedApplicationChecks
             SpinWait.SpinUntil(() => { Pump(); return !manager.Windows.Contains(pickerWindow); }, 2000);
             Check(pickerResult.IsCompletedSuccessfully && pickerResult.Result is null && !manager.Windows.Contains(pickerWindow),
                 $"Escape with no filter dismisses the modal picker: {pickerResult.Status}, open={manager.Windows.Contains(pickerWindow)}.");
+            Action<string[]>? finishSave = null;
+            using var save = new ExplorerViewModel(files,
+                new ExplorerPickerOptions(ExplorerPickerMode.SaveFile, DefaultFileName: "report.v2.txt"),
+                paths => finishSave!(paths.ToArray()));
+            save.NavigateToAsync("/a").GetAwaiter().GetResult();
+            var saveView = new ServerFilePickerView { DataContext = save };
+            var saveDialog = manager.ShowDialogAsync<string[]>(explorerWindow, "Save as", dialog =>
+            {
+                finishSave = dialog.Close;
+                save.CancelAction = dialog.Cancel;
+                return saveView;
+            }, new CoreRect(0, 0, 640, 480));
+            Pump();
+            var nameBox = saveView.FindControl<TextBox>("PickerName")!;
+            var confirm = saveView.FindControl<Button>("PickerConfirm")!;
+            Check(nameBox.IsFocused && nameBox.SelectedText == "report.v2", "Save as selects only the stem.");
+            nameBox.Text = "bad/name";
+            PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+            Check(!saveDialog.IsCompleted && !confirm.IsEffectivelyEnabled, "Invalid file names cannot be submitted.");
+            nameBox.Text = "new.txt";
+            save.IsBusy = true;
+            PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+            Check(!saveDialog.IsCompleted && !confirm.IsEffectivelyEnabled, "Pending navigation blocks saving to the previous folder.");
+            save.IsBusy = false;
+            PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+            Check(saveDialog.IsCompletedSuccessfully && saveDialog.Result is ["/a/new.txt"],
+                "Enter returns a valid name in the loaded folder to the caller.");
             Console.WriteLine("PASS: Fused editor/explorer across 2 styles, 2 themes, 3 languages, 3 widths; independent tab history, failed/pending reads, close bindings, dirty guards and picker isolation.");
         }
         finally { host.Close(); settings.Apply(original); Pump(); }

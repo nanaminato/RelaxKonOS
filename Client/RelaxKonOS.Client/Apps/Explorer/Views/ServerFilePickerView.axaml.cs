@@ -19,6 +19,15 @@ public sealed partial class ServerFilePickerView : UserControl
     public ServerFilePickerView()
     {
         InitializeComponent();
+        Loaded += (_, _) =>
+        {
+            if (_model?.IsSaveFilePickerMode != true || (IsKeyboardFocusWithin && !PickerAddress.IsFocused)) return;
+            if (!PickerName.Focus(NavigationMethod.Tab)) return;
+            var name = PickerName.Text ?? string.Empty;
+            var dot = name.LastIndexOf('.');
+            PickerName.SelectionStart = 0;
+            PickerName.SelectionEnd = dot > 0 ? dot : name.Length;
+        };
         ClearPickerFilter.Click += (_, _) => ClearFilter();
         AddHandler(KeyDownEvent, PickerKeyDown, RoutingStrategies.Tunnel);
         _presentation = new FileBrowserPresentation(FileList, EntriesTable, () => _model is { IsBusy: false },
@@ -42,7 +51,12 @@ public sealed partial class ServerFilePickerView : UserControl
 
     private void PickerKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.F or Key.L)
+        if (PickerName.IsFocused && e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && _model is { } model)
+        {
+            if (model.ConfirmPickerCommand.CanExecute(null)) model.ConfirmPickerCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.F or Key.L)
         {
             var target = e.Key == Key.F ? PickerFilter : PickerAddress;
             if (!target.Focus(NavigationMethod.Directional)) return;

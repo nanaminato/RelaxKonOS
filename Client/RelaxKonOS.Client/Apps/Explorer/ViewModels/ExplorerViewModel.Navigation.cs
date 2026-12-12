@@ -192,6 +192,7 @@ public sealed partial class ExplorerViewModel
 
     partial void OnIsBusyChanged(bool value)
     {
+        if (IsPickerMode) ConfirmPickerCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanChangeTabs));
         NewTabCommand.NotifyCanExecuteChanged();
         CloseTabCommand.NotifyCanExecuteChanged();

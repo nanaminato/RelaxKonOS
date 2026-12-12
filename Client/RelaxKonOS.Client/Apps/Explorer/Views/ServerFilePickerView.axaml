@@ -56,7 +56,8 @@
             <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                     <TextBlock Text="{Binding PickerEntryLabel}" VerticalAlignment="Center" />
-                    <TextBox Grid.Column="1" Text="{Binding PickerEntryName, Mode=TwoWay}" />
+                    <TextBox x:Name="PickerName" Grid.Column="1" Text="{Binding PickerEntryName, Mode=TwoWay}"
+                             AutomationProperties.Name="{Binding PickerEntryLabel}" IsReadOnly="{Binding IsFolderPickerMode}" />
                     <ComboBox Grid.Column="2" IsVisible="{Binding IsFilePickerMode}"
                               ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter, Mode=TwoWay}" Width="180">
                         <ComboBox.ItemTemplate>
@@ -68,7 +69,7 @@
                 </Grid>
                 <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
                     <Button Content="{loc:Loc common.cancel}" Command="{Binding CancelPickerCommand}" />
-                    <Button Classes="primary" Content="{Binding PickerConfirmLabel}" Command="{Binding ConfirmPickerCommand}" />
+                    <Button x:Name="PickerConfirm" Classes="primary" Content="{Binding PickerConfirmLabel}" Command="{Binding ConfirmPickerCommand}" />
                 </StackPanel>
             </Grid>
         </Border>

@@ -320,11 +320,11 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     public string PickerConfirmLabel => IsFolderPickerMode
         ? LocalizedText.Get("explorer.picker.select_folder")
         : IsSaveFilePickerMode ? LocalizedText.Get("common.save") : LocalizedText.Get("common.open");
-    public bool CanConfirmPicker => IsFolderPickerMode
+    public bool CanConfirmPicker => IsPickerMode && !IsBusy && (IsFolderPickerMode
         ? SelectedEntries.Any(IsFolder) || !string.IsNullOrWhiteSpace(AddressbarPath)
         : IsSaveFilePickerMode
             ? !string.IsNullOrWhiteSpace(AddressbarPath) && IsValidSaveFileName(PickerEntryName)
-        : SelectedEntries.Any(IsSelectableFile) || !string.IsNullOrWhiteSpace(PickerEntryName);
+        : SelectedEntries.Any(IsSelectableFile) || !string.IsNullOrWhiteSpace(PickerEntryName));
 
     // ---- 双击条目 ----
 
