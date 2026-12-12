@@ -26,7 +26,9 @@ public partial class LoginViewModel
     [ObservableProperty] private string _tunnelUserName = "";
     [ObservableProperty] private string _tunnelSecret = "";
     [ObservableProperty] private string _tunnelPassphrase = "";
-    [ObservableProperty] private bool _tunnelUsePrivateKey;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TunnelSecretText))]
+    private bool _tunnelUsePrivateKey;
     [ObservableProperty] private bool _rememberSshCredential;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SeparateTunnelCredentials))]
@@ -42,8 +44,10 @@ public partial class LoginViewModel
     public string TunnelHostText => T("login.tunnel.host", "SSH host");
     public string TunnelPortText => T("login.tunnel.port", "SSH port");
     public string TunnelUserText => T("login.tunnel.user", "SSH username");
-    public string TunnelKeyText => T("login.tunnel.key", "Use a private key (paste PEM/OpenSSH text below)");
-    public string TunnelSecretText => T("login.tunnel.secret", "SSH password or private key");
+    public string TunnelKeyText => T("login.tunnel.key", "Use a private key");
+    public string TunnelSecretText => TunnelUsePrivateKey
+        ? T("login.tunnel.private_key", "SSH private key (PEM or OpenSSH)")
+        : T("login.tunnel.password", "SSH password");
     public string TunnelPassphraseText => T("login.tunnel.passphrase", "Private key passphrase (optional)");
     public string RememberSshText => T("login.tunnel.remember", "Save SSH credentials securely");
     public string TunnelHintText => T("login.tunnel.hint", "Enter the server address as seen from the SSH host, e.g. http://127.0.0.1:5000.");
@@ -61,13 +65,20 @@ public partial class LoginViewModel
     {
         OnPropertyChanged(nameof(OwnerDeviceAvailable));
         if (value) ShowOwnerDeviceOptions = false;
-        else { _verifiedTunnelCredential = null; TunnelSecret = TunnelPassphrase = ""; }
+        else ClearTunnelInput();
+    }
+
+    partial void OnTunnelUsePrivateKeyChanged(bool value) => ClearTunnelInput();
+
+    private void ClearTunnelInput()
+    {
+        _verifiedTunnelCredential = null;
+        TunnelSecret = TunnelPassphrase = "";
     }
 
     partial void OnUseServerCredentialsForTunnelChanged(bool value)
     {
-        _verifiedTunnelCredential = null;
-        TunnelSecret = TunnelPassphrase = "";
+        ClearTunnelInput();
         if (value)
         {
             TunnelUsePrivateKey = false;
@@ -83,7 +94,8 @@ public partial class LoginViewModel
     {
         var version = ++_credentialLookupVersion;
         TunnelCredentialStatus = "";
-        var user = UseServerCredentialsForTunnel ? Identifier : TunnelUserName;
+        if (UseServerCredentialsForTunnel) return;
+        var user = TunnelUserName;
         if (!int.TryParse(TunnelPort, out var port) || !ServerHostTargetRules.IsValidEndpoint(TunnelHost, port, user)) return;
         try
         {

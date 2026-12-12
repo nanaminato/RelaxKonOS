@@ -73,6 +73,9 @@ static class LoginTunnelFlowChecks
             Assert(!fresh.HasError && factory.Transports.Last().Credential is ServerCenterSshCredential.Password { Secret: "persisted-ssh-password" },
                 "A fresh login uses securely stored SSH credentials with an empty input.");
             fresh.UseServerCredentialsForTunnel = true;
+            await fresh.RefreshTunnelCredentialStatusAsync();
+            Assert(fresh.TunnelCredentialStatus.Length == 0,
+                "Reuse hides saved credential instructions for the hidden SSH input.");
             fresh.RememberSshCredential = false;
             fresh.ConfirmTunnelHostKeyAsync = (_, _) => Task.FromResult(true);
             await fresh.ConnectCommand.ExecuteAsync(null);

@@ -158,9 +158,10 @@
                 </CheckBox>
                         <StackPanel x:Name="SeparateSshCredentials" IsVisible="{Binding SeparateTunnelCredentials}" Spacing="8">
                             <TextBox Text="{Binding TunnelUserName}" PlaceholderText="{Binding TunnelUserText}" />
-                            <CheckBox IsChecked="{Binding TunnelUsePrivateKey}" Content="{Binding TunnelKeyText}" />
-                            <TextBox Text="{Binding TunnelSecret}" PasswordChar="●" AcceptsReturn="{Binding TunnelUsePrivateKey}" PlaceholderText="{Binding TunnelSecretText}" />
-                            <TextBox IsVisible="{Binding TunnelUsePrivateKey}" Text="{Binding TunnelPassphrase}" PasswordChar="●" PlaceholderText="{Binding TunnelPassphraseText}" />
+                            <CheckBox x:Name="TunnelPrivateKeyToggle" IsChecked="{Binding TunnelUsePrivateKey}" Content="{Binding TunnelKeyText}" />
+                            <TextBox x:Name="TunnelSecretInput" MaxHeight="120" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                     AutomationProperties.Name="{Binding TunnelSecretText}" Text="{Binding TunnelSecret}" PasswordChar="●" AcceptsReturn="{Binding TunnelUsePrivateKey}" PlaceholderText="{Binding TunnelSecretText}" />
+                            <TextBox AutomationProperties.Name="{Binding TunnelPassphraseText}" IsVisible="{Binding TunnelUsePrivateKey}" Text="{Binding TunnelPassphrase}" PasswordChar="●" PlaceholderText="{Binding TunnelPassphraseText}" />
                         </StackPanel>
                         <CheckBox IsChecked="{Binding RememberSshCredential}" Content="{Binding RememberSshText}" />
                         </StackPanel>

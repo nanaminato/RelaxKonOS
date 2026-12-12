@@ -62,10 +62,29 @@ try
     Check(vm.ServerUrl == address.Text && vm.UseLoginTunnel, "Manual remote-address edits remain editable without clearing tunnel mode.");
     var reuse = view.FindControl<CheckBox>("ReuseServerCredentialsToggle")!;
     var separate = view.FindControl<StackPanel>("SeparateSshCredentials")!;
-    vm.TunnelUsePrivateKey = true;
+    var keyMode = view.FindControl<CheckBox>("TunnelPrivateKeyToggle")!;
+    var secret = view.FindControl<TextBox>("TunnelSecretInput")!;
+    var passwordHint = secret.PlaceholderText;
+    secret.Text = "test-password";
+    Dispatcher.UIThread.RunJobs();
+    Check(vm.TunnelSecret == "test-password", "SSH password input updates the form.");
+    keyMode.IsChecked = true;
+    Dispatcher.UIThread.RunJobs();
+    Check(secret.AcceptsReturn && secret.PlaceholderText != passwordHint && string.IsNullOrEmpty(secret.Text),
+        "Private key mode clears the password and changes the input hint.");
+    secret.Text = string.Concat(Enumerable.Repeat("key-line\n", 40));
+    vm.TunnelPassphrase = "test-passphrase";
+    Dispatcher.UIThread.RunJobs();
+    Check(vm.TunnelSecret.Contains('\n') && secret.MaxHeight == 120, "Multiline keys use a bounded editor.");
+    keyMode.IsChecked = false;
+    Dispatcher.UIThread.RunJobs();
+    Check(!secret.AcceptsReturn && secret.PlaceholderText == passwordHint && string.IsNullOrEmpty(secret.Text)
+        && vm.TunnelPassphrase.Length == 0, "Password mode discards both key and passphrase.");
+    keyMode.IsChecked = true;
+    vm.TunnelSecret = "key";
     reuse.IsChecked = true;
     Dispatcher.UIThread.RunJobs();
-    Check(vm.UseServerCredentialsForTunnel && !vm.TunnelUsePrivateKey && vm.ShowOptions && !separate.IsVisible,
+    Check(vm.UseServerCredentialsForTunnel && !vm.TunnelUsePrivateKey && vm.ShowOptions && !separate.IsVisible && vm.TunnelSecret.Length == 0,
         "Credential reuse hides separate SSH fields and makes Server credentials editable.");
     reuse.IsChecked = false;
     Dispatcher.UIThread.RunJobs();
