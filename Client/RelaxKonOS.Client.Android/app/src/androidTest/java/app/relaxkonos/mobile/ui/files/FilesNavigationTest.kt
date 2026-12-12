@@ -2,6 +2,22 @@ package app.relaxkonos.mobile.ui.files
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithTag
+import app.relaxkonos.mobile.data.UploadResumeEntry
+import app.relaxkonos.mobile.data.UploadFailure
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
@@ -9,6 +25,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.ui.theme.RelaxKonOSTheme
+import app.relaxkonos.mobile.ui.theme.ColorMode
 import app.relaxkonos.mobile.data.UploadStage
 import app.relaxkonos.mobile.data.UploadState
 import androidx.test.espresso.Espresso
@@ -18,6 +36,83 @@ import org.junit.Test
 
 class FilesNavigationTest {
     @get:Rule val rule = createComposeRule()
+
+    private fun capture(name: String) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bitmap = rule.onNodeWithTag("transfer").captureToImage().asAndroidBitmap()
+        java.io.File(context.getExternalFilesDir(null), name).outputStream().use {
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    @Test fun narrowUploadFailureOffersBothActionsForTheCorrectEntry() {
+        val entry = UploadResumeEntry("test", "id", "/", "long-document-name.txt", "test", "source", 25, 100, 1)
+        val state = UploadState(entry.fileName, UploadStage.Uploading, 25, 0, 100, uploadId = entry.uploadId,
+            loginId = "login", failure = UploadFailure.Network)
+        var resumed: UploadResumeEntry? = null
+        var discarded: UploadResumeEntry? = null
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
+                    Box(Modifier.width(320.dp).testTag("transfer")) {
+                        FileUploadProgress("login", state, listOf(entry), false, {}, { resumed = it }, { discarded = it }, {}, {})
+                    }
+                }
+            }
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        capture("upload-actions.png")
+        rule.onNodeWithText(context.getString(R.string.files_upload_resume)).assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(entry, resumed); assertEquals(null, discarded) }
+        rule.onNodeWithText(context.getString(R.string.files_upload_discard)).assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(entry, discarded) }
+    }
+
+    @Test fun interruptedUploadWithoutResumeRecordDoesNotPromiseSavedProgress() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val state = UploadState("sample.txt", UploadStage.Preparing, 0, 0, null,
+            loginId = "login", failure = UploadFailure.Network)
+        rule.setContent {
+            FileUploadProgress("login", state, emptyList(), false, {}, {}, {}, {}, {})
+        }
+        rule.onNodeWithText(context.getString(R.string.files_upload_interrupted)).assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.files_upload_failed_network)).assertDoesNotExist()
+        rule.onNodeWithText(context.getString(R.string.files_upload_resume)).assertDoesNotExist()
+        rule.onNodeWithText(context.getString(R.string.common_dismiss)).assertIsDisplayed()
+    }
+
+    @Test fun narrowBatchKeepsProgressAndStopReachableWhenCollapsed() {
+        val device = InstrumentationRegistry.getInstrumentation()
+        fun label(id: Int) = device.targetContext.getString(id)
+        val path = "/documents/" + "long-name-".repeat(18) + "plan.txt"
+        val stopping = mutableStateOf(false)
+        var stops = 0
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
+                    Box(Modifier.width(320.dp).testTag("transfer")) {
+                        FileBatchProgress(path, 1, 4, stopping.value, { stops++; stopping.value = true })
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText(path).assertIsDisplayed()
+        capture("batch-expanded.png")
+        val collapse = label(R.string.common_collapse)
+        val expand = label(R.string.common_expand)
+        val stop = label(R.string.files_batch_stop)
+        rule.onNodeWithContentDescription(collapse).performClick()
+        rule.onNodeWithText(path).assertDoesNotExist()
+        rule.onNodeWithText(label(R.string.files_batch_stop_hint)).assertDoesNotExist()
+        rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0.25f, 0f..1f))).assertIsDisplayed()
+        capture("batch-collapsed.png")
+        rule.onNodeWithText(stop).assertIsDisplayed().performClick()
+        rule.onNodeWithText(stop).assertDoesNotExist()
+        rule.onNodeWithText(label(R.string.files_batch_stopping_title)).assertIsDisplayed()
+        rule.onNodeWithContentDescription(expand).performClick()
+        rule.onNodeWithText(label(R.string.files_batch_stopping)).assertIsDisplayed()
+        rule.runOnIdle { assertEquals(1, stops) }
+    }
 
     @Test fun progressShowsPercentOnlyDuringMeasuredTransfer() {
         val transfer = mutableStateOf(UploadState("sample.txt", UploadStage.Uploading, 25, 0, 100, loginId = "login"))

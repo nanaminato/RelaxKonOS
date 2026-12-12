@@ -3,7 +3,7 @@ package app.relaxkonos.mobile.ui.common
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,8 +18,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.R
-import app.relaxkonos.mobile.ui.icons.DesktopIcon
-import app.relaxkonos.mobile.ui.icons.DesktopIcons
+import androidx.annotation.StringRes
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.style.TextOverflow
 import app.relaxkonos.mobile.ui.theme.Radius
 import app.relaxkonos.mobile.ui.theme.Spacing
 
@@ -28,7 +33,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
  *
  * It is a card pinned to the bottom of the content area rather than a modal sheet, because
  * `Shell.Design.md` §3.4 requires long operations to stay collapsible and to never
- * block navigation. [onCollapse] hides the detail line; the transfer itself is unaffected.
+ * block navigation. [onCollapsedChange] hides the detail line; the transfer itself is unaffected.
  *
  * The surface is raised above the page rather than outlined like [SectionCard]: this one genuinely
  * floats over a list the user can keep scrolling, so it has to separate from a busy background.
@@ -48,7 +53,8 @@ fun ProgressSheet(
     onCancel: (() -> Unit)?,
     modifier: Modifier = Modifier,
     footnote: String? = null,
-    actions: (@Composable RowScope.() -> Unit)? = null,
+    @StringRes cancelLabel: Int = R.string.common_cancel,
+    actions: (@Composable () -> Unit)? = null,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -56,45 +62,38 @@ fun ProgressSheet(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 6.dp,
     ) {
-        Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                DesktopIcon(icon = DesktopIcons.refresh, size = 20.dp)
+        Column(Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = { onCollapsedChange(!collapsed) }) {
-                    Text(
-                        stringResource(
-                            if (collapsed) R.string.common_expand else R.string.common_collapse,
-                        ),
-                    )
-                }
                 if (onCancel != null) {
-                    TextButton(onClick = onCancel) { Text(stringResource(R.string.common_cancel)) }
+                    TextButton(onClick = onCancel) { Text(stringResource(cancelLabel)) }
+                }
+                IconButton(onClick = { onCollapsedChange(!collapsed) }) {
+                    Icon(
+                        if (collapsed) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = stringResource(if (collapsed) R.string.common_expand else R.string.common_collapse),
+                    )
                 }
             }
-            if (!collapsed) {
-                if (detail != null) {
-                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (progress == null) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                } else {
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                }
-                if (footnote != null) {
-                    Text(
-                        footnote,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            if (!collapsed && detail != null) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            // Stopped transfers offer recovery actions. Don't animate or invent a zero reading.
+            if (progress != null) {
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            } else if (actions == null) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            if (!collapsed && footnote != null) {
+                Text(footnote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!collapsed && actions != null) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                 ) {
                     actions()
                 }

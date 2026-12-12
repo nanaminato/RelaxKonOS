@@ -45,8 +45,10 @@
     <string name="files_batch_result">ファイル操作の結果</string>
     <string name="files_batch_running">ファイル操作</string>
     <string name="files_batch_skipped">未実行：%1$s</string>
-    <string name="files_batch_stop_hint">停止すると現在の要求の後で残りをスキップします。完了した操作は保持します。</string>
-    <string name="files_batch_stopping">現在の項目が完了するまで待って停止します。</string>
+    <string name="files_batch_stop_hint">現在の項目で停止します。完了した変更は残ります。</string>
+    <string name="files_batch_stop">停止</string>
+    <string name="files_batch_stopping_title">停止中…</string>
+    <string name="files_batch_stopping">現在の項目の完了を待っています。</string>
     <string name="files_batch_summary">成功 %1$d 件 · 失敗または不明 %2$d 件 · 未実行 %3$d 件</string>
     <string name="files_batch_unknown">結果不明：%1$s</string>
     <string name="files_clipboard_clear">クリア</string>
@@ -150,7 +152,8 @@
     <string name="files_upload_failed_local_cache">端末の空き容量が不足しているため、ファイルを準備できません。</string>
     <string name="files_upload_failed_name">サーバーではこのファイル名を使用できません。名前を変更して再試行してください。</string>
     <!-- 失敗の文言はユーザーが取れる行動として書き、I/O の生メッセージは出さない。 -->
-    <string name="files_upload_failed_network">ネットワークが中断しました。進捗は保持されているため再開できます。</string>
+    <string name="files_upload_interrupted">接続が切れました。再開できる記録がありません。</string>
+    <string name="files_upload_failed_network">接続が切れました。進捗は保存されています。</string>
     <string name="files_upload_failed_server">サーバーがアップロードを拒否しました。</string>
     <string name="files_upload_failed_server_storage">サーバーの空き容量が不足しています。</string>
     <string name="files_upload_failed_session">アップロードセッションが拒否されました。再ログインして再試行してください。</string>

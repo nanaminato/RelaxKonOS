@@ -29,3 +29,7 @@
 ## 上传通知与进度卡
 
 emulator-5580 上 `UploadNotificationTest` 和 `FilesNavigationTest` 共 7 项通过。检查 Android 通知对象的通用标题、正文、进度字段和取消动作，覆盖请求码碰撞、准备、总量未知、核对与提交。Compose 进度卡验证 25% 在核对与提交阶段消失，总量未知时显示已传字节。`UploadCoordinatorTest` 另验证过期任务标识无法取消当前传输。模拟器未授予通知权限，未验证系统通知栏渲染。
+
+## 文件进度卡
+
+emulator-5580 的 `FilesNavigationTest` 和 `UploadNotificationTest` 共 10 项通过。英文浅色、320 dp 宽、1.8 倍字体下检查长路径、收起后仍显示进度、单次停止、重新展开及失败后两个操作的目标。截图 `batch-expanded.png`、`batch-collapsed.png`、`upload-actions.png`。无续传记录时另验关闭入口和提示。使用模拟状态，未发送文件写入请求。

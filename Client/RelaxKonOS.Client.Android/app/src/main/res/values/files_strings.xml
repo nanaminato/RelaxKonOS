@@ -45,8 +45,10 @@
     <string name="files_batch_result">File operation results</string>
     <string name="files_batch_running">File operations</string>
     <string name="files_batch_skipped">Not attempted: %1$s</string>
-    <string name="files_batch_stop_hint">Stop skips remaining entries after the current request. Completed work is kept.</string>
-    <string name="files_batch_stopping">Stopping after the current entry returns.</string>
+    <string name="files_batch_stop_hint">Stop after this item. Completed changes are kept.</string>
+    <string name="files_batch_stop">Stop</string>
+    <string name="files_batch_stopping_title">Stopping…</string>
+    <string name="files_batch_stopping">Waiting for this item to finish.</string>
     <string name="files_batch_summary">Succeeded: %1$d · Failed or unknown: %2$d · Not attempted: %3$d</string>
     <string name="files_batch_unknown">Result unknown: %1$s</string>
     <string name="files_clipboard_clear">Clear</string>
@@ -151,7 +153,8 @@
     <string name="files_upload_failed_local_cache">This device has no room to prepare the file.</string>
     <string name="files_upload_failed_name">The server cannot use this file name. Rename the file and try again.</string>
     <!-- Failures are worded as what the user can do about them, never as an I/O message. -->
-    <string name="files_upload_failed_network">The connection was interrupted. Progress is kept, so you can continue.</string>
+    <string name="files_upload_interrupted">Connection lost. No resume record.</string>
+    <string name="files_upload_failed_network">Connection lost. Progress saved.</string>
     <string name="files_upload_failed_server">The server refused the upload.</string>
     <string name="files_upload_failed_server_storage">The server has no room for this file.</string>
     <string name="files_upload_failed_session">The upload session was refused. Sign in again and retry.</string>

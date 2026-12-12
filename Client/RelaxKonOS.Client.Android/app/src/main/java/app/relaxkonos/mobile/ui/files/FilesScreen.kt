@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -245,6 +244,24 @@ fun FileActionFeedback(viewModel: FilesViewModel, modifier: Modifier = Modifier)
     }
 }
 
+@Composable
+internal fun FileBatchProgress(
+    path: String, index: Int, total: Int, stopping: Boolean, onStop: () -> Unit, modifier: Modifier = Modifier,
+) {
+    var collapsed by remember { mutableStateOf(false) }
+    ProgressSheet(
+        title = stringResource(if (stopping) R.string.files_batch_stopping_title else R.string.files_batch_running),
+        detail = path,
+        progress = index.toFloat() / total.coerceAtLeast(1),
+        collapsed = collapsed,
+        onCollapsedChange = { collapsed = it },
+        onCancel = if (stopping) null else onStop,
+        cancelLabel = R.string.files_batch_stop,
+        footnote = stringResource(if (stopping) R.string.files_batch_stopping else R.string.files_batch_stop_hint),
+        modifier = modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+    )
+}
+
 /**
  * The progress card for the transfer in flight, pinned below the files content.
  *
@@ -256,11 +273,8 @@ fun FileActionFeedback(viewModel: FilesViewModel, modifier: Modifier = Modifier)
 @Composable
 fun FileTransferCard(viewModel: FilesViewModel, modifier: Modifier = Modifier) {
     if (viewModel.batchRunning) {
-        ProgressSheet(title = stringResource(R.string.files_batch_running), detail = viewModel.batchPath,
-            progress = viewModel.batchProgress.toFloat() / viewModel.batchTotal.coerceAtLeast(1), collapsed = false,
-            onCollapsedChange = {}, onCancel = if (viewModel.batchStopRequested) null else viewModel::stopBatch,
-            footnote = stringResource(if (viewModel.batchStopRequested) R.string.files_batch_stopping else R.string.files_batch_stop_hint),
-            modifier = modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm))
+        FileBatchProgress(viewModel.batchPath, viewModel.batchProgress, viewModel.batchTotal,
+            viewModel.batchStopRequested, viewModel::stopBatch, modifier)
         return
     }
     val transfer = viewModel.transfer ?: return
@@ -332,7 +346,7 @@ internal fun FileUploadProgress(
     // The entry is looked up by session id rather than by file name: two uploads of the same name are
     // two different sessions, and "continue" has to resume the one the failure belongs to.
     val entry = state.uploadId?.let { id -> resumable.firstOrNull { it.uploadId == id } }
-    val actions: (@Composable RowScope.() -> Unit)? =
+    val actions: (@Composable () -> Unit)? =
         if (!stopped) {
             null
         } else {
@@ -340,13 +354,11 @@ internal fun FileUploadProgress(
                 if (entry != null) {
                     Button(
                         onClick = { onResume(entry) },
-                        modifier = Modifier.weight(1f),
                     ) {
                         Text(stringResource(R.string.files_upload_resume))
                     }
                     OutlinedButton(
                         onClick = { onDiscard(entry) },
-                        modifier = Modifier.weight(1f),
                     ) {
                         Text(stringResource(R.string.files_upload_discard))
                     }
@@ -355,7 +367,6 @@ internal fun FileUploadProgress(
                     // that could not even be staged. Dismissing is the only honest action.
                     OutlinedButton(
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
                     ) {
                         Text(stringResource(R.string.common_dismiss))
                     }
@@ -365,12 +376,13 @@ internal fun FileUploadProgress(
     ProgressSheet(
         title = stringResource(uploadTitle(state)),
         detail = state.fileName,
-        progress = if (stopped) state.progress ?: 0f else state.progress,
+        progress = state.progress,
         collapsed = collapsed,
         onCollapsedChange = onCollapsedChange,
         onCancel = if (stopped) null else onCancel,
         modifier = modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         footnote = when {
+            state.failure == UploadFailure.Network && entry == null -> stringResource(R.string.files_upload_interrupted)
             stopped -> stringResource(uploadFailureText(state.failure!!))
             state.resynchronising -> stringResource(R.string.files_upload_reconciling)
             state.stage == UploadStage.Uploading && state.totalBytes != null -> stringResource(
