@@ -189,6 +189,7 @@ class UploadCoordinator(
     val resumable: StateFlow<List<UploadResumeEntry>> = resumableFlow.asStateFlow()
 
     @Volatile private var job: Job? = null
+    @Volatile private var clearingEntry = false
     @Volatile var lease: Long = UUID.randomUUID().mostSignificantBits and Long.MAX_VALUE
         private set
 
@@ -199,7 +200,7 @@ class UploadCoordinator(
     private var shownBytes = 0L
 
     /** True while a transfer is in flight; the picker is disabled then, since only one runs at a time. */
-    val isRunning: Boolean get() = job?.isCompleted == false
+    val isRunning: Boolean get() = clearingEntry || job?.isCompleted == false
 
     private fun currentLogin() = (session.state.value as? SessionState.Active)?.sessionInstanceId
 
@@ -236,8 +237,9 @@ class UploadCoordinator(
      * A complete staged copy is used first. Otherwise the document is re-opened from the remembered URI;
      * if neither source remains readable, the user must pick it again.
      */
+    @Synchronized
     fun resume(entry: UploadResumeEntry) {
-        if (isRunning || !owns(entry)) return
+        if (isRunning || !owns(entry) || entry !in resumableFlow.value) return
         // A provider grant can disappear across a restart. If this source was already staged, its
         // complete private copy is sufficient to continue without reopening the provider URI.
         val cache = stager.cacheFileFor(entry.sourceKey)
@@ -289,16 +291,25 @@ class UploadCoordinator(
     }
 
     /** Abandons an unfinished upload for good: session, entry and cache copy all go. */
+    @Synchronized
     fun discard(entry: UploadResumeEntry) {
         val owner = currentLogin() ?: return
-        if (isRunning || !owns(entry)) return
-        scope.launch {
-            withContext(NonCancellable) {
-                abortSession(entry.uploadId, owner)
-                journal.remove(entry.uploadId)?.let { stager.discardCache(it.sourceKey) }
+        if (isRunning || !owns(entry) || entry !in resumableFlow.value) return
+        // Reserve the local checkpoint only until it is removed. A slow server abort must
+        // neither leave the old session resumable nor block an unrelated new upload.
+        clearingEntry = true
+        scope.launch(dispatcher) {
+            try {
+                if (!journal.removeMatching(entry)) return@launch
+                stager.discardCache(entry.sourceKey)
+                synchronized(this@UploadCoordinator) {
+                    if (stateFlow.value?.uploadId == entry.uploadId && owner == currentLogin()) stateFlow.value = null
+                }
+            } finally {
+                refreshResumable()
+                clearingEntry = false
             }
-            if (stateFlow.value?.uploadId == entry.uploadId && owner == currentLogin()) stateFlow.value = null
-            refreshResumable()
+            abortSession(entry.uploadId, owner)
         }
     }
 

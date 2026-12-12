@@ -54,6 +54,7 @@ class UploadResumeJournal(
      * An entry whose signature no longer matches is removed rather than ignored: it can never be resumed
      * again, and leaving it would keep its cache copy alive forever.
      */
+    @Synchronized
     fun find(serverKey: String, sourceKey: String, totalLength: Long): UploadResumeEntry? {
         val entries = read()
         val match = entries.lastOrNull {
@@ -69,16 +70,27 @@ class UploadResumeJournal(
     }
 
     /** Every unfinished entry for the current server, newest first. */
+    @Synchronized
     fun entries(serverKey: String): List<UploadResumeEntry> =
         read().filter { it.serverKey == serverKey }.sortedByDescending { it.recordedAtMillis }
 
+    @Synchronized
     fun record(entry: UploadResumeEntry) {
         // Read-modify-write on an immutable list: re-recording the same session replaces its entry rather
         // than appending a second one, which is what keeps "unfinished uploads" from growing duplicates.
         write(read().filterNot { it.uploadId == entry.uploadId } + entry)
     }
 
+    /** A confirmation applies only to the exact checkpoint that was shown. */
+    @Synchronized
+    fun removeMatching(entry: UploadResumeEntry): Boolean {
+        val entries = read()
+        if (!entries.remove(entry)) return false
+        return write(entries)
+    }
+
     /** Removes one entry and returns it, so its cache copy can be deleted by the same call site. */
+    @Synchronized
     fun remove(uploadId: String): UploadResumeEntry? {
         val entries = read()
         val removed = entries.firstOrNull { it.uploadId == uploadId }
@@ -93,6 +105,7 @@ class UploadResumeJournal(
      * meaningful to the identity that opened it, so an entry from another one can never be resumed. The
      * removed entries are returned rather than forgotten because their cache copies have to go with them.
      */
+    @Synchronized
     fun keepServer(serverKey: String): List<UploadResumeEntry> {
         val entries = read()
         val kept = entries.filter { it.serverKey == serverKey }
@@ -111,9 +124,9 @@ class UploadResumeJournal(
         return trim(entries)
     }
 
-    private fun write(entries: List<UploadResumeEntry>) {
+    private fun write(entries: List<UploadResumeEntry>): Boolean {
         val trimmed = trim(entries.toMutableList())
-        runCatching {
+        return runCatching {
             file.parentFile?.mkdirs()
             file.writeText(buildString {
                 append(HEADER).append('\n')
@@ -121,7 +134,7 @@ class UploadResumeJournal(
                     append(encode(entry)).append('\n')
                 }
             })
-        }
+        }.isSuccess
     }
 
     /**

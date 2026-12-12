@@ -146,6 +146,7 @@ class UploadCoordinatorTest {
             retryDelayMillis = { 0L },
             dispatcher = dispatcher,
         )
+        created.restore()
         coordinator = created
         return created
     }
@@ -601,6 +602,49 @@ class UploadCoordinatorTest {
         assertEquals(listOf(SESSION), journal.entries(SERVER_KEY).map { it.uploadId })
         assertTrue(cacheCopy.exists())
         assertEquals(listOf(SESSION), uploads.resumable.value.map { it.uploadId })
+        assertFalse(uploads.isRunning)
+    }
+
+    @Test
+    fun `discard retires the checkpoint before a slow abort and rejects stale clicks`() = runTest {
+        signIn()
+        val saved = entry(confirmedOffset = 0L)
+        journal.record(saved)
+        val response = CompletableDeferred<Unit>()
+        gateway.onAbortUpload = { _, _, _ -> response.await(); ApiResult.Success(Unit) }
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        uploads.discard(saved)
+        uploads.discard(saved)
+        uploads.resume(saved)
+        advanceUntilIdle()
+        assertFalse(uploads.isRunning)
+        assertTrue(uploads.resumable.value.isEmpty())
+        assertTrue(journal.entries(SERVER_KEY).isEmpty())
+        uploads.resume(saved)
+        uploads.discard(saved)
+        assertNull(uploads.state.value)
+        gateway.onCreateUploadSession = { _, _, _, _, _, _, _ -> ApiResult.Success(remoteSession(uploadId = "new")) }
+        acceptAllChunks()
+        uploads.start("/other", document())
+        advanceUntilIdle()
+        assertEquals(UploadStage.Finished, uploads.state.value?.stage)
+        response.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(SESSION), gateway.abortedUploadIds)
+    }
+
+    @Test
+    fun `discard cannot remove a checkpoint updated since the confirmation opened`() = runTest {
+        signIn()
+        val saved = entry(confirmedOffset = 0L)
+        journal.record(saved)
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        val newer = saved.copy(confirmedOffset = 10L)
+        journal.record(newer)
+        uploads.discard(saved)
+        advanceUntilIdle()
+        assertEquals(listOf(newer), uploads.resumable.value)
+        assertTrue(gateway.abortedUploadIds.isEmpty())
         assertFalse(uploads.isRunning)
     }
 
