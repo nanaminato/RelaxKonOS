@@ -217,9 +217,10 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         var windows = new WindowManagerService();
         windows.Attach(surface);
         windows.SetHostBounds(new WindowRect(0, 0, 680, 480));
+        var editor = new TextBox { Text = "draft" };
         for (var index = 0; index < 9; index++)
             windows.Create(new WindowCreateOptions(new AppId("preview.tests"), $"Window {index}",
-                new Border(), new WindowRect(0, 0, 320, 220)));
+                index == 8 ? editor : new Border(), new WindowRect(0, 0, 320, 220)));
         using var controller = new WindowOverviewController(windows);
         using var systemUi = new SystemUiCoordinator(windows, controller);
         var switcher = new WindowOverviewView { DataContext = systemUi, IsVisible = false };
@@ -315,6 +316,32 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Dispatcher.UIThread.RunJobs();
         Check(systemUi.SelectedIndex == 5 && controller.SelectedWindowId == previousCard,
             "Closing another card preserves the selected window by identity.");
+        systemUi.HideOverview();
+        switcher.IsVisible = false;
+        Dispatcher.UIThread.RunJobs();
+        Check(editor.Focus(), "The active window accepts editing focus.");
+        editor.SelectionStart = 1;
+        editor.SelectionEnd = 4;
+        systemUi.Changed += (_, _) => switcher.IsVisible = systemUi.IsOverviewVisible;
+        systemUi.ShowOverview();
+        Dispatcher.UIThread.RunJobs();
+        Check(switcher.IsKeyboardFocusWithin, "Task view takes focus while browsing.");
+        systemUi.HandleKey(Key.Escape, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Check(editor.IsFocused && editor.SelectedText == "raf", $"Escape restores the original editor and selection: {editor.IsFocused} {editor.SelectionStart}-{editor.SelectionEnd} active={windows.ActiveWindow?.Title}.");
+        systemUi.ShowOverview();
+        Dispatcher.UIThread.RunJobs();
+        editor.Text = "updated";
+        systemUi.HideOverview();
+        Dispatcher.UIThread.RunJobs();
+        Check(editor.IsFocused && editor.SelectedText != "pda", "Changed text does not inherit the old selection.");
+        systemUi.ShowOverview();
+        Dispatcher.UIThread.RunJobs();
+        editor.IsEnabled = false;
+        systemUi.HideOverview();
+        Dispatcher.UIThread.RunJobs();
+        Check(!editor.IsFocused && windows.ActiveWindow?.View.IsKeyboardFocusWithin == true,
+            "A disabled editor falls back to its active window.");
         Console.WriteLine("PASS: overview keyboard selection scrolls in both directions.");
     }
     finally { window.Close(); }

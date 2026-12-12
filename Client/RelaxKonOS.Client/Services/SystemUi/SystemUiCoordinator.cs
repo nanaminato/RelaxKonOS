@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
+using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RelaxKonOS.Core.Windows;
 using RelaxKonOS.WindowManager;
@@ -39,7 +41,9 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     private readonly IWindowOverviewController _overview;
     private readonly ObservableCollection<WindowOverviewCard> _cards = [];
 
-    private WindowId? _focusReturn;
+    private sealed record FocusReturn(WindowId Id, WeakReference<Control>? Field,
+        (WeakReference<string> Text, int Start, int End)? Selection);
+    private FocusReturn? _focusReturn;
     private bool _disposed;
 
     public SystemUiCoordinator(IWindowManager windows, IWindowOverviewController overview)
@@ -84,7 +88,15 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
         // Remember what had focus so closing the overview without picking another window puts the
         // user back where they were, rather than on an arbitrary window.
-        _focusReturn = _windows.ActiveWindow?.Info.Id;
+        _focusReturn = null;
+        if (_windows.ActiveWindow is { } active)
+        {
+            var field = TopLevel.GetTopLevel(active.View)?.FocusManager?.GetFocusedElement() as Control;
+            if (field is not null && !active.View.IsVisualAncestorOf(field)) field = null;
+            _focusReturn = new FocusReturn(active.Info.Id, field is null ? null : new WeakReference<Control>(field),
+                field is TextBox { Text: { } text } box && box.SelectionStart != box.SelectionEnd
+                    ? (new WeakReference<string>(text), box.SelectionStart, box.SelectionEnd) : null);
+        }
         if (!_overview.ShowOverview())
         {
             _focusReturn = null;
@@ -212,11 +224,21 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         return false;
     }
 
-    private void RestoreFocus(WindowId? windowId)
+    private void RestoreFocus(FocusReturn? target)
     {
-        if (windowId is not { } id) return;
-        var window = _windows.Windows.FirstOrDefault(candidate => candidate.Info.Id == id);
-        if (window is not null) _windows.Focus(window);
+        if (target is not { } previous) return;
+        var window = _windows.Windows.FirstOrDefault(candidate => candidate.Info.Id == previous.Id);
+        if (window is null) return;
+        _windows.Focus(window);
+        if (_windows.ActiveWindow != window || previous.Field?.TryGetTarget(out var field) != true ||
+            !field.IsEffectivelyVisible || !field.IsEffectivelyEnabled || !window.View.IsVisualAncestorOf(field) ||
+            !field.Focus()) return;
+        if (field is TextBox box && previous.Selection is { } selection &&
+            selection.Text.TryGetTarget(out var text) && ReferenceEquals(text, box.Text))
+        {
+            box.SelectionStart = selection.Start;
+            box.SelectionEnd = selection.End;
+        }
     }
 
     // ── Projection ──
