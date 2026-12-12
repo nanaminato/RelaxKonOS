@@ -28,8 +28,75 @@ internal static class EditorDraftStateChecks
         Notepad();
         CodeEditor();
         CodeEditorWindowClose();
+        CodeEditorWriteReceipt();
         CodeEditorPreviews();
         Console.WriteLine("Editor draft state checks passed.");
+    }
+
+    private static void CodeEditorWriteReceipt()
+    {
+        var files = new RecordingExplorerClient { WriteFailure = new TimeoutException() };
+        using var editor = new CodeEditorViewModel(key => key, ExplorerEditorWorkspaceFiles.Wrap(files))
+        {
+            RequestSavePathAsync = _ => Task.FromResult<string?>("/remote/draft.cs"),
+        };
+        editor.NewDocumentCommand.Execute(null);
+        editor.Text = "original";
+        var document = editor.ActiveDocument!;
+        files.ReadResult = "different"u8.ToArray();
+        Check(!editor.SaveDocumentAsync(document).GetAwaiter().GetResult() && document.IsDirty
+            && document.Path is null && editor.StatusText.Contains("save_unconfirmed") && files.WriteCount == 1
+            && files.LastReadPath == "/remote/draft.cs", "Different readback keeps the draft without retrying the write.");
+        files.ReadFailure = new IOException("unreachable");
+        Check(!editor.SaveDocumentAsync(document).GetAwaiter().GetResult() && document.IsDirty
+            && editor.StatusText.Contains("save_unconfirmed") && files.WriteCount == 2,
+            "An unavailable readback leaves the save explicitly unconfirmed.");
+        files.ReadFailure = null;
+        files.ReadResult = "original"u8.ToArray();
+        Check(editor.SaveDocumentAsync(document).GetAwaiter().GetResult() && !document.IsDirty
+            && document.Path == "/remote/draft.cs" && editor.StatusText.Contains("save_verified") && files.WriteCount == 3,
+            "A matching readback confirms the saved bytes without a second write.");
+        editor.Text = "pending";
+        files.PendingRead = new TaskCompletionSource<byte[]?>();
+        var saving = editor.SaveDocumentAsync(document);
+        Check(editor.IsSaving && !saving.IsCompleted, "Verification keeps the save guard active.");
+        document.Text = "newer";
+        files.PendingRead.SetResult("pending"u8.ToArray());
+        Pump(() => saving.IsCompleted);
+        Check(!saving.Result && document.IsDirty && document.Text == "newer" && files.WriteCount == 4,
+            "A late matching readback cannot mark a newer edit saved.");
+        files.WriteFailure = new UnauthorizedAccessException("denied");
+        var reads = files.ReadCount;
+        Check(!editor.SaveDocumentAsync(document).GetAwaiter().GetResult() && files.ReadCount == reads
+            && editor.StatusText.Contains("save_failed"), "Explicit rejection does not trigger verification.");
+
+        var writer = new InterruptedWriter();
+        files.PendingRead = null;
+        using var project = new CodeEditorViewModel(key => key, ExplorerEditorWorkspaceFiles.Wrap(files), conditionalWriter: writer)
+        {
+            RequestSavePathAsync = _ => Task.FromResult<string?>("/project/code.cs"),
+        };
+        project.NewDocumentCommand.Execute(null);
+        project.Text = "original";
+        var source = project.ActiveDocument!;
+        Check(project.SaveDocumentAsync(source).GetAwaiter().GetResult() && writer.ExpectedVersion is null,
+            "An interrupted conditional creation can verify its exact contents.");
+        reads = files.ReadCount;
+        project.Text = "changed";
+        Check(!project.SaveDocumentAsync(source).GetAwaiter().GetResult() && source.IsDirty && source.HasExternalChanges
+            && writer.ExpectedVersion == RelaxKonOS.Protocol.Git.GitTextFileWrite.Version("original"u8)
+            && files.ReadCount == reads, "The next save uses the verified version and preserves an explicit conflict.");
+    }
+
+    private sealed class InterruptedWriter : RelaxKonOS.AppSDK.IEditorFileWriter
+    {
+        public string? ExpectedVersion { get; private set; }
+        public Task<string> WriteEditorFileAsync(string path, byte[] content, string? expectedVersion, CancellationToken ct)
+        {
+            ExpectedVersion = expectedVersion;
+            if (expectedVersion is null) throw new IOException("reply lost");
+            throw new RelaxKonOS.AppSDK.EditorWriteConflictException("modified elsewhere");
+        }
     }
 
     private static void CodeEditorWindowClose()
@@ -388,9 +455,13 @@ internal static class EditorDraftStateChecks
         public TaskCompletionSource<bool>? PendingWrite { get; set; }
         public Exception? WriteFailure { get; set; }
         public int WriteCount { get; private set; }
+        public int ReadCount { get; private set; }
+        public string? LastReadPath { get; private set; }
 
         public Task<byte[]?> ReadFileAsync(string path, CancellationToken ct = default)
         {
+            ReadCount++;
+            LastReadPath = path;
             if (PendingRead is { } gate) return gate.Task;
             return ReadFailure is { } failure
                 ? Task.FromException<byte[]?>(failure)
