@@ -187,6 +187,18 @@ internal static class Windows11DesktopChecks
         Move(Key.Down, PhysicalKey.ArrowDown);
         Move(Key.End, PhysicalKey.End);
         Check(catalogScroll.Offset.Y > 0, "End scrolls the unfiltered application catalog.");
+        var previousOffset = catalogScroll.Offset.Y;
+        search.Focus();
+        search.Text = "missing";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(vm.IsSearchEmpty && catalogScroll.Offset.Y == 0, "A new search begins at the top.");
+        search.Text = "tool";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(vm.IsSearching && catalogScroll.Offset.Y == 0, "Editing a search starts from the first result.");
+        search.Text = "";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(vm.IsAllAppsOpen && Math.Abs(catalogScroll.Offset.Y - previousOffset) < 1,
+            "Clearing search restores the All apps reading position.");
         SwitchList();
         Check(vm.IsPinnedOpen && search.IsFocused, "Back returns focus to Start search.");
         SwitchList();
@@ -349,6 +361,16 @@ internal static class Windows11DesktopChecks
         Move(Key.End, PhysicalKey.End);
         Check(pinnedOverview.IsFocused && view.FindControl<ScrollViewer>("QuickActionsScroll")!.Offset.Y > 0,
             "End reveals the final quick action.");
+        var quickActions = view.FindControl<ScrollViewer>("QuickActionsScroll")!;
+        StartShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+        var quickPosition = quickActions.Offset.Y;
+        Check(quickPosition > 0, "Entering the search field preserves the scrolled quick actions.");
+        search.Text = "missing";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        StartShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+        Check(search.IsFocused && vm.IsPinnedOpen && Math.Abs(quickActions.Offset.Y - quickPosition) < 1,
+            "Returning from search keeps the pinned page at its previous position.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
         Move(Key.Home, PhysicalKey.Home);
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(search.IsFocused, "Up returns to search.");

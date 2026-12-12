@@ -11,14 +11,21 @@ namespace RelaxKonOS.Example.Windows11DesktopShell.Views;
 public partial class Windows11ShellView : UserControl
 {
     private Button? _panelOpener;
+    private (ScrollViewer View, Vector Offset)? _startPosition;
 
     public Windows11ShellView()
     {
         InitializeComponent();
         StartLayer.PropertyChanged += (_, change) =>
         {
-            if (change.Property == IsVisibleProperty && StartLayer.IsVisible)
+            if (change.Property != IsVisibleProperty) return;
+            StartLayer.LayoutUpdated -= RestoreStartPosition;
+            _startPosition = null;
+            if (StartLayer.IsVisible)
+            {
                 QuickActionsScroll.Offset = default;
+                AppResults.Offset = default;
+            }
         };
         SwitchLauncherList.Click += (_, _) =>
         {
@@ -29,6 +36,22 @@ public partial class Windows11ShellView : UserControl
         {
             if (DataContext is Windows11ShellViewModel vm) vm.SearchQuery = string.Empty;
             LauncherSearch.Focus();
+        };
+        LauncherSearch.TextChanging += (_, _) =>
+        {
+            StartLayer.LayoutUpdated -= RestoreStartPosition;
+            if (!StartLayer.IsVisible) return;
+            if (!string.IsNullOrWhiteSpace(LauncherSearch.Text))
+            {
+                var page = DataContext is Windows11ShellViewModel { IsAllAppsOpen: true } ? AppResults : QuickActionsScroll;
+                _startPosition ??= (page, page.Offset);
+                AppResults.Offset = default;
+            }
+            else if (_startPosition.HasValue)
+            {
+                // Wait until the unfiltered list has its full extent before setting the offset.
+                StartLayer.LayoutUpdated += RestoreStartPosition;
+            }
         };
         StartLayer.AddHandler(KeyDownEvent, NavigateStart, RoutingStrategies.Tunnel);
         LauncherInteraction.Attach(LauncherSearch, AppTiles, AppResults, "start-tile");
@@ -204,6 +227,15 @@ public partial class Windows11ShellView : UserControl
         _panelOpener = null;
     }
 
+    private void RestoreStartPosition(object? sender, EventArgs e)
+    {
+        StartLayer.LayoutUpdated -= RestoreStartPosition;
+        var position = _startPosition;
+        _startPosition = null;
+        if (position is { } saved && saved.View.IsEffectivelyVisible)
+            saved.View.Offset = saved.Offset;
+    }
+
     private void NavigateStart(object? sender, KeyEventArgs e)
     {
         if (e.Handled || DataContext is not Windows11ShellViewModel { IsStartOpen: true } vm) return;
@@ -218,7 +250,6 @@ public partial class Windows11ShellView : UserControl
         if (vm.IsSearching) vm.SearchQuery = string.Empty;
         else if (vm.IsAllAppsOpen) vm.ToggleAllAppsCommand.Execute(null);
         else return;
-        AppResults.Offset = default;
         LauncherSearch.Focus(NavigationMethod.Directional);
         e.Handled = true;
     }

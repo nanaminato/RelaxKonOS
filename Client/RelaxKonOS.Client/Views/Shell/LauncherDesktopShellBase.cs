@@ -46,6 +46,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
+        search.TextChanged += (_, _) => scroller.Offset = default;
         LauncherInteraction.Attach(search, items, scroller, "launcher-app");
         launcher.PropertyChanged += (_, change) =>
         {

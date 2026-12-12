@@ -100,7 +100,6 @@ public static class LauncherInteraction
     /// <summary>Attach once when creating the launcher's search box and scrollable result list.</summary>
     public static void Attach(TextBox search, Control items, ScrollViewer scroller, string tileClass)
     {
-        search.TextChanged += (_, _) => scroller.Offset = default;
         KeepFocusVisible(items, scroller);
         items.AddHandler(InputElement.KeyDownEvent, NavigateTiles, RoutingStrategies.Tunnel);
         // Handle Down before TextBox consumes it to collapse a selected query.
