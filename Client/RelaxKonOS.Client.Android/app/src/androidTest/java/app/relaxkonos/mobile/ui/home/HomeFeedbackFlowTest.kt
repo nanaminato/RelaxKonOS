@@ -183,6 +183,25 @@ class HomeFeedbackFlowTest {
         refresh(); rule.waitUntil(5_000) { reads == 2 && model.snapshot != null && !model.loading }
         assertSample(12.5)
     }
+    @Test fun earlierSnapshotKeepsTheReadingUntilANewerSampleArrives() {
+        show(2f, heightDp = 320)
+        rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
+        rule.runOnIdle {
+            sample = sample.copy(sequence = 2, timestamp = "2026-10-01T07:59:59+08:00",
+                cpu = sample.cpu.copy(totalPercent = 88.0))
+        }
+        refresh()
+        rule.waitUntil(5_000) { reads == 2 && !model.loading }
+        rule.onNodeWithText(text(R.string.home_metrics_older)).performScrollTo().assertIsDisplayed()
+        assertSample(12.5)
+        rule.onNodeWithText(percent(88.0)).assertDoesNotExist()
+        rule.runOnIdle { sample = sample.copy(sequence = 0, timestamp = "2026-10-01T08:00:01+08:00") }
+        refresh()
+        rule.waitUntil(5_000) { reads == 3 && !model.loading }
+        assertSample(88.0)
+        rule.onNodeWithText(text(R.string.home_metrics_older)).assertDoesNotExist()
+    }
+
     @Test fun missingCapacityAndStaleTimeAreNotPresentedAsZeroReadings() {
         sample = sample.copy(
             memory = sample.memory.copy(totalBytes = 0, usedBytes = 0),

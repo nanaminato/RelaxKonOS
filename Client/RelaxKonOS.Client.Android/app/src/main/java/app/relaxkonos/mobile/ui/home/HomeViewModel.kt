@@ -11,6 +11,7 @@ import app.relaxkonos.mobile.data.SystemRepository
 import app.relaxkonos.mobile.data.RecentOperationJournal
 import app.relaxkonos.mobile.core.net.ApiResult
 import app.relaxkonos.mobile.core.net.PerformanceSnapshot
+import app.relaxkonos.mobile.core.net.IsoInstant
 import app.relaxkonos.mobile.core.net.ServerCapabilities
 import app.relaxkonos.mobile.ui.common.UiMessage
 import app.relaxkonos.mobile.ui.common.failureMessage
@@ -39,9 +40,13 @@ class HomeViewModel(
         readJob?.cancel(); readJob = null
         owner = active
         snapshot = null; message = null; loading = false
+        receivedOlderSample = false
     }
 
     var snapshot by mutableStateOf<PerformanceSnapshot?>(null)
+        private set
+
+    var receivedOlderSample by mutableStateOf(false)
         private set
 
     var message by mutableStateOf<UiMessage?>(null)
@@ -72,6 +77,7 @@ class HomeViewModel(
             return
         }
         loading = true
+        receivedOlderSample = false
         message = null
         val version = ++generation
         fun current() = generation == version && session.state.value === active
@@ -80,7 +86,13 @@ class HomeViewModel(
                 val result = system.performance(active)
                 if (!current()) return@launch
                 when (result) {
-                    is ApiResult.Success -> snapshot = result.value
+                    is ApiResult.Success -> {
+                        // A restarted sampler can reset its sequence. Compare instants across UTC offsets.
+                        val previous = IsoInstant.toEpochMillis(snapshot?.timestamp)
+                        val incoming = IsoInstant.toEpochMillis(result.value.timestamp)
+                        receivedOlderSample = previous != null && incoming != null && incoming < previous
+                        if (!receivedOlderSample) snapshot = result.value
+                    }
                     else -> { snapshot = null; message = result.failureMessage() }
                 }
             } catch (cancelled: CancellationException) {

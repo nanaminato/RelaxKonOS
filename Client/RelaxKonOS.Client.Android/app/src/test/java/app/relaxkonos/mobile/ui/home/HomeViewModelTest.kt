@@ -34,6 +34,22 @@ class HomeViewModelTest {
         }) }
         session.login(ServerConnectionIdentityRules.direct("https://home-review.invalid"), "review", "test".toCharArray()) {}
     }
+    @Test fun `sample health can change at the same instant and another login starts its own timeline`() = runTest {
+        login(); runCurrent()
+        var value = sample.copy(timestamp = "2026-10-01T00:00:00Z")
+        gateway.onPerformance = { _, _ -> ApiResult.Success(value) }
+        model.refresh(); runCurrent()
+        value = value.copy(health = PerformanceHealth(true, null, null))
+        model.refresh(); runCurrent()
+        assertTrue(model.snapshot!!.isStale)
+        value = value.copy(timestamp = "2026-09-30T23:59:59Z")
+        model.refresh(); runCurrent()
+        assertTrue(model.receivedOlderSample)
+        login(); runCurrent()
+        assertFalse(model.receivedOlderSample)
+        model.refresh(); runCurrent()
+        assertEquals(value, model.snapshot)
+    }
     @Test fun `same address new login clears the old sample and feedback`() = runTest {
         login(); runCurrent(); model.refresh(); runCurrent(); assertNotNull(model.snapshot)
         val previous = session.state.value as SessionState.Active

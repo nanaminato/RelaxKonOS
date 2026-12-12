@@ -137,7 +137,13 @@ internal fun HomeContent(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                        if (snapshot.isStale) {
+                        if (viewModel.receivedOlderSample && !snapshot.isStale) {
+                            Text(
+                                stringResource(R.string.home_metrics_older),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else if (snapshot.isStale) {
                             val time = formatTimestamp(snapshot.lastSampleMillis)
                             Text(
                                 if (time == null) stringResource(R.string.home_metrics_stale_without_time)
