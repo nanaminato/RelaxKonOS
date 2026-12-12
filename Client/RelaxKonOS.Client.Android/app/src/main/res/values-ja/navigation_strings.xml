@@ -127,4 +127,5 @@
     <string name="certificates_recovery_fingerprint">発行された証明書の SHA-256：%1$s</string>
     <string name="certificates_apply_recovery">Kestrel 復旧を適用</string>
     <string name="certificates_apply_recovery_confirm">元の注文で発行された証明書を Kestrel HTTPS に適用しますか？</string>
+    <string name="catalog_clear_search">検索をクリア</string>
 </resources>

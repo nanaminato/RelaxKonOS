@@ -41,6 +41,13 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             modifier = Modifier.fillMaxWidth(), singleLine = true,
             label = { Text(stringResource(R.string.manage_search_applications)) },
             leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    TextButton(onClick = { query = "" }) {
+                        Text(stringResource(R.string.catalog_clear_search))
+                    }
+                }
+            },
             shape = MaterialTheme.shapes.large,
         )
         if (matches.isEmpty()) {

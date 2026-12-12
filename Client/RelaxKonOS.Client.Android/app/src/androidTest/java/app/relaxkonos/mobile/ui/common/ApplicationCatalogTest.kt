@@ -76,7 +76,9 @@ class ApplicationCatalogTest {
         rule.runOnIdle { assertEquals(1, opened) }
         rule.onNode(hasSetTextAction()).performTextReplacement("no-match")
         rule.onNodeWithText("Files").assertDoesNotExist()
-        rule.onNode(hasSetTextAction()).performTextClearance()
+        val clearSearch = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.catalog_clear_search)
+        rule.onNodeWithText(clearSearch).performClick()
+        rule.onNodeWithText(clearSearch).assertDoesNotExist()
         rule.onNodeWithText("Docker").assertIsDisplayed()
     }
 }

@@ -127,4 +127,5 @@
     <string name="certificates_recovery_fingerprint">签发证书 SHA-256：%1$s</string>
     <string name="certificates_apply_recovery">应用 Kestrel 恢复</string>
     <string name="certificates_apply_recovery_confirm">将原订单签发的证书应用到 Kestrel HTTPS？</string>
+    <string name="catalog_clear_search">清除搜索</string>
 </resources>
