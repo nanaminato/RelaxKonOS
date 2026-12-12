@@ -22,6 +22,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
+import app.relaxkonos.mobile.ui.nav.CatalogDestination
+import app.relaxkonos.mobile.ui.nav.MobileNavigator
+import app.relaxkonos.mobile.ui.nav.Routes
 import app.relaxkonos.mobile.ui.theme.ColorMode
 import app.relaxkonos.mobile.ui.theme.RelaxKonOSTheme
 import org.junit.Assert.assertEquals
@@ -134,6 +137,45 @@ class ApplicationCatalogTest {
         fun before(a: androidx.compose.ui.geometry.Rect, b: androidx.compose.ui.geometry.Rect) =
             a.top < b.top || (a.top == b.top && a.left < b.left)
         org.junit.Assert.assertTrue(before(exact, prefix) && before(prefix, contains) && before(contains, description))
+    }
+
+    @Test fun navigationRestoresBothScrollPositionsOnlyWithinTheSameLogin() {
+        val navigator = MobileNavigator(Routes.MANAGE)
+        var login by mutableStateOf("first-login")
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
+        restoration.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CatalogDestination(navigator, login) {
+                    ApplicationCatalog((1..40).map { index ->
+                        CatalogApplication("$index", "Tool $index", "Utility", DesktopIcons.navFiles) {
+                            navigator.push(Routes.MANAGE_MONITOR)
+                        }
+                    }, Modifier.requiredSize(260.dp, 320.dp))
+                }
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        rule.onNodeWithText("Tool 40").performScrollTo()
+        field.performTextInput("Tool")
+        rule.onNodeWithText("Tool 25").performScrollTo().performClick()
+        field.assertDoesNotExist()
+        restoration.emulateSavedInstanceStateRestore()
+        rule.runOnIdle { assertEquals(true, navigator.pop()) }
+        field.assertTextContains("Tool")
+        rule.onNodeWithText("Tool 25").assertIsDisplayed()
+        rule.runOnIdle { navigator.select(Routes.FILES) }
+        field.assertDoesNotExist()
+        rule.runOnIdle { navigator.select(Routes.MANAGE) }
+        field.assertTextContains("Tool")
+        rule.onNodeWithText("Tool 25").assertIsDisplayed()
+        field.performTextClearance()
+        rule.onNodeWithText("Tool 40").assertIsDisplayed()
+        field.performTextInput("private")
+        rule.runOnIdle { navigator.select(Routes.HOME) }
+        field.assertDoesNotExist()
+        rule.runOnIdle { login = "second-login"; navigator.select(Routes.MANAGE) }
+        field.assertTextContains("")
+        rule.onNodeWithText("Tool 1").assertIsDisplayed()
     }
 
     @Test fun changingSearchReturnsToTheFirstRowButRestorationKeepsPosition() {

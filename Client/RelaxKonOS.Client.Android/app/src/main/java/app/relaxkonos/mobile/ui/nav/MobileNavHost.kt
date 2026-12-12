@@ -12,6 +12,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,7 +101,16 @@ fun MobileNavHost(
         }
     }
     Box(modifier.fillMaxSize()) {
+        CatalogDestination(navigator, session.sessionInstanceId) {
+            ManageScreen(onOpenRoute = { route ->
+                taskTarget = null
+                if (route == Routes.FILES) navigator.select(route) else navigator.push(route)
+            }, modifier = Modifier.fillMaxSize(), onOpenModule = { moduleId ->
+                navigator.openServerModule(ServerModuleNavigationTarget(session.serviceId, session.sessionInstanceId, moduleId))
+            })
+        }
         when (navigator.route) {
+            Routes.MANAGE -> Unit
             Routes.MANAGE_DEPLOYMENTS, Routes.MANAGE_DEPLOYMENT_DETAIL -> DeploymentsScreen(
                 layoutState = layoutState,
                 showDetail = navigator.route == Routes.MANAGE_DEPLOYMENT_DETAIL,
@@ -156,10 +167,8 @@ fun MobileNavHost(
                 modifier = Modifier.fillMaxSize())
             Routes.TERMINAL -> ServerTerminalScreen(owner = session, modifier = Modifier.fillMaxSize())
             Routes.FILES, Routes.FILES_DETAIL -> FilesDestination(navigator, layoutState)
-            Routes.MANAGE, Routes.MANAGE_MONITOR, Routes.MANAGE_PROCESSES ->
-                ManageDestination(navigator, clearTaskTarget = { taskTarget = null }, onOpenModule = { moduleId ->
-                    navigator.openServerModule(ServerModuleNavigationTarget(session.serviceId, session.sessionInstanceId, moduleId))
-                })
+            Routes.MANAGE_MONITOR -> app.relaxkonos.mobile.ui.manage.TaskManagerWorkspace("performance", { navigator.pop() }, Modifier.fillMaxSize())
+            Routes.MANAGE_PROCESSES -> app.relaxkonos.mobile.ui.manage.TaskManagerWorkspace("processes", { navigator.pop() }, Modifier.fillMaxSize())
             Routes.MORE,
             Routes.MORE_NETWORK,
             Routes.MORE_ACCOUNT_SECURITY,
@@ -264,15 +273,12 @@ private fun FilesDestination(navigator: MobileNavigator, layoutState: LayoutStat
     }
 }
 
+/** Retain only catalog UI state, never the live module reader or a previous login's search. */
 @Composable
-private fun ManageDestination(navigator: MobileNavigator, clearTaskTarget: () -> Unit, onOpenModule: (String) -> Unit) {
-    when (navigator.route) {
-        Routes.MANAGE_MONITOR -> app.relaxkonos.mobile.ui.manage.TaskManagerWorkspace("performance", { navigator.pop() }, Modifier.fillMaxSize())
-        Routes.MANAGE_PROCESSES -> app.relaxkonos.mobile.ui.manage.TaskManagerWorkspace("processes", { navigator.pop() }, Modifier.fillMaxSize())
-        else -> ManageScreen(onOpenRoute = { route ->
-            clearTaskTarget()
-            if (route == Routes.FILES) navigator.select(route) else navigator.push(route)
-        }, modifier = Modifier.fillMaxSize(), onOpenModule = onOpenModule)
+internal fun CatalogDestination(navigator: MobileNavigator, sessionInstanceId: String, content: @Composable () -> Unit) {
+    key(sessionInstanceId) {
+        val state = rememberSaveableStateHolder()
+        if (navigator.route == Routes.MANAGE) state.SaveableStateProvider(sessionInstanceId, content)
     }
 }
 
