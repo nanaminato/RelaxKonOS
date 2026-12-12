@@ -133,14 +133,35 @@ internal static class NetworkInspectorChecks
         Dispatcher.UIThread.RunJobs();
         Check(RowCount(table) == 7, "Clearing the filter restores every recorded request.");
 
+        window.Width = 320;
+        window.Height = 520;
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Check(filter.Bounds.Width >= 260, "Narrow search uses the whole toolbar width.");
+        table.Focus();
         // Escape closes details before it clears the filter, matching the panel's own hierarchy.
         table.SelectedItem = table.ItemsSource!.Cast<object>().First();
         Dispatcher.UIThread.RunJobs();
         Check(details.IsVisible, "Re-selecting a request reopens the details pane.");
+        Render(settings, localization, view, window, "network-inspector-narrow", "en-US", light: false);
+        var list = view.FindControl<Grid>("ListPane")!;
+        Check(!list.IsVisible && details.Bounds.Height > 250, "Compact details use the full content area.");
+        Check(details.IsKeyboardFocusWithin, "Compact details receive keyboard focus from the hidden list.");
+        window.Width = 920;
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Check(list.IsVisible && details.IsVisible && table.SelectedItem is not null, "Widening restores both panes and selection.");
+        window.Width = 320;
+        Dispatcher.UIThread.RunJobs();
         window.KeyPress(Avalonia.Input.Key.Escape, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Escape, null);
         Dispatcher.UIThread.RunJobs();
-        Check(!details.IsVisible, "Escape closes the details pane.");
+        Check(!details.IsVisible && list.IsVisible, "Escape returns to the request list.");
 
+        Check(table.IsKeyboardFocusWithin, "Escape restores keyboard focus to the request table.");
+        filter.Text = "method:GET";
+        window.KeyPress(Avalonia.Input.Key.F, Avalonia.Input.RawInputModifiers.Control, Avalonia.Input.PhysicalKey.F, null);
+        Dispatcher.UIThread.RunJobs();
+        Check(filter.IsFocused && filter.SelectedText == "method:GET", "Ctrl+F selects the current query for replacement.");
         developer.SetEnabled(false);
         Dispatcher.UIThread.RunJobs();
         var banner = view.FindControl<Border>("UnavailableBanner")!;

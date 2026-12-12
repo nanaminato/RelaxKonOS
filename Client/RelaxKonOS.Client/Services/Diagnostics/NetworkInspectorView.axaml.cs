@@ -159,6 +159,7 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
         try { RequestsGrid.SelectedItem = null; }
         finally { _syncingRows = false; }
         SetDetailsVisible(false);
+        RequestsGrid.Focus();
     }
 
     private void ShowDetails(long? id)
@@ -235,12 +236,13 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
 
         if (isVisible)
         {
-            ContentGrid.RowDefinitions[2].Height = new GridLength(5);
             ApplyDetailsHeight();
         }
         else
         {
-            RememberDetailsHeight();
+            if (ListPane.IsVisible) RememberDetailsHeight();
+            ListPane.IsVisible = true;
+            ContentGrid.RowDefinitions[1].Height = GridLength.Star;
             ContentGrid.RowDefinitions[2].Height = new GridLength(0);
             ContentGrid.RowDefinitions[3].Height = new GridLength(0);
         }
@@ -255,6 +257,20 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
         if (totalHeight <= 0)
             return;
 
+        var singlePane = Bounds.Width < 600 || totalHeight < 320;
+        if (singlePane && ListPane.IsKeyboardFocusWithin)
+            BackToList.Focus();
+        ListPane.IsVisible = !singlePane;
+        DetailsSplitter.IsVisible = !singlePane;
+        ContentGrid.RowDefinitions[2].Height = new GridLength(singlePane ? 0 : 5);
+        if (singlePane)
+        {
+            ContentGrid.RowDefinitions[3].MaxHeight = double.PositiveInfinity;
+            ContentGrid.RowDefinitions[3].Height = GridLength.Star;
+            ContentGrid.RowDefinitions[1].Height = new GridLength(0);
+            return;
+        }
+        ContentGrid.RowDefinitions[1].Height = GridLength.Star;
         var maximum = Math.Max(MinimumDetailsHeight, totalHeight * MaximumDetailsRatio);
         ContentGrid.RowDefinitions[3].MaxHeight = maximum;
         ContentGrid.RowDefinitions[3].Height = new GridLength(
@@ -274,6 +290,12 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
 
     private void OnSizeChanged(object? sender, SizeChangedEventArgs args)
     {
+        var narrow = args.NewSize.Width < 600;
+        Grid.SetRow(SearchArea, narrow ? 1 : 0);
+        Grid.SetColumn(SearchArea, narrow ? 0 : 2);
+        Grid.SetColumnSpan(SearchArea, narrow ? 4 : 1);
+        SearchArea.Margin = new Avalonia.Thickness(0, narrow ? 6 : 0, 0, 0);
+        DetailSummary.IsVisible = !narrow;
         if (_detailsVisible)
             Dispatcher.UIThread.Post(ApplyDetailsHeight);
     }
@@ -315,8 +337,11 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
         _visible = entries;
 
         var selected = _selectedId is long id ? _rows.FirstOrDefault(row => row.Id == id) : null;
-        if (selected is null && _detailsVisible)
+        if (selected is null)
+        {
+            _selectedId = null;
             SetDetailsVisible(false);
+        }
         RequestsGrid.SelectedItem = selected;
         if (selected is not null)
             ShowDetails(selected.Id);
@@ -399,10 +424,6 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
         SummaryText.Text = _rows.Count == snapshot.TotalEntryCount
             ? string.Format(T("network_inspector.request_count", "{0} requests"), _rows.Count)
             : string.Format(T("network_inspector.request_count_filtered", "{0} / {1} requests"), _rows.Count, snapshot.TotalEntryCount);
-        StatusText.Text = available
-            ? T("network_inspector.filter_syntax", "Filters: method:GET · status-code:404 · is:failed · is:media")
-            : string.Empty;
-        StatusDot.IsVisible = available;
         DroppedText.Text = snapshot.DroppedEntryCount > 0
             ? string.Format(T("network_inspector.dropped", "{0} dropped"), snapshot.DroppedEntryCount)
             : string.Empty;
@@ -413,7 +434,7 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
 
         var isEmpty = available && _rows.Count == 0;
         EmptyState.IsVisible = isEmpty;
-        RequestsGrid.IsVisible = !isEmpty;
+        RequestsGrid.IsVisible = available && !isEmpty;
         if (isEmpty)
         {
             var filtered = snapshot.TotalEntryCount > 0;
@@ -455,8 +476,9 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
 
                 return;
             }
-            case Key.F when args.KeyModifiers.HasFlag(KeyModifiers.Control) && !FilterBox.IsFocused:
+            case Key.F when args.KeyModifiers.HasFlag(KeyModifiers.Control) && FilterBox.IsEnabled:
                 FilterBox.Focus();
+                FilterBox.SelectAll();
                 args.Handled = true;
                 break;
         }

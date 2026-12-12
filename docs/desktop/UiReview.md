@@ -772,7 +772,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-149 [NetworkInspectorView](../../Client/RelaxKonOS.Client/Services/Diagnostics/NetworkInspectorView.axaml) | DataGrid；TabControl；ScrollViewer；TextBox；入口：Record_Click、Clear_Click、RequestName_Click | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
+| UI-149 [NetworkInspectorView](../../Client/RelaxKonOS.Client/Services/Diagnostics/NetworkInspectorView.axaml) | 窄窗独立搜索行、单栏详情、长地址换行，Ctrl+F 选中查询，Esc 返回列表 | 窄窗口、状态与目标一致性 | 真实录制器受控请求，320/920/1180 布局切换、焦点、过滤、录制新增与开发者模式关闭通过 |
 | UI-150 [DownloadUrlDialogView](../../Client/RelaxKonOS.Client/Views/DownloadUrlDialogView.axaml) | TextBox；入口：CopyCommand、CloseCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 
 ### 登录

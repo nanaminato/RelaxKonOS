@@ -130,6 +130,7 @@
         </Style>
         <Style Selector="Border.waterfall-bar.bad"><Setter Property="Background" Value="{DynamicResource DangerBrush}" /></Style>
         <Style Selector="TextBlock.detail-label">
+            <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
             <Setter Property="VerticalAlignment" Value="Top" />
@@ -198,7 +199,7 @@
 
     <Grid x:Name="Shell" RowDefinitions="Auto,Auto,*,Auto">
         <Border Grid.Row="0" Classes="app-toolbar" Padding="10,6">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="6">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
                 <Button x:Name="RecordButton" Classes="toolbar-action" Click="Record_Click" Padding="8,0"
                         ToolTip.Tip="{loc:Loc network_inspector.record_hint}">
                     <StackPanel Orientation="Horizontal" Spacing="7">
@@ -208,14 +209,14 @@
                 </Button>
 
                 <Button x:Name="ClearButton" Grid.Column="1" Classes="toolbar-action" Click="Clear_Click"
-                        Width="30" Padding="0" ToolTip.Tip="{loc:Loc network_inspector.clear_hint}">
+                        Width="30" Padding="0" AutomationProperties.Name="{loc:Loc network_inspector.clear_hint}" ToolTip.Tip="{loc:Loc network_inspector.clear_hint}">
                     <Path Width="13" Height="13" Stretch="Uniform" StrokeThickness="1.4" StrokeLineCap="Round"
                           Stroke="{DynamicResource TextSecondaryBrush}"
                           Data="M11 2 A9 9 0 1 0 11 20 A9 9 0 1 0 11 2 Z M4.8 4.8 L17.2 17.2" />
                 </Button>
 
-                <Grid Grid.Column="2" Margin="4,0,0,0" VerticalAlignment="Center">
-                    <TextBox x:Name="FilterBox" Classes="filter-input" TextChanged="Filter_TextChanged" />
+                <Grid x:Name="SearchArea" Grid.Column="2" VerticalAlignment="Center">
+                    <TextBox x:Name="FilterBox" Classes="filter-input" AutomationProperties.Name="{loc:Loc network_inspector.filter}" ToolTip.Tip="{loc:Loc network_inspector.filter_syntax}" TextChanged="Filter_TextChanged" />
                     <Path Width="13" Height="13" Stretch="Uniform" Margin="9,0,0,0" IsHitTestVisible="False"
                           HorizontalAlignment="Left" VerticalAlignment="Center"
                           StrokeThickness="1.6" StrokeLineCap="Round"
@@ -223,7 +224,7 @@
                           Data="M10 3 A7 7 0 1 0 10 17 A7 7 0 1 0 10 3 Z M15.2 15.2 L20 20" />
                     <Button x:Name="ClearFilterButton" Classes="tab-close" HorizontalAlignment="Right"
                             Margin="0,0,6,0" VerticalAlignment="Center" IsVisible="False"
-                            Click="ClearFilter_Click" ToolTip.Tip="{loc:Loc network_inspector.clear_filter}">
+                            Click="ClearFilter_Click" AutomationProperties.Name="{loc:Loc network_inspector.clear_filter}" ToolTip.Tip="{loc:Loc network_inspector.clear_filter}">
                         <Path Width="8" Height="8" Stretch="Uniform" StrokeThickness="1.6" StrokeLineCap="Round"
                               Stroke="{DynamicResource TextSecondaryBrush}" Data="M2 2 L10 10 M10 2 L2 10" />
                     </Button>
@@ -236,31 +237,27 @@
 
         <Border Grid.Row="1" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
                 Background="{DynamicResource SurfaceRaisedBrush}" Padding="10,5">
-            <Grid ColumnDefinitions="Auto,*,Auto">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <Button x:Name="AllChip" Classes="chip" Content="{loc:Loc network_inspector.filter_all}" Click="Chip_Click" Tag="all" />
-                    <Button x:Name="HttpChip" Classes="chip" Content="{loc:Loc network_inspector.filter_http}" Click="Chip_Click" Tag="http" />
-                    <Button x:Name="SignalrChip" Classes="chip" Content="{loc:Loc network_inspector.filter_signalr}" Click="Chip_Click" Tag="signalr" />
-                    <Button x:Name="MediaChip" Classes="chip" Content="{loc:Loc network_inspector.filter_media}" Click="Chip_Click" Tag="media" />
-                    <Button x:Name="FailedChip" Classes="chip" Content="{loc:Loc network_inspector.filter_failed}" Click="Chip_Click" Tag="failed" />
-                </StackPanel>
-                <TextBlock x:Name="SummaryText" Grid.Column="2" FontSize="12" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextTertiaryBrush}" />
-            </Grid>
+            <WrapPanel ItemSpacing="6" LineSpacing="4">
+                <Button x:Name="AllChip" Classes="chip" Content="{loc:Loc network_inspector.filter_all}" Click="Chip_Click" Tag="all" />
+                <Button x:Name="HttpChip" Classes="chip" Content="{loc:Loc network_inspector.filter_http}" Click="Chip_Click" Tag="http" />
+                <Button x:Name="SignalrChip" Classes="chip" Content="{loc:Loc network_inspector.filter_signalr}" Click="Chip_Click" Tag="signalr" />
+                <Button x:Name="MediaChip" Classes="chip" Content="{loc:Loc network_inspector.filter_media}" Click="Chip_Click" Tag="media" />
+                <Button x:Name="FailedChip" Classes="chip" Content="{loc:Loc network_inspector.filter_failed}" Click="Chip_Click" Tag="failed" />
+            </WrapPanel>
         </Border>
 
         <Grid x:Name="ContentGrid" Grid.Row="2" RowDefinitions="Auto,*,Auto,Auto">
             <Border x:Name="UnavailableBanner" Grid.Row="0" Classes="unavailable-banner" IsVisible="False">
-                <StackPanel Orientation="Horizontal" Spacing="8">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                     <Path Width="14" Height="14" Stretch="Uniform" StrokeThickness="1.5" StrokeLineCap="Round"
                           VerticalAlignment="Center" Stroke="{DynamicResource WarningBrush}"
                           Data="M12 3 L22 20 H2 Z M12 9 V14 M12 17 V17.1" />
-                    <TextBlock x:Name="UnavailableText" FontSize="12" TextWrapping="Wrap"
+                    <TextBlock Grid.Column="1" x:Name="UnavailableText" FontSize="12" TextWrapping="Wrap"
                                VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}" />
-                </StackPanel>
+                </Grid>
             </Border>
 
-            <Grid Grid.Row="1">
+            <Grid x:Name="ListPane" Grid.Row="1">
                 <DataGrid x:Name="RequestsGrid" Classes="resource-table"
                           AutoGenerateColumns="False"
                           IsReadOnly="True"
@@ -361,7 +358,7 @@
                               StrokeThickness="1.4" StrokeLineCap="Round" Stroke="{DynamicResource TextTertiaryBrush}"
                               Data="M10 3 A7 7 0 1 0 10 17 A7 7 0 1 0 10 3 Z M15.2 15.2 L20 20" />
                     </Border>
-                    <TextBlock x:Name="EmptyTitle" HorizontalAlignment="Center" FontSize="14" FontWeight="SemiBold"
+                    <TextBlock x:Name="EmptyTitle" TextWrapping="Wrap" HorizontalAlignment="Center" FontSize="14" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextSecondaryBrush}" />
                     <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
                                FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" />
@@ -385,8 +382,8 @@
                         </StackPanel>
                         <TextBlock x:Name="DetailSummary" Grid.Column="2" FontSize="12" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextSecondaryBrush}" />
-                        <Button Grid.Column="3" Classes="tab-close" Width="24" Height="24" VerticalAlignment="Center"
-                                Click="CloseDetails_Click" ToolTip.Tip="{loc:Loc network_inspector.close_details}">
+                        <Button x:Name="BackToList" Grid.Column="3" Classes="tab-close" Width="24" Height="24" VerticalAlignment="Center"
+                                Click="CloseDetails_Click" AutomationProperties.Name="{loc:Loc network_inspector.close_details}" ToolTip.Tip="{loc:Loc network_inspector.close_details}">
                             <Path Width="10" Height="10" Stretch="Uniform" StrokeThickness="1.6" StrokeLineCap="Round"
                                   Stroke="{DynamicResource TextSecondaryBrush}" Data="M2 2 L10 10 M10 2 L2 10" />
                         </Button>
@@ -394,12 +391,15 @@
                 </Border>
 
                 <TabControl x:Name="DetailTabs" Grid.Row="1" Padding="0" Margin="0">
+                    <TabControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                    </TabControl.ItemsPanel>
                     <TabItem Header="{loc:Loc network_inspector.summary}" FontSize="12">
-                        <ScrollViewer>
+                        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                             <ItemsControl x:Name="OverviewList" Margin="14,10,14,12">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="diagnostics:NetworkInspectorDetailRow">
-                                        <Grid ColumnDefinitions="170,*" ColumnSpacing="10" Margin="0,2">
+                                        <Grid ColumnDefinitions="2*,5*" ColumnSpacing="10" Margin="0,2">
                                             <TextBlock Text="{Binding Label}" Classes="detail-label" />
                                             <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" Classes="detail-value"
                                                                  Classes.mono="{Binding IsMonospace}" />
@@ -413,11 +413,11 @@
                     <!-- Headers and bodies get a tab each: a seven-header request used to leave the
                          payload a few dozen pixels tall, which is below the point of being readable. -->
                     <TabItem Header="{loc:Loc network_inspector.request_headers}" FontSize="12">
-                        <ScrollViewer>
+                        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                             <ItemsControl x:Name="RequestHeadersList" Margin="14,8,14,12">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="diagnostics:NetworkInspectorDetailRow">
-                                        <Grid ColumnDefinitions="170,*" ColumnSpacing="10" Margin="0,2">
+                                        <Grid ColumnDefinitions="2*,5*" ColumnSpacing="10" Margin="0,2">
                                             <TextBlock Text="{Binding Label}" Classes="detail-label" />
                                             <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" Classes="detail-value mono" />
                                         </Grid>
@@ -444,11 +444,11 @@
                     </TabItem>
 
                     <TabItem Header="{loc:Loc network_inspector.response_headers}" FontSize="12">
-                        <ScrollViewer>
+                        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                             <ItemsControl x:Name="ResponseHeadersList" Margin="14,8,14,12">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="diagnostics:NetworkInspectorDetailRow">
-                                        <Grid ColumnDefinitions="170,*" ColumnSpacing="10" Margin="0,2">
+                                        <Grid ColumnDefinitions="2*,5*" ColumnSpacing="10" Margin="0,2">
                                             <TextBlock Text="{Binding Label}" Classes="detail-label" />
                                             <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" Classes="detail-value mono" />
                                         </Grid>
@@ -478,15 +478,10 @@
         </Grid>
 
         <Border Grid.Row="3" Classes="app-statusbar" Padding="12,5">
-            <Grid ColumnDefinitions="Auto,*,Auto">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Ellipse x:Name="StatusDot" Classes="rec-dot" Width="8" Height="8" />
-                    <TextBlock x:Name="StatusText" FontSize="12" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextSecondaryBrush}" />
-                </StackPanel>
-                <TextBlock x:Name="DroppedText" Grid.Column="2" FontSize="12" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextTertiaryBrush}" />
-            </Grid>
+            <WrapPanel ItemSpacing="12">
+                <TextBlock x:Name="SummaryText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <TextBlock x:Name="DroppedText" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" />
+            </WrapPanel>
         </Border>
     </Grid>
 </UserControl>
