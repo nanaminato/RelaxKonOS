@@ -100,6 +100,48 @@ internal static class GitDockChecks
         finally { host.Close(); settings.Language = original; }
     }
 
+    private static async Task CheckDiffLayoutAsync(ShellSettings settings)
+    {
+        var original = settings.Language;
+        var host = new Window { Width = 320, Height = 210 };
+        var dialogs = new GitClientDialogs(new BranchPresenter(host), LocalizedText.Get);
+        var vm = new GitClientViewModel(null!, LocalizedText.Get);
+        try
+        {
+            host.Show();
+            foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+            foreach (var kind in new[] { "binary", "empty", "stats", "text" })
+            {
+                settings.Language = culture;
+                var patch = kind switch
+                {
+                    "stats" => new string('W', 140) + " | 100 +++++",
+                    "text" => "--- a/a.cs\n+++ b/a.cs\n@@ -1 +1 @@\n-old\n+new\n",
+                    _ => ""
+                };
+                var diff = new GitDiffDto(new string('X', 120) + ".cs", "v1", "old.cs", patch,
+                    1234567, 1234567, kind == "binary", kind == "stats");
+                var result = dialogs.ShowFileDiffAsync(null!, diff, vm);
+                Dispatcher.UIThread.RunJobs();
+                var root = (UserControl)host.Content!;
+                var pane = root.GetVisualDescendants().OfType<GitDiffPane>().Single();
+                var data = (GitDiffPresentation)pane.DataContext!;
+                var close = root.FindControl<Button>("CloseAction")!;
+                var path = pane.FindControl<SelectableTextBlock>("PathLabel")!;
+                Check(path.Bounds.Width > 220 && path.Text == "old.cs → " + diff.Path &&
+                    close.TranslatePoint(default, root) is { } point && point.X + close.Bounds.Width <= 321 &&
+                    point.Y + close.Bounds.Height <= 211, "Long renamed paths and Close fit the narrow diff dialog.");
+                Check(data.IsBinary == (kind == "binary") && data.IsEmpty == (kind == "empty") &&
+                    data.HasTextPatch == (kind == "text") && data.IsTruncated == (kind == "stats") &&
+                    (kind != "stats" || pane.FindControl<SelectableTextBlock>("Statistics")!.Text == patch),
+                    "Text patches, binary files, empty changes and large-file statistics have distinct presentations.");
+                close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(await result, "The modal diff can be dismissed.");
+            }
+        }
+        finally { host.Close(); settings.Language = original; }
+    }
+
     private static async Task CheckConflictLayoutAsync(ShellSettings settings)
     {
         var original = settings.Language;
@@ -309,6 +351,7 @@ internal static class GitDockChecks
         var remote = (DockGitClient)(object)api;
         await CheckConflictsAsync();
         await CheckConflictLayoutAsync(settings);
+        await CheckDiffLayoutAsync(settings);
         await CheckBranchDialogsAsync(settings);
         await CheckBranchTargetsAsync();
         var files = DispatchProxy.Create<IExplorerClient, ProjectFiles>();

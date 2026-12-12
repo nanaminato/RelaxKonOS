@@ -16,9 +16,10 @@ public sealed class GitDiffPresentation
         AdditionsText = $"+{diff.Additions}";
         DeletionsText = $"−{diff.Deletions}";
         IsBinary = diff.Binary;
-        IsTruncated = diff.Truncated;
-        HasTextPatch = !diff.Binary && !string.IsNullOrEmpty(diff.Patch);
-        IsEmpty = !diff.Binary && string.IsNullOrEmpty(diff.Patch);
+        IsTruncated = !diff.Binary && diff.Truncated;
+        Statistics = IsTruncated ? diff.Patch.TrimEnd() : string.Empty;
+        HasTextPatch = !diff.Binary && !IsTruncated && !string.IsNullOrWhiteSpace(diff.Patch);
+        IsEmpty = !diff.Binary && !IsTruncated && !HasTextPatch;
         Description = diff.Binary
             ? localize("git.dialog.diff.binary_description")
             : localize("git.dialog.diff.description");
@@ -46,6 +47,8 @@ public sealed class GitDiffPresentation
     public string TruncatedMessage { get; }
 
     public bool IsBinary { get; }
+
+    public string Statistics { get; }
 
     public bool IsTruncated { get; }
 

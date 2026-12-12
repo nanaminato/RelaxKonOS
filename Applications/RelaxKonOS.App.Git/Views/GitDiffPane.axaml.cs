@@ -25,7 +25,19 @@ public partial class GitDiffPane : UserControl
     public static readonly RoutedEvent<RoutedEventArgs> CloseRequestedEvent =
         RoutedEvent.Register<GitDiffPane, RoutedEventArgs>(nameof(CloseRequested), RoutingStrategies.Bubble);
 
-    public GitDiffPane() => InitializeComponent();
+    public GitDiffPane()
+    {
+        InitializeComponent();
+        SizeChanged += (_, e) =>
+        {
+            var compact = e.NewSize.Width < 460;
+            Grid.SetColumnSpan(Identity, compact ? 3 : 1);
+            Grid.SetRow(Added, compact ? 1 : 0);
+            Grid.SetRow(Removed, compact ? 1 : 0);
+            Header.RowSpacing = compact ? 4 : 0;
+            Description.IsVisible = !compact;
+        };
+    }
 
     public bool CanClose
     {

@@ -610,7 +610,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-055 [GitClientWorkspace](../../Applications/RelaxKonOS.App.Git/Views/GitClientWorkspace.axaml) | ContentControl；入口：RefreshCommand、NavigationButton_Click | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
 | UI-056 [GitConflictResolutionDialog](../../Applications/RelaxKonOS.App.Git/Views/GitConflictResolutionDialog.axaml) | 稍后处理、继续、中止 | 保留当前工作区草稿，确认和写入期间禁止关闭。 | 三语已验稍后处理、忙时关闭拦截、失败保留编辑与完成后状态。真实仓库待验。 |
 | UI-057 [GitConflictResolutionView](../../Applications/RelaxKonOS.App.Git/Views/GitConflictResolutionView.axaml) | TextBox；入口：ContinueConflictCommand、AbortConflictCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验按仓库和路径保留草稿、过期响应丢弃、重载失败重试、标记检查、暂存失败及继续操作。三语 320/1100 宽度、版本切换、二进制只读与保存可见性已验。真实仓库待验。 |
-| UI-058 [GitDiffDialog](../../Applications/RelaxKonOS.App.Git/Views/GitDiffDialog.axaml) | 入口：Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-058 [GitDiffDialog](../../Applications/RelaxKonOS.App.Git/Views/GitDiffDialog.axaml) | 统一差异、改名、二进制、统计与关闭 | 窄窗统计换行，路径可选择。超大差异按服务器统计摘要展示。 | 三语 320 × 210 长路径与四种状态通过，另验 70 项解析及 47 项渲染检查。 |
 | UI-059 [GitHistoryView](../../Applications/RelaxKonOS.App.Git/Views/GitHistoryView.axaml) | DataGrid；ScrollViewer；入口：RevertCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 结构初查完成，待流程深审与运行验收 |
 | UI-060 [Git 登录提示](../../Applications/RelaxKonOS.App.Git/GitPackageApp.cs) | 展示/容器，随父入口联审 | 认证入口、能力/权限区别；重登录返回原任务 | 结构初查完成，待流程深审与运行验收 |
 | UI-061 [GitLogView](../../Applications/RelaxKonOS.App.Git/Views/GitLogView.axaml) | TreeView；ScrollViewer；TextBox；ContextMenu；入口：CreateBranchCommand、FetchCommand、RefreshCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 结构初查完成，待流程深审与运行验收 |
