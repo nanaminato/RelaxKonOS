@@ -206,6 +206,9 @@ public sealed class WindowManager : IWindowManager
         if (!_windows.Contains(owner))
             return Task.FromResult<TResult?>(default);
 
+        var focused = TopLevel.GetTopLevel(owner.View)?.FocusManager?.GetFocusedElement() as Control;
+        var opener = focused is not null && owner.View.IsVisualAncestorOf(focused)
+            ? new WeakReference<Control>(focused) : null;
         var dialog = new ModalDialog<TResult>(this, owner);
         var ownerBounds = owner.Info.Bounds;
         bounds ??= new Rect(
@@ -243,7 +246,7 @@ public sealed class WindowManager : IWindowManager
 
         var session = new ModalSession<TResult>(owner, dialogWindow, blocker, dialogHost, dialog);
         _modalSessions.Add(session);
-        _ = dialog.Result.ContinueWith(_ => Dispatcher.UIThread.Post(() => CloseModalSession(session)),
+        _ = dialog.Result.ContinueWith(_ => Dispatcher.UIThread.Post(() => CloseModalSession(session, opener)),
             TaskScheduler.Default);
         return dialog.Result;
     }
@@ -425,7 +428,9 @@ public sealed class WindowManager : IWindowManager
     /// Closes a window immediately without consulting <see cref="ManagedWindow.CanCloseAsync"/>.
     /// Used for owner/session teardown, application removal and automation.
     /// </summary>
-    public void ForceClose(ManagedWindow window)
+    public void ForceClose(ManagedWindow window) => CloseWindow(window, null);
+
+    private void CloseWindow(ManagedWindow window, ManagedWindow? returnTo)
     {
         if (!_windows.Remove(window))
             return;
@@ -444,7 +449,9 @@ public sealed class WindowManager : IWindowManager
         {
             _active = null;
             // Focus the topmost remaining visible window.
-            var next = _windows.LastOrDefault(w => w.IsOnScreen) ?? _windows.LastOrDefault();
+            var next = returnTo is { IsOnScreen: true } && _windows.Contains(returnTo)
+                ? returnTo
+                : _windows.LastOrDefault(w => w.IsOnScreen) ?? _windows.LastOrDefault();
             if (next != null)
                 Focus(next);
             else
@@ -459,15 +466,22 @@ public sealed class WindowManager : IWindowManager
         }
     }
 
-    private void CloseModalSession(IModalSession session)
+    private void CloseModalSession(IModalSession session, WeakReference<Control>? opener)
     {
         if (!_modalSessions.Remove(session))
             return;
 
         session.Host.Children.Remove(session.Blocker);
 
-        if (_windows.Contains(session.DialogWindow))
-            ForceClose(session.DialogWindow);
+        var wasActive = ReferenceEquals(_active, session.DialogWindow);
+        CloseWindow(session.DialogWindow, session.Owner);
+        // A different app or a newer modal may already have taken focus while the result
+        // was being processed. Only restore the opener inside the reactivated owner.
+        if (wasActive && ReferenceEquals(_active, session.Owner)
+            && opener?.TryGetTarget(out var target) == true
+            && target.IsEffectivelyVisible && target.IsEffectivelyEnabled
+            && session.Owner.View.IsVisualAncestorOf(target))
+            target.Focus(NavigationMethod.Tab);
     }
 
     private void CloseShellModalSession(IShellModalSession session)

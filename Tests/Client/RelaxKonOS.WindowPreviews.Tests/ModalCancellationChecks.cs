@@ -605,8 +605,73 @@ internal static class ModalCancellationChecks
         Console.WriteLine("Docker container creation checks passed.");
     }
 
+    private static void CheckFocusReturn()
+    {
+        var manager = new WindowManagerService();
+        var canvas = new Canvas();
+        var host = new Window { Width = 1000, Height = 700, Content = canvas };
+        host.Show();
+        try
+        {
+            manager.Attach(canvas);
+            var model = new RelaxKonOS.App.Browser.ViewModels.BrowserViewModel(
+                DispatchProxy.Create<IBrowserData, HeaderPreviewPermissions>());
+            var browser = new RelaxKonOS.App.Browser.Views.BrowserMainView { DataContext = model };
+            var bounds = new RelaxKonOS.Core.Primitives.Rect(0, 0, 800, 520);
+            var owner = manager.Create(new WindowCreateOptions(new AppId("test.browser"), "Browser", browser, bounds));
+            var other = manager.Create(new WindowCreateOptions(new AppId("test.other"), "Other", new TextBox(), bounds));
+            manager.Focus(owner);
+            Dispatcher.UIThread.RunJobs();
+            var menu = browser.FindControl<Button>("BrowserMenuButton")!;
+            Check(menu.Focus(), "Browser menu can open settings.");
+            ModalDialog<bool>? settings = null;
+            var result = manager.ShowDialogAsync<bool>(owner, "Settings", dialog =>
+            {
+                settings = dialog;
+                return new RelaxKonOS.App.Browser.Views.BrowserSettingsView
+                    { DataContext = model.CreateSettingsEditor(dialog.Close) };
+            });
+            Dispatcher.UIThread.RunJobs();
+            var field = ((Control)settings!.Window!.View.Content!).FindControl<TextBox>("HomePageBox")!;
+            Check(field.IsFocused, "The hosted settings editor focuses the home page.");
+            ModalDialog<bool>? nested = null;
+            manager.ShowDialogAsync<bool>(settings.Window, "Nested", dialog =>
+            {
+                nested = dialog;
+                return new Button();
+            });
+            nested!.Cancel();
+            Check(WaitForFocus(field), "Nested dialog returns focus to settings.");
+            settings.Cancel();
+            Check(WaitForFocus(menu) && result.IsCompleted && owner.IsActive,
+                "Settings returns focus to the browser menu even with a newer application open.");
+
+            ModalDialog<bool>? background = null;
+            manager.ShowDialogAsync<bool>(owner, "Background", dialog =>
+            {
+                background = dialog;
+                return new TextBox();
+            });
+            manager.Focus(other);
+            background!.Cancel();
+            Check(SpinWait.SpinUntil(() =>
+            {
+                Dispatcher.UIThread.RunJobs();
+                return manager.Windows.Count == 2;
+            }, 2000) && other.IsActive && !menu.IsFocused, "Background dialog does not steal focus.");
+        }
+        finally { host.Close(); }
+
+        static bool WaitForFocus(Control target) => SpinWait.SpinUntil(() =>
+        {
+            Dispatcher.UIThread.RunJobs();
+            return target.IsFocused;
+        }, 2000);
+    }
+
     public static void Run()
     {
+        CheckFocusReturn();
         var manager = new WindowManagerService();
         manager.Attach(new Canvas { Width = 1000, Height = 700 });
         var owner = manager.Create(new WindowCreateOptions(
