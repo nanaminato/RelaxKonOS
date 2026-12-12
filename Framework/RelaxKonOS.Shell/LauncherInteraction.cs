@@ -35,18 +35,24 @@ public static class LauncherInteraction
     public static void AttachTaskbarNavigation(ItemsControl items, ScrollViewer scroller, bool vertical = false)
     {
         KeepFocusVisible(items, scroller);
+        AttachButtonNavigation(items, vertical);
+    }
+
+    /// <summary>Navigate a strip of visible actions without invoking their commands.</summary>
+    public static void AttachButtonNavigation(Control items, bool vertical = false, bool arrowsOnly = false)
+    {
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None || e.Source is not Button current) return;
             // A preview strip may already have handled this key earlier in the tunnel.
-            if (e.Key == (vertical ? Key.Right : Key.Up) && current.ContextMenu is TaskbarWindowMenu menu)
+            if (!arrowsOnly && e.Key == (vertical ? Key.Right : Key.Up) && current.ContextMenu is TaskbarWindowMenu menu)
             {
                 e.Handled = menu.TryOpenGroup(current);
                 return;
             }
             var previous = vertical ? Key.Up : Key.Left;
             var next = vertical ? Key.Down : Key.Right;
-            if (e.Key != previous && e.Key != next && e.Key is not (Key.Home or Key.End)) return;
+            if (e.Key != previous && e.Key != next && (arrowsOnly || e.Key is not (Key.Home or Key.End))) return;
 
             var buttons = items.GetVisualDescendants().OfType<Button>()
                 .Where(button => button.Focusable && button.IsEffectivelyVisible && button.IsEffectivelyEnabled)

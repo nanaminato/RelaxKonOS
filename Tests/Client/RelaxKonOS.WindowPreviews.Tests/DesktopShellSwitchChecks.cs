@@ -69,6 +69,29 @@ internal static class DesktopShellSwitchChecks
                 if (!tasks[0].IsFocused) throw new Exception("Cannot return to the first task.");
                 Move(Key.End, PhysicalKey.End);
                 if (!tasks[^1].IsFocused) throw new Exception("End did not reach the last task.");
+                if (vertical)
+                {
+                    var dock = tasks[0].FindAncestorOfType<ScrollViewer>()!;
+                    var pinned = dock.GetVisualDescendants().OfType<Button>()
+                        .Where(b => b.IsEffectivelyVisible && b.CommandParameter is not TaskbarGroupViewModel).ToArray();
+                    var apps = next.View.GetVisualDescendants().OfType<Button>().Single(b => b.Command == vm.ToggleStartCommand && b.IsEffectivelyVisible);
+                    Move(Key.Down, PhysicalKey.ArrowDown);
+                    if (!apps.IsFocused) throw new Exception("Down did not reach Show applications.");
+                    Move(Key.Up, PhysicalKey.ArrowUp);
+                    if (!tasks[^1].IsFocused) throw new Exception("Up did not return to the last task.");
+                    Move(Key.Home, PhysicalKey.Home);
+                    foreach (var shortcut in pinned.Reverse())
+                    {
+                        Move(Key.Up, PhysicalKey.ArrowUp);
+                        if (!shortcut.IsFocused) throw new Exception("Up skipped a pinned shortcut.");
+                    }
+                    foreach (var shortcut in pinned.Skip(1).Append(tasks[0]))
+                    {
+                        Move(Key.Down, PhysicalKey.ArrowDown);
+                        if (!shortcut.IsFocused) throw new Exception("Down skipped a dock action.");
+                    }
+                    Console.WriteLine("PASS: Ubuntu Dock arrows traverse pinned shortcuts, running tasks and Show applications.");
+                }
                 Move(Key.Home, PhysicalKey.Home);
                 if (!tasks[0].IsFocused || vm.OpenTaskbarGroup is not null ||
                     windows.Windows.SingleOrDefault(window => window.IsActive) != active)

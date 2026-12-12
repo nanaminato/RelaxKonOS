@@ -882,6 +882,8 @@ macOS 风格启动台在 Windows 上通过 Release `--readiness-only` 的 Avalon
 
 内置 Windows、macOS、Ubuntu 启动器在 Windows 上通过 Release `--readiness-only` 的 Avalonia headless 回归。默认缩放、560×400、深浅主题和中英日界面下，分别聚焦“已固定”和“全部应用”，移除最后一个固定应用。切换按钮隐藏后，启动器保持打开，搜索框获得焦点，结果恢复全部可见应用的顺序。
 
+Ubuntu 和 macOS 顶栏支持左右键在可用按钮间移动，Home、End 定位首尾。Ubuntu Dock 的上下键贯通固定入口、运行应用和显示应用，运行组内保留 Home、End。Windows Release 无头 `--readiness-only` 覆盖 320、800 宽度下中英日三语和深浅主题的顶栏导航，`--desktop-shell-switch-only` 验证 Dock 前后移动，`--windows11-only` 通过。Windows 原生 `--native-shell-scale` 回归任务栏和启动器布局，已校验更新共享组件后的 Windows 11 示例包。
+
 macOS 风格顶栏的“更多”和“窗口”支持向下进入首项、向上进入末项，Esc 返回按钮。窗口收窄时，Enter 打开“更多”可继续操作刚折叠的命令。Release `--readiness-only` 覆盖帮助、设置焦点和两个菜单的键盘入口，`--desktop-shell-switch-only` 通过。Windows 单屏、系统缩放 100% 的 `--native-shell-scale` 在应用缩放 200% 时触发“更多”按钮，验证默认聚焦文件且四项完整显示在菜单内。
 
 内置桌面在 Windows 上通过 Release `--readiness-only` 的 Avalonia headless 回归，覆盖默认缩放、深浅主题和中英日三种语言。窗口高度 720，Windows 风格从宽 1000 收至 320 时关闭已打开的音频提示，焦点移到相邻的网络按钮。macOS 风格在宽 799、800 和 520 间调整，帮助和设置收进“更多”时保留键盘入口，展开后恢复对应命令，启动台快捷按钮隐藏时移到左侧启动台。Ubuntu 风格在宽 320 至 1000 间保留顶栏按钮，宽度低于 520 时隐藏日期。

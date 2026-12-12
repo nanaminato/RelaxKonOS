@@ -400,6 +400,22 @@ internal static class ApplicationReadinessShellChecks
                         Check(bounds[0].Left >= 0 && bounds[^1].Right <= bar.Bounds.Width + 1 &&
                             bounds.Zip(bounds.Skip(1)).All(pair => pair.First.Right <= pair.Second.Left + 1),
                             $"{kind} top bar actions fit at {width} in {language}.");
+                        if (width is 320 or 800)
+                        {
+                            var barButtons = buttons.Where(b => b.IsEffectivelyEnabled && b.Focusable)
+                                .OrderBy(b => b.TranslatePoint(default, bar)!.Value.X).ToArray();
+                            Check(barButtons.Length >= 4 && barButtons[0].Focus(), kind + " top bar has accessible actions.");
+                            foreach (var action in barButtons.Skip(1))
+                            {
+                                LauncherShortcut(Key.Right, PhysicalKey.ArrowRight, RawInputModifiers.None);
+                                Check(action.IsFocused, kind + " Right follows visible top bar actions.");
+                            }
+                            LauncherShortcut(Key.Home, PhysicalKey.Home, RawInputModifiers.None);
+                            Check(barButtons.First().IsFocused, kind + " Home reaches the first visible action.");
+                            LauncherShortcut(Key.End, PhysicalKey.End, RawInputModifiers.None);
+                            LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.None);
+                            Check(barButtons[^2].IsFocused, kind + " Left returns from the last visible action.");
+                        }
                         var icons = buttons.Where(b => b.Content is Viewbox).ToArray();
                         Check(icons.Length >= (kind == "macos" ? 2 : 3) && icons.All(b =>
                             b.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Any(path => path.Stroke != null)

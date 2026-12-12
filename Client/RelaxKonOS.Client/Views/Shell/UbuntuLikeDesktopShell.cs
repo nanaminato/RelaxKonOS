@@ -156,6 +156,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         right.Children.Add(UbuntuTopButton(ShellIconFactory.Line(ShellIconFactory.Settings, 18, "TaskbarForegroundBrush"), "common.settings", vm.OpenSettingsCommand));
         right.Children.Add(UbuntuTopButton(ShellIconFactory.Power("TaskbarForegroundBrush", 18), "shell.launcher.power", vm.ShutdownCommand));
         layout.Name = "UbuntuTopBar";
+        LauncherInteraction.AttachButtonNavigation(layout);
         layout.SizeChanged += (_, e) => date.IsVisible = e.NewSize.Width >= 520;
         Grid.SetColumn(right, 2);
         layout.Children.Add(right);
@@ -200,6 +201,8 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         var applications = UbuntuDockButton("launchpad", "shell.launcher.show_applications", vm.ToggleStartCommand);
         Grid.SetRow(applications, 1);
         actions.Children.Add(applications);
+        // Arrow keys cross sections. Home and End stay local to the running application list.
+        LauncherInteraction.AttachButtonNavigation(actions, vertical: true, arrowsOnly: true);
         dock.Child = actions;
         return dock;
     }

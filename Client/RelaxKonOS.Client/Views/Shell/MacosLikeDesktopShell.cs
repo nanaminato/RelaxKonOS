@@ -126,6 +126,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         status.Children.Add(MacosStatusButton(ShellIconFactory.Power("TextPrimaryBrush", 20), "shell.launcher.power", vm.ShutdownCommand));
         var collapsible = new[] { settings, files, desktop, help };
         layout.Name = "MacosTopBar";
+        LauncherInteraction.AttachButtonNavigation(layout);
         layout.SizeChanged += (_, e) =>
         {
             var wide = e.NewSize.Width >= 800;
