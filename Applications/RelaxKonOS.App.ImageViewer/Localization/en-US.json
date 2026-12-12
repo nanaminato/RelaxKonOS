@@ -17,7 +17,8 @@
                     "image_viewer.status.loading":  "Loading image…",
                     "image_viewer.status.file_missing":  "The image file no longer exists.",
                     "image_viewer.status.opened":  "{0} · {1}",
-                    "image_viewer.status.open_failed":  "Cannot open image: {0}",
+                    "image_viewer.status.open_failed": "Cannot open the image. Check the file and connection.",
+                    "image_viewer.status.too_large": "This image exceeds 32 MiB. Choose a smaller image.",
                     "image_viewer.status.permission_denied":  "Allow this app to read server files in Settings."
                 }
 }

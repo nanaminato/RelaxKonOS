@@ -83,10 +83,19 @@ internal static class ImageViewerWorkspaceChecks
             var pilotView = CheckViewer(pilotWindow);
             Check(pilotView.GetType() == officialView.GetType() && fixture.ReadPath == "/test/pilot.svg"
                 && ((ImageViewerViewModel)pilotView.DataContext!).SessionText.StartsWith("SSH ", StringComparison.Ordinal)
-                && pilotWindow.Title == "pilot.svg · Image Viewer Pilot",
+                && pilotWindow.Title == "pilot.svg · 画像ビューアー プレビュー版",
                 "The pilot did not render the shared viewer using SDK server files.");
             CheckFit((ImageViewerViewModel)pilotView.DataContext!);
+            settings.Language = "zh-CN";
+            Dispatcher.UIThread.RunJobs();
+            Check(pilotWindow.Title == "pilot.svg · 图像查看器预览版", "Pilot title lost the file or language.");
             manager.Close(pilotWindow);
+            using var failed = new ImageViewerViewModel(localization, (_, _) => throw new IOException("private path"));
+            failed.OpenPathAsync("/bad.png").GetAwaiter().GetResult();
+            Check(failed.StatusText == "无法打开图片。请检查文件和连接。", "File error exposed raw details.");
+            settings.Language = "en-US";
+            Dispatcher.UIThread.RunJobs();
+            Check(failed.StatusText == "Cannot open the image. Check the file and connection.", "Error did not translate.");
             Check(pilotView.DataContext is ImageViewerViewModel { HasImage: false }, "Closing the package window retained the image.");
 
             fixture.ReadPermission = AppPermissionStatus.Denied;

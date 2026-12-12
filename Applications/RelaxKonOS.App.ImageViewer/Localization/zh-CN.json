@@ -17,7 +17,8 @@
         "image_viewer.status.loading": "正在加载图像…",
         "image_viewer.status.file_missing": "图像文件已不存在。",
         "image_viewer.status.opened": "{0} · {1}",
-        "image_viewer.status.open_failed": "无法打开图像：{0}",
+        "image_viewer.status.open_failed": "无法打开图片。请检查文件和连接。",
+        "image_viewer.status.too_large": "图片超过 32 MiB。请选择较小的图片。",
         "image_viewer.status.permission_denied": "请在设置中允许此应用读取服务器文件。"
     }
 }

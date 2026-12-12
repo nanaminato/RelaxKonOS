@@ -17,7 +17,8 @@
         "image_viewer.status.loading": "画像を読み込んでいます…",
         "image_viewer.status.file_missing": "画像ファイルは存在しなくなりました。",
         "image_viewer.status.opened": "{0} · {1}",
-        "image_viewer.status.open_failed": "画像を開けません: {0}",
+        "image_viewer.status.open_failed": "画像を開けません。ファイルと接続を確認してください。",
+        "image_viewer.status.too_large": "画像が 32 MiB を超えています。小さい画像を選択してください。",
         "image_viewer.status.permission_denied": "設定でこのアプリにサーバーファイルの読み取りを許可してください。"
     }
 }

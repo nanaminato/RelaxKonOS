@@ -15,17 +15,16 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private readonly ISystemLanguage _language;
     private readonly Func<string, CancellationToken, Task<byte[]?>>? _readFile;
     private readonly bool _isSshSession;
-    private readonly string? _title;
+    private readonly Func<string, string?, string?>? _title;
     private CancellationTokenSource? _loadCts;
     private string _statusKey = "image_viewer.status.open_hint";
-    private string? _error;
     private bool _disposed;
     private bool _fitToViewport;
     private double _viewportWidth;
     private double _viewportHeight;
 
     public ImageViewerViewModel(ISystemLanguage language, Func<string, CancellationToken, Task<byte[]?>>? readFile,
-        bool isSshSession = false, string? title = null)
+        bool isSshSession = false, Func<string, string?, string?>? title = null)
     {
         _language = language;
         _readFile = readFile;
@@ -43,7 +42,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     [ObservableProperty] private double _displayHeight;
     [ObservableProperty] private bool _isLoading;
 
-    public string ViewerTitle => _title ?? Text("image_viewer.title");
+    public string ViewerTitle => _title?.Invoke(_language.CurrentLanguage, CurrentPath) ?? Text("image_viewer.title");
     public string DocumentName => string.IsNullOrWhiteSpace(CurrentPath) ? ViewerTitle : Path.GetFileName(CurrentPath);
     public string DimensionsText => PixelWidth > 0 ? Format("image_viewer.dimensions", PixelWidth, PixelHeight) : string.Empty;
     public string ImageFormatText => string.IsNullOrWhiteSpace(CurrentPath)
@@ -59,13 +58,13 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     public string StatusText => _statusKey switch
     {
         "image_viewer.status.opened" => Format(_statusKey, SessionText, ImageFormatText),
-        "image_viewer.status.open_failed" => Format(_statusKey, _error),
         _ => Text(_statusKey),
     };
     public bool HasImage => ImageSource is not null;
 
     partial void OnCurrentPathChanged(string? value)
     {
+        OnPropertyChanged(nameof(ViewerTitle));
         OnPropertyChanged(nameof(DocumentName));
         OnPropertyChanged(nameof(ImageFormatText));
     }
@@ -179,9 +178,13 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         {
             if (!ct.IsCancellationRequested) SetStatus("image_viewer.status.permission_denied");
         }
-        catch (Exception exception)
+        catch (ImageTooLargeException)
         {
-            if (!ct.IsCancellationRequested) SetStatus("image_viewer.status.open_failed", exception.Message);
+            if (!ct.IsCancellationRequested) SetStatus("image_viewer.status.too_large");
+        }
+        catch (Exception)
+        {
+            if (!ct.IsCancellationRequested) SetStatus("image_viewer.status.open_failed");
         }
         finally
         {
@@ -208,10 +211,9 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
 
     private string Format(string key, params object?[] arguments) => string.Format(CultureInfo.CurrentCulture, Text(key), arguments);
 
-    private void SetStatus(string key, string? error = null)
+    private void SetStatus(string key)
     {
         _statusKey = key;
-        _error = error;
         OnPropertyChanged(nameof(StatusText));
     }
 

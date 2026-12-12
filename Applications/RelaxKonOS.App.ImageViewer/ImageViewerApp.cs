@@ -12,7 +12,7 @@ public class ImageViewerApp : IExternalRemoteApplication, IExternalFileOpenAppli
         "Image Viewer", "1.0.0", IconGlyph: "🖼️", RequestedPermissions: [AppPermissions.ServerFilesRead],
         SupportedFileExtensions: ImageDecoder.SupportedExtensions);
 
-    protected virtual string? TitleOverride(string? path) => null;
+    protected virtual string? TitleOverride(string language, string? path) => null;
 
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default) =>
         OpenViewerAsync(context, null, cancellationToken);
@@ -23,7 +23,7 @@ public class ImageViewerApp : IExternalRemoteApplication, IExternalFileOpenAppli
     private async Task OpenViewerAsync(IExternalAppContext context, string? path, CancellationToken cancellationToken)
     {
         var model = new ImageViewerViewModel(context.SystemLanguage,
-            (file, token) => ReadImageAsync(context.ServerFiles, file, token), isSshSession: context.ServerFiles.IsSshSession, title: TitleOverride(path));
+            (file, token) => ReadImageAsync(context.ServerFiles, file, token), isSshSession: context.ServerFiles.IsSshSession, title: TitleOverride);
         IExternalAppWindowHandle window;
         try
         {
@@ -74,10 +74,12 @@ public class ImageViewerApp : IExternalRemoteApplication, IExternalFileOpenAppli
             int read;
             while ((read = await content.ReadAsync(buffer, cancellationToken)) != 0)
             {
-                if (data.Length + read > limit) throw new InvalidDataException("The image exceeds 32 MiB.");
+                if (data.Length + read > limit) throw new ImageTooLargeException();
                 data.Write(buffer, 0, read);
             }
             return data.ToArray();
         }
     }
 }
+
+internal sealed class ImageTooLargeException : IOException;
