@@ -69,7 +69,7 @@ public sealed class AppInstallerApp : RemoteApplicationBase, IFileOpenApplicatio
             {
                 var picker = new ExplorerViewModel(files,
                     new ExplorerPickerOptions(ExplorerPickerMode.OpenFile, AllowMultiple: true,
-                        Filters: [new ExplorerFileFilter(LocalizedText.Get("app_installer.package_file_filter"), ["*.roapp"])]),
+                        Filters: [new ExplorerFileFilter(LocalizedText.Ref("app_installer.package_file_filter"), ["*.roapp"])]),
                     paths => dialog.Close(paths), usageMemory: UsageMemoryStore.Capture(context), memoryPurpose: "AppInstaller.package-import")
                 {
                     CancelAction = dialog.Cancel,

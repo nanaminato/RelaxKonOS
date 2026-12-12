@@ -31,6 +31,7 @@
         "explorer.entry_type.drive": "Drive",
         "explorer.entry_type.directory": "Folder",
         "explorer.entry_type.file": "File",
+        "explorer.picker.all_files": "All files (*.*)",
         "explorer.picker.folder_label": "Folder:",
         "explorer.picker.file_name_label": "File name:",
         "explorer.picker.select_folder": "Select folder",

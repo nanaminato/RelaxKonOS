@@ -7,10 +7,6 @@
              xmlns:d="clr-namespace:RelaxKonOS.Protocol.Files;assembly=RelaxKonOS.Protocol"
              x:Class="RelaxKonOS.Client.Apps.Explorer.Views.ServerFilePickerView"
              x:DataType="vm:ExplorerViewModel" x:CompileBindings="False" Classes="builtin-app">
-    <UserControl.Resources>
-        <c:EntrySizeToStringConverter x:Key="SizeConverter" />
-        <c:EntryDescriptionConverter x:Key="TypeConverter" />
-    </UserControl.Resources>
     <UserControl.Styles>
         <StyleInclude Source="avares://RelaxKonOS.UI/FileBrowser/FileBrowserToolbarStyles.axaml" />
         <Style Selector="Path.picker-navigation">
@@ -94,7 +90,7 @@
                               ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter, Mode=TwoWay}" HorizontalAlignment="Stretch">
                         <ComboBox.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{c:PickerText Filter}" TextTrimming="CharacterEllipsis" />
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
@@ -121,7 +117,7 @@
                     <TreeDataTemplate ItemsSource="{Binding Children}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <icons:ExplorerIcon TreeIconKind="{Binding IconKind}" Width="16" Height="16" />
-                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{c:PickerText Filter}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                     </TreeDataTemplate>
                 </TreeView.ItemTemplate>
@@ -142,8 +138,22 @@
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
                     <DataGridTextColumn Header="{loc:Loc explorer.modified}" Binding="{Binding Modified, StringFormat='{}{0:yyyy/MM/dd HH:mm}'}" Width="*" />
-                    <DataGridTextColumn Header="{loc:Loc common.type}" Binding="{Binding Converter={StaticResource TypeConverter}}" Width="*" />
-                    <DataGridTextColumn Header="{loc:Loc explorer.size}" Binding="{Binding Converter={StaticResource SizeConverter}}" Width="*" />
+                    <DataGridTemplateColumn Header="{loc:Loc common.type}" Width="*">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{c:PickerText Type}" ToolTip.Tip="{Binding $self.Text}"
+                                           Margin="8,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="{loc:Loc explorer.size}" Width="*">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{c:PickerText Size}" ToolTip.Tip="{Binding $self.Text}"
+                                           Margin="8,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                 </DataGrid.Columns>
             </DataGrid>
             <Grid IsVisible="{Binding ShowPickerEmptyState}" ZIndex="1" IsHitTestVisible="False" Margin="12,32,12,0"

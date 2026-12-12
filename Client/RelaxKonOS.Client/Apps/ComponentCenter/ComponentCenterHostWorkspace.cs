@@ -179,7 +179,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
                 LocalizedText.Get("component_center.download.server_picker"), dialog =>
                 {
                     var picker = new ExplorerViewModel(files, new ExplorerPickerOptions(ExplorerPickerMode.OpenFile, AllowMultiple: false,
-                        Filters: [new ExplorerFileFilter(LocalizedText.Get("component_center.download.archive"), ["*.zip", "*.tar.gz", "*.gz"])]),
+                        Filters: [new ExplorerFileFilter(LocalizedText.Ref("component_center.download.archive"), ["*.zip", "*.tar.gz", "*.gz"])]),
                         paths => dialog.Close(paths), usageMemory: UsageMemoryStore.Capture(context), memoryPurpose: "ComponentCenter.package") { CancelAction = dialog.Cancel };
                     _ = picker.LoadRootAsync();
                     return new ServerFilePickerView { DataContext = picker };

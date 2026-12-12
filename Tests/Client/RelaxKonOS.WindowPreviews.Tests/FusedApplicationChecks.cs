@@ -475,7 +475,9 @@ internal static class FusedApplicationChecks
                 Check(retry.IsCompletedSuccessfully && confirmed is ["/b/next.txt"], "The new lookup returns the corrected path.");
                 fake.PendingInfo = null;
             }
-            using var picker = new ExplorerViewModel(files, new ExplorerPickerOptions(ExplorerPickerMode.OpenFile), _ => { });
+            var suppliedFilter = new ExplorerFileFilter("Project notes (*.txt)", ["*.txt"]);
+            using var picker = new ExplorerViewModel(files,
+                new ExplorerPickerOptions(ExplorerPickerMode.OpenFile, Filters: [suppliedFilter]), _ => { });
             var pickerView = new ServerFilePickerView { DataContext = picker };
             var pickerResult = manager.ShowDialogAsync<string[]>(explorerWindow, "Choose file", dialog =>
             {
@@ -614,6 +616,10 @@ internal static class FusedApplicationChecks
                 settings.Language = locale;
                 filter.Text = "again";
                 Pump();
+                Check(ReferenceEquals(picker.SelectedFilter, suppliedFilter)
+                    && pickerView.FindControl<ComboBox>("PickerType")!.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(label => label.Text == "Project notes (*.txt)"),
+                    $"Changing to {locale} replaced a caller-supplied filter.");
                 Check(noMatches.IsEffectivelyVisible && noMatches.Text == expectedFeedback, $"Missing picker search feedback in {locale}.");
                 pickerAddress.Text = "/draft";
                 Pump();
@@ -680,6 +686,16 @@ internal static class FusedApplicationChecks
                         && status.TextLayout.TextLines.Count == 1
                         && !status.TextLayout.TextLines[0].HasCollapsed,
                         $"Folder and file counts must fit on one line at {locale}/{width}: {status.Text}.");
+                    Check(typePicker.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                            label.Text == LocalizedText.Get("explorer.picker.all_files")),
+                        $"Default file filter did not follow {locale}.");
+                    if (width == 960)
+                    {
+                        var visibleCells = table.GetVisualDescendants().OfType<TextBlock>().Select(cell => cell.Text).ToArray();
+                        Check(visibleCells.Contains(LocalizedText.Get("explorer.entry_type.directory"))
+                            && visibleCells.Contains(LocalizedText.Format("explorer.properties.size_bytes", 100)),
+                            $"Picker details did not follow {locale}.");
+                    }
                     var hint = new TextBlock { Text = saveFilter.PlaceholderText, FontSize = saveFilter.FontSize,
                         FontFamily = saveFilter.FontFamily };
                     hint.Measure(Size.Infinity);

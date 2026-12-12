@@ -1,3 +1,5 @@
+using RelaxKonOS.Client.Localization;
+
 namespace RelaxKonOS.Client.Apps.Explorer;
 
 /// <summary>The action a reusable RemoteExplorer picker performs when confirmed.</summary>
@@ -9,10 +11,10 @@ public enum ExplorerPickerMode
 }
 
 /// <summary>A named file-name pattern set displayed by the file-picker filter control.</summary>
-public sealed record ExplorerFileFilter(string Label, IReadOnlyList<string> Patterns, bool IncludeExtensionlessFiles = false)
+public sealed record ExplorerFileFilter(LocalizedStatus Label, IReadOnlyList<string> Patterns, bool IncludeExtensionlessFiles = false)
 {
     /// <summary>Matches every file, including names without an extension.</summary>
-    public static ExplorerFileFilter AllFiles { get; } = new("All files (*.*)", ["*"]);
+    public static ExplorerFileFilter AllFiles { get; } = new(LocalizedText.Ref("explorer.picker.all_files"), ["*"]);
 }
 
 /// <summary>
