@@ -17,7 +17,13 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     [ObservableProperty] private TunnelServerProfileDto? _selectedProfile;
     [ObservableProperty] private TunnelDefinitionDto? _selectedTunnel;
     [ObservableProperty] private TunnelRuntimeDto? _runtime;
-    [ObservableProperty] private string _runtimeText = "—";
+    public string RuntimeText => !RuntimeFailed && Runtime is { } runtime ? FormatRuntime(runtime) : "—";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RuntimeText))] private bool _runtimeFailed;
+    [ObservableProperty] private bool _profilesFailed;
+    public string ProfileSummary => _profilesCurrent ? Profiles.Count.ToString() : "—";
+    public string TunnelSummary => !_definitionsLoaded || DefinitionsStale ? "—" :
+        Format("tunnels.summary", Tunnels.Count, ConnectedTunnelCount, SavedTunnelCount);
+    public bool OverviewIncomplete => ProfilesFailed || RuntimeFailed || DefinitionsStale;
     [ObservableProperty] private TunnelMessage _statusText = new(() => localize("tunnels.status.loading"));
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private bool _isOperationLogExpanded;
@@ -64,8 +70,8 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     private bool CanNewTunnel => CanManage && _profilesCurrent && Profiles.Count != 0 && !IsBusy && !_lifetime.IsCancellationRequested;
     private bool CanEditTunnel => CanNewTunnel && !DefinitionsStale && SelectedTunnel is { } selected
         && Tunnels.Contains(selected);
-    public int ConnectedTunnelCount => Tunnels.Count(x => x.State == TunnelConnectionState.Connected);
-    public int SavedTunnelCount => Tunnels.Count(x => x.State == TunnelConnectionState.SavedNotApplied);
+    private int ConnectedTunnelCount => Tunnels.Count(x => x.State == TunnelConnectionState.Connected);
+    private int SavedTunnelCount => Tunnels.Count(x => x.State == TunnelConnectionState.SavedNotApplied);
     public bool RuntimeIsInstalled => Runtime is { Mode: TunnelRuntimeMode.Managed, State: TunnelRuntimeState.Available };
     public bool RuntimeIsNotInstalled => !RuntimeIsInstalled;
     public string RuntimeInstalledVersion => Runtime?.Version ?? "—";
@@ -217,6 +223,9 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
 
     private void NotifyDefinitionActions()
     {
+        OnPropertyChanged(nameof(ProfileSummary));
+        OnPropertyChanged(nameof(TunnelSummary));
+        OnPropertyChanged(nameof(OverviewIncomplete));
         OnPropertyChanged(nameof(ShowEmptyDefinitions));
         OnPropertyChanged(nameof(NeedsServer));
         NewTunnelCommand.NotifyCanExecuteChanged();
@@ -224,6 +233,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     }
     partial void OnRuntimeChanged(TunnelRuntimeDto? value)
     {
+        OnPropertyChanged(nameof(RuntimeText));
         OnPropertyChanged(nameof(RuntimeIsInstalled));
         OnPropertyChanged(nameof(RuntimeIsNotInstalled));
         OnPropertyChanged(nameof(RuntimeInstalledVersion));
@@ -287,15 +297,16 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     {
         ++_definitionGeneration;
         _profilesCurrent = false;
-        var profilesTask = client.ListProfilesAsync(_lifetime.Token);
         var tunnelsTask = LoadDefinitionsAsync(_definitionGeneration);
-        var runtimeTask = client.GetRuntimeAsync(_lifetime.Token);
         var frpsTask = LoadFrpsAsync();
 
         // A runtime status failure must not suppress independently available definitions.
         async Task LoadProfilesAsync()
         {
-            var profiles = await profilesTask;
+            IReadOnlyList<TunnelServerProfileDto> profiles;
+            try { profiles = await client.ListProfilesAsync(_lifetime.Token); }
+            catch { ProfilesFailed = true; throw; }
+            ProfilesFailed = false;
             _lifetime.Token.ThrowIfCancellationRequested();
             var id = SelectedProfile?.Id;
             Replace(Profiles, profiles);
@@ -304,10 +315,12 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         }
         async Task LoadRuntimeAsync()
         {
-            var current = await runtimeTask;
+            TunnelRuntimeDto current;
+            try { current = await client.GetRuntimeAsync(_lifetime.Token); }
+            catch { RuntimeFailed = true; throw; }
+            RuntimeFailed = false;
             _lifetime.Token.ThrowIfCancellationRequested();
             Runtime = current;
-            RuntimeText = FormatRuntime(current);
         }
         await Task.WhenAll(LoadProfilesAsync(), tunnelsTask, frpsTask, LoadRuntimeAsync());
     }
@@ -323,7 +336,6 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
                 var selectedId = SelectedTunnel?.Id;
                 Replace(Tunnels, items);
                 SelectedTunnel = Tunnels.FirstOrDefault(item => item.Id == selectedId);
-                UpdateCounters();
             }
             _definitionsLoaded = true;
             DefinitionsStale = false;
@@ -359,7 +371,6 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
     }
 
-    private void UpdateCounters() { OnPropertyChanged(nameof(ConnectedTunnelCount)); OnPropertyChanged(nameof(SavedTunnelCount)); }
     private static void Replace<T>(ObservableCollection<T> collection, IEnumerable<T> values) { collection.Clear(); foreach (var value in values) collection.Add(value); }
     private string FormatRuntime(TunnelRuntimeDto runtime) => string.Join(" · ", new[]
     {

@@ -134,6 +134,27 @@ internal static class TunnelCapabilityChecks
                     Key = Avalonia.Input.Key.F6 });
                 Dispatcher.UIThread.RunJobs();
             }
+            calls.UseOverview = true;
+            shellHost.Width = 320;
+            calls.FailList = true;
+            shellModel.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            var home = (TunnelOverviewView)((ScrollViewer)content.Content!).Content!;
+            var entry = home.FindControl<Button>("TunnelsEntry")!;
+            Check(shellModel.OverviewIncomplete && shellModel.TunnelSummary == "—" && shellModel.ProfileSummary == "0" &&
+                entry.Bounds.Width is > 0 and <= 320, "Overview showed unavailable data as zero or overflowed.");
+            calls.FailList = false;
+            calls.Items = [original with { State = TunnelConnectionState.Connected },
+                original with { Id = Guid.NewGuid(), State = TunnelConnectionState.SavedNotApplied }];
+            shellModel.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(!shellModel.OverviewIncomplete && shellModel.TunnelSummary == string.Format(Label("tunnels.summary"), 2, 1, 1),
+                "Overview totals did not recover.");
+            entry.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Check(content.Content is TunnelDefinitionsView && title.Text == Label("tunnels.items"), "Overview shortcut missed navigation.");
+            calls.Items = [];
+            shellHost.Width = 900;
+            Dispatcher.UIThread.RunJobs();
             Navigate("SettingsButton");
             input.Text = "draft";
             input.Focus();

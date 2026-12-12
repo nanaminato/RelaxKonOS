@@ -64,7 +64,11 @@ public partial class TunnelManagerView : UserControl
 
     private void NavigationButton_Click(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: string section } button) return;
+        if (sender is Button { Tag: string section } button) Navigate(section, button);
+    }
+
+    private void Navigate(string section, Button button)
+    {
         ShowPage(section, button);
         Dispatcher.UIThread.Post(() =>
         {
@@ -84,7 +88,20 @@ public partial class TunnelManagerView : UserControl
                 "frps" => new TunnelManagedFrpsView(),
                 "runtime" => new TunnelRuntimeView(),
                 "settings" => CreateDependencySettings?.Invoke(),
-                _ => new TunnelOverviewView()
+                _ => new TunnelOverviewView
+                {
+                    Navigate = target =>
+                    {
+                        var destination = target switch
+                        {
+                            "servers" => ServersButton,
+                            "tunnels" => TunnelsButton,
+                            "runtime" => RuntimeButton,
+                            _ => throw new ArgumentOutOfRangeException(nameof(target))
+                        };
+                        Navigate(target, destination);
+                    }
+                }
             };
             if (content is null) return;
             page = section is "tunnels" or "servers" ? content : new ScrollViewer

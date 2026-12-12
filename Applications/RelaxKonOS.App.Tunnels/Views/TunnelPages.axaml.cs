@@ -5,7 +5,15 @@ using RelaxKonOS.Protocol.Tunnels;
 
 namespace RelaxKonOS.App.Tunnels.Views;
 
-public partial class TunnelOverviewView : UserControl { public TunnelOverviewView() => InitializeComponent(); }
+public partial class TunnelOverviewView : UserControl
+{
+    public TunnelOverviewView() => InitializeComponent();
+    public Action<string>? Navigate { get; init; }
+    private void OpenSection(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string section }) Navigate?.Invoke(section);
+    }
+}
 public partial class TunnelDefinitionsView : UserControl
 {
     public TunnelDefinitionsView()
