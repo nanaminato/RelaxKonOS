@@ -187,14 +187,15 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             Margin = new Thickness(0, 8),
         };
         running.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.TaskbarGroups)));
-        LauncherInteraction.AttachTaskbarNavigation(running, vertical: true);
         shortcuts.Children.Add(running);
-        actions.Children.Add(new ScrollViewer
+        var dockScroller = new ScrollViewer
         {
             Content = shortcuts,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
-        });
+        };
+        LauncherInteraction.AttachTaskbarNavigation(running, dockScroller, vertical: true);
+        actions.Children.Add(dockScroller);
 
         var applications = UbuntuDockButton("launchpad", "shell.launcher.show_applications", vm.ToggleStartCommand);
         Grid.SetRow(applications, 1);

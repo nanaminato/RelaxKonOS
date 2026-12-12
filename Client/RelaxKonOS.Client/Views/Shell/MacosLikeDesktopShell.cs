@@ -196,7 +196,6 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             ItemTemplate = new FuncDataTemplate<TaskbarGroupViewModel>((group, _) => MacosRunningApp(vm, group)),
         };
         runningApps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.TaskbarGroups)));
-        LauncherInteraction.AttachTaskbarNavigation(runningApps);
         apps.Children.Add(runningApps);
         var dockDivider2 = new Border { Width = 1, Height = 36, Margin = new Thickness(5, 5) };
         ThemeResources.Bind(dockDivider2, Border.BackgroundProperty, "BorderSubtleBrush");
@@ -208,6 +207,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Height = 48,
         };
+        LauncherInteraction.AttachTaskbarNavigation(runningApps, strip);
         LauncherInteraction.EnableHorizontalWheel(strip, 48);
         var launchpad = MacosDockButton("launchpad", "shell.launcher.launchpad", vm.ToggleStartCommand);
         Grid.SetColumn(launchpad, 1);

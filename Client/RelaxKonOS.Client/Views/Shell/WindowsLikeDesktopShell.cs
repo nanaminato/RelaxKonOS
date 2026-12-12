@@ -195,13 +195,13 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             ItemTemplate = new FuncDataTemplate<TaskbarGroupViewModel>((group, _) => WindowsTaskbarButton(vm, group)),
         };
         groups.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.TaskbarGroups)));
-        LauncherInteraction.AttachTaskbarNavigation(groups);
         var runningApps = new ScrollViewer
         {
             Content = groups,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
+        LauncherInteraction.AttachTaskbarNavigation(groups, runningApps);
         LauncherInteraction.EnableHorizontalWheel(runningApps, 48);
         Grid.SetColumn(runningApps, 1);
         layout.Children.Add(runningApps);

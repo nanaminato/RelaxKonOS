@@ -32,8 +32,9 @@ public static class LauncherInteraction
     }
 
     /// <summary>Move focus along the taskbar without activating a window.</summary>
-    public static void AttachTaskbarNavigation(ItemsControl items, bool vertical = false)
+    public static void AttachTaskbarNavigation(ItemsControl items, ScrollViewer scroller, bool vertical = false)
     {
+        KeepFocusVisible(items, scroller);
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None || e.Source is not Button current) return;
@@ -57,6 +58,17 @@ public static class LauncherInteraction
         }, RoutingStrategies.Tunnel);
     }
 
+    private static void KeepFocusVisible(Control items, ScrollViewer scroller)
+    {
+        scroller.ScrollChanged += (_, args) =>
+        {
+            // Leave deliberate wheel and touch scrolling alone.
+            if (args.ExtentDelta == default && args.ViewportDelta == default) return;
+            if (items.IsKeyboardFocusWithin && scroller.IsEffectivelyVisible)
+                items.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsFocused)?.BringIntoView();
+        };
+    }
+
     /// <summary>Map wheel motion to horizontal DIP steps. Negative steps follow right-to-left columns.</summary>
     public static void EnableHorizontalWheel(ScrollViewer strip, double step)
     {
@@ -76,7 +88,7 @@ public static class LauncherInteraction
     public static void Attach(TextBox search, Control items, ScrollViewer scroller, string tileClass)
     {
         search.TextChanged += (_, _) => scroller.Offset = default;
-        scroller.ScrollChanged += RevealFocusedTile;
+        KeepFocusVisible(items, scroller);
         items.AddHandler(InputElement.KeyDownEvent, NavigateTiles, RoutingStrategies.Tunnel);
         // Handle Down before TextBox consumes it to collapse a selected query.
         search.AddHandler(InputElement.KeyDownEvent, (_, e) =>
@@ -88,14 +100,6 @@ public static class LauncherInteraction
 
         IEnumerable<Button> ResultButtons() => items.GetVisualDescendants().OfType<Button>()
             .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Classes.Contains(tileClass));
-
-        void RevealFocusedTile(object? sender, ScrollChangedEventArgs args)
-        {
-            // React to layout changes without overriding deliberate wheel or touch scrolling.
-            if (args.ExtentDelta == default && args.ViewportDelta == default) return;
-            if (items.IsKeyboardFocusWithin && scroller.IsEffectivelyVisible)
-                ResultButtons().FirstOrDefault(button => button.IsFocused)?.BringIntoView();
-        }
 
         static bool FocusResult(Button button)
         {

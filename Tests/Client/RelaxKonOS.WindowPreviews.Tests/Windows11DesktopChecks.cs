@@ -652,6 +652,17 @@ internal static class Windows11DesktopChecks
         tasks[0].Focus();
         Move(Key.End, PhysicalKey.End);
         Check(tasks[^1].IsFocused && strip.Offset.X > 0, "End reveals the last taskbar application.");
+        host.Width = 320;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var lastX = tasks[^1].TranslatePoint(default, strip)!.Value.X;
+        Check(tasks[^1].IsFocused && lastX >= -1 && lastX + tasks[^1].Bounds.Width <= strip.Viewport.Width + 1,
+            "Narrowing the taskbar keeps the focused application visible.");
+        strip.Offset = default;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(strip.Offset.X == 0, "Manual scrolling can move away from keyboard focus.");
+        host.Width = 400;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Move(Key.Left, PhysicalKey.ArrowLeft);
         Check(tasks[^2].IsFocused, "Left moves focus to the previous application.");
         Move(Key.Home, PhysicalKey.Home);
