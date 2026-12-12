@@ -584,7 +584,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-040 [OpenWithDialogView](../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/OpenWithDialogView.axaml) | 应用选择、打开与默认关联 | 初始聚焦列表，支持 Enter、双击。提示显示扩展名，无扩展名时隐藏并禁止默认关联。 | 已验三语 320 × 260、长名称、方向键与双击各提交一次、无扩展名与空选择。真实应用启动与关联持久化待验收。 |
 | UI-041 [TextInputDialogView](../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/TextInputDialogView.axaml) | 新建文件夹、压缩、移动与桌面重命名 | 默认选中输入，空白禁用提交。文件夹按远端路径规则校验，压缩名称校验失败原位修改。 | 已验三语 320 × 180、Enter 提交及修正、Windows/POSIX 名称、切换目录中止创建。 |
 | UI-042 [ExplorerMainView](../../Applications/RelaxKonOS.App.Explorer/ExplorerMainView.axaml) | DataGrid；TreeView；ScrollViewer；TextBox；ContextMenu；入口：GoBackCommand、GoForwardCommand、GoUpCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证窄窗筛选标记、一键清除、标签隔离与多宽度布局。刷新和身份切换待验收 |
-| UI-043 [ExplorerOperationsView](../../Client/RelaxKonOS.Client/Apps/Explorer/Views/ExplorerOperationsView.axaml) | ScrollViewer；入口：CancelCommand、RetryCommand、ReplaceCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 已验仅允许当前冲突提供的决定、密码等待互斥、新冲突重置适用范围及丢弃过期输入。窄窗和真实传输待验收。 |
+| UI-043 [ExplorerOperationsView](../../Client/RelaxKonOS.Client/Apps/Explorer/Views/ExplorerOperationsView.axaml) | ScrollViewer；入口：CancelCommand、RetryCommand、ReplaceCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 已验仅允许当前冲突提供的决定、密码等待互斥、新冲突重置适用范围及丢弃过期输入。三语明暗主题已验 320 × 240 长路径与长错误滚动、520 × 400 默认布局，刷新失败保留任务且重试不重复提交。真实传输待验收。 |
 | UI-162 [ExplorerMainView 标签条](../../Client/RelaxKonOS.Client/Apps/Explorer/Views/ExplorerMainView.axaml) | Grid#HeaderTabs、Button#TabScrollLeft、ScrollViewer#TabScroller、ListBox#FolderTabs、Button#TabScrollRight、Button#AddTabButton | 标签条落位（+ 居末）、标签按数量等分收窄至最小宽度、占满后转为横向滚动并出现左右切换标记；窄窗口、滚轮、屏幕阅读器 | 标签栏行为已实现，TabStripLayoutChecks 文件浏览器 13 项通过，`--tabstrip-preview` 出图复核；原生视觉与命中待验收 |
 
 ### FileServices

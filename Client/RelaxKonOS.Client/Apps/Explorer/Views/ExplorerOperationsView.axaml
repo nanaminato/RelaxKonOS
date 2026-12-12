@@ -139,14 +139,17 @@
         </Style>
     </UserControl.Styles>
 
-    <Grid RowDefinitions="Auto,*" Margin="20,16">
-        <Border IsVisible="{Binding HasError}" Background="{DynamicResource SurfaceRaisedBrush}"
-                BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1" Padding="12" CornerRadius="6"
-                Margin="0,0,0,10">
-            <TextBlock Text="{Binding Error}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource DangerBrush}" />
-        </Border>
-
-        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="QueueScroll" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="16,12,20,12">
+            <Border IsVisible="{Binding HasError}" Background="{DynamicResource SurfaceRaisedBrush}"
+                    BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1" Padding="12" CornerRadius="6"
+                    Margin="0,0,0,10">
+                <StackPanel Spacing="8">
+                    <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" FontSize="12"
+                                         Foreground="{DynamicResource DangerBrush}" />
+                    <Button Content="{loc:Loc common.refresh}" Command="{Binding RestoreCommand}" HorizontalAlignment="Right" />
+                </StackPanel>
+            </Border>
             <ItemsControl ItemsSource="{Binding Jobs}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="m:ExplorerOperationCard">
@@ -222,28 +225,28 @@
                                     <StackPanel Spacing="8">
                                         <TextBlock Text="{Binding IssueTitle}" FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding IssueRoute}" Classes="operation-metric" TextWrapping="Wrap"
-                                                   IsVisible="{Binding HasIssueRoute}" ToolTip.Tip="{Binding IssueRoute}" />
-                                        <TextBlock Text="{Binding IssueMessage}" Classes="operation-metric" TextWrapping="Wrap"
+                                        <SelectableTextBlock Text="{Binding IssueRoute}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"
+                                                   IsVisible="{Binding HasIssueRoute}" />
+                                        <SelectableTextBlock Text="{Binding IssueMessage}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"
                                                    IsVisible="{Binding HasIssueMessage}" />
                                         <CheckBox IsChecked="{Binding ApplyToAll}"
                                                   IsVisible="{Binding CanApplyToAll}" FontSize="12" MinHeight="24">
                                             <TextBlock Text="{loc:Loc explorer.operations.apply_all}" TextWrapping="Wrap" />
                                         </CheckBox>
-                                        <WrapPanel HorizontalAlignment="Right">
+                                        <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
                                             <Button Content="{Binding RetryLabel}" Command="{Binding RetryCommand}" Classes="dialog-action"
-                                                    IsVisible="{Binding CanRetry}" Margin="0,0,8,0" />
+                                                    IsVisible="{Binding CanRetry}" />
                                             <Button Content="{loc:Loc explorer.operations.replace}" Command="{Binding ReplaceCommand}"
-                                                    Classes="dialog-action" IsVisible="{Binding CanReplace}" Margin="0,0,8,0" />
+                                                    Classes="dialog-action" IsVisible="{Binding CanReplace}" />
                                             <Button Content="{loc:Loc explorer.operations.keep_both}" Command="{Binding KeepBothCommand}"
-                                                    Classes="dialog-action" IsVisible="{Binding CanKeepBoth}" Margin="0,0,8,0" />
+                                                    Classes="dialog-action" IsVisible="{Binding CanKeepBoth}" />
                                             <Button Content="{loc:Loc explorer.operations.skip}" Command="{Binding SkipCommand}" IsVisible="{Binding CanSkip}"
                                                     Classes="dialog-action" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </Border>
 
-                                <TextBlock IsVisible="{Binding HasError}" Text="{Binding Error}" TextWrapping="Wrap"
+                                <SelectableTextBlock IsVisible="{Binding HasError}" Text="{Binding Error}" TextWrapping="Wrap"
                                            FontSize="12" Foreground="{DynamicResource DangerBrush}" />
 
                                 <Button Classes="details-toggle" IsVisible="{Binding ShowDetailsToggle}" Command="{Binding ToggleDetailsCommand}"
@@ -263,6 +266,6 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-        </ScrollViewer>
-    </Grid>
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>

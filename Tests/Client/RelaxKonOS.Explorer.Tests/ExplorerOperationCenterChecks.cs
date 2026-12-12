@@ -52,6 +52,14 @@ public static class ExplorerOperationCenterChecks
             "Background paste opens operation center and releases Explorer immediately");
         check(fake.Requests[0].Kind == FileOperationKind.Move && fake.Requests[0].Items[0].DestinationPath == "/target/a.txt",
             "Background job captures the committed source and destination");
+        var pending = center.Jobs.Single();
+        fake.ListFails = true;
+        await center.RestoreCommand.ExecuteAsync(null);
+        check(center.HasError && center.Jobs.Single() == pending, "A failed queue refresh preserves running work");
+        fake.ListFails = false;
+        await center.RestoreCommand.ExecuteAsync(null);
+        check(!center.HasError && center.Jobs.Single() == pending && fake.Requests.Count == 1,
+            "Refreshing the queue clears the error without resubmitting the operation");
         vm.SelectedEntry = file;
         vm.UpdatePickerSelection([file]);
         vm.RequestConfirmAsync = (_, _, _) => Task.FromResult(true);
@@ -195,6 +203,7 @@ public class OperationClientFake : DispatchProxy
 {
     public List<StartFileOperationRequest> Requests { get; } = [];
     public List<FileOperationDecisionRequest> Decisions { get; } = [];
+    public bool ListFails { get; set; }
     public Dictionary<Guid, FileOperationDto> Jobs { get; } = [];
     public TaskCompletionSource<FileEntryDto>? UploadCompletion { get; set; }
     public string? UploadTarget { get; private set; }
@@ -221,7 +230,9 @@ public class OperationClientFake : DispatchProxy
                     null, 0, 0, 0, 0, [], null, [], false, DateTimeOffset.UtcNow, request.RequestId, 1);
                 Jobs[dto.Id] = dto;
                 return LoseSubmissionResponse ? Task.FromException<FileOperationDto>(new IOException("Lost response")) : Task.FromResult(dto);
-            case nameof(IExplorerClient.ListOperationsAsync): return Task.FromResult<IReadOnlyList<FileOperationDto>>(Jobs.Values.ToArray());
+            case nameof(IExplorerClient.ListOperationsAsync):
+                if (ListFails) throw new IOException("Offline");
+                return Task.FromResult<IReadOnlyList<FileOperationDto>>(Jobs.Values.ToArray());
             case nameof(IExplorerClient.GetOperationAsync):
                 if (HoldNextRead is not null && !ReadHeld) { ReadHeld = true; return HoldNextRead.Task; }
                 return Task.FromResult(Jobs[(Guid)args![0]!]);

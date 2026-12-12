@@ -35,7 +35,12 @@ internal static class FileOperationWindowChecks
             settings.Appearance = settings.Appearance with { Mode = dark ? ThemeKind.Dark : ThemeKind.Light };
             settings.Language = language;
             using (var fixture = new Fixture(language))
+            {
                 fixture.Render(Path.Combine(output, $"{(dark ? "dark" : "light")}-{language}.png"), 520, 400);
+                fixture.ShowMultiple();
+                fixture.ShowCompactConflict();
+                fixture.CheckNarrow(Path.Combine(output, $"narrow-{(dark ? "dark" : "light")}-{language}.png"));
+            }
             Console.WriteLine($"PASS: File operations window renders in {language} ({(dark ? "dark" : "light")}).");
         }
 
@@ -122,6 +127,35 @@ internal static class FileOperationWindowChecks
                 Issue = new(Guid.NewGuid(), "conflict", _second.Snapshot.CurrentPath!,
                     _second.Snapshot.Items[0].DestinationPath, "", [FileOperationDecision.Replace, FileOperationDecision.Skip]),
             };
+        }
+
+        public void CheckNarrow(string path)
+        {
+            _center.Error = new string('X', 600);
+            _second.Snapshot = _second.Snapshot with
+            {
+                Issue = _second.Snapshot.Issue! with { SourcePath = "/home/" + new string('W', 160), Message = "Conflict" }
+            };
+            View.Width = 320;
+            View.Height = 240;
+            Pump(); _host.UpdateLayout(); Pump();
+            var scroll = View.FindControl<ScrollViewer>("QueueScroll")!;
+            Check(scroll.Viewport.Height > 150 && scroll.Extent.Height > scroll.Viewport.Height &&
+                  scroll.Extent.Width <= scroll.Viewport.Width + 1, "Long errors must leave the queue scrollable");
+            scroll.ScrollToEnd();
+            Pump(); _host.UpdateLayout(); Pump();
+            foreach (var command in new[] { _second.ReplaceCommand, _second.SkipCommand })
+            {
+                var button = View.GetVisualDescendants().OfType<Button>().Single(b => ReferenceEquals(b.Command, command));
+                var origin = button.TranslatePoint(default, scroll)!.Value;
+                Check(button.IsEffectivelyVisible && origin.X >= 0 && origin.Y >= 0 &&
+                      origin.X + button.Bounds.Width <= scroll.Bounds.Width + 1 &&
+                      origin.Y + button.Bounds.Height <= scroll.Bounds.Height + 1,
+                      "Narrow conflict actions must be reachable");
+            }
+            using var rendered = new RenderTargetBitmap(new PixelSize(320, 240));
+            rendered.Render(View);
+            rendered.Save(path, new PngBitmapEncoderOptions());
         }
 
         public void Render(string path, int width, int height)

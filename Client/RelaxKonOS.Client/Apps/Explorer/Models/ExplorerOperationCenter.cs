@@ -179,6 +179,7 @@ public sealed partial class ExplorerOperationCenter(IExplorerClient client) : Ob
     {
         if (_pendingRequests == 0 && Jobs.Count == 0 && string.IsNullOrEmpty(Error)) CloseRequested?.Invoke();
     }
+    [RelayCommand]
     public async Task RestoreAsync()
     {
         BindSession();
