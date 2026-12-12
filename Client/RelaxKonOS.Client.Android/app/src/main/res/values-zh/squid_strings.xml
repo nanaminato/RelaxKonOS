@@ -1,5 +1,5 @@
 <resources>
-    <string name="squid_intro">管理 Linux 服务器的 HTTP/CONNECT 代理入口。列表每行一项，HTTPS 仅建立隧道，不解密内容。</string>
+    <string name="squid_intro">Linux HTTP/CONNECT 代理</string>
     <string name="squid_bind_address">监听 IP 地址</string>
     <string name="squid_port">监听端口（1024–65535）</string>
     <string name="squid_remote_clients">允许远程客户端（须先限定来源网段）</string>
@@ -28,8 +28,8 @@
     <string name="squid_recovery_required">配置事务中断，需要在主机上恢复。仍可停止服务或禁用开机启动，请参阅 Squid 恢复规程。</string>
     <string name="squid_running">运行中</string>
     <string name="squid_stopped">已停止</string>
-    <string name="squid_enabled">已启用</string>
-    <string name="squid_disabled">已禁用</string>
+    <string name="squid_enabled">已开启开机启动</string>
+    <string name="squid_disabled">未开启开机启动</string>
     <string name="squid_matching">与已发布配置一致</string>
     <string name="squid_unconfirmed">未确认或已改变</string>
     <string name="squid_invalid_port">请输入有效的整数端口。</string>
@@ -71,10 +71,14 @@
     <string name="squid_delete_message">删除代理账号 %1$s？其访问权限将被撤销。</string>
     <string name="squid_install">安装 Squid</string>
     <string name="squid_uninstall">卸载 Squid</string>
-    <string name="squid_package_note">使用服务器发行版包管理器。不提供版本选择、升级、修复、回滚或发布源管理。</string>
     <string name="squid_package_unsupported">此宿主不支持自动软件包管理。</string>
     <string name="squid_install_message">从服务器发行版仓库安装 Squid？这会更改宿主软件包，不会发布编辑中的配置。</string>
     <string name="squid_uninstall_message">停止并移除 Squid 软件包？代理连接将中断。此操作不执行 purge 或全局依赖清理。</string>
     <string name="squid_edit_configuration">编辑配置…</string>
     <string name="squid_edit_access">编辑访问模式…</string>
+    <string name="squid_list_hint">每行一项，或用逗号分隔。</string>
+    <string name="squid_stop_title">停止 Squid 服务？</string>
+    <string name="squid_stop_message">现有连接可能中断。重新启动前，客户端无法使用此代理。</string>
+    <string name="squid_restart_title">重启 Squid 服务？</string>
+    <string name="squid_restart_message">代理将短暂不可用，现有连接可能中断。</string>
 </resources>

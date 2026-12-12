@@ -8,6 +8,19 @@ import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.data.*
 import kotlinx.coroutines.*
 
+internal fun SquidStatus.serviceActions(): List<SquidAction> = buildList {
+    if (!supported || !installed) return@buildList
+    val managedActions = managed && !recoveryRequired
+    if (running) {
+        if (managedActions) {
+            add(SquidAction.Restart)
+            add(SquidAction.Reload)
+        }
+        add(SquidAction.Stop)
+    } else if (managedActions) add(SquidAction.Start)
+    if (enabled) add(SquidAction.Disable) else if (managedActions) add(SquidAction.Enable)
+}
+
 internal data class SquidDraft(val address: String = "127.0.0.1", val port: String = "3128", val remote: Boolean = false,
     val networks: String = "127.0.0.1/32\n::1/128", val allowed: String = "", val denied: String = "",
     val parent: String = "", val parentPort: String = "7890", val adopt: Boolean = false, val accessMode: SquidAccessMode = SquidAccessMode.IpWhitelist) {
@@ -67,17 +80,14 @@ internal class SquidViewModel(private val session: AuthSession, private val repo
         if (!preview.value.valid) { state = state.copy(problem = "squid.invalid"); return@work }
         watch(owner, repository.begin(owner, request))
     }
-    fun lifecycle(action: SquidAction) = work { owner ->
-        require(owner.controller && owner.privilegedOperations && state.pending == null)
-        val status = requireNotNull(state.snapshot?.status)
-        require(status.supported)
-        require(when (action) {
-            SquidAction.Install -> !status.installed && status.packageManagementSupported && !status.recoveryRequired
-            SquidAction.Uninstall -> status.installed && status.packageManagementSupported && !status.recoveryRequired
-            SquidAction.Stop, SquidAction.Disable -> status.installed
-            else -> status.installed && !status.recoveryRequired && status.managed
-        })
-        watch(owner, repository.begin(owner, SquidRequest(action = action)))
+    fun lifecycle(expected: SessionState.Active, snapshot: SquidSnapshot, action: SquidAction) {
+        if (state.owner !== expected || state.snapshot !== snapshot) return
+        work { owner ->
+            verify(owner)
+            require(owner === expected && owner.controller && owner.privilegedOperations && state.pending == null)
+            require(state.snapshot === snapshot && action in snapshot.status.serviceActions())
+            watch(owner, repository.begin(owner, SquidRequest(action = action)))
+        }
     }
     fun account(request: SquidAccountMutation) = work { owner ->
         require(owner.controller && owner.privilegedOperations && state.pending == null)

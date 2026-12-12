@@ -52,7 +52,6 @@ import app.relaxkonos.mobile.ui.theme.Spacing
         if (owner?.capabilities?.contains(ServerCapabilities.GATEWAY_PROXY) != true) {
             Text(stringResource(R.string.error_capability_missing)); return@WorkspaceColumn
         }
-        Text(stringResource(R.string.squid_intro))
         PageActionRow(refresh = { TextButton(enabled = visible && !state.busy, onClick = model::refresh) { Text(stringResource(R.string.squid_refresh)) } },
             actions = {  })
         RefreshProgressIndicator(visible && state.busy)
@@ -71,18 +70,15 @@ import app.relaxkonos.mobile.ui.theme.Spacing
                             Text(stringResource(if (status.enabled) R.string.squid_enabled else R.string.squid_disabled))
                         }
                     }
-                    Text(stringResource(R.string.squid_package_note))
-                    if (!status.packageManagementSupported) Text(stringResource(R.string.squid_package_unsupported))
-                    Text(stringResource(R.string.squid_revisions, facts.desiredRevision, facts.publishedRevision?.toString() ?: "—"))
-                    Text(stringResource(R.string.squid_runtime_note))
-                    Text(stringResource(if (facts.matchesPublishedConfiguration) R.string.squid_matching else R.string.squid_unconfirmed))
-                    facts.lastProblemCode?.let { Text(squidProblem(it)) }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        SquidAction.entries.filter { it != SquidAction.Install && it != SquidAction.Uninstall }.forEach { action ->
-                            val enabled = if (action == SquidAction.Stop || action == SquidAction.Disable) available else normal && status.managed
-                            OutlinedButton(enabled = enabled, onClick = { model.lifecycle(action) }) { Text(stringResource(action.label())) }
+                    if (status.supported && status.installed) {
+                        if (manage) SquidServiceActions(owner.sessionInstanceId, facts) { action ->
+                            model.lifecycle(owner, facts, action)
                         }
+                        Text(stringResource(R.string.squid_revisions, facts.desiredRevision, facts.publishedRevision?.toString() ?: "—"))
+                        Text(stringResource(if (facts.matchesPublishedConfiguration) R.string.squid_matching else R.string.squid_unconfirmed))
                     }
+                    if (status.supported && !status.packageManagementSupported) Text(stringResource(R.string.squid_package_unsupported))
+                    facts.lastProblemCode?.let { Text(squidProblem(it)) }
                 }
             }
             if (snapshot == null && !state.busy) Text(stringResource(R.string.squid_unavailable))
@@ -103,6 +99,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
 
         }
         WorkspaceSection(section == "configuration") {
+            Text(stringResource(R.string.squid_runtime_note))
             state.validation?.takeIf { visible }?.let { validation ->
                 Text(stringResource(if (validation.valid) R.string.squid_validation_ok else R.string.squid_invalid))
                 validation.problemCode?.let { Text(squidProblem(it)) }
@@ -140,6 +137,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
                 SquidField(R.string.squid_bind_address, draft.address, manage) { update(draft.copy(address = it)) }
                 SquidField(R.string.squid_port, draft.port, manage) { update(draft.copy(port = it)) }
                 SquidToggle(R.string.squid_remote_clients, draft.remote, manage) { update(draft.copy(remote = it)) }
+                Text(stringResource(R.string.squid_list_hint))
                 SquidField(R.string.squid_networks, draft.networks, manage, multiline = true) { update(draft.copy(networks = it)) }
                 SquidField(R.string.squid_allowed_domains, draft.allowed, manage, multiline = true) { update(draft.copy(allowed = it)) }
                 SquidField(R.string.squid_denied_domains, draft.denied, manage, multiline = true) { update(draft.copy(denied = it)) }
@@ -196,7 +194,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
     } }
     deleteAccount?.let { account -> AlertDialog(onDismissRequest = { deleteAccount = null },
         text = { Text(stringResource(R.string.squid_delete_message, account.username)) },
-        confirmButton = { TextButton(enabled = normal, onClick = { deleteAccount = null; model.account(SquidAccountMutation(SquidAccountAction.Delete, account.username)) }) { Text(stringResource(R.string.squid_confirm)) } },
+        confirmButton = { TextButton(enabled = normal, onClick = { deleteAccount = null; model.account(SquidAccountMutation(SquidAccountAction.Delete, account.username)) }) { Text(stringResource(R.string.squid_account_delete)) } },
         dismissButton = { TextButton(onClick = { deleteAccount = null }) { Text(stringResource(R.string.squid_cancel)) } }) }
     if (confirmation) AlertDialog(onDismissRequest = { confirmation = false },
         title = { Text(stringResource(R.string.squid_apply_title)) }, text = { Text(stringResource(R.string.squid_apply_message)) },
@@ -213,6 +211,35 @@ import app.relaxkonos.mobile.ui.theme.Spacing
 @Composable private fun SquidToggle(label: Int, value: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth()) { Checkbox(value, change, enabled = enabled); Text(stringResource(label), Modifier.weight(1f).padding(top = 12.dp)) }
 }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SquidServiceActions(login: String, snapshot: SquidSnapshot, submit: (SquidAction) -> Unit) {
+    var confirming by remember(login, snapshot) { mutableStateOf<SquidAction?>(null) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        snapshot.status.serviceActions().forEach { action ->
+            OutlinedButton(onClick = {
+                if (action == SquidAction.Stop || action == SquidAction.Restart) confirming = action
+                else submit(action)
+            }) { Text(stringResource(action.label())) }
+        }
+    }
+    confirming?.let { action ->
+        val stop = action == SquidAction.Stop
+        ConfirmDangerousDialog(
+            title = stringResource(if (stop) R.string.squid_stop_title else R.string.squid_restart_title),
+            message = stringResource(if (stop) R.string.squid_stop_message else R.string.squid_restart_message),
+            confirmLabel = stringResource(action.label()),
+            onConfirm = {
+                if (confirming == action) {
+                    confirming = null
+                    submit(action)
+                }
+            },
+            onDismiss = { confirming = null },
+        )
+    }
+}
+
 private fun SquidAction.label(): Int = when (this) {
     SquidAction.Start -> R.string.squid_start; SquidAction.Stop -> R.string.squid_stop; SquidAction.Restart -> R.string.squid_restart
     SquidAction.Install -> R.string.squid_install; SquidAction.Uninstall -> R.string.squid_uninstall

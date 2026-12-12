@@ -1,5 +1,5 @@
 <resources>
-    <string name="squid_intro">Linux サーバーの HTTP/CONNECT ゲートウェイを管理します。リストは 1 行 1 項目です。HTTPS は復号しません。</string>
+    <string name="squid_intro">Linux の HTTP/CONNECT プロキシ</string>
     <string name="squid_bind_address">待ち受け IP アドレス</string>
     <string name="squid_port">待ち受けポート（1024–65535）</string>
     <string name="squid_remote_clients">リモート接続を許可（接続元ネットワークを制限）</string>
@@ -28,8 +28,8 @@
     <string name="squid_recovery_required">中断した設定処理の復旧が必要です。停止と自動起動の無効化は利用できます。Squid の復旧手順を参照してください。</string>
     <string name="squid_running">実行中</string>
     <string name="squid_stopped">停止中</string>
-    <string name="squid_enabled">有効</string>
-    <string name="squid_disabled">無効</string>
+    <string name="squid_enabled">自動起動オン</string>
+    <string name="squid_disabled">自動起動オフ</string>
     <string name="squid_matching">公開済み設定と一致</string>
     <string name="squid_unconfirmed">未確認または変更あり</string>
     <string name="squid_invalid_port">有効な整数のポート番号を入力してください。</string>
@@ -71,10 +71,14 @@
     <string name="squid_delete_message">プロキシアカウント %1$s を削除し、アクセスを取り消しますか？</string>
     <string name="squid_install">Squid をインストール</string>
     <string name="squid_uninstall">Squid をアンインストール</string>
-    <string name="squid_package_note">サーバーの配布パッケージを使用します。バージョン選択、更新、修復、ロールバック、配布元管理は利用できません。</string>
     <string name="squid_package_unsupported">このホストは自動パッケージ管理に対応していません。</string>
     <string name="squid_install_message">サーバーの配布リポジトリから Squid をインストールしますか？ホストのパッケージを変更します。編集中の設定は公開されません。</string>
     <string name="squid_uninstall_message">Squid を停止してパッケージを削除しますか？接続が切断されます。purge や依存関係の一括削除は行いません。</string>
     <string name="squid_edit_configuration">設定を編集…</string>
     <string name="squid_edit_access">アクセス方式を編集…</string>
+    <string name="squid_list_hint">1 行に 1 件ずつ、またはカンマ区切りで入力します。</string>
+    <string name="squid_stop_title">Squid を停止しますか？</string>
+    <string name="squid_stop_message">接続が切断される場合があります。再度起動するまでプロキシを利用できません。</string>
+    <string name="squid_restart_title">Squid を再起動しますか？</string>
+    <string name="squid_restart_message">プロキシが一時的に利用できなくなり、接続が切断される場合があります。</string>
 </resources>

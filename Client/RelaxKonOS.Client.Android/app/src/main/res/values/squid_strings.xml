@@ -1,5 +1,5 @@
 <resources>
-    <string name="squid_intro">Manage the Linux server HTTP/CONNECT gateway. Lists accept one entry per line. HTTPS is tunneled without decryption.</string>
+    <string name="squid_intro">Linux HTTP/CONNECT proxy</string>
     <string name="squid_bind_address">Listen IP address</string>
     <string name="squid_port">Listen port (1024–65535)</string>
     <string name="squid_remote_clients">Allow remote clients (restrict source networks first)</string>
@@ -28,8 +28,8 @@
     <string name="squid_recovery_required">An interrupted configuration transaction requires host recovery. Stop and disable remain available. See the Squid recovery procedure.</string>
     <string name="squid_running">Running</string>
     <string name="squid_stopped">Stopped</string>
-    <string name="squid_enabled">Enabled</string>
-    <string name="squid_disabled">Disabled</string>
+    <string name="squid_enabled">Starts at boot</string>
+    <string name="squid_disabled">Manual startup</string>
     <string name="squid_matching">Matches publication</string>
     <string name="squid_unconfirmed">Unconfirmed or changed</string>
     <string name="squid_invalid_port">Enter valid integer ports.</string>
@@ -71,10 +71,14 @@
     <string name="squid_delete_message">Delete proxy account %1$s? Its access will be revoked.</string>
     <string name="squid_install">Install Squid</string>
     <string name="squid_uninstall">Uninstall Squid</string>
-    <string name="squid_package_note">Uses the server distribution package manager. Version selection, upgrades, repair, rollback and release-source management are unavailable.</string>
     <string name="squid_package_unsupported">Automatic package management is unavailable on this host.</string>
     <string name="squid_install_message">Install Squid from the server distribution repository? This changes host packages and does not publish the editor configuration.</string>
     <string name="squid_uninstall_message">Stop and remove the Squid package? Proxy connections will be interrupted. This is not a purge or global dependency cleanup.</string>
     <string name="squid_edit_configuration">Edit configuration…</string>
     <string name="squid_edit_access">Edit access mode…</string>
+    <string name="squid_list_hint">One entry per line or separate entries with commas.</string>
+    <string name="squid_stop_title">Stop Squid?</string>
+    <string name="squid_stop_message">Connections may be interrupted. Clients cannot use this proxy until you start it again.</string>
+    <string name="squid_restart_title">Restart Squid?</string>
+    <string name="squid_restart_message">The proxy will be briefly unavailable. Connections may be interrupted.</string>
 </resources>
