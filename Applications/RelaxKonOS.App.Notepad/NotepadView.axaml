@@ -23,16 +23,13 @@
                 </Menu>
                 <Button x:Name="CompactMenu" Classes="header-action" Content="☰" IsVisible="False" IsEnabled="{Binding CanEditDocument}" ToolTip.Tip="{ReflectionBinding Labels[common.file]}" AutomationProperties.Name="{ReflectionBinding Labels[common.file]}">
                     <Button.Flyout><MenuFlyout>
-                    <MenuItem Header="{ReflectionBinding Labels[common.file]}">
                         <MenuItem Header="{ReflectionBinding Labels[common.new]}" Command="{Binding NewDocumentCommand}" InputGesture="Ctrl+N" />
                         <MenuItem Header="{ReflectionBinding Labels[common.open_ellipsis]}" Command="{Binding OpenDocumentCommand}" InputGesture="Ctrl+O" />
                         <Separator />
                         <MenuItem Header="{ReflectionBinding Labels[common.save]}" Command="{Binding SaveCommand}" InputGesture="Ctrl+S" />
                         <MenuItem Header="{ReflectionBinding Labels[common.save_as_ellipsis]}" Command="{Binding SaveAsCommand}" InputGesture="Ctrl+Shift+S" />
-                    </MenuItem>
-                    <MenuItem Header="{ReflectionBinding Labels[common.settings]}">
+                        <Separator />
                         <MenuItem Header="{ReflectionBinding Labels[common.preferences_ellipsis]}" Command="{Binding OpenSettingsCommand}" />
-                    </MenuItem>
                     </MenuFlyout></Button.Flyout>
                 </Button>
             </StackPanel>
@@ -53,7 +50,7 @@
 
         <Border Grid.Row="2" Classes="app-statusbar">
             <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="14">
-                <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                 <Button Grid.Column="1" Content="{Binding EncodingName}" FontSize="12" Padding="4,0"
                         IsVisible="{Binding HasOpenFile}" ToolTip.Tip="{ReflectionBinding Labels[common.file_encoding]}"
                         IsEnabled="{Binding CanEditDocument}"
