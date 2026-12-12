@@ -238,8 +238,11 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         IsQuickSettingsOpen = open;
     }
     private void CloseFlyouts() { IsStartOpen = false; IsAllAppsOpen = false; SearchQuery = string.Empty; IsQuickSettingsOpen = false; }
+    internal event Action<bool>? LauncherItemsChanging;
+
     private void RefreshSearchResults()
     {
+        LauncherItemsChanging?.Invoke(false);
         FilteredApplications.Clear();
         foreach (var app in LauncherInteraction.Search(Applications, SearchQuery,
                      app => app.DisplayName, app => app.Id.Value, app => app.Description))
@@ -270,6 +273,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
             .ToArray();
         if (!PinnedApplications.SequenceEqual(pinned))
         {
+            LauncherItemsChanging?.Invoke(true);
             PinnedApplications = pinned;
             OnPropertyChanged(nameof(PinnedApplications));
             OnPropertyChanged(nameof(HasPinnedApplications));

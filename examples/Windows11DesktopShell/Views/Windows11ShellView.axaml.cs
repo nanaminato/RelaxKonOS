@@ -24,6 +24,21 @@ public partial class Windows11ShellView : UserControl
         PinnedTiles.ItemsPanel = AppTiles.ItemsPanel;
         PinnedTiles.ItemTemplate = AppTiles.ItemTemplate;
         LauncherInteraction.Attach(LauncherSearch, PinnedTiles, QuickActionsScroll, "start-tile");
+        Windows11ShellViewModel? launcher = null;
+        DataContextChanged += (_, _) =>
+        {
+            if (launcher is not null) launcher.LauncherItemsChanging -= RestoreSearchFocus;
+            launcher = DataContext as Windows11ShellViewModel;
+            if (launcher is not null) launcher.LauncherItemsChanging += RestoreSearchFocus;
+        };
+
+        void RestoreSearchFocus(bool pinned)
+        {
+            var items = pinned ? PinnedTiles : AppTiles;
+            if (items.IsKeyboardFocusWithin && LauncherSearch.IsEffectivelyVisible)
+                LauncherSearch.Focus(NavigationMethod.Directional);
+        }
+
         LauncherSearch.KeyDown += (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None) return;

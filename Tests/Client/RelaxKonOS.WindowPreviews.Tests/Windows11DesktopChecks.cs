@@ -188,6 +188,14 @@ internal static class Windows11DesktopChecks
         }
         search.Text = "TERMINAL";
         Check(vm.FilteredApplications.SequenceEqual(new[] { terminal }), "search matches application IDs without case sensitivity.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(view.FindControl<ItemsControl>("AppTiles")!.IsKeyboardFocusWithin, "The matching result receives focus.");
+        var searchCatalog = state.Desktop!.Applications;
+        state.PublishDesktop(state.Desktop! with { Applications = [] });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(search.IsFocused && search.Text == "TERMINAL" && vm.IsSearchEmpty,
+            "Removing a focused search result keeps the query ready for editing.");
+        state.PublishDesktop(state.Desktop! with { Applications = searchCatalog });
         search.Text = "missing";
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
         Check(view.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == vm.NoMatchingApps && text.IsEffectivelyVisible),
@@ -216,11 +224,10 @@ internal static class Windows11DesktopChecks
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin] });
         Dispatcher.UIThread.RunJobs();
         Check(pinTile.IsFocused, "Unrelated taskbar changes preserve keyboard focus on a pin.");
-        Move(Key.Up, PhysicalKey.ArrowUp);
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin with { IsPinned = false }] });
         Dispatcher.UIThread.RunJobs();
         Check(search.IsFocused && !pins.IsVisible && vm.StartSectionTitle == vm.QuickActions,
-            "Removing the last visible pin restores quick actions.");
+            "Removing the focused last pin restores search focus and quick actions.");
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [] });
         var pinnedOverview = view.FindControl<Button>("StartTaskView")!;
         host.UpdateLayout();
