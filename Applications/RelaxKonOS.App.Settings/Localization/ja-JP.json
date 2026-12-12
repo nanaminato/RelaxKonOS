@@ -323,6 +323,8 @@
         "settings.network.cannot_test": "未接続のためテストできません。",
         "settings.network.testing": "テストしています…",
         "settings.network.test_failed": "失敗: {0}",
+        "settings.outbound_proxy.discard": "未保存のプロキシ設定を破棄して更新しますか？",
+        "settings.outbound_proxy.https_address": "HTTPS プロキシのアドレス",
         "settings.outbound_proxy.title": "送信プロキシ",
         "settings.outbound_proxy.description": "この設定はサーバーに保存され、すべてのユーザーで共有されます。選択した組み込み機能だけに適用され、Windows または Linux のシステム プロキシは変更しません。",
         "settings.outbound_proxy.enable": "送信プロキシを使用する",

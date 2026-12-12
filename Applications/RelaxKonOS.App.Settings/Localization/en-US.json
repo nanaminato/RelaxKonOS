@@ -323,6 +323,8 @@
         "settings.network.cannot_test": "Not connected; unable to test.",
         "settings.network.testing": "Testing…",
         "settings.network.test_failed": "Failed: {0}",
+        "settings.outbound_proxy.discard": "Refresh and discard unsaved proxy changes?",
+        "settings.outbound_proxy.https_address": "HTTPS proxy address",
         "settings.outbound_proxy.title": "Outbound proxy",
         "settings.outbound_proxy.description": "This server-wide setting is shared by all users. It affects only the selected built-in features and does not change the Windows or Linux system proxy.",
         "settings.outbound_proxy.enable": "Use an outbound proxy",

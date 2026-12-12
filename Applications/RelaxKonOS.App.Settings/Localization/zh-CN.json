@@ -323,6 +323,8 @@
         "settings.network.cannot_test": "尚未连接，无法进行测试。",
         "settings.network.testing": "正在测试…",
         "settings.network.test_failed": "失败：{0}",
+        "settings.outbound_proxy.discard": "刷新将放弃尚未保存的代理更改。继续吗？",
+        "settings.outbound_proxy.https_address": "HTTPS 代理地址",
         "settings.outbound_proxy.title": "出站代理",
         "settings.outbound_proxy.description": "此设置保存在服务器上并由所有用户共享。它只影响勾选的内置功能，不会更改 Windows 或 Linux 的系统代理。",
         "settings.outbound_proxy.enable": "使用出站代理",

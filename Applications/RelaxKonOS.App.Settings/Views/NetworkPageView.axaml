@@ -10,75 +10,77 @@
         <Border Classes="card" DataContext="{Binding OutboundProxy}">
             <StackPanel Spacing="12" x:DataType="contracts:IOutboundProxyEditor">
                 <StackPanel Spacing="3">
-                    <TextBlock Text="{loc:Loc settings.outbound_proxy.title}" Classes="title" />
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.outbound_proxy.title}" Classes="title" />
                     <TextBlock Text="{loc:Loc settings.outbound_proxy.description}" FontSize="12" Opacity="0.65" TextWrapping="Wrap" />
                 </StackPanel>
-                <CheckBox Content="{loc:Loc settings.outbound_proxy.enable}" IsChecked="{Binding IsEnabled}" />
+                <StackPanel IsEnabled="{Binding CanEdit}" Spacing="10">
+                <CheckBox AutomationProperties.Name="{loc:Loc settings.outbound_proxy.enable}" IsChecked="{Binding IsEnabled}"><TextBlock Text="{loc:Loc settings.outbound_proxy.enable}" TextWrapping="Wrap" /></CheckBox>
                 <StackPanel Spacing="10" IsEnabled="{Binding IsEnabled}">
                     <StackPanel Spacing="4">
-                        <TextBlock Text="{loc:Loc settings.outbound_proxy.source}" FontSize="12" Opacity="0.7" />
-                        <RadioButton GroupName="OutboundProxySource" Content="{loc:Loc settings.outbound_proxy.source.manual}" IsChecked="{Binding UseCustomProxy}" />
-                        <RadioButton GroupName="OutboundProxySource" Content="{loc:Loc settings.outbound_proxy.source.mihomo}" IsChecked="{Binding UseManagedProxy}" />
+                        <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.outbound_proxy.source}" FontSize="12" Opacity="0.7" />
+                        <RadioButton GroupName="OutboundProxySource" AutomationProperties.Name="{loc:Loc settings.outbound_proxy.source.manual}" IsChecked="{Binding UseCustomProxy}"><TextBlock Text="{loc:Loc settings.outbound_proxy.source.manual}" TextWrapping="Wrap" /></RadioButton>
+                        <RadioButton GroupName="OutboundProxySource" AutomationProperties.Name="{loc:Loc settings.outbound_proxy.source.mihomo}" IsChecked="{Binding UseManagedProxy}"><TextBlock Text="{loc:Loc settings.outbound_proxy.source.mihomo}" TextWrapping="Wrap" /></RadioButton>
                     </StackPanel>
                     <StackPanel Spacing="4" IsVisible="{Binding UseCustomProxy}">
-                        <TextBlock Text="{loc:Loc settings.outbound_proxy.address}" FontSize="12" Opacity="0.7" />
-                        <TextBox Text="{Binding HttpProxy}" PlaceholderText="http://127.0.0.1:7890" />
+                        <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.outbound_proxy.address}" FontSize="12" Opacity="0.7" />
+                        <TextBox AutomationProperties.Name="{loc:Loc settings.outbound_proxy.address}" Text="{Binding HttpProxy, Mode=TwoWay}" PlaceholderText="http://127.0.0.1:7890" />
                         <TextBlock Text="{loc:Loc settings.outbound_proxy.https_hint}" FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
-                        <TextBox Text="{Binding HttpsProxy}" PlaceholderText="{loc:Loc settings.outbound_proxy.https_placeholder}" />
+                        <TextBox AutomationProperties.Name="{loc:Loc settings.outbound_proxy.https_address}" Text="{Binding HttpsProxy, Mode=TwoWay}" PlaceholderText="{loc:Loc settings.outbound_proxy.https_placeholder}" />
                     </StackPanel>
                     <StackPanel Spacing="4" IsVisible="{Binding UseManagedProxy}">
-                        <TextBlock Text="{Binding ManagedProxyEndpoint}" />
+                        <TextBlock Text="{Binding ManagedProxyEndpoint}" TextWrapping="Wrap" />
                         <TextBlock Text="{loc:Loc settings.outbound_proxy.mihomo_unavailable}" Foreground="{DynamicResource DangerBrush}" FontSize="11" IsVisible="{Binding !IsManagedProxyAvailable}" TextWrapping="Wrap" />
                     </StackPanel>
                     <StackPanel Spacing="4">
-                        <TextBlock Text="{loc:Loc settings.outbound_proxy.bypass}" FontSize="12" Opacity="0.7" />
-                        <TextBox Text="{Binding NoProxy}" PlaceholderText="localhost;127.0.0.1;*.local" />
+                        <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.outbound_proxy.bypass}" FontSize="12" Opacity="0.7" />
+                        <TextBox AutomationProperties.Name="{loc:Loc settings.outbound_proxy.bypass}" Text="{Binding NoProxy, Mode=TwoWay}" PlaceholderText="localhost;127.0.0.1;*.local" />
                     </StackPanel>
-                    <TextBlock Text="{loc:Loc settings.outbound_proxy.apply_to}" FontSize="12" Opacity="0.7" />
-                    <CheckBox Content="{loc:Loc settings.outbound_proxy.docker_engine}" IsChecked="{Binding ApplyToEngine}" />
-                    <CheckBox Content="{loc:Loc settings.outbound_proxy.docker_builds}" IsChecked="{Binding ApplyToBuild}" />
-                    <CheckBox Content="{loc:Loc settings.outbound_proxy.image_tags}" IsChecked="{Binding ApplyToImageTags}" />
-                    <CheckBox Content="{loc:Loc settings.outbound_proxy.runtime_downloads}" IsChecked="{Binding ApplyToRuntimeDownloads}" />
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.outbound_proxy.apply_to}" FontSize="12" Opacity="0.7" />
+                    <CheckBox AutomationProperties.Name="{loc:Loc settings.outbound_proxy.docker_engine}" IsChecked="{Binding ApplyToEngine}"><TextBlock Text="{loc:Loc settings.outbound_proxy.docker_engine}" TextWrapping="Wrap" /></CheckBox>
+                    <CheckBox AutomationProperties.Name="{loc:Loc settings.outbound_proxy.docker_builds}" IsChecked="{Binding ApplyToBuild}"><TextBlock Text="{loc:Loc settings.outbound_proxy.docker_builds}" TextWrapping="Wrap" /></CheckBox>
+                    <CheckBox AutomationProperties.Name="{loc:Loc settings.outbound_proxy.image_tags}" IsChecked="{Binding ApplyToImageTags}"><TextBlock Text="{loc:Loc settings.outbound_proxy.image_tags}" TextWrapping="Wrap" /></CheckBox>
+                    <CheckBox AutomationProperties.Name="{loc:Loc settings.outbound_proxy.runtime_downloads}" IsChecked="{Binding ApplyToRuntimeDownloads}"><TextBlock Text="{loc:Loc settings.outbound_proxy.runtime_downloads}" TextWrapping="Wrap" /></CheckBox>
+                </StackPanel>
                 </StackPanel>
                 <TextBlock Text="{loc:Loc settings.outbound_proxy.docker_restart}" Foreground="{DynamicResource WarningBrush}" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding RestartsDocker}" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="{loc:Loc common.save}" Command="{Binding SaveCommand}" IsEnabled="{Binding !IsSaving}" />
-                    <Button Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsLoading}" />
+                    <Button Content="{loc:Loc common.save}" Command="{Binding SaveCommand}" />
+                    <Button Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" />
                 </StackPanel>
-                <TextBlock Text="{Binding StatusText}" FontSize="12" Opacity="0.75" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding ProblemText}" FontSize="12" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" />
+                <TextBlock AutomationProperties.LiveSetting="Polite" x:Name="ProxyStatus" IsVisible="{Binding !!StatusText}" Text="{Binding StatusText}" FontSize="12" Opacity="0.75" TextWrapping="Wrap" />
+                <TextBlock AutomationProperties.LiveSetting="Polite" IsVisible="{Binding !!ProblemText}" Text="{Binding ProblemText}" FontSize="12" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" />
             </StackPanel>
         </Border>
 
         <Border Classes="card">
             <StackPanel Spacing="12">
-                <TextBlock Text="{loc:Loc settings.connection_status}" Classes="title" />
-                <Grid ColumnDefinitions="140,*">
-                    <TextBlock Text="{loc:Loc settings.status}" Opacity="0.7" />
-                    <TextBlock Grid.Column="1" Text="{Binding ConnectionState}" />
+                <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.connection_status}" Classes="title" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.status}" Opacity="0.7" />
+                    <TextBlock TextWrapping="Wrap" Grid.Column="1" Text="{Binding ConnectionState}" />
                 </Grid>
-                <Grid ColumnDefinitions="140,*">
-                    <TextBlock Text="{loc:Loc settings.connection_address}" Opacity="0.7" />
-                    <TextBlock Grid.Column="1" Text="{Binding ServerUrl}" TextWrapping="Wrap" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.connection_address}" Opacity="0.7" />
+                    <SelectableTextBlock Grid.Column="1" Text="{Binding ServerUrl}" TextWrapping="Wrap" />
                 </Grid>
-                <Grid ColumnDefinitions="140,*">
-                    <TextBlock Text="{loc:Loc settings.user}" Opacity="0.7" />
-                    <TextBlock Grid.Column="1" Text="{Binding UserName}" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.user}" Opacity="0.7" />
+                    <SelectableTextBlock TextWrapping="Wrap" Grid.Column="1" Text="{Binding UserName}" />
                 </Grid>
-                <Grid ColumnDefinitions="140,*">
-                    <TextBlock Text="{loc:Loc settings.workspace}" Opacity="0.7" />
-                    <TextBlock Grid.Column="1" Text="{Binding WorkspaceName}" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.workspace}" Opacity="0.7" />
+                    <SelectableTextBlock TextWrapping="Wrap" Grid.Column="1" Text="{Binding WorkspaceName}" />
                 </Grid>
             </StackPanel>
         </Border>
 
         <Border Classes="card">
             <StackPanel Spacing="10">
-                <TextBlock Text="{loc:Loc settings.connection_test}" Classes="title" />
-                <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.connection_test}" Classes="title" />
+                <StackPanel Spacing="8">
                     <Button Content="{loc:Loc settings.test_connection}" Command="{Binding TestConnectionCommand}"
                            Classes="primary" Padding="16,8" />
-                    <TextBlock Text="{Binding LatencyText}" VerticalAlignment="Center" />
+                    <TextBlock TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Text="{Binding LatencyText}" VerticalAlignment="Center" />
                 </StackPanel>
                 <TextBlock Opacity="0.55" FontSize="12" TextWrapping="Wrap"
                            Text="{loc:Loc settings.connection_test.description}" />

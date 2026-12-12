@@ -103,7 +103,11 @@ internal sealed partial class NetworkOverviewEditor : ObservableObject, ISetting
         OnPropertyChanged(string.Empty);
     });
 
-    private void OnLanguageChanged(object? sender, SystemLanguageChangedEventArgs args) => OnPropertyChanged(string.Empty);
+    private void OnLanguageChanged(object? sender, SystemLanguageChangedEventArgs args)
+    {
+        OutboundProxy.RefreshLanguage();
+        OnPropertyChanged(string.Empty);
+    }
 
     public void Dispose()
     {

@@ -31,10 +31,10 @@ public interface IOutboundProxyEditor : INotifyPropertyChanged
     string ManagedProxyEndpoint { get; }
     bool IsManagedProxyAvailable { get; }
     bool RestartsDocker { get; }
-    bool IsSaving { get; }
-    bool IsLoading { get; }
-    object? StatusText { get; }
-    object? ProblemText { get; }
+    bool CanEdit { get; }
+    void RefreshLanguage();
+    string StatusText { get; }
+    string ProblemText { get; }
     ICommand SaveCommand { get; }
     ICommand RefreshCommand { get; }
 }

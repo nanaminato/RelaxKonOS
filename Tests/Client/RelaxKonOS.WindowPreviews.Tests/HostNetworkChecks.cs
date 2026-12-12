@@ -13,6 +13,9 @@ using RelaxKonOS.Client.Services.HostSettings;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Settings;
 using System.Reflection;
+using RelaxKonOS.Settings.Contracts;
+using RelaxKonOS.Client.Apps.Docker;
+using RelaxKonOS.Protocol.Docker;
 
 internal static class HostNetworkChecks
 {
@@ -45,6 +48,7 @@ internal static class HostNetworkChecks
         Check(vm.HasPendingConfirmation && vm.HasProblem && !vm.ApplyCommand.CanExecute(null), "Lost response retains operation without replay");
         vm.ConfirmCommand.ExecuteAsync(null).GetAwaiter().GetResult();
 
+        CheckOverview(vm, localization, settings);
         var opened = false;
         vm.RequestOpenAdapter = () => opened = true;
         vm.OpenAdapter(vm.Adapters[0]);
@@ -113,6 +117,113 @@ internal static class HostNetworkChecks
         finally { window.Close(); settings.Language = originalLanguage; }
         Console.WriteLine("PASS: Remote adapters, invalid input, authorization cancellation, confirmation, uncertain-write no replay and three-language network previews.");
     }
+    public class ProxyFixture : DispatchProxy
+    {
+        public int Writes;
+        public bool Fail;
+        private DockerProxySettingsDto _settings = new(false, DockerProxySource.Custom, "", "", "", true, true, false, false);
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name == "SaveProxyAsync")
+            {
+                Writes++;
+                if (Fail) throw new IOException("offline");
+                var request = (SaveDockerProxySettingsRequest)args![0]!;
+                _settings = _settings with { Enabled = request.Enabled, HttpProxy = request.HttpProxy ?? "" };
+            }
+            else if (method.Name != "GetProxyStatusAsync") throw new InvalidOperationException(method.Name);
+            return Task.FromResult(new DockerProxyStatusDto(_settings, [], "", "", "", "", false, "test"));
+        }
+    }
+
+    public class OverviewFixture : DispatchProxy
+    {
+        private event EventHandler? Changed;
+        public TaskCompletionSource<long?> Latency = new();
+        public void Switch() => Changed?.Invoke(this, EventArgs.Empty);
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            switch (method!.Name)
+            {
+                case "add_Changed": Changed += (EventHandler)args![0]!; return null;
+                case "remove_Changed": Changed -= (EventHandler)args![0]!; return null;
+                case "get_Snapshot": return new SettingsSessionSnapshot(SettingsConnectionState.Connected, "https://workspace.example",
+                    new string('u', 50), new string('w', 50), null, null, null, null, null, null);
+                case "MeasureConnectionLatencyAsync": return Latency.Task;
+                default: throw new InvalidOperationException(method.Name);
+            }
+        }
+    }
+
+    private static void CheckOverview(HostNetworkEditorViewModel vm, LocalizationService localization, ShellSettings settings)
+    {
+        var client = DispatchProxy.Create<IRemoteDockerClient, ProxyFixture>();
+        var fixture = (ProxyFixture)client;
+        var proxy = new DockerProxyViewModel(client);
+        Check(!proxy.CanEdit && !proxy.SaveCommand.CanExecute(null), "Proxy form allowed writes before load.");
+        proxy.LoadAsync().GetAwaiter().GetResult();
+        Check(proxy.CanEdit && !proxy.SaveCommand.CanExecute(null), "Unchanged proxy form offered save.");
+        proxy.IsEnabled = true;
+        proxy.HttpProxy = "http://proxy.example:8080";
+        proxy.RequestConfirmationAsync = _ => Task.FromResult(false);
+        proxy.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(proxy.IsEnabled && proxy.SaveCommand.CanExecute(null), "Cancelled refresh lost the draft.");
+        var confirm = new TaskCompletionSource<bool>();
+        proxy.RequestConfirmationAsync = _ => confirm.Task;
+        var attempt = proxy.SaveCommand.ExecuteAsync(null);
+        Check(!proxy.CanEdit && !proxy.SaveCommand.CanExecute(null) && !proxy.RefreshCommand.CanExecute(null),
+            "Proxy confirmation did not lock the draft.");
+        confirm.SetResult(false);
+        Dispatcher.UIThread.RunJobs();
+        Check(attempt.IsCompletedSuccessfully && fixture.Writes == 0 && proxy.CanEdit, "Cancellation submitted a proxy change.");
+        proxy.RequestConfirmationAsync = _ => Task.FromResult(true);
+        fixture.Fail = true;
+        proxy.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(proxy.StatusText.IsEmpty && !proxy.ProblemText.IsEmpty && proxy.SaveCommand.CanExecute(null),
+            "Proxy failure retained saving status or prevented retry.");
+        fixture.Fail = false;
+        proxy.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(fixture.Writes == 2 && !proxy.SaveCommand.CanExecute(null) && proxy.ProblemText.IsEmpty,
+            "Proxy retry did not commit the draft once.");
+        var session = DispatchProxy.Create<ISettingsSessionOverview, OverviewFixture>();
+        var source = (OverviewFixture)session;
+        using var overview = new SettingsPackagePresentation().CreateNetwork(session, localization, localization.Get, vm, proxy);
+        overview.TestConnectionCommand.Execute(null);
+        source.Switch();
+        Dispatcher.UIThread.RunJobs();
+        source.Latency.SetResult(123);
+        Dispatcher.UIThread.RunJobs();
+        Check(overview.LatencyText != "123 ms", "Previous session replaced the current latency.");
+        source.Latency = new();
+        overview.TestConnectionCommand.Execute(null);
+        source.Latency.SetResult(34);
+        Dispatcher.UIThread.RunJobs();
+        Check(overview.LatencyText == "34 ms", "New connection latency was not displayed.");
+        var view = new NetworkPageView { DataContext = overview };
+        var scroll = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        var window = new Window { Content = scroll, Width = 320, Height = 640 };
+        var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings");
+        Directory.CreateDirectory(output);
+        window.Show();
+        try
+        {
+            foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                settings.Language = culture;
+                Dispatcher.UIThread.RunJobs();
+                Check(view.FindControl<TextBlock>("ProxyStatus")!.Text == localization.Get("docker.proxy.status.saved", "missing"),
+                    $"Proxy save feedback did not update for {culture}.");
+                scroll.ScrollToEnd();
+                Dispatcher.UIThread.RunJobs();
+                Check(scroll.Extent.Width <= scroll.Viewport.Width + 1, "Connection details require horizontal scrolling.");
+                using var image = new RenderTargetBitmap(new PixelSize(320, 640));
+                image.Render(window);
+                image.Save(Path.Combine(output, $"connection-{culture}.png"), PngBitmapEncoderOptions.Default);
+            }
+        }
+        finally { window.Close(); }
+    }
+
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
     private sealed class NetworkService : IHostNetworkService
     {
