@@ -3,7 +3,7 @@
 <resources>
     <string name="diagnostics_capabilities">服务器上报的能力数量：%1$d</string>
     <string name="diagnostics_export">查看报告</string>
-    <string name="diagnostics_export_note">报告只包含服务器地址、能力名称、记录条数与自检结果，绝不包含密码、令牌或已保存的密文。</string>
+    <string name="diagnostics_export_note">分享前请核对服务器地址、工作区、功能、设备设置、记录数量和自检结果。报告不含密码、令牌或保存的密文。</string>
     <string name="diagnostics_export_title">脱敏报告</string>
     <string name="diagnostics_files_ok">文件根目录：可访问，%1$d 项</string>
     <string name="diagnostics_files_problem">文件根目录：被服务器拒绝</string>
@@ -19,5 +19,6 @@
     <string name="diagnostics_title">诊断</string>
     <string name="diagnostics_token_absent">访问令牌：无</string>
     <string name="diagnostics_token_held">访问令牌：仅存于内存</string>
-    <string name="diagnostics_vault_summary">已保存记录：%1$d 条服务器密码，%2$d 条管理员密码。</string>
+    <string name="diagnostics_saved_records">本机保存的记录</string>
+    <string name="diagnostics_vault_summary">服务器密码 %1$d 条 · 管理员密码 %2$d 条</string>
 </resources>

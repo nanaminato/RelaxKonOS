@@ -3,7 +3,7 @@
 <resources>
     <string name="diagnostics_capabilities">Capabilities reported by the server: %1$d</string>
     <string name="diagnostics_export">Show report</string>
-    <string name="diagnostics_export_note">The report contains server addresses, capability names, record counts and the self-check result. It never contains a password, a token or stored ciphertext.</string>
+    <string name="diagnostics_export_note">Review before sharing. The report includes server and workspace details, capabilities, device settings, record counts and check results. It excludes passwords, tokens and stored ciphertext.</string>
     <string name="diagnostics_export_title">Redacted report</string>
     <string name="diagnostics_files_ok">File roots: reachable, %1$d entries</string>
     <string name="diagnostics_files_problem">File roots: refused by the server</string>
@@ -20,5 +20,6 @@
     <string name="diagnostics_title">Diagnostics</string>
     <string name="diagnostics_token_absent">Access token: none</string>
     <string name="diagnostics_token_held">Access token: held in memory</string>
-    <string name="diagnostics_vault_summary">Stored records: %1$d server password(s) and %2$d administrator password(s).</string>
+    <string name="diagnostics_saved_records">Saved on this device</string>
+    <string name="diagnostics_vault_summary">Server passwords: %1$d · Administrator passwords: %2$d</string>
 </resources>

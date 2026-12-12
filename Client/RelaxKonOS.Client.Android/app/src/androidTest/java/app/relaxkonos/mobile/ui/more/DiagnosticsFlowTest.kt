@@ -80,6 +80,12 @@ class DiagnosticsFlowTest {
         rule.runOnIdle { assertNull(model.export); assertEquals(1, reads) }
         rule.onNodeWithText(context.getString(R.string.diagnostics_files_ok, 3)).performScrollTo().assertIsDisplayed()
     }
+    @Test fun reportDisclosureAndSavedCountsRemainReachableAtLargeFont() {
+        show()
+        rule.onNodeWithText(text(R.string.diagnostics_export_note)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.diagnostics_vault_summary, 1, 2)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.diagnostics_run)).performScrollTo().assertIsEnabled()
+    }
     @Test fun busyCheckShowsLoadingAndDisablesRunAndExport() {
         val reply = CompletableDeferred<ApiResult<Int>>()
         check = { reply.await() }; show(); runCheck()

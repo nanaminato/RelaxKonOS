@@ -3,7 +3,7 @@
 <resources>
     <string name="diagnostics_capabilities">サーバーが報告した機能数: %1$d</string>
     <string name="diagnostics_export">レポートを表示</string>
-    <string name="diagnostics_export_note">レポートに含まれるのはサーバーアドレス、機能名、レコード件数、セルフチェックの結果だけです。パスワード、トークン、保存された暗号文は決して含まれません。</string>
+    <string name="diagnostics_export_note">共有前にサーバーのアドレス、ワークスペース、機能、端末設定、記録件数、診断結果を確認してください。パスワード、トークン、保存済みの暗号文は含まれません。</string>
     <string name="diagnostics_export_title">秘匿化レポート</string>
     <string name="diagnostics_files_ok">ファイルルート: 到達可能、%1$d 件</string>
     <string name="diagnostics_files_problem">ファイルルート: サーバーに拒否されました</string>
@@ -19,5 +19,6 @@
     <string name="diagnostics_title">診断</string>
     <string name="diagnostics_token_absent">アクセストークン: なし</string>
     <string name="diagnostics_token_held">アクセストークン: メモリ上のみ</string>
-    <string name="diagnostics_vault_summary">保存されたレコード: サーバーパスワード %1$d 件、管理者パスワード %2$d 件。</string>
+    <string name="diagnostics_saved_records">この端末に保存した記録</string>
+    <string name="diagnostics_vault_summary">サーバーパスワード %1$d 件 · 管理者パスワード %2$d 件</string>
 </resources>

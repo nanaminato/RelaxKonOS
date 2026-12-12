@@ -22,8 +22,10 @@ internal data class DiagnosticsDeviceFacts(val clientVersion: String, val connec
 internal class DiagnosticsController(private val session: AuthSession, private val system: SystemRepository,
     private val readFiles: suspend (SessionState.Active) -> ApiResult<Int>, private val deviceFacts: () -> DiagnosticsDeviceFacts,
     private val localized: (Int, Array<out Any>) -> String, private val scope: CoroutineScope) {
-    val connectionCredentialCount get() = deviceFacts().connectionRecords
-    val elevationCredentialCount get() = deviceFacts().elevationRecords
+    val vaultSummary: String get() {
+        val facts = deviceFacts()
+        return localized(R.string.diagnostics_vault_summary, arrayOf(facts.connectionRecords, facts.elevationRecords))
+    }
     private data class CheckLine(val resource: Int, val arguments: Array<out Any>)
     private var checks by mutableStateOf<List<CheckLine>>(emptyList())
     val lines: List<String> get() = checks.map { localized(it.resource, it.arguments) }

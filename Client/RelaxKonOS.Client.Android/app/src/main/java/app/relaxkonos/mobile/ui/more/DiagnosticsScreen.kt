@@ -2,12 +2,14 @@ package app.relaxkonos.mobile.ui.more
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -18,7 +20,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.ui.common.EmptyHint
 import app.relaxkonos.mobile.ui.common.ScreenHeader
-import app.relaxkonos.mobile.ui.common.SectionCard
+import app.relaxkonos.mobile.ui.common.SectionGroup
+import app.relaxkonos.mobile.ui.common.SectionLabel
 import app.relaxkonos.mobile.ui.theme.Spacing
 
 /**
@@ -54,39 +57,46 @@ internal fun DiagnosticsContent(
             onBack = onBack,
         )
 
-        SectionCard(
-            title = stringResource(R.string.diagnostics_self_check),
-            trailing = {
-                Button(onClick = { viewModel.run() }, enabled = !viewModel.running) {
+        Column {
+            SectionLabel(stringResource(R.string.diagnostics_self_check))
+            SectionGroup {
+                Button(onClick = viewModel::run, enabled = !viewModel.running, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.diagnostics_run))
                 }
-            },
-        ) {
-            if (viewModel.lines.isEmpty()) {
-                EmptyHint(stringResource(if (viewModel.running) R.string.common_loading else R.string.diagnostics_not_run))
-            } else {
-                viewModel.lines.forEach { line ->
-                    Text(line, style = MaterialTheme.typography.bodyMedium)
+                val lines = viewModel.lines
+                when {
+                    viewModel.running -> {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        EmptyHint(stringResource(R.string.common_loading))
+                    }
+                    lines.isEmpty() -> EmptyHint(stringResource(R.string.diagnostics_not_run))
+                    else -> lines.forEach { line ->
+                        Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(Spacing.xs))
+                    }
                 }
             }
         }
 
-        SectionCard(stringResource(R.string.diagnostics_export_title)) {
-            Text(
-                stringResource(R.string.diagnostics_export_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Button(onClick = { viewModel.buildExport() }, enabled = !viewModel.running) {
-                Text(stringResource(R.string.diagnostics_export))
+        Column {
+            SectionLabel(stringResource(R.string.diagnostics_export_title))
+            SectionGroup {
+                Text(
+                    stringResource(R.string.diagnostics_export_note),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(Spacing.xs),
+                )
+                TextButton(onClick = viewModel::buildExport, enabled = !viewModel.running) {
+                    Text(stringResource(R.string.diagnostics_export))
+                }
             }
         }
 
-        SectionCard(stringResource(R.string.account_security_device_title)) {
-            Text(
-                stringResource(R.string.diagnostics_vault_summary, viewModel.connectionCredentialCount, viewModel.elevationCredentialCount),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+        Column {
+            SectionLabel(stringResource(R.string.diagnostics_saved_records))
+            SectionGroup {
+                Text(viewModel.vaultSummary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(Spacing.xs))
+            }
         }
     }
 
