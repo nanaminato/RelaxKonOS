@@ -46,13 +46,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
-        search.TextChanged += (_, _) => scroller.Offset = default;
+        LauncherInteraction.PreserveSearchPosition(launcher, search, scroller, () => scroller);
         LauncherInteraction.Attach(search, items, scroller, "launcher-app");
-        launcher.PropertyChanged += (_, change) =>
-        {
-            if (change.Property == Visual.IsVisibleProperty && launcher.IsVisible)
-                scroller.Offset = default;
-        };
 
         var message = new TextBlock
         {

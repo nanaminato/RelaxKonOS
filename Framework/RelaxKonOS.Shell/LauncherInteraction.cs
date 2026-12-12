@@ -97,6 +97,47 @@ public static class LauncherInteraction
         }, RoutingStrategies.Tunnel);
     }
 
+    /// <summary>Keep the pre-search position only while this launcher is open.</summary>
+    public static void PreserveSearchPosition(Control launcher, TextBox search, ScrollViewer results,
+        Func<ScrollViewer> currentPage)
+    {
+        (ScrollViewer Page, Vector Offset)? saved = null;
+        launcher.PropertyChanged += (_, change) =>
+        {
+            if (change.Property != Visual.IsVisibleProperty) return;
+            launcher.LayoutUpdated -= Restore;
+            saved = null;
+            if (launcher.IsVisible) results.Offset = default;
+        };
+        search.TextChanging += (_, _) =>
+        {
+            launcher.LayoutUpdated -= Restore;
+            if (!launcher.IsVisible) return;
+            if (!string.IsNullOrWhiteSpace(search.Text))
+            {
+                if (saved is null)
+                {
+                    var page = currentPage();
+                    saved = (page, page.Offset);
+                }
+                results.Offset = default;
+            }
+            else if (saved.HasValue)
+            {
+                // The unfiltered list needs its full extent before the old offset can be applied.
+                launcher.LayoutUpdated += Restore;
+            }
+        };
+
+        void Restore(object? sender, EventArgs args)
+        {
+            launcher.LayoutUpdated -= Restore;
+            if (saved is { } position && position.Page.IsEffectivelyVisible)
+                position.Page.Offset = position.Offset;
+            saved = null;
+        }
+    }
+
     /// <summary>Attach once when creating the launcher's search box and scrollable result list.</summary>
     public static void Attach(TextBox search, Control items, ScrollViewer scroller, string tileClass)
     {

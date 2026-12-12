@@ -682,6 +682,35 @@ internal static class ApplicationReadinessShellChecks
                 Move(Key.Down, PhysicalKey.ArrowDown);
                 Move(Key.End, PhysicalKey.End);
                 Check(listScroll.Offset.Y > 0, kind + " End scrolls the catalog.");
+                LauncherShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+                var catalogPosition = listScroll.Offset.Y;
+                Check(catalogPosition > 0 && search.IsFocused, kind + " starts a search from a scrolled catalog.");
+                search.Text = "no-match-in-catalog";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(vm.HasNoSearchMatches && listScroll.Offset.Y == 0, kind + " resets the filtered viewport.");
+                search.Text = "relaxkonos.proxy-server";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+                Check(search.IsFocused && search.Text == "" && Math.Abs(listScroll.Offset.Y - catalogPosition) < 1,
+                    kind + " restores the catalog position after refining and clearing search.");
+                search.Text = "relaxkonos.proxy-server";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var clearQueryPoint = clear.TranslatePoint(new Point(clear.Bounds.Width / 2, clear.Bounds.Height / 2), host)!.Value;
+                host.MouseDown(clearQueryPoint, MouseButton.Left);
+                host.MouseUp(clearQueryPoint, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(search.IsFocused && !clear.IsVisible && Math.Abs(listScroll.Offset.Y - catalogPosition) < 1,
+                    kind + " clearing by pointer restores the same catalog position.");
+                search.Text = "relaxkonos.proxy-server";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Move(Key.Escape, PhysicalKey.Escape);
+                opener.Command!.Execute(null);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(search.IsFocused && string.IsNullOrEmpty(search.Text) && listScroll.Offset.Y == 0,
+                    kind + " reopening after dismissing search starts at the top.");
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                Move(Key.End, PhysicalKey.End);
+                Check(listScroll.Offset.Y > 0, kind + " the reopened catalog can scroll again.");
                 Move(Key.Escape, PhysicalKey.Escape);
                 opener.Command!.Execute(null);
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
