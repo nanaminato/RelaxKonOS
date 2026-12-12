@@ -58,7 +58,23 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         message.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.launcher.no_matching_apps"));
         ThemeResources.Bind(message, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         message.Bind(Visual.IsVisibleProperty, new Binding(nameof(DesktopShellViewModel.HasNoSearchMatches)));
-        return new Grid { Children = { scroller, message } };
+        var reason = new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        reason.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.launcher.filtered_apps"));
+        ThemeResources.Bind(reason, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        var configure = new Button { Name = "ConfigureLauncherFilter", HorizontalAlignment = HorizontalAlignment.Center };
+        configure.Bind(ContentControl.ContentProperty, LocExtension.CreateBinding("shell.desktop_display.configure_ellipsis"));
+        configure.Bind(Button.CommandProperty, new Binding(nameof(DesktopShellViewModel.OpenDesktopDisplaySettingsCommand)));
+        configure.Click += (_, _) =>
+        {
+            if (configure.DataContext is DesktopShellViewModel vm) vm.CloseStartCommand.Execute(null);
+        };
+        var filtered = new ScrollViewer
+        {
+            Content = new StackPanel { Margin = new Thickness(12), Spacing = 8, Children = { reason, configure } },
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        filtered.Bind(Visual.IsVisibleProperty, new Binding(nameof(DesktopShellViewModel.HasFilteredMatches)));
+        return new Grid { Children = { scroller, message, filtered } };
     }
 
     protected static StackPanel TaskbarActivityMark(TaskbarGroupViewModel group, bool vertical = false)

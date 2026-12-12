@@ -66,6 +66,7 @@
         "shell.launcher.open_files": "打开文件",
         "shell.launcher.open_launchpad": "打开启动台",
         "shell.launcher.power": "电源",
+        "shell.launcher.filtered_apps": "匹配的应用尚未就绪，已被筛选隐藏。",
         "shell.launcher.no_matching_apps": "没有匹配的应用",
     "shell.launcher.pinned": "已固定",
     "shell.launcher.all_apps": "全部应用",

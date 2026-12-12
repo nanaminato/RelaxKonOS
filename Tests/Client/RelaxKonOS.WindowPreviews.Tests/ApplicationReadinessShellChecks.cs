@@ -87,9 +87,11 @@ internal static class ApplicationReadinessShellChecks
             Check(applications.IsRegistered(appId) && vm.TaskbarGroups.Any(group => group.AppId == appId),
                 "Readiness filtering neither unregisters the application nor removes pinned launch paths");
             vm.StartSearchQuery = "proxy";
-            Check(!vm.StartSearchResults.Any(app => app.Id == appId), "Application search follows readiness filtering");
+            Check(vm.HasFilteredMatches && !vm.StartSearchResults.Any(app => app.Id == appId),
+                "Application search explains a readiness-filtered match");
             availability.Set(ComponentAvailabilityKind.Installed); Dispatcher.UIThread.RunJobs();
-            Check(vm.StartApps.Any(app => app.Id == appId), "An installed component returns to the ready list");
+            Check(!vm.HasFilteredMatches && vm.StartSearchQuery == "proxy" && vm.StartSearchResults.Any(app => app.Id == appId),
+                "An installed component replaces the filter notice without changing the search");
             Check(vm.StartApps.Any(app => app.Id.Value == packageId),
                 "A satisfied manifest dependency returns the external package to the ready list");
             availability.Set(ComponentAvailabilityKind.NotRequired); Dispatcher.UIThread.RunJobs();
@@ -396,6 +398,24 @@ internal static class ApplicationReadinessShellChecks
                 Move(Key.Up, PhysicalKey.ArrowUp);
                 Check(search.IsFocused, kind + " Up from the top row returns to search.");
                 CheckCycle(results);
+                settings.OnlyReadyApplications = true;
+                Dispatcher.UIThread.RunJobs();
+                search.Text = "relaxkonos.proxy-server";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var configure = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ConfigureLauncherFilter");
+                Check(configure.IsEffectivelyVisible && !vm.HasNoSearchMatches && vm.StartSearchResults.Count == 0,
+                    kind + " distinguishes filtered applications from unmatched searches.");
+                var requests = 0;
+                vm.RequestOpenDesktopDisplaySettingsAsync = () => { requests++; return Task.CompletedTask; };
+                configure.Focus();
+                Move(Key.Enter, PhysicalKey.Enter);
+                Check(requests == 1 && !vm.IsStartOpen && settings.OnlyReadyApplications,
+                    kind + " opens display settings without changing the readiness filter.");
+                vm.RequestOpenDesktopDisplaySettingsAsync = null;
+                settings.OnlyReadyApplications = false;
+                opener.Focus();
+                opener.Command!.Execute(null);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 search.Text = "missing";
                 Move(Key.Escape, PhysicalKey.Escape);
                 Check(!vm.IsStartOpen && opener.IsFocused, kind + " Escape returns focus to the original launcher button.");

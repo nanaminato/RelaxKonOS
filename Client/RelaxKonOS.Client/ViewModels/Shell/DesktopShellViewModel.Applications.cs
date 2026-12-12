@@ -131,7 +131,8 @@ public partial class DesktopShellViewModel
 
     partial void OnStartSearchQueryChanged(string value) => RefreshStartSearchResults();
 
-    public bool HasNoSearchMatches => !string.IsNullOrWhiteSpace(StartSearchQuery) && StartSearchResults.Count == 0;
+    public bool HasFilteredMatches { get; private set; }
+    public bool HasNoSearchMatches => !HasFilteredMatches && !string.IsNullOrWhiteSpace(StartSearchQuery) && StartSearchResults.Count == 0;
 
     private IReadOnlyList<AppEntryViewModel> _launcherPins = [];
     private bool _showPinnedApps;
@@ -169,6 +170,11 @@ public partial class DesktopShellViewModel
             foreach (var entry in entries)
                 StartSearchResults.Add(entry);
         }
+        HasFilteredMatches = IsWorkspaceDesktop && _settings.OnlyReadyApplications && entries.Length == 0
+            && !string.IsNullOrWhiteSpace(StartSearchQuery)
+            && LauncherInteraction.Search(_allApplications.Where(app => !ShouldShowApplication(app)), StartSearchQuery,
+                app => app.DisplayName, app => app.Id.Value, app => app.Description).Any();
+        OnPropertyChanged(nameof(HasFilteredMatches));
         OnPropertyChanged(nameof(HasNoSearchMatches));
     }
 

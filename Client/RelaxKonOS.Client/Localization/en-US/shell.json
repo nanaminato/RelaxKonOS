@@ -66,6 +66,7 @@
         "shell.launcher.open_files": "Open Files",
         "shell.launcher.open_launchpad": "Open Launchpad",
         "shell.launcher.power": "Power",
+        "shell.launcher.filtered_apps": "The ready-only filter hides matching apps.",
         "shell.launcher.no_matching_apps": "No matching applications",
     "shell.launcher.pinned": "Pinned",
     "shell.launcher.all_apps": "All apps",
