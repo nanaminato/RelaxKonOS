@@ -42,6 +42,15 @@ internal static class ApplicationReadinessShellChecks
         var appId = new AppId("relaxkonos.proxy-server");
         try
         {
+            var originalTime = vm.Clock;
+            var originalDate = vm.DateText;
+            var catalog = adapter.Current.Applications;
+            vm.Clock = "23:59";
+            vm.DateText = "2032/01/02";
+            Check(state.Desktop is { Clock: "23:59", DateText: "2032/01/02" }
+                && ReferenceEquals(catalog, state.Desktop.Applications), "Host clock updates preserve the projected app catalog.");
+            vm.Clock = originalTime;
+            vm.DateText = originalDate;
             settings.ShowBuiltInApps = true; settings.VisibleAppIds = []; settings.OnlyReadyApplications = false;
             vm.PopulateDesktop(); Dispatcher.UIThread.RunJobs();
             vm.OpenTerminalCommand.Execute(null);

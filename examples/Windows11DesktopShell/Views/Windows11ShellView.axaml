@@ -152,9 +152,9 @@
                     <Button x:Name="QuickSettingsButton" Classes="taskbar" Click="OpenPanel_OnClick" ToolTip.Tip="{Binding QuickSettings}" AutomationProperties.Name="{Binding QuickSettings}">
                         <Path Data="{StaticResource IconSettings}" Fill="{DynamicResource TextPrimaryBrush}" Width="20" Height="20" Stretch="Uniform" />
                     </Button>
-                    <StackPanel VerticalAlignment="Center" Margin="8,0">
-                        <TextBlock Classes="primary" Text="{Binding Clock}" FontSize="12" HorizontalAlignment="Right" />
-                        <TextBlock Classes="primary" Text="{Binding Date}" FontSize="12" HorizontalAlignment="Right" />
+                    <StackPanel x:Name="TrayClock" Width="92" VerticalAlignment="Center" Margin="8,0">
+                        <TextBlock x:Name="TrayTime" Classes="primary" Text="{Binding Clock}" FontSize="12" HorizontalAlignment="Right" />
+                        <TextBlock x:Name="TrayDate" Classes="primary" Text="{Binding Date}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Date}" FontSize="12" HorizontalAlignment="Right" />
                     </StackPanel>
                     <Button Width="7" Padding="0" Background="Transparent" BorderBrush="{DynamicResource BorderSubtleBrush}"
                             BorderThickness="1,0,0,0" Command="{Binding ShowDesktopCommand}" ToolTip.Tip="{Binding ShowDesktop}" />

@@ -34,7 +34,6 @@ public sealed class Windows11Shell(ShellDescriptor descriptor) : IDesktopShell
     {
         cancellationToken.ThrowIfCancellationRequested();
         TrackTopLevelActivation();
-        _viewModel?.Activate();
         ReportWorkArea();
         return Task.CompletedTask;
     }

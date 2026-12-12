@@ -67,7 +67,6 @@ internal static class Windows11DesktopChecks
         using var localizer = new ShellLocalizer(language);
         using var vm = new Windows11ShellViewModel(new ShellPresentationContext(state, actions, overlays, new SelectionSurfaces(), language), localizer);
         activeModel = vm;
-        vm.Activate();
         var view = new Windows11ShellView { DataContext = vm };
         var host = new Window { Width = 1000, Height = 700, Content = view };
         host.Show(); host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
@@ -313,10 +312,15 @@ internal static class Windows11DesktopChecks
         host.Width = 400;
         var taskbarItems = Enumerable.Range(0, 18).Select(index => new ShellTaskbarEntry(
             new($"test.item{index}"), $"Item {index}", "I", null, true, 0, false, false)).ToArray();
-        state.PublishDesktop(state.Desktop! with { TaskbarEntries = taskbarItems });
+        const string longDate = "Wednesday, September 30, 2026";
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = taskbarItems, Clock = "11:59 PM", DateText = longDate });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var strip = view.FindControl<ScrollViewer>("TaskbarApplicationScroller")!;
         var tray = view.FindControl<StackPanel>("SystemTray")!;
+        var date = view.FindControl<TextBlock>("TrayDate")!;
+        var time = view.FindControl<TextBlock>("TrayTime")!;
+        Check(time.Text == "11:59 PM" && date.Text == longDate && date.Bounds.Width <= 72
+            && Equals(ToolTip.GetTip(date), longDate), "The compact tray uses host time and keeps the full custom date accessible.");
         var wheelPoint = strip.TranslatePoint(new Point(20, 20), host)!.Value;
         Check(strip.Bounds.Width >= 46 && strip.TranslatePoint(new Point(strip.Bounds.Width, 0), host)!.Value.X <=
             tray.TranslatePoint(default, host)!.Value.X, "The crowded taskbar reserves space for quick settings.");
@@ -324,6 +328,12 @@ internal static class Windows11DesktopChecks
         host.MouseWheel(wheelPoint, new Vector(0, -1), RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
         Check(strip.Offset.X > 0, "A vertical wheel scrolls horizontal taskbar groups.");
+        var beforeTick = strip.Offset.X;
+        state.PublishDesktop(state.Desktop! with { Clock = "—:—", DateText = "—" });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(time.Text == "—:—" && date.Text == "—" && strip.Offset.X == beforeTick
+            && strip.TranslatePoint(new Point(20, 20), host)!.Value == wheelPoint,
+            "Unavailable server time clears both labels without resetting taskbar position.");
         host.MouseWheel(wheelPoint, new Vector(0, 1), RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
         Check(strip.Offset.X == 0, "Reverse scrolling returns to the first application.");

@@ -41,6 +41,7 @@ public partial class Windows11ShellView : UserControl
         SystemTray.SizeChanged += (_, _) => AlignTaskbar();
         SizeChanged += (_, e) =>
         {
+            TrayClock.Width = Math.Clamp(e.NewSize.Width - 340, 72, 100);
             AlignTaskbar();
             QuickPanel.HorizontalAlignment = e.NewSize.Width < 364
                 ? Avalonia.Layout.HorizontalAlignment.Stretch : Avalonia.Layout.HorizontalAlignment.Right;

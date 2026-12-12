@@ -12,7 +12,6 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
 {
     private readonly ShellPresentationContext _context;
     private readonly ShellLocalizer _localizer;
-    private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _isStartOpen;
     private bool _isAllAppsOpen;
     private string _searchQuery = string.Empty;
@@ -30,7 +29,6 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         _context = context;
         _localizer = localizer;
         _localizer.LanguageChanged += OnLanguageChanged;
-        _clockTimer.Tick += OnClockTick;
         ToggleStartCommand = new DelegateCommand(ToggleStart);
         ToggleAllAppsCommand = new DelegateCommand(ToggleAllApps);
         ToggleQuickSettingsCommand = new DelegateCommand(ToggleQuickSettings);
@@ -69,7 +67,6 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         ShowDesktopEntryPropertiesCommand = new DelegateCommand<ShellDesktopEntry>(entry => ExecuteDesktopEntryActionAsync(entry, DesktopEntryAction.Properties));
         _context.State.Changed += OnDesktopStateChanged;
         ReloadDesktopState();
-        UpdateClock();
     }
 
     public ObservableCollection<ShellApplicationEntry> Applications { get; } = new();
@@ -196,14 +193,8 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string ProjectFile => T("desktop.project_file", "Project notes.txt");
     public string RecycleBin => T("desktop.recycle_bin", "Recycle Bin");
 
-    public void Activate()
-    {
-        UpdateClock();
-        _clockTimer.Start();
-    }
     public void Deactivate()
     {
-        _clockTimer.Stop();
         CloseFlyouts();
     }
 
@@ -211,8 +202,6 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _clockTimer.Stop();
-        _clockTimer.Tick -= OnClockTick;
         _localizer.LanguageChanged -= OnLanguageChanged;
         _context.State.Changed -= OnDesktopStateChanged;
         _localizer.Dispose();
@@ -258,8 +247,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsSearching));
         OnPropertyChanged(nameof(IsSearchEmpty));
     }
-    private void OnClockTick(object? sender, EventArgs args) => UpdateClock();
-    private void OnLanguageChanged(object? sender, EventArgs args) { UpdateClock(); NotifyAll(); }
+    private void OnLanguageChanged(object? sender, EventArgs args) => NotifyAll();
     private void OnDesktopStateChanged(object? sender, EventArgs args)
     {
         if (Dispatcher.UIThread.CheckAccess()) ReloadDesktopState();
@@ -268,6 +256,8 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     private void ReloadDesktopState()
     {
         var state = _context.State.Desktop;
+        Clock = state?.Clock ?? "—:—";
+        Date = state?.DateText ?? "—";
         if (ConnectionUser != state?.ConnectionUser)
         {
             ConnectionUser = state?.ConnectionUser;
@@ -366,12 +356,5 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     {
         if (desktopStyle is null) return;
         await _context.Actions.ActivateDesktopStyleAsync(desktopStyle.Id);
-    }
-    private void UpdateClock()
-    {
-        var now = DateTime.Now;
-        var culture = _localizer.GetCultureInfo();
-        Clock = now.ToString("t", culture);
-        Date = now.ToString("d", culture);
     }
 }

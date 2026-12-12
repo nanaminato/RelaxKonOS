@@ -438,6 +438,13 @@ internal sealed class DesktopShellStateAdapter : IDisposable
 
     private void OnWorkspacePropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (_disposed) return;
+        if (args.PropertyName is nameof(DesktopShellViewModel.Clock) or nameof(DesktopShellViewModel.DateText))
+        {
+            Current = Current with { Clock = _workspace.Clock, DateText = _workspace.DateText };
+            _state.PublishDesktop(Current);
+            return;
+        }
         if (args.PropertyName is nameof(DesktopShellViewModel.AreDesktopIconsVisible) or nameof(DesktopShellViewModel.ConnectionUser))
             Publish();
     }
@@ -496,7 +503,7 @@ internal sealed class DesktopShellStateAdapter : IDisposable
         return new ShellDesktopState(applications, entries, _workspace.AreDesktopIconsVisible, desktopStyles,
             _workspace.Settings.CurrentWallpaper, ThemeResources.Brush("DesktopItemLabelForegroundBrush"),
             _workspace.TaskbarGroups.Select(group => new ShellTaskbarEntry(group.AppId, group.DisplayName, group.IconGlyph, group.IconImage, group.IsPinned, group.WindowCount, group.IsActive, group.NeedsAttention)).ToArray(),
-            _workspace.ConnectionUserName);
+            _workspace.ConnectionUserName, _workspace.Clock, _workspace.DateText);
     }
 
     private static ShellApplicationAvailability? ToAvailability(AppEntryViewModel app) => app.HasAvailabilityBadge

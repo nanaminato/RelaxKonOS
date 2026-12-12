@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Avalonia.Threading;
 using RelaxKonOS.Shell;
@@ -33,12 +32,6 @@ public sealed class ShellLocalizer : IDisposable
         if (_languages.GetValueOrDefault(DefaultCulture)?.TryGetValue(key, out var english) == true
             && !string.IsNullOrWhiteSpace(english)) return english;
         return fallback;
-    }
-
-    public CultureInfo GetCultureInfo()
-    {
-        try { return CultureInfo.GetCultureInfo(_culture); }
-        catch (CultureNotFoundException) { return CultureInfo.GetCultureInfo(DefaultCulture); }
     }
 
     public void Dispose()

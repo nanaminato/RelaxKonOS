@@ -108,7 +108,9 @@ public sealed record ShellDesktopState(
     IBrush? Wallpaper = null,
     IBrush? DesktopItemLabelForeground = null,
     IReadOnlyList<ShellTaskbarEntry>? TaskbarEntries = null,
-    string? ConnectionUser = null);
+    string? ConnectionUser = null,
+    string Clock = "—:—",
+    string DateText = "—");
 
 public sealed record ShellTaskbarWindow(WindowId Id, string Title, bool IsActive);
 
