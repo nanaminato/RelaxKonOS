@@ -787,7 +787,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-154 [MainWindow](../../Client/RelaxKonOS.Client/Views/MainWindow.axaml) | ContentControl；入口：Minimize_OnClick、Maximize_OnClick、CloseWindow_OnClick | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 三枚标题栏记号、状态跟随与全屏顶部留白已修复并受控回归通过（D-014）；继续全屏/缩放/断线的原生验收 |
+| UI-154 [MainWindow](../../Client/RelaxKonOS.Client/Views/MainWindow.axaml) | 连接栏矢量图标、操作名称与拖动边界，全屏状态跟随，Esc 优先交给应用 | 窄窗口、状态与目标一致性 | 三套样式、800 宽边界、窗口状态、信息面板、四类断线 headless 回归通过，原生缩放与多屏待验 |
 
 ### Shell
 

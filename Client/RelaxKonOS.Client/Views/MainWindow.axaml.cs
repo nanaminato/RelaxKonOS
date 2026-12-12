@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
+using Avalonia.Automation;
+using Avalonia.VisualTree;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -58,6 +60,8 @@ public partial class MainWindow : Window
         _hideBarTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _hideBarTimer.Tick += (_, _) => HideConnectionBar();
         SizeChanged += (_, _) => ApplyConnectionBarOffset();
+        CaptionActions.SizeChanged += (_, _) => ApplyConnectionBarOffset();
+        ConnectionBar.SizeChanged += (_, _) => ApplyConnectionBarOffset();
         DataContextChanged += async (_, _) => await AttachShellAsync();
         Opened += async (_, _) => await AttachShellAsync();
         Closed += OnClosed;
@@ -65,7 +69,8 @@ public partial class MainWindow : Window
         // desktop-wide navigation, whereas application shortcuts are only meaningful inside the
         // active window.  The existing XAML KeyDown hook remains the bubbling fallback for the
         // host-only keys below.
-        Root.AddHandler(InputElement.KeyDownEvent, Root_OnKeyDown, RoutingStrategies.Tunnel);
+        HostSurface.AddHandler(InputElement.KeyDownEvent, PreviewSystemKey, RoutingStrategies.Tunnel);
+        HostSurface.AddHandler(InputElement.PointerPressedEvent, DismissConnectionInfo, RoutingStrategies.Tunnel);
         AttachSystemUi();
         // The host opens maximized (see the markup), so the caption has to start in its restore form
         // rather than waiting for the first click to correct itself.
@@ -178,7 +183,20 @@ public partial class MainWindow : Window
     }
 
     private void ConnectionInfo_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => ConnectionInfo.IsVisible = !ConnectionInfo.IsVisible;
+    {
+        ConnectionInfo.IsVisible = !ConnectionInfo.IsVisible;
+        if (ConnectionInfo.IsVisible) _hideBarTimer.Stop();
+        else ScheduleConnectionBarHide();
+    }
+
+    private void DismissConnectionInfo(object? sender, PointerPressedEventArgs e)
+    {
+        if (!ConnectionInfo.IsVisible || e.Source is not Visual source ||
+            source == ConnectionInfo || ConnectionInfo.IsVisualAncestorOf(source) ||
+            source == InfoButton || InfoButton.IsVisualAncestorOf(source)) return;
+        ConnectionInfo.IsVisible = false;
+        ScheduleConnectionBarHide();
+    }
 
     private void OnDevicePreferencesChanged(object? sender, EventArgs e)
     {
@@ -193,13 +211,13 @@ public partial class MainWindow : Window
     {
         _isPinned = !_isPinned;
         _devicePreferences.Update(p => p with { KeepConnectionBarVisible = _isPinned });
-        PinButton.Content = _isPinned ? "●" : "○";
-        ToolTip.SetTip(PinButton, T(_isPinned ? "shell.connection_bar.unpin_tooltip" : "shell.connection_bar.pin_tooltip", _isPinned ? "Unpin connection bar" : "Pin connection bar"));
+        RefreshLocalizedText();
         if (_isPinned)
         {
             _hideBarTimer.Stop();
             ConnectionBar.IsVisible = true;
         }
+        else ScheduleConnectionBarHide();
     }
 
     private void FullScreen_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -209,21 +227,26 @@ public partial class MainWindow : Window
 
     private void SetFullScreen(bool fullScreen)
     {
-        if (fullScreen == _isFullScreen)
-            return;
+        if (fullScreen != _isFullScreen)
+            WindowState = fullScreen ? WindowState.FullScreen : _windowStateBeforeFullScreen;
+    }
 
-        if (fullScreen)
-            _windowStateBeforeFullScreen = WindowState;
+    private void SyncFullScreen(WindowState previous)
+    {
+        if (Root is null || WindowState == WindowState.Minimized) return;
+        var fullScreen = WindowState == WindowState.FullScreen;
+        if (fullScreen == _isFullScreen) return;
+        if (fullScreen && previous is WindowState.Normal or WindowState.Maximized)
+            _windowStateBeforeFullScreen = previous;
 
         _isFullScreen = fullScreen;
         if (DataContext is DesktopShellViewModel shell)
-            shell.IsHostFullScreen = _isFullScreen;
-        WindowState = _isFullScreen ? WindowState.FullScreen : _windowStateBeforeFullScreen;
-        FullScreenButton.Content = _isFullScreen ? "↙" : "↗";
-        ToolTip.SetTip(FullScreenButton, T(_isFullScreen ? "shell.full_screen.exit" : "shell.full_screen.enter_tooltip", _isFullScreen ? "Exit full screen" : "Enter full screen"));
+            shell.IsHostFullScreen = fullScreen;
+        RefreshLocalizedText();
         ConnectionInfo.IsVisible = false;
         WindowTitleBar.IsVisible = !_isFullScreen;
         Root.Classes.Set("host-full-screen", _isFullScreen);
+        ApplyConnectionBarOffset();
 
         if (_isFullScreen && !_isPinned)
             ScheduleConnectionBarHide();
@@ -239,7 +262,10 @@ public partial class MainWindow : Window
     {
         base.OnPropertyChanged(change);
         if (change.Property == WindowStateProperty)
+        {
             SyncCaptionWindowState();
+            if (change.OldValue is WindowState previous) SyncFullScreen(previous);
+        }
     }
 
     /// <summary>
@@ -365,19 +391,20 @@ public partial class MainWindow : Window
         }
     }
 
+    private void PreviewSystemKey(object? sender, KeyEventArgs e)
+    {
+        if (!e.Handled && (_isDisconnecting || _systemUi?.HandleKey(e.Key, e.KeyModifiers) == true))
+            e.Handled = true;
+    }
+
     private void Root_OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled)
-            return;
-
-        if (_isDisconnecting)
+        if (e.Handled) return;
+        if (e.Key == Key.Escape && ConnectionInfo.IsVisible)
         {
-            e.Handled = true;
-            return;
-        }
-
-        if (_systemUi?.HandleKey(e.Key, e.KeyModifiers) == true)
-        {
+            ConnectionInfo.IsVisible = false;
+            InfoButton.Focus();
+            ScheduleConnectionBarHide();
             e.Handled = true;
             return;
         }
@@ -440,8 +467,12 @@ public partial class MainWindow : Window
     private void ApplyConnectionBarOffset()
     {
         // The bar is centred by layout, so retain only a bounded horizontal translation.
-        var maximumOffset = Math.Max(0, (Bounds.Width - ConnectionBar.Bounds.Width) / 2 - 8);
-        _connectionBarOffset = Math.Clamp(_connectionBarOffset, -maximumOffset, maximumOffset);
+        var left = (Bounds.Width - ConnectionBar.Bounds.Width) / 2;
+        if (left <= 0) return;
+        var minimum = 8 - left;
+        var maximum = left - 8 - (_isFullScreen ? 0 : CaptionActions.Bounds.Width);
+        _connectionBarOffset = Math.Clamp(_connectionBarOffset, minimum, Math.Max(minimum, maximum));
+        HostTitle.MaxWidth = Math.Max(0, left + _connectionBarOffset - 48);
         ConnectionBar.RenderTransform = new TranslateTransform(_connectionBarOffset, 0);
     }
 
@@ -457,19 +488,27 @@ public partial class MainWindow : Window
     private void HideConnectionBar()
     {
         _hideBarTimer.Stop();
-        if (_isFullScreen && !_isPinned)
-        {
+        if (_isFullScreen && !_isPinned && !ConnectionInfo.IsVisible && !ConnectionBar.IsPointerOver)
             ConnectionBar.IsVisible = false;
-            ConnectionInfo.IsVisible = false;
-        }
     }
 
     private void RefreshLocalizedText()
     {
-        PinButton.Content = _isPinned ? "●" : "○";
-        ToolTip.SetTip(PinButton, T(_isPinned ? "shell.connection_bar.unpin_tooltip" : "shell.connection_bar.pin_tooltip", _isPinned ? "Unpin connection bar" : "Pin connection bar"));
-        FullScreenButton.Content = _isFullScreen ? "↙" : "↗";
-        ToolTip.SetTip(FullScreenButton, T(_isFullScreen ? "shell.full_screen.exit" : "shell.full_screen.enter_tooltip", _isFullScreen ? "Exit full screen" : "Enter full screen"));
+        PinMark.Classes.Set("pinned", _isPinned);
+        SetActionLabel(PinButton, _isPinned
+            ? T("shell.connection_bar.unpin_tooltip", "Unpin connection bar")
+            : T("shell.connection_bar.pin_tooltip", "Pin connection bar"));
+        EnterMark.IsVisible = !_isFullScreen;
+        ExitMark.IsVisible = _isFullScreen;
+        SetActionLabel(FullScreenButton, _isFullScreen
+            ? T("shell.full_screen.exit", "Exit full screen")
+            : T("shell.full_screen.enter_tooltip", "Enter full screen"));
+    }
+
+    private static void SetActionLabel(Button button, string label)
+    {
+        AutomationProperties.SetName(button, label);
+        ToolTip.SetTip(button, label);
     }
 
     private string T(string key, string englishFallback) => _localization.Get(key, englishFallback);

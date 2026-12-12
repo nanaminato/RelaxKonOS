@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -193,6 +194,54 @@ internal static class HostTitleBarChecks
                 window.WindowState = WindowState.Normal;
                 Pump();
             }
+
+            var bar = Control<Border>(window, "ConnectionBar");
+            var info = Control<Border>(window, "ConnectionInfo");
+            var full = Control<Button>(window, "FullScreenButton");
+            var title = Control<Border>(window, "WindowTitleBar");
+            var editor = new TextBox();
+            Control<ContentControl>(window, "ShellHost").Content = editor;
+            window.WindowState = WindowState.FullScreen;
+            Pump();
+            Check(!title.IsVisible && root.Classes.Contains("host-full-screen") &&
+                AutomationProperties.GetName(full) == localization.Get("shell.full_screen.exit", "Exit full screen"),
+                "Native full-screen entry synchronizes the host and action name.");
+            var handled = false;
+            editor.KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Escape && !handled) handled = e.Handled = true;
+            };
+            void Escape()
+            {
+                editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                Pump();
+            }
+            Escape();
+            Check(handled && window.WindowState == WindowState.FullScreen, "The active application gets Escape before the host.");
+            Control<Button>(window, "InfoButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            typeof(MainWindow).GetMethod("HideConnectionBar", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+            Check(info.IsVisible && bar.IsVisible, "The hide timer preserves an open connection detail panel.");
+            Escape();
+            Check(!info.IsVisible && window.WindowState == WindowState.FullScreen, "Escape dismisses connection information first.");
+            Escape();
+            Check(window.WindowState == WindowState.Normal && title.IsVisible, "Unhandled Escape returns to the previous normal state.");
+            SetFullScreen(window, true);
+            window.WindowState = WindowState.Maximized;
+            Pump();
+            Check(title.IsVisible && !root.Classes.Contains("host-full-screen"), "Native maximize exits full-screen layout.");
+            window.WindowState = WindowState.Normal;
+            window.Width = 800;
+            Pump();
+            typeof(MainWindow).GetField("_connectionBarOffset", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, 400d);
+            typeof(MainWindow).GetMethod("ApplyConnectionBarOffset", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+            Pump();
+            var right = bar.TranslatePoint(new Point(bar.Bounds.Width, 0), window)!.Value.X;
+            var captionLeft = minimize.TranslatePoint(default, window)!.Value.X;
+            Check(right <= captionLeft, "The connection bar cannot cover the caption controls.");
+            Check(new[] { "PinButton", "InfoButton", "FullScreenButton", "DisconnectButton" }.All(name =>
+                !string.IsNullOrWhiteSpace(AutomationProperties.GetName(Control<Button>(window, name)))),
+                "All connection actions expose accessible names.");
+            Console.WriteLine("PASS: native state transitions, nested Escape handling, connection action names and drag limits.");
 
             Console.WriteLine("PASS: host caption geometry (marks, mark box, hairline, whitespace, "
                               + "action names across three system styles), window-state following and the "

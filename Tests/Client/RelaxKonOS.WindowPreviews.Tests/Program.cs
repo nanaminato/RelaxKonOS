@@ -367,6 +367,7 @@ if (args.Contains("--fused-apps-only"))
 if (args.Contains("--host-titlebar-only"))
 {
     HostTitleBarChecks.Run(settings, localization);
+    DesktopDisconnectChecks.Run(settings);
     return;
 }
 if (args.Contains("--server-installation-dialogs-only"))
