@@ -1,4 +1,9 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
+using RelaxKonOS.Client.Services.Dialogs;
+using RelaxKonOS.Core.Applications;
+using Rect = RelaxKonOS.Core.Primitives.Rect;
+using RelaxKonOS.Client.Apps.Explorer.Dialogs;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -21,7 +26,7 @@ using RelaxKonOS.WindowManager;
 
 internal static class NativeShellScaleChecks
 {
-    public static void Run()
+    public static void Run(bool closeChecks)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var result = new TaskCompletionSource();
@@ -33,7 +38,7 @@ internal static class NativeShellScaleChecks
                 using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(45));
                 Dispatcher.UIThread.Post(async () =>
                 {
-                    try { await VerifyAsync(); result.TrySetResult(); }
+                    try { await VerifyAsync(closeChecks); result.TrySetResult(); }
                     catch (Exception error) { result.TrySetException(error); }
                     finally { stop.Cancel(); }
                 });
@@ -56,7 +61,59 @@ internal static class NativeShellScaleChecks
             throw new InvalidOperationException($"Clipped tile {button.Bounds} at {corner} in {scroller.Bounds}.");
     }
 
-    private static async Task VerifyAsync()
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool PostMessageW(nint hwnd, uint message, nuint keyState, nint coordinates);
+
+    private static async Task ClickAsync(Window host, Control control)
+    {
+        var hwnd = host.TryGetPlatformHandle()!.Handle;
+        var center = control.PointToScreen(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2));
+        var origin = host.PointToScreen(default);
+        var packed = ((center.Y - origin.Y) << 16) | ((center.X - origin.X) & 0xffff);
+        // Target the test HWND only, without moving the system cursor.
+        foreach (uint message in new uint[] { 0x0200, 0x0201, 0x0202 })
+        {
+            if (!PostMessageW(hwnd, message, message == 0x0201 ? 1u : 0u, packed))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            await Task.Delay(60);
+        }
+    }
+
+    private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows)
+    {
+        var draft = new TextBox { Text = "unfinished" };
+        var owner = windows.Create(new WindowCreateOptions(new AppId("test.close"), "Draft",
+            draft, new Rect(20, 20, 520, 320)));
+        DraftWindowCloseGuard.Attach(windows, owner, () => false, () => true);
+        await Task.Delay(200);
+        if (!draft.Focus()) throw new InvalidOperationException("Cannot focus draft.");
+        var close = owner.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_Close");
+        // A keyboard user who deliberately focused the caption should return there.
+        if (!close.Focus(Avalonia.Input.NavigationMethod.Tab))
+            throw new InvalidOperationException("Close caption is not keyboard focusable.");
+        close.Command!.Execute(close.CommandParameter);
+        await Task.Delay(180);
+        var prompt = (ConfirmDialogView)windows.Windows.Last().View.Content!;
+        await ClickAsync(host, prompt.FindControl<Button>("Cancel")!);
+        await Task.Delay(180);
+        if (!close.IsFocused) throw new InvalidOperationException("Lost keyboard caption focus.");
+        if (!draft.Focus()) throw new InvalidOperationException("Cannot resume editing.");
+
+        foreach (var choice in new[] { "Cancel", "Confirm" })
+        {
+            await ClickAsync(host, close);
+            await Task.Delay(180);
+            if (windows.Windows.Count != 2 || windows.Windows.Last().View.Content is not ConfirmDialogView dialog)
+                throw new InvalidOperationException($"Expected one prompt before {choice}.");
+            await ClickAsync(host, dialog.FindControl<Button>(choice)!);
+            await Task.Delay(180);
+            if (choice == "Cancel" && (windows.Windows.Single() != owner || !draft.IsFocused || draft.Text != "unfinished"))
+                throw new InvalidOperationException($"Lost draft or focus: {host.FocusManager?.GetFocusedElement()}");
+        }
+        if (windows.Windows.Count != 0) throw new InvalidOperationException("Discard left a window open.");
+    }
+
+    private static async Task VerifyAsync(bool closeChecks)
     {
         using var appearance = new AppearanceService(Application.Current!, new SystemStyleRegistry());
         var settings = new ShellSettings(appearance);
@@ -118,6 +175,15 @@ internal static class NativeShellScaleChecks
                 windows.Attach(registry.Surfaces!.WindowHost);
                 windows.AttachFullScreenHost(registry.Surfaces.FullScreenWindowHost);
                 await shell.ActivateAsync(default);
+                if (closeChecks)
+                {
+                    await VerifyCloseAsync(host, windows);
+                    Console.WriteLine($"PASS: {shell.Descriptor.Id} cancel, resume editing and discard.");
+                    await shell.DeactivateAsync(default);
+                    windows.Detach();
+                    surface.Content = null;
+                    continue;
+                }
                 if (shell.View.DataContext is Windows11ShellViewModel external)
                 {
                     external.ToggleStartCommand.Execute(null);

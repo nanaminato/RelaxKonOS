@@ -210,7 +210,7 @@ public sealed class WindowManager : IWindowManager
         if (!_windows.Contains(owner))
             return Task.FromResult<TResult?>(default);
 
-        var focused = TopLevel.GetTopLevel(owner.View)?.FocusManager?.GetFocusedElement() as Control;
+        var focused = owner.View.ModalOpener();
         var opener = focused is not null && owner.View.IsVisualAncestorOf(focused)
             ? new WeakReference<Control>(focused) : null;
         var dialog = new ModalDialog<TResult>(this, owner);

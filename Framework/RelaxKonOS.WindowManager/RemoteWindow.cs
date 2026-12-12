@@ -202,6 +202,12 @@ public class RemoteWindow : TemplatedControl
         VerticalAlignment = VerticalAlignment.Top;
         KeyDown += OnKeyDown;
         KeyUp += OnKeyUp;
+        AddHandler(GotFocusEvent, (_, e) =>
+        {
+            if (e.NavigationMethod != NavigationMethod.Pointer || e.Source is not Button { Name: "PART_Close" })
+                _beforeCaptionClose = null;
+        }, handledEventsToo: true);
+
         // Child controls commonly handle pointer presses. Focus must run before them, otherwise
         // clicking a background window's input, tab or file list never raises that window.
         AddHandler(PointerPressedEvent, OnRootPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -274,8 +280,29 @@ public class RemoteWindow : TemplatedControl
         UpdateVisualEffects();
     }
 
+    private WeakReference<Control>? _beforeCaptionClose;
+
+    internal Control? ModalOpener()
+    {
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        if (focused is Button { Name: "PART_Close" } button && button.TemplatedParent == this
+            && _beforeCaptionClose?.TryGetTarget(out var previous) == true && this.IsVisualAncestorOf(previous))
+            return previous;
+        return focused;
+    }
+
     private void OnRootPressed(object? sender, PointerPressedEventArgs e)
     {
+        // Pointer focus moves to the caption before its command opens a modal.
+        // Keyboard activation should still return to the caption itself.
+        _beforeCaptionClose = null;
+        if (e.Source is Visual source
+            && source.GetSelfAndVisualAncestors().OfType<Button>().FirstOrDefault() is { Name: "PART_Close" } close
+            && close.TemplatedParent == this
+            && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control focused
+            && focused != close && this.IsVisualAncestorOf(focused))
+            _beforeCaptionClose = new(focused);
+
         // Activate an inactive window before its child handles the click. Re-activating an
         // already active window would focus the frame and blur inputs such as the address draft.
         if (ViewModel?.IsActive != true) FocusRequested?.Invoke(this, EventArgs.Empty);
