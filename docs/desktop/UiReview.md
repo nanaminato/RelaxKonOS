@@ -684,7 +684,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-097 [AliasOperationDialogView](../../Client/RelaxKonOS.Client/Apps/Settings/Views/AliasOperationDialogView.axaml) | ScrollViewer；TextBox；入口：CancelCommand、SubmitCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-097 [AliasOperationDialogView](../../Client/RelaxKonOS.Client/Apps/Settings/Views/AliasOperationDialogView.axaml) | ScrollViewer；TextBox；入口：CancelCommand、SubmitCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 320 × 360 中英日预览验证别名、密码校验与字段焦点、切换凭证清空、Esc 取消、重命名请求和登录开关文案。服务端变更及失败后重新验证待实测。 |
 | UI-098 [AppDataClearDialogView](../../Client/RelaxKonOS.Client/Apps/Settings/Views/AppDataClearDialogView.axaml) | 入口：CancelCommand、ClearCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-099 [AppPermissionDialogView](../../Client/RelaxKonOS.Client/Apps/Settings/Views/AppPermissionDialogView.axaml) | ScrollViewer；入口：CancelCommand、SaveCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-100 [AppPermissionRequestDialogView](../../Client/RelaxKonOS.Client/Apps/Settings/Views/AppPermissionRequestDialogView.axaml) | 入口：LaterCommand、DenyCommand、AllowCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.Client.Localization;
@@ -16,14 +17,51 @@ public sealed partial class AliasOperationDialogViewModel(string operation, Alia
     public bool ShowAlias => operation is "create" or "rename";
     public bool ShowNewPassword => operation is "create" or "password";
     public bool CanChooseMethod => operation is "rename" or "password" && configuration.SystemLoginEnabled;
-    public string Explanation => LocalizedText.Get("settings.account.confirm." + operation);
+    private string ActionKey => operation == "toggle" ? configuration.SystemLoginEnabled ? "disable_login" : "enable_login" : operation;
+    public string ActionLabel => LocalizedText.Get("settings.account." + ActionKey);
+    public string Explanation => LocalizedText.Get("settings.account.confirm." + ActionKey);
+    public event Action<string>? InvalidField;
+
+    partial void OnUseSystemPasswordChanged(bool value)
+    {
+        CurrentPassword = "";
+        Error = "";
+        OnPropertyChanged(nameof(CurrentPasswordLabel));
+    }
+
+    private string? _invalidField;
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (_invalidField is not null && _invalidField == e.PropertyName)
+        {
+            _invalidField = null;
+            Error = "";
+        }
+    }
+
+    private void Reject(string field, string key)
+    {
+        _invalidField = field;
+        Error = LocalizedText.Get("settings.account." + key);
+        InvalidField?.Invoke(field);
+    }
+
     public string CurrentPasswordLabel => LocalizedText.Get(operation is "create" or "delete" || operation == "toggle" && !configuration.SystemLoginEnabled
-        ? "settings.account.system_password" : operation == "toggle" ? "settings.account.alias_password" : "settings.account.current_password");
+        || CanChooseMethod && UseSystemPassword ? "settings.account.system_password" : "settings.account.alias_password");
     [RelayCommand]
     private void Submit()
     {
-        if (string.IsNullOrEmpty(CurrentPassword) || ShowNewPassword && NewPassword != Confirmation)
-        { Error = LocalizedText.Get("settings.account.password_mismatch"); return; }
+        if (ShowAlias && !Regex.IsMatch(Alias ?? "", @"\A[a-z][a-z0-9._-]{2,31}\z"))
+        { Reject(nameof(Alias), "alias_format"); return; }
+        if (operation == "rename" && Alias == configuration.Alias)
+        { Reject(nameof(Alias), "alias_unchanged"); return; }
+        if (ShowNewPassword && (NewPassword ?? "").EnumerateRunes().Count() is < 8 or > 128)
+        { Reject(nameof(NewPassword), "password_length"); return; }
+        if (ShowNewPassword && NewPassword != Confirmation)
+        { Reject(nameof(Confirmation), "password_mismatch"); return; }
+        if (string.IsNullOrEmpty(CurrentPassword))
+        { Reject(nameof(CurrentPassword), "password_required"); return; }
         var proof = new AliasReauthentication(UseSystemPassword && CanChooseMethod ? "system" : "alias", CurrentPassword);
         object request = operation switch
         {

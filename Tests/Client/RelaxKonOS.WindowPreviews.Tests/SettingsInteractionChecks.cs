@@ -15,10 +15,70 @@ using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.HostSettings;
 using RelaxKonOS.Protocol.Settings;
+using RelaxKonOS.Protocol.Identity;
 using AppContext = System.AppContext;
 
 internal static class SettingsInteractionChecks
 {
+    private static void CheckAliasDialog(string culture)
+    {
+        var config = new AliasConfigurationDto(Guid.NewGuid(), "demo", "before", true, 9, null, null, true, null);
+        object? result = null;
+        var calls = 0;
+        void Close(object? request) { calls++; result = request; }
+        var editor = new AliasOperationDialogViewModel("rename", config, Close);
+        var view = new AliasOperationDialogView { DataContext = editor };
+        var window = new Window { Content = view, Width = 320, Height = 360 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        void Reject(string field)
+        {
+            editor.SubmitCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Check(calls == 0 && editor.Error.Length > 0 && !editor.Error.StartsWith("settings.") &&
+                view.FindControl<TextBox>(field + "Input")!.IsFocused, $"{culture} {field} validation failed: {editor.Error}");
+        }
+        Reject("Alias");
+        editor.Alias = "a b";
+        Reject("Alias");
+        editor.Alias = "after";
+        editor.CurrentPassword = "test";
+        editor.UseSystemPassword = true;
+        Check(editor.CurrentPassword.Length == 0 && editor.Alias == "after", "Switching proof retained the previous password.");
+        Reject("CurrentPassword");
+        editor.CurrentPassword = "test";
+        editor.SubmitCommand.Execute(null);
+        Check(calls == 1 && result is RenameAliasRequest { Alias: "after", ExpectedRevision: 9, Reauthentication.Method: "system" }
+            && editor.CurrentPassword.Length == 0, "Rename lost its proof or retained the password.");
+        window.Close();
+        calls = 0;
+        editor = new AliasOperationDialogViewModel("create", config with { Alias = null }, Close) { Alias = "new.name" };
+        view = new AliasOperationDialogView { DataContext = editor };
+        window = new Window { Content = view, Width = 320, Height = 360 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        Reject("NewPassword");
+        var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings");
+        Directory.CreateDirectory(output);
+        using (var image = new RenderTargetBitmap(new PixelSize(320, 360)))
+        {
+            image.Render(window);
+            image.Save(Path.Combine(output, $"alias-{culture}.png"), PngBitmapEncoderOptions.Default);
+        }
+        editor.NewPassword = "sample input";
+        Check(editor.Error == "", "Editing the rejected field left a stale error.");
+        Reject("Confirmation");
+        editor.Confirmation = editor.NewPassword;
+        Reject("CurrentPassword");
+        view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        Check(calls == 1 && result is null && editor.NewPassword == "" && editor.Confirmation == "", "Escape retained credentials.");
+        window.Close();
+        var disable = new AliasOperationDialogViewModel("toggle", config, Close);
+        var enable = new AliasOperationDialogViewModel("toggle", config with { SystemLoginEnabled = false }, Close);
+        Check(enable.ActionLabel != disable.ActionLabel && enable.CurrentPasswordLabel != disable.CurrentPasswordLabel &&
+            !enable.Explanation.StartsWith("settings.") && !disable.Explanation.StartsWith("settings."), "Login actions are ambiguous.");
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -74,6 +134,7 @@ internal static class SettingsInteractionChecks
         {
             settings.Language = culture;
             Dispatcher.UIThread.RunJobs();
+            CheckAliasDialog(culture);
             Check(!localization.Get("settings.search.location_unavailable", "missing").Equals("missing"), "Missing translated location status.");
             Check(ReferenceEquals(SettingsSearchTarget.Find(view, "workspace.region"), region), "Language change invalidated the setting target.");
         }

@@ -11,25 +11,27 @@
       <!-- Fluent scrollbars overlay their content. Reserve a gutter so they never cover the fields. -->
       <StackPanel Margin="0,0,20,0" MinWidth="0" Spacing="12">
         <StackPanel IsVisible="{Binding ShowAlias}" Spacing="6">
-          <TextBlock Text="{loc:Loc settings.account.alias}" />
-          <TextBox Text="{Binding Alias}" MaxLength="32" PlaceholderText="{loc:Loc settings.account.alias_hint}" AutomationProperties.Name="{loc:Loc settings.account.alias}" />
+          <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.account.alias}" />
+          <TextBox x:Name="AliasInput" Text="{Binding Alias}" MaxLength="32" PlaceholderText="{loc:Loc settings.account.alias_hint}" AutomationProperties.Name="{loc:Loc settings.account.alias}" />
         </StackPanel>
         <StackPanel IsVisible="{Binding ShowNewPassword}" Spacing="6">
-          <TextBlock Text="{loc:Loc settings.account.new_password}" />
-          <TextBox Text="{Binding NewPassword}" PasswordChar="●" MaxLength="256" AutomationProperties.Name="{loc:Loc settings.account.new_password}" />
-          <TextBlock Text="{loc:Loc settings.account.confirm_password}" />
-          <TextBox Text="{Binding Confirmation}" PasswordChar="●" MaxLength="256" AutomationProperties.Name="{loc:Loc settings.account.confirm_password}" />
+          <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.account.new_password}" />
+          <TextBox x:Name="NewPasswordInput" Text="{Binding NewPassword}" PasswordChar="●" MaxLength="256" AutomationProperties.Name="{loc:Loc settings.account.new_password}" />
+          <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.account.confirm_password}" />
+          <TextBox x:Name="ConfirmationInput" Text="{Binding Confirmation}" PasswordChar="●" MaxLength="256" AutomationProperties.Name="{loc:Loc settings.account.confirm_password}" />
         </StackPanel>
         <CheckBox IsVisible="{Binding CanChooseMethod}" IsChecked="{Binding UseSystemPassword}" Content="{loc:Loc settings.account.use_system_password}" />
-        <TextBlock Text="{Binding CurrentPasswordLabel}" />
-        <TextBox Text="{Binding CurrentPassword}" PasswordChar="●" MaxLength="1024" AutomationProperties.Name="{Binding CurrentPasswordLabel}" />
+        <TextBlock TextWrapping="Wrap" Text="{Binding CurrentPasswordLabel}" />
+        <TextBox x:Name="CurrentPasswordInput" Text="{Binding CurrentPassword}" PasswordChar="●" MaxLength="1024" AutomationProperties.Name="{Binding CurrentPasswordLabel}" />
       </StackPanel>
     </ScrollViewer>
 
-    <TextBlock Grid.Row="2" Text="{Binding Error}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+    <ScrollViewer Grid.Row="2" MaxHeight="76" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding !!Error}">
+      <TextBlock Margin="0,0,16,0" Text="{Binding Error}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    </ScrollViewer>
+    <WrapPanel Grid.Row="3" HorizontalAlignment="Right">
       <Button Content="{loc:Loc common.cancel}" Command="{Binding CancelCommand}" />
-      <Button Content="{loc:Loc common.confirm}" Command="{Binding SubmitCommand}" />
-    </StackPanel>
+      <Button Margin="8,0,0,0" Content="{Binding ActionLabel}" Command="{Binding SubmitCommand}" />
+    </WrapPanel>
   </Grid>
 </UserControl>
