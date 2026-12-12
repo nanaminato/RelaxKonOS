@@ -34,7 +34,8 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         // the user's icon visibility preference. Hiding the surface also prevents click-through.
         desktop.Bind(Visual.IsVisibleProperty, new Binding("!" + nameof(vm.IsStartOpen)));
         var dock = MacosDock(vm);
-        layout.Compose(MacosMenuBar(vm), desktop, dock, MacosLaunchpad(vm, dock));
+        var bar = MacosMenuBar(vm, out var launcher);
+        layout.Compose(bar, desktop, dock, MacosLaunchpad(vm, dock, launcher));
         Root.Children.Add(layout);
     }
 
@@ -60,7 +61,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         return menu;
     }
 
-    private Control MacosMenuBar(DesktopShellViewModel vm)
+    private Control MacosMenuBar(DesktopShellViewModel vm, out Button primaryLauncher)
     {
         var bar = new Border
         {
@@ -72,6 +73,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var menus = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         var launcher = MacosStatusButton(ShellIconFactory.Line(ShellIconFactory.Apps, 18), "shell.launcher.launchpad", vm.ToggleStartCommand);
+        primaryLauncher = launcher;
         menus.Children.Add(launcher);
         var settings = MacosMenuButton(null, "shell.launcher.system_settings", vm.OpenSettingsCommand, literal: "RelaxKonOS");
         var files = MacosMenuButton("common.file", "shell.launcher.open_files", vm.OpenFileExplorerCommand);
@@ -213,7 +215,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         return dock;
     }
 
-    private static Control MacosLaunchpad(DesktopShellViewModel vm, Control dock)
+    private static Control MacosLaunchpad(DesktopShellViewModel vm, Control dock, Button primaryLauncher)
     {
         var overlay = new Border
         {
@@ -246,7 +248,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         ThemeResources.Bind(search, TextBox.CornerRadiusProperty, "OverlayCornerRadius");
-        var searchRow = LauncherSearch(search, overlay, vm);
+        var searchRow = LauncherSearch(search, overlay, vm, primaryLauncher);
         search.PointerPressed += (_, eventArgs) => eventArgs.Handled = true;
         layout.Children.Add(searchRow);
         var apps = new ItemsControl

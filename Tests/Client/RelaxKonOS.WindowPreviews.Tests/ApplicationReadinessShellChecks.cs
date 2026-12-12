@@ -568,6 +568,28 @@ internal static class ApplicationReadinessShellChecks
                 Check(!vm.IsStartOpen && opener.IsFocused, kind + " Escape returns focus to the original launcher button.");
                 Console.WriteLine($"PASS: narrow launcher {kind} {language} dark={dark}");
                 Check(string.IsNullOrEmpty(vm.StartSearchQuery), kind + " clears the query on dismissal.");
+                if (kind == "macos")
+                {
+                    var topBar = shell.View.GetVisualDescendants().OfType<Grid>().Single(g => g.Name == "MacosTopBar");
+                    var launchers = topBar.GetVisualDescendants().OfType<Button>()
+                        .Where(button => button.Command == vm.ToggleStartCommand).ToArray();
+                    foreach (var width in new[] { 800, 799 })
+                    {
+                        host.Width = 1000;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        Check(launchers.Last().Focus(), "The wide Launchpad shortcut receives focus before opening.");
+                        Move(Key.Enter, PhysicalKey.Enter);
+                        Check(vm.IsStartOpen && search.IsFocused, "The top bar shortcut opens Launchpad from the keyboard.");
+                        search.Text = "missing";
+                        host.Width = width;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        Check(search.IsFocused && search.Text == "missing", "Resizing keeps Launchpad search active.");
+                        Move(Key.Escape, PhysicalKey.Escape);
+                        var expectedOpener = width >= 800 ? launchers.Last() : launchers.First();
+                        Check(!vm.IsStartOpen && expectedOpener.IsFocused && expectedOpener.IsEffectivelyVisible,
+                            $"Escape returns to the visible Launchpad button at width {width}.");
+                    }
+                }
                 if (kind == "ubuntu")
                 {
                     var activities = shell.View.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, LocalizedText.Get("shell.launcher.activities")));
