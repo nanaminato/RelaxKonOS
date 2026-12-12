@@ -31,6 +31,7 @@ internal static class EditorDraftStateChecks
         Notepad();
         NotepadSearch();
         CodeEditor();
+        CodeEditorUndo();
         CodeEditorWindowClose();
         CodeEditorWriteReceipt();
         CodeEditorPreviews();
@@ -392,6 +393,54 @@ internal static class EditorDraftStateChecks
             "A late read does not replace the document the user started meanwhile.");
 
         host.Close();
+    }
+
+    private static void CodeEditorUndo()
+    {
+        var files = new RecordingExplorerClient { ReadResult = "original"u8.ToArray() };
+        using var model = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files));
+        var view = new CodeEditorView { DataContext = model };
+        var host = new Window { Width = 900, Height = 600, Content = view };
+        host.Show();
+        try
+        {
+            model.OpenPathAsync("/remote/first.cs").GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            var editor = view.FindControl<AvaloniaEdit.TextEditor>("Editor")!;
+            var first = model.ActiveDocument!;
+            editor.Document.Insert(0, "edit ");
+            model.NewDocumentCommand.Execute(null);
+            var second = model.ActiveDocument!;
+            editor.Document.Insert(0, "second");
+            model.ActiveDocument = first;
+            editor.Undo();
+            Check(model.Text == "original" && !first.IsDirty && !model.IsDirty && second.IsDirty && model.HasUnsavedDocuments,
+                "Undo on a reopened tab clears only its own marker.");
+            model.ActiveDocument = second;
+            editor.Undo();
+            Check(model.Text == "" && !model.HasUnsavedDocuments, "Undo to an empty new tab clears the last close prompt.");
+            model.ActiveDocument = first;
+            editor.Redo();
+            Check(first.IsDirty && model.Text == "edit original", "Redo survives switching tabs.");
+            model.SaveCommand.Execute(null);
+            Pump(() => !model.IsSaving);
+            editor.Undo();
+            Check(first.IsDirty && model.Text == "original", "Undo past a save marks the tab dirty.");
+            editor.Redo();
+            Check(!model.HasUnsavedDocuments && model.Text == "edit original", "Redo to the saved text clears the close prompt.");
+            files.WriteFailure = new TimeoutException();
+            files.ReadFailure = new IOException("offline");
+            editor.Document.Insert(0, "pending ");
+            model.SaveCommand.Execute(null);
+            Pump(() => !model.IsSaving);
+            editor.Undo();
+            Check(first.IsDirty && model.Text == "edit original", "Unknown writes invalidate only the affected file baseline.");
+            model.OpenGeneratedTextDocument("generated", "draft");
+            editor.Document.Insert(0, "updated ");
+            editor.Undo();
+            Check(model.Text == "draft" && model.IsDirty, "Generated text remains unsaved after undo.");
+        }
+        finally { host.Close(); }
     }
 
     private static void CodeEditor()

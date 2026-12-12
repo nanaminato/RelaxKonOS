@@ -153,8 +153,8 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         ActiveDocument.Text = value;
         if (!_isLoadingDocument)
         {
-            ActiveDocument.IsDirty = true;
-            IsDirty = true;
+            ActiveDocument.IsDirty = !string.Equals(value, ActiveDocument.SavedText, StringComparison.Ordinal);
+            IsDirty = ActiveDocument.IsDirty;
         }
     }
 
@@ -277,7 +277,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _openRevision++;
-        var document = new CodeEditorDocument(null, text, DefaultEncodingName, title) { IsDirty = true };
+        var document = new CodeEditorDocument(null, text, DefaultEncodingName, title) { SavedText = null, IsDirty = true };
         OpenDocuments.Add(document);
         ActiveDocument = document;
     }
@@ -506,6 +506,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             else
             {
                 (existing.ImageSource as IDisposable)?.Dispose();
+                existing.SavedText = text;
                 existing.Text = text;
                 existing.EncodingName = encoding;
                 existing.IsDirty = false;
@@ -569,7 +570,8 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         var revision = document.Revision;
         var encoding = requestedEncoding ?? document.EncodingName;
         byte[] content;
-        try { content = TextFileEncodings.Encode(document.Text, encoding); }
+        var submittedText = document.Text;
+        try { content = TextFileEncodings.Encode(submittedText, encoding); }
         catch (System.Text.EncoderFallbackException)
         {
             SetStatus("code_editor.status.unrepresentable", encoding);
@@ -596,6 +598,12 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                 if (_disposed) return;
                 if (!matches)
                 {
+                    if (sameTarget)
+                    {
+                        document.SavedText = null;
+                        document.IsDirty = true;
+                        if (ReferenceEquals(ActiveDocument, document)) IsDirty = true;
+                    }
                     SetStatus("code_editor.status.save_unconfirmed", path);
                     return;
                 }
@@ -603,14 +611,17 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             }
             if (_disposed) return;
             if (sameTarget || document.Revision == revision)
+            {
                 document.Version = version ?? GitTextFileWrite.Version(content);
+                document.SavedText = submittedText;
+                document.IsDirty = !string.Equals(document.Text, submittedText, StringComparison.Ordinal);
+            }
             document.HasExternalChanges = false;
             // An edit made while the write was in flight keeps its dirty flag.
             if (document.Revision == revision)
             {
                 document.Path = path;
                 document.EncodingName = encoding;
-                document.IsDirty = false;
                 document.ByteLength = content.LongLength;
                 if (document.ContentKind == CodeEditorContentKind.Image
                     && !string.Equals(Path.GetExtension(path), ".svg", StringComparison.OrdinalIgnoreCase))
@@ -784,6 +795,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                     if (EditorFileContent.IsBinary(path, text)) document.IsReadOnly = true;
                     else
                     {
+                        document.SavedText = text;
                         document.Text = text;
                         document.Version = version;
                         document.ByteLength = bytes.LongLength;

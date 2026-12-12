@@ -14,6 +14,7 @@ public sealed partial class CodeEditorDocument : ObservableObject, IDisposable
     {
         Path = path;
         Text = text;
+        SavedText = text;
         EncodingName = encodingName;
         UntitledName = untitledName;
     }
@@ -27,6 +28,8 @@ public sealed partial class CodeEditorDocument : ObservableObject, IDisposable
     [ObservableProperty] private long _byteLength;
     [ObservableProperty] private bool _hasExternalChanges;
     [ObservableProperty] private bool _isReadOnly;
+    // Null means no confirmed text exists, even if an undo restores the initial buffer.
+    internal string? SavedText { get; set; }
     public string? Version { get; set; }
     public string? ComparisonKey { get; init; }
     public DiffDocument? Comparison { get; set; }

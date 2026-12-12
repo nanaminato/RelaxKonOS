@@ -598,6 +598,8 @@ SSH 隧道登录按当前方式提示输入密码或多行私钥。切换方式�
 
 ### CodeEditor
 
+Windows Release 无头 `--notepad-only` 和 `--project-editor-only` 通过。使用 AvaloniaEdit 实际编辑缓冲区验证跨标签撤销与重做、保存前后标记、生成文本和写入结果未确认时的保护。项目编辑器回归覆盖条件写入、放弃重载和外部刷新。已核对本地代码编辑器、Git 两个官方包的 Release 程序集，使用模拟文件服务，未在商店安装。
+
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-014 [CodeEditorSettingsView](../../Applications/RelaxKonOS.App.CodeEditor/CodeEditorSettingsView.axaml) | 入口：CloseSettingsCommand | 字号、换行与默认编码即时生效；当前草稿隔离；键盘关闭 | 已验证中英日、浅深色、320 × 260 布局及 160 高度下关闭按钮可达、Esc 关闭、默认编码变更保留当前草稿及其编码。远程偏好同步待验收。 |

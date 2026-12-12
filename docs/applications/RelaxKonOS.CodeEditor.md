@@ -2,6 +2,8 @@
 
 > **共享编辑能力已实现**：独立 Code Editor 与项目编辑器复用 `CodeEditorViewModel`、编辑面板及 `CodeEditorSessionDialogs`，保留轻量编辑应用身份。多标签使用独立撤销栈与光标状态，UTF-16/32 保存补齐 BOM。项目编辑器专有的 Git 与条件保存边界见 [实施记录](./RelaxKonOS.GitEditor.Progress.md)；下文的 Git/SCM 非目标仍适用于独立 Code Editor。
 
+每个文本标签独立判断未保存状态。撤销或重做到最近一次读取、刷新或确认保存的内容时，该标签清除修改标记。其他标签仍有草稿时，关闭窗口仍会提示。尚未保存的生成文本和当前文件写入结果无法核实时，即使撤销到先前内容也保留提醒。
+
 > 内置代码编辑器（`relaxkonos.codeeditor`）。它在 Client 本地渲染编辑体验，经既有 Files API 读取和保存 **RelaxKonOS.Server 宿主机** 上的代码文件；不直接访问客户端或服务端文件系统。
 >
 > 当前状态：已实现多文件夹工作区、多标签文本编辑、文件树分类图标与图片预览。文本文件按扩展名提供基础语法高亮，所有读写复用远程 Files API。
