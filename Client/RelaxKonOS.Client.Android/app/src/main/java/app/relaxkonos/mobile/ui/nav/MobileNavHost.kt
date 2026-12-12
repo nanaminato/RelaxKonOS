@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -67,6 +68,8 @@ import app.relaxkonos.mobile.ui.more.ConnectionsScreen
 import app.relaxkonos.mobile.ui.more.DiagnosticsScreen
 import app.relaxkonos.mobile.ui.more.OutboundProxyScreen
 import app.relaxkonos.mobile.ui.more.MoreScreen
+import app.relaxkonos.mobile.ui.more.SettingsCategoryGuard
+import app.relaxkonos.mobile.ui.more.LocalSettingsCategoryGuard
 import app.relaxkonos.mobile.ui.more.ServerInformationScreen
 import app.relaxkonos.mobile.ui.terminal.ServerTerminalScreen
 
@@ -312,39 +315,42 @@ internal fun MoreDestination(
         }
     }
 
-    if (layoutState == LayoutState.Expanded) {
-        Row(Modifier.fillMaxSize()) {
-            MoreScreen(
-                scroll = settingsScroll,
-                selectedRoute = route,
-                onOpenRoute = openFeature,
-                onSignOut = onSignOut,
-                onSwitchLogin = { onSwitchLogin(null) },
-                modifier = Modifier.weight(1f),
-            )
-            Box(Modifier.weight(1.2f)) {
-                if (route == Routes.MORE) {
-                    EmptyHint(stringResource(R.string.more_select_section), Modifier.padding(16.dp))
-                } else {
-                    SettingsWorkspace(route = route, onOpenRoute = openFeature, onPaneBack = { navigator.pop() },
-                        onBack = if (route == Routes.MORE_SERVER_HTTPS) ({ navigator.pop(); Unit }) else null,
-                        onSwitchLogin = onSwitchLogin, onOpenManagedProxy = onOpenManagedProxy)
+    val guard = remember(navigator) { SettingsCategoryGuard() }
+    val selectCategory: (String) -> Unit = { target ->
+        if (target != route) guard.leave { openFeature(target) }
+    }
+    CompositionLocalProvider(LocalSettingsCategoryGuard provides guard) {
+        if (layoutState == LayoutState.Expanded) {
+            Row(Modifier.fillMaxSize()) {
+                MoreScreen(
+                    scroll = settingsScroll,
+                    selectedRoute = route,
+                    onOpenRoute = selectCategory,
+                    onSignOut = onSignOut,
+                    onSwitchLogin = { onSwitchLogin(null) },
+                    modifier = Modifier.weight(1f),
+                )
+                Box(Modifier.weight(1.2f)) {
+                    if (route == Routes.MORE) {
+                        EmptyHint(stringResource(R.string.more_select_section), Modifier.padding(16.dp))
+                    } else {
+                        SettingsWorkspace(route = route, onOpenRoute = openFeature, onSelectCategory = selectCategory, onPaneBack = { navigator.pop() },
+                            onBack = if (route == Routes.MORE_SERVER_HTTPS) ({ navigator.pop(); Unit }) else null,
+                            onSwitchLogin = onSwitchLogin, onOpenManagedProxy = onOpenManagedProxy)
+                    }
                 }
             }
+        } else if (route == Routes.MORE) {
+            MoreScreen(
+                scroll = settingsScroll,
+                onOpenRoute = selectCategory,
+                onSignOut = onSignOut,
+                onSwitchLogin = { onSwitchLogin(null) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            SettingsWorkspace(route = route, onOpenRoute = openFeature, onSelectCategory = selectCategory, onBack = { navigator.pop() }, onSwitchLogin = onSwitchLogin, onOpenManagedProxy = onOpenManagedProxy)
         }
-        return
-    }
-
-    if (route == Routes.MORE) {
-        MoreScreen(
-            scroll = settingsScroll,
-            onOpenRoute = openFeature,
-            onSignOut = onSignOut,
-            onSwitchLogin = { onSwitchLogin(null) },
-            modifier = Modifier.fillMaxSize(),
-        )
-    } else {
-        SettingsWorkspace(route = route, onOpenRoute = openFeature, onBack = { navigator.pop() }, onSwitchLogin = onSwitchLogin, onOpenManagedProxy = onOpenManagedProxy)
     }
 }
 
@@ -371,7 +377,7 @@ private fun MorePane(route: String, active: Boolean, onPaneBack: (() -> Unit)?, 
 }
 
 @Composable
-private fun SettingsWorkspace(route: String, onOpenRoute: (String) -> Unit, onBack: (() -> Unit)?,
+private fun SettingsWorkspace(route: String, onOpenRoute: (String) -> Unit, onSelectCategory: (String) -> Unit, onBack: (() -> Unit)?,
     onPaneBack: (() -> Unit)? = null,
     onSwitchLogin: (SavedLogin?) -> Unit, onOpenManagedProxy: () -> Unit) {
     val pages = listOf(
@@ -404,7 +410,7 @@ private fun SettingsWorkspace(route: String, onOpenRoute: (String) -> Unit, onBa
         // The expanded settings list already owns category navigation. Keep all visited
         // sections composed below, but do not repeat the list as tabs in the detail pane.
         pages = if (onPaneBack == null) pages else emptyList(),
-        selected = route, onSelect = onOpenRoute, onBack = onBack) {
+        selected = route, onSelect = onSelectCategory, onBack = onBack) {
         androidx.compose.runtime.key(appContainer().activeSession) { Box(Modifier.weight(1f)) {
             pages.forEach { page -> androidx.compose.runtime.key(page.id) {
                 WorkspaceSection(route == page.id, Modifier.fillMaxSize()) {

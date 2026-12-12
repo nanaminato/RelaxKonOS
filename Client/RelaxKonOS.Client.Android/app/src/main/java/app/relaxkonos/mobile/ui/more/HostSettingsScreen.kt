@@ -35,6 +35,18 @@ import app.relaxkonos.mobile.ui.common.*
 import app.relaxkonos.mobile.ui.theme.Spacing
 import kotlinx.coroutines.*
 
+/** Category navigation must resolve edits before hiding the pane clears host fields. */
+internal class SettingsCategoryGuard {
+    var editor: HostSettingsEditor? = null
+
+    fun leave(destination: () -> Unit) {
+        val active = editor
+        if (active == null) destination() else active.leave(destination)
+    }
+}
+
+internal val LocalSettingsCategoryGuard = staticCompositionLocalOf<SettingsCategoryGuard?> { null }
+
 private class HostSettingsOwnerKey(private val owner: SessionState.Active) {
     override fun equals(other: Any?) = other is HostSettingsOwnerKey && other.owner === owner
     override fun hashCode() = System.identityHashCode(owner)
@@ -58,6 +70,11 @@ internal fun HostSettingsPresentation(editor: HostSettingsEditor, active: Boolea
         val observer = LifecycleEventObserver { _,_ -> update() }
         lifecycle.addObserver(observer); update()
         onDispose { lifecycle.removeObserver(observer); editor.lifecycle(false) }
+    }
+    val guard = LocalSettingsCategoryGuard.current
+    DisposableEffect(guard, editor, active) {
+        if (active) guard?.editor = editor
+        onDispose { if (guard?.editor === editor) guard.editor = null }
     }
     BackHandler(active && onSystemBack != null) { onSystemBack?.let { editor.leave(it) } }
     if (active) HostSettingsContent(editor, onBack, onOpenServerHttps, modifier)

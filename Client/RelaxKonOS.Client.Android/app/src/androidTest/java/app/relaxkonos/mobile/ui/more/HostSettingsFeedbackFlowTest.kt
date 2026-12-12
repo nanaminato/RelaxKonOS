@@ -49,6 +49,7 @@ class HostSettingsFeedbackFlowTest {
     private val plan = HostSettingsPlan("ca57b835-8242-47bb-8a2b-c3a5f4658a6b", target, revision,
         "2099-10-01T00:00:00Z", listOf(HostSettingsDifference("host.time.zone", "UTC", "Asia/Tokyo")),
         "hostTimeChange", "host/time", "immediate", "")
+    private val categories = SettingsCategoryGuard()
     private var outerBacks = 0
     private fun show(pane: Boolean = false) {
         val app = context.applicationContext as RelaxKonApplication
@@ -90,7 +91,7 @@ class HostSettingsFeedbackFlowTest {
         }
         rule.setContent { MaterialTheme {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
+            CompositionLocalProvider(LocalSettingsCategoryGuard provides categories, LocalDensity provides Density(density.density, 1.6f)) {
                 Box(Modifier.safeDrawingPadding().requiredSize(360.dp, 640.dp)) {
                     BackHandler { outerBacks++ }
                     val back: () -> Unit = { backNavigations++ }
@@ -162,6 +163,26 @@ class HostSettingsFeedbackFlowTest {
         rule.waitUntil(5_000) { editor.resumed && editor.time != null && !editor.busy }
         rule.runOnIdle { assertEquals("UTC", editor.value); assertEquals(0, writes) }
     }
+    @Test fun categoryChangeWaitsForConfirmationAndReleasesTheHiddenEditor() {
+        show(pane = true)
+        val visited = mutableListOf<String>()
+        rule.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Asia/Tokyo")
+        rule.runOnIdle { categories.leave { visited.add("appearance") } }
+        button(R.string.common_cancel).performClick()
+        rule.runOnIdle {
+            assertTrue(visited.isEmpty())
+            assertEquals("Asia/Tokyo", editor.value)
+            categories.leave { visited.add("about"); active.value = false }
+        }
+        rule.onNode(hasText(text(R.string.host_settings_discard)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        rule.runOnIdle {
+            assertFalse(editor.dirty)
+            assertEquals(0, writes)
+            categories.leave { visited.add("help") }
+            assertEquals(listOf("about", "help"), visited)
+        }
+    }
+
     @Test fun paneSystemBackReviewsDraftWithoutShowingAnotherBackButton() {
         show(pane = true)
         rule.onNodeWithContentDescription(text(R.string.common_back)).assertDoesNotExist()
