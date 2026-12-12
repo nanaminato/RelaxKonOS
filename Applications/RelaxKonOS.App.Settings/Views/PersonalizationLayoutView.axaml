@@ -9,6 +9,7 @@
             <StackPanel Spacing="10">
                 <TextBlock Text="{loc:Loc settings.desktop_layout}" Classes="title" />
                 <ComboBox HorizontalAlignment="Stretch" loc:SettingsSearchTarget.Id="workspace.desktopLayout" AutomationProperties.Name="{loc:Loc settings.desktop_layout}" ItemsSource="{Binding ShellChoices}"
+                          IsEnabled="{Binding !IsSwitchingShell}"
                           SelectedValue="{Binding SelectedShellId, Mode=TwoWay}"
                           SelectedValueBinding="{Binding Id}">
                     <ComboBox.Styles>

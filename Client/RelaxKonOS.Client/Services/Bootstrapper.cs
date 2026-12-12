@@ -67,6 +67,7 @@ public static class Bootstrapper
         services.AddSingleton<IShellCatalog>(sp => sp.GetRequiredService<ShellCatalog>());
         services.AddSingleton<DesktopShellOverlayService>();
         services.AddSingleton<ShellRuntime>();
+        services.AddSingleton<ActivateDesktopLayout>(sp => sp.GetRequiredService<ShellRuntime>().SelectDesktopStyleAsync);
         services.AddSingleton<LocalizationService>();
         services.AddSingleton<LoginLocalizationService>();
         services.AddSingleton<ISystemLanguage>(sp => sp.GetRequiredService<LocalizationService>());

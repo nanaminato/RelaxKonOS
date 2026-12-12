@@ -17,7 +17,7 @@ public interface ISettingsPersonalizationSource : INotifyPropertyChanged
     string SelectedShellId { get; }
     string DefaultShellId { get; }
     IReadOnlyList<PersonalizationOption> Shells { get; }
-    bool SelectShell(string id);
+    Task<bool> SelectShellAsync(string id);
 }
 
 public sealed record PersonalizationWallpaperSource(string Key, string Name, IBrush Brush);

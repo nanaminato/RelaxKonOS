@@ -11,13 +11,15 @@ public sealed class PersonalizationPageViewModel : SettingsPageViewModel
     private readonly DesktopPersonalizationSource _source;
 
     public PersonalizationPageViewModel(ShellSettings settings, ISettingsPageContentFactory pages, Action? save,
-        IShellCatalog? shellCatalog = null, ISystemStyleRegistry? systemStyles = null) : base(settings, save)
+        IShellCatalog? shellCatalog = null, ISystemStyleRegistry? systemStyles = null,
+        ActivateDesktopLayout? activateShell = null) : base(settings, save)
     {
         var services = App.Services;
         var localization = services.GetRequiredService<LocalizationService>();
         _source = new DesktopPersonalizationSource(settings,
             shellCatalog ?? services.GetRequiredService<IShellCatalog>(),
-            systemStyles ?? services.GetRequiredService<ISystemStyleRegistry>());
+            systemStyles ?? services.GetRequiredService<ISystemStyleRegistry>(),
+            activateShell ?? services.GetRequiredService<ActivateDesktopLayout>());
         try
         {
             Editor = pages.CreatePersonalization(_source, localization, localization.Get, Save);

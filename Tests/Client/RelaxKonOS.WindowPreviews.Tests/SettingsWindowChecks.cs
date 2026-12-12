@@ -72,6 +72,8 @@ internal static class SettingsWindowChecks
         var auth = (SettingsWindowSession)session;
         using var http = new HttpClient(new NoSettingsNetwork());
         var windows = new RelaxKonOS.WindowManager.WindowManager();
+        var layoutCatalog = new SettingsWindowShellCatalog();
+        TaskCompletionSource<bool>? layoutAttempt = null;
         using var services = new ServiceCollection()
             .AddSingleton<RelaxKonOS.WindowManager.IWindowManager>(windows)
             .AddSingleton(session)
@@ -84,7 +86,9 @@ internal static class SettingsWindowChecks
             .AddSingleton(new AccountSecurityClient(http, session))
             .AddSingleton<IRememberedSessionStore>(DispatchProxy.Create<IRememberedSessionStore, UnusedPreviewServices>())
             .AddSingleton<IOwnerDevicePairingEndpointStore>(DispatchProxy.Create<IOwnerDevicePairingEndpointStore, UnusedPreviewServices>())
-            .AddSingleton<IShellCatalog>(new SettingsWindowShellCatalog())
+            .AddSingleton<IShellCatalog>(layoutCatalog)
+            .AddSingleton<ActivateDesktopLayout>(id => layoutAttempt?.Task ??
+                Task.FromResult(layoutCatalog.TryGet(id, out var shell) && settings.SelectShell(shell)))
             .AddSingleton<ISystemStyleRegistry>(new SystemStyleRegistry())
             .AddSingleton<RelaxKonOS.Client.Services.Modules.IServerModuleCatalog>(new EmptyModuleCatalog())
             .AddSingleton<IRemoteDockerClient>(DispatchProxy.Create<IRemoteDockerClient, UnusedPreviewServices>()).BuildServiceProvider();
@@ -455,6 +459,16 @@ internal static class SettingsWindowChecks
             var alternate = layoutPicker.Items.OfType<RelaxKonOS.Settings.Contracts.PersonalizationOption>()
                 .First(item => !item.HasUnavailableReason && item.Id != originalShell);
             Check(!resetLayout.IsEffectivelyEnabled, "Default layout offered a redundant reset.");
+            layoutAttempt = new TaskCompletionSource<bool>();
+            layoutPicker.SelectedItem = alternate;
+            Pump();
+            Check(!layoutPicker.IsEffectivelyEnabled && !resetLayout.IsEffectivelyEnabled &&
+                settings.SelectedShellId == originalShell, "A pending activation changed the layout preference.");
+            layoutAttempt.SetResult(false);
+            layoutAttempt = null;
+            Pump();
+            Check(layoutPicker.IsEffectivelyEnabled && Equals(layoutPicker.SelectedValue, originalShell) &&
+                settings.SelectedShellId == originalShell, $"Rejected activation did not restore the layout picker: enabled={layoutPicker.IsEffectivelyEnabled}, choice={layoutPicker.SelectedValue}, expected={originalShell}, settings={settings.SelectedShellId}.");
             layoutPicker.SelectedItem = alternate;
             Pump();
             Check(settings.SelectedShellId == alternate.Id && resetLayout.IsEffectivelyEnabled && settings.SystemStyleId == originalStyle,

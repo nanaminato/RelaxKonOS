@@ -126,9 +126,11 @@ using (var provider = new ServiceCollection()
     typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, provider);
     var submissions = new List<WorkspacePreferencesDto>();
     var catalog = new TestShellCatalog();
+    TaskCompletionSource<bool>? pendingShell = null;
     using var personalization = new PersonalizationPageViewModel(settings,
         new RelaxKonOS.App.Settings.Views.SettingsPackagePresentation(), () => submissions.Add(settings.ToPreferences()),
-        catalog, new SystemStyleRegistry());
+        catalog, new SystemStyleRegistry(), id => pendingShell?.Task ??
+            Task.FromResult(catalog.TryGet(id, out var requested) && settings.SelectShell(requested)));
     var page = personalization.Editor;
     using var colorsDetail = new PersonalizationColorsPageViewModel(settings, personalization);
     using var backgroundDetail = new PersonalizationBackgroundPageViewModel(settings, personalization);
@@ -139,6 +141,17 @@ using (var provider = new ServiceCollection()
     Check(submissions.Count == detailWrites + 1 && backgroundDetail.Editor.Theme == page.Theme,
         "A detail edit did not use the shared save callback and editor state.");
     settings.SelectShell(TestShellCatalog.External);
+    pendingShell = new TaskCompletionSource<bool>();
+    var beforeFailure = submissions.Count;
+    page.SelectedShellId = BuiltInShells.Windows.Id;
+    Check(page.IsSwitchingShell && !page.ResetLayoutCommand.CanExecute(null) &&
+        settings.SelectedShellId == TestShellCatalog.External.Id && submissions.Count == beforeFailure,
+        "A pending desktop activation must not publish an unverified layout.");
+    pendingShell.SetResult(false);
+    pendingShell = null;
+    Check(!page.IsSwitchingShell && page.SelectedShellId == TestShellCatalog.External.Id && submissions.Count == beforeFailure,
+        "A rejected desktop activation must restore the previous choice without submitting.");
+
     foreach (var descriptor in BuiltInShells.All)
     {
         page.SelectedShellId = descriptor.Id;

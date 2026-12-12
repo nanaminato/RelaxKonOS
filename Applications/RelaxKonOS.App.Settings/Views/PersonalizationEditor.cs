@@ -94,6 +94,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
                 RefreshStyleActions();
                 break;
             case nameof(ISettingsPersonalizationSource.SelectedShellId):
+                OnPropertyChanged(nameof(SelectedShellId));
                 OnPropertyChanged(nameof(LayoutName));
                 ResetLayoutCommand.NotifyCanExecuteChanged();
                 RefreshStyleActions();
@@ -435,19 +436,45 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
 
     public IReadOnlyList<PersonalizationOption> ShellChoices => _shellChoices;
 
-    /// <summary>Device-local presentation choice; changing it immediately swaps only the shell view.</summary>
+    private string? _pendingShellId;
+    private bool _isSwitchingShell;
+    public bool IsSwitchingShell
+    {
+        get => _isSwitchingShell;
+        private set
+        {
+            if (SetProperty(ref _isSwitchingShell, value)) ResetLayoutCommand.NotifyCanExecuteChanged();
+        }
+    }
+
     public string SelectedShellId
     {
-        get => _source.SelectedShellId;
+        get => _pendingShellId ?? _source.SelectedShellId;
         set
         {
             // ComboBox writes null/empty while rebuilding its item containers. That is a UI
             // transition, not a request to select the default shell.
             if (string.IsNullOrWhiteSpace(value)) return;
 
-            if (value == SelectedShellId) return;
-            if (_source.SelectShell(value)) Save();
-            else OnPropertyChanged(nameof(SelectedShellId));
+            if (IsSwitchingShell) return;
+            ApplyShellAsync(value);
+        }
+    }
+
+    private async void ApplyShellAsync(string id)
+    {
+        IsSwitchingShell = true;
+        _pendingShellId = id;
+        OnPropertyChanged(nameof(SelectedShellId));
+        try
+        {
+            if (await _source.SelectShellAsync(id) && _source.SelectedShellId == id) Save();
+        }
+        finally
+        {
+            _pendingShellId = null;
+            OnPropertyChanged(nameof(SelectedShellId));
+            IsSwitchingShell = false;
         }
     }
 
@@ -497,7 +524,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     private void CancelAccentEdit() => AccentInput = _source.Appearance.AccentOverride ?? "";
     [RelayCommand(CanExecute = nameof(CanResetStyle))]
     private void ResetStyle() => SelectedSystemStyleId = SystemStyleIds.WindowsLike;
-    private bool CanResetLayout => SelectedShellId != _source.DefaultShellId
+    private bool CanResetLayout => !IsSwitchingShell && SelectedShellId != _source.DefaultShellId
         && ShellChoices.Any(choice => choice.Id == _source.DefaultShellId && !choice.HasUnavailableReason);
     [RelayCommand(CanExecute = nameof(CanResetLayout))]
     private void ResetLayout() => SelectedShellId = _source.DefaultShellId;

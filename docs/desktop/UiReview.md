@@ -718,7 +718,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-111 [NetworkPageView](../../Applications/RelaxKonOS.App.Settings/Views/NetworkPageView.axaml) | 出站代理、连接信息和延迟测试 | 窄窗口、键盘操作、状态反馈 | 中英日 320 像素模拟验证保存反馈语言切换、长文本、代理草稿刷新确认、取消、失败重试与旧连接延迟结果隔离。未修改真实代理或重启 Docker。 |
 | UI-112 [PersonalizationBackgroundView](../../Applications/RelaxKonOS.App.Settings/Views/PersonalizationBackgroundView.axaml) | 当前壁纸预览、内置图片、选图与重置 | 窄窗口、键盘操作、状态反馈 | 中英日 320 像素验证预览同步、自定义图无预设选中、选图互斥、取消不保存与默认值禁用重置。未上传远程图片。 |
 | UI-113 [PersonalizationColorsView](../../Applications/RelaxKonOS.App.Settings/Views/PersonalizationColorsView.axaml) | 模式、调色板、强调色与主题导入导出 | 窄窗口、键盘操作、状态反馈 | 中英日 320 像素验证非法颜色不保存、Esc 恢复、导入选中、导出回调、切换后旧删除确认失效。未操作真实系统文件选择器。 |
-| UI-114 [PersonalizationLayoutView](../../Applications/RelaxKonOS.App.Settings/Views/PersonalizationLayoutView.axaml) | 桌面布局选择与重置 | 窄窗口、键盘操作、状态反馈 | 中英日设置窗口验证切换布局保留系统样式，重置恢复选中项，默认布局下禁用重置。 |
+| UI-114 [PersonalizationLayoutView](../../Applications/RelaxKonOS.App.Settings/Views/PersonalizationLayoutView.axaml) | 桌面布局选择与重置 | 窄窗口、键盘操作、状态反馈 | 中英日设置窗口验证切换布局保留系统样式，重置恢复选中项，默认布局下禁用重置。模拟延迟激活和拒绝，验证等待期间禁用布局选择及重置、失败恢复原选项。工作区偏好测试验证失败不提交，设置 Release 分发包生命周期通过。 |
 | UI-115 [PersonalizationPageView](../../Applications/RelaxKonOS.App.Settings/Views/PersonalizationPageView.axaml) | 个性化主页与当前值 | 窄窗口、键盘操作、状态反馈 | 中英日窗口验证四个入口显示当前值，逐项点击进入并返回，检查 640×480 预览。 |
 | UI-116 [PersonalizationStyleView](../../Applications/RelaxKonOS.App.Settings/Views/PersonalizationStyleView.axaml) | 系统样式、推荐项与重置 | 窄窗口、键盘操作、状态反馈 | 中英日设置窗口验证切换样式保留布局、点击推荐与重置同步选中项。Release 包安装后复测通过。 |
 | UI-117 [SystemPageView](../../Applications/RelaxKonOS.App.Settings/Views/SystemPageView.axaml) | 系统入口、主机名与连接信息 | 窄窗口、键盘操作、状态反馈 | 中英日窗口验证四个入口名称及通知与启动往返，模拟主机验证刷新保护草稿、放弃后可刷新、立即生效与重启生效状态。未修改真实主机。 |

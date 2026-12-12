@@ -672,7 +672,8 @@ internal static class SettingsInteractionChecks
     {
         var original = settings.WallpaperIndex;
         using var source = new RelaxKonOS.Client.Apps.Settings.DesktopPersonalizationSource(settings,
-            new SettingsWindowShellCatalog(), new RelaxKonOS.Client.Services.Theming.SystemStyleRegistry());
+            new SettingsWindowShellCatalog(), new RelaxKonOS.Client.Services.Theming.SystemStyleRegistry(),
+            _ => Task.FromResult(false));
         int saves = 0;
         using var editor = new SettingsPackagePresentation().CreatePersonalization(source, labels, labels.Get, () => saves++);
         var view = new PersonalizationBackgroundView { DataContext = editor };
@@ -805,7 +806,8 @@ internal static class SettingsInteractionChecks
         var original = settings.Appearance;
         settings.Appearance = RelaxKonOS.Protocol.Workspace.AppearancePreferencesDto.Default;
         using var source = new RelaxKonOS.Client.Apps.Settings.DesktopPersonalizationSource(settings,
-            new SettingsWindowShellCatalog(), new RelaxKonOS.Client.Services.Theming.SystemStyleRegistry());
+            new SettingsWindowShellCatalog(), new RelaxKonOS.Client.Services.Theming.SystemStyleRegistry(),
+            _ => Task.FromResult(false));
         int saves = 0;
         using var editor = new SettingsPackagePresentation().CreatePersonalization(source, labels, labels.Get, () => saves++);
         var view = new PersonalizationColorsView { DataContext = editor };

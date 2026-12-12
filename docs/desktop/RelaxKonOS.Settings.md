@@ -62,7 +62,7 @@ SSH 桌面右键的文件管理器入口打开 SSH 文件浏览器；依赖服�
 
 回归验证：`dotnet run --project Tests/Client/RelaxKonOS.WorkspacePreferences.Tests` 覆盖令牌刷新后连续保存、旧登录/其他服务响应隔离、HTTP 错误分类、草稿保留、取消请求不能覆盖重试及客户端日志不含令牌/正文；`dotnet run --project Tests/Server/RelaxKonOS.Server.Tests -- --settings-only` 覆盖完整调色板导入和 HTTP 保存、失败请求零采样仍记录关联日志及原有并发/持久化检查。
 
-内置桌面布局的 Workspace 与设备本地选择均只保存 `shellId`；描述器的内置实现版本不属于外部包信息。Settings 与桌面快捷切换共用 `ShellSettings.SelectShell`，外部桌面继续携带包 ID 和版本。服务端拒绝无效偏好时返回 `invalidField`，并记录同一 correlation ID 的 `input.rejected` 事件，只包含固定字段路径，不包含字段值。回归覆盖真实个性化页切换三种内置布局，再修改颜色/壁纸，以及外部包元数据保留。
+内置桌面布局的 Workspace 与设备本地选择均只保存 `shellId`；描述器的内置实现版本不属于外部包信息。设置页通过 `ISettingsPersonalizationSource.SelectShellAsync` 调用宿主的桌面切换流程。等待激活时下拉框显示正在尝试的布局，暂时禁用选择和重置。成功后提交工作区偏好，失败时恢复原选项，不提交失败的目标。用户明确选择保留启动时临时启用的内置布局时，宿主保存该选择并沿用当前视图。重复选择有效布局不产生写入，重新选择可纠正错误的包元数据。外部桌面保留包 ID 和版本。服务端拒绝无效偏好时返回 `invalidField`，并记录同一 correlation ID 的 `input.rejected` 事件，只包含固定字段路径，不包含字段值。回归覆盖真实个性化页切换三种内置布局，再修改颜色/壁纸，以及外部包元数据保留。
 
 当前一级分类为首页、系统、网络、个性化、应用、账户与安全、时间和语言、辅助功能、开发者。默认应用归入应用详情；关于保留独立页面并置于导航底部。环境变量详情页及已有壁纸、调色板、系统风格和 Shell 布局能力继续保留。Docker Hub 镜像源属于 Docker 管理器的“镜像源”页，不在设置应用中展示。
 

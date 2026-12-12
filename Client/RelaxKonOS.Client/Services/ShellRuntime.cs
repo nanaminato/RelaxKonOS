@@ -25,6 +25,8 @@ using RelaxKonOS.UI.Themes;
 
 namespace RelaxKonOS.Client.Services;
 
+public delegate Task<bool> ActivateDesktopLayout(string shellId);
+
 /// <summary>
 /// Serial, rollback-capable launcher transaction coordinator. It moves the existing window
 /// visuals between surfaces; it never recreates applications or resets WindowManager truth.
@@ -45,12 +47,16 @@ public sealed class ShellRuntime
     private DesktopShellStateAdapter? _desktopState;
     private string _activeShellId = ShellApi.DefaultShellId;
     private long _switchIntentVersion;
+    private bool _committingSelection;
 
     public ShellRuntime(ShellCatalog catalog, IWindowManager windows, ShellSettings settings, ShellPreferenceStore preferences,
         DesktopShellOverlayService overlays, SystemUiCoordinator systemUi)
     {
         _catalog = catalog; _windows = windows; _settings = settings; _preferences = preferences; _overlays = overlays; _systemUi = systemUi;
-        _settings.ShellSelectionChanged += (_, id) => QueueSelectedShellSwitch(id);
+        _settings.ShellSelectionChanged += (_, id) =>
+        {
+            if (!_committingSelection) QueueSelectedShellSwitch(id);
+        };
         _catalog.Changed += (_, _) =>
         {
             if (_active is null) return;
@@ -155,6 +161,13 @@ public sealed class ShellRuntime
                     _windows.AttachFullScreenHost(surfaces.FullScreenWindowHost);
                     _activeSurfaces.Bind(_windows);
                 }
+                // A user may explicitly keep the built-in shell after a temporary fallback.
+                if (persist && _settings.SelectedShellId != id)
+                {
+                    await CommitSelectionAsync(_active.Descriptor);
+                    FailedShellId = null;
+                    ShellChanged?.Invoke(this, id);
+                }
                 return true;
             }
             if (!_catalog.TryCreate(id, out var candidate, out var createError) || candidate is null)
@@ -193,12 +206,7 @@ public sealed class ShellRuntime
                     // while an external package is rediscovered. Only an explicit persisted
                     // selection is allowed to replace the user's stored shell intent.
                     var ownsCurrentIntent = intentVersion is null || intentVersion == Volatile.Read(ref _switchIntentVersion);
-                    if (persist && ownsCurrentIntent)
-                    {
-                        _settings.SelectShell(candidate.Descriptor);
-                        var selection = _settings.ShellSelection;
-                        await _preferences.SaveAsync(selection.ShellId, selection.PackageId, selection.PackageVersion);
-                    }
+                    if (persist && ownsCurrentIntent) await CommitSelectionAsync(candidate.Descriptor);
                     // A temporary startup fallback must leave the requested package retryable.
                     if (persist || FailedShellId != _settings.SelectedShellId || _activeShellId == FailedShellId)
                         FailedShellId = null;
@@ -227,6 +235,15 @@ public sealed class ShellRuntime
             }
         }
         finally { _switchGate.Release(); }
+    }
+
+    private async Task CommitSelectionAsync(ShellDescriptor descriptor)
+    {
+        _committingSelection = true;
+        try { _settings.SelectShell(descriptor); }
+        finally { _committingSelection = false; }
+        var selection = _settings.ShellSelection;
+        await _preferences.SaveAsync(selection.ShellId, selection.PackageId, selection.PackageVersion);
     }
 
     private bool Fail(string id, string diagnostic)

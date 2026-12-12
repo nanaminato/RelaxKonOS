@@ -70,6 +70,12 @@ internal static class ShellPackageStartupChecks
                 throw new InvalidOperationException($"Fallback failed: failures={failures}, active={runtime.ActiveShellId}, content={host.Content}");
             Capture("fallback");
             Console.WriteLine("PASS: An unreadable desktop package falls back without overwriting the saved choice.");
+            var fallback = host.Content;
+            if (!Wait(runtime.SelectDesktopStyleAsync(ShellApi.DefaultShellId)) ||
+                !ReferenceEquals(fallback, host.Content) || runtime.FailedShellId is not null ||
+                settings.SelectedShellId != ShellApi.DefaultShellId || Wait(store.LoadAsync()).ShellId != ShellApi.DefaultShellId)
+                throw new InvalidOperationException("Explicitly keeping the fallback did not commit its identity.");
+            Console.WriteLine("PASS: Explicitly keeping the fallback saves its identity without reloading.");
             if (!Wait(runtime.SelectDesktopStyleAsync(requested)) || runtime.FailedShellId is not null || runtime.ActiveShellId != requested ||
                 host.Content is not Control view || AssemblyLoadContext.GetLoadContext(view.GetType().Assembly)?.IsCollectible != true ||
                 !string.Equals(view.GetType().Assembly.Location, entry, StringComparison.OrdinalIgnoreCase))

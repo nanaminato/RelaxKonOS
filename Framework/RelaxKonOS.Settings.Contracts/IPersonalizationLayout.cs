@@ -12,6 +12,7 @@ public interface IPersonalizationLayout : INotifyPropertyChanged
 {
     Func<string, string> Labels { get; }
     IReadOnlyList<PersonalizationOption> ShellChoices { get; }
+    bool IsSwitchingShell { get; }
     string SelectedShellId { get; set; }
     ICommand ResetLayoutCommand { get; }
 }
