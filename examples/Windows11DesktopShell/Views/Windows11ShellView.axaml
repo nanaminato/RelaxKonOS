@@ -186,15 +186,15 @@
                         </Button>
                     </UniformGrid>
                     <TextBlock Grid.Row="2" Margin="38,12" IsVisible="{Binding IsSearchEmpty}" Text="{Binding NoMatchingApps}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <ScrollViewer Grid.Row="2" Margin="30,0,30,26" IsVisible="{Binding IsApplicationListOpen}"
+                    <ScrollViewer x:Name="AppResults" Grid.Row="2" Margin="30,0,30,26" IsVisible="{Binding IsApplicationListOpen}"
                                   HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                        <ItemsControl ItemsSource="{Binding FilteredApplications}">
+                        <ItemsControl x:Name="AppTiles" ItemsSource="{Binding FilteredApplications}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate><WrapPanel ItemWidth="150" ItemHeight="96" /></ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Classes="start-tile" Width="142" Height="88" Padding="6,4" ToolTip.Tip="{Binding DisplayName}" AttachedToVisualTree="AllApplication_OnAttachedToVisualTree"
+                                    <Button Classes="start-tile" AutomationProperties.Name="{Binding DisplayName}" Width="142" Height="88" Padding="6,4" ToolTip.Tip="{Binding DisplayName}" AttachedToVisualTree="AllApplication_OnAttachedToVisualTree"
                                         Command="{Binding $parent[UserControl].DataContext.OpenApplicationCommand}"
                                         CommandParameter="{Binding}">
                                         <StackPanel Spacing="6">

@@ -20,8 +20,17 @@ public partial class Windows11ShellView : UserControl
             if (DataContext is Windows11ShellViewModel vm) vm.SearchQuery = string.Empty;
             LauncherSearch.Focus();
         };
+        LauncherSearch.TextChanged += (_, _) => AppResults.Offset = default;
+        AppTiles.AddHandler(KeyDownEvent, NavigateTiles, RoutingStrategies.Tunnel);
         LauncherSearch.KeyDown += (_, e) =>
         {
+            if (e.KeyModifiers != KeyModifiers.None) return;
+            if (e.Key == Key.Down && AppResults.IsVisible)
+            {
+                if (ResultButtons().FirstOrDefault() is { } first)
+                    e.Handled = FocusResult(first);
+                return;
+            }
             if (e.Key != Key.Enter || DataContext is not Windows11ShellViewModel { IsSearching: true } vm) return;
             if (vm.FilteredApplications.FirstOrDefault() is not { } entry || !vm.OpenApplicationCommand.CanExecute(entry)) return;
             vm.OpenApplicationCommand.Execute(entry);
@@ -110,6 +119,44 @@ public partial class Windows11ShellView : UserControl
                 e.Handled = true;
             }
         };
+    }
+
+    private IEnumerable<Button> ResultButtons() => AppTiles.GetVisualDescendants().OfType<Button>()
+        .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Classes.Contains("start-tile"));
+
+    private static bool FocusResult(Button button)
+    {
+        if (!button.Focus(NavigationMethod.Directional)) return false;
+        button.BringIntoView();
+        return true;
+    }
+
+    private void NavigateTiles(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End))
+            return;
+        var buttons = ResultButtons().ToArray();
+        if (buttons.FirstOrDefault(button => button.IsFocused) is not { } current) return;
+        if (e.Key is Key.Home or Key.End)
+        {
+            e.Handled = FocusResult(e.Key == Key.Home ? buttons[0] : buttons[^1]);
+            return;
+        }
+
+        // Use arranged tile positions so wrapping, zoom and a partial final row are respected.
+        if (current.TranslatePoint(default, AppTiles) is not { } origin) return;
+        var vertical = e.Key is Key.Up or Key.Down;
+        var direction = e.Key is Key.Up or Key.Left ? -1 : 1;
+        var next = buttons.Select(button => (Button: button, Point: button.TranslatePoint(default, AppTiles)))
+            .Where(item => item.Point.HasValue)
+            .Select(item => (item.Button, Delta: item.Point!.Value - origin))
+            .Where(item => vertical ? item.Delta.Y * direction > 1
+                : Math.Abs(item.Delta.Y) < 1 && item.Delta.X * direction > 1)
+            .OrderBy(item => Math.Abs(item.Delta.Y)).ThenBy(item => Math.Abs(item.Delta.X))
+            .FirstOrDefault().Button;
+        if (next is not null) FocusResult(next);
+        else if (e.Key == Key.Up) LauncherSearch.Focus(NavigationMethod.Directional);
+        e.Handled = true;
     }
 
     private void OpenPanel_OnClick(object? sender, RoutedEventArgs e)

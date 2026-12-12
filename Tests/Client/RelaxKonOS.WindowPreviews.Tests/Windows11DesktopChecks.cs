@@ -103,6 +103,44 @@ internal static class Windows11DesktopChecks
         vm.ToggleStartCommand.Execute(null);
         host.UpdateLayout();
         var search = view.GetVisualDescendants().OfType<TextBox>().First(text => text.IsEffectivelyVisible);
+        var catalog = Enumerable.Range(0, 25).Select(index => new ShellApplicationEntry(
+            new RelaxKonOS.Core.Applications.AppId("test.tool" + index), "Tool " + index, "T", null)).ToArray();
+        var exact = new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.exact"), "Tool", "T", null);
+        state.PublishDesktop(state.Desktop! with { Applications = [.. catalog, exact] });
+        search.Focus();
+        search.Text = "tool";
+        host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        Check(vm.FilteredApplications.First() == exact, "Exact app name precedes partial matches.");
+        void Move(Key key, PhysicalKey physical)
+        {
+            host.KeyPress(key, RawInputModifiers.None, physical, null);
+            host.KeyRelease(key, RawInputModifiers.None, physical, null);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        }
+        var tiles = view.FindControl<ItemsControl>("AppTiles")!.GetVisualDescendants().OfType<Button>()
+            .Where(button => button.Classes.Contains("start-tile")).ToArray();
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(tiles[0].IsFocused, "Down from search focuses the best match.");
+        Move(Key.Right, PhysicalKey.ArrowRight);
+        Check(tiles[1].IsFocused, "Right moves to the next tile.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(tiles[4].IsFocused, "Down keeps the same column in the next row.");
+        Move(Key.End, PhysicalKey.End);
+        Check(tiles[^1].IsFocused && view.FindControl<ScrollViewer>("AppResults")!.Offset.Y > 0,
+            "End scrolls the last result into view.");
+        Move(Key.Home, PhysicalKey.Home);
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(search.IsFocused && vm.SearchQuery == "tool", "Up from the first row preserves the query and restores search focus.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        host.Width = 460;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(tiles[2].IsFocused && vm.SearchQuery == "tool", "Resizing to two columns retains focus and changes the row stride.");
+        host.Width = 1000;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(search.IsFocused, "Widening the grid restores three-column navigation.");
+        state.PublishDesktop(state.Desktop! with { Applications = [terminal, new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.editor"), "Editor", "E", null)] });
         search.Text = "终端";
         Check(vm.SearchQuery == "终端" && vm.IsApplicationListOpen && !vm.IsPinnedOpen && vm.FilteredApplications.SequenceEqual(new[] { terminal }), "typing in Start searches localized application names.");
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();

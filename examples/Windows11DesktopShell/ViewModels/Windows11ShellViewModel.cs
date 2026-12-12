@@ -246,8 +246,20 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     {
         var query = SearchQuery.Trim();
         FilteredApplications.Clear();
-        foreach (var app in Applications.Where(app => app.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase)
-                     || app.Id.Value.Contains(query, StringComparison.OrdinalIgnoreCase)))
+        int Rank(ShellApplicationEntry app)
+        {
+            if (app.DisplayName.Equals(query, StringComparison.CurrentCultureIgnoreCase)
+                || app.Id.Value.Equals(query, StringComparison.OrdinalIgnoreCase)) return 0;
+            if (app.DisplayName.StartsWith(query, StringComparison.CurrentCultureIgnoreCase)) return 1;
+            if (app.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase)) return 2;
+            return app.Id.Value.Contains(query, StringComparison.OrdinalIgnoreCase) ? 3 : 4;
+        }
+
+        IEnumerable<ShellApplicationEntry> results = Applications;
+        if (query.Length > 0)
+            results = Applications.Select(app => (App: app, Rank: Rank(app))).Where(item => item.Rank < 4)
+                .OrderBy(item => item.Rank).Select(item => item.App);
+        foreach (var app in results)
             FilteredApplications.Add(app);
         OnPropertyChanged(nameof(IsSearching));
         OnPropertyChanged(nameof(IsSearchEmpty));
