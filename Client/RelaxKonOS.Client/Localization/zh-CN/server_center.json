@@ -38,7 +38,7 @@
     "server_center.maintenance_receipt_failed": "操作未成功：{0}",
     "server_center.maintenance_verification_failed": "操作后的服务器状态未能确认成功，请查看操作记录。",
     "server_center.installation.title": "已安装服务器详情",
-    "server_center.installation.note": "以下信息以 SSH 核验时的结果为准，并非实时状态。点击服务器检查可刷新；服务器未返回的字段显示“未提供”。",
+    "server_center.installation.note": "显示上次 SSH 核验结果。运行主机预检可刷新。",
     "server_center.installation.unknown": "未提供",
     "server_center.installation.yes": "是",
     "server_center.installation.no": "否",
@@ -273,7 +273,7 @@
     "server_center.firewall_help": "仅用于网络访问。若宿主防火墙未开启，将提醒您且不添加规则。",
     "server_center.firewall_disabled": "宿主防火墙未开启，未添加防火墙规则。",
     "server_center.firewall_added": "已在防火墙中放行服务器 TCP 端口。",
-    "server_center.components_note": "选择要移除的组件；未选择的服务及管理数据会保留。Docker 容器和卷不纳入组件清理；删除数据仍会移除部署记录和数据根中的配置。",
+    "server_center.components_note": "选择要移除的组件。默认保留数据，Docker 容器和卷不受影响。删除数据会移除部署记录和配置。",
     "server_center.remove_smb": "移除受管 SMB 共享",
     "server_center.remove_nginx": "移除受管 Nginx",
     "server_center.remove_frp": "移除受管 FRP",
@@ -289,13 +289,13 @@
     "server_center.configuration_changed": "安装状态已变化，请刷新并重新核对设置。",
     "server_center.configuration_succeeded": "安装设置已应用并验证，请核对新的连接地址。",
     "server_center.guardian_running": "守护进程运行中",
-    "server_center.repair_plan": "修复会重新应用当前版本的服务与配置，保留组件选择、端口、文件权限和现有证书。已选择的守护还需通过认证 IPC 检查。下方证书重新生成与防火墙更改是额外的显式操作。",
+    "server_center.repair_plan": "修复会重新应用当前版本的配置，保留组件、端口、权限和证书。证书与防火墙仅按勾选项更改。",
     "server_center.auto_start": "自动启动（系统模式开机启动，个人模式登录后启动）",
     "server_center.remove_firewall": "移除 RelaxKonOS Server 防火墙规则",
     "server_center.ensure_firewall": "为当前监听端口添加防火墙规则",
     "server_center.settings_first": "请先应用或放弃设置修改，再执行防火墙操作。",
     "server_center.firewall_completed": "受管防火墙操作已完成；其他宿主规则保持不变。",
-    "server_center.repair_package": "服务器 ZIP 路径（可选；必须匹配当前版本，用于恢复程序文件）",
+    "server_center.repair_package": "服务器上的同版本 ZIP 路径（可选，用于恢复程序文件）",
     "server_center.repair_package_local": "本地当前版本 ZIP（可选）"
   }
 }

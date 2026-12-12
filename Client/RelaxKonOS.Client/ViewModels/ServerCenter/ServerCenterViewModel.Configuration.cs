@@ -92,8 +92,8 @@ public partial class ServerCenterViewModel
         catch (Exception) { ErrorMessage = T("server_center.browser_failed", "Could not browse server files. Check SSH access and try again."); }
         finally { IsBusy = false; }
     }
-    public string RepairPackageText => T("server_center.repair_package", "Server ZIP path (optional; same installed version, restores program files)");
-    public string RepairPlanText => T("server_center.repair_plan", "Repair reapplies the current version's services and configuration, retaining the selected components, port, file permissions and TLS identity. Selected Guardian must pass authenticated IPC verification. Certificate regeneration and firewall changes below are explicit additional actions.");
+    public string RepairPackageText => T("server_center.repair_package", "Server ZIP path for the installed version (optional, restores program files)");
+    public string RepairPlanText => T("server_center.repair_plan", "Repair reapplies the current configuration and keeps components, ports, permissions and certificates. Certificate and firewall changes are optional.");
     public string CurrentConfigurationTitle => T("server_center.configuration_current", "Current configuration");
     public string GuardianDescription => T("server_center.guardian_description", "Keep managed workloads running with process supervision. Applying this choice restarts services; removing the guardian stops its workloads while retaining definitions and logs.");
     public string NetworkSettingsTitle => T("server_center.network_settings", "Connection and startup");

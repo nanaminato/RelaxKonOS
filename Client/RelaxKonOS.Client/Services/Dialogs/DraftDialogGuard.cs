@@ -9,17 +9,22 @@ public static class DraftDialogGuard
 {
     public static void Attach<TResult>(ModalDialog<TResult> dialog, Func<bool> isBusy, Func<bool> hasChanges)
     {
-        dialog.CanCancelAsync = async () =>
-        {
-            if (isBusy()) return false;
-            if (!hasChanges()) return true;
-            var discard = await dialog.ShowDialogAsync<bool>(LocalizedText.Get("common.discard_title"), confirmation =>
-                new ConfirmDialogView
-                {
-                    DataContext = new ConfirmDialogViewModel(LocalizedText.Get("common.discard_message"),
-                        result => confirmation.Close(result), LocalizedText.Get("common.discard"))
-                });
-            return discard && !isBusy();
-        };
+        dialog.CanCancelAsync = () => CanCancelAsync(dialog, isBusy, hasChanges);
+    }
+
+    internal static async Task<bool> CanCancelAsync<TResult>(ModalDialog<TResult> dialog, Func<bool> isBusy,
+        Func<bool> hasChanges, Action? discardDraft = null)
+    {
+        if (isBusy()) return false;
+        if (!hasChanges()) return true;
+        var discard = await dialog.ShowDialogAsync<bool>(LocalizedText.Get("common.discard_title"), confirmation =>
+            new ConfirmDialogView
+            {
+                DataContext = new ConfirmDialogViewModel(LocalizedText.Get("common.discard_message"),
+                    result => confirmation.Close(result), LocalizedText.Get("common.discard"))
+            });
+        if (!discard || isBusy()) return false;
+        discardDraft?.Invoke();
+        return true;
     }
 }

@@ -40,7 +40,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     public string RepairActionDescription => T("login.local_manage_repair_hint", "Restore services, certificates and firewall rules");
     public string RollbackActionDescription => T("login.local_manage_rollback_hint", "Switch back to the last verified version");
     public string UninstallActionDescription => T("login.local_manage_uninstall_hint", "Remove Server; keep data by default");
-    public string InstallationInfoNote => T("server_center.installation.note", "These facts reflect the SSH verification time. Use host preflight to refresh. Fields not returned by the host are shown as not provided.");
+    public string InstallationInfoNote => T("server_center.installation.note", "Last verified over SSH. Run host preflight to refresh.");
     public ServerInstallationDetail HostStatus
     {
         get
@@ -154,7 +154,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     [ObservableProperty] private bool _removeNginx;
     [ObservableProperty] private bool _removeFrp;
     [ObservableProperty] private bool _removeMihomo;
-    public string ComponentSelectionText => T("server_center.components_note", "Select components to remove. Unselected components and management data are retained. Docker containers and volumes are outside component cleanup; deleting data removes deployment records and configuration in the data root.");
+    public string ComponentSelectionText => T("server_center.components_note", "Select components to remove. Data is kept by default. Deleting data removes deployment records and configuration. Docker containers and volumes are unaffected.");
     public string RemoveSmbText => T("server_center.remove_smb", "Remove managed SMB shares");
     public string RemoveNginxText => T("server_center.remove_nginx", "Remove managed Nginx");
     public string RemoveFrpText => T("server_center.remove_frp", "Remove managed FRP");

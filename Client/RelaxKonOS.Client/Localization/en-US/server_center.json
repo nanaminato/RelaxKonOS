@@ -82,7 +82,7 @@
     "server_center.installation.dependencies": "Missing dependencies",
     "server_center.installation.none_missing": "None",
     "server_center.installation.title": "Installed server details",
-    "server_center.installation.note": "These facts reflect the SSH verification time. Use host preflight to refresh. Fields not returned by the host are shown as not provided.",
+    "server_center.installation.note": "Last verified over SSH. Run host preflight to refresh.",
     "server_center.open": "Install or manage a server",
     "server_center.title": "Server centre",
     "server_center.page.hosts": "Hosts",
@@ -273,7 +273,7 @@
     "server_center.firewall_help": "Applies to network access. If the host firewall is disabled, you will be notified and no rule will be added.",
     "server_center.firewall_disabled": "The host firewall is disabled; no firewall rule was added.",
     "server_center.firewall_added": "The server TCP port was allowed through the firewall.",
-    "server_center.components_note": "Select components to remove. Unselected services and management data are retained. Docker containers and volumes are outside component cleanup; deleting data removes deployment records and configuration in the data root.",
+    "server_center.components_note": "Select components to remove. Data is kept by default. Deleting data removes deployment records and configuration. Docker containers and volumes are unaffected.",
     "server_center.remove_smb": "Remove managed SMB shares",
     "server_center.remove_nginx": "Remove managed Nginx",
     "server_center.remove_frp": "Remove managed FRP",
@@ -289,13 +289,13 @@
     "server_center.configuration_changed": "The installation changed. Refresh and review the settings again.",
     "server_center.configuration_succeeded": "Installation settings applied and verified. Review the new connection address.",
     "server_center.guardian_running": "Guardian process running",
-    "server_center.repair_plan": "Repair reapplies the current version's services and configuration, retaining the selected components, port, file permissions and TLS identity. Selected Guardian must pass authenticated IPC verification. Certificate regeneration and firewall changes below are explicit additional actions.",
+    "server_center.repair_plan": "Repair reapplies the current configuration and keeps components, ports, permissions and certificates. Certificate and firewall changes are optional.",
     "server_center.auto_start": "Start automatically (at boot, or sign-in in personal mode)",
     "server_center.remove_firewall": "Remove RelaxKonOS Server firewall rules",
     "server_center.ensure_firewall": "Add rule for the current listener",
     "server_center.settings_first": "Apply or discard setting changes before firewall actions.",
     "server_center.firewall_completed": "Managed firewall operation completed; other host rules were retained.",
-    "server_center.repair_package": "Server ZIP path (optional; same installed version, restores program files)",
+    "server_center.repair_package": "Server ZIP path for the installed version (optional, restores program files)",
     "server_center.repair_package_local": "Local ZIP of the installed version (optional)"
   }
 }

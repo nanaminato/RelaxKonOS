@@ -38,7 +38,7 @@
     "server_center.maintenance_receipt_failed": "操作に失敗しました：{0}",
     "server_center.maintenance_verification_failed": "操作後のホスト状態で成功を確認できません。操作記録を確認してください。",
     "server_center.installation.title": "インストール済みサーバーの詳細",
-    "server_center.installation.note": "SSH 検証時の情報であり、リアルタイムの状態ではありません。ホストの事前確認で更新できます。返されない項目は「未提供」と表示されます。",
+    "server_center.installation.note": "前回の SSH 検証結果です。ホストの事前チェックで更新できます。",
     "server_center.installation.unknown": "未提供",
     "server_center.installation.yes": "はい",
     "server_center.installation.no": "いいえ",
@@ -273,7 +273,7 @@
     "server_center.firewall_help": "ネットワークアクセス用です。ファイアウォールが無効な場合は通知し、規則は追加しません。",
     "server_center.firewall_disabled": "ホストのファイアウォールが無効なため、規則は追加していません。",
     "server_center.firewall_added": "ファイアウォールでサーバーの TCP ポートを許可しました。",
-    "server_center.components_note": "削除するコンポーネントを選択してください。未選択のサービスと管理データは保持します。Docker コンテナーとボリュームはコンポーネント削除の対象外ですが、データ削除では配置記録とデータルート内の設定も削除します。",
+    "server_center.components_note": "削除するコンポーネントを選択します。既定ではデータを保持します。データを削除すると展開記録と設定が消えます。Docker のコンテナーとボリュームには影響しません。",
     "server_center.remove_smb": "管理対象 SMB 共有を削除",
     "server_center.remove_nginx": "管理対象 Nginx を削除",
     "server_center.remove_frp": "管理対象 FRP を削除",
@@ -289,13 +289,13 @@
     "server_center.configuration_changed": "インストール状態が変わりました。更新して設定を再確認してください。",
     "server_center.configuration_succeeded": "設定を適用して検証しました。新しい接続先を確認してください。",
     "server_center.guardian_running": "監視プロセスの実行状態",
-    "server_center.repair_plan": "修復では現在のバージョンのサービスと設定を再適用し、コンポーネント選択、ポート、ファイル権限と証明書を保持します。選択した監視は認証済み IPC 検証に合格する必要があります。証明書再生成とファイアウォール変更は明示的な追加操作です。",
+    "server_center.repair_plan": "現在の設定を再適用し、コンポーネント、ポート、権限、証明書を保持します。証明書とファイアウォールの変更は任意です。",
     "server_center.auto_start": "自動起動（システムは起動時、個人モードはログイン時）",
     "server_center.remove_firewall": "RelaxKonOS Server のファイアウォール規則を削除",
     "server_center.ensure_firewall": "現在の待受ポートの規則を追加",
     "server_center.settings_first": "設定の変更を適用または破棄してから操作してください。",
     "server_center.firewall_completed": "管理規則の操作が完了しました。他の規則は保持されます。",
-    "server_center.repair_package": "サーバー ZIP パス（任意、現在のバージョンのファイルを復元）",
+    "server_center.repair_package": "プログラムを復元する同一バージョンのサーバー上の ZIP パス（任意）",
     "server_center.repair_package_local": "現在のバージョンのローカル ZIP（任意）"
   }
 }

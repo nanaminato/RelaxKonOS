@@ -68,6 +68,24 @@ internal static class ServerCenterDialogChecks
                 bitmap.Render(page);
                 bitmap.Save(Path.Combine(output, section + ".png"), PngBitmapEncoderOptions.Default);
             }
+            page.Width = 320;
+            page.Height = 400;
+            Dispatcher.UIThread.RunJobs();
+            preview.UpdateLayout();
+            Check(page.GetVisualDescendants().OfType<Grid>().Where(row => row.Classes.Contains("fact-row") && row.IsEffectivelyVisible)
+                .All(row => row.ColumnDefinitions.Count == 1), section + ": compact facts stack their labels and values.");
+            using (var compact = new RenderTargetBitmap(new PixelSize(320, 400)))
+            {
+                compact.Render(page);
+                compact.Save(Path.Combine(output, section + "-compact.png"), PngBitmapEncoderOptions.Default);
+            }
+            vm.ErrorMessage = string.Concat(Enumerable.Repeat("Long failure message. ", 40));
+            Dispatcher.UIThread.RunJobs();
+            preview.UpdateLayout();
+            var close = ((UserControl)page).FindControl<Button>("CloseButton")!;
+            Check(close.TranslatePoint(default, page)!.Value.Y + close.Bounds.Height <= page.Bounds.Height,
+                section + ": long errors must not push Close out of reach.");
+            vm.ErrorMessage = "";
             vm.IsBusy = true;
             manager.Close(handle!.Window!);
             Check(!result.IsCompleted && manager.Windows.Count == 2, section + ": window close is blocked while busy.");
@@ -80,6 +98,7 @@ internal static class ServerCenterDialogChecks
             }
             else
             {
+                var initial = (vm.ConfigurationGuardian, vm.RepairCertificateIdentities, vm.DeleteServerData, vm.RemoveSmb, vm.RemoveNginx, vm.RemoveFrp, vm.RemoveMihomo);
                 if (section is "components" or "settings") vm.ConfigurationGuardian = !vm.ConfigurationGuardian;
                 else if (section == "repair") vm.RepairCertificateIdentities = "changed.example";
                 else vm.DeleteServerData = !vm.DeleteServerData;
@@ -87,11 +106,13 @@ internal static class ServerCenterDialogChecks
                 Check(manager.Windows.Count == 3 && !result.IsCompleted, section + ": edited options require discard confirmation.");
                 Confirmation(manager).NoCommand.Execute(null);
                 PumpUntil(() => manager.Windows.Count == 2);
-                Check(!result.IsCompleted, section + ": keeping changes returns to the management editor.");
+                Check(!result.IsCompleted && initial != (vm.ConfigurationGuardian, vm.RepairCertificateIdentities, vm.DeleteServerData,
+                    vm.RemoveSmb, vm.RemoveNginx, vm.RemoveFrp, vm.RemoveMihomo), section + ": keeping changes returns to the edited options.");
                 handle.Cancel();
                 Confirmation(manager).YesCommand.Execute(null);
                 PumpUntil(() => manager.Windows.Count == 1);
-                Check(result.IsCompleted, section + ": discard closes both modal layers.");
+                Check(result.IsCompleted && initial == (vm.ConfigurationGuardian, vm.RepairCertificateIdentities, vm.DeleteServerData,
+                    vm.RemoveSmb, vm.RemoveNginx, vm.RemoveFrp, vm.RemoveMihomo), section + ": discard restores the original options and closes both modal layers.");
             }
             manager.Close(owner);
             preview.Close();

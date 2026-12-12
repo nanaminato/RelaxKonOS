@@ -79,24 +79,46 @@ internal sealed class ServerCenterHostWorkspace(IServiceProvider services, IWind
                 picker => new SshFileBrowserView(session, language, new SshTransferPicker(capturePickerMemory),
                     selectPackage: path => picker.Close(path), cancelPicker: picker.Cancel),
                 new RelaxKonOS.Core.Primitives.Size(860, 580))));
-        var configuration = (viewModel.ConfigurationPort, viewModel.ConfigurationLan, viewModel.ConfigurationGuardian, viewModel.ConfigurationAutoStart, viewModel.ConfigurationFileAccess?.Scope, viewModel.ConfigurationFileRoots);
-        void AcceptConfiguration()
-        {
-            configuration = (viewModel.ConfigurationPort, viewModel.ConfigurationLan, viewModel.ConfigurationGuardian, viewModel.ConfigurationAutoStart, viewModel.ConfigurationFileAccess?.Scope, viewModel.ConfigurationFileRoots);
-        }
+        var hostId = viewModel.SelectedHost?.HostId;
+        var configuration = CurrentConfiguration();
+        var repair = CurrentRepair();
+        var uninstall = CurrentUninstall();
+
+        (string, bool, bool, bool, FileAccessOption?, string) CurrentConfiguration() =>
+            (viewModel.ConfigurationPort, viewModel.ConfigurationLan, viewModel.ConfigurationGuardian,
+                viewModel.ConfigurationAutoStart, viewModel.ConfigurationFileAccess, viewModel.ConfigurationFileRoots);
+        (bool, bool, string, string) CurrentRepair() =>
+            (viewModel.MaintenanceAddFirewallRule, viewModel.RepairLanCertificate,
+                viewModel.RepairCertificateIdentities, viewModel.RepairPackagePath);
+        (bool, bool, bool, bool, bool) CurrentUninstall() =>
+            (viewModel.RemoveSmb, viewModel.RemoveNginx, viewModel.RemoveFrp, viewModel.RemoveMihomo, viewModel.DeleteServerData);
+
+        void AcceptConfiguration() => configuration = CurrentConfiguration();
         if (section is "settings" or "components")
         {
             viewModel.ConfigurationApplied += AcceptConfiguration;
             view.DetachedFromVisualTree += (_, _) => viewModel.ConfigurationApplied -= AcceptConfiguration;
         }
-        var repair = (viewModel.MaintenanceAddFirewallRule, viewModel.RepairLanCertificate, viewModel.RepairCertificateIdentities, viewModel.RepairPackagePath);
-        var uninstall = (viewModel.RemoveSmb, viewModel.RemoveNginx, viewModel.RemoveFrp, viewModel.RemoveMihomo, viewModel.DeleteServerData);
-        DraftDialogGuard.Attach(dialog, () => viewModel.IsBusy,
-            () => section is "settings" or "components"
-                ? configuration != (viewModel.ConfigurationPort, viewModel.ConfigurationLan, viewModel.ConfigurationGuardian, viewModel.ConfigurationAutoStart, viewModel.ConfigurationFileAccess?.Scope, viewModel.ConfigurationFileRoots)
-                : section == "repair"
-                ? repair != (viewModel.MaintenanceAddFirewallRule, viewModel.RepairLanCertificate, viewModel.RepairCertificateIdentities, viewModel.RepairPackagePath)
-                : section == "uninstall" && uninstall != (viewModel.RemoveSmb, viewModel.RemoveNginx, viewModel.RemoveFrp, viewModel.RemoveMihomo, viewModel.DeleteServerData));
+        bool HasChanges() => section switch
+        {
+            "settings" or "components" => configuration != CurrentConfiguration(),
+            "repair" => repair != CurrentRepair(),
+            "uninstall" => uninstall != CurrentUninstall(),
+            _ => false
+        };
+        void Discard()
+        {
+            if (viewModel.SelectedHost?.HostId != hostId) return;
+            if (section is "settings" or "components")
+                (viewModel.ConfigurationPort, viewModel.ConfigurationLan, viewModel.ConfigurationGuardian,
+                    viewModel.ConfigurationAutoStart, viewModel.ConfigurationFileAccess, viewModel.ConfigurationFileRoots) = configuration;
+            else if (section == "repair")
+                (viewModel.MaintenanceAddFirewallRule, viewModel.RepairLanCertificate,
+                    viewModel.RepairCertificateIdentities, viewModel.RepairPackagePath) = repair;
+            else if (section == "uninstall")
+                (viewModel.RemoveSmb, viewModel.RemoveNginx, viewModel.RemoveFrp, viewModel.RemoveMihomo, viewModel.DeleteServerData) = uninstall;
+        }
+        dialog.CanCancelAsync = () => DraftDialogGuard.CanCancelAsync(dialog, () => viewModel.IsBusy, HasChanges, Discard);
         return view;
     }
 
