@@ -32,6 +32,7 @@ internal static class ProxyWorkspaceChecks
             VerifyTextRoleContrast();
             CheckConnectionIdentity(localization);
             CheckLogReads(localization);
+            CheckGroupSelection(localization);
             var directory = Path.Combine(AppContext.BaseDirectory, "preview-qa", "proxy-manager");
             Directory.CreateDirectory(directory);
 
@@ -95,6 +96,26 @@ internal static class ProxyWorkspaceChecks
                 Check(CardPairs(workspace).All(pair => pair.ColumnDefinitions.Count == 1 && pair.RowDefinitions.Count == 2),
                     "A narrow page stacks its card pairs into one column instead of crushing two cards.");
                 Capture(directory, $"proxy-overview-compact-{suffix}", window);
+
+                window.Width = 320;
+                Select(workspace, "proxies");
+                model.IsLatencyTestTargetVisible = true;
+                model.Groups[0].Nodes[1].SetDelay(null, true);
+                Check(model.Groups[0].TypeLabel == model.Labels("proxy.group_type.select") &&
+                    model.Groups[0].Nodes[1].DelayText == model.Labels("proxy.delay_timeout"),
+                    "The group type and timeout label use the active language.");
+                Pump();
+                var groups = workspace.GetVisualDescendants().OfType<ProxyGroupsView>().Single();
+                var target = groups.GetVisualDescendants().OfType<TextBox>().First(box => box.IsEffectivelyVisible);
+                var nodeButtons = groups.GetVisualDescendants().OfType<Button>().Where(button => button.Classes.Contains("node-tile")
+                    && button.IsEffectivelyVisible).ToArray();
+                Check(target.Bounds.Width > 130 && nodeButtons.Length == 6 &&
+                    nodeButtons.All(button => button.TranslatePoint(default, groups)!.Value.X + button.Bounds.Width <= groups.Bounds.Width),
+                    "Compact group actions and node buttons fit at 320 DIP.");
+                Capture(directory, $"proxy-groups-compact-{suffix}", window);
+                model.IsLatencyTestTargetVisible = false;
+                window.Width = 420;
+                Pump();
 
                 Select(workspace, "connections");
                 Pump();
@@ -179,6 +200,44 @@ internal static class ProxyWorkspaceChecks
             settings.Apply(original);
             Pump();
         }
+    }
+
+    private static void CheckGroupSelection(LocalizationService localization)
+    {
+        var repository = new ProxyRepositoryFixture();
+        var model = new ProxyManagerViewModel(repository, (key, fallback) => ProxyManagerLocalization.Resolve(localization, key, fallback),
+            canManage: true, canManageTun: false);
+        model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        var first = model.Groups[0];
+        var other = model.Groups[1];
+        var original = first.Nodes[0];
+        var target = first.Nodes[1];
+        repository.Selection = Task.FromException(new HttpRequestException("refused"));
+        model.SelectedOverviewProxyNode = target;
+        Check(first.Selected == original.Name && model.SelectedOverviewProxyNode == original && model.SelectedProxy == original.Name,
+            "Rejected selections restore the last confirmed node in the group and overview.");
+        var pending = new TaskCompletionSource();
+        repository.Selection = pending.Task;
+        var change = model.SelectProxyNodeCommand.ExecuteAsync(target);
+        model.SelectedGroup = other;
+        var previous = other.Selected;
+        pending.SetResult();
+        Pump();
+        Check(change.IsCompletedSuccessfully && first.Selected == target.Name && other.Selected == previous &&
+            model.SelectedOverviewProxyNode == target, "The receipt updates only the group submitted.");
+        model.SetPermissions(false, false);
+        model.SelectedOverviewProxyNode = original;
+        Check(model.SelectedOverviewProxyNode == target && repository.SelectionCalls == 2,
+            "A read-only overview cannot submit a new node.");
+        model.SetPermissions(true, false);
+        var late = new TaskCompletionSource();
+        repository.Selection = late.Task;
+        change = model.SelectProxyNodeCommand.ExecuteAsync(original);
+        model.InvalidateSession();
+        late.SetResult();
+        Pump();
+        Check(change.IsCompletedSuccessfully && first.Selected == target.Name && model.SelectedOverviewProxyNode is null &&
+            model.Groups.Count == 0, "Session invalidation discards a late selection receipt.");
     }
 
     private static void CheckLogReads(LocalizationService localization)
@@ -483,7 +542,13 @@ internal static class ProxyWorkspaceChecks
         public Task<ProxyProfileDto> ActivateProfileAsync(Guid profileId, CancellationToken cancellationToken = default) =>
             Task.FromResult(new ProxyProfileDto(profileId, "默认档案", "mihomo", true, 13, Now.AddDays(-90), Now));
 
-        public Task SelectGroupAsync(string groupName, string proxy, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task Selection { get; set; } = Task.CompletedTask;
+        public int SelectionCalls { get; private set; }
+        public Task SelectGroupAsync(string groupName, string proxy, CancellationToken cancellationToken = default)
+        {
+            SelectionCalls++;
+            return Selection;
+        }
 
         public Task CloseConnectionAsync(string connectionId, CancellationToken cancellationToken = default)
         {

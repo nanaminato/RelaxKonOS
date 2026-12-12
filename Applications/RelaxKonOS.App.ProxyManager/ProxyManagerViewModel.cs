@@ -33,7 +33,11 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
 
     public Func<string, string> Labels => Label;
 
-    public void RefreshLanguage() => OnPropertyChanged(string.Empty);
+    public void RefreshLanguage()
+    {
+        foreach (var group in Groups) group.RefreshLanguage();
+        OnPropertyChanged(string.Empty);
+    }
 
     private string Label(string key) => _localize(key, key);
 
@@ -522,15 +526,35 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanSelectGroup))]
     private async Task ApplyGroupSelectionAsync()
     {
+        if (!CanSelectGroup || SelectedGroup is not { } group || !Groups.Contains(group)) return;
+        var target = SelectedProxy;
+        if (target == group.Selected || !group.Nodes.Any(node => node.Name == target)) return;
         try
         {
             IsBusy = true;
-            await _repository.SelectGroupAsync(SelectedGroup!.Name, SelectedProxy, _lifetime.Token);
-            SelectedGroup.SetSelected(SelectedProxy);
-            StatusText = Message("proxy.status.node_selected", SelectedProxy);
+            await _repository.SelectGroupAsync(group.Name, target, _lifetime.Token);
+            if (_lifetime.IsCancellationRequested || !Groups.Contains(group)) return;
+            group.SetSelected(target);
+            StatusText = Message("proxy.status.node_selected", target);
         }
         catch (Exception exception) { SetFailureStatus(exception); }
-        finally { IsBusy = false; }
+        finally
+        {
+            if (!_lifetime.IsCancellationRequested)
+            {
+                if (SelectedGroup == group) SelectedProxy = group.Selected ?? string.Empty;
+                SyncOverviewSelection();
+            }
+            IsBusy = false;
+        }
+    }
+
+    private void SyncOverviewSelection()
+    {
+        _updatingOverviewProxySelection = true;
+        try { SelectedOverviewProxyNode = CurrentProxyGroupItem?.Nodes.FirstOrDefault(node => node.IsSelected); }
+        finally { _updatingOverviewProxySelection = false; }
+        OnPropertyChanged(nameof(CurrentProxyNodeName));
     }
 
     [RelayCommand]
@@ -542,9 +566,9 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanSelectProxyNode))]
     private async Task SelectProxyNodeAsync(ProxyNodeItem? node)
     {
-        if (node is null) return;
-        var group = Groups.FirstOrDefault(candidate => string.Equals(candidate.Name, node.GroupName, StringComparison.Ordinal));
-        if (group is null || node.IsSelected) return;
+        if (node is null || !CanSelectProxyNode(node)) return;
+        var group = Groups.FirstOrDefault(candidate => candidate.Nodes.Contains(node));
+        if (group is null) return;
         SelectedGroup = group;
         SelectedProxy = node.Name;
         await ApplyGroupSelectionAsync();
@@ -553,11 +577,12 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task SetRoutingModeAsync(ProxyRoutingMode mode)
     {
-        if (!Enum.IsDefined(mode) || RoutingMode == mode) return;
+        if (!CanManage || !Enum.IsDefined(mode) || RoutingMode == mode) return;
         try
         {
             IsBusy = true;
             await _repository.SetRoutingModeAsync(mode, _lifetime.Token);
+            if (_lifetime.IsCancellationRequested) return;
             RoutingMode = mode;
             StatusText = Message("proxy.status.routing_updated");
         }
@@ -823,7 +848,13 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     partial void OnProfileNameChanged(string value) => CreateProfileCommand.NotifyCanExecuteChanged();
     partial void OnSelectedOverviewProxyNodeChanged(ProxyNodeItem? value)
     {
-        if (!_updatingOverviewProxySelection && value is { IsSelected: false }) _ = SelectProxyNodeAsync(value);
+        if (_updatingOverviewProxySelection || value is not { IsSelected: false }) return;
+        if (!CanSelectProxyNode(value) || CurrentProxyGroupItem?.Nodes.Contains(value) != true)
+        {
+            SyncOverviewSelection();
+            return;
+        }
+        _ = SelectProxyNodeAsync(value);
     }
 
     private void NotifyCommands()
@@ -1016,7 +1047,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
             // Expansion is a view-only preference for the current session. New groups must
             // never open automatically, so a refreshed proxy page stays compact by default.
             var isExpanded = expansion.TryGetValue(group.Name, out var expanded) && expanded;
-            var item = new ProxyGroupItem(group.Name, group.Type, group.Selected, group.Proxies, isExpanded);
+            var item = new ProxyGroupItem(group.Name, group.Type, group.Selected, group.Proxies, isExpanded, Label);
             item.SortNodes(ProxyNodeSortMode);
             Groups.Add(item);
         }
@@ -1027,10 +1058,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
                 ? selectedProxyName
                 : selectedGroup.Selected ?? string.Empty;
         }
-        _updatingOverviewProxySelection = true;
-        SelectedOverviewProxyNode = CurrentProxyGroupItem?.Nodes.FirstOrDefault(node => node.IsSelected)
-            ?? CurrentProxyGroupItem?.Nodes.FirstOrDefault();
-        _updatingOverviewProxySelection = false;
+        SyncOverviewSelection();
         TestGroupSelectedProxyLatencyCommand.NotifyCanExecuteChanged();
         TestGroupProxyLatenciesCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CurrentProxyGroupItem));

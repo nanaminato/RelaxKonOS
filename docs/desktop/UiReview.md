@@ -648,8 +648,8 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-075 [ProxyConnectionsView](../../Applications/RelaxKonOS.App.ProxyManager/Views/ProxyConnectionsView.axaml) | DataGrid；入口：RefreshConnectionsCommand、CloseConnectionCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 中英日浅深色已验证 420/1180 DIP、暂停自动刷新、手动刷新保持选择、连接 ID 复用和切换会话时阻止关闭。真实控制器待验收 |
-| UI-076 [ProxyGroupsView](../../Client/RelaxKonOS.Client/Apps/Proxy/Views/ProxyGroupsView.axaml) | ScrollViewer；TextBox；入口：SetRoutingModeCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
-| UI-077 [ProxyLogsView](../../Applications/RelaxKonOS.App.ProxyManager/Views/ProxyLogsView.axaml) | DataGrid；入口：RefreshCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 已验证中英日浅深色、420/1180 DIP、独立刷新、按消息与级别筛选、Ctrl+F 和 Esc、空记录与失败区别、会话失效后丢弃迟到响应。系统剪贴板待验收 |
+| UI-076 [ProxyGroupsView](../../Applications/RelaxKonOS.App.ProxyManager/Views/ProxyGroupsView.axaml) | ScrollViewer；TextBox；入口：SetRoutingModeCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 中英日浅深色已验证 320/1180 DIP、工具栏和节点布局、拒绝后恢复已确认节点、等待时切组与会话失效。真实控制器待验收 |
+| UI-077 [ProxyLogsView](../../Applications/RelaxKonOS.App.ProxyManager/Views/ProxyLogsView.axaml) | DataGrid、文本筛选与 LoadLogsCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 已验证中英日浅深色、420/1180 DIP、独立刷新、按消息与级别筛选、Ctrl+F 和 Esc、空记录与失败区别、会话失效后丢弃迟到响应。系统剪贴板待验收 |
 | UI-078 [ProxyManagerWorkspace](../../Client/RelaxKonOS.Client/Apps/Proxy/Views/ProxyManagerWorkspace.axaml) | ContentControl；入口：RefreshCommand、NavigationButton_Click | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
 | UI-079 [ProxyNetworkSettingsDialogView](../../Client/RelaxKonOS.Client/Apps/Proxy/Views/ProxyNetworkSettingsDialogView.axaml) | ScrollViewer；TextBox；入口：ToggleTunCommand、EmergencyDisableCommand、Cancel_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-080 [ProxyOverviewView](../../Client/RelaxKonOS.Client/Apps/Proxy/Views/ProxyOverviewView.axaml) | ScrollViewer；入口：ToggleProxyCommand、SelectNetworkSettingsPageCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |

@@ -6,16 +6,34 @@ namespace RelaxKonOS.App.ProxyManager;
 /// <summary>UI-only projection of a controller proxy group. It keeps visual state out of the public API contract.</summary>
 public sealed partial class ProxyGroupItem : ObservableObject
 {
-    public ProxyGroupItem(string name, string type, string? selected, IEnumerable<string> proxies, bool isExpanded)
+    private readonly Func<string, string> _label;
+    public ProxyGroupItem(string name, string type, string? selected, IEnumerable<string> proxies, bool isExpanded, Func<string, string> label)
     {
+        _label = label;
         Name = name;
         Type = type;
         IsExpanded = isExpanded;
-        Nodes = new ObservableCollection<ProxyNodeItem>(proxies.Select(proxy => new ProxyNodeItem(name, proxy, string.Equals(proxy, selected, StringComparison.Ordinal))));
+        Nodes = new ObservableCollection<ProxyNodeItem>(proxies.Select(proxy => new ProxyNodeItem(name, proxy, string.Equals(proxy, selected, StringComparison.Ordinal), label)));
     }
 
     public string Name { get; }
     public string Type { get; }
+    public string TypeLabel => Type.ToLowerInvariant() switch
+    {
+        "select" or "selector" => _label("proxy.group_type.select"),
+        "url-test" or "urltest" => _label("proxy.group_type.auto"),
+        "fallback" => _label("proxy.group_type.fallback"),
+        "load-balance" or "loadbalance" => _label("proxy.group_type.balance"),
+        "relay" => _label("proxy.group_type.relay"),
+        _ => Type,
+    };
+
+    internal void RefreshLanguage()
+    {
+        OnPropertyChanged(nameof(TypeLabel));
+        foreach (var node in Nodes) node.RefreshLanguage();
+    }
+
     public ObservableCollection<ProxyNodeItem> Nodes { get; }
     public int NodeCount => Nodes.Count;
 
@@ -47,8 +65,10 @@ public sealed partial class ProxyNodeItem : ObservableObject
 {
     private static int _nextDefaultIndex;
 
-    public ProxyNodeItem(string groupName, string name, bool isSelected)
+    private readonly Func<string, string> _label;
+    public ProxyNodeItem(string groupName, string name, bool isSelected, Func<string, string> label)
     {
+        _label = label;
         GroupName = groupName;
         Name = name;
         IsSelected = isSelected;
@@ -64,7 +84,9 @@ public sealed partial class ProxyNodeItem : ObservableObject
     [ObservableProperty] private bool _isTimeout;
     [ObservableProperty] private bool _isTesting;
 
-    public string DelayText => IsTesting ? "…" : IsTimeout ? "timeout" : DelayMilliseconds is { } delay ? delay + " ms" : "—";
+    internal void RefreshLanguage() => OnPropertyChanged(nameof(DelayText));
+
+    public string DelayText => IsTesting ? "…" : IsTimeout ? _label("proxy.delay_timeout") : DelayMilliseconds is { } delay ? delay + " ms" : "—";
     public bool HasFastDelay => DelayMilliseconds is > 0 and < 200 && !IsTesting;
     public bool HasSlowDelay => DelayMilliseconds is >= 200 && !IsTesting;
     public bool HasTimeout => IsTimeout && !IsTesting;
