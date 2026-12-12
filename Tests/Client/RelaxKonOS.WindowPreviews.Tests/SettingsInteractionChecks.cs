@@ -156,6 +156,48 @@ internal static class SettingsInteractionChecks
         window.Close();
     }
 
+    private static void CheckPermissionPrompt(string culture, LocalizationService localization)
+    {
+        var app = new RelaxKonOS.Core.Applications.ApplicationInfo(new("demo.workspace"), "Workspace Manager");
+        var permission = RelaxKonOS.Core.Applications.AppPermissions.Find("server.files.read")!;
+        foreach (var action in new[] { "Escape", "Later", "Allow", "Deny", "Close" })
+        {
+            var decisions = new List<AppPermissionStatus?>();
+            using var prompt = new AppPermissionRequestDialogViewModel(app, permission, localization, decisions.Add);
+            var view = new AppPermissionRequestDialogView { DataContext = prompt };
+            var window = new Window { Content = view, Width = 320, Height = 260 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Check(view.FindControl<Button>("LaterButton")!.IsFocused && prompt.AppId == "demo.workspace",
+                "A permission prompt must identify its caller and focus the non-persistent action.");
+            foreach (var button in view.GetVisualDescendants().OfType<Button>().Where(button => button.Name is "LaterButton" or "AllowButton" or "DenyButton"))
+            {
+                var pos = button.TranslatePoint(default, window)!.Value;
+                Check(pos.X >= 0 && pos.X + button.Bounds.Width <= 320 && pos.Y + button.Bounds.Height <= 260,
+                    $"{culture} permission action out of bounds.");
+            }
+            if (action == "Escape")
+            {
+                using var image = new RenderTargetBitmap(new PixelSize(320, 260));
+                image.Render(window);
+                image.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"request-{culture}.png"), PngBitmapEncoderOptions.Default);
+                view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            }
+            else if (action == "Close") prompt.Dispose();
+            else view.FindControl<Button>(action + "Button")!.Command!.Execute(null);
+            prompt.AllowCommand.Execute(null);
+            AppPermissionStatus? expected = action switch
+            {
+                "Allow" => AppPermissionStatus.Granted,
+                "Deny" => AppPermissionStatus.Denied,
+                _ => null
+            };
+            Check(action == "Close" ? decisions.Count == 0 : decisions.SequenceEqual([expected]),
+                $"Unexpected permission decision for {action}.");
+            window.Close();
+        }
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -214,6 +256,7 @@ internal static class SettingsInteractionChecks
             CheckAliasDialog(culture);
             CheckClearDialog(culture, localization);
             CheckPermissionEditor(culture, localization);
+            CheckPermissionPrompt(culture, localization);
             Check(!localization.Get("settings.search.location_unavailable", "missing").Equals("missing"), "Missing translated location status.");
             Check(ReferenceEquals(SettingsSearchTarget.Find(view, "workspace.region"), region), "Language change invalidated the setting target.");
         }

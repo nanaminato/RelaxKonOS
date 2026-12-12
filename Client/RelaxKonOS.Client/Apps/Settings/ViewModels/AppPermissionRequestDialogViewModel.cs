@@ -10,6 +10,8 @@ namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 /// <summary>One deliberately small, one-permission approval prompt bound to an application window.</summary>
 public sealed partial class AppPermissionRequestDialogViewModel : ObservableObject, IDisposable
 {
+    private readonly ApplicationInfo _app;
+    private bool _finished;
     private readonly AppPermissionDefinition _permission;
     private readonly LocalizationService _localization;
     private readonly Action<AppPermissionStatus?> _complete;
@@ -20,7 +22,7 @@ public sealed partial class AppPermissionRequestDialogViewModel : ObservableObje
         LocalizationService localization,
         Action<AppPermissionStatus?> complete)
     {
-        AppName = app.DisplayName;
+        _app = app;
         _permission = permission;
         _localization = localization;
         _complete = complete;
@@ -28,7 +30,8 @@ public sealed partial class AppPermissionRequestDialogViewModel : ObservableObje
         _localization.LanguageChanged += OnLanguageChanged;
     }
 
-    public string AppName { get; }
+    public string AppId => _app.Id.Value;
+    [ObservableProperty] private string _appName = string.Empty;
     [ObservableProperty] private string _prompt = string.Empty;
     [ObservableProperty] private string _permissionName = string.Empty;
     [ObservableProperty] private string _permissionDescription = string.Empty;
@@ -37,20 +40,33 @@ public sealed partial class AppPermissionRequestDialogViewModel : ObservableObje
     [ObservableProperty] private string _denyText = string.Empty;
     [ObservableProperty] private string _laterText = string.Empty;
 
-    [RelayCommand] private void Allow() => _complete(AppPermissionStatus.Granted);
-    [RelayCommand] private void Deny() => _complete(AppPermissionStatus.Denied);
-    [RelayCommand] private void Later() => _complete(null);
+    [RelayCommand] private void Allow() => Complete(AppPermissionStatus.Granted);
+    [RelayCommand] private void Deny() => Complete(AppPermissionStatus.Denied);
+    [RelayCommand] private void Later() => Complete(null);
 
-    public void Dispose() => _localization.LanguageChanged -= OnLanguageChanged;
+    private void Complete(AppPermissionStatus? decision)
+    {
+        if (_finished) return;
+        Dispose();
+        _complete(decision);
+    }
+
+    public void Dispose()
+    {
+        _finished = true;
+        _localization.LanguageChanged -= OnLanguageChanged;
+    }
 
     private void OnLanguageChanged(object? sender, EventArgs e) => RefreshLocalizedText();
 
     private void RefreshLocalizedText()
     {
-        Prompt = LocalizedText.Get("permission.request.prompt", "Would you like to allow this application to use the following permission?");
+        AppName = _localization.Get($"application.{AppId}.display_name",
+            _app.GetLocalizedMetadata(_localization.CurrentLanguage).DisplayName);
+        Prompt = LocalizedText.Get("permission.request.prompt", "Allow this access?");
         PermissionName = PermissionText.DisplayName(_permission);
         PermissionDescription = PermissionText.Description(_permission);
-        DeferredHint = LocalizedText.Get("permission.request.later_hint", "You can decide later in this application's Settings permissions page.");
+        DeferredHint = LocalizedText.Get("permission.request.later_hint", "Later keeps the current setting. You can change it in Settings.");
         AllowText = LocalizedText.Get("permission.request.allow", "Allow");
         DenyText = LocalizedText.Get("permission.request.deny", "Deny");
         LaterText = LocalizedText.Get("permission.request.later", "Later");

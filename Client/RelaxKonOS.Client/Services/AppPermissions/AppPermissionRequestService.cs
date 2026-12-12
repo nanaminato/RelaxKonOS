@@ -72,6 +72,7 @@ public sealed class AppPermissionRequestService : IAppPermissionRequestService
                 return before;
 
             var decision = await OnUiThreadAsync(() => ShowPromptAsync(appId, permissionId, cancellationToken));
+            cancellationToken.ThrowIfCancellationRequested();
             if (decision is { } persisted)
             {
                 _permissions.SetStatus(appId, permissionId, persisted);
@@ -93,15 +94,27 @@ public sealed class AppPermissionRequestService : IAppPermissionRequestService
             return null;
 
         AppPermissionRequestDialogViewModel? viewModel = null;
-        var result = await _windows.ShowDialogAsync<AppPermissionStatus?>(owner,
-            LocalizedText.Get("permission.request.title", "Permission request"),
-            dialog => new AppPermissionRequestDialogView
-            {
-                DataContext = viewModel = new AppPermissionRequestDialogViewModel(app, permission, _localization, dialog.Close),
-            },
-            new Size(460, 290));
-        viewModel?.Dispose();
-        return result;
+        CancellationTokenRegistration registration = default;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return await _windows.ShowDialogAsync<AppPermissionStatus?>(owner,
+                LocalizedText.Get("permission.request.title", "Permission request"),
+                dialog =>
+                {
+                    var editor = new AppPermissionRequestDialogViewModel(app, permission, _localization, dialog.Close);
+                    viewModel = editor;
+                    registration = cancellationToken.Register(() =>
+                        Dispatcher.UIThread.Post(() => editor.LaterCommand.Execute(null)));
+                    return new AppPermissionRequestDialogView { DataContext = editor };
+                },
+                new Size(460, 290));
+        }
+        finally
+        {
+            registration.Dispose();
+            viewModel?.Dispose();
+        }
     }
 
     private Task<ManagedWindow?> WaitForOwnerAsync(AppId appId, CancellationToken cancellationToken)
