@@ -120,7 +120,13 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
     public bool IsDirectUrl => SelectedSource?.Source == ServerPackageSourceKind.DirectUrl;
     [ObservableProperty] private bool _guardianEnabled = true;
     [ObservableProperty] private bool _isUpgrade;
-    partial void OnIsUpgradeChanged(bool value) => OnPropertyChanged(nameof(CanChooseGuardian));
+    partial void OnIsUpgradeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanChooseGuardian));
+        OnPropertyChanged(nameof(ReviewStepTitle));
+        OnPropertyChanged(nameof(StepTitle));
+        OnPropertyChanged(nameof(InstallText));
+    }
     public bool CanChooseGuardian => CanInstallGuardian && !IsUpgrade;
     public bool CanInstallGuardian => SelectedMode?.Mode != ServerInstallMode.WindowsUser;
     public string GuardianChoiceText => Text("server_center.guardian_choice", "Install process guardian");
@@ -196,16 +202,27 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
     public string SourceUrlLabel => Text("server_center.wizard.source_url", "Custom HTTPS download");
     public bool CanAddFirewallRule => IsSystemMode && SelectedNetwork?.Profile == ServerNetworkProfile.Lan;
     partial void OnSelectedNetworkChanged(NetworkOption? value) { OnPropertyChanged(nameof(CanAddFirewallRule)); if (!CanAddFirewallRule) AddFirewallRule = false; }
-    public string AdvancedReviewText => string.Join("\n", new[] {
-        IsSystemMode ? $"{FirewallChoiceText}: {CanAddFirewallRule && AddFirewallRule}" : string.Empty,
-        CanChooseGuardian ? $"{GuardianChoiceText}: {GuardianEnabled}" : string.Empty,
-        $"{ServerPortLabel}: {ServerPortText}", $"{DataRootLabel}: {DataRoot}",
-        IsSystemMode ? $"{InstallRootLabel}: {InstallRoot}" : $"{ConfigRootLabel}: {ConfigRoot}\n{StateRootLabel}: {StateRoot}\n{CacheRootLabel}: {CacheRoot}",
-        HasFullFileAccess ? FullFileAccessDescription : string.Empty,
-        IsLinuxSystemMode ? $"{DockerAccessLabel}: {DockerAccess}" : string.Empty,
-        IsLinuxHost ? $"{AllowUnsupportedLabel}: {AllowUnsupportedSystem}" : string.Empty,
-        IsOfficialSource ? $"{ReleaseCatalogLabel}: {ReleaseCatalogBaseUri}" : string.Empty, IsDirectUrl ? $"SHA-256: {PackageDigest}" : string.Empty
-    }.Where(value => !string.IsNullOrWhiteSpace(value)));
+    private string Choice(bool value) => value ? Text("server_center.installation.yes", "Yes") : Text("server_center.installation.no", "No");
+    private static string? Detail(string label, string? value) => Optional(value) is { } text ? $"{label} · {text}" : null;
+
+    public string AdvancedReviewText => string.Join("\n", new[]
+    {
+        Detail(ServerPortLabel, ServerPortText),
+        Detail(DataRootLabel, DataRoot),
+        IsSystemMode ? Detail(InstallRootLabel, InstallRoot) : null,
+        IsUserMode ? Detail(ConfigRootLabel, ConfigRoot) : null,
+        IsUserMode ? Detail(StateRootLabel, StateRoot) : null,
+        IsUserMode ? Detail(CacheRootLabel, CacheRoot) : null,
+        CanAddFirewallRule ? Detail(FirewallChoiceText, Choice(AddFirewallRule)) : null,
+        CanChooseGuardian ? Detail(GuardianChoiceText, Choice(GuardianEnabled)) : null,
+        IsLinuxSystemMode ? Detail(DockerAccessLabel, Choice(DockerAccess)) : null,
+        IsLinuxHost ? Detail(AllowUnsupportedLabel, Choice(AllowUnsupportedSystem)) : null,
+        IsOfficialSource ? Detail(ReleaseCatalogLabel, ReleaseCatalogBaseUri) : null,
+        IsDirectUrl ? Detail("SHA-256", PackageDigest) : null,
+        HasFullFileAccess ? FullFileAccessDescription : null
+    }.Where(value => value is not null));
+
+    public string StepTitle => IsSourceStep ? SourceStepTitle : IsModeStep ? ModeStepTitle : ReviewStepTitle;
     public string Title => IsLocalInstallation ? Text("login.local_install", "Install on this computer") : Text("server_center.wizard.title", "Install RelaxKonOS");
     public IServerInstallationWizardHost Progress => _serverCenter;
     public string SourceStepTitle => Text("server_center.wizard.source_title", "Choose the release source");
@@ -213,7 +230,9 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
     public string SourceChecksText => IsWindowsUserMode ? PersonalModeHint : IsLocalInstallation
         ? Text("login.local_install_review", "Windows will request administrator permission when you install. Server runs as a system service on this computer. Official packages are verified; selected ZIPs receive layout and architecture checks.")
         : Text("server_center.wizard.source_checks", "Official packages are downloaded and verified on the server. Selected ZIPs receive layout and architecture checks.");
-    public string ReviewStepTitle => Text("server_center.wizard.review_title", "Review and install");
+    public string ReviewStepTitle => IsUpgrade
+        ? Text("server_center.wizard.review_update", "Review and update")
+        : Text("server_center.wizard.review_title", "Review and install");
     public string ServerAndUserText => Text("server_center.wizard.server_and_user", "Server and user");
     public string ReleaseText => Text("server_center.wizard.release", "Release");
     public string ModeText => Text("server_center.wizard.mode", "Mode");
@@ -247,7 +266,9 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
     public string NextText => Text("server_center.wizard.next", "Next");
     public string CancelText => Text("server_center.wizard.cancel", "Cancel");
     public string CertificatePasswordPlaceholder => Text("server_center.wizard.certificate_password_placeholder", "Certificate password");
-    public string InstallText => _serverCenter.DeployText;
+    public string InstallText => IsUpgrade
+        ? Text("server_center.wizard.update_action", "Update")
+        : Text("server_center.wizard.install_action", "Install");
 
     public void SetLocalBundle(string? path)
     {
@@ -394,6 +415,7 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSourceStep));
         OnPropertyChanged(nameof(IsModeStep));
         OnPropertyChanged(nameof(IsReviewStep));
+        OnPropertyChanged(nameof(StepTitle));
         OnPropertyChanged(nameof(StepCounter));
         OnPropertyChanged(nameof(AdvancedReviewText));
         OnPropertyChanged(nameof(SelectedSourceText));

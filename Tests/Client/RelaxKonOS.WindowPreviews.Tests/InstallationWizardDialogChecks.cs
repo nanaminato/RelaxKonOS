@@ -13,7 +13,15 @@ internal static class InstallationWizardDialogChecks
     {
         var center = new ServerCenterViewModel(null!, null!, null!, null!, null!, null!, null!,
             new LoginLocalizationService(new LocalLanguageStore()));
-        CheckStepValidation(center);
+        foreach (var language in new[] { "en-US", "zh-CN", "ja-JP" })
+        {
+            // Avoid SetLanguage: it would overwrite the user's persisted sign-in language.
+            var labels = new LoginLocalizationService(new LocalLanguageStore());
+            typeof(LoginLocalizationService).GetField("_currentLanguage",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(labels, language);
+            var localized = new ServerCenterViewModel(null!, null!, null!, null!, null!, null!, null!, labels);
+            CheckStepValidation(localized, language);
+        }
         var manager = new WindowManagerService();
         manager.Attach(new Canvas { Width = 1000, Height = 700 });
         var owner = manager.Create(new WindowCreateOptions(new("test.installation"), "Owner", new TextBlock(),
@@ -52,7 +60,7 @@ internal static class InstallationWizardDialogChecks
         manager.Close(owner);
         Console.WriteLine("Installation wizard dialog checks passed.");
     }
-    private static void CheckStepValidation(ServerCenterViewModel center)
+    private static void CheckStepValidation(ServerCenterViewModel center, string language)
     {
         var wizard = new ServerInstallationWizardViewModel(center, () => { }, () => Task.FromResult(false),
             () => Task.FromResult<string?>(null), () => Task.CompletedTask,
@@ -74,6 +82,22 @@ internal static class InstallationWizardDialogChecks
         }
         try
         {
+            void Capture(string step)
+            {
+                window.Width = 320;
+                window.Height = 460;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var actions = view.FindControl<WrapPanel>("Actions")!;
+                Check(actions.Bounds.Width <= 288 && actions.Bounds.Height is > 0 and < 100,
+                    "Compact navigation fits the window at " + step);
+                var directory = Path.Combine(AppContext.BaseDirectory, "preview-qa", "server-center");
+                Directory.CreateDirectory(directory);
+                using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(320, 460));
+                frame.Render(window);
+                frame.Save(Path.Combine(directory, "wizard-" + step + "-" + language + ".png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+            }
+            Capture("source");
             wizard.SelectedSource = wizard.Sources.Single(option => option.Source == RelaxKonOS.Protocol.ServerCenter.ServerPackageSourceKind.DirectUrl);
             wizard.PackageUri = "http://example.test/file.zip";
             Invalid("UrlInput");
@@ -85,8 +109,13 @@ internal static class InstallationWizardDialogChecks
             wizard.PackageDigest = new string('a', 64);
             Next();
             Check(wizard.IsModeStep && !wizard.HasError, "A corrected source advances to mode selection.");
+            wizard.SelectedMode = wizard.Modes.Single(option => option.Mode == RelaxKonOS.Protocol.ServerCenter.ServerInstallMode.WindowsSystem);
+            wizard.SelectedNetwork = wizard.Networks[1];
+            wizard.AddFirewallRule = true;
+            wizard.GuardianEnabled = false;
             wizard.ServerPortText = "65536";
             Invalid("PortInput");
+            Capture("port");
             wizard.ServerPortText = "5001";
             wizard.SelectedCertificateMode = wizard.CertificateModes[1];
             Invalid("ChooseCertificateButton");
@@ -100,6 +129,23 @@ internal static class InstallationWizardDialogChecks
             Next();
             Check(wizard.IsReviewStep && !wizard.HasError && view.FindControl<ScrollViewer>("StepScroll")!.Offset.Y == 0,
                 "A valid certificate advances to the beginning of review.");
+            Capture("review");
+            var (yes, no) = language switch { "zh-CN" => ("是", "否"), "ja-JP" => ("はい", "いいえ"), _ => ("Yes", "No") };
+            Check(wizard.AdvancedReviewText.Contains($"{wizard.FirewallChoiceText} · {yes}")
+                && wizard.AdvancedReviewText.Contains($"{wizard.GuardianChoiceText} · {no}"),
+                "Review renders both states in " + language);
+            var install = wizard.InstallText;
+            var title = wizard.StepTitle;
+            wizard.IsUpgrade = true;
+            Check(wizard.StepTitle != title && wizard.InstallText != install, "Existing installations show an update action in " + language);
+            wizard.IsUpgrade = false;
+            var review = view.FindControl<Grid>("ReviewFields")!;
+            Check(review.ColumnDefinitions.Count == 1 && !wizard.AdvancedReviewText.Contains("True")
+                && !wizard.AdvancedReviewText.Contains("False"), "Compact review stacks facts and uses translated choices.");
+            window.Width = 720;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Check(review.ColumnDefinitions.Count == 2, "Review restores the wide layout.");
             wizard.MoveBackCommand.Execute(null);
             Check(wizard.IsModeStep && wizard.HasCertificate && wizard.ServerPortText == "5001",
                 "Back retains the corrected inputs.");

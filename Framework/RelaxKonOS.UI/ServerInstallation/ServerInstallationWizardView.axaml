@@ -4,9 +4,18 @@
              x:Class="RelaxKonOS.UI.ServerInstallation.ServerInstallationWizardView"
              x:DataType="vm:ServerInstallationWizardViewModel"
              Background="{DynamicResource AppBackgroundBrush}" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="16" Margin="22">
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-            <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" />
+    <UserControl.Styles>
+        <Style Selector="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style Selector="ComboBox">
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        </Style>
+    </UserControl.Styles>
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10" Margin="16">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock Text="{Binding StepTitle}" FontSize="18" FontWeight="SemiBold" />
             <TextBlock Grid.Column="1" Text="{Binding StepCounter}" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextSecondaryBrush}" />
         </Grid>
@@ -14,22 +23,21 @@
         <ScrollViewer x:Name="StepScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" IsEnabled="{Binding !IsBusy}">
             <StackPanel Spacing="16" Margin="0,0,12,0">
                 <StackPanel Spacing="12" IsVisible="{Binding IsSourceStep}">
-                    <TextBlock Text="{Binding SourceStepTitle}" FontSize="17" FontWeight="SemiBold" />
-                    <ComboBox ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}" HorizontalAlignment="Left" MinWidth="320">
+                    <ComboBox ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}">
                         <ComboBox.ItemTemplate>
                             <DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
                     <StackPanel Spacing="8" IsVisible="{Binding IsDirectUrl}">
-                        <TextBlock Text="{Binding PackageUriLabel}" /><TextBox x:Name="UrlInput" Text="{Binding PackageUri, Mode=TwoWay}" />
-                        <TextBlock Text="{Binding PackageDigestLabel}" /><TextBox x:Name="DigestInput" Text="{Binding PackageDigest, Mode=TwoWay}" />
+                        <TextBlock Text="{Binding PackageUriLabel}" /><TextBox x:Name="UrlInput" AutomationProperties.Name="{Binding PackageUriLabel}" Text="{Binding PackageUri, Mode=TwoWay}" />
+                        <TextBlock Text="{Binding PackageDigestLabel}" /><TextBox x:Name="DigestInput" AutomationProperties.Name="{Binding PackageDigestLabel}" Text="{Binding PackageDigest, Mode=TwoWay}" />
                     </StackPanel>
                     <StackPanel Spacing="8" IsVisible="{Binding IsOfficialSource}">
-                        <TextBlock Text="{Binding ReleaseCatalogLabel}" /><TextBox Text="{Binding ReleaseCatalogBaseUri, Mode=TwoWay}" PlaceholderText="https://downloads.relaxkon.com/relaxkonos/stable/latest" />
+                        <TextBlock Text="{Binding ReleaseCatalogLabel}" /><TextBox AutomationProperties.Name="{Binding ReleaseCatalogLabel}" Text="{Binding ReleaseCatalogBaseUri, Mode=TwoWay}" PlaceholderText="https://…" ToolTip.Tip="https://downloads.relaxkon.com/relaxkonos/stable/latest" />
                     </StackPanel>
                     <StackPanel Spacing="8" IsVisible="{Binding IsLocalBundle}">
                         <TextBlock Text="{Binding LocalBundleText}" />
-                        <WrapPanel ItemSpacing="10">
+                        <WrapPanel ItemSpacing="10" LineSpacing="4">
                             <Button x:Name="ChooseBundleButton" Content="{Binding ChooseBundleText}" Click="ChooseBundle_Click" />
                             <TextBlock Text="{Binding BundleFileName}" IsVisible="{Binding HasBundle}" VerticalAlignment="Center" />
                         </WrapPanel>
@@ -38,7 +46,7 @@
                     </StackPanel>
                     <StackPanel Spacing="8" IsVisible="{Binding IsRemoteBundle}">
                         <TextBlock Text="{Binding ServerBundleText}" />
-                        <WrapPanel ItemSpacing="10">
+                        <WrapPanel ItemSpacing="10" LineSpacing="4">
                             <Button x:Name="ChooseServerBundleButton" Content="{Binding ChooseServerBundleText}" Command="{Binding ChooseServerBundleCommand}" />
                             <TextBlock Text="{Binding BundleFileName}" IsVisible="{Binding HasBundle}" VerticalAlignment="Center" />
                         </WrapPanel>
@@ -47,65 +55,64 @@
                     </StackPanel>
                 </StackPanel>
 
-                <StackPanel Spacing="12" IsVisible="{Binding IsModeStep}">
-                    <TextBlock Text="{Binding ModeStepTitle}" FontSize="17" FontWeight="SemiBold" />
-                    <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding SelectedMode}" HorizontalAlignment="Left" MinWidth="320">
+                <StackPanel Spacing="9" IsVisible="{Binding IsModeStep}">
+                    <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding SelectedMode}">
                         <ComboBox.ItemTemplate>
                             <DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
                     <TextBlock IsVisible="{Binding IsWindowsUserMode}" Text="{Binding PersonalModeHint}" TextWrapping="Wrap" />
-                    <TextBox IsVisible="{Binding ShowsSudoPassword}" Text="{Binding SudoPassword, Mode=TwoWay}" PasswordChar="●" PlaceholderText="{Binding SudoPasswordText}" />
+                    <StackPanel IsVisible="{Binding ShowsSudoPassword}" Spacing="4">
+                        <TextBlock Text="{Binding SudoPasswordText}"/>
+                        <TextBox Text="{Binding SudoPassword, Mode=TwoWay}" PasswordChar="●" AutomationProperties.Name="{Binding SudoPasswordText}"/>
+                    </StackPanel>
                     <TextBlock IsVisible="{Binding HasFullFileAccess}" Text="{Binding FullFileAccessDescription}" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding AdvancedLabel}" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding ServerPortLabel}" /><TextBox x:Name="PortInput" Text="{Binding ServerPortText, Mode=TwoWay}" />
-                    <TextBlock Text="{Binding DataRootLabel}" /><TextBox Text="{Binding DataRoot, Mode=TwoWay}" IsEnabled="{Binding CanEditDataRoot}" />
+                    <TextBlock Text="{Binding ServerPortLabel}" /><TextBox x:Name="PortInput" AutomationProperties.Name="{Binding ServerPortLabel}" Text="{Binding ServerPortText, Mode=TwoWay}" />
+                    <TextBlock Text="{Binding DataRootLabel}" /><TextBox AutomationProperties.Name="{Binding DataRootLabel}" Text="{Binding DataRoot, Mode=TwoWay}" IsEnabled="{Binding CanEditDataRoot}" />
                     <StackPanel IsVisible="{Binding IsSystemMode}" Spacing="8">
-                        <TextBlock Text="{Binding InstallRootLabel}" /><TextBox Text="{Binding InstallRoot, Mode=TwoWay}" IsEnabled="{Binding CanEditDataRoot}" />
+                        <TextBlock Text="{Binding InstallRootLabel}" /><TextBox AutomationProperties.Name="{Binding InstallRootLabel}" Text="{Binding InstallRoot, Mode=TwoWay}" IsEnabled="{Binding CanEditDataRoot}" />
                     </StackPanel>
                     <StackPanel IsVisible="{Binding IsUserMode}" Spacing="8">
-                        <TextBlock Text="{Binding ConfigRootLabel}" /><TextBox Text="{Binding ConfigRoot, Mode=TwoWay}" />
-                        <TextBlock Text="{Binding StateRootLabel}" /><TextBox Text="{Binding StateRoot, Mode=TwoWay}" />
-                        <TextBlock Text="{Binding CacheRootLabel}" /><TextBox Text="{Binding CacheRoot, Mode=TwoWay}" />
+                        <TextBlock Text="{Binding ConfigRootLabel}" /><TextBox AutomationProperties.Name="{Binding ConfigRootLabel}" Text="{Binding ConfigRoot, Mode=TwoWay}" />
+                        <TextBlock Text="{Binding StateRootLabel}" /><TextBox AutomationProperties.Name="{Binding StateRootLabel}" Text="{Binding StateRoot, Mode=TwoWay}" />
+                        <TextBlock Text="{Binding CacheRootLabel}" /><TextBox AutomationProperties.Name="{Binding CacheRootLabel}" Text="{Binding CacheRoot, Mode=TwoWay}" />
                     </StackPanel>
                     <StackPanel IsVisible="{Binding IsLinuxSystemMode}" Spacing="8">
-                        <CheckBox Content="{Binding DockerAccessLabel}" IsChecked="{Binding DockerAccess}" />
+                        <CheckBox  IsChecked="{Binding DockerAccess}" ><TextBlock Text="{Binding DockerAccessLabel}"/></CheckBox>
                     </StackPanel>
-                    <CheckBox IsVisible="{Binding IsLinuxHost}" Content="{Binding AllowUnsupportedLabel}" IsChecked="{Binding AllowUnsupportedSystem}" />
-                    <CheckBox IsVisible="{Binding CanChooseGuardian}" IsChecked="{Binding GuardianEnabled}" Content="{Binding GuardianChoiceText}"/>
-                    <CheckBox IsVisible="{Binding IsSystemMode}" IsEnabled="{Binding CanAddFirewallRule}" IsChecked="{Binding AddFirewallRule}" Content="{Binding FirewallChoiceText}" />
+                    <CheckBox IsVisible="{Binding IsLinuxHost}"  IsChecked="{Binding AllowUnsupportedSystem}" ><TextBlock Text="{Binding AllowUnsupportedLabel}"/></CheckBox>
+                    <CheckBox IsVisible="{Binding CanChooseGuardian}" IsChecked="{Binding GuardianEnabled}" ><TextBlock Text="{Binding GuardianChoiceText}"/></CheckBox>
+                    <CheckBox IsVisible="{Binding IsSystemMode}" IsEnabled="{Binding CanAddFirewallRule}" IsChecked="{Binding AddFirewallRule}"  ><TextBlock Text="{Binding FirewallChoiceText}"/></CheckBox>
                     <TextBlock IsVisible="{Binding IsSystemMode}" Text="{Binding FirewallHelpText}" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding NetworkText}" />
-                    <ComboBox IsVisible="{Binding IsSystemMode}" ItemsSource="{Binding Networks}" SelectedItem="{Binding SelectedNetwork}" HorizontalAlignment="Left" MinWidth="320">
+                    <TextBlock Text="{Binding NetworkText}" IsVisible="{Binding IsSystemMode}" />
+                    <ComboBox IsVisible="{Binding IsSystemMode}" ItemsSource="{Binding Networks}" SelectedItem="{Binding SelectedNetwork}">
                         <ComboBox.ItemTemplate>
                             <DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
                     <Button Content="{Binding ShowHostAddressesText}" Command="{Binding ShowHostAddressesCommand}" HorizontalAlignment="Left" IsVisible="{Binding CanShowHostAddresses}" />
-                    <TextBlock Text="{Binding CertificateText}" />
-                    <ComboBox IsVisible="{Binding IsSystemMode}" ItemsSource="{Binding CertificateModes}" SelectedItem="{Binding SelectedCertificateMode}" HorizontalAlignment="Left" MinWidth="320">
+                    <TextBlock Text="{Binding CertificateText}" IsVisible="{Binding IsSystemMode}" />
+                    <ComboBox IsVisible="{Binding IsSystemMode}" ItemsSource="{Binding CertificateModes}" SelectedItem="{Binding SelectedCertificateMode}">
                         <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
                     </ComboBox>
                     <StackPanel Spacing="8" IsVisible="{Binding IsCustomCertificate}">
                         <TextBlock Text="{Binding CertificateFormatText}" />
-                        <ComboBox ItemsSource="{Binding CertificateFormats}" SelectedItem="{Binding SelectedCertificateFormat}" HorizontalAlignment="Left" MinWidth="320">
+                        <ComboBox ItemsSource="{Binding CertificateFormats}" SelectedItem="{Binding SelectedCertificateFormat}">
                             <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
                         </ComboBox>
-                        <WrapPanel ItemSpacing="10"><Button x:Name="ChooseCertificateButton" Content="{Binding ChooseCertificateText}" Click="ChooseCertificate_Click" /><TextBlock Text="{Binding CertificateFileName}" VerticalAlignment="Center" /></WrapPanel>
-                        <WrapPanel ItemSpacing="10" IsVisible="{Binding IsPemCertificate}"><Button x:Name="ChoosePrivateKeyButton" Content="{Binding ChoosePrivateKeyText}" Click="ChoosePrivateKey_Click" /><TextBlock Text="{Binding CertificatePrivateKeyFileName}" VerticalAlignment="Center" /></WrapPanel>
-                        <TextBox Text="{Binding CertificatePassword, Mode=TwoWay}" PasswordChar="●" PlaceholderText="{Binding CertificatePasswordPlaceholder}" />
+                        <WrapPanel ItemSpacing="10" LineSpacing="4"><Button x:Name="ChooseCertificateButton" Content="{Binding ChooseCertificateText}" Click="ChooseCertificate_Click" /><TextBlock Text="{Binding CertificateFileName}" VerticalAlignment="Center" /></WrapPanel>
+                        <WrapPanel ItemSpacing="10" LineSpacing="4" IsVisible="{Binding IsPemCertificate}"><Button x:Name="ChoosePrivateKeyButton" Content="{Binding ChoosePrivateKeyText}" Click="ChoosePrivateKey_Click" /><TextBlock Text="{Binding CertificatePrivateKeyFileName}" VerticalAlignment="Center" /></WrapPanel>
+                        <TextBox AutomationProperties.Name="{Binding CertificatePasswordPlaceholder}" Text="{Binding CertificatePassword, Mode=TwoWay}" PasswordChar="●" PlaceholderText="{Binding CertificatePasswordPlaceholder}" />
                     </StackPanel>
                     <StackPanel Spacing="6" IsVisible="{Binding IsSelfSignedCertificate}">
                         <TextBlock Text="{Binding SelfSignedNamesText}" />
-                        <TextBox Text="{Binding SelfSignedIdentities, Mode=TwoWay}" />
+                        <TextBox AutomationProperties.Name="{Binding SelfSignedNamesText}" Text="{Binding SelfSignedIdentities, Mode=TwoWay}" />
                     </StackPanel>
                 </StackPanel>
 
                 <StackPanel Spacing="12" IsVisible="{Binding IsReviewStep}">
-                    <TextBlock Text="{Binding SourceChecksText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBlock Text="{Binding ReviewStepTitle}" FontSize="17" FontWeight="SemiBold" />
-                    <SelectableTextBlock Text="{Binding AdvancedReviewText}" TextWrapping="Wrap" />
-                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="14" RowSpacing="10">
+                    <Grid x:Name="ReviewFields" SizeChanged="Review_SizeChanged" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="14" RowSpacing="10">
                         <TextBlock Text="{Binding ServerAndUserText}" Foreground="{DynamicResource TextSecondaryBrush}" />
                         <TextBlock Grid.Column="1" Text="{Binding TargetText}" TextWrapping="Wrap" />
                         <TextBlock Grid.Row="1" Text="{Binding ReleaseText}" Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -119,7 +126,7 @@
                         <TextBlock Grid.Row="5" Text="{Binding CertificateText}" Foreground="{DynamicResource TextSecondaryBrush}" />
                         <StackPanel Grid.Row="5" Grid.Column="1" Spacing="8">
                             <TextBlock Text="{Binding SelectedCertificateMode.Label}" TextWrapping="Wrap" />
-                            <Grid IsVisible="{Binding IsCustomCertificate}" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
+                            <Grid SizeChanged="Review_SizeChanged" IsVisible="{Binding IsCustomCertificate}" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
                                 <TextBlock Text="{Binding CertificateFormatText}" Foreground="{DynamicResource TextSecondaryBrush}" />
                                 <TextBlock Grid.Column="1" Text="{Binding SelectedCertificateFormat.Label}" TextWrapping="Wrap" />
                                 <TextBlock Grid.Row="1" Text="{Binding CertificateFileText}" Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -133,8 +140,11 @@
                             </StackPanel>
                         </StackPanel>
                     </Grid>
+                    <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="8" Padding="12">
+                        <SelectableTextBlock Text="{Binding AdvancedReviewText}" TextWrapping="Wrap" />
+                    </Border>
+                    <TextBlock Text="{Binding SourceChecksText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
                 </StackPanel>
-
             </StackPanel>
         </ScrollViewer>
 
@@ -143,15 +153,15 @@
                 <SelectableTextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap"/>
             </ScrollViewer>
             <StackPanel IsVisible="{Binding IsBusy}" Spacing="8">
-                <TextBlock Text="{Binding Progress.StatusMessage}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Progress.StatusMessage}" ToolTip.Tip="{Binding Progress.StatusMessage}" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
                 <ProgressBar IsIndeterminate="{Binding Progress.IsDeploymentProgressIndeterminate}" Value="{Binding Progress.DeploymentTransferProgress}" />
             </StackPanel>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <WrapPanel x:Name="Actions" HorizontalAlignment="Right" ItemSpacing="6" LineSpacing="4">
             <Button Content="{Binding BackText}" Command="{Binding MoveBackCommand}" IsVisible="{Binding !IsSourceStep}" />
-            <Button Content="{Binding NextText}" Command="{Binding MoveNextCommand}" IsVisible="{Binding !IsReviewStep}" />
+            <Button Classes="primary" Content="{Binding NextText}" Command="{Binding MoveNextCommand}" IsVisible="{Binding !IsReviewStep}" />
             <Button Classes="primary" Content="{Binding InstallText}" Command="{Binding InstallCommand}" IsVisible="{Binding IsReviewStep}" />
             <Button Content="{Binding CancelText}" Command="{Binding CancelCommand}" IsEnabled="{Binding !IsBusy}" />
-        </StackPanel>
+        </WrapPanel>
         </StackPanel>
     </Grid>
 </UserControl>

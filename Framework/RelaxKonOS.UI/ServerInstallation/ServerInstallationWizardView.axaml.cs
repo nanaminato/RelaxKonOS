@@ -31,6 +31,22 @@ public partial class ServerInstallationWizardView : UserControl
         };
     }
 
+    private static void Review_SizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (sender is not Grid grid || e.NewSize.Width <= 0) return;
+        var compact = e.NewSize.Width < 440;
+        if (compact == (grid.ColumnDefinitions.Count == 1)) return;
+        grid.ColumnDefinitions = new ColumnDefinitions(compact ? "*" : "Auto,*");
+        grid.RowDefinitions.Clear();
+        grid.RowSpacing = compact ? 4 : 8;
+        for (var i = 0; i < grid.Children.Count; i++)
+        {
+            if (compact || i % 2 == 0) grid.RowDefinitions.Add(new RowDefinition(Avalonia.Controls.GridLength.Auto));
+            Grid.SetRow(grid.Children[i], compact ? i : i / 2);
+            Grid.SetColumn(grid.Children[i], compact ? 0 : i % 2);
+        }
+    }
+
     private void OnWizardChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(_viewModel.SelectedSource) or nameof(_viewModel.SelectedCertificateFormat)

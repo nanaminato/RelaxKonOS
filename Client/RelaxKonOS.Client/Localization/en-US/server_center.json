@@ -1,6 +1,9 @@
 {
   "Culture": "en-US",
   "Strings": {
+    "server_center.wizard.install_action": "Install",
+    "server_center.wizard.update_action": "Update",
+    "server_center.wizard.review_update": "Review and update",
     "server_center.platform_unknown": "Not detected",
     "server_center.remove_confirm": "Only the local host record will be removed. The server, sign-ins and saved credentials will remain.",
     "server_center.history.platform": "Operating system",

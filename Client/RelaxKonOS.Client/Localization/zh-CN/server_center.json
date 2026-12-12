@@ -1,6 +1,9 @@
 {
   "Culture": "zh-CN",
   "Strings": {
+    "server_center.wizard.install_action": "安装",
+    "server_center.wizard.update_action": "更新",
+    "server_center.wizard.review_update": "确认并更新",
     "server_center.platform_unknown": "未识别",
     "server_center.remove_confirm": "仅移除此设备上的主机记录。服务器、登录记录和已保存的凭据将保留。",
     "server_center.history.platform": "操作系统",

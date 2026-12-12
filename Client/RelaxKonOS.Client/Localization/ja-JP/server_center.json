@@ -1,6 +1,9 @@
 {
   "Culture": "ja-JP",
   "Strings": {
+    "server_center.wizard.install_action": "インストール",
+    "server_center.wizard.update_action": "更新",
+    "server_center.wizard.review_update": "確認して更新",
     "server_center.platform_unknown": "未検出",
     "server_center.remove_confirm": "このデバイスのホスト記録のみを削除します。サーバー、サインイン情報、保存済みの資格情報は保持されます。",
     "server_center.history.platform": "オペレーティング システム",
