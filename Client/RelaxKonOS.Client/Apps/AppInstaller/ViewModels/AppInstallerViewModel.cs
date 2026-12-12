@@ -45,6 +45,9 @@ public sealed partial class AppInstallerViewModel : ObservableObject, IDisposabl
     public IImage? PackageIcon { get; private set; }
     public bool HasPackageIcon => PackageIcon is not null;
     public string PackageIconGlyph => string.IsNullOrWhiteSpace(CurrentPackage?.Manifest.IconGlyph) ? "📦" : CurrentPackage.Manifest.IconGlyph;
+    public bool ShowSources => AllowPackageSelection && !HasPackage;
+    public string PackageSourceText => LocalizedText.Format("app_installer.source", CurrentPackage?.SourceName ?? "");
+    public string PackageVersionText => LocalizedText.Format("app_installer.package_version", CurrentPackage?.Manifest.Version ?? "");
     public bool HasPackage => CurrentPackage is not null;
     public string ActionLabel => LocalizedText.Get(CurrentPackage switch
     {
@@ -142,14 +145,20 @@ public sealed partial class AppInstallerViewModel : ObservableObject, IDisposabl
 
     public async Task QueueServerPackagesAsync(IEnumerable<string> paths)
     {
+        var selected = paths.ToArray();
+        if (selected.Length == 0) return;
         IsBusy = true;
         Status = LocalizedText.Ref("app_installer.status.downloading");
         try
         {
-            foreach (var path in paths)
+            foreach (var path in selected)
             {
                 try { _pending.Enqueue(await _installer.StageServerPackageAsync(path)); }
-                catch (Exception exception) { await ReportAsync(LocalizedText.Get("app_installer.error.download_title"), LocalizedText.Format("app_installer.error.package", Path.GetFileName(path), exception.Message)); }
+                catch (Exception exception)
+                {
+                    Status = LocalizedText.Ref("app_installer.error.package", Path.GetFileName(path), exception.Message);
+                    await ReportAsync(LocalizedText.Get("app_installer.error.download_title"), Status);
+                }
             }
         }
         finally { IsBusy = false; }
@@ -285,10 +294,13 @@ public sealed partial class AppInstallerViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(HasPackageIcon));
         OnPropertyChanged(nameof(PackageIconGlyph));
         OnPropertyChanged(nameof(HasPackage));
+        OnPropertyChanged(nameof(ShowSources));
         OnPropertyChanged(nameof(ShowOfficialStore));
         OnPropertyChanged(nameof(ShowPackageSecurityWarning));
         OnPropertyChanged(nameof(ActionLabel));
         OnPropertyChanged(nameof(CurrentVersionText));
+        OnPropertyChanged(nameof(PackageVersionText));
+        OnPropertyChanged(nameof(PackageSourceText));
         OnPropertyChanged(nameof(RequestedPermissions));
         OnPropertyChanged(nameof(HasRequestedPermissions));
         InstallCommand.NotifyCanExecuteChanged();
@@ -310,7 +322,7 @@ public sealed partial class AppInstallerViewModel : ObservableObject, IDisposabl
         Status = CurrentPackage.RequiresDeploymentReview ? LocalizedText.Ref("app_installer.deployment.review_again")
             : CurrentPackage.IsRecoveredDeployment ? LocalizedText.Ref("app_installer.deployment.resume_pending")
             : CurrentPackage.IsRepair ? LocalizedText.Ref("app_installer.status.confirm_repair")
-            : CurrentPackage.IsUpdate ? LocalizedText.Ref("app_installer.status.confirm_update") : LocalizedText.Ref("app_installer.status.confirm_install");
+            : default;
         OnPropertyChanged(nameof(PendingCount));
     }
 
@@ -336,6 +348,8 @@ public sealed partial class AppInstallerViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(RequestedPermissions));
         OnPropertyChanged(nameof(ActionLabel));
         OnPropertyChanged(nameof(CurrentVersionText));
+        OnPropertyChanged(nameof(PackageVersionText));
+        OnPropertyChanged(nameof(PackageSourceText));
         RefreshOfficialRows();
         RefreshOfflineRows();
     }

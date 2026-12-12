@@ -4,125 +4,128 @@
              xmlns:vm="clr-namespace:RelaxKonOS.Client.Apps.AppInstaller.ViewModels"
              x:Class="RelaxKonOS.Client.Apps.AppInstaller.Views.AppInstallerView"
              x:DataType="vm:AppInstallerViewModel"
-             Background="{DynamicResource SurfaceBrush}" Classes="builtin-app">
+             Background="{DynamicResource SurfaceSunkenBrush}" Classes="builtin-app">
     <Grid RowDefinitions="*,Auto">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="24" Spacing="16" MaxWidth="620">
-            <StackPanel Spacing="4">
-                <TextBlock Text="{loc:Loc app_installer.title}" FontSize="24" FontWeight="SemiBold" />
-                <TextBlock Text="{loc:Loc app_installer.description}" IsVisible="{Binding HasPackage}" Opacity="0.7" TextWrapping="Wrap" />
-                <TextBlock Text="{loc:Loc app_installer.security_warning}" IsVisible="{Binding ShowPackageSecurityWarning}" Opacity="0.82" TextWrapping="Wrap" />
-            </StackPanel>
+        <ScrollViewer x:Name="Body" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="16" Spacing="12" MaxWidth="720">
+                <TextBlock Text="{loc:Loc app_installer.title}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"
+                           IsVisible="{Binding !HasPackage}" />
+                <WrapPanel x:Name="Sources" IsVisible="{Binding ShowSources}" IsEnabled="{Binding !IsBusy}">
+                    <Button Content="{loc:Loc app_installer.choose_local}" Command="{Binding ChooseLocalCommand}" Padding="16,8" Margin="0,0,8,8" />
+                    <Button Content="{loc:Loc app_installer.choose_server}" Command="{Binding ChooseServerCommand}" Padding="16,8" Margin="0,0,8,8" />
+                    <Button Content="{loc:Loc app_installer.offline.open}" Command="{Binding ChooseOfflineCommand}" Padding="16,8" Margin="0,0,8,8" />
+                </WrapPanel>
 
-            <WrapPanel IsVisible="{Binding AllowPackageSelection}" IsEnabled="{Binding !IsBusy}">
-                <Button Content="{loc:Loc app_installer.choose_local}" Command="{Binding ChooseLocalCommand}" Padding="16,8" Margin="0,0,8,8" />
-                <Button Content="{loc:Loc app_installer.choose_server}" Command="{Binding ChooseServerCommand}" Padding="16,8" Margin="0,0,8,8" />
-                <Button Content="{loc:Loc app_installer.offline.open}" Command="{Binding ChooseOfflineCommand}" Padding="16,8" Margin="0,0,8,8" />
-            </WrapPanel>
+                <Border Classes="card" IsVisible="{Binding ShowOfflineCatalog}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="{Binding OfflineFileName}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <ListBox ItemsSource="{Binding OfflineApps}" SelectedItem="{Binding SelectedOfflineApp, Mode=TwoWay}" MaxHeight="240">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:OfflineAppListing">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="4">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding InstalledText}" FontSize="12" />
+                                            <TextBlock Text="{Binding Availability}" FontSize="12" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="{Binding AvailableVersion}" VerticalAlignment="Center" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <WrapPanel>
+                            <Button Classes="primary" Content="{Binding OfflineAction}" Command="{Binding ReviewOfflineCommand}" Margin="0,0,8,4" />
+                            <Button Content="{loc:Loc app_installer.offline.close}" Command="{Binding CloseOfflineCommand}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
 
-            <Border Classes="card" IsVisible="{Binding ShowOfflineCatalog}">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="{Binding OfflineFileName}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <ListBox ItemsSource="{Binding OfflineApps}" SelectedItem="{Binding SelectedOfflineApp, Mode=TwoWay}" MaxHeight="240">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="vm:OfflineAppListing">
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="4">
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding InstalledText}" FontSize="12" />
-                                        <TextBlock Text="{Binding Availability}" FontSize="12" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="1" Text="{Binding AvailableVersion}" VerticalAlignment="Center" />
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <WrapPanel>
-                        <Button Classes="primary" Content="{Binding OfflineAction}" Command="{Binding ReviewOfflineCommand}" Margin="0,0,8,4" />
-                        <Button Content="{loc:Loc app_installer.offline.close}" Command="{Binding CloseOfflineCommand}" />
-                    </WrapPanel>
-                </StackPanel>
-            </Border>
-
-            <Border Classes="card" IsVisible="{Binding ShowOfficialStore}">
-                <StackPanel Spacing="10">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                        <TextBlock Text="{loc:Loc app_installer.store.title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <Button Grid.Column="1" Content="{loc:Loc app_installer.store.refresh}" Command="{Binding RefreshOfficialCommand}" />
-                    </Grid>
-                    <ListBox ItemsSource="{Binding OfficialApps}" SelectedItem="{Binding SelectedOfficialApp, Mode=TwoWay}" MaxHeight="240">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="vm:OfficialAppListing">
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="4,4">
-                                    <StackPanel Spacing="3">
-                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding InstalledText}" Opacity="0.7" FontSize="12" />
-                                        <TextBlock Text="{Binding ProfileStatus}" IsVisible="{Binding SelectedByProfile}" FontSize="12" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="1" Text="{Binding AvailableVersion}" FontSize="12" VerticalAlignment="Center" />
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <TextBlock Text="{Binding SelectedOfficialApp.Description}" TextWrapping="Wrap" Opacity="0.8" />
-                    <TextBlock Text="{Binding StoreStatus}" TextWrapping="Wrap" Opacity="0.72" />
-                    <WrapPanel>
-                        <Button Classes="primary" Content="{Binding OfficialActionLabel}" Command="{Binding DownloadOfficialCommand}" Margin="0,0,8,4" />
-                        <Button Content="{loc:Loc app_installer.store.uninstall}" Command="{Binding UninstallOfficialCommand}" Margin="0,0,8,4" />
-                        <Button Content="{loc:Loc common.cancel}" Command="{Binding DownloadOfficialCancelCommand}"
-                                IsVisible="{Binding DownloadOfficialCommand.IsRunning}" />
-                    </WrapPanel>
-                </StackPanel>
-            </Border>
-
-            <Border Classes="card" IsVisible="{Binding HasPackage}">
-                <StackPanel Spacing="12">
-                    <Grid ColumnDefinitions="36,*,Auto" ColumnSpacing="10">
-                        <Grid Width="36" Height="36" VerticalAlignment="Center">
-                            <Image Source="{Binding PackageIcon}" IsVisible="{Binding HasPackageIcon}" Stretch="Uniform" />
-                            <TextBlock Text="{Binding PackageIconGlyph}" IsVisible="{Binding !HasPackageIcon}" FontSize="28" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Border Classes="card" IsVisible="{Binding ShowOfficialStore}">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock Text="{loc:Loc app_installer.store.title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Content="{loc:Loc app_installer.store.refresh}" Command="{Binding RefreshOfficialCommand}" />
                         </Grid>
-                        <StackPanel Grid.Column="1" Spacing="2">
-                            <TextBlock Text="{Binding CurrentPackage.Manifest.DisplayName}" FontSize="18" FontWeight="SemiBold" />
-                            <TextBlock Text="{Binding CurrentPackage.Manifest.Id}" FontSize="12" Opacity="0.62" />
-                        </StackPanel>
-                        <TextBlock Grid.Column="2" Text="{Binding CurrentPackage.Manifest.Version}" VerticalAlignment="Center" Opacity="0.7" />
-                    </Grid>
-                    <TextBlock Text="{Binding CurrentPackage.Manifest.Description}" TextWrapping="Wrap" Opacity="0.78" />
-                    <TextBlock Text="{Binding CurrentVersionText}" FontSize="12" Opacity="0.65" />
-                    <TextBlock FontSize="12" Opacity="0.65">
-                        <Run Text="{loc:Loc app_installer.source}" />
-                        <Run Text="{Binding CurrentPackage.SourceName}" />
-                    </TextBlock>
+                        <ListBox ItemsSource="{Binding OfficialApps}" SelectedItem="{Binding SelectedOfficialApp, Mode=TwoWay}" MaxHeight="240">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:OfficialAppListing">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="4,4">
+                                        <StackPanel Spacing="3">
+                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding InstalledText}" Opacity="0.7" FontSize="12" />
+                                            <TextBlock Text="{Binding ProfileStatus}" IsVisible="{Binding SelectedByProfile}" FontSize="12" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="{Binding AvailableVersion}" FontSize="12" VerticalAlignment="Center" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Text="{Binding SelectedOfficialApp.Description}" TextWrapping="Wrap" Opacity="0.8" />
+                        <TextBlock Text="{Binding StoreStatus}" TextWrapping="Wrap" Opacity="0.72" />
+                        <WrapPanel>
+                            <Button Classes="primary" Content="{Binding OfficialActionLabel}" Command="{Binding DownloadOfficialCommand}" Margin="0,0,8,4" />
+                            <Button Content="{loc:Loc app_installer.store.uninstall}" Command="{Binding UninstallOfficialCommand}" Margin="0,0,8,4" />
+                            <Button Content="{loc:Loc common.cancel}" Command="{Binding DownloadOfficialCancelCommand}"
+                                    IsVisible="{Binding DownloadOfficialCommand.IsRunning}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
 
+                <StackPanel x:Name="Review" IsVisible="{Binding HasPackage}" Spacing="12" Focusable="True" IsTabStop="False">
+                    <Border Padding="14" Classes="app-panel">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="40,*" ColumnSpacing="12">
+                                <Grid Width="40" Height="40" VerticalAlignment="Top">
+                                    <Image Source="{Binding PackageIcon}" IsVisible="{Binding HasPackageIcon}" Stretch="Uniform" />
+                                    <TextBlock Text="{Binding PackageIconGlyph}" IsVisible="{Binding !HasPackageIcon}" FontSize="28"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                                <StackPanel Grid.Column="1" Spacing="4">
+                                    <TextBlock x:Name="PackageName" Text="{Binding CurrentPackage.Manifest.DisplayName}" FontSize="18"
+                                               FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <SelectableTextBlock Text="{Binding CurrentPackage.Manifest.Id}" FontSize="12" TextWrapping="Wrap"
+                                                         Foreground="{DynamicResource TextSecondaryBrush}" />
+                                </StackPanel>
+                            </Grid>
+                            <SelectableTextBlock x:Name="Source" Text="{Binding PackageSourceText}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding PackageVersionText}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding CurrentVersionText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <TextBlock Text="{Binding CurrentPackage.Manifest.Description}" TextWrapping="Wrap"
+                                       IsVisible="{Binding CurrentPackage.Manifest.Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="Warning" IsVisible="{Binding ShowPackageSecurityWarning}" Classes="app-panel" Padding="12">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{loc:Loc app_installer.warning_title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{loc:Loc app_installer.security_warning}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
                     <Border Padding="12" Classes="app-panel">
                         <StackPanel Spacing="8">
-                            <TextBlock Text="{loc:Loc app_installer.requested_permissions}" FontWeight="SemiBold" />
+                            <TextBlock Text="{loc:Loc app_installer.requested_permissions}" TextWrapping="Wrap" FontWeight="SemiBold" />
                             <ItemsControl ItemsSource="{Binding RequestedPermissions}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:LocalizedPermissionInfo">
                                         <StackPanel Margin="0,2" Spacing="1">
-                                            <TextBlock Text="{Binding DisplayName}" />
+                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextWrapping="Wrap" />
                                             <TextBlock Text="{Binding Description}" FontSize="12" Opacity="0.68" TextWrapping="Wrap" />
                                         </StackPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Text="{loc:Loc app_installer.no_requested_permissions}" IsVisible="{Binding !HasRequestedPermissions}" Opacity="0.62" FontSize="12" />
+                            <TextBlock Text="{loc:Loc app_installer.no_requested_permissions}" IsVisible="{Binding !HasRequestedPermissions}" TextWrapping="Wrap" FontSize="12" />
                         </StackPanel>
                     </Border>
-
                 </StackPanel>
-            </Border>
 
-            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Opacity="0.72" />
-        </StackPanel>
-    </ScrollViewer>
-        <Border Grid.Row="1" Classes="app-statusbar" IsVisible="{Binding HasPackage}">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                        <Button Content="{loc:Loc common.skip}" Command="{Binding SkipCommand}" Padding="16,7" />
-                        <Button Classes="primary" Content="{Binding ActionLabel}" Command="{Binding InstallCommand}" Padding="18,7" />
-                    </StackPanel>
+                <TextBlock Text="{Binding Status}" IsVisible="{Binding !Status.IsEmpty}" TextWrapping="Wrap" />
+            </StackPanel>
+        </ScrollViewer>
+        <Border Grid.Row="1" Classes="app-statusbar" IsVisible="{Binding HasPackage}" Padding="12,8">
+            <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="4">
+                <Button x:Name="Skip" Content="{loc:Loc common.skip}" Command="{Binding SkipCommand}" />
+                <Button x:Name="Install" Classes="primary" Content="{Binding ActionLabel}" Command="{Binding InstallCommand}" />
+            </WrapPanel>
         </Border>
     </Grid>
 </UserControl>
