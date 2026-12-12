@@ -4,7 +4,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.AppSDK;
-using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Protocol.Files;
 
 namespace RelaxKonOS.Client.Apps.Explorer.ViewModels;
@@ -43,13 +42,7 @@ public sealed partial class ExplorerViewModel
         IsBusy = true;
         try
         {
-            bool navigated;
-            try { navigated = await NavigateToAsyncCore(tab.Path, tabSwitch: true); }
-            catch (RelaxKonOsAuthException ex) when (tab.Path is not null && ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
-            {
-                if (RequestFileElevationAsync is null || !await RequestFileElevationAsync(tab.Path, FileElevationCapability.Read)) return false;
-                navigated = await NavigateToAsyncCore(tab.Path, tabSwitch: true);
-            }
+            var navigated = await NavigateToAsyncCore(tab.Path, tabSwitch: true, interactive: true);
             if (!navigated) return false;
             ActiveTab = tab;
             tab.Path = AddressbarPath;

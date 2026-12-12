@@ -39,7 +39,7 @@ public sealed partial class ExplorerViewModel : IExplorerBrowserModel
     async Task<bool> IExplorerBrowserModel.TransferAsync(
         IReadOnlyList<FileSystemEntryDto> entries, string targetDirectory, bool copy) =>
         (await TransferEntriesToDirectoryAsync(entries, targetDirectory, copy))?.Completed.Count > 0;
-    Task IExplorerBrowserModel.RefreshAfterDropAsync() => RefreshCommand.ExecuteAsync(null);
+    Task IExplorerBrowserModel.RefreshAfterDropAsync() => ReloadCurrentDirectoryAsync();
     ICommand IExplorerBrowserModel.OpenCommand => OpenCommand;
     ICommand IExplorerBrowserModel.PropertiesCommand => PropertiesCommand;
     ICommand IExplorerBrowserModel.GoBackCommand => GoBackCommand;

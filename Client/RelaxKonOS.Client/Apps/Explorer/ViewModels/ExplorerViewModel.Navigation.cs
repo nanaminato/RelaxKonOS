@@ -3,7 +3,6 @@ using RelaxKonOS.UI.Imaging;
 // 数据流移植自 Jaya ExplorerViewModel / NavigationViewModel / AddressbarViewModel / ToolbarViewModel /
 // StatusbarViewModel（BSD-3），合并为单一 VM 适配 RelaxKonOS DI 约定（去 ServiceLocator/EventAggregator）。
 // Copyright (c) 2020, Rubal Walia. 原始许可见 LICENSE-jaya.txt 与 THIRD_PARTY_NOTICES.md。
-using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.Client.Localization;
@@ -33,7 +32,7 @@ public sealed partial class ExplorerViewModel
     {
         var refresh = IsShowingCachedFiles && !value;
         _listingGeneration++; _listingCache.Clear(); IsShowingCachedFiles = false;
-        if (refresh) _ = RefreshAsync();
+        if (refresh) _ = ReloadCurrentDirectoryAsync();
     }
     public bool CanGoBack => _historyIndex > 0;
     public bool CanGoForward => _historyIndex < _history.Count - 1;
@@ -108,16 +107,8 @@ public sealed partial class ExplorerViewModel
         {
             var directory = _initialDirectory ?? _usageMemory?.Directory(_memoryPurpose + ":" + _pickerOptions!.Mode, true);
             // Restore directly, bypassing the interactive elevation retry.
-            try
-            {
-                if (directory is not null && await NavigateToAsyncCore(directory)) return;
-            }
-            catch (Exception e) when (e is RelaxKonOsAuthException or HttpRequestException or IOException) { }
-            try
-            {
-                if (await NavigateToAsyncCore(Nodes.FirstOrDefault(n => n.IconKind == TreeNodeIconKind.Home)?.Path)) return;
-            }
-            catch (RelaxKonOsAuthException) { }
+            if (directory is not null && await NavigateToAsyncCore(directory)) return;
+            if (await NavigateToAsyncCore(Nodes.FirstOrDefault(n => n.IconKind == TreeNodeIconKind.Home)?.Path)) return;
             await NavigateToAsyncCore(null);
         }
     }
@@ -218,7 +209,7 @@ public sealed partial class ExplorerViewModel
     partial void OnSelectedFilterChanged(ExplorerFileFilter? value)
     {
         if (_pickerInitialized && IsFilePickerMode && !IsBusy)
-            _ = RefreshAsync();
+            _ = ReloadCurrentDirectoryAsync();
     }
 
     partial void OnPickerEntryNameChanged(string value)
@@ -234,16 +225,7 @@ public sealed partial class ExplorerViewModel
     public async Task NavigateToAsync(string? path)
     {
         if (_isSwitchingTabs) return;
-        bool navigated;
-        try
-        {
-            navigated = await NavigateToAsyncCore(path);
-        }
-        catch (RelaxKonOsAuthException ex) when (path is not null && ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
-        {
-            if (RequestFileElevationAsync is null || !await RequestFileElevationAsync(path, FileElevationCapability.Read)) return;
-            navigated = await NavigateToAsyncCore(path);
-        }
+        var navigated = await NavigateToAsyncCore(path, interactive: true);
         if (!navigated) return;
         if (_historyIndex >= 0 && PathEquals(_history[_historyIndex], AddressbarPath)) return;
         if (_historyIndex < _history.Count - 1)
@@ -253,7 +235,7 @@ public sealed partial class ExplorerViewModel
         RefreshHistoryCommands();
     }
 
-    private async Task<bool> NavigateToAsyncCore(string? path, bool batchRefresh = false, bool tabSwitch = false, bool forceRefresh = false)
+    private async Task<bool> NavigateToAsyncCore(string? path, bool batchRefresh = false, bool tabSwitch = false, bool forceRefresh = false, bool interactive = false)
     {
         // Keep the committed location and listing intact until the server accepts navigation.
         // Ignore overlapping navigation while a request (including tree synchronization) is active.
@@ -292,8 +274,24 @@ public sealed partial class ExplorerViewModel
             }
             else
             {
-                var dir = await _client.GetDirectoryAsync(path);
-                if (_disposed || (IsPickerMode && generation != _listingGeneration) || FileListCacheScope?.Invoke() != scope) return false;
+                bool StillCurrent() => !_disposed && generation == _listingGeneration &&
+                    FileListCacheScope?.Invoke() == scope && (_usageMemory?.IsCurrent ?? true);
+                DirectoryDto dir;
+                try
+                {
+                    dir = await _client.GetDirectoryAsync(path);
+                }
+                catch (RelaxKonOsAuthException ex) when (interactive &&
+                    ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
+                {
+                    // Keep navigation locked during the prompt. A second refusal is a normal read failure.
+                    if (!StillCurrent()) return false;
+                    if (RequestFileElevationAsync is null || !await RequestFileElevationAsync(path, FileElevationCapability.Read))
+                        throw;
+                    if (!StillCurrent()) return false;
+                    dir = await _client.GetDirectoryAsync(path);
+                }
+                if (!StillCurrent()) return false;
                 if (FileListCacheEnabled) _listingCache.Put(dir.Path, dir, dir.Directories.Count + dir.Files.Count);
                 loaded.AddRange(dir.Directories);
                 if (!IsFolderPickerMode)
@@ -320,11 +318,6 @@ public sealed partial class ExplorerViewModel
             StatusText = status;
             await SyncTreeSelectionAsync(confirmedPath);
             return true;
-        }
-        catch (RelaxKonOsAuthException ex) when (ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
-        {
-            // The public navigation method turns this into a single administrator prompt and retry.
-            throw;
         }
         catch (Exception ex)
         {
@@ -491,7 +484,7 @@ public sealed partial class ExplorerViewModel
     {
         if (!CanGoBack) return;
         var index = _historyIndex - 1;
-        if (await NavigateToAsyncCore(_history[index])) _historyIndex = index;
+        if (await NavigateToAsyncCore(_history[index], interactive: true)) _historyIndex = index;
         RefreshHistoryCommands();
     }
 
@@ -500,7 +493,7 @@ public sealed partial class ExplorerViewModel
     {
         if (!CanGoForward) return;
         var index = _historyIndex + 1;
-        if (await NavigateToAsyncCore(_history[index])) _historyIndex = index;
+        if (await NavigateToAsyncCore(_history[index], interactive: true)) _historyIndex = index;
         RefreshHistoryCommands();
     }
 
@@ -513,10 +506,12 @@ public sealed partial class ExplorerViewModel
     }
 
     [RelayCommand]
-    private async Task RefreshAsync()
+    private Task RefreshAsync() => ReloadCurrentDirectoryAsync(interactive: true);
+
+    private async Task ReloadCurrentDirectoryAsync(bool interactive = false)
     {
         _listingCache.Clear();
-        await NavigateToAsyncCore(_history.Count > 0 ? _history[_historyIndex] : AddressbarPath, forceRefresh: true);
+        await NavigateToAsyncCore(_history.Count > 0 ? _history[_historyIndex] : AddressbarPath, forceRefresh: true, interactive: interactive);
     }
 
     /// <summary>地址栏回车跳转。</summary>

@@ -47,7 +47,7 @@ public sealed partial class ExplorerViewModel
                     continue;
                 }
                 _operationRefreshPending = false;
-                await RefreshAsync();
+                await ReloadCurrentDirectoryAsync();
             }
         }
         finally { _operationRefreshRunning = false; }
@@ -252,7 +252,7 @@ public sealed partial class ExplorerViewModel
             if (!await RetryWithOperationElevationAsync(
                     async () => { await _client.CreateDirectoryAsync(target); }, FileElevationCapability.CreateDirectory, directory)) return;
             StatusText = LocalizedText.Ref("explorer.status.folder_created", name);
-            await RefreshAsync();
+            await ReloadCurrentDirectoryAsync();
         }
         catch (Exception ex) { StatusText = LocalizedText.Ref("explorer.status.create_failed", ex.Message); }
     }
@@ -373,7 +373,7 @@ public sealed partial class ExplorerViewModel
             CancelRename();
             _isRenameBusy = false;
             StatusText = LocalizedText.Ref("explorer.status.renamed", newName);
-            await RefreshAsync();
+            await ReloadCurrentDirectoryAsync();
             return true;
         }
         catch (Exception ex)
@@ -498,7 +498,7 @@ public sealed partial class ExplorerViewModel
                     async () => { await _client.MoveAsync(entry.Path, dest, overwrite: false); },
                     FileElevationCapability.Move, ParentDirectory(entry.Path), ParentDirectory(dest))) return;
             StatusText = LocalizedText.Ref("explorer.status.moved_to", dest);
-            await RefreshAsync();
+            await ReloadCurrentDirectoryAsync();
         }
         catch (Exception ex) { StatusText = LocalizedText.Ref("explorer.status.move_failed", ex.Message); }
     }

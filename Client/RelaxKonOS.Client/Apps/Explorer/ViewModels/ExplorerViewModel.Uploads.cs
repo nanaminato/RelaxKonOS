@@ -154,7 +154,7 @@ public sealed partial class ExplorerViewModel
             StatusText = plan.Directories.Count > 0
                 ? LocalizedText.Ref("explorer.status.upload_completed_with_folders", plan.Files.Count, plan.Directories.Count)
                 : LocalizedText.Ref("explorer.status.upload_completed", plan.Files.Count);
-            await RefreshAsync();
+            await ReloadCurrentDirectoryAsync();
         }
         catch (Exception ex) { StatusText = LocalizedText.Ref("explorer.status.upload_failed", ex.Message); }
         finally

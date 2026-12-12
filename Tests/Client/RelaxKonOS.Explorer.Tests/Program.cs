@@ -188,6 +188,54 @@ await vm.NavigateToAsync("/slow");
 vm.SelectedEntry = vm.Entries.First(e => e.Type == FileSystemEntryType.Directory);
 await vm.OpenCommand.ExecuteAsync(null);
 Check(vm.AddressbarPath == "/slow/folder", "Context Open enters directories");
+using (var protectedPicker = new ExplorerViewModel(client, new(Mode: ExplorerPickerMode.SelectFolder), _ => { }))
+{
+    await protectedPicker.NavigateToAsync("/first");
+    await protectedPicker.NavigateToAsync("/second");
+    var prompts = 0;
+    fake.ProtectedDirectory = "/first";
+    protectedPicker.RequestFileElevationAsync = (_, _) => { prompts++; return Task.FromResult(false); };
+    await protectedPicker.GoBackCommand.ExecuteAsync(null);
+    Check(prompts == 1 && protectedPicker.AddressbarPath == "/second" && protectedPicker.CanGoBack &&
+        !protectedPicker.CanGoForward && !protectedPicker.IsBusy, "Cancelled history authorization keeps the current folder and history");
+    protectedPicker.RequestFileElevationAsync = (path, _) =>
+    {
+        prompts++;
+        fake.ElevatedDirectory = path;
+        return Task.FromResult(true);
+    };
+    await protectedPicker.GoBackCommand.ExecuteAsync(null);
+    Check(prompts == 2 && protectedPicker.AddressbarPath == "/first", "Back retries a protected folder after authorization");
+    fake.ProtectedDirectory = "/second";
+    await protectedPicker.GoForwardCommand.ExecuteAsync(null);
+    Check(prompts == 3 && protectedPicker.AddressbarPath == "/second", "Forward retries a protected folder after authorization");
+    fake.ElevatedDirectory = null;
+    using (var filterPicker = new ExplorerViewModel(client, new(Filters: [new("Text", ["*.txt"]), new("Images", ["*.png"])]), _ => { }))
+    {
+        await filterPicker.NavigateToAsync("/filtered");
+        fake.ProtectedDirectory = "/filtered";
+        filterPicker.RequestFileElevationAsync = protectedPicker.RequestFileElevationAsync;
+        filterPicker.SelectedFilter = filterPicker.Filters[1];
+        Check(prompts == 3 && !filterPicker.IsBusy && filterPicker.Entries.Count == 0 && !filterPicker.CanConfirmPicker,
+            "Automatic refresh after changing file type does not prompt for authorization");
+        fake.ProtectedDirectory = "/second";
+    }
+    protectedPicker.RequestFileElevationAsync = (_, _) => { prompts++; return Task.FromResult(true); };
+    await protectedPicker.RefreshCommand.ExecuteAsync(null);
+    Check(prompts == 4 && !protectedPicker.IsBusy && !protectedPicker.CanConfirmPicker,
+        "Refresh stops after one unsuccessful authorization retry and blocks stale selection");
+    var grant = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    protectedPicker.RequestFileElevationAsync = (_, _) => grant.Task;
+    var refresh = protectedPicker.RefreshCommand.ExecuteAsync(null);
+    Check(protectedPicker.IsBusy && !protectedPicker.CanConfirmPicker, "Authorization keeps picker busy");
+    protectedPicker.InvalidateFileListCache();
+    fake.ElevatedDirectory = "/second";
+    grant.SetResult(true);
+    await refresh;
+    Check(!protectedPicker.IsBusy && !protectedPicker.CanConfirmPicker && protectedPicker.Entries.Count == 0,
+        "Invalidation during authorization prevents a late retry");
+    fake.ProtectedDirectory = fake.ElevatedDirectory = null;
+}
 var folderPicker = new ExplorerViewModel(client, new(Mode: ExplorerPickerMode.SelectFolder), _ => { });
 await folderPicker.NavigateToAsync("/a");
 Check(folderPicker.Entries.All(e => e.Type != FileSystemEntryType.File), "Folder picker still excludes files");
