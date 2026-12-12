@@ -492,18 +492,19 @@ internal static class SettingsWindowChecks
             Check(model.SelectedPage?.Route == "apps/permissions" && model.HasGrandparentPage
                 && model.ParentTitle == appsEditor.SelectedApp!.DisplayName, "Permissions have no three-level breadcrumb.");
             var permission = PermissionEditor().PermissionGroups.SelectMany(group => group.Permissions).First();
-            permission.IsGranted = true;
-            Check(permissionStore.GetStatus(firstApp.Id, permission.PermissionId) == RelaxKonOS.AppSDK.AppPermissionStatus.Undecided, "Navigating permission drafts granted access.");
+            Check(permission.Status == RelaxKonOS.AppSDK.AppPermissionStatus.Undecided, "Policy denial was mistaken for an explicit decision.");
+            permission.Status = RelaxKonOS.AppSDK.AppPermissionStatus.Granted;
+            Check(permissionStore.GetUserDecision(firstApp.Id, permission.PermissionId) == RelaxKonOS.AppSDK.AppPermissionStatus.Undecided, "Navigating permission drafts granted access.");
             Click(window, view.FindControl<Button>("ParentBreadcrumb")!);
             Check(model.SelectedPage?.Route == "apps/detail", "Permission parent did not return to application information.");
             appsEditor.EditSelectedPermissionsAsync().GetAwaiter().GetResult();
-            Check(PermissionEditor().PermissionGroups.SelectMany(group => group.Permissions).First().IsGranted, "Same-app navigation discarded permission draft.");
+            Check(PermissionEditor().PermissionGroups.SelectMany(group => group.Permissions).First().Status == RelaxKonOS.AppSDK.AppPermissionStatus.Granted, "Same-app navigation discarded permission draft.");
             PermissionEditor().SaveCommand.Execute(null); Pump();
             Check(model.SelectedPage?.Route == "apps/detail" && permissionStore.GetStatus(firstApp.Id, permission.PermissionId) == RelaxKonOS.AppSDK.AppPermissionStatus.Granted,
                 "Permission save lost application context.");
             appsEditor.EditSelectedPermissionsAsync().GetAwaiter().GetResult();
             var abandonedPermissionEditor = PermissionEditor();
-            abandonedPermissionEditor.PermissionGroups.SelectMany(group => group.Permissions).First().IsGranted = false;
+            abandonedPermissionEditor.PermissionGroups.SelectMany(group => group.Permissions).First().Status = RelaxKonOS.AppSDK.AppPermissionStatus.Denied;
             abandonedPermissionEditor.CancelCommand.Execute(null); Pump();
             abandonedPermissionEditor.SaveCommand.Execute(null);
             Check(permissionStore.GetStatus(firstApp.Id, permission.PermissionId) == RelaxKonOS.AppSDK.AppPermissionStatus.Granted, "Permission cancel persisted a draft.");
@@ -1639,7 +1640,8 @@ public class BreadcrumbPermissions : DispatchProxy
         var appId = ((RelaxKonOS.Core.Applications.AppId)args![0]!).Value;
         var permission = (string)args[1]!;
         var key = (appId, permission);
-        if (method!.Name == "GetStatus") return _decisions.GetValueOrDefault(key, RelaxKonOS.AppSDK.AppPermissionStatus.Undecided);
+        if (method!.Name == "GetUserDecision") return _decisions.GetValueOrDefault(key, RelaxKonOS.AppSDK.AppPermissionStatus.Undecided);
+        if (method.Name == "GetStatus") return _decisions.GetValueOrDefault(key, RelaxKonOS.AppSDK.AppPermissionStatus.Denied);
         if (method.Name == "SetStatus") { _decisions[key] = (RelaxKonOS.AppSDK.AppPermissionStatus)args[2]!; return null; }
         throw new NotSupportedException(method.Name);
     }

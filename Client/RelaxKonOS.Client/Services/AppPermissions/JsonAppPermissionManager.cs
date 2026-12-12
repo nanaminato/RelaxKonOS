@@ -40,6 +40,14 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
     public bool IsGranted(AppId appId, string permissionId) =>
         GetDecision(appId, permissionId) == PermissionDecision.Allow;
 
+    public AppPermissionStatus GetUserDecision(AppId appId, string permissionId)
+    {
+        var grants = Get(appId, permissionId).Where(grant => grant.Scope.Matches(PermissionScope.None));
+        if (grants.Any(grant => grant.Source == GrantSource.ExplicitDeny)) return AppPermissionStatus.Denied;
+        return grants.Any(grant => grant.Source == GrantSource.User)
+            ? AppPermissionStatus.Granted : AppPermissionStatus.Undecided;
+    }
+
     public AppPermissionStatus GetStatus(AppId appId, string permissionId) => GetDecision(appId, permissionId) switch
     {
         PermissionDecision.Allow => AppPermissionStatus.Granted,

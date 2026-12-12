@@ -294,6 +294,7 @@ internal static class NotepadWorkspaceChecks
         private AppPermissionStatus Read { get; set; }
         public AppPermissionStatus Write { get; set; } = AppPermissionStatus.Denied;
         public List<string> Requested { get; } = [];
+        public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) =>
             permission == AppPermissions.ServerFilesRead ? Read : Write;
         public bool IsGranted(AppId id, string permission) => GetStatus(id, permission) == AppPermissionStatus.Granted;

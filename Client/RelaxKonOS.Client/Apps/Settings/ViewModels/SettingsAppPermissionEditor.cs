@@ -22,11 +22,10 @@ internal static class SettingsAppPermissionEditor
                 group.OrderBy(permission => PermissionText.DisplayName(permission), StringComparer.Ordinal)
                     .Select(permission => new SettingsPermissionChoice(
                         permission.Id,
-                        permissions.GetStatus(app.Id, permission.Id) == AppPermissionStatus.Granted,
+                        permissions.GetUserDecision(app.Id, permission.Id),
                         () => PermissionText.DisplayName(permission),
                         () => PermissionText.Description(permission),
-                        granted => permissions.SetStatus(app.Id, permission.Id,
-                            granted ? AppPermissionStatus.Granted : AppPermissionStatus.Denied)))
+                        status => permissions.SetStatus(app.Id, permission.Id, status)))
                     .ToArray()))
             .ToArray();
 

@@ -21,7 +21,7 @@ public sealed partial class AppPermissionEditor : ObservableObject, ISettingsApp
         _language = language;
         Labels = labels;
         PermissionGroups = groups.Select(group => new AppPermissionCategoryViewModel(group.Name,
-            group.Permissions.Select(permission => new AppPermissionChoiceViewModel(permission)).ToArray())).ToArray();
+            group.Permissions.Select(permission => new AppPermissionChoiceViewModel(permission, labels, () => SaveCommand.NotifyCanExecuteChanged())).ToArray())).ToArray();
         _complete = complete;
         _language.LanguageChanged += OnLanguageChanged;
     }
@@ -31,24 +31,31 @@ public sealed partial class AppPermissionEditor : ObservableObject, ISettingsApp
     public Func<string, string> Labels { get; }
     public IReadOnlyList<AppPermissionCategoryViewModel> PermissionGroups { get; }
 
-    [RelayCommand]
+    private bool CanSave() => !_disposed && PermissionGroups.SelectMany(group => group.Permissions).Any(item => item.IsChanged);
+
+    [RelayCommand(CanExecute = nameof(CanSave))]
     private void Save()
     {
-        if (_disposed) return;
+        if (!CanSave()) return;
         foreach (var permission in PermissionGroups.SelectMany(group => group.Permissions))
             permission.SaveIfChanged();
+        Dispose();
         _complete(true);
     }
 
     [RelayCommand]
     private void Cancel()
     {
-        if (!_disposed) _complete(false);
+        if (_disposed) return;
+        Dispose();
+        _complete(false);
     }
 
     public void Dispose()
     {
+        if (_disposed) return;
         _disposed = true;
+        SaveCommand.NotifyCanExecuteChanged();
         _language.LanguageChanged -= OnLanguageChanged;
     }
 
@@ -87,31 +94,47 @@ public sealed partial class AppPermissionChoiceViewModel : ObservableObject
 {
     private readonly Func<string> _name;
     private readonly Func<string> _getDescription;
-    private readonly Action<bool> _setGrant;
+    private readonly SettingsPermissionChoice _permission;
+    private readonly Func<string, string> _labels;
+    private readonly Action _changed;
+    private static readonly AppPermissionStatus[] Choices =
+        [AppPermissionStatus.Undecided, AppPermissionStatus.Granted, AppPermissionStatus.Denied];
 
-    public AppPermissionChoiceViewModel(SettingsPermissionChoice permission)
+    public AppPermissionChoiceViewModel(SettingsPermissionChoice permission, Func<string, string> labels, Action changed)
     {
         _name = permission.Name;
         _getDescription = permission.Description;
         PermissionId = permission.Id;
-        InitialGrant = permission.IsGranted;
-        _isGranted = permission.IsGranted;
-        _setGrant = permission.SetGrant;
+        _permission = permission;
+        _labels = labels;
+        _changed = changed;
+        _status = permission.Status;
         RefreshLocalizedText();
     }
 
     public string PermissionId { get; }
-    public bool InitialGrant { get; }
+    public bool IsChanged => Status != _permission.Status;
     internal void SaveIfChanged()
     {
-        if (IsGranted != InitialGrant) _setGrant(IsGranted);
+        if (IsChanged) _permission.SetStatus(Status);
     }
     [ObservableProperty] private string _displayName = string.Empty;
     [ObservableProperty] private string _description = string.Empty;
-    [ObservableProperty] private bool _isGranted;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SelectedIndex))]
+    private AppPermissionStatus _status;
+    partial void OnStatusChanged(AppPermissionStatus value) => _changed();
+    public int SelectedIndex
+    {
+        get => Array.IndexOf(Choices, Status);
+        set { if ((uint)value < Choices.Length) Status = Choices[value]; }
+    }
+    public string[] Options => [_labels("settings.permission_dialog.default"),
+        _labels("settings.permission_dialog.allow"), _labels("settings.permission_dialog.deny")];
 
     public void RefreshLocalizedText()
     {
+        OnPropertyChanged(nameof(Options));
+        OnPropertyChanged(nameof(SelectedIndex));
         DisplayName = _name();
         Description = _getDescription();
     }

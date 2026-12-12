@@ -16,6 +16,7 @@ using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.HostSettings;
 using RelaxKonOS.Protocol.Settings;
 using RelaxKonOS.Protocol.Identity;
+using RelaxKonOS.Settings.Contracts;
 using AppContext = System.AppContext;
 
 internal static class SettingsInteractionChecks
@@ -119,6 +120,42 @@ internal static class SettingsInteractionChecks
         }
     }
 
+    private static void CheckPermissionEditor(string culture, LocalizationService localization)
+    {
+        var writes = new List<AppPermissionStatus>();
+        var results = new List<bool>();
+        using var editor = new AppPermissionEditor("demo.app", () => "Workspace Manager", localization,
+            key => localization.Get(key, key), [new SettingsPermissionGroup(() => "Files", [
+                new SettingsPermissionChoice("read", AppPermissionStatus.Denied, () => "Read selected files",
+                    () => "Read documents in the selected workspace.", writes.Add),
+                new SettingsPermissionChoice("write", AppPermissionStatus.Undecided, () => "Save documents",
+                    () => "Write to the selected workspace.", writes.Add)])], results.Add);
+        var view = new AppPermissionDialogView { DataContext = editor };
+        var window = new Window { Content = view, Width = 320, Height = 360 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var choices = view.GetVisualDescendants().OfType<ComboBox>().ToArray();
+        Check(choices.Length == 2 && choices[0].SelectedIndex == 2 && choices[1].SelectedIndex == 0 &&
+            !editor.SaveCommand.CanExecute(null), "Denied and undecided permissions must display distinct choices.");
+        choices[0].SelectedIndex = 1;
+        Check(editor.SaveCommand.CanExecute(null) && writes.Count == 0, "Permission draft saved early.");
+        editor.PermissionGroups[0].RefreshLocalizedText();
+        Dispatcher.UIThread.RunJobs();
+        Check(choices[0].SelectedIndex == 1 && choices[1].SelectedIndex == 0, "Refreshing permission labels lost a draft.");
+        choices[0].SelectedIndex = 2;
+        Check(!editor.SaveCommand.CanExecute(null), "Reverting the permission draft did not disable save.");
+        choices[0].SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        using var image = new RenderTargetBitmap(new PixelSize(320, 360));
+        image.Render(window);
+        image.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"permission-{culture}.png"), PngBitmapEncoderOptions.Default);
+        editor.SaveCommand.Execute(null);
+        editor.SaveCommand.Execute(null);
+        Check(writes.SequenceEqual([AppPermissionStatus.Undecided]) && results.SequenceEqual([true]),
+            "Resetting one permission must write only that decision once.");
+        window.Close();
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -176,6 +213,7 @@ internal static class SettingsInteractionChecks
             Dispatcher.UIThread.RunJobs();
             CheckAliasDialog(culture);
             CheckClearDialog(culture, localization);
+            CheckPermissionEditor(culture, localization);
             Check(!localization.Get("settings.search.location_unavailable", "missing").Equals("missing"), "Missing translated location status.");
             Check(ReferenceEquals(SettingsSearchTarget.Find(view, "workspace.region"), region), "Language change invalidated the setting target.");
         }

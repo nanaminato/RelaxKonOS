@@ -415,6 +415,7 @@ internal static class RoappCatalogChecks
     internal sealed class Permissions : IAppPermissionManager
     {
         public int Clears;
+        public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) => default;
         public bool IsGranted(AppId id, string permission) => false;
         public void SetStatus(AppId id, string permission, AppPermissionStatus status) { }
