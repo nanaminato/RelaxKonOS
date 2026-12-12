@@ -172,6 +172,7 @@ internal static class ModalCancellationChecks
             foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
             {
                 settings.Language = culture;
+                CheckDockerProxy(canvas, new DockerProxyStatusViewModel(client, model.Labels), stub);
                 CheckComposeEditor(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true });
                 CheckResourceTables(canvas, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
                 CheckResourceDialogs(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
@@ -204,6 +205,48 @@ internal static class ModalCancellationChecks
             "Discarding closes both modals and clears the Compose draft.");
         manager.Close(owner.Window);
         Console.WriteLine("Docker Compose modal cancellation checks passed.");
+    }
+
+    private static void CheckDockerProxy(Canvas canvas, DockerProxyStatusViewModel vm, DockerSubmissionStub stub)
+    {
+        stub.ProxyReads = 0;
+        stub.Proxy = new();
+        var view = new DockerProxyView(vm) { Width = 320 };
+        canvas.Children.Add(view);
+        var refresh = view.FindControl<Button>("Refresh")!;
+        Dispatcher.UIThread.RunJobs();
+        refresh.Command!.Execute(null);
+        _ = vm.LoadAsync();
+        Dispatcher.UIThread.RunJobs();
+        Check(vm.IsLoading && !refresh.IsEffectivelyEnabled && stub.ProxyReads == 1, "Proxy refresh is single-flight.");
+        var status = new DockerProxyStatusDto(new(true, DockerProxySource.Custom, "", "", "", true, false, false, false),
+            [], "http://relay.invalid:3128", "https://user:secret@proxy.invalid:8443", "localhost,127.0.0.1",
+            "", false, "windows", new("manual", "http://upstream.invalid", "", "localhost", new string('A', 160)));
+        stub.Proxy.SetResult(status);
+        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return !vm.IsLoading; }, 2000),
+            "Proxy refresh completed.");
+        foreach (var (field, value) in new[] { ("EffectiveHttp", status.EffectiveHttpProxy),
+            ("EffectiveHttps", "https://proxy.invalid:8443"), ("EffectiveBypass", status.EffectiveNoProxy),
+            ("DesktopBypass", "localhost"), ("DesktopSettingsPath", status.DesktopProxy!.SettingsPath) })
+        {
+            var label = view.FindControl<SelectableTextBlock>(field + "Value")!;
+            Check(label.IsEffectivelyVisible && label.Text == value && label.Bounds.Width > 0 &&
+                label.TranslatePoint(default, view)!.Value.X + label.Bounds.Width <= 320, $"Proxy field {field} fits and omits credentials.");
+        }
+        stub.Proxy = new();
+        stub.Proxy.SetException(new IOException("offline"));
+        vm.LoadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Dispatcher.UIThread.RunJobs();
+        Check(vm.HasProblem && !vm.HasStatus && vm.EffectiveHttp == "" && refresh.IsEffectivelyEnabled,
+            "Failed refresh hides outdated proxy values and permits retry.");
+        stub.Proxy = new();
+        stub.Proxy.SetResult(status with { DesktopProxy = null, EffectiveHttpsProxy = "" });
+        refresh.Command!.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(!vm.HasProblem && vm.HasStatus && !vm.HasDesktopProxy && stub.ProxyReads == 3 &&
+            !view.FindControl<SelectableTextBlock>("EffectiveHttpsValue")!.IsEffectivelyVisible,
+            "Successful retry only shows currently reported protocols.");
+        canvas.Children.Remove(view);
     }
 
     private static void CheckComposeEditor(WindowManagerService manager, IExternalAppWindowHandle owner, DockerManagerViewModel vm)

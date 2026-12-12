@@ -150,6 +150,8 @@ public class DockerSubmissionStub : DispatchProxy
     public TaskCompletionSource<DockerStackPreviewDto>? PendingPreview;
     public int Submissions;
     public int ActionRequests;
+    public TaskCompletionSource<DockerProxyStatusDto> Proxy = new();
+    public int ProxyReads;
     public TaskCompletionSource<DockerOperationResult> ResourceResult = new();
     public List<object> ResourceRequests = [];
     public List<string> Inspected = [];
@@ -173,6 +175,11 @@ public class DockerSubmissionStub : DispatchProxy
         {
             ActionRequests++;
             throw new InvalidOperationException("Unexpected Docker action.");
+        }
+        if (method.Name == "GetProxyStatusAsync")
+        {
+            ProxyReads++;
+            return Proxy.Task;
         }
         if (method.Name == "ListStackServicesAsync")
             return Task.FromResult<IReadOnlyList<DockerStackServiceDto>>([new((string)args![0]!, "app", "image", "running", "ok")]);

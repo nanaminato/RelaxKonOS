@@ -1,32 +1,43 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Protocol.Docker;
 
 namespace RelaxKonOS.App.Docker;
 
-public sealed class DockerProxyStatusViewModel(IServerDockerResources resources, DockerText text) : ObservableObject
+public sealed partial class DockerProxyStatusViewModel(IServerDockerResources resources, DockerText text) : ObservableObject
 {
     private DockerProxyStatusDto? _status;
     private string? _loadError;
-    private bool _isLoading;
+    [ObservableProperty] private bool _isLoading;
+    public bool HasStatus => _status is not null;
+    public string EffectiveHttp => DisplayAddress(_status?.EffectiveHttpProxy);
+    public string EffectiveHttps => DisplayAddress(_status?.EffectiveHttpsProxy);
+    public string EffectiveBypass => _status?.EffectiveNoProxy ?? string.Empty;
+    public string DesktopBypass => _status?.DesktopProxy?.NoProxy ?? string.Empty;
+    public bool HasEffectiveProxy => EffectiveHttp.Length > 0 || EffectiveHttps.Length > 0;
+    public bool HasEffectiveBypass => !string.IsNullOrWhiteSpace(EffectiveBypass);
+    public bool HasDesktopBypass => !string.IsNullOrWhiteSpace(DesktopBypass);
+
+    private static string DisplayAddress(string? address)
+    {
+        if (string.IsNullOrWhiteSpace(address)) return string.Empty;
+        if (!address.Contains('@')) return address;
+        if (Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Host.Length > 0)
+            return uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
+        return "•••";
+    }
 
     public DockerText Labels => new(text.Get);
     public bool HasDesktopProxy => _status?.DesktopProxy is not null;
-    public string DesktopProxyHttp => _status?.DesktopProxy?.HttpProxy ?? string.Empty;
-    public string DesktopProxyHttps => _status?.DesktopProxy?.HttpsProxy ?? string.Empty;
+    public string DesktopProxyHttp => DisplayAddress(_status?.DesktopProxy?.HttpProxy);
+    public string DesktopProxyHttps => DisplayAddress(_status?.DesktopProxy?.HttpsProxy);
     public string DesktopSettingsPath => _status?.DesktopProxy?.SettingsPath ?? string.Empty;
     public string DesktopProxyModeText => _status?.DesktopProxy is { } desktop
         ? text.Get(desktop.IsManual ? "docker.proxy.desktop.mode.manual" : "docker.proxy.desktop.mode.system")
         : string.Empty;
     public string EngineLayerText => DescribeLayer(DockerProxyTarget.Engine);
     public string BuildLayerText => DescribeLayer(DockerProxyTarget.Build);
-    public string EffectiveText => _status switch
-    {
-        { EffectiveHttpProxy.Length: > 0 } status => status.EffectiveHttpProxy,
-        { EffectiveHttpsProxy.Length: > 0 } status => status.EffectiveHttpsProxy,
-        not null => text.Get("docker.proxy.effective.empty"),
-        _ => string.Empty,
-    };
     public string ProblemText => _loadError is null
         ? string.Empty
         : text.Format("docker.proxy.status.load_failed", _loadError);
@@ -34,10 +45,13 @@ public sealed class DockerProxyStatusViewModel(IServerDockerResources resources,
 
     public void RefreshLocalization() => OnPropertyChanged(string.Empty);
 
+    [RelayCommand]
     public async Task LoadAsync()
     {
-        if (_isLoading) return;
-        _isLoading = true;
+        if (IsLoading) return;
+        IsLoading = true;
+        _loadError = null;
+        OnPropertyChanged(nameof(HasProblem));
         try
         {
             _status = await resources.GetProxyStatusAsync();
@@ -50,7 +64,7 @@ public sealed class DockerProxyStatusViewModel(IServerDockerResources resources,
         }
         finally
         {
-            _isLoading = false;
+            IsLoading = false;
             OnPropertyChanged(string.Empty);
         }
     }
