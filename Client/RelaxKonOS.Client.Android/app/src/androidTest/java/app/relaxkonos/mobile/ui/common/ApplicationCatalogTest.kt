@@ -58,6 +58,46 @@ class ApplicationCatalogTest {
         rule.onNodeWithText("Terminal").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun searchPrioritizesTitlesAndDoesNotLaunchOnSubmit() {
+        var opened = 0
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(listOf("Storage", "My Files", "Files Plus", "Files").map { title ->
+                    CatalogApplication(title, title, "Remote files", DesktopIcons.navFiles) { opened++ }
+                }, Modifier.requiredSize(180.dp, 360.dp))
+            }
+        }
+        val input = rule.onNode(hasSetTextAction())
+        input.performTextInput(" files ")
+        input.performImeAction()
+        input.assertIsNotFocused()
+        rule.runOnIdle { assertEquals(0, opened) }
+        fun position(title: String) = rule.onNodeWithText(title).fetchSemanticsNode().boundsInRoot
+        val exact = position("Files")
+        val prefix = position("Files Plus")
+        val contains = position("My Files")
+        val description = position("Storage")
+        fun before(a: androidx.compose.ui.geometry.Rect, b: androidx.compose.ui.geometry.Rect) =
+            a.top < b.top || (a.top == b.top && a.left < b.left)
+        org.junit.Assert.assertTrue(before(exact, prefix) && before(prefix, contains) && before(contains, description))
+    }
+
+    @Test fun changingSearchReturnsToTheFirstRowButRestorationKeepsPosition() {
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
+        restoration.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog((1..40).map { index ->
+                    CatalogApplication("$index", "Tool $index", "Utility", DesktopIcons.navFiles) {}
+                }, Modifier.requiredSize(260.dp, 320.dp))
+            }
+        }
+        rule.onNodeWithText("Tool 40").performScrollTo().assertIsDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Tool 40").assertIsDisplayed()
+        rule.onNode(hasSetTextAction()).performTextInput("Tool")
+        rule.onNodeWithText("Tool 1").assertIsDisplayed()
+    }
+
     @Test fun searchFiltersLocallyAndOnlyClickOpensAnApplication() {
         var opened = 0
         rule.setContent {
@@ -79,6 +119,7 @@ class ApplicationCatalogTest {
         val clearSearch = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.catalog_clear_search)
         rule.onNodeWithText(clearSearch).performClick()
         rule.onNodeWithText(clearSearch).assertDoesNotExist()
+        rule.onNode(hasSetTextAction()).assertIsFocused()
         rule.onNodeWithText("Docker").assertIsDisplayed()
     }
 }

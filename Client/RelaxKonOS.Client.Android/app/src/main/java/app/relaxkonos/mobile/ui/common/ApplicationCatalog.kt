@@ -1,6 +1,12 @@
 package app.relaxkonos.mobile.ui.common
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -31,19 +37,38 @@ internal data class CatalogApplication(
 @Composable
 internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier: Modifier = Modifier) {
     var query by rememberSaveable { mutableStateOf("") }
-    val matches = applications.filter {
-        query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) ||
-            it.description.contains(query.trim(), ignoreCase = true)
+    val focus = LocalFocusManager.current
+    val field = remember { FocusRequester() }
+    val term = query.trim()
+    val matches = if (term.isEmpty()) applications else applications.mapNotNull { app ->
+        val rank = when {
+            app.title.equals(term, ignoreCase = true) -> 0
+            app.title.startsWith(term, ignoreCase = true) -> 1
+            app.title.contains(term, ignoreCase = true) -> 2
+            app.description.contains(term, ignoreCase = true) -> 3
+            else -> return@mapNotNull null
+        }
+        rank to app
+    }.sortedBy { it.first }.map { it.second }
+    val scroll = rememberScrollState()
+    var previousTerm by rememberSaveable { mutableStateOf(term) }
+    LaunchedEffect(term) {
+        if (term != previousTerm) {
+            scroll.scrollTo(0)
+            previousTerm = term
+        }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
         OutlinedTextField(
             value = query, onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            modifier = Modifier.fillMaxWidth().focusRequester(field), singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
             label = { Text(stringResource(R.string.manage_search_applications)) },
             leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
-                    TextButton(onClick = { query = "" }) {
+                    TextButton(onClick = { query = ""; field.requestFocus() }) {
                         Text(stringResource(R.string.catalog_clear_search))
                     }
                 }
@@ -53,7 +78,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         if (matches.isEmpty()) {
             EmptyState(stringResource(R.string.manage_search_empty), icon = DesktopIcons.search)
         } else {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { ApplicationTiles(matches) }
+            Column(Modifier.weight(1f).verticalScroll(scroll)) { ApplicationTiles(matches) }
         }
     }
 }
