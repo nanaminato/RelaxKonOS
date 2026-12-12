@@ -81,24 +81,19 @@ internal fun terminalHardwarePayload(event: KeyEvent, applicationCursor: Boolean
 @Composable
 internal fun TerminalSearch(p: TerminalPresentation, count: Int) {
     val focus = remember { FocusRequester() }
-    fun close() {
-        p.searchOpen = false
-        p.search = ""
-        p.searchIndex = 0
-    }
     fun move(step: Int) {
         if (count > 0) p.searchIndex = (p.searchIndex + step + count) % count
     }
-    BackHandler { close() }
+    BackHandler { p.closeSearch() }
     LaunchedEffect(focus) { focus.requestFocus() }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(p.search, { p.search = TerminalInputPolicy.boundedText(it, 256); p.searchIndex = 0 },
             singleLine = true, modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) false
                 else when (event.key) {
-                    Key.Escape -> { close(); true }
+                    Key.Escape -> { p.closeSearch(); true }
                     Key.Enter, Key.NumPadEnter -> { move(if (event.isShiftPressed) -1 else 1); true }
-                    Key.F -> if (event.isCtrlPressed && event.isShiftPressed) { close(); true } else false
+                    Key.F -> if (event.isCtrlPressed && event.isShiftPressed) { p.closeSearch(); true } else false
                     else -> false
                 }
             },
@@ -111,7 +106,7 @@ internal fun TerminalSearch(p: TerminalPresentation, count: Int) {
         IconButton(onClick = { move(1) }, enabled = count > 1, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.terminal_next_match))
         }
-        IconButton(onClick = ::close, modifier = Modifier.size(48.dp)) {
+        IconButton(onClick = p::closeSearch, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.Close, stringResource(R.string.common_close))
         }
     }

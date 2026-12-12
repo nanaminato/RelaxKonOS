@@ -60,6 +60,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
@@ -149,6 +151,14 @@ internal fun ServerTerminalContent(
     onInputCollapsedChange: (Boolean) -> Unit = {},
 ) {
     val input = presentation.input
+    val commandFocus = remember { FocusRequester() }
+    var returnToCommand by remember(owner, state.sessionId, state.connectionGeneration) { mutableStateOf(false) }
+    LaunchedEffect(presentation.searchOpen) {
+        if (!presentation.searchOpen && returnToCommand) {
+            returnToCommand = false
+            if (state.canInput && !inputCollapsed) commandFocus.requestFocus()
+        }
+    }
     val fontSize = presentation.localFontSize ?: presentation.settings.fontSize
     // The Server terminal is a shell destination, so immersive also asks the shell to drop its bar.
     // A disconnected shell resolves back to Compact, and the bar must return with it.
@@ -525,11 +535,15 @@ internal fun ServerTerminalContent(
         }
     }, input = { compact ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(value = input, onValueChange = presentation::edit, modifier = Modifier.weight(1f).heightIn(min = 56.dp).onPreviewKeyEvent { event ->
+            OutlinedTextField(value = input, onValueChange = presentation::edit, modifier = Modifier.weight(1f).heightIn(min = 56.dp).focusRequester(commandFocus).onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) false
                 else if (event.isCtrlPressed && event.isShiftPressed && event.key == Key.V) { reviewClipboard(); true }
                 else if (event.isCtrlPressed && event.isShiftPressed && event.key == Key.C) { copyOutput(); true }
-                else if (event.isCtrlPressed && event.isShiftPressed && event.key == Key.F) { presentation.searchOpen = !presentation.searchOpen; true }
+                else if (event.isCtrlPressed && event.isShiftPressed && event.key == Key.F) {
+                    returnToCommand = true
+                    presentation.searchOpen = true
+                    true
+                }
                 else if (event.key == Key.Enter && !event.isShiftPressed) { sendLine(); true }
                 else if (state.canInput && input.isEmpty()) terminalHardwarePayload(event, state.frame.applicationCursor)?.let { onSend(it); true } ?: false
                 else false

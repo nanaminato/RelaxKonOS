@@ -37,7 +37,7 @@ class TerminalPresentation {
         sessionRevision++
         owner = active; session = null; connectionGeneration = null; drafts.clear(); input = ""
         ctrlNext = false; altNext = false; pasteReview = null
-        search = ""; searchOpen = false; searchIndex = 0; followOutput = true
+        closeSearch(); followOutput = true
         localFontSize = null; settings = TerminalSettings.Default; settingsOpen = false; settingsVerified = false
         settingsBusy = false; settingsMessage = null; clipboardFailed = false
     }
@@ -51,7 +51,12 @@ class TerminalPresentation {
         session?.let { drafts[it] = input }
         while (drafts.size > 32) drafts.remove(drafts.keys.first())
         session = id; input = drafts[id].orEmpty()
-        followOutput = true; searchIndex = 0
+        closeSearch(); followOutput = true
+    }
+    fun closeSearch() {
+        searchOpen = false
+        search = ""
+        searchIndex = 0
     }
     fun edit(value: String) { input = TerminalInputPolicy.boundedText(value, MAX_INPUT) }
     fun payload(): String = TerminalInputPolicy.payload(input, ctrlNext, altNext)

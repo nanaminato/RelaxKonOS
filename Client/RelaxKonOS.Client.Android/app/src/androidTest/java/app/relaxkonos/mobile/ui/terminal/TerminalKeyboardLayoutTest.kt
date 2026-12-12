@@ -31,6 +31,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
@@ -261,6 +262,46 @@ class TerminalKeyboardLayoutTest {
         search.performKeyInput { pressKey(Key.Escape) }
         rule.onNodeWithText("unsent").assertIsDisplayed()
         rule.runOnIdle { assertEquals("", p.search); assertEquals(0, writes.get()) }
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun keyboardFindReturnsFocusOnlyToTheOriginalSession() {
+        val selected = mutableStateOf("first")
+        val p = TerminalPresentation().apply { bindOwner(owner) }
+        val writes = AtomicInteger()
+        rule.setContent {
+            MaterialTheme {
+                ServerTerminalContent(owner, state.copy(sessionId = selected.value), {}, {},
+                    { writes.incrementAndGet(); true }, { _, _ -> }, {}, {},
+                    imeInsets = WindowInsets(0), presentation = p)
+            }
+        }
+        val editor = rule.onNode(hasSetTextAction())
+        fun find() {
+            editor.assertIsFocused().performKeyInput {
+                withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.F) } }
+            }
+            rule.runOnIdle { assertTrue(p.searchOpen) }
+            editor.assertIsFocused().performTextInput("private")
+        }
+        editor.performClick().performTextInput("draft")
+        find()
+        editor.performKeyInput { pressKey(Key.Escape) }
+        rule.onNodeWithText("draft").assertIsFocused()
+        find()
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithText("draft").assertIsFocused()
+        find()
+        rule.runOnIdle { selected.value = "second" }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertTrue(!p.searchOpen)
+            assertEquals("", p.search)
+            assertEquals("", p.input)
+            selected.value = "first"
+        }
+        rule.onNodeWithText("draft").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(0, writes.get()) }
     }
 
     @Test fun ansiAndWideOutputUsesRenderedTextAndSearchWithoutSendingInput() {
