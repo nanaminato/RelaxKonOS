@@ -13,6 +13,7 @@ public interface IPersonalizationColors : IPersonalizationOverview
     bool IsDarkTheme { get; set; }
     bool IsSystemTheme { get; set; }
     IReadOnlyList<ThemePaletteChoice> PaletteChoices { get; }
+    ThemePaletteChoice? SelectedPalette { get; set; }
     string PaletteId { get; set; }
     string AccentInput { get; set; }
     string? AccentError { get; }
@@ -22,6 +23,7 @@ public interface IPersonalizationColors : IPersonalizationOverview
     ICommand DeleteThemeCommand { get; }
     ICommand ExportThemeCommand { get; }
     ICommand ImportThemeCommand { get; }
+    ICommand CancelAccentEditCommand { get; }
     ICommand ResetAccentCommand { get; }
     ICommand ResetColorsCommand { get; }
 }

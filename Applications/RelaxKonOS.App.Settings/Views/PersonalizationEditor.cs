@@ -29,6 +29,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
         _accentInput = _source.Appearance.AccentOverride ?? string.Empty;
         RefreshShellChoices();
         RefreshSystemStyleChoices();
+        foreach (var choice in CreatePaletteChoices()) _paletteChoices.Add(choice);
         _source.PropertyChanged += OnSourceChanged;
         _language.LanguageChanged += OnLanguageChanged;
     }
@@ -42,6 +43,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     {
         RefreshShellChoices();
         RefreshSystemStyleChoices();
+        if (HasAccentError) AccentError = T("settings.accent.invalid", "Enter a valid #RRGGBB or #AARRGGBB value.");
         OnPropertyChanged(string.Empty);
     }
 
@@ -60,9 +62,25 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
                 OnPropertyChanged(nameof(IsDarkTheme));
                 OnPropertyChanged(nameof(IsSystemTheme));
                 OnPropertyChanged(nameof(PalettePreview));
-                OnPropertyChanged(nameof(PaletteId));
-                AccentInput = _source.Appearance.AccentOverride ?? string.Empty;
-                OnPropertyChanged(nameof(PaletteChoices));
+                if (!HasAccentError) AccentInput = _source.Appearance.AccentOverride ?? string.Empty;
+                ResetColorsCommand.NotifyCanExecuteChanged();
+                _refreshingPalettes = true;
+                try
+                {
+                    var choices = CreatePaletteChoices();
+                    for (var i = 0; i < choices.Count; i++)
+                    {
+                        if (i == _paletteChoices.Count) _paletteChoices.Add(choices[i]);
+                        else if (_paletteChoices[i] != choices[i]) _paletteChoices[i] = choices[i];
+                    }
+                    while (_paletteChoices.Count > choices.Count) _paletteChoices.RemoveAt(_paletteChoices.Count - 1);
+                    OnPropertyChanged(nameof(PaletteId));
+                    OnPropertyChanged(nameof(SelectedPalette));
+                }
+                finally
+                {
+                    _refreshingPalettes = false;
+                }
                 OnPropertyChanged(nameof(SelectedCustomPalette));
                 OnPropertyChanged(nameof(HasSelectedCustomPalette));
                 OnPropertyChanged(nameof(HasAccentOverride));
@@ -125,10 +143,14 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     System.Windows.Input.ICommand IPersonalizationColors.DeleteThemeCommand => DeleteThemeCommand;
     System.Windows.Input.ICommand IPersonalizationColors.ExportThemeCommand => ExportThemeCommand;
     System.Windows.Input.ICommand IPersonalizationColors.ImportThemeCommand => ImportThemeCommand;
+    System.Windows.Input.ICommand IPersonalizationColors.CancelAccentEditCommand => CancelAccentEditCommand;
     System.Windows.Input.ICommand IPersonalizationColors.ResetAccentCommand => ResetAccentCommand;
     System.Windows.Input.ICommand IPersonalizationColors.ResetColorsCommand => ResetColorsCommand;
 
-    public IReadOnlyList<ThemePaletteChoice> PaletteChoices =>
+    private bool _refreshingPalettes;
+    private readonly System.Collections.ObjectModel.ObservableCollection<ThemePaletteChoice> _paletteChoices = new();
+    public IReadOnlyList<ThemePaletteChoice> PaletteChoices => _paletteChoices;
+    private IReadOnlyList<ThemePaletteChoice> CreatePaletteChoices() =>
     [
         new("builtin:relaxkonos-blue", "RelaxKonOS Blue", false),
         new("builtin:nord", "Nord", false),
@@ -136,6 +158,12 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
         .. (_source.Appearance.CustomPalettes ?? [])
             .Select(palette => new ThemePaletteChoice("custom:" + palette.Id, palette.Name, true)),
     ];
+
+    public ThemePaletteChoice? SelectedPalette
+    {
+        get => PaletteChoices.FirstOrDefault(choice => choice.Id == PaletteId);
+        set { if (!_refreshingPalettes && value is not null) PaletteId = value.Id; }
+    }
 
     public string PaletteId
     {
@@ -186,6 +214,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
             _accentInput = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasAccentOverride));
+            ResetColorsCommand.NotifyCanExecuteChanged();
             var color = string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
             if (color is not null && !ThemePaletteDefaults.IsColor(color))
             {
@@ -418,12 +447,24 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
         _ => fallback,
     };
 
-    [RelayCommand]
+    private bool CanResetColors => Theme != ThemeKind.Light || PaletteId != AppearancePreferencesDto.DefaultPaletteId
+        || HasAccentOverride || _source.Appearance.AccentOverride is not null;
+
+    [RelayCommand(CanExecute = nameof(CanResetColors))]
     private void ResetColors()
     {
+        AccentError = null;
+        if (Theme == ThemeKind.Light && PaletteId == AppearancePreferencesDto.DefaultPaletteId && _source.Appearance.AccentOverride is null)
+        {
+            AccentInput = "";
+            return;
+        }
         _source.Appearance = _source.Appearance with { Mode = ThemeKind.Light, PaletteId = AppearancePreferencesDto.DefaultPaletteId, AccentOverride = null };
         Save();
     }
+
+    [RelayCommand]
+    private void CancelAccentEdit() => AccentInput = _source.Appearance.AccentOverride ?? "";
     [RelayCommand] private void ResetStyle() => SelectedSystemStyleId = SystemStyleIds.WindowsLike;
     [RelayCommand] private void ResetLayout() => SelectedShellId = _source.DefaultShellId;
     private bool CanResetBackground => !ChoosingImage && WallpaperIndex != 0;
@@ -450,7 +491,8 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     private async Task DeleteThemeAsync()
     {
         if (SelectedCustomPalette is not { } palette) return;
-        if (RequestThemeDeletionConfirmationAsync is null || await RequestThemeDeletionConfirmationAsync(palette))
+        if (RequestThemeDeletionConfirmationAsync is { } confirm && await confirm(palette) &&
+            ReferenceEquals(SelectedCustomPalette, palette))
             DeleteSelectedCustomPalette();
     }
 

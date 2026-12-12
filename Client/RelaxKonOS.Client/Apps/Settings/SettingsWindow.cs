@@ -494,7 +494,9 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
             try
             {
                 await using var stream = await file.OpenWriteAsync();
+                if (stream.CanSeek) stream.Position = 0;
                 await JsonSerializer.SerializeAsync(stream, palette, RelaxKonOsJsonOptions.Default);
+                if (stream.CanSeek) stream.SetLength(stream.Position);
             }
             catch (OperationCanceledException)
             {

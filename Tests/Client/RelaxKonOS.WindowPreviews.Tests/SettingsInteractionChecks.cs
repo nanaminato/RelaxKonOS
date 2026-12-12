@@ -716,6 +716,69 @@ internal static class SettingsInteractionChecks
         finally { window.Close(); settings.WallpaperIndex = original; }
     }
 
+    private static void CheckColors(ShellSettings settings, LocalizationService labels, string culture)
+    {
+        var original = settings.Appearance;
+        settings.Appearance = RelaxKonOS.Protocol.Workspace.AppearancePreferencesDto.Default;
+        using var source = new RelaxKonOS.Client.Apps.Settings.DesktopPersonalizationSource(settings,
+            new SettingsWindowShellCatalog(), new RelaxKonOS.Client.Services.Theming.SystemStyleRegistry());
+        int saves = 0;
+        using var editor = new SettingsPackagePresentation().CreatePersonalization(source, labels, labels.Get, () => saves++);
+        var view = new PersonalizationColorsView { DataContext = editor };
+        var scroll = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        var window = new Window { Content = scroll, Width = 320, Height = 560 };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var box = view.FindControl<TextBox>("AccentBox")!;
+            box.Text = "#123456";
+            box.Text = "#bad";
+            Dispatcher.UIThread.RunJobs();
+            Check(editor.HasAccentError && saves == 1 && settings.Appearance.AccentOverride == "#123456", "Invalid accent committed.");
+            editor.PaletteId = "builtin:nord";
+            Check(editor.AccentInput == "#bad" && editor.HasAccentError, "Changing palette erased the accent draft.");
+            box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Dispatcher.UIThread.RunJobs();
+            Check(!editor.HasAccentError && box.Text == "#123456" && saves == 2, $"Escape lost the applied accent: {editor.HasAccentError}, {box.Text}, {saves}, {editor.PaletteId}.");
+            editor.ResetColorsCommand.Execute(null);
+            Check(saves == 3 && !editor.ResetColorsCommand.CanExecute(null), "Reset did not restore color defaults.");
+            Check(!editor.TryImportCustomPalette(null, out var problem) && !string.IsNullOrEmpty(problem) && saves == 3,
+                "Invalid theme changed the palette.");
+            var palette = new RelaxKonOS.Protocol.Workspace.ThemePaletteDto
+            {
+                Id = "paired", Name = "Custom palette with a long descriptive name",
+                LightColors = new() { ["Accent"] = "#0078D4" }, DarkColors = new() { ["Accent"] = "#89B4FA" }
+            };
+            Check(editor.TryImportCustomPalette(palette, out problem), "Valid theme import failed: " + problem);
+            var selected = editor.PaletteId;
+            string? exported = null;
+            editor.RequestThemeExportAsync = value => { exported = value.Id; return Task.CompletedTask; };
+            editor.ExportThemeCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Check("custom:" + exported == selected, $"Export selected the wrong palette. {selected} {exported} {editor.PaletteId}");
+            var picker = view.GetVisualDescendants().OfType<ComboBox>().Single();
+            Check(picker.SelectedItem is ThemePaletteChoice displayed && displayed.Id == selected,
+                $"The palette picker did not show the newly imported theme. {picker.ItemCount} {picker.SelectedIndex} {selected} {editor.PaletteId}");
+            scroll.ScrollToEnd();
+            Dispatcher.UIThread.RunJobs();
+            using var image = new RenderTargetBitmap(new PixelSize(320, 560));
+            image.Render(window);
+            image.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"colors-{culture}.png"), PngBitmapEncoderOptions.Default);
+            var confirm = new TaskCompletionSource<bool>();
+            editor.RequestThemeDeletionConfirmationAsync = _ => confirm.Task;
+            editor.DeleteThemeCommand.Execute(null);
+            Check(editor.TryImportCustomPalette(palette, out problem), "Second theme import failed.");
+            confirm.SetResult(true);
+            Dispatcher.UIThread.RunJobs();
+            Check(settings.Appearance.CustomPalettes.Count == 2 && editor.PaletteId != selected, "Late confirmation removed another theme.");
+            editor.DeleteThemeCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Check(settings.Appearance.CustomPalettes.Single().Id == exported, "Confirmed delete affected the wrong theme.");
+        }
+        finally { window.Close(); settings.Appearance = original; }
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -780,6 +843,7 @@ internal static class SettingsInteractionChecks
             CheckAccessibility(settings, culture);
             CheckDaily(settings, culture);
             CheckWallpaper(settings, localization, culture);
+            CheckColors(settings, localization, culture);
             CheckDeveloper(settings, localization, culture);
             CheckEnvironment(settings, culture);
             CheckDefaultApps(localization, culture);
