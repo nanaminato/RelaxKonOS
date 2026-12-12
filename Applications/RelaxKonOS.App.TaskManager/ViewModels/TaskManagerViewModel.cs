@@ -621,6 +621,17 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         return rows.OrderBy(row => row, comparer).ThenBy(row => row.Process.Id);
     }
 
+    private static bool Matches(ProcessInfoDto process, string filter) => string.IsNullOrWhiteSpace(filter)
+        || process.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || process.Id.ToString().Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || (process.UserName?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false);
+
+    internal ProcessTreeItemViewModel? FirstVisibleMatch()
+    {
+        var filter = ProcessFilter.Trim();
+        return FilteredProcesses.FirstOrDefault(row => Matches(row.Process, filter));
+    }
+
     private void RebuildFilteredProcesses(ProcessTreeItemViewModel? selected)
     {
         if (_rebuildingProcessRows) return;
@@ -684,18 +695,14 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                 parentIds[row.Process.Id] = id;
             }
             var filter = ProcessFilter.Trim();
-            bool Matches(ProcessInfoDto process) => string.IsNullOrWhiteSpace(filter)
-                || process.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                || process.Id.ToString().Contains(filter, StringComparison.OrdinalIgnoreCase)
-                || (process.UserName?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false);
-            ProcessTotalCount = rows.Count(row => Matches(row.Process));
+            ProcessTotalCount = rows.Count(row => Matches(row.Process, filter));
             HasNoMatches = rows.Count > 0 && ProcessTotalCount == 0 && filter.Length > 0;
 
             var included = new HashSet<int>();
             if (string.IsNullOrWhiteSpace(filter)) included.UnionWith(byId.Keys);
             else
             {
-                foreach (var row in rows.Where(row => Matches(row.Process)))
+                foreach (var row in rows.Where(row => Matches(row.Process, filter)))
                 {
                     var id = row.Process.Id;
                     while (included.Add(id) && parentIds.TryGetValue(id, out var parentId)) id = parentId;

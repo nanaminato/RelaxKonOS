@@ -88,6 +88,12 @@ internal static class TaskManagerSortingChecks
         Pump();
         Check(Grid.GetRow(options) == 1 && filter.Bounds.Width > 200 && clear.IsEffectivelyVisible
             && empty.IsEffectivelyVisible && vm.FilteredProcesses.Count == 0, "Narrow process filter and empty state.");
+        view.FocusProcessFilter();
+        host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        Pump();
+        Check(filter.IsFocused && vm.SelectedProcess is null && vm.ProcessFilter == "missing",
+            "Down with no matches keeps the filter active.");
         var clearPoint = clear.TranslatePoint(new Point(clear.Bounds.Width / 2, clear.Bounds.Height / 2), host)!.Value;
         host.MouseDown(clearPoint, MouseButton.Left);
         host.MouseUp(clearPoint, MouseButton.Left);
@@ -104,6 +110,17 @@ internal static class TaskManagerSortingChecks
         var parent = vm.FilteredProcesses.First();
         Check(parent.Process.Id == 20 && parent.IsExpanded && parent.GroupProcessCount == 2
             && vm.FilteredProcesses.Last().Process.Id == 404, "PID search reveals only the matching child and its parent.");
+        vm.ActiveTab = TaskManagerTab.Performance;
+        Pump();
+        view.FocusProcessFilter();
+        Pump();
+        Check(vm.ActiveTab == TaskManagerTab.Processes && filter.IsFocused && filter.SelectedText == "404",
+            "Find from performance opens processes with the current query selected.");
+        host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        Pump();
+        Check(grid.IsKeyboardFocusWithin && vm.SelectedProcess?.Process.Id == 404,
+            "Down enters the matching child instead of its contextual parent.");
         void ToggleGroup()
         {
             var button = grid.GetVisualDescendants().OfType<Button>()

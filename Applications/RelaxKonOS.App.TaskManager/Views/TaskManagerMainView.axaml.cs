@@ -9,7 +9,7 @@ using System.ComponentModel;
 
 namespace RelaxKonOS.App.TaskManager.Views;
 
-/// <summary>TaskManagerMainView 的 code-behind。处理过滤框按键（Esc 清除）与卸载时停止定时刷新。
+/// <summary>TaskManagerMainView 的 code-behind。处理进程筛选和结果导航与卸载时停止定时刷新。
 /// 主要逻辑在 <see cref="TaskManagerViewModel"/>；此处仅做轻量 UI 事件桥接。</summary>
 public partial class TaskManagerMainView : UserControl
 {
@@ -27,6 +27,7 @@ public partial class TaskManagerMainView : UserControl
     public TaskManagerMainView()
     {
         InitializeComponent();
+        FilterBox.AddHandler(KeyDownEvent, FilterBox_KeyDown, RoutingStrategies.Tunnel);
         ProcessesGrid.AddHandler(PointerPressedEvent, SortHeaderPressed, RoutingStrategies.Tunnel);
         ProcessesGrid.AddHandler(PointerReleasedEvent, SortHeaderReleased, RoutingStrategies.Tunnel);
         Unloaded += OnUnloaded;
@@ -38,6 +39,8 @@ public partial class TaskManagerMainView : UserControl
     /// <summary>Moves keyboard focus to the process filter field.</summary>
     public void FocusProcessFilter()
     {
+        if (ViewModel is not { CanInteract: true } model) return;
+        model.SwitchToProcessesCommand.Execute(null);
         FilterBox.Focus();
         FilterBox.SelectAll();
     }
@@ -140,8 +143,15 @@ public partial class TaskManagerMainView : UserControl
 
     private void FilterBox_KeyDown(object? sender, KeyEventArgs e)
     {
-        // Esc 清除过滤词
-        if (e.Key == Key.Escape && ViewModel is not null)
+        if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None &&
+            ViewModel?.FirstVisibleMatch() is { } match)
+        {
+            ProcessesGrid.SelectedItem = match;
+            ProcessesGrid.ScrollIntoView(match, null);
+            e.Handled = ProcessesGrid.Focus(NavigationMethod.Directional);
+            return;
+        }
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && ViewModel is { ProcessFilter.Length: > 0 })
         {
             ViewModel.ProcessFilter = string.Empty;
             e.Handled = true;
