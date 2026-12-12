@@ -198,6 +198,48 @@ internal static class SettingsInteractionChecks
         }
     }
 
+    private static void CheckLegalText(string culture, LocalizationService localization)
+    {
+        var closed = false;
+        var text = "License A\n" + string.Concat(Enumerable.Repeat("Document content\n", 50)) + "LICENSE B";
+        var view = new SettingsPackagePresentation().CreateLegalText("Notices", text,
+            key => localization.Get(key, key), () => closed = true);
+        var window = new Window { Content = view, Width = 320, Height = 300 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var query = view.FindControl<TextBox>("Query")!;
+        var document = view.FindControl<TextBox>("Document")!;
+        void Press(Key key, KeyModifiers modifiers = KeyModifiers.None)
+        {
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
+            Dispatcher.UIThread.RunJobs();
+        }
+        Press(Key.F, KeyModifiers.Control);
+        Check(query.IsFocused, "Ctrl+F did not focus legal search.");
+        query.Text = "license";
+        Dispatcher.UIThread.RunJobs();
+        Check(document.IsReadOnly && document.SelectedText == "License", "Legal search missed the first occurrence.");
+        Press(Key.Enter, KeyModifiers.Shift);
+        Check(document.SelectedText == "LICENSE" && view.FindControl<TextBlock>("Result")!.Text == "2 / 2",
+            "Backward legal search did not wrap.");
+        using var image = new RenderTargetBitmap(new PixelSize(320, 300));
+        image.Render(window);
+        image.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"legal-{culture}.png"), PngBitmapEncoderOptions.Default);
+        Check(document.GetVisualDescendants().OfType<ScrollViewer>().Single().Offset.Y > 0,
+            "Legal search did not scroll to the last result.");
+        Press(Key.F3);
+        Check(document.SelectedText == "License", "F3 did not wrap to the first match.");
+        query.Text = "absent";
+        Dispatcher.UIThread.RunJobs();
+        Check(!view.FindControl<Button>("Next")!.IsEnabled && string.IsNullOrEmpty(document.SelectedText),
+            "A missing term retained an old selection.");
+        Press(Key.Escape);
+        Check(!closed && string.IsNullOrEmpty(query.Text), "Escape must clear the active query first.");
+        Press(Key.Escape);
+        Check(closed && document.Text == text, "Closing the legal view changed the document.");
+        window.Close();
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -257,6 +299,7 @@ internal static class SettingsInteractionChecks
             CheckClearDialog(culture, localization);
             CheckPermissionEditor(culture, localization);
             CheckPermissionPrompt(culture, localization);
+            CheckLegalText(culture, localization);
             Check(!localization.Get("settings.search.location_unavailable", "missing").Equals("missing"), "Missing translated location status.");
             Check(ReferenceEquals(SettingsSearchTarget.Find(view, "workspace.region"), region), "Language change invalidated the setting target.");
         }

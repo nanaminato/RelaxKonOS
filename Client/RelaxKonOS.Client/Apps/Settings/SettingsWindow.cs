@@ -293,7 +293,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
             var text = await dialogs.LoadLegalTextAsync(document);
             var title = localization.Get(document.TitleKey, document.TitleKey);
             await context.ShowDialogAsync<bool>(window, title, dialog =>
-                dialogs.CreateLegalText(title, text, LocalizedText.Get("common.close"), () => dialog.Close(true)), new Size(760, 620));
+                dialogs.CreateLegalText(title, text, key => LocalizedText.Get(key), () => dialog.Close(true)), new Size(760, 620));
         };
         systemPage.RequestWorkspaceEnvironmentAsync = async () =>
         {

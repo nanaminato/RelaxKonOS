@@ -3,12 +3,20 @@
              xmlns:vm="clr-namespace:RelaxKonOS.App.Settings.Views"
              x:Class="RelaxKonOS.App.Settings.Views.LegalTextDialogView"
              x:DataType="vm:LegalTextDialogViewModel" Classes="builtin-app">
-    <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="14">
+    <Grid Margin="16" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
         <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
-        <TextBox Grid.Row="1" Text="{Binding Text}" IsReadOnly="True" AcceptsReturn="True"
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+            <TextBox x:Name="Query" PlaceholderText="{vm:Loc settings.legal.find}" AutomationProperties.Name="{vm:Loc settings.legal.find}" />
+            <Button x:Name="Previous" Grid.Column="1" Content="↑" IsEnabled="False" Click="Previous_Click"
+                    AutomationProperties.Name="{vm:Loc settings.legal.previous}" ToolTip.Tip="{vm:Loc settings.legal.previous}" />
+            <Button x:Name="Next" Grid.Column="2" Content="↓" IsEnabled="False" Click="Next_Click"
+                    AutomationProperties.Name="{vm:Loc settings.legal.next}" ToolTip.Tip="{vm:Loc settings.legal.next}" />
+        </Grid>
+        <TextBox x:Name="Document" Grid.Row="2" Text="{Binding Text, Mode=OneWay}" AutomationProperties.Name="{Binding Title}" IsReadOnly="True" AcceptsReturn="True"
                  TextWrapping="Wrap" VerticalContentAlignment="Top"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  ScrollViewer.VerticalScrollBarVisibility="Auto" />
-        <Button Grid.Row="2" Content="{Binding CloseLabel}" Command="{Binding CloseCommand}" HorizontalAlignment="Right" MinWidth="88" />
+        <TextBlock Grid.Row="3" Margin="0,0,96,0" x:Name="Result" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+        <Button Grid.Row="3" Content="{vm:Loc common.close}" Command="{Binding CloseCommand}" HorizontalAlignment="Right" MinWidth="88" />
     </Grid>
 </UserControl>

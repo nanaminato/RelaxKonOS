@@ -7,7 +7,7 @@ namespace RelaxKonOS.Settings.Contracts;
 public interface ISettingsPackagePresentation : ISettingsPageContentFactory
 {
     Task<string> LoadLegalTextAsync(LegalTextDocument document);
-    Control CreateLegalText(string title, string text, string closeLabel, Action close);
+    Control CreateLegalText(string title, string text, Func<string, string> labels, Action close);
     Control CreateEnvironmentEditor(EnvironmentVariable? existing, bool windows, Func<string, string> labels,
         Func<Task<string?>> browseFolder, Action cancel, Action<EnvironmentMutation> complete);
     (Control View, IDisposable Lifetime) CreateWorkspaceEnvironmentEditor(IWorkspaceEnvironmentEditorSession session,

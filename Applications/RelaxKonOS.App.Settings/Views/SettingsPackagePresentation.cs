@@ -54,8 +54,8 @@ public sealed class SettingsPackagePresentation : ISettingsPackagePresentation
         return await reader.ReadToEndAsync().ConfigureAwait(false);
     }
 
-    public Control CreateLegalText(string title, string text, string closeLabel, Action close) =>
-        new LegalTextDialogView { DataContext = new LegalTextDialogViewModel(title, text, closeLabel, close) };
+    public Control CreateLegalText(string title, string text, Func<string, string> labels, Action close) =>
+        new LegalTextDialogView { DataContext = new LegalTextDialogViewModel(title, text, labels, close) };
 
     public Control CreateEnvironmentEditor(EnvironmentVariable? existing, bool windows, Func<string, string> labels,
         Func<Task<string?>> browseFolder, Action cancel, Action<EnvironmentMutation> complete) =>
