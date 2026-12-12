@@ -36,7 +36,7 @@ class ServerTerminalViewModel(application: Application) : AndroidViewModel(appli
     fun readSettings(owner: SessionState.Active) = settingsController.read(owner)
     fun saveSettings(owner: SessionState.Active, value: app.relaxkonos.mobile.core.net.TerminalSettings) = settingsController.save(owner, value)
     fun attach(id: String?) = controller.attach(id)
-    fun send(sessionId: String?, text: String) = controller.send(sessionId, text)
+    fun send(sessionId: String?, generation: Int, text: String) = controller.send(sessionId, generation, text)
     fun resize(columns: Int, rows: Int) = controller.resize(columns, rows)
     fun close(sessionId: String) = controller.close(sessionId)
     fun closeSessions(ids: List<String>) = controller.closeSessions(ids)

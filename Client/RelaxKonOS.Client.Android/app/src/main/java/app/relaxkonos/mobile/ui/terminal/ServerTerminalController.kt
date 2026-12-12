@@ -61,7 +61,7 @@ internal class ServerTerminalController(
         resizeJob?.cancel()
         val old = transport
         transport = null
-        mutable.update { it.copy(connecting = true, connected = false, busy = false, error = false, retryAttempt = 0) }
+        mutable.update { it.copy(connectionGeneration = current, connecting = true, connected = false, busy = false, error = false, retryAttempt = 0) }
         connectionJob = scope.launch {
             dispose(old)
             // Bounded recovery for expiry and brief network loss. Commands are never replayed.
@@ -217,9 +217,9 @@ internal class ServerTerminalController(
     }
 
     /** False means input was not accepted. A failed or disconnected write is never retried. */
-    fun send(expectedSessionId: String?, text: String): Boolean {
+    fun send(expectedSessionId: String?, expectedGeneration: Int, text: String): Boolean {
         val connection = transport ?: return false
-        if (expectedSessionId == null || expectedSessionId != selectedId) return false
+        if (generation != expectedGeneration || expectedSessionId == null || expectedSessionId != selectedId) return false
         if (!mutable.value.canInput) return false
         val current = generation
         val sessionId = selectedId
@@ -348,6 +348,7 @@ data class ServerTerminalState(
     val frame: TerminalRenderFrame = TerminalRenderFrame(output),
     val rawOutput: String = "",
     val exitCode: Int? = null,
+    val connectionGeneration: Int = 0,
 ) {
     val canInput: Boolean get() = connected && !busy && sessionId != null && exitCode == null
 }

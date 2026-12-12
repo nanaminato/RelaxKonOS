@@ -27,6 +27,28 @@ class TerminalSessionFlowTest {
     private val initial = ServerTerminalState(connected = true, sessionId = "first",
         sessions = listOf("first", "second").map { id -> TerminalSessionSummary().also { it.sessionId = id } })
 
+    @Test fun sameSessionReconnectDropsReviewButKeepsUnsentDraft() {
+        val state = mutableStateOf(initial)
+        val presentation = TerminalPresentation().apply { bindOwner(owner) }
+        rule.setContent {
+            MaterialTheme { Box(Modifier.size(960.dp, 600.dp)) {
+                ServerTerminalContent(owner, state.value, {}, {}, { error("Unexpected input") }, { _, _ -> }, {}, {},
+                    presentation = presentation, imeInsets = WindowInsets(0))
+            } }
+        }
+        rule.onNode(hasSetTextAction()).performTextInput("keep draft")
+        rule.runOnIdle { assertTrue(presentation.preparePaste("pending paste")) }
+        rule.onNodeWithText("pending paste").assertIsDisplayed()
+        rule.runOnIdle { state.value = initial.copy(connectionGeneration = 1) }
+        rule.onNodeWithText("pending paste").assertDoesNotExist()
+        rule.onNodeWithText("keep draft").assertIsDisplayed()
+        rule.runOnIdle { assertNull(presentation.pasteReview); assertTrue(presentation.preparePaste("new paste")) }
+        rule.onNodeWithText("new paste").assertIsDisplayed()
+        rule.runOnIdle { state.value = state.value.copy(connected = false) }
+        rule.onNodeWithText("new paste").assertDoesNotExist()
+        rule.onNodeWithText("keep draft").assertIsNotEnabled()
+    }
+
     @Test fun rejectedSendPreservesDraftAndDisconnectPreventsSubmission() {
         val state = mutableStateOf(initial)
         var attempts = 0

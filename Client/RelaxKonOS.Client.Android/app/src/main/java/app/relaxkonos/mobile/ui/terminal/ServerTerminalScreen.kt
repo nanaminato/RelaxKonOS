@@ -109,13 +109,14 @@ fun ServerTerminalScreen(owner: SessionState.Active, modifier: Modifier = Modifi
     val model: ServerTerminalViewModel = viewModel()
     val state by model.state.collectAsStateWithLifecycle()
     val inputSessionId = state.sessionId
+    val inputGeneration = state.connectionGeneration
     var chrome by rememberSaveable { mutableStateOf(TerminalChrome.Compact) }
     var inputCollapsed by rememberSaveable { mutableStateOf(false) }
     LifecycleStartEffect(owner) {
         model.connect(owner)
         onStopOrDispose { model.detach() }
     }
-        ServerTerminalContent(owner, state, { model.connect(owner) }, model::attach, { model.send(inputSessionId, it) },
+        ServerTerminalContent(owner, state, { model.connect(owner) }, model::attach, { model.send(inputSessionId, inputGeneration, it) },
             model::resize, model::close, model::closeSessions, modifier,
             presentation = model.presentation, onClearOutput = model::clearOutput,
             onReadSettings = { model.readSettings(owner) }, onSaveSettings = { model.saveSettings(owner, it) },
@@ -198,7 +199,7 @@ internal fun ServerTerminalContent(
             .onFailure { if (presentation.matchesOwner(owner)) presentation.clipboardFailed = true }
     } }
     fun reviewClipboard() { uiScope.launch {
-        presentation.readClipboard(owner, state.sessionId) {
+        presentation.readClipboard(owner, state.sessionId, state.connectionGeneration) {
             clipboard.getClipEntry()?.clipData?.getItemAt(0)?.coerceToText(clipboardContext)?.toString()
         }
     } }
@@ -231,7 +232,9 @@ internal fun ServerTerminalContent(
     val decreaseFontLabel = stringResource(R.string.terminal_font_smaller)
     val increaseFontLabel = stringResource(R.string.terminal_font_larger)
     val sessionActionsLabel = stringResource(R.string.terminal_session_actions)
-    LaunchedEffect(state.sessionId) { presentation.bindSession(state.sessionId); outputHorizontal.scrollTo(0) }
+    val inputGeneration = state.connectionGeneration.takeIf { state.connected && state.exitCode == null }
+    LaunchedEffect(state.sessionId, inputGeneration) { presentation.bindSession(state.sessionId, inputGeneration) }
+    LaunchedEffect(state.sessionId) { outputHorizontal.scrollTo(0) }
     LaunchedEffect(matches.size) { presentation.searchIndex = presentation.searchIndex.coerceIn(0, (matches.size - 1).coerceAtLeast(0)) }
     LaunchedEffect(presentation.searchIndex, presentation.search, textLayout) {
         val match = matches.getOrNull(presentation.searchIndex)
@@ -255,7 +258,7 @@ internal fun ServerTerminalContent(
         if (TerminalInputPolicy.needsReview(input)) presentation.prepareDraftReview()
         else if (onSend(payload)) presentation.sent()
     }
-    presentation.pasteReview?.let { review -> AlertDialog(
+    presentation.pasteReview?.takeIf { it.generation == inputGeneration && it.sessionId == state.sessionId }?.let { review -> AlertDialog(
         onDismissRequest = { presentation.pasteReview = null },
         title = { Text(stringResource(R.string.terminal_paste_title)) },
         text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) { Text(stringResource(R.string.terminal_paste_target, stringResource(R.string.terminal_session_name, state.sessions.indexOfFirst { it.sessionId == review.sessionId } + 1)));
@@ -263,7 +266,7 @@ internal fun ServerTerminalContent(
             if (review.payload.length > 2000) Text(stringResource(R.string.terminal_paste_truncated, review.payload.length))
         } },
         confirmButton = { TextButton(enabled = state.canInput && presentation.canPaste(state.sessionId), onClick = {
-            if (presentation.canPaste(state.sessionId) && onSend(if (state.frame.bracketedPaste && !review.clearDraft) "\u001b[200~" + review.payload + "\u001b[201~" else review.payload)) presentation.acceptedPaste()
+            if (state.canInput && presentation.pasteReview === review && presentation.canPaste(state.sessionId) && onSend(if (state.frame.bracketedPaste && !review.clearDraft) "\u001b[200~" + review.payload + "\u001b[201~" else review.payload)) presentation.acceptedPaste()
         }) { Text(stringResource(R.string.terminal_send)) } },
         dismissButton = { TextButton(onClick = { presentation.pasteReview = null }) { Text(stringResource(R.string.common_cancel)) } },
     ) }

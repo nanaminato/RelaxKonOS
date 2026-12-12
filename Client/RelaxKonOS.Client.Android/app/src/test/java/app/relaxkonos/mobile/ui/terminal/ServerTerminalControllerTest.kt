@@ -313,8 +313,10 @@ class ServerTerminalControllerTest {
         val h = harness()
         h.controller.connect(h.owner); runCurrent()
         h.controller.attach("second"); runCurrent()
-        assertTrue(h.controller.send("second", "echo hello\r")); runCurrent()
+        assertTrue(h.controller.send("second", h.controller.state.value.connectionGeneration, "echo hello\r")); runCurrent()
+        val previousGeneration = h.controller.state.value.connectionGeneration
         h.connections.first().closed(); runCurrent()
+        assertFalse(h.controller.send("second", previousGeneration, "late clipboard"))
         assertEquals("second", h.controller.state.value.sessionId)
         assertEquals(listOf("second"), h.connections.last().attached)
         assertTrue(h.connections.last().inputs.isEmpty())
@@ -326,9 +328,9 @@ class ServerTerminalControllerTest {
         val h = harness()
         h.controller.connect(h.owner); runCurrent()
         h.controller.attach("second"); runCurrent()
-        assertFalse(h.controller.send("first", "stale command\r"))
-        assertFalse(h.controller.send(null, "unbound command\r"))
-        assertTrue(h.controller.send("second", "current command\r")); runCurrent()
+        assertFalse(h.controller.send("first", h.controller.state.value.connectionGeneration, "stale command\r"))
+        assertFalse(h.controller.send(null, h.controller.state.value.connectionGeneration, "unbound command\r"))
+        assertTrue(h.controller.send("second", h.controller.state.value.connectionGeneration, "current command\r")); runCurrent()
         assertEquals(listOf("current command\r"), h.connections.single().inputs)
     }
 
@@ -371,7 +373,7 @@ class ServerTerminalControllerTest {
         h.connections.single().exited(0); runCurrent()
         assertTrue(h.controller.state.value.connected)
         assertEquals(0, h.controller.state.value.exitCode)
-        assertFalse(h.controller.send("first", "dangerous\r"))
+        assertFalse(h.controller.send("first", h.controller.state.value.connectionGeneration, "dangerous\r"))
         h.controller.attach("second"); runCurrent()
         assertTrue(h.controller.state.value.canInput)
     }
@@ -383,7 +385,7 @@ class ServerTerminalControllerTest {
         h.connections.single().attachGate = gate
         h.controller.attach(null); runCurrent()
         h.controller.attach(null)
-        assertFalse(h.controller.send("first", "wrong session\r"))
+        assertFalse(h.controller.send("first", h.controller.state.value.connectionGeneration, "wrong session\r"))
         assertTrue(h.controller.state.value.busy)
         gate.complete(Unit); runCurrent()
         assertEquals(listOf("first", null), h.connections.single().attached)
@@ -395,7 +397,7 @@ class ServerTerminalControllerTest {
         h.controller.connect(h.owner); runCurrent()
         val gate = CompletableDeferred<Unit>()
         h.connections.single().inputGate = gate
-        assertTrue(h.controller.send("first", "old shell command\r")); runCurrent()
+        assertTrue(h.controller.send("first", h.controller.state.value.connectionGeneration, "old shell command\r")); runCurrent()
         h.controller.attach("second"); runCurrent()
         assertEquals(listOf("first"), h.connections.single().attached)
         assertTrue(h.controller.state.value.busy)
