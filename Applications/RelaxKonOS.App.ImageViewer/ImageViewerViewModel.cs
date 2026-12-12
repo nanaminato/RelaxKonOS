@@ -49,6 +49,24 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         ? string.Empty
         : Path.GetExtension(CurrentPath).TrimStart('.').ToUpperInvariant();
     public string SessionText => _isSshSession ? Text("image_viewer.session.ssh") : Text("image_viewer.session.server");
+    public string PermissionsText => Text("image_viewer.permissions");
+    public bool NeedsPermission => _statusKey == "image_viewer.status.permission_denied" && OpenPermissionsAsync is not null;
+    internal Func<Task>? OpenPermissionsAsync { get; set; }
+
+    [RelayCommand]
+    private async Task ShowPermissionsAsync()
+    {
+        if (_disposed || !NeedsPermission) return;
+        try { await OpenPermissionsAsync!(); }
+        catch (OperationCanceledException) { }
+        catch (Exception)
+        {
+            if (!_disposed) SetStatus("image_viewer.status.settings_failed");
+        }
+    }
+
+    public string OpenText => Text("image_viewer.open");
+    public string ImageFilterText => Text("image_viewer.image_filter");
     public string ZoomInText => Text("image_viewer.zoom_in");
     public string ZoomOutText => Text("image_viewer.zoom_out");
     public string MoreText => Text("image_viewer.more");
@@ -126,6 +144,40 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         if (_fitToViewport && HasImage) FitToView();
     }
 
+    private Func<Task<string?>>? _requestImageAsync;
+    internal Func<Task<string?>>? RequestImageAsync
+    {
+        get => _requestImageAsync;
+        set
+        {
+            _requestImageAsync = value;
+            OpenImageCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    private bool CanOpenImage => !_disposed && !IsLoading && RequestImageAsync is not null;
+    partial void OnIsLoadingChanged(bool value) => OpenImageCommand.NotifyCanExecuteChanged();
+
+    [RelayCommand(CanExecute = nameof(CanOpenImage))]
+    private async Task OpenImageAsync()
+    {
+        if (!CanOpenImage) return;
+        try
+        {
+            var path = await RequestImageAsync!();
+            if (!_disposed && !string.IsNullOrWhiteSpace(path)) await OpenPathAsync(path);
+        }
+        catch (OperationCanceledException) { }
+        catch (UnauthorizedAccessException)
+        {
+            if (!_disposed) SetStatus("image_viewer.status.permission_denied");
+        }
+        catch (Exception)
+        {
+            if (!_disposed) SetStatus("image_viewer.status.open_failed");
+        }
+    }
+
     public async Task OpenPathAsync(string path, CancellationToken cancellationToken = default)
     {
         if (_disposed || cancellationToken.IsCancellationRequested) return;
@@ -200,6 +252,8 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        RequestImageAsync = null;
+        OpenPermissionsAsync = null;
         _language.LanguageChanged -= OnLanguageChanged;
         _loadCts?.Cancel();
         var image = ImageSource;
@@ -214,6 +268,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private void SetStatus(string key)
     {
         _statusKey = key;
+        OnPropertyChanged(nameof(NeedsPermission));
         OnPropertyChanged(nameof(StatusText));
     }
 
@@ -227,7 +282,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         foreach (var property in new[] { nameof(ViewerTitle), nameof(DocumentName), nameof(DimensionsText), nameof(SessionText),
-                     nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(FitText), nameof(ResetZoomText),
+                     nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(FitText), nameof(ResetZoomText),
                      nameof(ShortcutsText), nameof(StatusText) })
             OnPropertyChanged(property);
     }

@@ -98,6 +98,25 @@ internal static class ImageViewerWorkspaceChecks
             Check(failed.StatusText == "Cannot open the image. Check the file and connection.", "Error did not translate.");
             Check(pilotView.DataContext is ImageViewerViewModel { HasImage: false }, "Closing the package window retained the image.");
 
+            pilot.ActivateAsync(context).GetAwaiter().GetResult();
+            var blank = manager.Windows.Single();
+            var picker = (ImageViewerViewModel)((ImageViewerView)blank.View.Content!).DataContext!;
+            Check(!picker.HasImage && picker.OpenImageCommand.CanExecute(null), "Empty viewer cannot open an image.");
+            fixture.PickResult = new(AppCapabilityResult.Succeeded, "/test/chosen.svg");
+            KeyPress(blank, Key.O, KeyModifiers.Control);
+            Check(picker.HasImage && picker.CurrentPath == "/test/chosen.svg" && blank.Title == "chosen.svg · Image Viewer Pilot"
+                && fixture.Options is { Mode: ServerFilePickerMode.OpenFile, Title: "Open image" }
+                && fixture.Options.Filters!.Single().Patterns.Contains("*.svg"), "Ctrl+O did not open a filtered server image.");
+            picker.ResetZoomCommand.Execute(null);
+            var displayed = picker.ImageSource;
+            fixture.PickResult = new(AppCapabilityResult.Succeeded);
+            picker.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(ReferenceEquals(displayed, picker.ImageSource) && picker.ZoomPercent == 100, "Cancel lost the current image.");
+            fixture.PickResult = new(AppCapabilityResult.Unavailable);
+            picker.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(ReferenceEquals(displayed, picker.ImageSource) && picker.ZoomPercent == 100
+                && picker.StatusText.StartsWith("Cannot open"), "Picker failure lost the current image.");
+            manager.Close(blank);
             fixture.ReadPermission = AppPermissionStatus.Denied;
             settings.Language = "zh-CN";
             Dispatcher.UIThread.RunJobs();
@@ -107,6 +126,14 @@ internal static class ImageViewerWorkspaceChecks
                 && !denied.ResetZoomCommand.CanExecute(null) && !denied.FitToViewCommand.CanExecute(null),
                 "Image controls were enabled without an image.");
             Check(!denied.HasImage && denied.StatusText == "请在设置中允许此应用读取服务器文件。", "The pilot did not explain the denied capability in the workspace language.");
+            Check(denied.NeedsPermission && denied.PermissionsText == "应用权限", "No permission recovery action.");
+            denied.ShowPermissionsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(fixture.SettingsVisits == 1 && !denied.HasImage, "Settings action did not isolate the permission request.");
+            fixture.ReadPermission = AppPermissionStatus.Granted;
+            fixture.PickResult = new(AppCapabilityResult.Succeeded, "/test/retry.svg");
+            denied.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(denied.HasImage && !denied.NeedsPermission && fixture.ReadPath == "/test/retry.svg", "Retry after grant failed.");
+            Console.WriteLine("PASS IMAGE VIEWER: picker, cancellation, permission recovery, fit and manual zoom.");
             Console.WriteLine("PASS IMAGE VIEWER: official identity, shared SVG view and icon, shortcuts, live localization and SDK file permissions.");
         }
         finally
@@ -209,8 +236,13 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
         => throw new NotSupportedException();
     public Task<AppCapabilityResult> DeleteAsync(string path, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
+    public ServerFilePickResult PickResult { get; set; } = new(AppCapabilityResult.Succeeded);
+    public ServerFilePickerOptions? Options { get; private set; }
     public Task<ServerFilePickResult> PickAsync(IExternalAppWindowHandle owner, ServerFilePickerOptions options, ManagedWindow? dialogOwner = null)
-        => throw new NotSupportedException();
+    {
+        Options = options;
+        return Task.FromResult(PickResult);
+    }
 
     public AppPermissionStatus GetStatus(string permissionId) => ReadPermission;
     public bool IsGranted(string permissionId) => ReadPermission == AppPermissionStatus.Granted;
@@ -220,7 +252,12 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
         ReadPermission = AppPermissionStatus.Granted;
         return Task.FromResult(ReadPermission);
     }
-    public Task OpenSettingsAsync() => Task.CompletedTask;
+    public int SettingsVisits { get; private set; }
+    public Task OpenSettingsAsync()
+    {
+        SettingsVisits++;
+        return Task.CompletedTask;
+    }
 
     public IExternalAppWindowHandle ShowWindow(string title, Control content, Rect? bounds = null, string? iconGlyph = null,
         bool canResize = true, bool canMinimize = true, bool canMaximize = true) =>

@@ -37,6 +37,9 @@
                 <Button Classes="header-action" Content="+" Command="{Binding ZoomInCommand}" ToolTip.Tip="{Binding ZoomInText}" AutomationProperties.Name="{Binding ZoomInText}" />
                 <Button Classes="header-action" Content="⋯" ToolTip.Tip="{Binding MoreText}" AutomationProperties.Name="{Binding MoreText}">
                     <Button.Flyout><MenuFlyout>
+                        <MenuItem Header="{Binding OpenText}" Command="{Binding OpenImageCommand}" />
+                        <MenuItem Header="{Binding PermissionsText}" Command="{Binding ShowPermissionsCommand}" IsVisible="{Binding NeedsPermission}" />
+                        <Separator />
                         <MenuItem Header="{Binding FitText}" Command="{Binding FitToViewCommand}" />
                         <MenuItem Header="{Binding ResetZoomText}" Command="{Binding ResetZoomCommand}" />
                     </MenuFlyout></Button.Flyout>
@@ -55,6 +58,10 @@
                             </Border>
                         </Grid>
                         <TextBlock x:Name="EmptyHint" Text="{Binding StatusText}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="340" />
+                        <Button HorizontalAlignment="Center" Content="{Binding PermissionsText}"
+                                Command="{Binding ShowPermissionsCommand}" IsVisible="{Binding NeedsPermission}" />
+                        <Button Classes="primary" HorizontalAlignment="Center" Content="{Binding OpenText}"
+                                Command="{Binding OpenImageCommand}" IsVisible="{Binding !IsLoading}" />
                     </StackPanel>
                     <Border ClipToBounds="True" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasImage}">
                         <Image Source="{Binding ImageSource}" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" Stretch="Fill" />

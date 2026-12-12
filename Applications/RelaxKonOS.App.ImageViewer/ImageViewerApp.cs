@@ -30,6 +30,25 @@ public class ImageViewerApp : IExternalRemoteApplication, IExternalFileOpenAppli
             var view = new ImageViewerView { DataContext = model };
             window = context.Windows.ShowWindow(model.ViewerTitle, view, bounds: new Rect(180, 100, 880, 640), iconGlyph: Manifest.IconGlyph);
             window.Closed.Register(model.Dispose);
+            model.OpenPermissionsAsync = context.Permissions.OpenSettingsAsync;
+            model.RequestImageAsync = async () =>
+            {
+                var permission = context.Permissions.GetStatus(AppPermissions.ServerFilesRead);
+                if (permission == AppPermissionStatus.Undecided)
+                    permission = await context.Permissions.RequestAsync(AppPermissions.ServerFilesRead, window.Closed);
+                if (permission != AppPermissionStatus.Granted) throw new UnauthorizedAccessException();
+                window.Closed.ThrowIfCancellationRequested();
+                var result = await context.ServerFiles.PickAsync(window, new ServerFilePickerOptions(
+                    model.OpenText, ServerFilePickerMode.OpenFile,
+                    [new ServerFilePickerFilter(model.ImageFilterText, ImageDecoder.SupportedExtensions
+                        .Select(extension => $"*{extension}").ToArray())]));
+                return result.Status switch
+                {
+                    AppCapabilityResult.Succeeded => result.Path,
+                    AppCapabilityResult.PermissionDenied => throw new UnauthorizedAccessException(),
+                    _ => throw new IOException(),
+                };
+            };
             view.AttachWindow(window.Window);
         }
         catch

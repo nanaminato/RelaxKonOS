@@ -29,6 +29,9 @@ public partial class ImageViewerView : UserControl
         {
             switch (e.Modifiers)
             {
+                case RemoteKeyModifiers.Control when e.Key == RemoteKey.Letter('O'):
+                    WindowShortcut.TryExecute(e, e.Key, RemoteKeyModifiers.Control, viewModel.OpenImageCommand);
+                    break;
                 case RemoteKeyModifiers.Control when e.Key.Value is "Add" or "OemPlus":
                     WindowShortcut.TryExecute(e, e.Key, RemoteKeyModifiers.Control, viewModel.ZoomInCommand);
                     break;
