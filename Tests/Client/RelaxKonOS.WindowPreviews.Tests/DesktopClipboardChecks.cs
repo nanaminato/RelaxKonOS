@@ -67,10 +67,10 @@ internal static class DesktopClipboardChecks
             "Failed system clipboard publication preserves the previous remote selection and reports the error.");
         await shell.CutDesktopEntryCommand.ExecuteAsync(icon);
         Check(errors == 2 && title == LocalizedText.Get("common.cut"), "Cut failures identify the requested action.");
-        shell.RequestDesktopTextInputAsync = (_, _, _) => Task.FromResult<string?>(null);
+        shell.RequestDesktopRenameAsync = _ => Task.FromResult<string?>(null);
         await shell.RenameDesktopEntryCommand.ExecuteAsync(icon);
         Check(errors == 2, "Cancelled rename stays quiet.");
-        shell.RequestDesktopTextInputAsync = (_, _, _) => Task.FromResult<string?>("new.txt");
+        shell.RequestDesktopRenameAsync = _ => Task.FromResult<string?>("new.txt");
         await shell.RenameDesktopEntryCommand.ExecuteAsync(icon);
         Check(errors == 3 && title == LocalizedText.Get("common.rename") && message == LocalizedText.Get("shell.desktop.rename_failed"), "Rename errors use localized guidance.");
         shell.ShowDesktopPropertiesAsync = _ => Task.CompletedTask;

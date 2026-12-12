@@ -12,7 +12,10 @@ public partial class TextInputDialogView : UserControl
         Loaded += (_, _) =>
         {
             InputBox.Focus();
-            InputBox.SelectAll();
+            var name = InputBox.Text ?? string.Empty;
+            var dot = DataContext is TextInputDialogViewModel { SelectFileStem: true } ? name.LastIndexOf('.') : -1;
+            InputBox.SelectionStart = 0;
+            InputBox.SelectionEnd = dot > 0 && dot < name.Length - 1 ? dot : name.Length;
         };
         InputBox.KeyDown += (_, e) =>
         {

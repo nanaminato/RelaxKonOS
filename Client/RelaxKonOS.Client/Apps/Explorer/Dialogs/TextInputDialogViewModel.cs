@@ -1,3 +1,5 @@
+using RelaxKonOS.Client.Apps.Explorer.Models;
+using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Client.Localization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -20,6 +22,15 @@ public partial class TextInputDialogViewModel : ObservableObject
         _input = defaultValue;
         ConfirmLabel = confirmLabel ?? LocalizedText.Get("common.ok");
     }
+
+    public bool SelectFileStem { get; private init; }
+
+    public static TextInputDialogViewModel ForRename(FileSystemEntryDto entry, Action<string?> confirm) =>
+        new(LocalizedText.Get("explorer.rename_prompt"), entry.Name, confirm, LocalizedText.Get("common.rename"),
+            name => ExplorerPath.IsValidName(name, entry.Path) ? null : LocalizedText.Get("explorer.status.file_name_invalid"))
+        {
+            SelectFileStem = entry.Type == FileSystemEntryType.File
+        };
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ConfirmCommand))]

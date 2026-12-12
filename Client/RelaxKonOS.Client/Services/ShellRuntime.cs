@@ -569,8 +569,8 @@ public sealed class DesktopShellOverlayService : IShellOverlayService
         _vm = vm;
         vm.RequestDesktopConfirmAsync = (title, message, confirm) => Dialog<bool>(vm, title, new Size(460, 220), done => new ConfirmDialogView
         { DataContext = new ConfirmDialogViewModel(message, done, confirm) }).ContinueWith(task => task.Result == true);
-        vm.RequestDesktopTextInputAsync = (title, prompt, defaultValue) => Dialog<string>(vm, title, new Size(460, 220), done => new TextInputDialogView
-        { DataContext = new TextInputDialogViewModel(prompt, defaultValue, done, LocalizedText.Get("common.rename")) });
+        vm.RequestDesktopRenameAsync = entry => Dialog<string>(vm, LocalizedText.Get("common.rename"), new Size(460, 220), done => new TextInputDialogView
+        { DataContext = TextInputDialogViewModel.ForRename(entry, done) });
         vm.RequestDesktopOpenWithAsync = (apps, extension) => Dialog<OpenWithChoice>(vm, LocalizedText.Get("explorer.open_with"), new Size(500, 360), done => new OpenWithDialogView
         { DataContext = new OpenWithDialogViewModel(apps, extension, done) });
         var metadataClient = App.Services.GetRequiredService<IExplorerClient>();

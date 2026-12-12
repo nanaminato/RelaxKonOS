@@ -120,6 +120,34 @@ internal static class ExplorerDialogChecks
         Check(model.ErrorMessage is null, "Editing clears obsolete validation feedback.");
         PressEnter(host);
         Check(calls.SequenceEqual(["corrected"]), "Enter submits exactly one corrected value.");
+
+        foreach (var (name, type, expected) in new[]
+        {
+            ("archive.tar.gz", FileSystemEntryType.File, "archive.tar"),
+            (".profile", FileSystemEntryType.File, ".profile"),
+            ("project.v2", FileSystemEntryType.Directory, "project.v2")
+        })
+        {
+            var entry = new FileSystemEntryDto("/desktop/" + name, name, 0, type, null, null, null, false, false, null);
+            calls.Clear();
+            model = TextInputDialogViewModel.ForRename(entry, calls.Add);
+            host.Content = view = new TextInputDialogView { DataContext = model };
+            Dispatcher.UIThread.RunJobs();
+            input = view.FindControl<TextBox>("InputBox")!;
+            Check(input.IsFocused && input.SelectedText == expected, $"Rename selects {expected} in {name}.");
+            input.Text = "../invalid";
+            PressEnter(host);
+            Check(input.IsFocused && input.Text == "../invalid" && calls.Count == 0 && !string.IsNullOrEmpty(model.ErrorMessage),
+                "Invalid rename keeps the draft and focus without submitting.");
+            input.Text = "valid:posix";
+            PressEnter(host);
+            Check(calls.SequenceEqual(["valid:posix"]), "Corrected POSIX name submits once.");
+            calls.Clear();
+            model = TextInputDialogViewModel.ForRename(entry with { Path = @"C:\Desktop\" + name }, calls.Add);
+            model.Input = "CON.txt";
+            model.ConfirmCommand.Execute(null);
+            Check(calls.Count == 0 && !string.IsNullOrEmpty(model.ErrorMessage), "Windows rename rejects reserved names.");
+        }
     }
 
     private static void CheckOpenWith(Window host)
