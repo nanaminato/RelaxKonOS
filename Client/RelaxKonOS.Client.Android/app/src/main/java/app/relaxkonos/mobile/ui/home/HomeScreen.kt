@@ -29,6 +29,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.relaxkonos.mobile.ui.common.appContainer
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.ui.common.capacityPercent
+import app.relaxkonos.mobile.ui.common.validPercent
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.data.RecentOperation
 import app.relaxkonos.mobile.data.RecentOperationKind
@@ -125,9 +127,8 @@ internal fun HomeContent(
                             )
                         }
                         val unavailable = stringResource(R.string.home_metric_unavailable)
-                        val cpu = snapshot.cpuPercent.takeIf { it in 0.0..100.0 }
-                        val memory = snapshot.memoryTotalBytes.takeIf { it > 0 && snapshot.memoryUsedBytes in 0..it }
-                            ?.let { snapshot.memoryUsedBytes.toDouble() / it * 100 }
+                        val cpu = snapshot.cpuPercent.validPercent()
+                        val memory = capacityPercent(snapshot.memoryUsedBytes, snapshot.memoryTotalBytes)
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val cpuLabel = stringResource(R.string.home_label_cpu)
                             val memoryLabel = stringResource(R.string.home_label_memory)

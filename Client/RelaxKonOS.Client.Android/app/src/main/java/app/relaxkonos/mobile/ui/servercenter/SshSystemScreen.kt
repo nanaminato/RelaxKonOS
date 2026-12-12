@@ -4,7 +4,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -26,6 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.ui.common.capacityPercent
+import app.relaxkonos.mobile.ui.common.validPercent
 import app.relaxkonos.mobile.RelaxKonApplication
 import app.relaxkonos.mobile.servercenter.SshSystemSnapshot
 import app.relaxkonos.mobile.ui.common.KeyValueRow
@@ -100,39 +105,45 @@ fun SshSystemScreen(hostId: String, onExit: () -> Unit, modifier: Modifier = Mod
 }
 
 @Composable
-private fun SystemMetrics(snapshot: SshSystemSnapshot) {
-    val memoryFraction = snapshot.memoryUsedBytes.toDouble().div(snapshot.memoryTotalBytes).toFloat().coerceIn(0f, 1f)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-        MetricTile(
-            label = stringResource(R.string.home_label_cpu),
-            value = snapshot.cpuPercent?.let { stringResource(R.string.home_value_percent, it) }
-                ?: stringResource(R.string.ssh_workspace_metric_unavailable),
-            progress = snapshot.cpuPercent?.let { (it / 100.0).toFloat() },
-            tone = StatusTone.Primary,
-            modifier = Modifier.weight(1f),
-        )
-        MetricTile(
-            label = stringResource(R.string.home_label_memory),
-            value = stringResource(R.string.home_value_percent, memoryFraction * 100),
-            supporting = stringResource(
-                R.string.home_value_used_of_total,
-                formatSize(snapshot.memoryUsedBytes).orEmpty(),
-                formatSize(snapshot.memoryTotalBytes).orEmpty(),
-            ),
-            progress = memoryFraction,
-            tone = StatusTone.Primary,
-            modifier = Modifier.weight(1f),
-        )
+private fun CapacityTile(label: String, used: Long, total: Long, modifier: Modifier = Modifier) {
+    val usage = capacityPercent(used, total)
+    MetricTile(
+        label = label,
+        value = usage?.let { stringResource(R.string.home_value_percent, it) }
+            ?: stringResource(R.string.ssh_workspace_metric_unavailable),
+        supporting = usage?.let {
+            stringResource(R.string.home_value_used_of_total, formatSize(used).orEmpty(), formatSize(total).orEmpty())
+        },
+        progress = usage?.let { (it / 100).toFloat() },
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun SystemMetrics(snapshot: SshSystemSnapshot) {
+    val cpu = snapshot.cpuPercent.validPercent()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < 260.dp * LocalDensity.current.fontScale
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            maxItemsInEachRow = if (stacked) 1 else 2,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            MetricTile(
+                label = stringResource(R.string.home_label_cpu),
+                value = cpu?.let { stringResource(R.string.home_value_percent, it) }
+                    ?: stringResource(R.string.ssh_workspace_metric_unavailable),
+                progress = cpu?.let { (it / 100).toFloat() },
+                modifier = Modifier.weight(1f),
+            )
+            CapacityTile(stringResource(R.string.home_label_memory), snapshot.memoryUsedBytes,
+                snapshot.memoryTotalBytes, Modifier.weight(1f))
+        }
     }
     snapshot.disks.forEach { disk ->
-        MetricTile(
-            label = stringResource(R.string.ssh_workspace_system_disk, disk.name),
-            value = stringResource(R.string.home_value_percent, disk.usedBytes.toDouble() / disk.totalBytes * 100),
-            supporting = stringResource(R.string.home_value_used_of_total, formatSize(disk.usedBytes).orEmpty(), formatSize(disk.totalBytes).orEmpty()),
-            progress = (disk.usedBytes.toDouble() / disk.totalBytes).toFloat(),
-            tone = StatusTone.Primary,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        CapacityTile(stringResource(R.string.ssh_workspace_system_disk, disk.name),
+            disk.usedBytes, disk.totalBytes, Modifier.fillMaxWidth())
     }
     KeyValueRow(stringResource(R.string.home_label_uptime), formatUptime(snapshot.uptimeSeconds))
     if (snapshot.system.isNotBlank()) KeyValueRow(stringResource(R.string.ssh_workspace_system_platform), snapshot.system)

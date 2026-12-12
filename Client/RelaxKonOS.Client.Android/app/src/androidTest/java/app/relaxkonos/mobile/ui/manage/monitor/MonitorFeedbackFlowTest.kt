@@ -39,7 +39,7 @@ class MonitorFeedbackFlowTest {
     private val info = PerformanceInfo(CpuInfo("review-cpu", 1, 2, null, null, null, null, null, null),
         MemoryInfo(1024, null), emptyList(), emptyList(), emptyList(),
         PerformanceCapabilities(false, false, false, false, false, false, false, false))
-    private val sample = PerformanceSnapshot(1, "2026-10-01T00:00:00Z",
+    private var sample = PerformanceSnapshot(1, "2026-10-01T00:00:00Z",
         CpuRealtimeMetrics(25.0, null, null, null, null, emptyList(), null, null, null, null),
         MemoryRealtimeMetrics(1024, 256, 768, null, null, null, null),
         emptyList(), emptyList(), emptyList(), 100, PerformanceHealth(false, null, null))
@@ -90,6 +90,19 @@ class MonitorFeedbackFlowTest {
             InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
+    @Test fun invalidUtilizationDoesNotShowFullBars() {
+        failed = false
+        sample = sample.copy(cpu = sample.cpu.copy(totalPercent = 125.0),
+            memory = sample.memory.copy(usedBytes = 2048))
+        show()
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        rule.onNodeWithText(text(R.string.home_label_cpu)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.home_label_memory)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.monitor_unknown)).assertIsDisplayed()
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo),
+            useUnmergedTree = true).assertCountEquals(0)
+    }
+
     @Test fun failedSnapshotCanRetryAndOpenDetailsThenReturnAtLargeFont() {
         show()
         rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Failed }

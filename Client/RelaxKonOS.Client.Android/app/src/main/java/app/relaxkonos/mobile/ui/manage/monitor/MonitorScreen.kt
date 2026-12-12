@@ -133,15 +133,15 @@ private fun ResourceList(resources: List<PerformanceResource>, selected: Perform
                     val value = when (resource.kind) {
                         PerformanceKind.Cpu -> percent(state.snapshot?.cpu?.totalPercent)
                         PerformanceKind.Memory -> bytes(state.snapshot?.memory?.usedBytes)
-                        PerformanceKind.Filesystem -> percent(state.snapshot?.filesystems?.firstOrNull { it.id == resource.id }?.percent)
+                        PerformanceKind.Filesystem -> percent(state.snapshot?.filesystems?.firstOrNull { it.id == resource.id }?.validUsage())
                         PerformanceKind.Disk -> rate(state.snapshot?.disks?.firstOrNull { it.id == resource.id }?.takeIf { state.info?.capabilities?.diskIo != false }?.readBytesPerSecond)
                         PerformanceKind.Network -> rate(state.snapshot?.networks?.firstOrNull { it.id == resource.id }?.receiveBytesPerSecond)
                     }
                     Text(value, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
                     val utilization = when (resource.kind) {
-                        PerformanceKind.Cpu -> state.snapshot?.cpu?.totalPercent
+                        PerformanceKind.Cpu -> state.snapshot?.cpu?.totalPercent.validPercent()
                         PerformanceKind.Memory -> state.snapshot?.memory?.let(::memoryPercent)
-                        PerformanceKind.Filesystem -> state.snapshot?.filesystems?.firstOrNull { it.id == resource.id }?.percent
+                        PerformanceKind.Filesystem -> state.snapshot?.filesystems?.firstOrNull { it.id == resource.id }?.validUsage()
                         else -> null
                     }
                     if (utilization != null) LinearProgressIndicator(progress = { (utilization / 100).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
@@ -164,9 +164,9 @@ private fun PerformanceDetails(resource: PerformanceResource, state: Performance
     val info = state.info; val snapshot = state.snapshot
     val rows = metricRows(resource, state)
     val primary: (PerformanceSnapshot) -> Double? = when (resource.kind) {
-        PerformanceKind.Cpu -> { sample -> sample.cpu.totalPercent }
+        PerformanceKind.Cpu -> { sample -> sample.cpu.totalPercent.validPercent() }
         PerformanceKind.Memory -> { sample -> memoryPercent(sample.memory) }
-        PerformanceKind.Filesystem -> { sample -> sample.filesystems.firstOrNull { it.id == resource.id }?.percent }
+        PerformanceKind.Filesystem -> { sample -> sample.filesystems.firstOrNull { it.id == resource.id }?.validUsage() }
         PerformanceKind.Disk -> { sample -> if (info?.capabilities?.diskIo == false) null else sample.disks.firstOrNull { it.id == resource.id }?.readBytesPerSecond?.toDouble() }
         PerformanceKind.Network -> { sample -> sample.networks.firstOrNull { it.id == resource.id }?.receiveBytesPerSecond?.toDouble() }
     }
@@ -190,10 +190,10 @@ private fun PerformanceDetails(resource: PerformanceResource, state: Performance
             } else {
                 item { Text(stringResource(R.string.monitor_per_cpu), style = MaterialTheme.typography.titleMedium) }
                 items(snapshot!!.cpu.perLogicalCpuPercent.size) { index ->
-                    val value = snapshot.cpu.perLogicalCpuPercent[index]
+                    val value = snapshot.cpu.perLogicalCpuPercent[index].validPercent()
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                         MetricRow(stringResource(R.string.monitor_cpu_index, index), percent(value))
-                        LinearProgressIndicator(progress = { (value / 100).toFloat() }, modifier = Modifier.fillMaxWidth())
+                        if (value != null) LinearProgressIndicator(progress = { (value / 100).toFloat() }, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -241,7 +241,7 @@ private fun metricRows(resource: PerformanceResource, state: PerformanceState): 
         PerformanceKind.Filesystem -> {
             val identity = info?.filesystems?.firstOrNull { it.id == resource.id }; val current = snapshot?.filesystems?.firstOrNull { it.id == resource.id }
             listOf(R.string.monitor_mount to (identity?.mountPoint ?: unknown()), R.string.monitor_total to bytes(current?.totalBytes),
-                R.string.monitor_used to bytes(current?.usedBytes), R.string.monitor_available to bytes(current?.availableBytes), R.string.monitor_utilization to percent(current?.percent))
+                R.string.monitor_used to bytes(current?.usedBytes), R.string.monitor_available to bytes(current?.availableBytes), R.string.monitor_utilization to percent(current?.validUsage()))
         }
         PerformanceKind.Disk -> {
             val identity = info?.disks?.firstOrNull { it.id == resource.id }
@@ -267,10 +267,13 @@ private fun metricRows(resource: PerformanceResource, state: PerformanceState): 
     }
 }
 
-private fun memoryPercent(memory: MemoryRealtimeMetrics): Double? = if (memory.totalBytes > 0) memory.usedBytes.toDouble() / memory.totalBytes * 100 else null
+private fun FilesystemUsage.validUsage(): Double? =
+    if (totalBytes > 0 && usedBytes in 0..totalBytes) percent.validPercent() else null
+
+private fun memoryPercent(memory: MemoryRealtimeMetrics): Double? = capacityPercent(memory.usedBytes, memory.totalBytes)
 @Composable private fun unknown() = stringResource(R.string.monitor_unknown)
 @Composable private fun bytes(value: Long?) = formatSize(value) ?: unknown()
-@Composable private fun percent(value: Double?) = value?.let { stringResource(R.string.home_value_percent, it) } ?: unknown()
+@Composable private fun percent(value: Double?) = value.validPercent()?.let { stringResource(R.string.home_value_percent, it) } ?: unknown()
 @Composable private fun number(value: Double?) = value?.let { stringResource(R.string.monitor_number, it) } ?: unknown()
 @Composable private fun count(value: Long?) = value?.let { stringResource(R.string.monitor_count, it) } ?: unknown()
 @Composable private fun rate(value: Long?) = value?.let { stringResource(R.string.monitor_rate, bytes(it)) } ?: unknown()
