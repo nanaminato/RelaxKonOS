@@ -12,6 +12,8 @@ internal partial class SshFileBrowserView
 {
     private readonly DirectoryListingCache<SshFileEntry[]> _listingCache = new();
     private long _listingGeneration;
+    private long _attachmentVersion;
+    private bool _readingDirectory;
     private ISshFileConnection? _cacheEndpoint;
     private bool _showingCachedFiles;
     internal bool IsShowingCachedFiles => _showingCachedFiles;
@@ -75,6 +77,9 @@ internal partial class SshFileBrowserView
         }
         _showingCachedFiles = false;
         CancelRename();
+        var attachment = _attachmentVersion;
+        bool IsCurrent() => attachment == _attachmentVersion && ReferenceEquals(endpoint, _session.Connection);
+        _readingDirectory = true;
         _busy = true;
         UpdateControls();
         StatusMessage = SshStatus.Key("ssh_files.loading", "Loading…");
@@ -82,21 +87,32 @@ internal partial class SshFileBrowserView
         {
             var requested = path == "." || path.StartsWith('/') ? path : Child(_path, path);
             var (absolute, items) = await _session.ReadDirectoryAsync(endpoint, requested, resolvePath: true);
-            if (!ReferenceEquals(endpoint, _session.Connection)) return;
+            if (!IsCurrent()) return;
             var entries = ToEntries(items);
             if (CacheListingsMenu.IsChecked == true) _listingCache.Put(absolute, CloneEntries(entries), entries.Length);
             CommitListing(absolute, entries, addHistory);
             InitializeNavigationTree();
             await SyncNavigationTreeAsync();
+            if (!IsCurrent()) return;
             StatusMessage = "";
         }
         catch (Exception ex)
         {
-            if (!ReferenceEquals(endpoint, _session.Connection)) return;
+            if (!IsCurrent()) return;
             AddressBox.Text = _path;
             StatusMessage = SshStatus.Join(": ", [SshStatus.Key("ssh_files.open_failed", "Unable to open folder"), SshStatus.Literal(ex.Message)]);
         }
-        finally { _busy = false; CaptureActiveTab(); UpdateControls(); }
+        finally
+        {
+            if (attachment == _attachmentVersion)
+            {
+                _readingDirectory = false;
+                _busy = false;
+                if (!IsCurrent()) StatusMessage = "";
+                CaptureActiveTab();
+                UpdateControls();
+            }
+        }
     }
 
     private void CommitListing(string absolute, SshFileEntry[] entries, bool addHistory)
@@ -139,7 +155,7 @@ internal partial class SshFileBrowserView
         }
         catch (Exception error)
         {
-            if (generation != _listingGeneration || _busy) return;
+            if (generation != _listingGeneration || _busy || !ReferenceEquals(endpoint, _session.Connection)) return;
             if (error is SshDirectoryAccessDeniedException || !_session.IsConnected)
             { _listingCache.Clear(); _entries = []; ApplyView(); _showingCachedFiles = false; }
             StatusMessage = SshStatus.Key("explorer.cache.refresh_failed", "Could not refresh cached files: {0}", error.Message);

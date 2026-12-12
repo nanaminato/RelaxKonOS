@@ -166,6 +166,13 @@ internal partial class SshFileBrowserView : UserControl
             _language.LanguageChanged -= LanguageChanged;
             _sessionClipboard.Changed -= ClipboardChanged;
             _sessionClipboard.Moved -= FilesMoved;
+            _attachmentVersion++;
+            if (_readingDirectory || _showingCachedFiles)
+            {
+                if (_readingDirectory) _busy = false;
+                _readingDirectory = _showingCachedFiles = _initialized = false;
+                StatusMessage = "";
+            }
             _listingGeneration++; _listingCache.Clear();
             CancelRename(); ClearPendingDrag();
         };
@@ -173,7 +180,7 @@ internal partial class SshFileBrowserView : UserControl
         {
             if (_initialized) return;
             _initialized = true;
-            await NavigateAsync(".");
+            await NavigateAsync(_path, addHistory: _path == ".");
         };
         UpdateControls();
     }

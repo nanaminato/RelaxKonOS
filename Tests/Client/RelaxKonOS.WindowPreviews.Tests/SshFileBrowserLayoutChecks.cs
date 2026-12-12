@@ -2,6 +2,8 @@ using RelaxKonOS.UI.SshFiles.Views;
 using Microsoft.Extensions.DependencyInjection;
 using System.Reflection;
 using Avalonia;
+using RelaxKonOS.AppSDK;
+using AppContext = System.AppContext;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -24,6 +26,7 @@ internal static class SshFileBrowserLayoutChecks
     public static void Run(ShellSettings settings)
     {
         CheckExternalSessionBinding();
+        CheckLateResponses();
         var original = settings.ToPreferences();
         var labels = RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>();
         // Disconnected session and local fixtures keep layout checks independent of an SSH host.
@@ -334,7 +337,56 @@ internal static class SshFileBrowserLayoutChecks
         }
     }
 
-    private static SshFileBrowserView CreateView(SshDesktopSession session, Action<string>? selectPackage = null)
+    private sealed class ConnectionToken : ISshFileConnection { }
+
+    public class DeferredSession : DispatchProxy
+    {
+        public ISshFileConnection Endpoint = new ConnectionToken();
+        public TaskCompletionSource<(string, SshDirectoryItem[])> Read = new();
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+        {
+            "get_Connection" => Endpoint,
+            "get_IsConnected" => true,
+            "ReadDirectoryAsync" => Read.Task,
+            _ => throw new NotSupportedException(method?.Name)
+        };
+    }
+
+    private static void CheckLateResponses()
+    {
+        var session = DispatchProxy.Create<ISshFileSession, DeferredSession>();
+        var stub = (DeferredSession)session;
+        var browser = CreateView(session);
+        var host = new Window { Content = browser };
+        host.Show();
+        Pump();
+        var old = stub.Read;
+        host.Content = null;
+        stub.Read = new();
+        host.Content = browser;
+        Pump();
+        var status = browser.FindControl<TextBlock>("StatusText")!;
+        var loading = status.Text;
+        old.SetException(new IOException("obsolete"));
+        Pump();
+        Check(!string.IsNullOrEmpty(loading) && status.Text == loading, "Detached read changed the new loading state.");
+        stub.Read.SetException(new IOException("current"));
+        Pump();
+        Check(status.Text?.Contains("current") == true, "Reattached browser did not retry the pending read.");
+        stub.Read = new();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var generation = typeof(SshFileBrowserView).GetField("_listingGeneration", flags)!.GetValue(browser);
+        var refresh = (Task)typeof(SshFileBrowserView).GetMethod("RevalidateDirectoryAsync", flags)!
+            .Invoke(browser, ["/", generation])!;
+        stub.Endpoint = new ConnectionToken();
+        stub.Read.SetException(new SshDirectoryAccessDeniedException(new IOException("obsolete")));
+        Pump();
+        Check(refresh.IsCompletedSuccessfully && status.Text?.Contains("current") == true,
+            "A previous connection replaced the current status.");
+        host.Close();
+    }
+
+    private static SshFileBrowserView CreateView(ISshFileSession session, Action<string>? selectPackage = null)
     {
         var services = RelaxKonOS.Client.App.Services;
         return new(session, services.GetRequiredService<LocalizationService>(),
