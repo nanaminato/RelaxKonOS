@@ -1,27 +1,37 @@
 package app.relaxkonos.mobile.ui.more
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.R
-import app.relaxkonos.mobile.ui.common.SwitchOption
-import app.relaxkonos.mobile.ui.common.RadioOption
 import app.relaxkonos.mobile.ui.common.ScreenHeader
 import app.relaxkonos.mobile.ui.common.SectionGroup
 import app.relaxkonos.mobile.ui.common.SectionLabel
+import app.relaxkonos.mobile.ui.common.SwitchOption
 import app.relaxkonos.mobile.ui.common.appContainer
 import app.relaxkonos.mobile.ui.theme.AppLanguage
 import app.relaxkonos.mobile.ui.theme.ColorMode
-import app.relaxkonos.mobile.ui.theme.TerminalType
 import app.relaxkonos.mobile.ui.theme.Spacing
+import app.relaxkonos.mobile.ui.theme.TerminalType
 import app.relaxkonos.mobile.ui.theme.applyAppLanguage
 
 /**
@@ -54,28 +64,18 @@ fun AppearanceScreen(
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            SectionLabel(stringResource(R.string.terminal_type))
-            SectionGroup {
-                ChoiceRow(R.string.terminal_type_native, appearance.terminalType == TerminalType.Native) {
-                    appearance.setTerminalType(TerminalType.Native)
-                }
-                ChoiceRow(R.string.terminal_type_xterm, appearance.terminalType == TerminalType.Xterm) {
-                    appearance.setTerminalType(TerminalType.Xterm)
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             SectionLabel(stringResource(R.string.appearance_color_mode))
             SectionGroup {
-                ChoiceRow(R.string.appearance_color_follow_system, appearance.colorMode == ColorMode.FollowSystem) {
-                    appearance.setColorMode(ColorMode.FollowSystem)
-                }
-                ChoiceRow(R.string.appearance_color_light, appearance.colorMode == ColorMode.Light) {
-                    appearance.setColorMode(ColorMode.Light)
-                }
-                ChoiceRow(R.string.appearance_color_dark, appearance.colorMode == ColorMode.Dark) {
-                    appearance.setColorMode(ColorMode.Dark)
+                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    ChoiceRow(R.string.appearance_color_follow_system, appearance.colorMode == ColorMode.FollowSystem) {
+                        appearance.setColorMode(ColorMode.FollowSystem)
+                    }
+                    ChoiceRow(R.string.appearance_color_light, appearance.colorMode == ColorMode.Light) {
+                        appearance.setColorMode(ColorMode.Light)
+                    }
+                    ChoiceRow(R.string.appearance_color_dark, appearance.colorMode == ColorMode.Dark) {
+                        appearance.setColorMode(ColorMode.Dark)
+                    }
                 }
                 SwitchOption(appearance.highContrast, stringResource(R.string.appearance_high_contrast),
                     onCheckedChange = appearance::setHighContrast)
@@ -84,7 +84,7 @@ fun AppearanceScreen(
 
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             SectionLabel(stringResource(R.string.appearance_language))
-            SectionGroup {
+            SectionGroup(Modifier.selectableGroup()) {
                 ChoiceRow(R.string.appearance_language_follow_system, appearance.language == AppLanguage.FollowSystem) {
                     appearance.setLanguage(AppLanguage.FollowSystem)
                     applyAppLanguage(AppLanguage.FollowSystem)
@@ -109,10 +109,34 @@ fun AppearanceScreen(
                 modifier = Modifier.padding(horizontal = Spacing.md),
             )
         }
+
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            SectionLabel(stringResource(R.string.terminal_type))
+            SectionGroup(Modifier.selectableGroup()) {
+                ChoiceRow(R.string.terminal_type_native, appearance.terminalType == TerminalType.Native) {
+                    appearance.setTerminalType(TerminalType.Native)
+                }
+                ChoiceRow(R.string.terminal_type_xterm, appearance.terminalType == TerminalType.Xterm) {
+                    appearance.setTerminalType(TerminalType.Xterm)
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun ChoiceRow(labelRes: Int, selected: Boolean, onSelect: () -> Unit) {
-    RadioOption(selected, stringResource(labelRes), onSelect = onSelect)
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium)
+            .background(if (selected) colors.secondaryContainer else colors.surfaceContainerLowest)
+            .selectable(selected, role = Role.RadioButton) { if (!selected) onSelect() }
+            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        Text(stringResource(labelRes), Modifier.weight(1f),
+            color = if (selected) colors.onSecondaryContainer else colors.onSurface)
+        RadioButton(selected, onClick = null)
+    }
 }

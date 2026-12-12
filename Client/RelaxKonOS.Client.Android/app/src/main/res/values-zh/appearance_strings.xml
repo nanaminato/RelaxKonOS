@@ -19,6 +19,6 @@
     <string name="appearance_language_english">English</string>
     <string name="appearance_language_follow_system">跟随系统</string>
     <string name="appearance_language_japanese">日本語</string>
-    <string name="appearance_language_note">切换语言会重建界面。你会保持登录状态，已保存的密码不受影响。跟随系统时，设备语言为中文或日文则使用对应语言，其他语言一律使用英文。</string>
+    <string name="appearance_language_note">切换语言后仍保持登录。若不支持系统语言，将使用英语。</string>
     <string name="appearance_title">外观与语言</string>
 </resources>

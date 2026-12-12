@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.Density
 import app.relaxkonos.mobile.core.layout.LayoutState
 import app.relaxkonos.mobile.ui.nav.MoreDestination
@@ -29,6 +31,37 @@ import org.junit.Test
 
 class SettingsGroupsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun appearanceGroupsKeepOneSelectionAndReadableTargetsInShortWindows() {
+        val container = (rule.activity.application as RelaxKonApplication).container
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalAppContainer provides container, LocalDensity provides Density(1f, 1.6f)) {
+                    Box(Modifier.requiredSize(320.dp, 360.dp)) { AppearanceScreen(null) }
+                }
+            }
+        }
+        fun label(id: Int) = rule.activity.getString(id)
+        rule.onNodeWithText(label(R.string.appearance_color_mode)).assertIsDisplayed()
+        val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+        val group = SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup)
+        rule.onAllNodes(group).assertCountEquals(3)
+        val groups = rule.onAllNodes(group).fetchSemanticsNodes()
+        val choices = rule.onAllNodes(radio and hasClickAction()).fetchSemanticsNodes()
+        assertEquals(9, choices.size)
+        groups.forEachIndexed { index, parent ->
+            val members = choices.filter { choice ->
+                generateSequence(choice.parent) { it.parent }.any { it.id == parent.id }
+            }
+            assertEquals(listOf(3, 4, 2)[index], members.size)
+            assertEquals(1, members.count { it.config[SemanticsProperties.Selected] })
+        }
+        rule.onNodeWithText(label(R.string.appearance_high_contrast)).performScrollTo().assertIsToggleable()
+            .assert(!hasAnyAncestor(group))
+        rule.onNodeWithText(label(R.string.appearance_language_note)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(label(R.string.terminal_type_xterm)).performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+    }
 
     @Test fun zoneSearchStartsAtBestMatchAndClearingRestoresDirectory() {
         val zones = (0..79).map { "Asia/City" + it.toString().padStart(2, '0') }

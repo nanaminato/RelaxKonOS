@@ -33,3 +33,7 @@ emulator-5580 上 `UploadNotificationTest` 和 `FilesNavigationTest` 共 7 项�
 ## 文件进度卡
 
 emulator-5580 的 `FilesNavigationTest` 和 `UploadNotificationTest` 共 10 项通过。英文浅色、320 dp 宽、1.8 倍字体下检查长路径、收起后仍显示进度、单次停止、重新展开及失败后两个操作的目标。截图 `batch-expanded.png`、`batch-collapsed.png`、`upload-actions.png`。无续传记录时另验关闭入口和提示。使用模拟状态，未发送文件写入请求。
+
+## 外观设置
+
+在 emulator-5580 上运行 `SettingsGroupsTest`，4 项通过。外观页在 320 × 360 dp、1.6 倍字体下验证配色标题首屏可见，配色、语言、终端类型依次包含 3、4、2 个单选操作，每组恰有一项选中。高对比度开关独立于单选组，滚动可达语言说明和末项。未验证实际切换语言后的界面重建或 TalkBack 朗读。

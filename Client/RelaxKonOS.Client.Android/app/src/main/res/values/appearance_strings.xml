@@ -20,7 +20,7 @@
     <string name="appearance_language_english">English</string>
     <string name="appearance_language_follow_system">Follow the system</string>
     <string name="appearance_language_japanese">日本語</string>
-    <string name="appearance_language_note">Changing the language restarts the screen. You stay signed in and saved passwords are untouched. Following the system uses Chinese or Japanese when the device is set to either, and English for every other language.</string>
+    <string name="appearance_language_note">Changing the language keeps you signed in. Unsupported system languages use English.</string>
     <!-- Appearance and language -->
     <string name="appearance_title">Appearance and language</string>
 </resources>
