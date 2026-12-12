@@ -34,6 +34,7 @@ public sealed partial class ServerFilePickerView : UserControl
         _presentation = new FileBrowserPresentation(FileList, EntriesTable, () => _model is { IsBusy: false },
             entry => entry is FileSystemEntryDto { Type: FileSystemEntryType.Drive } drive
                 ? EntrySizeToStringConverter.FormatDriveCapacity(drive) : null);
+        _presentation.AttachFilterNavigation(PickerFilter);
         _presentation.Items.DoubleTapped += Entries_DoubleTapped;
         _presentation.Items.KeyDown += Entries_KeyDown;
         AttachedToVisualTree += (_, _) => AttachModel(DataContext as ExplorerViewModel);
@@ -79,28 +80,6 @@ public sealed partial class ServerFilePickerView : UserControl
             var target = e.Key == Key.F ? PickerFilter : PickerAddress;
             if (!target.Focus(NavigationMethod.Directional)) return;
             target.SelectAll();
-            e.Handled = true;
-        }
-        else if (e.KeyModifiers == KeyModifiers.None && PickerFilter.IsFocused && e.Key is Key.Down or Key.Up &&
-                 _model is { IsBusy: false, Entries.Count: > 0 } picker)
-        {
-            var index = e.Key == Key.Down ? 0 : picker.Entries.Count - 1;
-            var entry = picker.Entries[index];
-            if (EntriesTable.IsVisible)
-            {
-                EntriesTable.SelectedItem = entry;
-                EntriesTable.ScrollIntoView(entry, null);
-                EntriesTable.Focus(NavigationMethod.Directional);
-            }
-            else
-            {
-                var items = _presentation.Items;
-                items.SelectedIndex = index;
-                items.ScrollIntoView(index);
-                items.UpdateLayout();
-                if (items.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional) != true)
-                    items.Focus(NavigationMethod.Directional);
-            }
             e.Handled = true;
         }
         else if (e.KeyModifiers == KeyModifiers.None && e.Key == Key.Escape &&

@@ -335,6 +335,17 @@ internal static class FusedApplicationChecks
             explorer.CloseAction = () => closeWindowCalls++;
             explorer.CloseTabCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(closeWindowCalls == 1, "Closing last folder tab did not delegate to the window.");
+            Resize(explorerWindow, 960); Pump();
+            var wideGrid = explorerView.FindControl<DataGrid>("EntriesGrid")!;
+            wideGrid.SelectedItems.Clear();
+            foreach (var item in explorer.Entries) wideGrid.SelectedItems.Add(item);
+            Check(wideGrid.SelectedItems.Count > 1, "Wide Explorer starts with multiple selections.");
+            explorerView.FocusSearchBox(); Pump();
+            host.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
+            host.KeyRelease(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null); Pump();
+            Check(wideGrid.IsKeyboardFocusWithin && wideGrid.SelectedItems.Count == 1 &&
+                wideGrid.SelectedItem == explorer.Entries.Last() && explorer.SelectedEntries.Count == 1,
+                "Entering the last result from the inline filter replaces the previous multi-selection.");
             Resize(explorerWindow, 320); Pump();
             explorerView.FocusSearchBox(); Pump();
             var searchBox = explorerView.ActiveSearchBox;
@@ -344,6 +355,12 @@ internal static class FusedApplicationChecks
             var indicator = explorerView.FindControl<Control>("FilterIndicator")!;
             var clearFilter = explorerView.FindControl<Button>("ClearCompactFilterButton")!;
             Check(indicator.IsVisible && clearFilter.IsVisible, "Compact filter state is hidden.");
+            host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+            host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null); Pump();
+            Check(explorerView.FindControl<Grid>("EntriesScrollViewer")!.IsKeyboardFocusWithin &&
+                explorer.SelectedEntry?.Name == "note.txt" && explorer.SearchText == "note",
+                "Compact search must enter the filtered file list without opening the file.");
+            explorerView.FocusSearchBox(); Pump();
             clearFilter.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(!indicator.IsVisible && explorer.SearchText == "", "Clear did not remove the compact filter.");
             explorerView.FocusSearchBox(); Pump();

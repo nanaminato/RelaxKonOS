@@ -129,6 +129,8 @@ internal partial class SshFileBrowserView : UserControl
             : string.Empty;
         EntriesGrid.SelectionMode = IsPackagePicker ? DataGridSelectionMode.Single : DataGridSelectionMode.Extended;
         _presentation = new FileBrowserPresentation(EntriesHost, EntriesGrid, () => !_busy);
+        _presentation.AttachFilterNavigation(SearchBox);
+        _presentation.AttachFilterNavigation(CompactSearchBox, _searchFlyout.Hide);
         _presentation.Items.AddHandler(PointerPressedEvent, EntriesGrid_PointerPressed, RoutingStrategies.Tunnel);
         _presentation.Items.DoubleTapped += EntriesGrid_DoubleTapped;
         foreach (var surface in new Control[] { EntriesGrid, _presentation.Items })

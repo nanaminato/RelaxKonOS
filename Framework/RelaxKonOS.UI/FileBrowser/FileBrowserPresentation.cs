@@ -212,6 +212,36 @@ public sealed class FileBrowserPresentation
 
     public void Focus() { if (_details.IsVisible) _details.Focus(); else Items.Focus(); }
 
+    public void AttachFilterNavigation(TextBox filter, Action? dismiss = null)
+    {
+        filter.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Down or Key.Up)) return;
+            e.Handled = true;
+            if (!_enabled() || _details.ItemsSource is not { } source) return;
+            var entries = source.Cast<object>();
+            var entry = e.Key == Key.Down ? entries.FirstOrDefault() : entries.LastOrDefault();
+            if (entry is null) return;
+
+            dismiss?.Invoke();
+            SetSelection([entry]);
+            if (_details.IsVisible)
+            {
+                _details.ScrollIntoView(entry, null);
+                _details.Focus(NavigationMethod.Directional);
+            }
+            else
+            {
+                var index = Items.SelectedIndex;
+                if (index < 0) return;
+                Items.ScrollIntoView(index);
+                Items.UpdateLayout();
+                if (Items.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional) != true)
+                    Items.Focus(NavigationMethod.Directional);
+            }
+        }, RoutingStrategies.Tunnel);
+    }
+
     public void ClearSelection() => SetSelection([]);
 
     private void SetSelection(object[] desired)

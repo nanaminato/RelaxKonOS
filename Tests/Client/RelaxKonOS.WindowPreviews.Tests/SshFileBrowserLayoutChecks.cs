@@ -103,6 +103,12 @@ internal static class SshFileBrowserLayoutChecks
                 {
                     var inline = view.FindControl<TextBox>("SearchBox")!;
                     inline.SetCurrentValue(TextBox.TextProperty, "photo"); Pump();
+                    inline.Focus();
+                    host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                    host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null); Pump();
+                    Check(view.FindControl<Grid>("EntriesHost")!.IsKeyboardFocusWithin &&
+                        view.FindControl<DataGrid>("EntriesGrid")!.SelectedItem is SshFileEntry { Name: "photo.png" },
+                        "The inline SSH filter must focus the first matching entry.");
                     var clearInline = view.FindControl<Button>("ClearFilterButton")!;
                     Check(clearInline.IsEffectivelyVisible && Equals(ToolTip.GetTip(clearInline),
                         labels.Get("ssh_files.clear_filter", "Clear filter")), "Inline clear must follow the workspace language.");
@@ -137,6 +143,12 @@ internal static class SshFileBrowserLayoutChecks
             compact.SetCurrentValue(TextBox.TextProperty, "photo"); Pump();
             Check(view.SearchText == "photo" && view.FindControl<DataGrid>("EntriesGrid")!.ItemsSource.Cast<SshFileEntry>().Single().Name == "photo.png",
                 "Compact SSH search does not filter the same entries as inline search.");
+            host.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
+            host.KeyRelease(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null); Pump();
+            Check(view.FindControl<Grid>("EntriesHost")!.IsKeyboardFocusWithin &&
+                view.FindControl<DataGrid>("EntriesGrid")!.SelectedItem is SshFileEntry { Name: "photo.png" } &&
+                view.SearchText == "photo", "SSH search enters the last match without opening it.");
+            view.FocusSearchBox(); Pump();
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
             Check(view.SearchText == "", "Escape did not clear SSH filtering.");
             var entries = view.FindControl<DataGrid>("EntriesGrid")!;

@@ -173,6 +173,8 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         _presentation = new FileBrowserPresentation(EntriesScrollViewer, EntriesGrid, () => ViewModel is { IsBusy: false },
             entry => entry is FileSystemEntryDto { Type: FileSystemEntryType.Drive } drive
                 ? ViewModel?.FormatDriveCapacity(drive) : null);
+        _presentation.AttachFilterNavigation(SearchBox);
+        _presentation.AttachFilterNavigation(CompactSearchBox, _searchFlyout.Hide);
         _presentation.Items.AddHandler(PointerPressedEvent, EntriesGrid_PointerPressed, RoutingStrategies.Tunnel);
         _presentation.Items.PointerMoved += EntriesGrid_PointerMoved;
         _presentation.Items.PointerReleased += EntriesGrid_PointerReleased;
