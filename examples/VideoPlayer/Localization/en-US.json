@@ -6,6 +6,7 @@
     "command.permissions": "App permissions",
     "home.filter": "Videos",
     "home.denied": "Allow access to server files.",
+    "home.settings_failed": "Could not open app permissions. Try again.",
     "home.failed": "Could not open the video. Try again.",
     "command.backward": "Back 5 seconds",
     "command.forward": "Forward 5 seconds",

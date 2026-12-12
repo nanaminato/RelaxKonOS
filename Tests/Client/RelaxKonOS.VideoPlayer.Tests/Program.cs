@@ -45,7 +45,7 @@ try
     var result = new ServerFilePickResult(AppCapabilityResult.Succeeded);
     using (var home = new VideoPlayerHomeViewModel(localizer, homeConnection,
         () => { picks++; return Task.FromResult(result); },
-        () => { settings++; return Task.CompletedTask; }, file => selected = file))
+        () => { if (++settings == 1) throw new InvalidOperationException(); return Task.CompletedTask; }, file => selected = file))
     {
         var homeView = new VideoPlayerHomeView { DataContext = home };
         var host = new Window { Content = homeView, Width = 320, Height = 240 };
@@ -64,9 +64,19 @@ try
         if (!home.NeedsPermission || !Equals(button.Content, "打开视频") || home.HintText != "请允许读取服务器文件。")
             throw new Exception("Permission recovery or localization failed");
         await home.SettingsCommand.ExecuteAsync(null);
+        if (!home.NeedsPermission || !home.ShowPickerFeedback || home.HintText != "无法打开应用权限，请重试。")
+            throw new Exception("Settings failure was attributed to playback");
+        language.Change("ja-JP");
+        Dispatcher.UIThread.RunJobs();
+        if (!home.HintText.Contains("アプリの権限")) throw new Exception("Settings error did not follow the language");
+        language.Change("zh-CN");
+        Dispatcher.UIThread.RunJobs();
+        await home.SettingsCommand.ExecuteAsync(null);
+        if (home.HintText != "请允许读取服务器文件。") throw new Exception("Settings retry kept the old error");
+        Console.WriteLine("PASS permission settings failure and retry");
         result = new(AppCapabilityResult.Unavailable);
         await home.OpenCommand.ExecuteAsync(null);
-        if (settings != 1 || home.NeedsPermission || !home.HintText.Contains("重试")) throw new Exception("Picker failure did not offer retry");
+        if (settings != 2 || home.NeedsPermission || !home.HintText.Contains("重试")) throw new Exception("Picker failure did not offer retry");
         result = new(AppCapabilityResult.Succeeded, "/media/sample.mp4");
         await home.OpenCommand.ExecuteAsync(null);
         if (selected != result.Path || home.HintText.Length != 0) throw new Exception("Picked file did not reach playback");

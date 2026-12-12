@@ -15,7 +15,8 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
     private readonly Action<string> _play;
     private readonly IDisposable _observation;
     private bool _disposed;
-    private bool _failed;
+    private enum Failure { None, Video, Settings }
+    private Failure _failure;
 
     public VideoPlayerHomeViewModel(VideoPlayerLocalizer localizer, IExternalServerConnection connection,
         Func<Task<ServerFilePickResult>> pick, Func<Task> settings, Action<string> play)
@@ -31,9 +32,10 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
 
     public string OpenText => _localizer.Get("command.open", "Open video");
     public string SettingsText => _localizer.Get("command.permissions", "App permissions");
-    public bool ShowPickerFeedback => Available && (_failed || NeedsPermission);
+    public bool ShowPickerFeedback => Available && (_failure != Failure.None || NeedsPermission);
     public string HintText => !_connection.IsCurrent ? _localizer.Get("status.expired", "Connection changed. Reopen the video.")
-        : _failed ? _localizer.Get("home.failed", "Could not open the video. Try again.")
+        : _failure == Failure.Settings ? _localizer.Get("home.settings_failed", "Could not open app permissions. Try again.")
+        : _failure == Failure.Video ? _localizer.Get("home.failed", "Could not open the video. Try again.")
         : NeedsPermission ? _localizer.Get("home.denied", "Allow access to server files.")
         : string.Empty;
     [ObservableProperty] private bool _needsPermission;
@@ -49,12 +51,17 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
             if (!Available) return;
             if (result.Status == AppCapabilityResult.Succeeded && string.IsNullOrWhiteSpace(result.Path)) return;
             NeedsPermission = result.Status == AppCapabilityResult.PermissionDenied;
-            _failed = !NeedsPermission && result.Status != AppCapabilityResult.Succeeded;
+            _failure = !NeedsPermission && result.Status != AppCapabilityResult.Succeeded ? Failure.Video : Failure.None;
             if (result.Status == AppCapabilityResult.Succeeded && !string.IsNullOrWhiteSpace(result.Path))
                 _play(result.Path);
         }
         catch (OperationCanceledException) { }
-        catch { _failed = true; }
+        catch
+        {
+            if (!Available) return;
+            NeedsPermission = false;
+            _failure = Failure.Video;
+        }
         if (!_disposed) RefreshFeedback();
     }
 
@@ -68,7 +75,7 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
     {
         if (!Available) return;
         NeedsPermission = true;
-        _failed = false;
+        _failure = Failure.None;
         RefreshFeedback();
     }
 
@@ -76,9 +83,19 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
     private async Task SettingsAsync()
     {
         if (!Available || !NeedsPermission) return;
-        try { await _settings(); }
-        catch (OperationCanceledException) { }
-        catch { _failed = true; RefreshFeedback(); }
+        try
+        {
+            await _settings();
+            if (!Available || !NeedsPermission) return;
+            _failure = Failure.None;
+        }
+        catch (OperationCanceledException) { return; }
+        catch
+        {
+            if (!Available || !NeedsPermission) return;
+            _failure = Failure.Settings;
+        }
+        RefreshFeedback();
     }
 
     private void OnExpired()

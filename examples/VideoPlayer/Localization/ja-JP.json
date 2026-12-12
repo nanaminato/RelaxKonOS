@@ -6,6 +6,7 @@
     "command.permissions": "アプリの権限",
     "home.filter": "動画",
     "home.denied": "サーバー ファイルの読み取りを許可してください。",
+    "home.settings_failed": "アプリの権限を開けませんでした。もう一度お試しください。",
     "home.failed": "動画を開けませんでした。もう一度お試しください。",
     "command.backward": "5 秒戻る",
     "command.forward": "5 秒進む",

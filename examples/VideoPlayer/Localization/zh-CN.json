@@ -6,6 +6,7 @@
     "command.permissions": "应用权限",
     "home.filter": "视频",
     "home.denied": "请允许读取服务器文件。",
+    "home.settings_failed": "无法打开应用权限，请重试。",
     "home.failed": "无法打开视频，请重试。",
     "command.backward": "快退 5 秒",
     "command.forward": "快进 5 秒",
