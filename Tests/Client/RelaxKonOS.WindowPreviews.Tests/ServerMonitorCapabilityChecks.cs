@@ -104,6 +104,31 @@ internal static class ServerMonitorCapabilityChecks
             Check(model.CpuHistory.Last() == 0 && model.MemoryHistory.Last() == null && model.NetworkHistory.Last() == null
                 && model.MemoryPercentText == "—" && model.NetworkRateText == "—" && model.StatusText.Length == 0,
                 "Zero CPU is a real reading but missing capacity and adapters are not zero.");
+            var sample = new ServerMetricsSnapshot(DateTimeOffset.Now.AddMinutes(1), 35, 1, [35],
+                100, 10, 90, 10, [], [new("eth0", 1024, 2048)], [], 42);
+            Read(new(AppCapabilityResult.Succeeded, sample));
+            var count = model.CpuHistory.Count;
+            var updated = model.LastUpdatedText;
+            Read(new(AppCapabilityResult.Succeeded, sample with { CpuPercent = 99 }));
+            Read(new(AppCapabilityResult.Succeeded, sample with { Timestamp = sample.Timestamp.AddSeconds(-1), CpuPercent = 88 }));
+            Check(model.CpuHistory.Count == count && model.CpuHistory.Last() == 35 && model.LastUpdatedText == updated
+                && model.NetworkHistory.Count == count && model.MemoryHistory.Count == count,
+                "Repeated and older readings cannot inflate history or rewind the displayed sample.");
+            Check(model.StatusText == model.Labels.OlderSample, "An older sample explains why the display did not advance.");
+            model.SelectLanguage("ja-JP");
+            Check(model.StatusText == model.Labels.OlderSample && model.CpuHistory.Count == count,
+                "Changing language preserves the stale sample notice without adding a reading.");
+            Read(new(AppCapabilityResult.Unavailable, null));
+            Read(new(AppCapabilityResult.Succeeded, sample));
+            Check(model.CpuHistory.Count == count + 1 && model.CpuHistory.Last() is null && model.CpuPercentText == "—"
+                && model.StatusText == model.Labels.Unavailable, "Replayed samples cannot revive unavailable readings.");
+            Read(new(AppCapabilityResult.Succeeded, sample with { Timestamp = sample.Timestamp.AddSeconds(1), CpuPercent = 45 }));
+            Check(model.CpuHistory.Last() == 45 && model.StatusText.Length == 0, "A new sample resumes after a gap.");
+            model.ClearHistoryCommand.Execute(null);
+            Read(new(AppCapabilityResult.Succeeded, sample));
+            Check(model.CpuHistory.Single() == 35
+                && model.LastUpdatedText == string.Format(model.Labels.Updated, sample.Timestamp.LocalDateTime),
+                "Clearing history accepts a new timeline after a clock adjustment.");
             Read(new(AppCapabilityResult.PermissionDenied, null));
             model.SelectLanguage("en-US");
             Check(!model.ClearHistoryCommand.CanExecute(null) && model.NetworkHistory.Count == 0 && model.Disks.Count == 0

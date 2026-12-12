@@ -39,6 +39,8 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
 
     public MonitorText Labels { get; private set; }
     private ServerMetricsSnapshot? _lastSample;
+    // A failed poll clears the display, but must not let a replay fill the gap.
+    private DateTimeOffset? _lastAcceptedTime;
     private Func<MonitorText, string> _status = text => text.Connecting;
 
     public void SelectLanguage(string language)
@@ -191,6 +193,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(HasHistory))]
     private void ClearHistory()
     {
+        _lastAcceptedTime = null;
         CpuHistory.Clear();
         MemoryHistory.Clear();
         NetworkHistory.Clear();
@@ -262,6 +265,12 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         }
 
         var snapshot = result.Snapshot;
+        if (_lastAcceptedTime is { } latest && snapshot.Timestamp <= latest)
+        {
+            if (snapshot.Timestamp < latest && _lastSample is not null)
+                SetStatus(text => text.OlderSample);
+            return;
+        }
         long? totalNetwork = snapshot.Networks.Count > 0 &&
             snapshot.Networks.All(n => n.SendRateBytesPerSecond >= 0 && n.ReceiveRateBytesPerSecond >= 0)
             ? snapshot.Networks.Sum(n => checked(n.SendRateBytesPerSecond + n.ReceiveRateBytesPerSecond)) : null;
@@ -271,6 +280,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         AppendHistory(NetworkHistory, totalNetwork);
         UpdateChartState();
 
+        _lastAcceptedTime = snapshot.Timestamp;
         _lastSample = snapshot;
         SetStatus(_ => string.Empty);
         Present(snapshot);
