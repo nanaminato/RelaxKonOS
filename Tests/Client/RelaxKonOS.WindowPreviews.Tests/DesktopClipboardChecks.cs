@@ -29,9 +29,15 @@ internal static class DesktopClipboardChecks
         ((DesktopClipboardProxy)(object)session).Handler = (method, _) => method.ReturnType != typeof(void) && method.ReturnType.IsValueType ? Activator.CreateInstance(method.ReturnType) : null;
         var diagnostics = DispatchProxy.Create<IAppActivationDiagnostics, DesktopClipboardProxy>();
         var files = DispatchProxy.Create<IExplorerClient, DesktopClipboardProxy>();
+        List<string>? propertiesRequests = null;
         var remoteCalls = 0;
-        ((DesktopClipboardProxy)(object)files).Handler = (method, _) =>
+        ((DesktopClipboardProxy)(object)files).Handler = (method, args) =>
         {
+            if (method.Name == nameof(IExplorerClient.GetPropertiesAsync) && propertiesRequests is not null)
+            {
+                propertiesRequests.Add((string)args![0]!);
+                return Task.FromResult<FilePropertiesDto?>(null);
+            }
             if (method.Name == nameof(IExplorerClient.CopyAsync)) { remoteCalls++; return Task.FromException<FileSystemEntryDto>(new IOException("Stop after route assertion")); }
             throw new Exception("Unexpected desktop file call: " + method.Name);
         };
@@ -166,19 +172,35 @@ internal static class DesktopClipboardChecks
             target = null;
             Shortcut(Key.V, PhysicalKey.V);
             Check(target == folder.Entry.Path, "Paste targets the sole selected folder even when a file has focus.");
+            propertiesRequests = [];
+            var previousErrors = errors;
+            void Properties()
+            {
+                host.KeyPress(Key.Enter, RawInputModifiers.Alt, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.Alt, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Properties();
+            Check(propertiesRequests.SequenceEqual([folder.Entry.Path]) && errors == previousErrors + 1 &&
+                  message == LocalizedText.Get("shell.desktop.missing"), "Alt+Enter checks the selected folder and reports a missing item.");
             folderButton.Focus();
             foreach (var selection in new object[][] { [icon, folder], [icon], [] })
             {
                 shell.SetDesktopSelection(selection);
+                Properties();
                 target = null;
                 Shortcut(Key.V, PhysicalKey.V);
                 Check(target == "/desktop", "A focused folder cannot redirect paste without an exclusive selection.");
             }
+            Check(propertiesRequests.SequenceEqual([folder.Entry.Path, icon.Entry.Path]),
+                "Alt+Enter ignores empty and multiple selections and follows single-file selection.");
+            propertiesRequests = null;
             shell.DesktopItems.Remove(folder);
             host.Close();
             await presentation.DisposeAsync();
             shell.ClearDesktopSelectionCommand.Execute(null);
         }
+        var errorsBeforePaste = errors;
         await Windows11DesktopChecks.RunAsync();
         InstallerIconChecks.Run();
         await shell.PasteDesktopCommand.ExecuteAsync(null);
@@ -192,7 +214,7 @@ internal static class DesktopClipboardChecks
         clipboard.Set([entry], RemoteFileClipboardOperation.Copy);
         shell.ReadHostFileClipboardAsync = () => Task.FromResult(new HostFileClipboardSnapshot(true, []));
         await shell.PasteDesktopCommand.ExecuteAsync(null);
-        Check(errors == 5 && title == LocalizedText.Get("common.paste") && message == LocalizedText.Get("shell.desktop.paste_failed"), "Remote paste reports one failure.");
+        Check(errors == errorsBeforePaste + 1 && title == LocalizedText.Get("common.paste") && message == LocalizedText.Get("shell.desktop.paste_failed"), "Remote paste reports one failure.");
         Check(remoteCalls == 1, "The active remote file clipboard still routes desktop paste to server-side copy.");
 
     }

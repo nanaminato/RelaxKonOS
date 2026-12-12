@@ -785,6 +785,16 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             var extend = args.KeyModifiers == KeyModifiers.Shift;
             var focusOnly = args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta;
             if (!extend) panel.SelectionRange.Reset();
+            if (args.Key == Key.Enter && args.KeyModifiers == KeyModifiers.Alt)
+            {
+                args.Handled = true;
+                var selection = vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).Take(2).ToArray();
+                if (selection is [DesktopFileEntryViewModel file])
+                    vm.ShowDesktopEntryPropertiesCommand.Execute(file);
+                else if (selection is [AppEntryViewModel app])
+                    vm.ShowDesktopAppDetailsCommand.Execute(app);
+                return;
+            }
             if (focusOnly && args.Key == Key.Space)
             {
                 args.Handled = true;

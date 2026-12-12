@@ -72,6 +72,14 @@ public partial class DesktopShortcutsView : UserControl
         var extend = e.KeyModifiers == KeyModifiers.Shift;
         if (!extend) _selectionRange.Reset();
         var focusOnly = e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta;
+        if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Alt)
+        {
+            e.Handled = true;
+            var selection = vm.DesktopEntries.Where(item => item.IsSelected).Take(2).ToArray();
+            if (selection is [{ Kind: ShellDesktopEntryKind.File or ShellDesktopEntryKind.Folder or ShellDesktopEntryKind.Application } selected])
+                vm.ShowDesktopEntryPropertiesCommand.Execute(selected);
+            return;
+        }
         if (focusOnly && e.Key == Key.Space)
         {
             e.Handled = true;

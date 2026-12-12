@@ -29,6 +29,7 @@ internal static class Windows11DesktopChecks
         var activatedStyles = new List<string>();
         var openedDesktopIds = new List<string>();
         var pasteCalls = 0;
+        var propertiesRequests = new List<string>();
         var renamed = new List<string>();
         var folderPastes = new List<string>();
         ((DesktopClipboardProxy)(object)actions).Handler = (method, args) =>
@@ -38,6 +39,8 @@ internal static class Windows11DesktopChecks
             if (method.Name == nameof(IShellActions.PasteDesktopAsync)) pasteCalls++;
             if (method.Name == nameof(IShellActions.ExecuteDesktopEntryActionAsync) && args![1] is DesktopEntryAction.Paste)
                 folderPastes.Add((string)args[0]!);
+            if (method.Name == nameof(IShellActions.ExecuteDesktopEntryActionAsync) && args![1] is DesktopEntryAction.Properties)
+                propertiesRequests.Add((string)args[0]!);
             if (method.Name == nameof(IShellActions.ExecuteDesktopEntryActionAsync) && args![1] is DesktopEntryAction.Rename)
                 renamed.Add((string)args[0]!);
             if (method.Name == nameof(IShellActions.ShowWindowOverview))
@@ -567,6 +570,10 @@ internal static class Windows11DesktopChecks
         actions.ClearDesktopSelection();
         Move(Key.Space, PhysicalKey.Space);
         Check(vm.DesktopEntries[0].IsSelected && openedDesktopIds.Count == 1, "Space selects without launching.");
+        Move(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Alt);
+        Check(propertiesRequests.SequenceEqual(["app"]) && openedDesktopIds.Count == 1,
+            "Alt+Enter requests application details without launching the application.");
+        propertiesRequests.Clear();
         actions.ClearDesktopSelection();
         var start = buttons[0].TranslatePoint(new Point(-5, -5), host)!.Value;
         var end = buttons[1].TranslatePoint(new Point(103, 105), host)!.Value;
@@ -671,6 +678,10 @@ internal static class Windows11DesktopChecks
         Move(Key.F2, PhysicalKey.F2, RawInputModifiers.Control);
         Move(Key.F2, PhysicalKey.F2);
         Check(renamed.SequenceEqual([pasteFolder.Id]), "Only plain F2 renames the single selected folder even when focus moved.");
+        var beforeOpen = openedDesktopIds.Count;
+        Move(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Alt);
+        Check(propertiesRequests.SequenceEqual([pasteFolder.Id]) && openedDesktopIds.Count == beforeOpen,
+            "Alt+Enter requests properties for the selected folder without opening the focused file.");
         var beforePaste = pasteCalls;
         Move(Key.V, PhysicalKey.V, RawInputModifiers.Control);
         Check(folderPastes.SequenceEqual([pasteFolder.Id]) && pasteCalls == beforePaste,
@@ -679,6 +690,8 @@ internal static class Windows11DesktopChecks
         vm.SetDesktopSelection([entries[1].Id, pasteFolder.Id]);
         Move(Key.V, PhysicalKey.V, RawInputModifiers.Control);
         Move(Key.F2, PhysicalKey.F2);
+        Move(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Alt);
+        Check(propertiesRequests.Count == 1 && openedDesktopIds.Count == beforeOpen, "Alt+Enter ignores multi-selection without launching.");
         Check(renamed.Count == 1, "F2 does not rename one item out of a multi-selection.");
         Check(folderPastes.Count == 1 && pasteCalls == beforePaste + 1,
             "A multi-selection pastes to the desktop once.");
