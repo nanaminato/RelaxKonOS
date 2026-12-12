@@ -138,6 +138,24 @@ internal static class Windows11DesktopChecks
             new RelaxKonOS.Core.Applications.AppId("test.tool" + index), "Tool " + index, "T", null)).ToArray();
         var exact = new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.exact"), "Tool", "T", null);
         state.PublishDesktop(state.Desktop! with { Applications = [.. catalog, exact] });
+        host.UpdateLayout();
+        var switchList = view.GetVisualDescendants().OfType<Button>().Single(b => b.Command == vm.ToggleAllAppsCommand);
+        var catalogScroll = view.FindControl<ScrollViewer>("AppResults")!;
+        void SwitchList()
+        {
+            switchList.Focus();
+            Move(Key.Enter, PhysicalKey.Enter);
+        }
+        SwitchList();
+        Check(vm.IsAllAppsOpen && search.IsFocused, "All apps accepts typing and Down immediately.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Move(Key.End, PhysicalKey.End);
+        Check(catalogScroll.Offset.Y > 0, "End scrolls the unfiltered application catalog.");
+        SwitchList();
+        Check(vm.IsPinnedOpen && search.IsFocused, "Back returns focus to Start search.");
+        SwitchList();
+        Check(vm.IsAllAppsOpen && catalogScroll.Offset.Y == 0, "Opening All apps starts at the first row.");
+        SwitchList();
         search.Focus();
         search.Text = "tool";
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
@@ -293,6 +311,12 @@ internal static class Windows11DesktopChecks
         CheckOverviewVisible("Resizing keeps the focused quick action in view.");
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin] });
         CheckOverviewVisible("Adding a pin keeps the focused quick action in view.");
+        Move(Key.Escape, PhysicalKey.Escape);
+        view.FindControl<Button>("StartButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(search.IsFocused && homeScroll.Offset.Y == 0, "Reopening Start reveals the pins above quick actions.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Move(Key.End, PhysicalKey.End);
         homeScroll.Offset = default;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(homeScroll.Offset.Y == 0 && pinnedOverview.IsFocused,

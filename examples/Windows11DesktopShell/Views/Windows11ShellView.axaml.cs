@@ -15,6 +15,16 @@ public partial class Windows11ShellView : UserControl
     public Windows11ShellView()
     {
         InitializeComponent();
+        StartLayer.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == IsVisibleProperty && StartLayer.IsVisible)
+                QuickActionsScroll.Offset = default;
+        };
+        SwitchLauncherList.Click += (_, _) =>
+        {
+            AppResults.Offset = default;
+            LauncherSearch.Focus();
+        };
         ClearLauncherSearch.Click += (_, _) =>
         {
             if (DataContext is Windows11ShellViewModel vm) vm.SearchQuery = string.Empty;

@@ -184,7 +184,7 @@
             </Grid>
         </Border>
 
-        <Grid Grid.RowSpan="2" IsVisible="{Binding IsStartOpen}">
+        <Grid x:Name="StartLayer" Grid.RowSpan="2" IsVisible="{Binding IsStartOpen}">
             <Button Focusable="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="DismissPanel_OnClick" Background="Transparent" BorderBrush="Transparent" />
             <Border KeyboardNavigation.TabNavigation="Cycle" MaxWidth="590" MaxHeight="610" Margin="12,12,12,62" HorizontalAlignment="Stretch"
                     VerticalAlignment="Bottom" Background="{DynamicResource StartMenuBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
@@ -200,7 +200,7 @@
                     </Grid>
                     <Grid x:Name="SectionRow" Grid.Row="1" ColumnDefinitions="*,Auto" Margin="38,0,38,12">
                         <TextBlock x:Name="SectionHeading" Classes="primary" Text="{Binding StartSectionTitle}" FontSize="15" FontWeight="SemiBold" />
-                        <Button Grid.Column="1" IsVisible="{Binding !IsSearching}" Content="{Binding AllAppsButtonText}" Padding="12,5" Command="{Binding ToggleAllAppsCommand}" />
+                        <Button x:Name="SwitchLauncherList" Grid.Column="1" IsVisible="{Binding !IsSearching}" Content="{Binding AllAppsButtonText}" Padding="12,5" Command="{Binding ToggleAllAppsCommand}" />
                     </Grid>
                     <ScrollViewer x:Name="QuickActionsScroll" Grid.Row="2" Grid.ColumnSpan="2" HorizontalScrollBarVisibility="Disabled"
                                   Margin="30,0,30,26" IsVisible="{Binding IsPinnedOpen}">
