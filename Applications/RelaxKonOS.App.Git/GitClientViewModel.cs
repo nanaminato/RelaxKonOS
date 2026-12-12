@@ -189,7 +189,26 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsLoadingProjects))]
     private bool _isLoadingRepositories;
-    [ObservableProperty] private bool _hasLoadedRepositories;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PickerProjects), nameof(ShowEmptyProjects), nameof(ShowNoProjectMatches))]
+    private bool _hasLoadedRepositories;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PickerProjects), nameof(ShowNoProjectMatches))]
+    private string? _projectSearch;
+    public IReadOnlyList<GitRepositoryDto> PickerProjects => ProjectSearch?.Trim() is { Length: > 0 } query
+        ? Repositories.Where(repo => repo.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || repo.Path.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray()
+        : Repositories;
+    private void AddRegisteredProject(GitRepositoryDto repo)
+    {
+        Repositories.Add(repo);
+        OnPropertyChanged(nameof(PickerProjects));
+        OnPropertyChanged(nameof(ShowEmptyProjects));
+        OnPropertyChanged(nameof(ShowNoProjectMatches));
+    }
+
+    public bool ShowEmptyProjects => HasLoadedRepositories && Repositories.Count == 0;
+    public bool ShowNoProjectMatches => HasLoadedRepositories && Repositories.Count > 0 && PickerProjects.Count == 0;
     [ObservableProperty] private string? _repositoryLoadError;
     public bool IsLoadingProjects => IsStarting || IsLoadingRepositories;
 

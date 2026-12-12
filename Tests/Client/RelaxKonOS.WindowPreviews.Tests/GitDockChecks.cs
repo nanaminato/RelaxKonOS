@@ -100,6 +100,85 @@ internal static class GitDockChecks
         finally { host.Close(); settings.Language = original; }
     }
 
+    private static async Task CheckPickerAsync(ShellSettings settings)
+    {
+        var original = settings.Language;
+        var host = new Window { Width = 320, Height = 320 };
+        void Layout() { Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); }
+        void Press(Key key, PhysicalKey physical)
+        {
+            host.KeyPress(key, RawInputModifiers.None, physical, null);
+            host.KeyRelease(key, RawInputModifiers.None, physical, null);
+            Layout();
+        }
+        try
+        {
+            host.Show();
+            foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                settings.Language = culture;
+                var api = DispatchProxy.Create<IServerGit, DockGitClient>();
+                var fake = (DockGitClient)(object)api;
+                GitRepositoryDto? opened = null;
+                var vm = new GitClientViewModel(api, LocalizedText.Get) { IsStarting = false };
+                vm.OpenEditorProjectAsync = repo => { opened = repo; return Task.FromResult(false); };
+                var view = new GitProjectPickerView(vm);
+                host.Content = view;
+                bool Visible(string name) => view.FindControl<Control>(name)!.IsEffectivelyVisible;
+                var pending = new TaskCompletionSource<IReadOnlyList<GitRepositoryDto>>();
+                fake.ListProjects = () => pending.Task;
+                var load = vm.RefreshRepositoriesAsync();
+                Layout();
+                Check(Visible("Loading") && !Visible("Empty"), "Picker waits for the server.");
+                pending.SetException(new IOException("offline"));
+                await load;
+                Layout();
+                Check(Visible("Retry") && !Visible("Empty") && !Visible("Loading"), "Failure offers retry.");
+                fake.ListProjects = () => Task.FromResult<IReadOnlyList<GitRepositoryDto>>([]);
+                view.FindControl<Button>("Retry")!.Focus();
+                Press(Key.Enter, PhysicalKey.Enter);
+                Check(Visible("Empty") && !Visible("Retry"), "Retry can return an empty catalog.");
+                var repo = new GitRepositoryDto("one", "Alpha" + new string('a', 80), "/workspace/" + new string('b', 130));
+                fake.ListProjects = () => Task.FromResult<IReadOnlyList<GitRepositoryDto>>([repo, new("two", "Beta", "/two")]);
+                await vm.RefreshRepositoriesAsync();
+                Layout();
+                var search = view.FindControl<TextBox>("Search")!;
+                search.Focus();
+                Press(Key.Enter, PhysicalKey.Enter);
+                Check(opened == null, "Ambiguous search never opens a project.");
+                search.Text = "absent";
+                Layout();
+                Check(Visible("NoMatches") && !Visible("Empty"), "Unmatched search retains the catalog.");
+                search.Text = " WORKSPACE ";
+                await vm.RefreshRepositoriesAsync();
+                Layout();
+                var card = view.GetVisualDescendants().OfType<Button>().Single(b => b.CommandParameter is GitRepositoryDto);
+                Check(card.Command == vm.OpenProjectCommand && card.IsEffectivelyEnabled && card.CommandParameter == repo,
+                    "Filtered project action targets the matching path after refresh.");
+                Press(Key.Enter, PhysicalKey.Enter);
+                Check(opened == repo, "Enter opens the only match.");
+                Press(Key.Escape, PhysicalKey.Escape);
+                Check(vm.PickerProjects.Count == 2, "Escape restores all projects.");
+                search.Text = "alpha";
+                Layout();
+                Check(vm.PickerProjects is [var match] && match == repo, "Search also matches names.");
+                foreach (var name in new[] { "OpenFolder", "Register" })
+                {
+                    var button = view.FindControl<Button>(name)!;
+                    var pos = button.TranslatePoint(default, host)!.Value;
+                    Check(pos.X >= 0 && pos.X + button.Bounds.Width <= 320 && pos.Y + button.Bounds.Height <= 320,
+                        "Picker footer fits at 320px.");
+                }
+                var folder = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "git-dock");
+                Directory.CreateDirectory(folder);
+                using var image = new RenderTargetBitmap(new PixelSize(320, 320));
+                image.Render(host);
+                image.Save(Path.Combine(folder, "picker-" + culture + ".png"), new PngBitmapEncoderOptions());
+            }
+        }
+        finally { host.Close(); settings.Language = original; }
+    }
+
     private static async Task CheckHistoryAsync(ShellSettings settings)
     {
         var original = settings.Language;
@@ -422,6 +501,7 @@ internal static class GitDockChecks
         await CheckConflictsAsync();
         await CheckConflictLayoutAsync(settings);
         await CheckDiffLayoutAsync(settings);
+        await CheckPickerAsync(settings);
         await CheckHistoryAsync(settings);
         await CheckBranchDialogsAsync(settings);
         await CheckBranchTargetsAsync();
@@ -755,11 +835,13 @@ public class DockGitClient : DispatchProxy
     public int BranchWrites;
     public TaskCompletionSource<GitOperationResult>? PendingCheckout;
     public TaskCompletionSource<IReadOnlyList<GitConsoleEntryDto>>? PendingConsole;
+    public Func<Task<IReadOnlyList<GitRepositoryDto>>>? ListProjects;
     public List<GitConsoleEntryDto> ConsoleEntries { get; } = [];
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         switch (method!.Name)
         {
+            case nameof(IServerGit.ListRepositoriesAsync): return ListProjects!();
             case nameof(IServerGit.GetStatusAsync): return Task.FromResult(new GitStatusDto("main", [], [], [], [], "v"));
             case nameof(IServerGit.ListBranchesAsync): return Task.FromResult<IReadOnlyList<GitBranchDto>>([new("main", A, IsCurrent: true), new("feature/ui", B), new("origin/main", A, IsRemote: true)]);
             case nameof(IServerGit.GetGraphAsync): return Task.FromResult<IReadOnlyList<GitGraphCommitDto>>(new GitGraphCommitDto[] { new(A, [B, C], true), new(B, [D], false), new(C, [D], false), new(D, [ExtraSha(0)], false) }.Concat(Enumerable.Range(0, 20).Select(index => new GitGraphCommitDto(ExtraSha(index), index == 19 ? [] : [ExtraSha(index + 1)], false))).ToArray());

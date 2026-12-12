@@ -90,7 +90,7 @@ public sealed partial class GitClientViewModel
         {
             var dto = await client.RegisterRepositoryAsync(registration);
             if (!Repositories.Contains(dto))
-                Repositories.Add(dto);
+                AddRegisteredProject(dto);
             SetStatus("git.vm.registered_format", dto.Name);
             await OpenProjectCommand.ExecuteAsync(dto);
         }
@@ -167,7 +167,7 @@ public sealed partial class GitClientViewModel
                 return;
             }
             if (!Repositories.Contains(dto))
-                Repositories.Add(dto);
+                AddRegisteredProject(dto);
             SetStatus("git.vm.project_registered_format", dto.Name);
             await OpenProjectCommand.ExecuteAsync(dto);
         }

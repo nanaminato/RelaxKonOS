@@ -234,7 +234,7 @@ public sealed partial class GitClientViewModel
                 return;
             }
             repo = result.Repository;
-            if (!Repositories.Any(item => item.Id == repo.Id)) Repositories.Add(repo);
+            if (!Repositories.Any(item => item.Id == repo.Id)) AddRegisteredProject(repo);
         }
         catch (Exception ex) { await NotifyAsync(FormatLabel("git.status.error_format", ex.Message)); }
         finally { IsBusy = false; }
