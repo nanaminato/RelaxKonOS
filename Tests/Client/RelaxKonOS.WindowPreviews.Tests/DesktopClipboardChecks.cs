@@ -216,6 +216,44 @@ internal static class DesktopClipboardChecks
         await shell.PasteDesktopCommand.ExecuteAsync(null);
         Check(errors == errorsBeforePaste + 1 && title == LocalizedText.Get("common.paste") && message == LocalizedText.Get("shell.desktop.paste_failed"), "Remote paste reports one failure.");
         Check(remoteCalls == 1, "The active remote file clipboard still routes desktop paste to server-side copy.");
+        var replacement = entry with { Name = "new.bin", Path = "/other/new.bin" };
+        var requests = new List<(string Method, string Source)>();
+        shell.ReadHostFileClipboardAsync = () =>
+        {
+            clipboard.Set([replacement], RemoteFileClipboardOperation.Cut);
+            return Task.FromResult(new HostFileClipboardSnapshot(true, []));
+        };
+        ((DesktopClipboardProxy)(object)files).Handler = (method, args) =>
+        {
+            requests.Add((method.Name, (string)args![0]!));
+            if (requests.Count == 1) clipboard.Set([replacement], RemoteFileClipboardOperation.Cut);
+            return Task.FromResult(entry);
+        };
+        await shell.PasteDesktopCommand.ExecuteAsync(folder);
+        Check(requests.Count == 0, "Replacing the clipboard during host inspection cancels stale paste.");
+        shell.ReadHostFileClipboardAsync = () => Task.FromResult(new HostFileClipboardSnapshot(true, []));
+        clipboard.Set([entry, second.Entry], RemoteFileClipboardOperation.Copy);
+        var beforeTransfer = errors;
+        await shell.PasteDesktopCommand.ExecuteAsync(folder);
+        Check(requests.SequenceEqual([(nameof(IExplorerClient.CopyAsync), entry.Path), (nameof(IExplorerClient.CopyAsync), second.Entry.Path)])
+            && clipboard.Entries.Single() == replacement && clipboard.Operation == RemoteFileClipboardOperation.Cut && errors == beforeTransfer,
+            "A newer cut cannot redirect an in-flight copy to move or be cleared by its completion.");
+
+        requests.Clear();
+        ((DesktopClipboardProxy)(object)files).Handler = (method, args) =>
+        {
+            requests.Add((method.Name, (string)args![0]!));
+            return requests.Count == 2 ? Task.FromException<FileSystemEntryDto>(new IOException("Move failed")) : Task.FromResult(entry);
+        };
+        clipboard.Set([entry, second.Entry, replacement], RemoteFileClipboardOperation.Cut);
+        await shell.PasteDesktopCommand.ExecuteAsync(folder);
+        Check(requests.Count == 2 && requests.All(request => request.Method == nameof(IExplorerClient.MoveAsync))
+            && clipboard.Entries.SequenceEqual([second.Entry, replacement]) && errors == beforeTransfer + 1,
+            "A failed move retains the failed and untouched cut items without retrying confirmed moves.");
+        await shell.PasteDesktopCommand.ExecuteAsync(folder);
+        Check(requests.Skip(2).Select(request => request.Source).SequenceEqual([second.Entry.Path, replacement.Path])
+            && !clipboard.HasEntries && errors == beforeTransfer + 1, "Successful retry clears only the remaining cut selection.");
+
 
     }
 }

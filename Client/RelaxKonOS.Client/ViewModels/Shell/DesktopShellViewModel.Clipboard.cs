@@ -67,19 +67,23 @@ public partial class DesktopShellViewModel
 
         try
         {
+            var entries = _fileClipboard.Entries;
+            var operation = _fileClipboard.Operation;
             var snapshot = await (ReadHostFileClipboardAsync?.Invoke()
                 ?? Task.FromResult(new HostFileClipboardSnapshot(false, Array.Empty<LocalUploadSource>())));
+            if (!ReferenceEquals(entries, _fileClipboard.Entries) || operation != _fileClipboard.Operation)
+                return;
             if (snapshot.Files.Count > 0 && !snapshot.IsRemoteCopy)
             {
                 await PasteHostFilesToDesktopAsync(targetDirectory, snapshot.Files);
                 return;
             }
-            if (!_fileClipboard.HasEntries || (!snapshot.IsRemoteCopy && ReadHostFileClipboardAsync is not null))
+            if (entries.Count == 0 || (!snapshot.IsRemoteCopy && ReadHostFileClipboardAsync is not null))
             {
                 RecordDesktopFileMenuDiagnostic("desktop paste stopped: clipboard has no files.");
                 return;
             }
-            await PasteRemoteDesktopEntryAsync(targetDirectory);
+            await PasteRemoteDesktopEntryAsync(targetDirectory, entries, operation);
         }
         catch (Exception ex)
         {
@@ -89,31 +93,46 @@ public partial class DesktopShellViewModel
         }
     }
 
-    private async Task PasteRemoteDesktopEntryAsync(string targetDirectory)
+    private async Task PasteRemoteDesktopEntryAsync(string targetDirectory,
+        IReadOnlyList<FileSystemEntryDto> entries, RemoteFileClipboardOperation operation)
     {
-        RecordDesktopFileMenuDiagnostic($"desktop paste started: clipboardItems={_fileClipboard.Entries.Count}, operation={_fileClipboard.Operation}.");
-
-        foreach (var entry in _fileClipboard.Entries)
+        RecordDesktopFileMenuDiagnostic($"desktop paste started: clipboardItems={entries.Count}, operation={operation}.");
+        var cut = operation == RemoteFileClipboardOperation.Cut;
+        var completed = 0;
+        var changed = false;
+        try
         {
-            var destination = CombineRemotePath(targetDirectory, entry.Name);
-            if (PathEquals(entry.Path, destination))
+            foreach (var entry in entries)
             {
-                // Copying to the same Desktop should behave like a desktop file manager,
-                // producing a sibling copy instead of silently doing nothing.
-                if (_fileClipboard.Operation == RemoteFileClipboardOperation.Cut)
-                    continue;
-                destination = await GetAvailableDesktopCopyPathAsync(targetDirectory, entry.Name);
+                var destination = CombineRemotePath(targetDirectory, entry.Name);
+                if (PathEquals(entry.Path, destination))
+                {
+                    if (cut)
+                    {
+                        completed++;
+                        continue;
+                    }
+                    destination = await GetAvailableDesktopCopyPathAsync(targetDirectory, entry.Name);
+                }
+                if (cut)
+                    await _files.MoveAsync(entry.Path, destination, overwrite: false);
+                else
+                    await _files.CopyAsync(entry.Path, destination, overwrite: false);
+                completed++;
+                changed = true;
             }
-            if (_fileClipboard.Operation == RemoteFileClipboardOperation.Cut)
-                await _files.MoveAsync(entry.Path, destination, overwrite: false);
-            else
-                await _files.CopyAsync(entry.Path, destination, overwrite: false);
         }
-
-        if (_fileClipboard.Operation == RemoteFileClipboardOperation.Cut)
-            _fileClipboard.Clear();
-        RefreshDesktop();
-        RecordDesktopFileMenuDiagnostic("desktop paste completed and refresh requested.");
+        finally
+        {
+            // Consume only confirmed moves from the original selection, even if a later move failed.
+            if (cut && completed > 0 && ReferenceEquals(entries, _fileClipboard.Entries) && operation == _fileClipboard.Operation)
+            {
+                if (completed == entries.Count) _fileClipboard.Clear();
+                else _fileClipboard.Set(entries.Skip(completed).ToArray(), operation);
+            }
+            if (changed) await LoadDesktopFilesAsync();
+        }
+        RecordDesktopFileMenuDiagnostic("desktop paste completed.");
     }
 
     private async Task PasteHostFilesToDesktopAsync(string targetDirectory, IReadOnlyList<LocalUploadSource> sources)
