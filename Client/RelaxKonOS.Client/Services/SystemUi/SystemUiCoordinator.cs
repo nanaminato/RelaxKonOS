@@ -123,7 +123,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
     public bool CloseSelection() => _overview.CloseSelection();
 
-    /// <summary>Closes a specific window from its card; the overview stays open on the rest.</summary>
+    /// <summary>Closes a specific window from its card; the overview yields to any confirmation dialog.</summary>
     public bool CloseWindow(WindowId windowId) => _overview.Close(windowId);
 
     public bool CycleApplication(int direction)

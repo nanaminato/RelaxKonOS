@@ -210,7 +210,9 @@ public sealed class WindowManager : IWindowManager
         if (!_windows.Contains(owner))
             return Task.FromResult<TResult?>(default);
 
-        var focused = owner.View.ModalOpener();
+        if (owner.IsCheckingClose && owner.Info.State == WindowState.Minimized)
+            Restore(owner);
+        var focused = owner.View.ModalOpener(owner.IsCheckingClose);
         var opener = focused is not null && owner.View.IsVisualAncestorOf(focused)
             ? new WeakReference<Control>(focused) : null;
         var dialog = new ModalDialog<TResult>(this, owner);

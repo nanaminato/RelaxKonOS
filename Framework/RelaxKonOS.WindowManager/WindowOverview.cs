@@ -14,10 +14,8 @@ namespace RelaxKonOS.WindowManager;
 /// surface and must not be able to mutate window state, reorder z-index or reach the application.
 /// </summary>
 /// <remarks>
-/// The projection has no "can close" flag. Every window the overview lists is a regular, non-modal
-/// window, and <see cref="IWindowManager.Close"/> always succeeds for one, so a flag would be a
-/// constant. Modal dialogs are excluded outright, and they are the only windows whose lifetime is
-/// owned by an in-flight flow rather than by the user.
+/// Every listed window accepts a close request. Its guard may still ask the user or
+/// decline the request. Modal dialogs belong to their owner and are excluded.
 /// </remarks>
 public sealed record WindowOverviewItem(
     WindowId WindowId,
@@ -77,10 +75,10 @@ public interface IWindowOverviewController
     /// <summary>Brings a specific window to the front, restoring it if minimized, and closes the overview.</summary>
     bool Activate(WindowId windowId);
 
-    /// <summary>Closes the highlighted window; the overview stays open on the remaining windows.</summary>
+    /// <summary>Closes the highlighted window; a confirmation dialog dismisses the overview.</summary>
     bool CloseSelection();
 
-    /// <summary>Closes a specific window; the overview stays open on the remaining windows.</summary>
+    /// <summary>Closes a specific window; a confirmation dialog dismisses the overview.</summary>
     bool Close(WindowId windowId);
 
     /// <summary>
@@ -312,6 +310,12 @@ public sealed class WindowOverviewController : IWindowOverviewController, IDispo
 
     private void OnWindowOpened(object? sender, ManagedWindow window)
     {
+        // The overlay must not intercept input intended for a new modal.
+        if (window.IsModalDialog && IsOverviewVisible)
+        {
+            HideOverview();
+            return;
+        }
         Rebuild();
         Raise();
     }

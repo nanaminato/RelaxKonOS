@@ -204,6 +204,8 @@ public class RemoteWindow : TemplatedControl
         KeyUp += OnKeyUp;
         AddHandler(GotFocusEvent, (_, e) =>
         {
+            if (e.Source is Control control && control != this)
+                _lastChildFocus = new(control);
             if (e.NavigationMethod != NavigationMethod.Pointer || e.Source is not Button { Name: "PART_Close" })
                 _beforeCaptionClose = null;
         }, handledEventsToo: true);
@@ -280,14 +282,19 @@ public class RemoteWindow : TemplatedControl
         UpdateVisualEffects();
     }
 
+    private WeakReference<Control>? _lastChildFocus;
     private WeakReference<Control>? _beforeCaptionClose;
 
-    internal Control? ModalOpener()
+    internal Control? ModalOpener(bool closing)
     {
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         if (focused is Button { Name: "PART_Close" } button && button.TemplatedParent == this
             && _beforeCaptionClose?.TryGetTarget(out var previous) == true && this.IsVisualAncestorOf(previous))
             return previous;
+        // The taskbar or overview may have borrowed focus before requesting close.
+        if (closing && (focused is null || !this.IsVisualAncestorOf(focused))
+            && _lastChildFocus?.TryGetTarget(out var child) == true && this.IsVisualAncestorOf(child))
+            return child;
         return focused;
     }
 

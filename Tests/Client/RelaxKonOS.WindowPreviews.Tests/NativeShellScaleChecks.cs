@@ -79,7 +79,7 @@ internal static class NativeShellScaleChecks
         }
     }
 
-    private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows)
+    private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows, SystemUiCoordinator coordinator)
     {
         var draft = new TextBox { Text = "unfinished" };
         var owner = windows.Create(new WindowCreateOptions(new AppId("test.close"), "Draft",
@@ -98,6 +98,22 @@ internal static class NativeShellScaleChecks
         await Task.Delay(180);
         if (!close.IsFocused) throw new InvalidOperationException("Lost keyboard caption focus.");
         if (!draft.Focus()) throw new InvalidOperationException("Cannot resume editing.");
+
+        foreach (var minimized in new[] { false, true })
+        {
+            if (minimized) windows.Minimize(owner);
+            if (!coordinator.ShowOverview()) throw new InvalidOperationException("Cannot open task view.");
+            await Task.Delay(350);
+            var cardClose = host.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("overview-card-close"));
+            await ClickAsync(host, cardClose);
+            await Task.Delay(180);
+            if (coordinator.IsOverviewVisible || windows.Windows.Last().View.Content is not ConfirmDialogView review)
+                throw new InvalidOperationException("Task view obscured or failed to open the discard prompt.");
+            await ClickAsync(host, review.FindControl<Button>("Cancel")!);
+            await Task.Delay(180);
+            if (!draft.IsFocused || windows.Windows.Single() != owner)
+                throw new InvalidOperationException("Task view cancellation did not resume editing.");
+        }
 
         foreach (var choice in new[] { "Cancel", "Confirm" })
         {
@@ -177,7 +193,7 @@ internal static class NativeShellScaleChecks
                 await shell.ActivateAsync(default);
                 if (closeChecks)
                 {
-                    await VerifyCloseAsync(host, windows);
+                    await VerifyCloseAsync(host, windows, coordinator);
                     Console.WriteLine($"PASS: {shell.Descriptor.Id} cancel, resume editing and discard.");
                     await shell.DeactivateAsync(default);
                     windows.Detach();
