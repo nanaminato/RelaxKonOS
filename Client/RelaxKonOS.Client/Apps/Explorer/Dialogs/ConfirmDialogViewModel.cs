@@ -9,15 +9,17 @@ public partial class ConfirmDialogViewModel : ObservableObject
 {
     private readonly Action<bool> _complete;
 
-    public ConfirmDialogViewModel(string message, Action<bool> complete, string? confirmLabel = null, string? cancelLabel = null)
+    public ConfirmDialogViewModel(string message, Action<bool> complete, string? confirmLabel = null, string? cancelLabel = null, bool showCancel = true)
     {
         _complete = complete;
+        ShowCancel = showCancel;
         Message = message;
         ConfirmLabel = confirmLabel ?? LocalizedText.Get("common.ok");
         CancelLabel = cancelLabel ?? LocalizedText.Get("common.cancel");
     }
 
     [ObservableProperty] private string _message = string.Empty;
+    public bool ShowCancel { get; }
     public string ConfirmLabel { get; }
     public string CancelLabel { get; }
 

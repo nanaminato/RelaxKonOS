@@ -573,13 +573,13 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-034 [DockerUnavailableDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerUnavailableDialogView.axaml) | Docker 状态与反馈 | 单独检查引擎，失败可重试，不重新执行原操作 | 已验重复刷新、服务恢复、关闭后迟到响应及原操作状态保留。真实服务器待验收。 |
 | UI-035 [创建卷](../../Applications/RelaxKonOS.App.Docker/Views/DockerResourceDialogView.axaml) | 输入、提交、取消 | 单一可用驱动只读显示 | 已验中英日 320 × 220 窗口按钮边界、空输入、重复提交、忙碌关闭、拒绝与重试。远程执行待验收。 |
 | UI-036 [DockerVolumesView](../../Applications/RelaxKonOS.App.Docker/Views/DockerVolumesView.axaml) | 刷新、资源操作、空状态 | 按名称恢复选择，Enter 打开卷详情 | 已验证三语 320/720 工具栏、刷新与失败锁定、目标消失。原生长列和远程操作待验收。 |
-| UI-037 [DockerWindowsSetupGuideDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerWindowsSetupGuideDialogView.axaml) | ScrollViewer；入口：Refresh_Click、Confirm_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-037 [DockerWindowsSetupGuideDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerWindowsSetupGuideDialogView.axaml) | Windows 设置指南 | 包中保留视图与 ShowWindowsSetupGuideAsync 定义，当前没有调用方 | 不计入可达页面验收，未改动安装流程。 |
 
 ### Explorer
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-038 [ConfirmDialogView](../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/ConfirmDialogView.axaml) | 入口：NoCommand、YesCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-038 [ConfirmDialogView](../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/ConfirmDialogView.axaml) | 确认、取消、消息关闭 | 长消息独立滚动，默认聚焦取消。资源管理器纯提示仅显示关闭。 | 已验三语 320 × 180、长消息、键盘选择、安装向导、记事本与 Docker 草稿。 |
 | UI-039 [FilePropertiesDialogView](../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/FilePropertiesDialogView.axaml) | ScrollViewer；TextBox；入口：SavePermissionsCommand、CloseCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-040 [OpenWithDialogView](../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/OpenWithDialogView.axaml) | 入口：CancelCommand、OpenCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-041 [TextInputDialogView](../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/TextInputDialogView.axaml) | TextBox；入口：CancelCommand、ConfirmCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |

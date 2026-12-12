@@ -477,7 +477,7 @@ internal sealed partial class ExplorerHostWorkspace
                 if (owner is null) return;
                 await context.ShowDialogAsync<bool?>(owner, title, dialog =>
                 {
-                    var dvm = new ConfirmDialogViewModel(message, _ => dialog.Close(true), LocalizedText.Get("common.ok"));
+                    var dvm = new ConfirmDialogViewModel(message, _ => dialog.Close(true), LocalizedText.Get("common.close"), showCancel: false);
                     return new ConfirmDialogView { DataContext = dvm };
                 });
             });

@@ -5,17 +5,18 @@
              x:Class="RelaxKonOS.Client.Apps.Explorer.Dialogs.ConfirmDialogView"
              x:DataType="vm:ConfirmDialogViewModel"
              Background="{DynamicResource SurfaceBrush}"
-             Width="440" Classes="builtin-app">
-    <!-- The hosted dialog is 460x320 by default and can be resized by the user, so the message
-         takes the '*' row and the action row stays pinned to the bottom-right corner. -->
-    <Grid RowDefinitions="*,Auto" Margin="20" RowSpacing="16">
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Top">
-            <TextBlock Text="⚠" FontSize="28" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Top" />
-            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" MaxWidth="360" />
-        </StackPanel>
-        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Content="{Binding CancelLabel}" Command="{Binding NoCommand}" Padding="16,6" />
-            <Button Classes="primary" Content="{Binding ConfirmLabel}" Command="{Binding YesCommand}" Padding="16,6" />
-        </StackPanel>
+             Classes="builtin-app">
+    <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
+        <ScrollViewer x:Name="MessageScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <SelectableTextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,0,16,0" />
+        </ScrollViewer>
+        <WrapPanel Grid.Row="1" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
+            <Button x:Name="Confirm" Classes="primary" Command="{Binding YesCommand}" Padding="14,6">
+                <TextBlock Text="{Binding ConfirmLabel}" TextWrapping="Wrap" />
+            </Button>
+            <Button x:Name="Cancel" IsVisible="{Binding ShowCancel}" Command="{Binding NoCommand}" Padding="14,6">
+                <TextBlock Text="{Binding CancelLabel}" TextWrapping="Wrap" />
+            </Button>
+        </WrapPanel>
     </Grid>
 </UserControl>

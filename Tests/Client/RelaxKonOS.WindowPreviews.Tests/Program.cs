@@ -343,6 +343,7 @@ if (args.Contains("--file-operations-window-only"))
     FileOperationWindowChecks.Run(settings);
     return;
 }
+if (args.Contains("--explorer-dialogs-only")) { ExplorerDialogChecks.Run(settings); return; }
 if (args.Contains("--docker-dialogs-only"))
 {
     ModalCancellationChecks.Run();
@@ -378,6 +379,7 @@ if (args.Contains("--forward-runtime-only"))
     return;
 }
 WelcomeWorkspaceChecks.Run(settings, localization, services);
+ExplorerDialogChecks.Run(settings);
 ModalCancellationChecks.Run();
 ModalCancellationChecks.RunDocker(settings, localization);
 DockerSubmissionChecks.Run(localization);
