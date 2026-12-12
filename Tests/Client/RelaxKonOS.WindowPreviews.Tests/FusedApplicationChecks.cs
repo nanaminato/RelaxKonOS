@@ -228,7 +228,28 @@ internal static class FusedApplicationChecks
             sidebar.Width = new GridLength(340); Pump();
             Resize(codeWindow, 1000); Pump();
             Check(Math.Abs(sidebar.ActualWidth - 340) < 1, "Resizing reset the user's sidebar width.");
-            Resize(codeWindow, 320); Pump(); Resize(codeWindow, 960); Pump();
+            Resize(codeWindow, 320); Pump();
+            var message = codeView.FindControl<TextBlock>("StatusMessage")!;
+            Check(message.Bounds.Width >= 280 && codeView.FindControl<WrapPanel>("TextMetrics")!.Bounds.Y >= message.Bounds.Bottom,
+                "Narrow editor metrics must leave a full row for status feedback.");
+            var folders = codeView.FindControl<Border>("FolderPanel")!;
+            var folderToggle = codeView.FindControl<Button>("FolderToggle")!;
+            var documentArea = codeView.FindControl<Grid>("DocumentArea")!;
+            Check(!folders.IsEffectivelyVisible && documentArea.IsEffectivelyVisible &&
+                !codeView.FindControl<GridSplitter>("FolderSplitter")!.IsEffectivelyVisible,
+                "Collapsed folder controls must not draw over the first line.");
+            var togglePoint = folderToggle.TranslatePoint(new Point(folderToggle.Bounds.Width / 2, folderToggle.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(togglePoint, MouseButton.Left); host.MouseUp(togglePoint, MouseButton.Left); Pump();
+            Check(folders.IsEffectivelyVisible && folders.Bounds.Width > 200 && !documentArea.IsEffectivelyVisible
+                && codeView.FindControl<Button>("AddFolderButton")!.IsFocused, "Compact folders must open as a keyboard-accessible pane.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Check(folderToggle.IsFocused && !folders.IsVisible && documentArea.IsVisible, "Escape restores the editor and folder toggle.");
+            code.ToggleSidebarCommand.Execute(null); Pump();
+            codeView.CycleDocument(1); Pump();
+            Check(!folders.IsVisible && documentArea.IsVisible, "Switching documents must dismiss compact folders.");
+            codeView.CycleDocument(-1); Pump();
+            Resize(codeWindow, 960); Pump();
             Check(Math.Abs(sidebar.ActualWidth - 340) < 1, "Compact layout lost the user's sidebar width.");
             code.ActiveDocument = code.OpenDocuments.Single(document => !document.IsDirty); Pump();
             var closeDocument = codeWindow.View.HeaderTabs!.GetVisualDescendants().OfType<Button>().Single(button => button.CommandParameter is CodeEditorDocument { IsDirty: false });

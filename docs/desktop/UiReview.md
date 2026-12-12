@@ -546,7 +546,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-014 [CodeEditorSettingsView](../../Applications/RelaxKonOS.App.CodeEditor/CodeEditorSettingsView.axaml) | 入口：CloseSettingsCommand | 字号、换行与默认编码即时生效；当前草稿隔离；键盘关闭 | 已验证中英日、浅深色、320 × 260 布局及 160 高度下关闭按钮可达、Esc 关闭、默认编码变更保留当前草稿及其编码。远程偏好同步待验收。 |
-| UI-015 [CodeEditorView](../../Client/RelaxKonOS.Client/Apps/CodeEditor/CodeEditorView.axaml) | TreeView；Menu；入口：NewDocumentCommand、OpenDocumentCommand、AddFolderCommand | 全标签草稿关闭守卫、保存忙碌与目标快照、迟到读取已修复；继续未知写入与原生验收 | 首批实现/受控回归通过，完整流程及运行验收待完成 |
+| UI-015 [CodeEditorView](../../Applications/RelaxKonOS.App.CodeEditor/CodeEditorView.axaml) | 文件夹、标签、查找、状态栏 | 小于 600 时文件夹与正文切换，Esc 返回，恢复宽屏后保留侧栏宽度。状态消息单独占行。 | 已验证窄窗切换、草稿保护、迟到读取与 Git 项目复用。未知写入结果与原生验收待完成。 |
 
 ### Docker
 

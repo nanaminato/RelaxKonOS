@@ -70,7 +70,15 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         arguments.Length == 0 ? _localize(key) : string.Format(CultureInfo.CurrentCulture, _localize(key), arguments);
     [ObservableProperty] private CodeEditorDocument? _activeDocument;
     [ObservableProperty] private CodeEditorFolderNode? _selectedFolderNode;
-    [ObservableProperty] private bool _isSidebarVisible = true;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowFolderPanel))]
+    private bool _isSidebarVisible = true;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowFolderPanel))]
+    private bool _isCompactLayout;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowFolderPanel))]
+    private bool _isCompactFolderOpen;
+    public bool ShowFolderPanel => IsCompactLayout ? IsCompactFolderOpen : IsSidebarVisible;
+
+    partial void OnIsCompactLayoutChanged(bool value) => IsCompactFolderOpen = false;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEditDocument))]
     private bool _isSaving;
@@ -101,7 +109,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     public bool HasComparisonNotice => !string.IsNullOrEmpty(ActiveDocument?.ComparisonNoticeKey);
     public bool HasExternalChanges => ActiveDocument?.HasExternalChanges == true;
     public bool IsTextReadOnly => IsTextDocument && ActiveDocument?.IsReadOnly == true;
-    public string NewlineText => TextFileCodec.Newline(Text).ToUpperInvariant();
+    public string NewlineText => TextFileCodec.Newline(Text).ToUpperInvariant() switch { "NONE" => "—", var format => format };
     public event EventHandler<string>? FileSaved;
     public bool OpenFilesOnSelection { get; set; } = true;
     public IImage? PreviewImage => ActiveDocument?.ImageSource;
@@ -169,6 +177,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
 
     partial void OnActiveDocumentChanged(CodeEditorDocument? value)
     {
+        IsCompactFolderOpen = false;
         OnPropertyChanged(nameof(ShowProjectEmptyState));
         _isLoadingDocument = true;
         ShowImageSource = value?.ShowSource ?? false;
@@ -258,7 +267,11 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void ToggleSidebar() => IsSidebarVisible = !IsSidebarVisible;
+    private void ToggleSidebar()
+    {
+        if (IsCompactLayout) IsCompactFolderOpen = !IsCompactFolderOpen;
+        else IsSidebarVisible = !IsSidebarVisible;
+    }
 
     /// <summary>Publishes generated text without replacing existing buffers, including while its producing Git operation finishes.</summary>
     public void OpenGeneratedTextDocument(string title, string text)
@@ -608,6 +621,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
 
     private void ActivateDocument(CodeEditorDocument document)
     {
+        IsCompactFolderOpen = false;
         if (!ReferenceEquals(ActiveDocument, document))
         {
             ActiveDocument = document;

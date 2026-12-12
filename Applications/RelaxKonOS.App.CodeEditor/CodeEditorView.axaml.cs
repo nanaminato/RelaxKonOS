@@ -36,9 +36,11 @@ public partial class CodeEditorView : UserControl
         {
             HeaderMenu.IsVisible = e.NewSize.Width >= 600;
             CompactMenu.IsVisible = !HeaderMenu.IsVisible;
+            DockPanel.SetDock(TextMetrics, HeaderMenu.IsVisible ? Dock.Right : Dock.Bottom);
+            TextMetrics.Margin = HeaderMenu.IsVisible ? new Thickness(12, 0, 0, 0) : new Thickness(0, 4, 0, 0);
             SidebarColumn.MaxWidth = Math.Max(160, e.NewSize.Width - 320);
-            if (_viewModel?.IsSidebarVisible == true && (e.NewSize.Width < 600) != (SidebarColumn.Width.Value == 0))
-                UpdateSidebarLayout(true);
+            if (!_projectLayout && _viewModel is not null)
+                _viewModel.IsCompactLayout = e.NewSize.Width < 600;
         };
         DocumentTabs.SizeChanged += (_, _) => Dispatcher.UIThread.Post(() =>
         {
@@ -100,6 +102,14 @@ public partial class CodeEditorView : UserControl
         }
     }
 
+    private void FolderPanel_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || _viewModel?.IsCompactFolderOpen != true) return;
+        _viewModel.IsCompactFolderOpen = false;
+        FolderToggle.Focus();
+        e.Handled = true;
+    }
+
     private async void ProjectTree_KeyDown(object? sender, KeyEventArgs e)
     {
         if (_viewModel?.SelectedFolderNode is not { IsPlaceholder: false } node) return;
@@ -123,6 +133,7 @@ public partial class CodeEditorView : UserControl
     public void FocusFind()
     {
         if (_viewModel?.IsTextDocument != true) return;
+        _viewModel.IsCompactFolderOpen = false;
         _searchPanel.Open();
         Dispatcher.UIThread.Post(() =>
         {
@@ -154,7 +165,8 @@ public partial class CodeEditorView : UserControl
             SyncTextDocument();
             Editor.IsReadOnly = _viewModel.IsReadOnly || !_viewModel.IsTextDocument;
             UpdateSyntaxHighlighting(_viewModel.CurrentPath);
-            UpdateSidebarLayout(_viewModel.IsSidebarVisible);
+            _viewModel.IsCompactLayout = !_projectLayout && Bounds.Width is > 0 and < 600;
+            UpdateSidebarLayout(_viewModel);
         }
     }
 
@@ -174,8 +186,16 @@ public partial class CodeEditorView : UserControl
             case nameof(CodeEditorViewModel.CurrentPath):
                 UpdateSyntaxHighlighting(_viewModel?.CurrentPath);
                 break;
-            case nameof(CodeEditorViewModel.IsSidebarVisible) when _viewModel is not null:
-                UpdateSidebarLayout(_viewModel.IsSidebarVisible);
+            case nameof(CodeEditorViewModel.ShowFolderPanel) when _viewModel is not null:
+                UpdateSidebarLayout(_viewModel);
+                break;
+            case nameof(CodeEditorViewModel.IsCompactFolderOpen) when _viewModel?.IsCompactFolderOpen == true:
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_viewModel?.IsCompactFolderOpen != true) return;
+                    if (_viewModel.WorkspaceRoots.Count == 0) AddFolderButton.Focus();
+                    else ProjectTree.Focus();
+                }, DispatcherPriority.Loaded);
                 break;
         }
     }
@@ -226,10 +246,12 @@ public partial class CodeEditorView : UserControl
     }
 
     /// <summary>Collapsing the sidebar releases its space while retaining the user's dragged width.</summary>
-    private void UpdateSidebarLayout(bool isVisible)
+    private void UpdateSidebarLayout(CodeEditorViewModel model)
     {
         if (_projectLayout) return;
-        if (isVisible && (Bounds.Width <= 0 || Bounds.Width >= 600))
+        Grid.SetColumnSpan(FolderPanel, model.IsCompactLayout ? 3 : 1);
+        FolderSplitter.IsVisible = !model.IsCompactLayout && model.ShowFolderPanel;
+        if (FolderSplitter.IsVisible)
         {
             SidebarColumn.Width = new GridLength(_sidebarWidth, GridUnitType.Pixel);
             SidebarSplitterColumn.Width = new GridLength(SidebarSplitterWidth, GridUnitType.Pixel);
