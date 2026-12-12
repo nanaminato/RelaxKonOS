@@ -15,15 +15,16 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
 
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers), nameof(ShowEmptyImages), nameof(ShowEmptyNetworks), nameof(ShowEmptyVolumes))]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers), nameof(ShowEmptyImages), nameof(ShowEmptyNetworks), nameof(ShowEmptyVolumes), nameof(ShowEmptyStacks))]
     private bool _inventoryRefreshFailed;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers), nameof(ShowEmptyImages), nameof(ShowEmptyNetworks), nameof(ShowEmptyVolumes))]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers), nameof(ShowEmptyImages), nameof(ShowEmptyNetworks), nameof(ShowEmptyVolumes), nameof(ShowEmptyStacks))]
     private bool _inventoryLoaded;
     private bool InventoryReady => InventoryLoaded && !InventoryRefreshFailed && IsDockerAvailable && !IsLoading;
     public bool ShowEmptyContainers => InventoryReady && Containers.Count == 0;
     public bool ShowEmptyImages => InventoryReady && Images.Count == 0;
     public bool ShowEmptyNetworks => InventoryReady && Networks.Count == 0;
+    public bool ShowEmptyStacks => InventoryReady && Stacks.Count == 0;
     public bool ShowEmptyVolumes => InventoryReady && Volumes.Count == 0;
 
     public ObservableCollection<DockerContainerDto> Containers { get; } = [];
@@ -55,7 +56,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StopEngineCommand))]
     [NotifyCanExecuteChangedFor(nameof(RestartEngineCommand))]
-    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers), nameof(ShowEmptyImages), nameof(ShowEmptyNetworks), nameof(ShowEmptyVolumes))]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers), nameof(ShowEmptyImages), nameof(ShowEmptyNetworks), nameof(ShowEmptyVolumes), nameof(ShowEmptyStacks))]
     private bool _isDockerAvailable;
     [ObservableProperty] private string _engineVersion = "—";
     [ObservableProperty] private string _enginePlatform = "—";
@@ -113,7 +114,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             TimelineActivation?.OpenLogsTimeline(RelaxKonOS.Protocol.Observability.LogsTimelineSource.DockerContainer, container.Id);
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasSelectedStack))]
     private void OpenStackTimeline()
     {
         if (SelectedStack is { } stack)
@@ -172,7 +173,10 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             SelectedVolume = Volumes.FirstOrDefault(item => item.Name == volumeName);
             InventoryLoaded = true;
             InventoryRefreshFailed = false;
+            var project = SelectedStack?.Name;
+            SelectedStack = null;
             Replace(Stacks, await stacksTask);
+            SelectedStack = Stacks.FirstOrDefault(item => item.Name == project);
             Replace(AvailableNetworks, networks.Select(network => network.Name).Prepend("bridge").Distinct(StringComparer.Ordinal));
             if (!AvailableNetworks.Contains(ContainerNetwork, StringComparer.Ordinal)) ContainerNetwork = "bridge";
             OnPropertyChanged(nameof(RunningContainerCount));
@@ -306,6 +310,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         OnPropertyChanged(nameof(ShowEmptyImages));
         OnPropertyChanged(nameof(ShowEmptyNetworks));
         OnPropertyChanged(nameof(ShowEmptyVolumes));
+        OnPropertyChanged(nameof(ShowEmptyStacks));
         NotifyContainerCommands();
         NotifyStackCommands();
         DeleteImageCommand.NotifyCanExecuteChanged(); DeleteNetworkCommand.NotifyCanExecuteChanged(); DeleteVolumeCommand.NotifyCanExecuteChanged();
@@ -443,18 +448,45 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         }
     }
 
-    [RelayCommand(CanExecute = nameof(HasSelectedStack))]
+    private long _stackRead;
+    [ObservableProperty] private bool _loadingStackDetails;
+    [ObservableProperty] private bool _stackDetailsFailed;
+    public bool ShowStackDetails => SelectedStack is not null && !InventoryRefreshFailed;
+    private bool CanRefreshStack => HasSelectedStack && !LoadingStackDetails;
+
+    [RelayCommand(CanExecute = nameof(CanRefreshStack))]
     private async Task LoadStackServicesAsync()
     {
         var stack = SelectedStack;
-        if (stack is null) return;
-        await RunQuietReadAsync(text.Get("docker.stack.services"), async () =>
+        if (stack is null || InventoryRefreshFailed || !IsDockerAvailable) return;
+        var read = ++_stackRead;
+        LoadingStackDetails = true;
+        StackDetailsFailed = false;
+        LoadStackServicesCommand.NotifyCanExecuteChanged();
+        try
         {
-            Replace(StackServices, await resources.ListStackServicesAsync(stack.Name));
-            Replace(StackOperations, (await resources.ListStackOperationsAsync(stack.Name)).Select(operation => new StackOperationRow(operation, OperationTextFor(operation.Kind), StateText(operation.State))));
-            StatusText = text.Ref("docker.stack.services_loaded", stack.Name, StackServices.Count);
-            return true;
-        });
+            var services = await resources.ListStackServicesAsync(stack.Name);
+            if (read != _stackRead) return;
+            var operations = await resources.ListStackOperationsAsync(stack.Name);
+            if (read != _stackRead) return;
+            Replace(StackServices, services);
+            Replace(StackOperations, operations.Select(operation =>
+                new StackOperationRow(operation, OperationTextFor(operation.Kind), StateText(operation.State))));
+        }
+        catch (Exception exception)
+        {
+            if (read != _stackRead) return;
+            StackDetailsFailed = true;
+            StatusText = text.Ref("docker.action.failed", text.Get("docker.stack.services"), exception.Message);
+        }
+        finally
+        {
+            if (read == _stackRead)
+            {
+                LoadingStackDetails = false;
+                LoadStackServicesCommand.NotifyCanExecuteChanged();
+            }
+        }
     }
 
     [RelayCommand(CanExecute = nameof(HasSelectedStack))] private Task StartStackAsync() => ApplySelectedStackActionAsync("start");
@@ -477,6 +509,11 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         await RunQuietReadAsync(text.Get("docker.stack.edit"), async () =>
         {
             definition = await resources.GetStackDefinitionAsync(stack.Name);
+            if (SelectedStack?.Name != stack.Name)
+            {
+                definition = null;
+                return true;
+            }
             if (definition is null) return false;
             StatusText = text.Ref("docker.stack.source_loaded", stack.Name);
             return true;
@@ -494,16 +531,21 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             await OpenFileBrowserAtPathAsync(path);
     }
 
-    private bool HasSelectedStack => SelectedStack is not null && !IsLoading;
+    private bool HasSelectedStack => ShowStackDetails && !IsLoading;
     private bool CanDeleteStack => HasSelectedStack;
     partial void OnSelectedStackChanged(DockerStackDto? value)
     {
+        ++_stackRead;
+        LoadingStackDetails = StackDetailsFailed = false;
         Replace(StackServices, []);
+        Replace(StackOperations, []);
         NotifyStackCommands();
         if (value is not null) _ = LoadStackServicesAsync();
     }
     private void NotifyStackCommands()
     {
+        OpenStackTimelineCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(ShowStackDetails));
         LoadStackServicesCommand.NotifyCanExecuteChanged();
         StartStackCommand.NotifyCanExecuteChanged(); StopStackCommand.NotifyCanExecuteChanged(); RestartStackCommand.NotifyCanExecuteChanged();
         EditStackCommand.NotifyCanExecuteChanged(); OpenSelectedStackSourceCommand.NotifyCanExecuteChanged();

@@ -4,25 +4,25 @@
              xmlns:dockerApp="clr-namespace:RelaxKonOS.App.Docker"
              x:Class="RelaxKonOS.App.Docker.Views.DockerStacksView"
              x:DataType="dockerApp:DockerManagerViewModel" x:Name="ResourcePage" Classes="builtin-app">
-    <Border Padding="20" Classes="app-panel">
-        <Grid RowDefinitions="Auto,Auto,Auto,210,Auto,Auto,180,Auto,150" RowSpacing="12">
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-                <TextBlock Text="{loc:Loc docker.orchestration}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                <Button Grid.Column="1" Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" />
-                <Button Grid.Column="2" Classes="primary" Content="{loc:Loc docker.stack.deploy}" Click="DeployStack_Click" />
+    <Border Padding="12" Classes="app-panel">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="4">
+                <TextBlock Text="{loc:Loc docker.stack.projects}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                <StackPanel x:Name="Actions" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button IsEnabled="{Binding !IsLoading}" Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" />
+                    <Button IsEnabled="{Binding !IsLoading}" Classes="primary" Content="{loc:Loc docker.stack.deploy}" Click="DeployStack_Click" />
+                </StackPanel>
             </Grid>
-            <TextBlock Grid.Row="1" Text="{loc:Loc docker.orchestration_hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-            <TextBlock Grid.Row="2" Text="{loc:Loc docker.stack.projects}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
-            <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                <DataGrid HorizontalAlignment="Left" ItemsSource="{Binding Stacks}" SelectedItem="{Binding SelectedStack, Mode=TwoWay}"
-                          AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="True" CanUserReorderColumns="False" SelectionMode="Single" HorizontalScrollBarVisibility="Disabled" MinWidth="980" Classes="resource-table">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.name}" Binding="{ReflectionBinding Name}" Width="200" />
-                        <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.status}" Binding="{ReflectionBinding Status}" Width="250" />
-                        <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.config_files}" Binding="{ReflectionBinding ConfigFiles}" Width="500" />
-                    </DataGrid.Columns>
-                </DataGrid>
-            </ScrollViewer>
+            <TextBlock Grid.Row="1" Text="{loc:Loc docker.inventory.refresh_failed}" IsVisible="{Binding InventoryRefreshFailed}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+            <TextBlock Grid.Row="2" Text="{loc:Loc docker.stacks.empty}" IsVisible="{Binding ShowEmptyStacks}" HorizontalAlignment="Center" />
+            <DataGrid x:Name="ProjectTable" Grid.Row="3" IsVisible="{Binding !ShowEmptyStacks}" Height="210" HorizontalAlignment="Stretch" ItemsSource="{Binding Stacks}" SelectedItem="{Binding SelectedStack, Mode=TwoWay}"
+                      AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="True" CanUserReorderColumns="False" SelectionMode="Single" HorizontalScrollBarVisibility="Auto" Classes="resource-table">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.name}" Binding="{ReflectionBinding Name}" Width="200" />
+                    <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.status}" Binding="{ReflectionBinding Status}" Width="250" />
+                    <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.config_files}" Binding="{ReflectionBinding ConfigFiles}" Width="500" />
+                </DataGrid.Columns>
+            </DataGrid>
             <WrapPanel Grid.Row="4" ItemHeight="34" HorizontalAlignment="Left">
                 <Button Content="{loc:Loc docker.action.start}" Command="{Binding StartStackCommand}" Margin="0,0,8,0" />
                 <Button Content="{loc:Loc docker.action.stop}" Command="{Binding StopStackCommand}" Margin="0,0,8,0" />
@@ -33,32 +33,32 @@
                 <Button Content="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.stack.refresh_services}" Command="{Binding LoadStackServicesCommand}" />
                 <Button Content="{loc:Loc common.delete}" Command="{Binding DeleteStackCommand}" Foreground="{DynamicResource DangerBrush}" />
             </WrapPanel>
-            <TextBlock Grid.Row="5" Text="{loc:Loc docker.stack.services}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
-            <ScrollViewer Grid.Row="6" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                <DataGrid HorizontalAlignment="Left" ItemsSource="{Binding StackServices}" AutoGenerateColumns="False" IsReadOnly="True"
-                          CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Disabled" MinWidth="1100" Classes="resource-table">
+            <StackPanel Grid.Row="5" IsVisible="{Binding ShowStackDetails}" Spacing="8">
+                <ProgressBar IsIndeterminate="True" IsVisible="{Binding LoadingStackDetails}" />
+                <TextBlock Text="{loc:Loc docker.stack.details_failed}" IsVisible="{Binding StackDetailsFailed}" TextWrapping="Wrap" />
+                <TextBlock Text="{loc:Loc docker.stack.services}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <DataGrid x:Name="ServicesTable" Height="180" HorizontalAlignment="Stretch" ItemsSource="{Binding StackServices}" AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Auto" Classes="resource-table">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="{loc:Loc docker.table.service}" Binding="{ReflectionBinding Service}" Width="170" />
+                        <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.service}" Binding="{ReflectionBinding Service}" Width="170" />
                         <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.container}" Binding="{ReflectionBinding Container}" Width="230" />
                         <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.image}" Binding="{ReflectionBinding Image}" Width="240" />
                         <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.state}" Binding="{ReflectionBinding State}" Width="130" />
                         <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.status}" Binding="{ReflectionBinding Status}" Width="300" />
                     </DataGrid.Columns>
                 </DataGrid>
-            </ScrollViewer>
             <!-- The durable ledger, not a live event: an operation started from a phone is readable here too. -->
-            <TextBlock Grid.Row="7" Text="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.stack.operations}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
-            <ScrollViewer Grid.Row="8" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                <DataGrid HorizontalAlignment="Left" ItemsSource="{Binding StackOperations}" AutoGenerateColumns="False" IsReadOnly="True"
-                          CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Disabled" MinWidth="900" Classes="resource-table">
+                <TextBlock Text="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.stack.operations}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <DataGrid x:Name="OperationsTable" Height="150" HorizontalAlignment="Stretch" ItemsSource="{Binding StackOperations}" AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Auto" Classes="resource-table">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="{loc:Loc docker.table.operation}" Binding="{ReflectionBinding Operation}" Width="180" />
+                        <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.operation}" Binding="{ReflectionBinding Operation}" Width="180" />
                         <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.state}" Binding="{ReflectionBinding Result}" Width="200" />
                         <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.problem}" Binding="{ReflectionBinding Problem}" Width="360" />
                         <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.created}" Binding="{ReflectionBinding Created}" Width="180" />
                     </DataGrid.Columns>
                 </DataGrid>
-            </ScrollViewer>
+            </StackPanel>
         </Grid>
     </Border>
 </UserControl>

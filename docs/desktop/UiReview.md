@@ -569,7 +569,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-030 [拉取镜像](../../Applications/RelaxKonOS.App.Docker/Views/DockerResourceDialogView.axaml) | 输入、提交、取消 | 镜像示例只出现在输入框，拉取期间显示进度 | 已验中英日 320 × 220 窗口按钮边界、空输入、重复提交、忙碌关闭、拒绝与重试。远程执行待验收。 |
 | UI-031 [DockerResourceDetailsDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerResourceDetailsDialogView.axaml) | 只读详情、复制全部、关闭 | 网络与卷详情保留可选文本，选中目标改变后忽略迟到结果 | 已检查三语、320/720 布局、复制失败与关闭。系统剪贴板写入和远程读取待验收。 |
 | UI-032 [DockerStackDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerStackDialogView.axaml) | ScrollViewer；TextBox；入口：ValidateStackCommand、Deploy_Click、Cancel_Click | 草稿保护与提交回执已修复；继续核实未知结果/身份/真实业务 | 首批已实现，受控回归通过，完整验收待完成 |
-| UI-033 [DockerStacksView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerStacksView.axaml) | DataGrid；ScrollViewer；入口：RefreshCommand、DeployStack_Click、StartStackCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
+| UI-033 [DockerStacksView](../../Applications/RelaxKonOS.App.Docker/Views/DockerStacksView.axaml) | 项目、服务、操作历史 | 选中项目后显示服务与历史，切换时清空旧数据，读取失败可重试。表格独立横向滚动。 | 已验三语页面挂载与列标题、320/720 工具栏、迟到历史、失败重试。远程项目操作待验收。 |
 | UI-034 [DockerUnavailableDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerUnavailableDialogView.axaml) | 入口：Refresh_Click、Confirm_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-035 [创建卷](../../Applications/RelaxKonOS.App.Docker/Views/DockerResourceDialogView.axaml) | 输入、提交、取消 | 单一可用驱动只读显示 | 已验中英日 320 × 220 窗口按钮边界、空输入、重复提交、忙碌关闭、拒绝与重试。远程执行待验收。 |
 | UI-036 [DockerVolumesView](../../Applications/RelaxKonOS.App.Docker/Views/DockerVolumesView.axaml) | 刷新、资源操作、空状态 | 按名称恢复选择，Enter 打开卷详情 | 已验证三语 320/720 工具栏、刷新与失败锁定、目标消失。原生长列和远程操作待验收。 |

@@ -208,7 +208,8 @@ internal static class ModalCancellationChecks
         vm.Networks.Add(new("net-id", "net", "bridge", "local"));
         vm.Volumes.Add(new("vol", "local", "/data"));
         foreach (var page in new UserControl[] { new DockerImagesView(() => Task.CompletedTask),
-            new DockerNetworksView(() => Task.CompletedTask), new DockerVolumesView(() => Task.CompletedTask) })
+            new DockerNetworksView(() => Task.CompletedTask), new DockerVolumesView(() => Task.CompletedTask),
+            new DockerStacksView(() => Task.CompletedTask) })
         {
             page.DataContext = vm;
             page.Height = 360;
@@ -222,7 +223,19 @@ internal static class ModalCancellationChecks
                 Check(Grid.GetRow(actions) == (width == 320 ? 1 : 0) && position.X >= 0 && actions.Bounds.Width > 0 &&
                     position.X + actions.Bounds.Width <= width, $"Resource toolbar must fit at {width}.");
             }
-            if (page is not DockerImagesView)
+            if (page is DockerStacksView)
+            {
+                vm.Stacks.Add(new("project", "running", "", ""));
+                page.FindControl<DataGrid>("ProjectTable")!.SelectedIndex = 0;
+                Dispatcher.UIThread.RunJobs();
+                var services = page.FindControl<DataGrid>("ServicesTable")!;
+                var operations = page.FindControl<DataGrid>("OperationsTable")!;
+                Check(services.IsEffectivelyVisible && operations.IsEffectivelyVisible &&
+                    Equals(services.Columns[0].Header, vm.Labels.Get("docker.table.service")) &&
+                    Equals(operations.Columns[0].Header, vm.Labels.Get("docker.table.operation")),
+                    $"Selected project exposes localized columns: {services.Columns[0].Header}, {operations.Columns[0].Header}.");
+            }
+            if (page is DockerNetworksView or DockerVolumesView)
             {
                 var network = page is DockerNetworksView;
                 var table = page.FindControl<DataGrid>(network ? "NetworkTable" : "VolumeTable")!;

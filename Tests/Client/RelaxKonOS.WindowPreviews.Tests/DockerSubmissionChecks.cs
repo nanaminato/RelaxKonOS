@@ -94,6 +94,27 @@ internal static class DockerSubmissionChecks
         Check(actions.SelectedImage is null && !actions.ShowEmptyImages && actions.SelectedNetwork is null &&
             actions.ShowEmptyNetworks && actions.SelectedVolume is null && actions.ShowEmptyVolumes,
             "Removing one tag never selects another tag of the same image. Empty lists clear stale targets.");
+        var pendingHistory = new TaskCompletionSource<IReadOnlyList<DockerStackOperationDto>>();
+        stub.History = name => name == "old" ? pendingHistory.Task : Task.FromResult<IReadOnlyList<DockerStackOperationDto>>(
+            [new(Guid.NewGuid(), name, DockerStackOperationKind.Deploy, DockerStackOperationState.Succeeded,
+                default, null, null, "test", DateTimeOffset.UtcNow, null, DateTimeOffset.UtcNow, false, [])]);
+        actions.SelectedStack = new("old", "running", "", "");
+        Check(actions.LoadingStackDetails && actions.StackServices.Count == 0 && !actions.IsLoading,
+            "A pending history read must not publish partial services or block other project selections.");
+        actions.SelectedStack = new("current", "running", "", "");
+        pendingHistory.SetResult([]);
+        Check(!actions.LoadingStackDetails && actions.StackServices.Single().Service == "current" &&
+            actions.StackOperations.Count == 1, "Late history must not replace the new project's services or operations.");
+        stub.History = _ => Task.FromException<IReadOnlyList<DockerStackOperationDto>>(new IOException("offline"));
+        actions.SelectedStack = new("broken", "running", "", "");
+        Check(actions.StackServices.Count == 0 && actions.StackOperations.Count == 0 && actions.StackDetailsFailed &&
+            actions.LoadStackServicesCommand.CanExecute(null), "Failed project reads clear previous data and allow retry.");
+        stub.History = _ => Task.FromResult<IReadOnlyList<DockerStackOperationDto>>([]);
+        actions.LoadStackServicesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!actions.StackDetailsFailed && actions.StackServices.Single().Service == "broken", "Retry updates the current project.");
+        actions.SelectedStack = null;
+        Check(!actions.ShowStackDetails && actions.StackServices.Count == 0 && actions.StackOperations.Count == 0,
+            "Clearing the project hides and clears both tables.");
         Console.WriteLine("Docker submission, deletion target, selection and refresh checks passed.");
     }
 
@@ -116,6 +137,8 @@ public class DockerSubmissionStub : DispatchProxy
     public IReadOnlyList<DockerImageDto> Images = [];
     public IReadOnlyList<DockerNetworkDto> Networks = [];
     public IReadOnlyList<DockerVolumeDto> Volumes = [];
+    public Func<string, Task<IReadOnlyList<DockerStackOperationDto>>> History =
+        _ => Task.FromResult<IReadOnlyList<DockerStackOperationDto>>([]);
     public bool FailInventory;
     public TaskCompletionSource<DockerContainerLogsDto?> Logs = new();
     public TaskCompletionSource<DockerContainerStatsDto?> Stats = new();
@@ -131,6 +154,9 @@ public class DockerSubmissionStub : DispatchProxy
             ActionRequests++;
             throw new InvalidOperationException("Unexpected Docker action.");
         }
+        if (method.Name == "ListStackServicesAsync")
+            return Task.FromResult<IReadOnlyList<DockerStackServiceDto>>([new((string)args![0]!, "app", "image", "running", "ok")]);
+        if (method.Name == "ListStackOperationsAsync") return History((string)args![0]!);
         if (method.Name == "ListImagesAsync") return Task.FromResult(Images);
         if (method.Name == "ListNetworksAsync") return Task.FromResult(Networks);
         if (method.Name == "ListVolumesAsync") return Task.FromResult(Volumes);
