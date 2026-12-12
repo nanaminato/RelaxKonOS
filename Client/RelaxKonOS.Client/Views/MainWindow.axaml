@@ -280,7 +280,7 @@
                 ZIndex="30"
                 Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="{DynamicResource ControlBorderThickness}" CornerRadius="{DynamicResource OverlayCornerRadius}"
                 BoxShadow="{DynamicResource ElevationShadow}" Padding="20">
-            <Grid RowDefinitions="Auto,*" RowSpacing="12">
+            <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
                 <Grid ColumnDefinitions="*,Auto">
                     <TextBlock Text="{loc:Loc shell.connection.info}" FontWeight="SemiBold" FontSize="16"
                                VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -294,15 +294,34 @@
                     </Button>
                 </Grid>
                 <ScrollViewer x:Name="ConnectionInfoScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-                    <Grid ColumnDefinitions="90,*" RowDefinitions="Auto,Auto,Auto">
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="{loc:Loc shell.connection.server}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        <SelectableTextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ConnectionServer}" TextWrapping="Wrap" />
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="{loc:Loc shell.connection.user}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,7,0,0" />
-                        <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ConnectionUser}" TextWrapping="Wrap" Margin="0,7,0,0" />
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="{loc:Loc shell.connection.workspace}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,7,0,0" />
-                        <SelectableTextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ConnectionWorkspace}" TextWrapping="Wrap" Margin="0,7,0,0" />
+                    <Grid ColumnDefinitions="90,*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+                        <TextBlock Grid.Row="0" Text="{loc:Loc shell.connection.server}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <SelectableTextBlock x:Name="ConnectionServerValue" Grid.Row="0" Grid.Column="1" Text="{Binding ConnectionServer}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <Button x:Name="CopyConnectionServer" Grid.Row="0" Grid.Column="2" Width="32" Height="32" Padding="0" Background="Transparent"
+                                Tag="{Binding Text, ElementName=ConnectionServerValue}" Click="CopyConnectionValue"
+                                AutomationProperties.Name="{loc:Loc shell.connection.copy_server}" ToolTip.Tip="{loc:Loc shell.connection.copy_server}">
+                            <Path Data="M9 8 H20 V21 H9 Z M15 4 H4 V17" Width="16" Height="16" Stretch="Uniform" StrokeThickness="1.2"
+                                  Stroke="{Binding $parent[Button].Foreground}" StrokeLineCap="Round" StrokeJoin="Round" />
+                        </Button>
+                        <TextBlock Grid.Row="1" Text="{loc:Loc shell.connection.user}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <SelectableTextBlock x:Name="ConnectionUserValue" Grid.Row="1" Grid.Column="1" Text="{Binding ConnectionUser}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <Button x:Name="CopyConnectionUser" Grid.Row="1" Grid.Column="2" Width="32" Height="32" Padding="0" Background="Transparent"
+                                Tag="{Binding Text, ElementName=ConnectionUserValue}" Click="CopyConnectionValue"
+                                AutomationProperties.Name="{loc:Loc shell.connection.copy_user}" ToolTip.Tip="{loc:Loc shell.connection.copy_user}">
+                            <Path Data="M9 8 H20 V21 H9 Z M15 4 H4 V17" Width="16" Height="16" Stretch="Uniform" StrokeThickness="1.2"
+                                  Stroke="{Binding $parent[Button].Foreground}" StrokeLineCap="Round" StrokeJoin="Round" />
+                        </Button>
+                        <TextBlock Grid.Row="2" Text="{loc:Loc shell.connection.workspace}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <SelectableTextBlock x:Name="ConnectionWorkspaceValue" Grid.Row="2" Grid.Column="1" Text="{Binding ConnectionWorkspace}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <Button x:Name="CopyConnectionWorkspace" Grid.Row="2" Grid.Column="2" Width="32" Height="32" Padding="0" Background="Transparent"
+                                Tag="{Binding Text, ElementName=ConnectionWorkspaceValue}" Click="CopyConnectionValue"
+                                AutomationProperties.Name="{loc:Loc shell.connection.copy_workspace}" ToolTip.Tip="{loc:Loc shell.connection.copy_workspace}">
+                            <Path Data="M9 8 H20 V21 H9 Z M15 4 H4 V17" Width="16" Height="16" Stretch="Uniform" StrokeThickness="1.2"
+                                  Stroke="{Binding $parent[Button].Foreground}" StrokeLineCap="Round" StrokeJoin="Round" />
+                        </Button>
                     </Grid>
                 </ScrollViewer>
+                <TextBlock x:Name="ConnectionCopyStatus" Grid.Row="2" IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
             </Grid>
         </Border>
 

@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -315,6 +316,19 @@ internal static class HostTitleBarChecks
             Click(infoButton);
             Check(infoClose.IsFocused && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(infoClose)),
                 "Connection details focus their named close action.");
+            var copyStatus = Control<TextBlock>(window, "ConnectionCopyStatus");
+            foreach (var field in new[] { "Server", "User", "Workspace" })
+            {
+                var value = field + "-長い名前-" + new string('x', 95);
+                Control<SelectableTextBlock>(window, "Connection" + field + "Value").SetCurrentValue(TextBlock.TextProperty, value);
+                Pump();
+                var copy = Control<Button>(window, "CopyConnection" + field);
+                Check(copy.Focus(NavigationMethod.Tab) && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(copy)),
+                    "Copy action must be named and keyboard accessible.");
+                Click(copy);
+                Check(window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == value &&
+                    copyStatus.IsVisible && copy.IsFocused, "Copy must preserve the complete field and keyboard focus.");
+            }
             HideBar();
             Check(info.IsVisible && bar.IsVisible, "The hide timer preserves an open connection detail panel.");
             Escape();
@@ -338,6 +352,7 @@ internal static class HostTitleBarChecks
             void CheckPanelAnchor()
             {
                 Click(infoButton);
+                Check(!copyStatus.IsVisible, "Reopening details clears earlier copy feedback.");
                 var panelStart = info.TranslatePoint(default, window)!.Value.X;
                 var barStart = bar.TranslatePoint(default, window)!.Value.X;
                 Check(Math.Abs(panelStart - barStart) <= 1 && panelStart >= 0 &&

@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Automation;
 using Avalonia.VisualTree;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -239,9 +240,37 @@ public partial class MainWindow : Window
             return;
         }
         _hideBarTimer.Stop();
+        ++_copyVersion;
+        ConnectionCopyStatus.IsVisible = false;
         ConnectionInfoScroll.Offset = default;
         ConnectionInfo.IsVisible = true;
         CloseConnectionInfo.Focus(NavigationMethod.Tab);
+    }
+
+    private int _copyVersion;
+
+    private async void CopyConnectionValue(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string value } || string.IsNullOrWhiteSpace(value)) return;
+        var version = ++_copyVersion;
+        var copied = false;
+        try
+        {
+            if (Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(value);
+                copied = true;
+            }
+        }
+        catch (Exception)
+        {
+            // Clipboard access can fail while another application owns the clipboard.
+        }
+        if (version != _copyVersion || !ConnectionInfo.IsVisible) return;
+        ConnectionCopyStatus.Text = copied
+            ? _localization.Get("shell.connection.copied", "Copied")
+            : _localization.Get("shell.connection.copy_failed", "Couldn’t copy. Select the text and try again.");
+        ConnectionCopyStatus.IsVisible = true;
     }
 
     private void CloseConnectionDetails()
