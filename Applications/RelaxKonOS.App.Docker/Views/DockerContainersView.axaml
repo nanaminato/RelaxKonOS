@@ -32,7 +32,7 @@
                             <MenuItem Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.action.unpause}" Command="{Binding UnpauseContainerCommand}" />
                             <MenuItem Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.container.edit}" Command="{Binding EditContainerCommand}" />
                             <MenuItem Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.container.logs}" Command="{Binding LoadContainerLogsCommand}" />
-                            <MenuItem Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=common.logs_timeline}" Command="{Binding OpenContainerTimelineCommand}" />
+                            <MenuItem Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.logs_timeline}" Command="{Binding OpenContainerTimelineCommand}" />
                             <MenuItem Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.container.stats}" Command="{Binding LoadContainerStatsCommand}" />
                         </MenuFlyout>
                     </Button.Flyout>

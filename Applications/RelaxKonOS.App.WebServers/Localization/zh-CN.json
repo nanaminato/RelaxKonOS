@@ -1,7 +1,7 @@
 {
   "Culture": "zh-CN",
   "Strings": {
-    "common.logs_timeline": "日志时间线",
+    "web_servers.logs_timeline": "日志时间线",
     "webservers.discard_title": "放弃修改？",
     "webservers.discard_message": "放弃未保存的修改并关闭编辑器？",
     "webservers.discard": "放弃修改",

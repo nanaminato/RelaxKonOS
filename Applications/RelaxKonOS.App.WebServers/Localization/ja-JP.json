@@ -1,7 +1,7 @@
 {
   "Culture": "ja-JP",
   "Strings": {
-    "common.logs_timeline": "ログタイムライン",
+    "web_servers.logs_timeline": "ログタイムライン",
     "webservers.discard_title": "変更を破棄しますか？",
     "webservers.discard_message": "未保存の変更を破棄してエディターを閉じますか？",
     "webservers.discard": "破棄",

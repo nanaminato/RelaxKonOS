@@ -146,7 +146,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         DockPanel.SetDock(status, Dock.Top); root.Children.Add(status);
         if (openTimeline is not null)
         {
-            var timeline = new Button { Content = localize("common.logs_timeline"), Margin = new Avalonia.Thickness(0, 0, 0, 8) };
+            var timeline = new Button { Content = localize("process_guardian.logs_timeline"), Margin = new Avalonia.Thickness(0, 0, 0, 8) };
             timeline.Click += (_, _) => openTimeline();
             DockPanel.SetDock(timeline, Dock.Top);
             root.Children.Add(timeline);

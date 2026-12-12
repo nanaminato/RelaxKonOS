@@ -1,7 +1,7 @@
 {
   "Culture": "en-US",
   "Strings": {
-    "common.logs_timeline": "Logs timeline",
+    "application_deployments.logs_timeline": "Logs timeline",
     "application_deployments.catalog.upgrade": "Upgrade catalog release",
     "application_deployments.catalog.review_upgrade": "Review upgrade",
     "application_deployments.catalog.confirm_upgrade": "Confirm upgrade",

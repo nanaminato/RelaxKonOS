@@ -1,7 +1,7 @@
 {
   "Culture": "en-US",
   "Strings": {
-    "common.logs_timeline": "Logs timeline",
+    "web_servers.logs_timeline": "Logs timeline",
     "webservers.discard_title": "Discard changes?",
     "webservers.discard_message": "Discard unsaved changes and close this editor?",
     "webservers.discard": "Discard",

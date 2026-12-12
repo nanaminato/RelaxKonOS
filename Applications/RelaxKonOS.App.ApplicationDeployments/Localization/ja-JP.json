@@ -1,7 +1,7 @@
 {
   "Culture": "ja-JP",
   "Strings": {
-    "common.logs_timeline": "ログタイムライン",
+    "application_deployments.logs_timeline": "ログタイムライン",
     "application_deployments.catalog.upgrade": "カタログリリースをアップグレード",
     "application_deployments.catalog.review_upgrade": "アップグレードを確認",
     "application_deployments.catalog.confirm_upgrade": "アップグレードを実行",
