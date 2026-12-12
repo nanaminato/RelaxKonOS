@@ -5,7 +5,12 @@ using RelaxKonOS.App.PortForwarding;
 using RelaxKonOS.App.PortForwarding.Views;
 using RelaxKonOS.Client.Apps.Explorer.Dialogs;
 using RelaxKonOS.WindowManager;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
+using RelaxKonOS.Client.Services;
 using Avalonia.Threading;
 
 internal static class PortForwardSubmissionChecks
@@ -25,8 +30,18 @@ internal static class PortForwardSubmissionChecks
         catch (OperationCanceledException) { }
     }
 
-    public static void Run()
+    public static void Run(ShellSettings settings, ISystemLanguage language)
     {
+        var previous = settings.Language;
+        try
+        {
+            foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                settings.Language = culture;
+                CheckConnection(language);
+            }
+        }
+        finally { settings.Language = previous; }
         var temporary = Path.Combine(Path.GetTempPath(), "RelaxKonOS-forward-settings-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temporary);
         var blocker = Path.Combine(temporary, "blocker");
@@ -180,6 +195,71 @@ internal static class PortForwardSubmissionChecks
         probe.GetAwaiter().GetResult();
         if (probeVm.StatusText != beforeProbeStatus) throw new Exception("Closed probe changed the disposed window's status.");
     }
+    private static void CheckConnection(ISystemLanguage language)
+    {
+        var service = DispatchProxy.Create<IPortForwardingService, PendingForwardService>();
+        var fake = (PendingForwardService)service;
+        using var model = new PortForwardingViewModel(service, key => PortForwardingLocalization.Resolve(language, key, key));
+        var view = new PortForwardingConnectionView { DataContext = model };
+        var window = new Window { Content = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled }, Width = 280, Height = 540 };
+        void Layout()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+        }
+        void Enter()
+        {
+            window.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
+            window.KeyRelease(Key.Enter, default, PhysicalKey.Enter, null);
+            Layout();
+        }
+        try
+        {
+            window.Show();
+            Layout();
+            var host = view.FindControl<TextBox>("HostInput")!;
+            var port = view.FindControl<TextBox>("PortInput")!;
+            var grid = view.FindControl<Grid>("UserPortGrid")!;
+            var save = view.FindControl<Button>("SaveButton")!;
+            if (!host.IsFocused || save.IsEffectivelyEnabled || grid.ColumnDefinitions.Count != 1 || host.Bounds.Width < 180)
+                throw new Exception($"Narrow SSH page: focus={host.IsFocused}, save={save.IsEffectivelyEnabled}, columns={grid.ColumnDefinitions.Count}, host={host.Bounds}.");
+            host.Text = "  example.test  ";
+            model.SshPassword = "temporary";
+            port.Text = "65536";
+            Enter();
+            if (!port.IsFocused || !view.FindControl<TextBlock>("PortError")!.IsVisible ||
+                save.IsEffectivelyEnabled || fake.Saves != 0 || model.SshPassword.Length != 0)
+                throw new Exception("Invalid SSH ports must not save or carry a password to another target.");
+            port.Text = "65535";
+            model.SshPassword = "temporary";
+            Enter();
+            if (fake.Saves != 1 || model.HasConnectionChanges || model.SshHost != "example.test" ||
+                model.SshPassword != "temporary" || save.IsEffectivelyEnabled)
+                throw new Exception("Enter must save and normalize the connection without consuming the password.");
+            model.SshUser = "other";
+            if (model.SshPassword.Length != 0) throw new Exception("Changing the account must release the temporary password.");
+            port.Text = "0";
+            model.ResetConnectionCommand.Execute(null);
+            if (port.Text != "65535" || model.SshUser != "" || model.HasConnectionChanges || fake.Saves != 1)
+                throw new Exception("Undo must restore the last successful save without writing.");
+            var output = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "port-forwarding");
+            Directory.CreateDirectory(output);
+            foreach (var width in new[] { 280, 720 })
+            {
+                window.Width = width;
+                Layout();
+                if (grid.ColumnDefinitions.Count != (width == 280 ? 1 : 2) || save.Content?.ToString()?.StartsWith("port_forwarding.") != false)
+                    throw new Exception("The connection page must adapt its columns and resolve action labels.");
+                using var bitmap = new RenderTargetBitmap(new PixelSize(width, 540));
+                bitmap.Render(window);
+                bitmap.Save(Path.Combine(output, $"connection-{language.CurrentLanguage}-{width}.png"), PngBitmapEncoderOptions.Default);
+            }
+            Console.WriteLine($"PASS: {language.CurrentLanguage} SSH connection layout, focus, validation, save, undo and password scope.");
+        }
+        finally { window.Close(); }
+    }
+
     private static void Pump(Func<bool> done)
     {
         if (!SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return done(); }, 2000)) throw new Exception("Forward modal transition timed out.");

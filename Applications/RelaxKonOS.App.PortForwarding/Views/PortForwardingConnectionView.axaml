@@ -4,29 +4,44 @@
              xmlns:vm="clr-namespace:RelaxKonOS.App.PortForwarding"
              x:Class="RelaxKonOS.App.PortForwarding.Views.PortForwardingConnectionView"
              x:DataType="vm:PortForwardingViewModel" Classes="builtin-app">
-    <StackPanel Spacing="18" MaxWidth="720" IsEnabled="{Binding !IsBusy}">
-        <StackPanel Spacing="3">
-            <TextBlock Text="{loc:Loc port_forwarding.ssh_connection}" FontSize="20" FontWeight="SemiBold" />
-            <TextBlock Text="{loc:Loc port_forwarding.ssh_note}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-        </StackPanel>
-
-        <Border Classes="card">
+    <StackPanel Spacing="14" MaxWidth="720" IsEnabled="{Binding !IsBusy}">
+        <TextBlock Text="{loc:Loc port_forwarding.ssh_connection}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <Border Classes="app-panel" Padding="14">
             <StackPanel Spacing="12">
-                <TextBlock Text="{loc:Loc port_forwarding.connection_details}" FontWeight="SemiBold" />
-                <Grid ColumnDefinitions="*,*,100" ColumnSpacing="8">
-                    <TextBox Text="{Binding SshHost, Mode=TwoWay}" PlaceholderText="{loc:Loc port_forwarding.ssh_host}" />
-                    <TextBox Grid.Column="1" Text="{Binding SshUser, Mode=TwoWay}" PlaceholderText="{loc:Loc port_forwarding.ssh_user}" />
-                    <TextBox Grid.Column="2" Text="{Binding SshPortText, Mode=TwoWay}" PlaceholderText="22" />
+                <TextBlock Text="{loc:Loc port_forwarding.ssh_note}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{loc:Loc port_forwarding.ssh_host}" />
+                    <TextBox x:Name="HostInput" Text="{Binding SshHost, Mode=TwoWay}"
+                             AutomationProperties.Name="{loc:Loc port_forwarding.ssh_host}" />
+                </StackPanel>
+                <Grid x:Name="UserPortGrid" ColumnDefinitions="*,110" ColumnSpacing="12" RowSpacing="10">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{loc:Loc port_forwarding.ssh_user}" />
+                        <TextBox x:Name="UserInput" Text="{Binding SshUser, Mode=TwoWay}"
+                                 AutomationProperties.Name="{loc:Loc port_forwarding.ssh_user}" />
+                    </StackPanel>
+                    <StackPanel x:Name="PortField" Grid.Column="1" Spacing="4">
+                        <TextBlock Text="{loc:Loc port_forwarding.ssh_port}" />
+                        <TextBox x:Name="PortInput" Text="{Binding SshPortText, Mode=TwoWay}"
+                                 AutomationProperties.Name="{loc:Loc port_forwarding.ssh_port}" />
+                    </StackPanel>
                 </Grid>
-                <Button Content="{loc:Loc port_forwarding.save_ssh}" Command="{Binding SaveConnectionSettingsCommand}" HorizontalAlignment="Right" />
+                <TextBlock x:Name="PortError" Classes="error" TextWrapping="Wrap" IsVisible="{Binding HasInvalidSshPort}"
+                           Text="{loc:Loc port_forwarding.error.ssh_port_invalid}" />
+                <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
+                    <Button x:Name="SaveButton" Classes="primary" Content="{loc:Loc port_forwarding.save_ssh}"
+                            Command="{Binding SaveConnectionSettingsCommand}" />
+                    <Button Content="{loc:Loc port_forwarding.reset_ssh}" Command="{Binding ResetConnectionCommand}" />
+                </WrapPanel>
             </StackPanel>
         </Border>
-
-        <Border Classes="card">
-            <StackPanel Spacing="10">
-                <TextBlock Text="{loc:Loc port_forwarding.password_authentication}" FontWeight="SemiBold" />
-                <TextBlock Text="{loc:Loc port_forwarding.password_note}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-                <TextBox Text="{Binding SshPassword, Mode=TwoWay}" PasswordChar="●" PlaceholderText="{loc:Loc port_forwarding.password}" />
+        <Border Classes="app-panel" Padding="14">
+            <StackPanel Spacing="8">
+                <TextBlock Text="{loc:Loc port_forwarding.password}" FontWeight="SemiBold" />
+                <TextBox x:Name="PasswordInput" Text="{Binding SshPassword, Mode=TwoWay}" PasswordChar="●"
+                         AutomationProperties.Name="{loc:Loc port_forwarding.password}" />
+                <TextBlock Text="{loc:Loc port_forwarding.password_note}" FontSize="12"
+                           Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
             </StackPanel>
         </Border>
     </StackPanel>

@@ -638,7 +638,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-071 [PortForwardingConnectionView](../../Client/RelaxKonOS.Client/Apps/PortForwarding/Views/PortForwardingConnectionView.axaml) | TextBox；入口：SaveConnectionSettingsCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
+| UI-071 [PortForwardingConnectionView](../../Applications/RelaxKonOS.App.PortForwarding/Views/PortForwardingConnectionView.axaml) | TextBox；入口：SaveConnectionSettingsCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证中英日 280/720 DIP、端口错误聚焦、回车保存、撤销至上次保存及连接信息变化后清除临时密码。真实 SSH 待验收 |
 | UI-072 [PortForwardingEditorDialogView](../../Client/RelaxKonOS.Client/Apps/PortForwarding/Views/PortForwardingEditorDialogView.axaml) | ScrollViewer；TextBox；入口：Cancel_Click | 已接入草稿关闭、忙碌锁定与弹窗内反馈；继续目标、命令及密码生命周期 | 首批实现/构建通过，专项流程及原生验收待完成 |
 | UI-073 [PortForwardingForwardsView](../../Client/RelaxKonOS.Client/Apps/PortForwarding/Views/PortForwardingForwardsView.axaml) | 入口：OpenCreateForwardCommand、TestSelectedCommand、OpenEditForwardCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
 | UI-074 [PortForwardingMainView](../../Client/RelaxKonOS.Client/Apps/PortForwarding/Views/PortForwardingMainView.axaml) | ScrollViewer；ContentControl；入口：RefreshCommand、NavigationButton_Click | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |

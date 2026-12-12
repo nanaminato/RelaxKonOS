@@ -11,6 +11,8 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
 {
     private readonly IPortForwardingService _service;
     private readonly Func<string, string> _localize;
+    private PortForwardingSettings _savedConnection;
+    private bool _applyingConnection;
     private bool _editorOpen;
     private bool _disposed;
     private readonly CancellationTokenSource _windowLifetime = new();
@@ -21,10 +23,8 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
     {
         _service = service;
         _localize = localize;
-        var settings = service.GetSettings();
-        SshHost = settings.SshHost ?? string.Empty;
-        SshUser = settings.SshUser ?? string.Empty;
-        SshPortText = settings.SshPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _savedConnection = service.GetSettings().Normalize();
+        ApplySavedConnection();
         Forwards = new ObservableCollection<PortForwardInfo>();
         RefreshForwards();
         _service.ForwardsChanged += OnForwardsChanged;
@@ -90,10 +90,62 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
         finally { _editorOpen = false; _editorForwardId = null; _editorForwardBaseline = null; }
     }
 
-    [RelayCommand]
+    public bool HasInvalidSshPort => !int.TryParse(SshPortText, out var port) || port is < 1 or > 65535;
+    public bool HasConnectionChanges =>
+        SshHost != (_savedConnection.SshHost ?? string.Empty) ||
+        SshUser != (_savedConnection.SshUser ?? string.Empty) ||
+        SshPortText != _savedConnection.SshPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private bool CanSaveConnection => !_disposed && !IsBusy && HasConnectionChanges && !HasInvalidSshPort;
+    private bool CanResetConnection => !_disposed && !IsBusy && HasConnectionChanges;
+
+    partial void OnSshHostChanged(string value) => ConnectionEdited();
+    partial void OnSshUserChanged(string value) => ConnectionEdited();
+    partial void OnSshPortTextChanged(string value) => ConnectionEdited();
+    partial void OnIsBusyChanged(bool value) => UpdateConnectionCommands();
+
+    private void ConnectionEdited()
+    {
+        if (_applyingConnection) return;
+        // A one-use password belongs to the destination for which it was entered.
+        SshPassword = string.Empty;
+        SetStatus(Message("port_forwarding.status.ready"));
+        UpdateConnectionCommands();
+    }
+
+    private void UpdateConnectionCommands()
+    {
+        OnPropertyChanged(nameof(HasConnectionChanges));
+        OnPropertyChanged(nameof(HasInvalidSshPort));
+        SaveConnectionSettingsCommand.NotifyCanExecuteChanged();
+        ResetConnectionCommand.NotifyCanExecuteChanged();
+    }
+
+    private void ApplySavedConnection()
+    {
+        _applyingConnection = true;
+        try
+        {
+            SshHost = _savedConnection.SshHost ?? string.Empty;
+            SshUser = _savedConnection.SshUser ?? string.Empty;
+            SshPortText = _savedConnection.SshPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        finally { _applyingConnection = false; }
+        UpdateConnectionCommands();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanResetConnection))]
+    private void ResetConnection()
+    {
+        if (!CanResetConnection) return;
+        SshPassword = string.Empty;
+        ApplySavedConnection();
+        SetStatus(Message("port_forwarding.status.ready"));
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSaveConnection))]
     private void SaveConnectionSettings()
     {
-        if (_disposed || IsBusy) return;
+        if (!CanSaveConnection) return;
         SaveConnectionSettingsCore(reportSuccess: true);
     }
 
@@ -104,8 +156,11 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
             SetStatus(Message("port_forwarding.error.ssh_port_invalid"));
             return false;
         }
-        try { _service.SaveSettings(new PortForwardingSettings(SshHost, SshUser, sshPort)); }
+        var settings = new PortForwardingSettings(SshHost, SshUser, sshPort).Normalize();
+        try { _service.SaveSettings(settings); }
         catch (Exception ex) { SetStatus(() => ex.Message); return false; }
+        _savedConnection = settings;
+        ApplySavedConnection();
         if (reportSuccess)
             SetStatus(Message("port_forwarding.status.settings_saved"));
         return true;

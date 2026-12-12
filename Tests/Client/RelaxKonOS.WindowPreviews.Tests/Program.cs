@@ -373,7 +373,7 @@ if (args.Contains("--server-installation-dialogs-only"))
     LocalInstallationCloseChecks.Run();
     return;
 }
-if (args.Contains("--forward-submission-only")) { PortForwardSubmissionChecks.Run(); return; }
+if (args.Contains("--forward-submission-only")) { PortForwardSubmissionChecks.Run(settings, localization); return; }
 if (args.Contains("--forward-runtime-only"))
 {
     SynchronizationContext.SetSynchronizationContext(null);
@@ -396,7 +396,7 @@ ComponentInstallEntryChecks.Run();
 WebSiteScopeChecks.Run();
 CertificateEditorChecks.Run(localization);
 FileShareDialogChecks.Run(settings);
-PortForwardSubmissionChecks.Run();
+PortForwardSubmissionChecks.Run(settings, localization);
 TopLevelWindowCloseGuardChecks.Run();
 EditorDraftStateChecks.Run();
 if (args.Contains("--ui-review-only")) return;
