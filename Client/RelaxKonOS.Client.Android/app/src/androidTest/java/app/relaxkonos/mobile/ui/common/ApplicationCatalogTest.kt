@@ -244,6 +244,29 @@ class ApplicationCatalogTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun hardwareKeysJumpWithinFilteredGridWithoutLaunching() {
+        lateinit var inputMode: InputModeManager
+        rule.setContent {
+            inputMode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog((1..40).map {
+                    CatalogApplication("$it", "Tool $it", "", DesktopIcons.navFiles) { error("Unexpected launch") }
+                }, Modifier.requiredSize(260.dp, 320.dp))
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("tool 1")
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        val first = rule.onNodeWithText("Tool 1")
+        val last = rule.onNodeWithText("Tool 19")
+        first.assertIsFocused().performKeyInput { pressKey(Key.MoveEnd) }
+        last.assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.MoveHome) }
+        first.assertIsFocused().assertIsDisplayed()
+        field.assertTextContains("tool 1")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun restoredSearchSupportsHardwareKeyboardFromResults() {
         val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
         var width by mutableStateOf(280.dp)

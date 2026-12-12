@@ -151,16 +151,29 @@ internal fun ApplicationTiles(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columns = (maxWidth.value / (78 * fontScale)).toInt().coerceIn(1, 8)
         val rows = applications.chunked(columns)
+        val first = firstResult ?: remember { FocusRequester() }
+        val last = remember { FocusRequester() }
         Column(
-            Modifier.semantics { collectionInfo = CollectionInfo(rows.size, minOf(columns, applications.size)) },
+            Modifier.onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed ||
+                    event.isCtrlPressed || event.isShiftPressed || applications.isEmpty()
+                ) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.MoveHome -> first.requestFocus()
+                    Key.MoveEnd -> if (applications.size == 1) first.requestFocus() else last.requestFocus()
+                    else -> false
+                }
+            }.semantics { collectionInfo = CollectionInfo(rows.size, minOf(columns, applications.size)) },
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             rows.forEachIndexed { rowIndex, row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     row.forEachIndexed { columnIndex, app ->
-                        val target = if (rowIndex == 0 && columnIndex == 0 && firstResult != null) {
-                            Modifier.focusRequester(firstResult)
-                        } else Modifier
+                        val target = when (rowIndex * columns + columnIndex) {
+                            0 -> Modifier.focusRequester(first)
+                            applications.lastIndex -> Modifier.focusRequester(last)
+                            else -> Modifier
+                        }
                         Column(
                             target.weight(1f).clickable(role = Role.Button, onClick = app.open)
                                 .semantics(mergeDescendants = true) {
