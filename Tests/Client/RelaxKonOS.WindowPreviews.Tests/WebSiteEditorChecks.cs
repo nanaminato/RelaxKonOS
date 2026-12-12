@@ -5,6 +5,8 @@ using RelaxKonOS.AppSDK;
 using System.Net;
 using System.Reflection;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
+using Avalonia.Automation;
 using Avalonia.Threading;
 using RelaxKonOS.Client.Apps.Explorer.Dialogs;
 using RelaxKonOS.Client.Apps.WebServers;
@@ -31,7 +33,10 @@ internal static class WebSiteEditorChecks
         vm.SiteRoutes.Add(new("/api", "http://127.0.0.1:8080"));
         vm.ShowSiteSaveErrorAsync = _ => Task.CompletedTask;
         var manager = new WindowManagerService();
-        manager.Attach(new Canvas { Width = 1000, Height = 700 });
+        var canvas = new Canvas { Width = 1000, Height = 700 };
+        manager.Attach(canvas);
+        var host = new Window { Width = 1000, Height = 700, Content = canvas };
+        host.Show();
         var owner = manager.Create(new WindowCreateOptions(new("test.websites"), "Owner", new TextBlock(),
             new RelaxKonOS.Core.Primitives.Rect(0, 0, 800, 600)));
         ModalDialog<bool>? handle = null;
@@ -40,7 +45,36 @@ internal static class WebSiteEditorChecks
             handle = dialog;
             return new WebServerSiteDialogView(vm, dialog, DraftDialogGuard.Attach);
         });
-        vm.SiteRoutes[0].DisableBuffering = true;
+        var form = (WebServerSiteDialogView)handle!.Window!.View.Content!;
+        void Layout() { Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); }
+        Layout();
+        TextBox Field(string name) => form.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == name);
+        var port = Field("PortInput");
+        Check(port.Text == "80" && AutomationProperties.GetName(port) ==
+            WebServerLocalization.Resolve(CurrentNginxChecks.Language, "webservers.site.dialog.port"),
+            "Binding editor renders the localized port field.");
+        port.Text = "70000";
+        vm.SaveSiteCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.Calls == 0 && vm.SiteStatusText.Resolve() == WebServerLocalization.Resolve(CurrentNginxChecks.Language, "webservers.site.invalid_port"),
+            "Invalid port text cannot submit the prior port.");
+        port.Text = "8081";
+        Field("DomainInput").Text = "edited.test";
+        Field("RoutePath").Text = "/v2";
+        Field("UpstreamInput").Text = "http://localhost:9090";
+        vm.SiteBindingsBatch = "2001:db8::1, [2001:db8::2]:8082, edited.test:8081";
+        vm.GenerateSiteBindingsCommand.Execute(null);
+        Check(vm.SiteBindings.Count == 3 && vm.SiteBindings[1] is { Domain: "2001:db8::1", Port: 80 } &&
+            vm.SiteBindings[2] is { Domain: "2001:db8::2", Port: 8082 }, "Pasting IPv6 bindings preserves existing rows.");
+        vm.AddSiteRouteCommand.Execute(null);
+        Layout();
+        void Remove(object item) => form.GetVisualDescendants().OfType<Button>().Single(b => ReferenceEquals(b.Tag, item))
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Remove(vm.SiteRoutes[1]);
+        Remove(vm.SiteBindings[2]);
+        Remove(vm.SiteBindings[1]);
+        Layout();
+        Check(vm.SiteRoutes.Count == 1 && vm.SiteBindings.Count == 1, "Remove buttons affect only their own row.");
+        form.GetVisualDescendants().OfType<CheckBox>().Single(box => ReferenceEquals(box.DataContext, vm.SiteRoutes[0])).IsChecked = true;
         handle!.Cancel();
         Check(manager.Windows.Count == 3, "Editing a nested route requires discard confirmation.");
         Confirmation(manager).NoCommand.Execute(null);
@@ -54,7 +88,8 @@ internal static class WebSiteEditorChecks
         manager.Close(handle.Window!);
         Check(!result.IsCompleted && manager.Windows.Count == 2, "Window close is blocked during site submission.");
         vm.SiteName = "later-input";
-        Check(stub.Request is { Name: "draft", Routes: [{ DisableBuffering: true }] },
+        Check(stub.Request is { Name: "draft", Bindings: [{ Domain: "edited.test", Port: 8081 }],
+            Routes: [{ Path: "/v2", Upstream: "http://localhost:9090", DisableBuffering: true }] },
             "The request freezes the submitted scalar fields and nested routes.");
         stub.Pending.SetException(new WebServerApiException("webserver.site.invalid", HttpStatusCode.BadRequest));
         PumpUntil(() => saving.IsCompleted);
@@ -66,6 +101,7 @@ internal static class WebSiteEditorChecks
         PumpUntil(() => manager.Windows.Count == 1);
         Check(result.IsCompleted, "Confirmed site discard closes the editor.");
         manager.Close(owner);
+        host.Close();
         Console.WriteLine("Website editor checks passed.");
     }
     private static ConfirmDialogViewModel Confirmation(WindowManagerService manager)

@@ -8,11 +8,12 @@ public sealed partial class WebServerSiteBindingEditor : ObservableObject
     public WebServerSiteBindingEditor(string domain = "", int port = 80)
     {
         Domain = domain;
-        Port = port;
+        PortText = port.ToString();
     }
 
     [ObservableProperty] private string _domain = string.Empty;
-    [ObservableProperty] private int _port = 80;
+    [ObservableProperty] private string _portText = "80";
+    public int Port => int.TryParse(PortText, out var port) ? port : 0;
 }
 
 /// <summary>Editable, UI-local representation of a path prefix forwarded to one upstream.</summary>

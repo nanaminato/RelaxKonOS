@@ -758,7 +758,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-142 [WebServerInstancesPageView](../../Applications/RelaxKonOS.App.WebServers/Views/WebServerInstancesPageView.axaml) | 当前实例显示版本与可复制路径。状态未知禁用启停，停止和重启需确认，提交前核对实例 | 窄窗口、状态与目标一致性 | 320、520、1060 宽预览，Linux 和 Windows 模拟启停、响应丢失、取消及目标变化与 Release 包通过，未操作真实服务 |
 | UI-143 [WebServerLoginRequiredView](../../Applications/RelaxKonOS.App.WebServers/Views/WebServerLoginRequiredView.axaml) | 区分登录、连接失效、能力与权限，跳转应用权限，授权后原窗继续，登录后重试重新激活 | 窄窗口、状态与目标一致性 | SDK 模拟登录重试、无能力、拒绝与授权恢复、设置跳转及失败反馈和 Release 包通过，未实测真实登录 |
 | UI-144 [WebServerManagerWorkspace](../../Applications/RelaxKonOS.App.WebServers/Views/WebServerManagerWorkspace.axaml) | 保留页面与输入，紧凑菜单显示当前页，F6 切换焦点，区分请求取消、已取消和结果未确认 | 窄窗口、状态与目标一致性 | 920 与 320 宽切换、实际菜单、设置测试控件、模拟取消与重试、身份变化清理和 Release 包通过，未取消真实服务操作 |
-| UI-145 [WebServerSiteDialogView](../../Client/RelaxKonOS.Client/Apps/WebServers/Views/WebServerSiteDialogView.axaml) | ScrollViewer；TextBox；入口：GenerateSiteBindingsCommand、RemoveBinding_Click、AddSiteBindingCommand | 草稿关闭、保存忙碌、读取及成功后刷新恢复已修复；继续会话/目标/未知写入 | 实际视图关闭与状态恢复受控回归通过，完整验收待完成 |
+| UI-145 [WebServerSiteDialogView](../../Applications/RelaxKonOS.App.WebServers/Views/WebServerSiteDialogView.axaml) | 恢复域名端口与代理路由行，端口文本校验，粘贴保留已有行，HTTPS 按需展开 | 窄窗口、状态与目标一致性 | 实际窗口输入、移除、IPv6、关闭与保存锁、读取恢复和 Release 包通过，继续核查未知写入 |
 | UI-146 [WebServerSiteSaveErrorDialogView](../../Client/RelaxKonOS.Client/Apps/WebServers/Views/WebServerSiteSaveErrorDialogView.axaml) | 入口：Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-147 [WebServerSitesPageView](../../Client/RelaxKonOS.Client/Apps/WebServers/Views/WebServerSitesPageView.axaml) | DataGrid；入口：NewSiteCommand、EditSiteCommand、DeleteSiteCommand | 读取失败保留列表、旧事实写入门禁与迟到响应已修复；继续危险确认/长列/键盘 | 列表状态模型受控回归通过，完整页面验收待完成 |
 

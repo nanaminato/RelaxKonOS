@@ -7,11 +7,14 @@ namespace RelaxKonOS.App.WebServers;
 
 public sealed class LocExtension(string key) : MarkupExtension
 {
+    public bool InSiteRow { get; set; }
     public static IValueConverter Converter { get; } = new LabelConverter();
 
     public override object ProvideValue(IServiceProvider serviceProvider) =>
-        new Binding(nameof(WebServerManagerViewModel.CurrentLanguage))
+        new Binding(InSiteRow ? "DataContext.CurrentLanguage" : nameof(WebServerManagerViewModel.CurrentLanguage))
         {
+            RelativeSource = InSiteRow ? new RelativeSource(RelativeSourceMode.FindAncestor)
+                { AncestorType = typeof(Views.WebServerSiteDialogView) } : null,
             Converter = Converter,
             ConverterParameter = key,
         };

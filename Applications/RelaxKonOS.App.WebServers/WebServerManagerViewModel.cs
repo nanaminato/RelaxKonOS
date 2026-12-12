@@ -445,11 +445,17 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
             .Select(binding => new WebServerSiteBindingDto(binding.Domain.Trim(), binding.Port))
             .Where(binding => !string.IsNullOrWhiteSpace(binding.Domain))
             .ToArray();
+        if (bindings.Any(binding => binding.Port is < 1 or > 65535))
+        {
+            await ReportSiteSaveErrorAsync(Status("webservers.site.invalid_port"));
+            return;
+        }
         var routes = SiteRoutes
             .Where(route => !string.IsNullOrWhiteSpace(route.Path) || !string.IsNullOrWhiteSpace(route.Upstream))
             .Select(route => new WebServerProxyRouteDto(route.Path.Trim(), route.Upstream.Trim(), route.DisableBuffering))
             .ToArray();
-        if (bindings.Length == 0 || string.IsNullOrWhiteSpace(SiteName) || (string.IsNullOrWhiteSpace(SiteRootPath) && routes.Length == 0)
+        if (routes.Any(route => string.IsNullOrWhiteSpace(route.Upstream) || string.IsNullOrWhiteSpace(route.Path))
+            || bindings.Length == 0 || string.IsNullOrWhiteSpace(SiteName) || (string.IsNullOrWhiteSpace(SiteRootPath) && routes.Length == 0)
             || (SiteHttpsEnabled && (SelectedSiteCertificateSource?.Value == SiteCertificateSource.Managed
                 ? SelectedSiteCertificate is null : string.IsNullOrWhiteSpace(SiteCertificatePath))))
         {
@@ -538,7 +544,6 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         SiteGrantNginxReadAccess = false;
         SiteSpaFallback = true;
         SiteRoutes.Clear();
-        SiteRoutes.Add(new WebServerProxyRouteEditor());
         SiteHttpsEnabled = false;
         SiteRedirectHttpToHttps = false;
         SiteIpv6Enabled = false;
@@ -731,7 +736,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     [RelayCommand]
     private void RemoveSiteBinding(WebServerSiteBindingEditor? binding)
     {
-        if (binding is not null && SiteBindings.Count > 1) SiteBindings.Remove(binding);
+        if (binding is not null) SiteBindings.Remove(binding);
     }
 
     [RelayCommand]
@@ -752,8 +757,11 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
             .Select(ParseSiteBinding)
             .ToArray();
         if (generated.Length == 0) return;
-        SiteBindings.Clear();
-        foreach (var binding in generated) SiteBindings.Add(binding);
+        if (SiteBindings.Count == 1 && string.IsNullOrWhiteSpace(SiteBindings[0].Domain)) SiteBindings.Clear();
+        foreach (var binding in generated)
+            if (!SiteBindings.Any(item => item.PortText == binding.PortText &&
+                string.Equals(item.Domain, binding.Domain, StringComparison.OrdinalIgnoreCase))) SiteBindings.Add(binding);
+        SiteBindingsBatch = string.Empty;
     }
 
     public async Task OpenSiteDirectoryAsync(string? path)
@@ -764,18 +772,10 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
 
     private static WebServerSiteBindingEditor ParseSiteBinding(string value)
     {
-        var domain = value;
-        var port = 80;
         var separator = value.LastIndexOf(':');
-        // Bracketed IPv6 can be pasted as [2001:db8::1]:5000. Bare IPv6 remains a domain
-        // value and is subsequently validated by the server without guessing a port.
-        if (separator > 0 && int.TryParse(value[(separator + 1)..], out var parsedPort)
-            && (value[0] != '[' || value.IndexOf(']') < separator))
-        {
-            domain = value[..separator].Trim('[', ']');
-            port = parsedPort;
-        }
-        return new WebServerSiteBindingEditor(domain, port);
+        if (separator > 0 && (value.IndexOf(':') == separator || value.StartsWith('[') && value[separator - 1] == ']'))
+            return new WebServerSiteBindingEditor(value[..separator].Trim('[', ']')) { PortText = value[(separator + 1)..] };
+        return new WebServerSiteBindingEditor(value.Trim('[', ']'));
     }
 
     private async Task RunOperationAsync(string kindKey, Func<CancellationToken, Task<WebServerOperationDto?>> start)

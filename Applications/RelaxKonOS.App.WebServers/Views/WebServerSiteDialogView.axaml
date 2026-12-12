@@ -5,37 +5,45 @@
              x:Class="RelaxKonOS.App.WebServers.Views.WebServerSiteDialogView"
              x:DataType="webservers:WebServerManagerViewModel" Classes="builtin-app">
     <Grid Margin="20" MinWidth="0" MinHeight="0" RowDefinitions="Auto,*,Auto" RowSpacing="12">
-        <!-- Fixed description -> scrolling form -> fixed action row. The dialog-level help stays pinned
-             while the form below scrolls. -->
         <StackPanel Grid.Row="0" Spacing="6">
-            <TextBlock Text="{loc:Loc webservers.site.dialog.help}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
             <TextBlock Text="{Binding SiteEditorTargetChangeText}" IsVisible="{Binding SiteEditorTargetChanged}" TextWrapping="Wrap" Classes="error" />
         </StackPanel>
 
         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" MinWidth="0" MinHeight="0" IsEnabled="{Binding !IsSavingSite}">
             <!-- Fluent scrollbars overlay their content. Reserve a gutter so they never cover
-                 NumericUpDown arrows or the right edge of text fields. -->
+                 the right edge of text fields. -->
             <StackPanel Margin="0,0,20,0" MinWidth="0" Spacing="10" IsEnabled="{Binding !SiteEditorTargetChanged}">
                 <StackPanel Spacing="4">
                     <TextBlock Text="{loc:Loc webservers.site.dialog.name}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
                     <TextBox Text="{Binding SiteName, Mode=TwoWay}" PlaceholderText="{loc:Loc webservers.site.dialog.name_hint}" />
                 </StackPanel>
 
-                <StackPanel Spacing="4">
-                    <TextBlock Text="{loc:Loc webservers.site.dialog.bindings_batch}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <Expander Header="{loc:Loc webservers.site.dialog.bindings_batch}" HorizontalAlignment="Stretch">
+                  <StackPanel Spacing="6">
                     <TextBlock Text="{loc:Loc webservers.site.dialog.bindings_batch_help}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <TextBox Text="{Binding SiteBindingsBatch, Mode=TwoWay}" PlaceholderText="app.example.com:5000&#10;app.example.com:6000" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" />
                         <Button Grid.Column="1" Content="{loc:Loc webservers.site.dialog.generate}" Command="{Binding GenerateSiteBindingsCommand}" VerticalAlignment="Top" />
                     </Grid>
                 </StackPanel>
+                </Expander>
 
                 <StackPanel Spacing="6">
                     <TextBlock Text="{loc:Loc webservers.site.dialog.bindings}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
                     <TextBlock Text="{loc:Loc webservers.site.dialog.bindings_help}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                     <ItemsControl ItemsSource="{Binding SiteBindings}">
                         <ItemsControl.ItemTemplate>
-
+                            <DataTemplate x:DataType="webservers:WebServerSiteBindingEditor">
+                                <Grid ColumnDefinitions="*,74,Auto" ColumnSpacing="6" Margin="0,0,0,6">
+                                    <TextBox x:Name="DomainInput" Text="{Binding Domain, Mode=TwoWay}"
+                                             AutomationProperties.Name="{loc:Loc webservers.site.dialog.domain, InSiteRow=True}"
+                                             PlaceholderText="{loc:Loc webservers.site.dialog.domain_hint, InSiteRow=True}"/>
+                                    <TextBox x:Name="PortInput" Grid.Column="1" Text="{Binding PortText, Mode=TwoWay}"
+                                             AutomationProperties.Name="{loc:Loc webservers.site.dialog.port, InSiteRow=True}"/>
+                                    <Button Grid.Column="2" Tag="{Binding}" Click="RemoveBinding_Click"
+                                            Content="{loc:Loc webservers.site.dialog.remove_binding, InSiteRow=True}"/>
+                                </Grid>
+                            </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <Button Content="{loc:Loc webservers.site.dialog.add_binding}" Command="{Binding AddSiteBindingCommand}" HorizontalAlignment="Left" />
@@ -57,7 +65,20 @@
                     <TextBlock Text="{loc:Loc webservers.site.dialog.routes_help}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                     <ItemsControl ItemsSource="{Binding SiteRoutes}">
                         <ItemsControl.ItemTemplate>
-
+                            <DataTemplate x:DataType="webservers:WebServerProxyRouteEditor">
+                                <StackPanel Spacing="6" Margin="0,0,0,8">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                        <TextBox x:Name="RoutePath" Text="{Binding Path, Mode=TwoWay}" PlaceholderText="/api"
+                                                 AutomationProperties.Name="{loc:Loc webservers.site.dialog.prefix, InSiteRow=True}"/>
+                                        <Button Grid.Column="1" Tag="{Binding}" Click="RemoveRoute_Click"
+                                                Content="{loc:Loc webservers.site.dialog.remove_route, InSiteRow=True}"/>
+                                    </Grid>
+                                    <TextBox x:Name="UpstreamInput" Text="{Binding Upstream, Mode=TwoWay}" PlaceholderText="http://127.0.0.1:8080"
+                                             AutomationProperties.Name="{loc:Loc webservers.site.dialog.upstream, InSiteRow=True}"/>
+                                    <CheckBox IsChecked="{Binding DisableBuffering, Mode=TwoWay}"
+                                              Content="{loc:Loc webservers.site.dialog.disable_buffering, InSiteRow=True}"/>
+                                </StackPanel>
+                            </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <Button Content="{loc:Loc webservers.site.dialog.add_route}" Command="{Binding AddSiteRouteCommand}" HorizontalAlignment="Left" />
@@ -66,6 +87,7 @@
                 <StackPanel Spacing="6">
                     <CheckBox Content="{loc:Loc webservers.site.dialog.enable_ipv6}" IsChecked="{Binding SiteIpv6Enabled, Mode=TwoWay}" />
                     <CheckBox Content="{loc:Loc webservers.site.dialog.enable_https}" IsChecked="{Binding SiteHttpsEnabled, Mode=TwoWay}" />
+                    <StackPanel Spacing="6" IsVisible="{Binding SiteHttpsEnabled}">
                     <CheckBox Content="{loc:Loc webservers.site.dialog.redirect_http_to_https}" IsChecked="{Binding SiteRedirectHttpToHttps, Mode=TwoWay}" IsEnabled="{Binding SiteHttpsEnabled}" />
                     <ComboBox ItemsSource="{Binding SiteCertificateSources}" SelectedItem="{Binding SelectedSiteCertificateSource, Mode=TwoWay}"
                               DisplayMemberBinding="{ReflectionBinding Label}" IsEnabled="{Binding SiteHttpsEnabled}" />
@@ -84,6 +106,7 @@
                             <TextBox Text="{Binding SitePrivateKeyPath, Mode=TwoWay}" PlaceholderText="{loc:Loc webservers.site.dialog.private_key_file}" IsEnabled="{Binding SiteHttpsEnabled}" />
                             <Button Grid.Column="1" Content="{loc:Loc webservers.site.dialog.choose_file}" Command="{Binding ChooseSitePrivateKeyFileCommand}" IsEnabled="{Binding SiteHttpsEnabled}" />
                         </Grid>
+                    </StackPanel>
                     </StackPanel>
                 </StackPanel>
 

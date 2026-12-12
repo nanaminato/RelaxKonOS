@@ -17,12 +17,12 @@ public partial class WebServerSiteDialogView : UserControl
         DataContext = viewModel;
         viewModel.BeginSiteEditing();
         var initial = CaptureDraft(viewModel);
-        var bindings = viewModel.SiteBindings.Select(binding => (binding.Domain, binding.Port)).ToArray();
+        var bindings = viewModel.SiteBindings.Select(binding => (binding.Domain, binding.PortText)).ToArray();
         var routes = viewModel.SiteRoutes.Select(route => (route.Path, route.Upstream, route.DisableBuffering)).ToArray();
         attachDraftGuard(dialog,
             () => viewModel.IsSavingSite || viewModel.IsLoading || viewModel.IsOperationRunning,
             () => !initial.SequenceEqual(CaptureDraft(viewModel))
-                || !bindings.SequenceEqual(viewModel.SiteBindings.Select(binding => (binding.Domain, binding.Port)))
+                || !bindings.SequenceEqual(viewModel.SiteBindings.Select(binding => (binding.Domain, binding.PortText)))
                 || !routes.SequenceEqual(viewModel.SiteRoutes.Select(route => (route.Path, route.Upstream, route.DisableBuffering))));
     }
 
