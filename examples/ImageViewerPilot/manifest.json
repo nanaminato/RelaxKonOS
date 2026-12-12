@@ -1,6 +1,12 @@
 {
   "id": "com.relaxkonos.example.image-viewer",
   "displayName": "Image Viewer Pilot",
+  "iconPath": "assets/icon.png",
+  "localizedMetadata": {
+    "en-US": { "displayName": "Image Viewer Pilot", "description": "Preview images from the file manager." },
+    "zh-CN": { "displayName": "图像查看器预览版", "description": "预览文件管理器中的图片。" },
+    "ja-JP": { "displayName": "画像ビューアー プレビュー版", "description": "ファイル マネージャーから画像をプレビューします。" }
+  },
   "version": "0.1.0-dev",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.Example.ImageViewerPilot.dll",

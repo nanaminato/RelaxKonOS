@@ -17,9 +17,6 @@
             <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}" />
         </Style>
-        <Style Selector="Border.viewer-card">
-            <Setter Property="BoxShadow" Value="{DynamicResource ElevationShadow}" />
-        </Style>
         <Style Selector="Border.loading-pulse">
             <Style.Animations>
                 <Animation Duration="0:0:1.2" IterationCount="INFINITE">
@@ -48,13 +45,11 @@
         </Grid>
 
         <Grid Grid.Row="1" Background="{DynamicResource SurfaceSunkenBrush}" ClipToBounds="True" RowDefinitions="Auto,*">
-            <WrapPanel Margin="12,6" ItemSpacing="10">
+            <WrapPanel Margin="12,6" ItemSpacing="10" IsVisible="{Binding HasImage}">
                 <TextBlock Text="{Binding SessionText}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" />
                 <TextBlock Text="{Binding DimensionsText}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
                 <TextBlock Text="{Binding ImageFormatText}" FontSize="11" Foreground="{DynamicResource AccentBrush}" />
             </WrapPanel>
-            <Border Grid.Row="1" Background="{DynamicResource AccentMutedBrush}" Width="420" Height="420" CornerRadius="210" Opacity="0.20" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-230,-250,0,0" />
-            <Border Grid.Row="1" Background="{DynamicResource AccentMutedBrush}" Width="360" Height="360" CornerRadius="180" Opacity="0.12" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-180,-210" />
             <ScrollViewer Grid.Row="1" x:Name="ImageViewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="36">
                 <Grid MinWidth="100" MinHeight="100">
                     <StackPanel IsVisible="{Binding !HasImage}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
@@ -66,14 +61,14 @@
                         </Grid>
                         <TextBlock x:Name="EmptyHint" Text="{Binding StatusText}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="340" />
                     </StackPanel>
-                    <Border Classes="viewer-card app-panel" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" ClipToBounds="True" HorizontalAlignment="Left" VerticalAlignment="Top" IsVisible="{Binding HasImage}">
+                    <Border ClipToBounds="True" HorizontalAlignment="Left" VerticalAlignment="Top" IsVisible="{Binding HasImage}">
                         <Image Source="{Binding ImageSource}" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" Stretch="Fill" />
                     </Border>
                 </Grid>
             </ScrollViewer>
         </Grid>
 
-        <Border Grid.Row="2" Classes="app-statusbar">
+        <Border Grid.Row="2" Classes="app-statusbar" IsVisible="{Binding HasImage}">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                 <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="ShortcutHint" Grid.Column="1" Text="{Binding ShortcutsText}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" />
