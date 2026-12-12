@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.common
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.annotation.StringRes
@@ -15,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -93,10 +95,10 @@ fun RemotePathPicker(
             onSelect(selected)
         } else onDismiss()
     }
-    var listing by remember(path) { mutableStateOf<DirectoryListing?>(null) }
-    var error by remember { mutableStateOf<UiMessage?>(null) }
-    var loading by remember { mutableStateOf(true) }
     var refresh by remember { mutableIntStateOf(0) }
+    var listing by remember(path, refresh) { mutableStateOf<DirectoryListing?>(null) }
+    var error by remember(path, refresh) { mutableStateOf<UiMessage?>(null) }
+    val loading = listing == null && error == null
     var generation by remember { mutableIntStateOf(0) }
     var showingPath by remember(path) { mutableStateOf(false) }
     val parent = files.navigationParentOf(path)
@@ -105,9 +107,6 @@ fun RemotePathPicker(
 
     LaunchedEffect(path, refresh) {
         val request = ++generation
-        loading = true
-        error = null
-        listing = null
         if (!memory.isCurrent) { onDismiss(); return@LaunchedEffect }
         val restoringDirectory = restoring
         restoring = false
@@ -131,8 +130,6 @@ fun RemotePathPicker(
                 if (restoringDirectory && requestedPath.isNotBlank()) path = ""
                 else error = UiMessage(R.string.files_read_failed)
             }
-        } finally {
-            if (request == generation && path == requestedPath && refresh == requestedRefresh) loading = false
         }
     }
 
@@ -151,30 +148,23 @@ fun RemotePathPicker(
                     shape = MaterialTheme.shapes.medium) {
                     Row(Modifier.fillMaxWidth().padding(if (keyboardVisible) 0.dp else Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { path = parent }, enabled = canGoUp) {
-                            DesktopIcon(DesktopIcons.back, contentDescription = stringResource(R.string.common_back))
+                            DesktopIcon(DesktopIcons.parentDirectory, contentDescription = stringResource(R.string.files_action_up))
                         }
                         Text((listing?.path ?: path).ifBlank { stringResource(R.string.remote_path_roots) },
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f).clickable(role = Role.Button) { showingPath = true }
                                 .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically),
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            maxLines = 1, overflow = TextOverflow.StartEllipsis)
                         IconButton(onClick = { refresh++ }, enabled = !loading) {
                             DesktopIcon(DesktopIcons.refresh, contentDescription = stringResource(R.string.common_refresh))
                         }
                     }
                 }
-                OperationMessageDialog(error?.takeUnless { loading }?.let { stringResource(R.string.remote_path_load_failed, it.text()) }, onDismiss = { error = null }, onRetry = { refresh++ })
-                RemotePathResults(path, listing, loading, kind, fileFilter, emptyMessage,
-                    onNavigate = { path = it }, onSelect = select)
-                if (kind == RemotePathKind.Directory) {
-                    HorizontalDivider()
-                    val currentDirectory = listing?.path?.takeIf(String::isNotBlank)
-                    Button(onClick = { currentDirectory?.let(select) },
-                        enabled = !loading && currentDirectory != null,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = if (keyboardVisible) 0.dp else Spacing.sm)) {
-                        Text(stringResource(R.string.remote_path_select_directory))
-                    }
-                }
+                RemotePathContent(
+                    path, listing, error, kind, fileFilter, emptyMessage,
+                    onNavigate = { path = it }, onSelect = select, onRetry = { refresh++ },
+                    bottomPadding = if (keyboardVisible) 0.dp else Spacing.sm,
+                )
             }
         }
     }
@@ -182,7 +172,7 @@ fun RemotePathPicker(
         onDismissRequest = { showingPath = false },
         title = { Text(stringResource(R.string.files_label_path)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text((listing?.path ?: path).ifBlank { stringResource(R.string.remote_path_roots) })
+            SelectionContainer { Text((listing?.path ?: path).ifBlank { stringResource(R.string.remote_path_roots) }) }
         } },
         confirmButton = { TextButton(onClick = { showingPath = false }) { Text(stringResource(R.string.common_close)) } },
     )
@@ -190,23 +180,57 @@ fun RemotePathPicker(
 
 
 @Composable
-internal fun ColumnScope.RemotePathResults(
+internal fun ColumnScope.RemotePathContent(
     path: String,
     listing: DirectoryListing?,
-    loading: Boolean,
+    error: UiMessage?,
     kind: RemotePathKind,
     fileFilter: (String) -> Boolean,
     @StringRes emptyMessage: Int,
     onNavigate: (String) -> Unit,
     onSelect: (String) -> Unit,
+    onRetry: () -> Unit,
+    bottomPadding: Dp,
+) {
+    RemotePathResults(path, listing, error, kind, fileFilter, emptyMessage, onNavigate, onSelect, onRetry)
+    if (kind == RemotePathKind.Directory) {
+        HorizontalDivider()
+        val current = listing?.path?.takeIf { error == null && it.isNotBlank() }
+        Button(
+            onClick = { current?.let(onSelect) },
+            enabled = current != null,
+            modifier = Modifier.fillMaxWidth().padding(bottom = bottomPadding),
+        ) { Text(stringResource(R.string.remote_path_select_directory)) }
+    }
+}
+
+@Composable
+internal fun ColumnScope.RemotePathResults(
+    path: String,
+    listing: DirectoryListing?,
+    error: UiMessage?,
+    kind: RemotePathKind,
+    fileFilter: (String) -> Boolean,
+    @StringRes emptyMessage: Int,
+    onNavigate: (String) -> Unit,
+    onSelect: (String) -> Unit,
+    onRetry: () -> Unit,
 ) {
     var query by remember(path) { mutableStateOf("") }
     val keyboard = LocalSoftwareKeyboardController.current
     FileSearchField(query, { query = it }, stringResource(R.string.common_search), Modifier.fillMaxWidth())
-    RefreshProgressIndicator(visible = loading)
+    RefreshProgressIndicator(visible = listing == null && error == null)
     val term = query.trim()
     val listState = rememberFileListState(path, term)
     Box(Modifier.weight(1f).fillMaxWidth()) {
+        if (error != null) {
+            EmptyState(
+                text = error.text(),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                action = { OutlinedButton(onClick = onRetry) { ActionLabel(R.string.common_retry) } },
+            )
+            return@Box
+        }
         if (listing == null) return@Box
         val entries = listing.entries.filter {
             (it.isDirectory || (kind == RemotePathKind.File && fileFilter(it.name))) &&

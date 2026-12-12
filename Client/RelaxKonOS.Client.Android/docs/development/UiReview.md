@@ -22,6 +22,10 @@
 
 `RecentOperationJournalTest`、`UploadCoordinatorTest`、`HomeViewModelTest` 和 `ManageViewModelTest` 共 29 项单元测试通过。覆盖记录容量、退出清理、旧订阅清空、拒绝迟到写入、续传完成状态归属和指标归属。emulator-5580 的 `HomeFeedbackFlowTest` 和 `ProcessFeedbackFlowTest` 共 14 项通过。首页以英文浅色、360 × 640 dp、1.6 倍字体测试同账号重新登录，验证旧目标消失、新目标可见。使用模拟网关和测试记录，未执行真实跨服务器文件传输或终止进程。
 
+## 共享远端路径选择器
+
+读取失败时在结果区保留错误和重试按钮，同一目录重试保留搜索词。上一级使用目录图标，长路径保留末尾，点按后可选择完整路径文字。emulator-5580 的 `RemotePathResultsTest` 和 `FilesNavigationTest` 共 20 项通过。新增深色 310 × 360 dp 组件测试验证失败、加载和根位置列表均不可确认，重试后提交新目录且保留筛选词。使用模拟数据，未验证真实服务器或系统剪贴板。
+
 ## 文件页转到目录
 
 打开时选中原路径，键盘和前往按钮共用提交逻辑，留空请求根位置列表。emulator-5580 的 `FilesNavigationTest` 15 项通过。新增浅色对话框测试验证直接替换为 Windows 路径、键盘提交、留空确认、忙碌时禁用输入和浏览但允许取消。测试使用模拟导航回调，未连接服务器或运行远端目录选择。

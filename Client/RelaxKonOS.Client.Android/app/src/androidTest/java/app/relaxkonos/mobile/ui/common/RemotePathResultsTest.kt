@@ -36,11 +36,46 @@ class RemotePathResultsTest {
                         RemoteEntry("$folder/notes.txt", "notes.txt", false, 1, null, null),
                         RemoteEntry("$folder/Pictures", "Pictures", true, null, null, null),
                     ))
-                    RemotePathResults(folder, listing, false, kind, { it.endsWith(".png") },
-                        R.string.remote_path_empty, { path.value = it }, { selected = it })
+                    RemotePathResults(folder, listing, null, kind, { it.endsWith(".png") },
+                        R.string.remote_path_empty, { path.value = it }, { selected = it }, {})
                 }
             }
         }
+    }
+
+    @Test fun failedDirectoryKeepsRetryVisibleAndOnlyFreshListingCanBeConfirmed() {
+        val listing = mutableStateOf<DirectoryListing?>(DirectoryListing("/old", "old", emptyList()))
+        val failure = mutableStateOf<UiMessage?>(UiMessage(R.string.files_path_missing))
+        var retries = 0
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Dark, false) {
+                Column(Modifier.size(310.dp, 360.dp)) {
+                    RemotePathContent("/new", listing.value, failure.value, RemotePathKind.Directory,
+                        { true }, R.string.remote_path_empty, {}, { selected = it }, {
+                            retries++
+                            listing.value = null
+                            failure.value = null
+                        }, 0.dp)
+                }
+            }
+        }
+        fun confirm() = rule.onNodeWithText(context.getString(R.string.remote_path_select_directory))
+        rule.onNodeWithText(context.getString(R.string.files_path_missing)).assertIsDisplayed()
+        confirm().assertIsNotEnabled()
+        rule.onNode(hasSetTextAction()).performTextReplacement("photos")
+        rule.onNodeWithText(context.getString(R.string.common_retry)).assertIsDisplayed().performClick()
+        rule.onNodeWithText(context.getString(R.string.files_path_missing)).assertDoesNotExist()
+        confirm().assertIsNotEnabled()
+        rule.runOnIdle {
+            assertEquals(1, retries)
+            assertEquals(null, selected)
+            listing.value = DirectoryListing("", "", emptyList())
+        }
+        confirm().assertIsNotEnabled()
+        rule.runOnIdle { listing.value = DirectoryListing("/new", "new", emptyList()) }
+        rule.onNode(hasSetTextAction() and hasText("photos")).assertExists()
+        confirm().assertIsEnabled().performClick()
+        rule.runOnIdle { assertEquals("/new", selected) }
     }
 
     @Test fun openingFolderDismissesSystemKeyboardAndShowsChild() {
@@ -56,9 +91,9 @@ class RemotePathResultsTest {
                         val folder = path.value
                         val name = if (folder == "/home") "Pictures" else "Albums"
                         val entry = RemoteEntry("$folder/$name", name, true, null, null, null)
-                        RemotePathResults(folder, DirectoryListing(folder, folder, listOf(entry)), false,
+                        RemotePathResults(folder, DirectoryListing(folder, folder, listOf(entry)), null,
                             RemotePathKind.Directory, { true }, R.string.remote_path_empty,
-                            { path.value = it }, { error("A folder tap must only navigate") })
+                            { path.value = it }, { error("A folder tap must only navigate") }, {})
                     }
                 }
             }
@@ -78,9 +113,9 @@ class RemotePathResultsTest {
         rule.setContent {
             RelaxKonOSTheme(ColorMode.Light, false) {
                 Column(Modifier.size(310.dp, 300.dp)) {
-                    RemotePathResults("/home", DirectoryListing("/home", "/home", entries), false,
+                    RemotePathResults("/home", DirectoryListing("/home", "/home", entries), null,
                         RemotePathKind.Directory, { true }, R.string.remote_path_empty,
-                        { error("Unexpected navigation") }, { error("Unexpected selection") })
+                        { error("Unexpected navigation") }, { error("Unexpected selection") }, {})
                 }
             }
         }
