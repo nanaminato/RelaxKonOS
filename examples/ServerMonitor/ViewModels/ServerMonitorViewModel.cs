@@ -11,14 +11,17 @@ namespace RelaxKonOS.Examples.ServerMonitor.ViewModels;
 public sealed partial class ServerMonitorViewModel : ObservableObject
 {
     private readonly IServerMonitor _monitor;
+    private readonly IExternalServerConnection _connection;
+    private bool _expired;
     private readonly MonitorSettingsStore _settingsStore;
     private MonitorSettings _settings;
     private CancellationTokenSource? _shutdown;
     private int _isRefreshing;
 
-    public ServerMonitorViewModel(IServerMonitor monitor, MonitorSettings settings, MonitorSettingsStore settingsStore, string language)
+    public ServerMonitorViewModel(IServerMonitor monitor, IExternalServerConnection connection, MonitorSettings settings, MonitorSettingsStore settingsStore, string language)
     {
         _monitor = monitor;
+        _connection = connection;
         _settings = settings.Normalize();
         _settingsStore = settingsStore;
         Labels = new MonitorText(language);
@@ -77,6 +80,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     public async Task StartAsync(CancellationToken closed)
     {
         _shutdown = CancellationTokenSource.CreateLinkedTokenSource(closed);
+        using var observation = _connection.ObserveInvalidation(ExpireConnection);
         try
         {
             while (!_shutdown.IsCancellationRequested)
@@ -93,7 +97,24 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    private void ExpireConnection()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(ExpireConnection);
+            return;
+        }
+        if (_expired) return;
+        _expired = true;
+        _shutdown?.Cancel();
+        ClearHistory();
+        ClearReadings(text => text.Reopen);
+        RefreshCommand.NotifyCanExecuteChanged();
+    }
+
+    private bool CanRefresh() => !_expired && _connection.IsCurrent;
+
+    [RelayCommand(CanExecute = nameof(CanRefresh))]
     private Task RefreshAsync() => RefreshCoreAsync(_shutdown?.Token ?? CancellationToken.None);
 
     public long NetworkMaximum => (long)Math.Max(1048576, NetworkHistory.Max() ?? 0);
@@ -135,17 +156,17 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
 
     private async Task RefreshCoreAsync(CancellationToken cancellationToken)
     {
-        if (Interlocked.CompareExchange(ref _isRefreshing, 1, 0) != 0)
+        if (cancellationToken.IsCancellationRequested || !CanRefresh() || Interlocked.CompareExchange(ref _isRefreshing, 1, 0) != 0)
             return;
         try
         {
             var result = await _monitor.GetSnapshotAsync(cancellationToken);
-            await Dispatcher.UIThread.InvokeAsync(() => { if (!cancellationToken.IsCancellationRequested) ApplyResult(result); });
+            await Dispatcher.UIThread.InvokeAsync(() => { if (!cancellationToken.IsCancellationRequested && CanRefresh()) ApplyResult(result); });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch
         {
-            await Dispatcher.UIThread.InvokeAsync(() => { if (!cancellationToken.IsCancellationRequested) ClearReadings(text => text.Offline); });
+            await Dispatcher.UIThread.InvokeAsync(() => { if (!cancellationToken.IsCancellationRequested && CanRefresh()) ClearReadings(text => text.Offline); });
         }
         finally
         {

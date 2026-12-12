@@ -19,7 +19,11 @@ internal static class ServerMonitorCapabilityChecks
     public static void CheckWorkspaceLayout()
     {
         var monitor = DispatchProxy.Create<IServerMonitor, MonitorSampleFixture>();
-        var model = new ServerMonitorViewModel(monitor, new MonitorSettings(3000, 31), new MonitorSettingsStore(), "en-US");
+        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+        var session = (EventAlertsAuthFixture)(object)auth;
+        var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "monitor-ui-memory.json"));
+        var connection = new ExternalServerConnection(memory.Capture(auth));
+        var model = new ServerMonitorViewModel(monitor, connection, new MonitorSettings(3000, 31), new MonitorSettingsStore(), "en-US");
         Check(model.SelectedRefreshOption?.Milliseconds == 1000 && model.SelectedHistoryOption?.Samples == 60,
             "Unsupported preferences resolve to selectable defaults.");
         Check(!model.ClearHistoryCommand.CanExecute(null), "Empty charts cannot be cleared.");
@@ -118,6 +122,29 @@ internal static class ServerMonitorCapabilityChecks
                 Check(charts.Bounds.Width <= window.ClientSize.Width && charts.Children.All(card => card.Bounds.Right <= charts.Bounds.Width + 1),
                     "All charts fit the visible window width.");
             }
+
+            Read(null);
+            var fixture = (MonitorSampleFixture)(object)monitor;
+            fixture.Pending = new();
+            using var closed = new CancellationTokenSource();
+            var polling = model.StartAsync(closed.Token);
+            Check(!polling.IsCompleted && model.CpuHistory.Count == 1, "A refresh is pending while the latest sample remains visible.");
+            session.ServiceId = "https://next.invalid";
+            Task.Run(session.NotifyStateChanged).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            Check(model.Networks.Count == 0 && model.CpuHistory.Count == 0 && model.CpuPercentText == "—"
+                && model.StatusText == model.Labels.Reopen && !model.RefreshCommand.CanExecute(null),
+                "Replacing the server clears the old dashboard and disables refresh immediately.");
+            fixture.Pending.SetResult(new ServerMetricsResult(AppCapabilityResult.Succeeded,
+                new ServerMetricsSnapshot(DateTimeOffset.Now, 90, 1, [90], 100, 90, 10, 90, [], [], [], 42)));
+            Dispatcher.UIThread.RunJobs();
+            model.SelectLanguage("ja-JP");
+            Check(polling.IsCompletedSuccessfully && model.CpuHistory.Count == 0 && model.CpuPercentText == "—"
+                && model.StatusText == model.Labels.Reopen, "A late sample cannot return after switching servers or languages.");
+            var reads = fixture.Reads;
+            model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(fixture.Reads == reads, "An expired window cannot issue further reads.");
+            Console.WriteLine("PASS: Server Monitor clears on replacement and ignores delayed samples.");
         }
         finally { window.Close(); }
     }
@@ -299,10 +326,14 @@ public class PerformanceHistoryFixture : DispatchProxy
 public class MonitorSampleFixture : DispatchProxy
 {
     public ServerMetricsResult? Next { get; set; }
+    public TaskCompletionSource<ServerMetricsResult>? Pending { get; set; }
+    public int Reads { get; private set; }
 
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         if (method?.Name != nameof(IServerMonitor.GetSnapshotAsync)) throw new NotSupportedException();
+        Reads++;
+        if (Pending != null) return Pending.Task;
         return Task.FromResult(Next ?? new ServerMetricsResult(AppCapabilityResult.Succeeded,
             new ServerMetricsSnapshot(DateTimeOffset.Now, 10, 1, [10], 100, 10, 90, 10, [],
                 [new ServerNetworkMetric("eth0", 1048576, 3145728)], [], 42)));

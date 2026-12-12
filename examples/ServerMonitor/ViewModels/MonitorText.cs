@@ -27,6 +27,7 @@ public sealed class MonitorText(string language)
     public string History => Pick("每张图的样本数", "Samples per chart", "グラフごとのサンプル数");
     public string Clear => Pick("清空图表", "Clear charts", "グラフをクリア");
     public string Connecting => Pick("正在连接…", "Connecting…", "接続中…");
+    public string Reopen => Pick("连接已更改，请重新打开服务器监控。", "Connection changed. Reopen Server Monitor.", "接続が変更されました。サーバー モニターを開き直してください。");
     public string Offline => Pick("无法连接到服务器。", "Can't connect to the server.", "サーバーに接続できません。");
     public string Denied => Pick("请在“设置 → 应用程序 → 服务器监控”中允许读取性能指标。", "Allow access to metrics in Settings → Apps → Server Monitor.", "設定 → アプリ → サーバー モニターでメトリックの読み取りを許可してください。");
     public string Unavailable => Pick("暂时无法获取性能指标。", "Metrics are unavailable.", "メトリックを取得できません。");

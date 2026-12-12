@@ -23,7 +23,7 @@ public sealed class ServerMonitorApp : IExternalRemoteApplication
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)
     {
         var settingsStore = new MonitorSettingsStore();
-        var viewModel = new ServerMonitorViewModel(context.ServerMonitor, settingsStore.Load(), settingsStore, context.SystemLanguage.CurrentLanguage);
+        var viewModel = new ServerMonitorViewModel(context.ServerMonitor, context.ServerConnection, settingsStore.Load(), settingsStore, context.SystemLanguage.CurrentLanguage);
         var view = new ServerMonitorMainView { DataContext = viewModel };
         var window = context.Windows.ShowWindow(viewModel.Labels.Title, view,
             new RemoteRect(120, 80, 1080, 760), Manifest.IconGlyph);
