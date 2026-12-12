@@ -42,6 +42,7 @@ class ProcessFeedbackFlowTest {
     private val process = RemoteProcess(42, "review-process", 0.0, 10, null, 1, "2026-10-01T00:00:00Z")
     private var listedProcesses = listOf(process)
     private var failFirstRead = true
+    private var readError: Int? = null
     private var reads = 0
     private var kills = 0
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
@@ -54,6 +55,7 @@ class ProcessFeedbackFlowTest {
             override suspend fun queryProcesses(serverUrl: String, accessToken: String, page: Int, pageSize: Int,
                 filter: String?, sort: ProcessSort, descending: Boolean, elevated: Boolean): ApiResult<ProcessPage> {
                 reads++
+                readError?.let { return ApiResult.Problem(it, "test", null) }
                 if (reads == 1 && failFirstRead) error("private process provider detail")
                 return ApiResult.Success(ProcessPage(listedProcesses, listedProcesses.size, process.startTime!!))
             }
@@ -83,10 +85,63 @@ class ProcessFeedbackFlowTest {
         rule.waitUntil(5_000) { model.processMessage != null }
         rule.waitUntil(5_000) { rule.onAllNodesWithText(text(R.string.common_retry)).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("private process provider detail", substring = true).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.manage_processes_empty)).assertDoesNotExist()
+        rule.runOnIdle { assertEquals(R.string.manage_processes_read_failed, model.processReadIssue) }
         rule.onNodeWithText(text(R.string.common_retry)).performClick()
         rule.waitUntil(5_000) { reads == 2 && model.processMessage == null && !model.processesLoading }
         rule.runOnIdle { assertEquals(0, kills) }
     }
+    @Test fun failedRefreshWithdrawsConfirmationAndBlocksOldDetailsUntilRetry() {
+        failFirstRead = false
+        show(compact = true)
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        rule.runOnIdle { model.selectProcess(process); model.requestKill(process) }
+        rule.onNodeWithText(confirmationSummary()).assertIsDisplayed()
+        rule.runOnIdle { readError = 503; model.loadProcesses() }
+        rule.waitUntil(5_000) { model.processMessage != null && !model.processesLoading }
+        rule.onNodeWithText(confirmationSummary()).assertDoesNotExist()
+        rule.runOnIdle {
+            model.dismissProcessMessage()
+            assertEquals(process, model.processSelected)
+            model.requestKill(process)
+            assertNull(model.killTarget)
+            model.confirmKill()
+            assertEquals(0, kills)
+        }
+        rule.onNodeWithText(text(R.string.manage_processes_stale)).assertIsDisplayed()
+        val action = hasClickAction() and hasText(text(R.string.manage_processes_kill))
+        rule.onNodeWithTag("process-details").performScrollToNode(action)
+        rule.onNode(action).assertIsNotEnabled()
+        rule.runOnIdle { readError = null; model.loadProcesses() }
+        rule.waitUntil(5_000) { !model.processesLoading && model.processReadIssue == null }
+        rule.onNodeWithTag("process-details").performScrollToNode(action)
+        rule.onNode(action).assertIsEnabled()
+        rule.onNodeWithText(text(R.string.manage_processes_stale)).assertDoesNotExist()
+    }
+
+    @Test fun deniedReadRemovesOldFactsAndDoesNotShowAnEmptySearch() {
+        failFirstRead = false
+        show()
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        rule.runOnIdle {
+            model.selectProcess(process)
+            readError = 403
+            model.loadProcesses()
+        }
+        rule.waitUntil(5_000) { model.processMessage != null && !model.processesLoading }
+        rule.runOnIdle {
+            model.dismissProcessMessage()
+            assertNull(model.processSelected)
+            assertNull(model.processSampledAt)
+            assertTrue(model.processItems.isEmpty())
+            assertEquals(0, kills)
+        }
+        rule.onNodeWithText(text(R.string.manage_processes_access_denied)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.manage_processes_empty)).assertDoesNotExist()
+    }
+
     @Test fun unknownTerminationFeedbackRetryOnlyReadsAndDoesNotRepeatTheWrite() {
         failFirstRead = false
         show()

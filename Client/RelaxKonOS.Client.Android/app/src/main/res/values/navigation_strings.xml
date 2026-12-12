@@ -51,6 +51,9 @@
     <string name="manage_processes_ascending">Ascending</string>
     <string name="manage_processes_cpu">%1$.1f%% CPU</string>
     <string name="manage_processes_descending">Descending</string>
+    <string name="manage_processes_read_failed">Could not load processes. Refresh to retry.</string>
+    <string name="manage_processes_access_denied">No permission to view processes.</string>
+    <string name="manage_processes_stale">Out of date. Refresh to continue.</string>
     <string name="manage_processes_empty">No process matched.</string>
     <string name="manage_processes_filter">Filter by name</string>
     <string name="manage_processes_host_permission">The host OS denied termination. Adjust permissions on the host; this endpoint does not use an app administrator grant.</string>

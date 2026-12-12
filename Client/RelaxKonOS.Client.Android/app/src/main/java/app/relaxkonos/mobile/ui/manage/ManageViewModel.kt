@@ -79,6 +79,9 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
     var processesLoading by mutableStateOf(false)
         private set
 
+    var processReadIssue by mutableStateOf<Int?>(null)
+        private set
+
     var processMessage by mutableStateOf<UiMessage?>(null)
         private set
 
@@ -105,7 +108,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
             stopProcessObserving(); killJob?.cancel(); owner = active
             processAdministratorMode = false
             processSelected = null; appliedFilter = null; processSampledAt = null; processSort = ProcessSort.Cpu; processDescending = true; processItems = emptyList(); processTotalCount = 0; processPage = 1; processFilter = ""
-            processesLoading = false; processMessage = null
+            processesLoading = false; processMessage = null; processReadIssue = null
             killTarget = null; killOwner = null; killMessage = null
         }
     } } }
@@ -137,6 +140,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
         processDescending = !processDescending; clearProcessQuery(); loadProcesses(1)
     }
     private fun clearProcessQuery() {
+        processReadIssue = null
         processSelected = null; processItems = emptyList(); processTotalCount = 0; processSampledAt = null; processPage = 1; cancelKill()
     }
     fun startProcessObserving() { processObserving = true; loadProcesses() }
@@ -184,16 +188,35 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
             try {
                 val result = system.processes(active, requestedPage, PAGE_SIZE, filter, sort, descending, processAdministratorMode)
                 if (!current(active) || generation != processGeneration) return@launch
-                when (result) { is ApiResult.Success -> {
-                    processPage = minOf(requestedPage, (result.value.totalCount - 1).coerceAtLeast(0) / PAGE_SIZE + 1)
-                    reload = processPage != requestedPage
-                    processSampledAt = if (reload) null else result.value.sampledAt
-                    processItems = result.value.items
-                    processSelected = refreshedProcessSelection(processSelected, processItems)
-                    if (killTarget != null && refreshedProcessSelection(killTarget, processItems) == null) cancelKill()
-                    processTotalCount = result.value.totalCount
+                when (result) {
+                    is ApiResult.Success -> {
+                        processReadIssue = null
+                        processPage = minOf(requestedPage, (result.value.totalCount - 1).coerceAtLeast(0) / PAGE_SIZE + 1)
+                        reload = processPage != requestedPage
+                        processSampledAt = if (reload) null else result.value.sampledAt
+                        processItems = result.value.items
+                        processSelected = refreshedProcessSelection(processSelected, processItems)
+                        if (killTarget != null && refreshedProcessSelection(killTarget, processItems) == null) cancelKill()
+                        processTotalCount = result.value.totalCount
+                    }
+                    else -> {
+                        cancelKill()
+                        val status = (result as? ApiResult.Problem)?.status
+                        val denied = status == 401 || status == 403
+                        if (denied) {
+                            clearProcessQuery()
+                            processAdministratorMode = false
+                            killMessage = null
+                        }
+                        processReadIssue = when {
+                            status == 401 -> R.string.server_information_unavailable
+                            status == 403 -> R.string.manage_processes_access_denied
+                            processItems.isEmpty() -> R.string.manage_processes_read_failed
+                            else -> R.string.manage_processes_stale
+                        }
+                        processMessage = result.failureMessage()
+                    }
                 }
-                    else -> processMessage = result.failureMessage() }
             } finally { if (current(active) && generation == processGeneration) { processesLoading = false; if (reload) loadProcesses() } }
         }
     }
@@ -206,7 +229,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
 
     fun requestKill(process: RemoteProcess) {
         val active = owner ?: return
-        if (current(active) && !processesLoading && process.startTime != null && processItems.any { it.pid == process.pid && it.startTime == process.startTime }) {
+        if (current(active) && !processesLoading && processReadIssue == null && process.startTime != null && processItems.any { it.pid == process.pid && it.startTime == process.startTime }) {
             killTarget = process; killOwner = active
         }
     }
@@ -215,7 +238,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
     /** The Server terminates only this PID/start-time instance with its actual OS permissions. */
     fun confirmKill() {
         val target = killTarget ?: return; val active = killOwner ?: return; val startTime = target.startTime ?: return
-        if (!current(active) || processesLoading || refreshedProcessSelection(target, processItems) == null) { cancelKill(); return }
+        if (!current(active) || processesLoading || processReadIssue != null || refreshedProcessSelection(target, processItems) == null) { cancelKill(); return }
         cancelKill(); processesLoading = true; killMessage = null
         killJob = viewModelScope.launch {
             var refresh = false

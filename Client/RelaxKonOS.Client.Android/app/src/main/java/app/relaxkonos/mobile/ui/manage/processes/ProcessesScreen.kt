@@ -197,7 +197,11 @@ internal fun ProcessesContent(
         // separate rows would take the height of a whole process entry away from it.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val sampledAt = viewModel.processSampledAt
-            if (sampledAt != null) {
+            if (viewModel.processItems.isNotEmpty() && viewModel.processReadIssue != null) {
+                Text(stringResource(R.string.manage_processes_stale),
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm))
+            } else if (sampledAt != null) {
                 Text(
                     stringResource(R.string.manage_processes_sampled_at,
                         formatTimestamp(IsoInstant.toEpochMillis(sampledAt)).orEmpty()),
@@ -215,7 +219,8 @@ internal fun ProcessesContent(
         if (viewModel.processItems.isEmpty()) {
             EmptyState(
                 text = stringResource(
-                    if (viewModel.processesLoading) R.string.common_loading else R.string.manage_processes_empty,
+                    if (viewModel.processesLoading) R.string.common_loading
+                    else viewModel.processReadIssue ?: R.string.manage_processes_empty,
                 ),
                 icon = DesktopIcons.processes,
             )
@@ -352,7 +357,7 @@ private fun ProcessDetails(process: RemoteProcess, model: ManageViewModel, modif
             }
         }
         item {
-            Button(onClick = { model.requestKill(process) }, enabled = process.startTime != null && !model.processesLoading,
+            Button(onClick = { model.requestKill(process) }, enabled = process.startTime != null && !model.processesLoading && model.processReadIssue == null,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.manage_processes_kill)) }
             if (process.startTime == null) Text(stringResource(R.string.manage_processes_instance_unavailable))
         }

@@ -51,6 +51,9 @@
     <string name="manage_processes_ascending">昇順</string>
     <string name="manage_processes_cpu">CPU %1$.1f%%</string>
     <string name="manage_processes_descending">降順</string>
+    <string name="manage_processes_read_failed">プロセスを読み込めません。更新して再試行してください。</string>
+    <string name="manage_processes_access_denied">プロセスを表示する権限がありません。</string>
+    <string name="manage_processes_stale">一覧が古くなっています。更新してください。</string>
     <string name="manage_processes_empty">一致するプロセスがありません。</string>
     <string name="manage_processes_filter">名前で絞り込む</string>
     <string name="manage_processes_host_permission">ホスト OS が終了を拒否しました。ホスト側の権限を確認してください。この操作はアプリ内の管理者承認を使用しません。</string>
