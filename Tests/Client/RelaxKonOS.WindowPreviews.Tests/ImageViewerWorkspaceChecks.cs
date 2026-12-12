@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.VisualTree;
+using Avalonia.Headless;
+using Avalonia.Input.Raw;
 using System.Reflection;
 using System.Text;
 using Avalonia.Controls;
@@ -86,6 +88,34 @@ internal static class ImageViewerWorkspaceChecks
             KeyPress(officialWindow, Key.Left, KeyModifiers.None);
             KeyPress(officialWindow, Key.Up, KeyModifiers.None);
             Check(viewport.Offset == default, "Reverse arrows return to the origin.");
+            viewport.Offset = new Vector(70, 60);
+            host.UpdateLayout();
+            var cursor = viewport.TranslatePoint(new Point(110, 76), host)!.Value;
+            Point ImageFraction()
+            {
+                var local = host.TranslatePoint(cursor, image)!.Value;
+                return new Point(local.X / image.Bounds.Width, local.Y / image.Bounds.Height);
+            }
+            void Wheel(double delta, RawInputModifiers modifiers = RawInputModifiers.Control)
+            {
+                host.MouseWheel(cursor, new Vector(0, delta), modifiers);
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+            }
+            var anchor = ImageFraction();
+            Wheel(-0.5);
+            Check(model.ZoomPercent == 400 && ImageFraction() == anchor, "A partial scroll should not zoom a full step.");
+            Wheel(-0.5);
+            Check(model.ZoomPercent == 375 && Math.Abs(ImageFraction().X - anchor.X) < 0.005 &&
+                Math.Abs(ImageFraction().Y - anchor.Y) < 0.005, $"Zoom out keeps the pointer anchor: {anchor} -> {ImageFraction()} at {model.ZoomPercent}.");
+            Wheel(1);
+            Check(model.ZoomPercent == 400 && Math.Abs(ImageFraction().X - anchor.X) < 0.005 &&
+                Math.Abs(ImageFraction().Y - anchor.Y) < 0.005, "Zoom in restores the pointer anchor.");
+            var limit = viewport.Offset;
+            Wheel(1);
+            Check(viewport.Offset == limit && model.ZoomPercent == 400, "The zoom limit does not pan.");
+            Wheel(-1, RawInputModifiers.None);
+            Check(viewport.Offset.Y > limit.Y && model.ZoomPercent == 400, "Plain wheel still scrolls.");
             CheckFit(model);
             settings.Language = "ja-JP";
             Dispatcher.UIThread.RunJobs();
@@ -118,7 +148,14 @@ internal static class ImageViewerWorkspaceChecks
                 && ((ImageViewerViewModel)pilotView.DataContext!).SessionText.StartsWith("SSH ", StringComparison.Ordinal)
                 && pilotWindow.Title == "pilot.svg · 画像ビューアー プレビュー版",
                 "The pilot did not render the shared viewer using SDK server files.");
-            CheckFit((ImageViewerViewModel)pilotView.DataContext!);
+            var pilotModel = (ImageViewerViewModel)pilotView.DataContext!;
+            CheckFit(pilotModel);
+            host.UpdateLayout();
+            KeyPress(pilotWindow, Key.D0, KeyModifiers.Control);
+            host.UpdateLayout();
+            cursor = pilotView.FindControl<ScrollViewer>("ImageViewport")!.TranslatePoint(new Point(90, 90), host)!.Value;
+            Wheel(2);
+            Check(pilotModel.ZoomPercent == 150, "The pilot handles both steps of a Ctrl+wheel gesture.");
             settings.Language = "zh-CN";
             Dispatcher.UIThread.RunJobs();
             Check(pilotWindow.Title == "pilot.svg · 图像查看器预览版", "Pilot title lost the file or language.");

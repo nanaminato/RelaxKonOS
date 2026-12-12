@@ -1,4 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using RelaxKonOS.Core.Input;
 using RelaxKonOS.WindowManager;
@@ -74,8 +77,43 @@ public partial class ImageViewerView : UserControl
             CompactZoomLabel.IsVisible = !ZoomLabel.IsVisible;
             ShortcutHint.IsVisible = e.NewSize.Width >= 640;
         };
+        ImageViewport.AddHandler(PointerWheelChangedEvent, ZoomAtPointer, RoutingStrategies.Tunnel);
+        ImageViewport.PointerExited += (_, _) => _wheelRemainder = 0;
         ImageViewport.SizeChanged += (_, _) => ReportViewportSize();
         AttachedToVisualTree += (_, _) => ReportViewportSize();
+    }
+
+    private double _wheelRemainder;
+
+    private void ZoomAtPointer(object? sender, PointerWheelEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.Control || e.Delta.Y == 0 ||
+            DataContext is not ImageViewerViewModel { HasImage: true } model)
+        {
+            _wheelRemainder = 0;
+            return;
+        }
+
+        e.Handled = true;
+        if (_wheelRemainder * e.Delta.Y < 0) _wheelRemainder = 0;
+        _wheelRemainder += e.Delta.Y;
+        if (Math.Abs(_wheelRemainder) < 1) return;
+        var steps = Math.Abs(Math.Truncate(_wheelRemainder));
+        _wheelRemainder %= 1;
+        var command = e.Delta.Y > 0 ? model.ZoomInCommand : model.ZoomOutCommand;
+        var size = PreviewImage.Bounds.Size;
+        if (!command.CanExecute(null) || size.Width <= 0 || size.Height <= 0) return;
+
+        var pointer = e.GetPosition(PreviewImage);
+        var x = Math.Clamp(pointer.X / size.Width, 0, 1);
+        var y = Math.Clamp(pointer.Y / size.Height, 0, 1);
+        var before = PreviewImage.TranslatePoint(new Point(x * size.Width, y * size.Height), ImageViewport);
+        for (var step = 0; step < steps && command.CanExecute(null); step++) command.Execute(null);
+        ImageViewport.UpdateLayout();
+        // Centering and scrollbars may both change when the image crosses the viewport size.
+        var after = PreviewImage.TranslatePoint(new Point(x * PreviewImage.Bounds.Width, y * PreviewImage.Bounds.Height), ImageViewport);
+        if (before is { } origin && after is { } target)
+            ImageViewport.Offset += new Vector(target.X - origin.X, target.Y - origin.Y);
     }
 
     private void ReportViewportSize()
