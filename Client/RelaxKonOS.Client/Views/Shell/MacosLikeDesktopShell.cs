@@ -71,27 +71,66 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         ThemeResources.Bind(bar, Border.BorderBrushProperty, "BorderSubtleBrush");
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var menus = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        menus.Children.Add(MacosMenuButton(null, "shell.launcher.launchpad", vm.ToggleStartCommand, literal: "●"));
-        menus.Children.Add(MacosMenuButton(null, "shell.launcher.system_settings", vm.OpenSettingsCommand, literal: "RelaxKonOS"));
-        menus.Children.Add(MacosMenuButton("common.file", "shell.launcher.open_files", vm.OpenFileExplorerCommand));
-        menus.Children.Add(MacosMenuButton("common.view", "shell.launcher.show_desktop", vm.ShowDesktopCommand));
+        menus.Children.Add(MacosStatusButton(ShellIconFactory.Line(ShellIconFactory.Apps, 18), "shell.launcher.launchpad", vm.ToggleStartCommand));
+        var settings = MacosMenuButton(null, "shell.launcher.system_settings", vm.OpenSettingsCommand, literal: "RelaxKonOS");
+        var files = MacosMenuButton("common.file", "shell.launcher.open_files", vm.OpenFileExplorerCommand);
+        var desktop = MacosMenuButton("common.view", "shell.launcher.show_desktop", vm.ShowDesktopCommand);
+        var help = MacosMenuButton("shell.macos.menu.help", "shell.macos.menu.help", vm.OpenHelpCenterCommand);
+        menus.Children.Add(settings);
+        menus.Children.Add(files);
+        menus.Children.Add(desktop);
         menus.Children.Add(MacosWindowMenuButton(vm));
-        menus.Children.Add(MacosMenuButton("shell.macos.menu.help", "shell.macos.menu.help", vm.OpenHelpCenterCommand));
+        menus.Children.Add(help);
+        var more = MacosMenuButton("shell.macos.menu.more", "shell.macos.menu.more", null);
+        more.Name = "MacosMore";
+        MenuItem ActionItem(Button source, string key)
+        {
+            var item = new MenuItem { Command = source.Command };
+            item.Bind(MenuItem.HeaderProperty, LocExtension.CreateBinding(key));
+            return item;
+        }
+        var menu = new ContextMenu { ItemsSource = new[]
+        {
+            ActionItem(files, "shell.launcher.open_files"),
+            ActionItem(desktop, "shell.launcher.show_desktop"),
+            ActionItem(settings, "shell.launcher.system_settings"),
+            ActionItem(help, "shell.macos.menu.help"),
+        } };
+        more.ContextMenu = menu;
+        more.Click += (_, _) => menu.Open(more);
+        menus.Children.Add(more);
         layout.Children.Add(menus);
 
         var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
-        status.Children.Add(MacosStatusButton("⌂", "shell.launcher.show_desktop", vm.ShowDesktopCommand));
-        status.Children.Add(MacosStatusButton("⌕", "shell.launcher.open_launchpad", vm.ToggleStartCommand));
-        status.Children.Add(MacosStatusButton("⚙", "shell.launcher.system_settings", vm.OpenSettingsCommand));
+        var shortcuts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
+        shortcuts.Children.Add(MacosStatusButton(ShellIconFactory.Line(ShellIconFactory.Desktop, 18), "shell.launcher.show_desktop", vm.ShowDesktopCommand));
+        shortcuts.Children.Add(MacosStatusButton(ShellIconFactory.Line(ShellIconFactory.Search, 18), "shell.launcher.open_launchpad", vm.ToggleStartCommand));
+        shortcuts.Children.Add(MacosStatusButton(ShellIconFactory.Line(ShellIconFactory.Settings, 18), "shell.launcher.system_settings", vm.OpenSettingsCommand));
+        status.Children.Add(shortcuts);
         var clock = new TextBlock { FontSize = 14, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0) };
         ThemeResources.Bind(clock, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        clock.Name = "TopBarTime";
         clock.Bind(TextBlock.TextProperty, new Binding(nameof(vm.Clock)));
         var date = new TextBlock { FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
         ThemeResources.Bind(date, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        date.Name = "TopBarDate";
+        date.MaxWidth = 140;
+        date.TextTrimming = TextTrimming.CharacterEllipsis;
+        date.Bind(ToolTip.TipProperty, new Binding(nameof(vm.DateText)));
         date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.DateText)));
         status.Children.Add(clock);
         status.Children.Add(date);
-        status.Children.Add(MacosPowerButton(vm.ShutdownCommand));
+        status.Children.Add(MacosStatusButton(ShellIconFactory.Power("TextPrimaryBrush", 20), "shell.launcher.power", vm.ShutdownCommand));
+        layout.Name = "MacosTopBar";
+        layout.SizeChanged += (_, e) =>
+        {
+            var wide = e.NewSize.Width >= 800;
+            settings.IsVisible = files.IsVisible = desktop.IsVisible = help.IsVisible = wide;
+            more.IsVisible = !wide;
+            if (wide && menu.IsOpen) menu.Close();
+            shortcuts.IsVisible = wide;
+            date.IsVisible = e.NewSize.Width >= 520;
+        };
         Grid.SetColumn(status, 1);
         layout.Children.Add(status);
         bar.Child = layout;
@@ -280,7 +319,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         return button;
     }
 
-    private static Button MacosMenuButton(string? titleKey, string labelKey, System.Windows.Input.ICommand command, string? literal = null)
+    private static Button MacosMenuButton(string? titleKey, string labelKey, System.Windows.Input.ICommand? command, string? literal = null)
     {
         var button = new Button
         {
@@ -328,7 +367,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         return button;
     }
 
-    private static Button MacosStatusButton(string glyph, string labelKey, System.Windows.Input.ICommand command)
+    private static Button MacosStatusButton(Control glyph, string labelKey, System.Windows.Input.ICommand command)
     {
         var button = new Button
         {
@@ -345,13 +384,6 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         };
         ThemeResources.Bind(button, Avalonia.Controls.Documents.TextElement.ForegroundProperty, "TextPrimaryBrush");
         BindActionLabel(button, labelKey);
-        return button;
-    }
-
-    private static Button MacosPowerButton(System.Windows.Input.ICommand command)
-    {
-        var button = MacosStatusButton(string.Empty, "shell.launcher.power", command);
-        button.Content = ShellIconFactory.Power("TextPrimaryBrush", 20);
         return button;
     }
 

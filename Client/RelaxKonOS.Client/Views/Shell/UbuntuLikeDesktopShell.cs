@@ -137,9 +137,14 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         var clock = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         var date = new TextBlock { FontSize = 14 };
         ThemeResources.Bind(date, TextBlock.ForegroundProperty, "TaskbarForegroundBrush");
+        date.Name = "TopBarDate";
+        date.MaxWidth = 140;
+        date.TextTrimming = TextTrimming.CharacterEllipsis;
+        date.Bind(ToolTip.TipProperty, new Binding(nameof(vm.DateText)));
         date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.DateText)));
         var time = new TextBlock { FontSize = 14, FontWeight = FontWeight.SemiBold };
         ThemeResources.Bind(time, TextBlock.ForegroundProperty, "TaskbarForegroundBrush");
+        time.Name = "TopBarTime";
         time.Bind(TextBlock.TextProperty, new Binding(nameof(vm.Clock)));
         clock.Children.Add(date);
         clock.Children.Add(time);
@@ -147,9 +152,11 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         layout.Children.Add(clock);
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 3, Margin = new Thickness(0, 0, 9, 0) };
-        right.Children.Add(UbuntuTopButton("⌂", "shell.launcher.show_desktop", vm.ShowDesktopCommand));
-        right.Children.Add(UbuntuTopButton("⚙", "common.settings", vm.OpenSettingsCommand));
-        right.Children.Add(UbuntuPowerButton(vm.ShutdownCommand));
+        right.Children.Add(UbuntuTopButton(ShellIconFactory.Line(ShellIconFactory.Desktop, 18, "TaskbarForegroundBrush"), "shell.launcher.show_desktop", vm.ShowDesktopCommand));
+        right.Children.Add(UbuntuTopButton(ShellIconFactory.Line(ShellIconFactory.Settings, 18, "TaskbarForegroundBrush"), "common.settings", vm.OpenSettingsCommand));
+        right.Children.Add(UbuntuTopButton(ShellIconFactory.Power("TaskbarForegroundBrush", 18), "shell.launcher.power", vm.ShutdownCommand));
+        layout.Name = "UbuntuTopBar";
+        layout.SizeChanged += (_, e) => date.IsVisible = e.NewSize.Width >= 520;
         Grid.SetColumn(right, 2);
         layout.Children.Add(right);
         bar.Child = layout;
@@ -287,19 +294,13 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         return button;
     }
 
-    private static Button UbuntuTopButton(string glyph, string labelKey, System.Windows.Input.ICommand command)
+    private static Button UbuntuTopButton(Control glyph, string labelKey, System.Windows.Input.ICommand command)
     {
-        var glyphText = new TextBlock
-        {
-            Text = glyph,
-            FontSize = 18,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        ThemeResources.Bind(glyphText, TextBlock.ForegroundProperty, "TaskbarForegroundBrush");
         var button = new Button
         {
-            Content = glyphText,
+            Content = glyph,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Command = command,
             Width = 34,
             Height = 30,
@@ -308,13 +309,6 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             BorderBrush = Brushes.Transparent,
         };
         BindActionLabel(button, labelKey);
-        return button;
-    }
-
-    private static Button UbuntuPowerButton(System.Windows.Input.ICommand command)
-    {
-        var button = UbuntuTopButton(string.Empty, "shell.launcher.power", command);
-        button.Content = ShellIconFactory.Power("TaskbarForegroundBrush", 18);
         return button;
     }
 

@@ -35,10 +35,17 @@ public static class BuiltInShells
 /// <summary>Shared vector controls for the built-in shell chrome.</summary>
 internal static class ShellIconFactory
 {
-    public static Viewbox Line(string geometry, double size)
+    public const string Desktop = "M3,4 H21 V16 H3 Z M12,16 V20 M8,20 H16";
+    public const string Search = "M17,10 A7,7 0 1 1 3,10 A7,7 0 1 1 17,10 M15,15 L21,21";
+    public const string Apps = "M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z";
+    public const string Settings = "M3,6 H7 M11,6 H21 M3,12 H14 M18,12 H21 M3,18 H7 M11,18 H21 "
+        + "M11,6 A2,2 0 1 1 7,6 A2,2 0 1 1 11,6 M18,12 A2,2 0 1 1 14,12 A2,2 0 1 1 18,12 "
+        + "M11,18 A2,2 0 1 1 7,18 A2,2 0 1 1 11,18";
+
+    public static Viewbox Line(string geometry, double size, string resourceKey = "TextPrimaryBrush")
     {
         var path = new VectorPath { Data = StreamGeometry.Parse(geometry), StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round };
-        ThemeResources.Bind(path, VectorPath.StrokeProperty, "TextPrimaryBrush");
+        ThemeResources.Bind(path, VectorPath.StrokeProperty, resourceKey);
         var canvas = new Canvas { Width = 24, Height = 24 };
         canvas.Children.Add(path);
         return new Viewbox { Width = size, Height = size, Child = canvas };

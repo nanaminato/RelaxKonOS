@@ -154,6 +154,54 @@ internal static class ApplicationReadinessShellChecks
             bitmap.Save(Path.Combine(directory, kind + "-" + language + (dark ? "-dark.png" : "-light.png")), new PngBitmapEncoderOptions());
             {
                 vm.IsStartOpen = false;
+                if (kind != "windows")
+                {
+                    var bar = shell.View.GetVisualDescendants().OfType<Grid>().Single(g =>
+                        g.Name == (kind == "macos" ? "MacosTopBar" : "UbuntuTopBar"));
+                    var previousClock = vm.Clock;
+                    var previousDate = vm.DateText;
+                    vm.Clock = "11:59 PM";
+                    vm.DateText = "Wednesday, September 30, 2026";
+                    foreach (var width in new[] { 1000, 320, 520, 799, 800, 1000 })
+                    {
+                        host.Width = width;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        var buttons = bar.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToArray();
+                        var labels = bar.GetVisualDescendants().OfType<TextBlock>()
+                            .Where(b => b.IsEffectivelyVisible && b.Name is "TopBarTime" or "TopBarDate").ToArray();
+                        Check(labels.Length == (width >= 520 ? 2 : 1), kind + " prioritizes time on compact screens.");
+                        var bounds = buttons.Cast<Control>().Concat(labels).Select(control =>
+                        {
+                            var left = control.TranslatePoint(default, bar)!.Value.X;
+                            return (Left: left, Right: left + control.Bounds.Width);
+                        }).OrderBy(r => r.Left).ToArray();
+                        Check(bounds[0].Left >= 0 && bounds[^1].Right <= bar.Bounds.Width + 1 &&
+                            bounds.Zip(bounds.Skip(1)).All(pair => pair.First.Right <= pair.Second.Left + 1),
+                            $"{kind} top bar actions fit at {width} in {language}.");
+                        var icons = buttons.Where(b => b.Content is Viewbox).ToArray();
+                        Check(icons.Length >= (kind == "macos" ? 2 : 3) && icons.All(b =>
+                            b.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Any(path => path.Stroke != null)
+                            && !string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetName(b))),
+                            kind + " uses themed vector status buttons with accessible labels.");
+                        if (kind == "macos")
+                        {
+                            var more = bar.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MacosMore");
+                            Check(more.IsVisible == (width < 800), "macOS restores full menus on widening.");
+                            if (width == 320)
+                            {
+                                var menuPoint = more.TranslatePoint(new Point(10, 10), host)!.Value;
+                                host.MouseDown(menuPoint, MouseButton.Left); host.MouseUp(menuPoint, MouseButton.Left);
+                                Dispatcher.UIThread.RunJobs();
+                                Check(more.ContextMenu!.IsOpen && more.ContextMenu.Items.OfType<MenuItem>().Select(item => item.Command)
+                                    .SequenceEqual(new System.Windows.Input.ICommand[] { vm.OpenFileExplorerCommand, vm.ShowDesktopCommand,
+                                        vm.OpenSettingsCommand, vm.OpenHelpCenterCommand }), "Compact macOS menu retains all four commands.");
+                                more.ContextMenu.Close();
+                            }
+                        }
+                    }
+                    vm.Clock = previousClock;
+                    vm.DateText = previousDate;
+                }
                 host.Width = 560;
                 host.Height = 400;
                 Dispatcher.UIThread.RunJobs();
