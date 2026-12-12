@@ -1,6 +1,7 @@
 package app.relaxkonos.mobile.ui.more
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -48,7 +49,8 @@ class HostSettingsFeedbackFlowTest {
     private val plan = HostSettingsPlan("ca57b835-8242-47bb-8a2b-c3a5f4658a6b", target, revision,
         "2099-10-01T00:00:00Z", listOf(HostSettingsDifference("host.time.zone", "UTC", "Asia/Tokyo")),
         "hostTimeChange", "host/time", "immediate", "")
-    private fun show() {
+    private var outerBacks = 0
+    private fun show(pane: Boolean = false) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -90,7 +92,9 @@ class HostSettingsFeedbackFlowTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
                 Box(Modifier.safeDrawingPadding().requiredSize(360.dp, 640.dp)) {
-                    HostSettingsPresentation(editor, active.value, { backNavigations++ }, { httpsNavigations++ })
+                    BackHandler { outerBacks++ }
+                    val back: () -> Unit = { backNavigations++ }
+                    HostSettingsPresentation(editor, active.value, if (pane) null else back, back, { httpsNavigations++ })
                 }
             }
         } }
@@ -158,6 +162,34 @@ class HostSettingsFeedbackFlowTest {
         rule.waitUntil(5_000) { editor.resumed && editor.time != null && !editor.busy }
         rule.runOnIdle { assertEquals("UTC", editor.value); assertEquals(0, writes) }
     }
+    @Test fun paneSystemBackReviewsDraftWithoutShowingAnotherBackButton() {
+        show(pane = true)
+        rule.onNodeWithContentDescription(text(R.string.common_back)).assertDoesNotExist()
+        rule.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Asia/Tokyo")
+        fun back() = rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        back()
+        button(R.string.common_cancel).performClick()
+        rule.runOnIdle {
+            assertEquals("Asia/Tokyo", editor.value)
+            assertEquals(0, backNavigations)
+            assertEquals(0, outerBacks)
+        }
+        back()
+        rule.onNode(hasText(text(R.string.host_settings_discard)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        rule.runOnIdle {
+            assertFalse(editor.dirty)
+            assertEquals(1, backNavigations)
+            assertEquals(0, outerBacks)
+            assertEquals(0, writes)
+            active.value = false
+        }
+        back()
+        rule.runOnIdle {
+            assertEquals(1, outerBacks)
+            assertEquals(1, backNavigations)
+        }
+    }
+
     @Test fun discardConfirmationKeepsTheRequestedHttpsDestination() {
         show()
         rule.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Asia/Tokyo")

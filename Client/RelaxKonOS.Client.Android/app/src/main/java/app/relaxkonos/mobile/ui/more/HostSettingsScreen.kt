@@ -40,16 +40,16 @@ private class HostSettingsOwnerKey(private val owner: SessionState.Active) {
     override fun hashCode() = System.identityHashCode(owner)
 }
 @Composable
-fun HostSettingsScreen(onBack: (() -> Unit)?, modifier: Modifier = Modifier, onOpenServerHttps: () -> Unit = {},
+fun HostSettingsScreen(onBack: (() -> Unit)?, onSystemBack: (() -> Unit)?, modifier: Modifier = Modifier, onOpenServerHttps: () -> Unit = {},
     active: Boolean = true) {
     val container = appContainer(); val owner = container.activeSession ?: return
     val scope = rememberCoroutineScope()
     val editor = remember(HostSettingsOwnerKey(owner),scope) { HostSettingsEditor(owner,container.hostSettings,{container.activeSession === owner},scope,container.elevationAnswers) }
-    HostSettingsPresentation(editor, active, onBack, onOpenServerHttps, modifier)
+    HostSettingsPresentation(editor, active, onBack, onSystemBack, onOpenServerHttps, modifier)
 }
 
 @Composable
-internal fun HostSettingsPresentation(editor: HostSettingsEditor, active: Boolean, onBack: (() -> Unit)?,
+internal fun HostSettingsPresentation(editor: HostSettingsEditor, active: Boolean, onBack: (() -> Unit)?, onSystemBack: (() -> Unit)?,
     onOpenServerHttps: () -> Unit, modifier: Modifier = Modifier) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(editor) { onDispose { editor.close() } }
@@ -59,6 +59,7 @@ internal fun HostSettingsPresentation(editor: HostSettingsEditor, active: Boolea
         lifecycle.addObserver(observer); update()
         onDispose { lifecycle.removeObserver(observer); editor.lifecycle(false) }
     }
+    BackHandler(active && onSystemBack != null) { onSystemBack?.let { editor.leave(it) } }
     if (active) HostSettingsContent(editor, onBack, onOpenServerHttps, modifier)
 }
 
@@ -66,7 +67,6 @@ internal fun HostSettingsPresentation(editor: HostSettingsEditor, active: Boolea
 internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit)?,
     onOpenServerHttps: () -> Unit, modifier: Modifier = Modifier) {
     val owner = editor.owner
-    BackHandler(onBack != null) { onBack?.let { editor.leave(it) } }
     Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Spacing.lg),verticalArrangement=Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(stringResource(R.string.host_settings_title), onBack = onBack?.let { { editor.leave(it) } })
         Text(stringResource(R.string.host_settings_scope),style=MaterialTheme.typography.bodySmall)

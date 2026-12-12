@@ -135,3 +135,7 @@ xterm 查找（2026-12-13）：原生文本的匹配位置无法定位 WebView �
 ## 工作区标题栏返回
 
 `emulator-5580` 上 `WorkspaceNavigationTest` 9 项、`SettingsGroupsTest` 6 项、`DockerWorkspaceRestorationTest` 2 项通过。同一分类中替换外层返回动作、子页接管并更改动作、隐藏按钮、移除子页后恢复外层动作，逐次点击验证调用顺序。新增用例用记录回调代表编辑确认，未实际丢弃业务数据，未覆盖系统返回手势。
+
+## 主机设置的系统返回
+
+`emulator-5580` 上 `HostSettingsFeedbackFlowTest` 7 项及 `SettingsGroupsTest` 6 项通过。新增用例在主机设置面板隐藏标题栏返回按钮的条件下，通过 Activity 返回分发器验证时区草稿取消后保留、确认放弃只返回一次、模拟写入计数为零、隐藏面板后由外层处理返回。使用模拟网关，未修改真实主机，未模拟屏幕边缘手势。
