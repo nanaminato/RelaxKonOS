@@ -191,9 +191,22 @@ public partial class MainWindow : Window
 
     private void ConnectionInfo_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        ConnectionInfo.IsVisible = !ConnectionInfo.IsVisible;
-        if (ConnectionInfo.IsVisible) _hideBarTimer.Stop();
-        else ScheduleConnectionBarHide();
+        if (ConnectionInfo.IsVisible)
+        {
+            CloseConnectionDetails();
+            return;
+        }
+        _hideBarTimer.Stop();
+        ConnectionInfoScroll.Offset = default;
+        ConnectionInfo.IsVisible = true;
+        CloseConnectionInfo.Focus(NavigationMethod.Tab);
+    }
+
+    private void CloseConnectionDetails()
+    {
+        ConnectionInfo.IsVisible = false;
+        InfoButton.Focus(NavigationMethod.Tab);
+        ScheduleConnectionBarHide();
     }
 
     private void DismissConnectionInfo(object? sender, PointerPressedEventArgs e)
@@ -412,6 +425,13 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        if (ConnectionInfo.IsVisible && (close || e.Key == Key.Escape))
+        {
+            if (close) _closeKeyHeld = true;
+            CloseConnectionDetails();
+            e.Handled = true;
+            return;
+        }
         if (_systemUi?.HandleKey(e.Key, e.KeyModifiers) == true)
         {
             if (close) _closeKeyHeld = true;
@@ -422,15 +442,6 @@ public partial class MainWindow : Window
     private void Root_OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled) return;
-        if (e.Key == Key.Escape && ConnectionInfo.IsVisible)
-        {
-            ConnectionInfo.IsVisible = false;
-            InfoButton.Focus();
-            ScheduleConnectionBarHide();
-            e.Handled = true;
-            return;
-        }
-
         // This is the final host-level fallback in the routed keyboard chain. A managed
         // application window gets the same key first and can consume it to leave only its
         // own full-screen mode.
@@ -498,6 +509,9 @@ public partial class MainWindow : Window
         _connectionBarOffset = Math.Clamp(_connectionBarOffset, minimum, Math.Max(minimum, maximum));
         HostTitle.MaxWidth = Math.Max(0, left + _connectionBarOffset - iconSpace - 8);
         ConnectionBar.RenderTransform = new TranslateTransform(_connectionBarOffset, 0);
+        // Both surfaces are centred. Align their leading edges so the panel follows the server button.
+        ConnectionInfo.RenderTransform = new TranslateTransform(
+            _connectionBarOffset + (ConnectionInfo.Width - ConnectionBar.Bounds.Width) / 2, 0);
     }
 
     private void ScheduleConnectionBarHide()

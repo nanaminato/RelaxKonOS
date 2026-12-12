@@ -264,24 +264,35 @@
             </Grid>
         </Border>
 
-        <Border x:Name="ConnectionInfo" MaxHeight="360" IsVisible="False"
+        <Border x:Name="ConnectionInfo" KeyboardNavigation.TabNavigation="Cycle" MaxHeight="360" IsVisible="False"
                 HorizontalAlignment="Center" VerticalAlignment="Top" Width="400" Margin="{DynamicResource HostTitleBarMargin}"
                 ZIndex="30"
                 Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="{DynamicResource ControlBorderThickness}" CornerRadius="{DynamicResource OverlayCornerRadius}"
                 BoxShadow="{DynamicResource ElevationShadow}" Padding="20">
-            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="16">
-                <TextBlock Text="{loc:Loc shell.connection.info}" FontWeight="SemiBold" FontSize="16" />
-                <Grid ColumnDefinitions="90,*" RowDefinitions="Auto,Auto,Auto">
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="{loc:Loc shell.connection.server}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <SelectableTextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ConnectionServer}" TextWrapping="Wrap" />
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="{loc:Loc shell.connection.user}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,7,0,0" />
-                    <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ConnectionUser}" TextWrapping="Wrap" Margin="0,7,0,0" />
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="{loc:Loc shell.connection.workspace}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,7,0,0" />
-                    <SelectableTextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ConnectionWorkspace}" TextWrapping="Wrap" Margin="0,7,0,0" />
+            <Grid RowDefinitions="Auto,*" RowSpacing="12">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{loc:Loc shell.connection.info}" FontWeight="SemiBold" FontSize="16"
+                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <Button x:Name="CloseConnectionInfo" Grid.Column="1" Width="32" Height="32" Padding="0"
+                            Background="Transparent" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            AutomationProperties.Name="{loc:Loc common.close}" ToolTip.Tip="{loc:Loc common.close}"
+                            Click="ConnectionInfo_OnClick">
+                        <Path Classes="caption-glyph" Width="{DynamicResource WindowCaptionGlyphSize}"
+                              Height="{DynamicResource WindowCaptionGlyphSize}" Data="{DynamicResource WindowCaptionCloseGlyph}"
+                              Stroke="{Binding $parent[Button].Foreground}" />
+                    </Button>
                 </Grid>
-            </StackPanel>
-            </ScrollViewer>
+                <ScrollViewer x:Name="ConnectionInfoScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+                    <Grid ColumnDefinitions="90,*" RowDefinitions="Auto,Auto,Auto">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="{loc:Loc shell.connection.server}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <SelectableTextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ConnectionServer}" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="{loc:Loc shell.connection.user}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,7,0,0" />
+                        <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ConnectionUser}" TextWrapping="Wrap" Margin="0,7,0,0" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="{loc:Loc shell.connection.workspace}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,7,0,0" />
+                        <SelectableTextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ConnectionWorkspace}" TextWrapping="Wrap" Margin="0,7,0,0" />
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
         </Border>
 
         <!-- Host-owned system layer. It sits above every shell surface - including the full-screen

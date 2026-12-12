@@ -218,11 +218,21 @@ internal static class HostTitleBarChecks
             }
             Escape();
             Check(handled && window.WindowState == WindowState.FullScreen, "The active application gets Escape before the host.");
-            Control<Button>(window, "InfoButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var infoButton = Control<Button>(window, "InfoButton");
+            var infoClose = Control<Button>(window, "CloseConnectionInfo");
+            void Click(Button button)
+            {
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Pump();
+            }
+            Click(infoButton);
+            Check(infoClose.IsFocused && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(infoClose)),
+                "Connection details focus their named close action.");
             typeof(MainWindow).GetMethod("HideConnectionBar", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
             Check(info.IsVisible && bar.IsVisible, "The hide timer preserves an open connection detail panel.");
             Escape();
-            Check(!info.IsVisible && window.WindowState == WindowState.FullScreen, "Escape dismisses connection information first.");
+            Check(!info.IsVisible && infoButton.IsFocused && window.WindowState == WindowState.FullScreen,
+                "Escape dismisses connection information first and restores focus.");
             Escape();
             Check(window.WindowState == WindowState.Normal && title.IsVisible, "Unhandled Escape returns to the previous normal state.");
             SetFullScreen(window, true);
@@ -238,11 +248,27 @@ internal static class HostTitleBarChecks
                 typeof(MainWindow).GetMethod("ApplyConnectionBarOffset", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
                 Pump();
             }
+            void CheckPanelAnchor()
+            {
+                Click(infoButton);
+                var panelStart = info.TranslatePoint(default, window)!.Value.X;
+                var barStart = bar.TranslatePoint(default, window)!.Value.X;
+                Check(Math.Abs(panelStart - barStart) <= 1 && panelStart >= 0 &&
+                    panelStart + info.Bounds.Width <= window.ClientSize.Width, "Details follow the connection bar within the window.");
+            }
             SetBarOffset(400);
+            CheckPanelAnchor();
+            Click(infoClose);
+            Check(!info.IsVisible && infoButton.IsFocused, "The details close action returns to its opener.");
             var right = bar.TranslatePoint(new Point(bar.Bounds.Width, 0), window)!.Value.X;
             var captionLeft = minimize.TranslatePoint(default, window)!.Value.X;
             Check(right <= captionLeft, "The connection bar cannot cover the caption controls.");
             SetBarOffset(-400);
+            CheckPanelAnchor();
+            window.KeyPress(Key.F4, RawInputModifiers.Alt, PhysicalKey.F4, null);
+            window.KeyRelease(Key.F4, RawInputModifiers.Alt, PhysicalKey.F4, null);
+            Pump();
+            Check(!info.IsVisible && infoButton.IsFocused && window.IsVisible, "Alt+F4 dismisses only the details panel.");
             var leftEdge = bar.TranslatePoint(default, window)!.Value.X;
             var titleStart = Control<TextBlock>(window, "HostTitle").TranslatePoint(default, window)!.Value.X;
             Check(leftEdge >= titleStart, "The connection bar cannot cover the application icon.");

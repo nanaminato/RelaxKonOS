@@ -125,6 +125,23 @@ internal static class NativeShellScaleChecks
             frame.Save(Path.Combine(output, $"{shell.Descriptor.Id}-{stage}.png"), PngBitmapEncoderOptions.Default);
         }
 
+        var details = host.FindControl<Border>("ConnectionInfo")!;
+        var openerButton = host.FindControl<Button>("InfoButton")!;
+        var dismiss = host.FindControl<Button>("CloseConnectionInfo")!;
+        await ClickAsync(host, openerButton);
+        if (!details.IsVisible || !dismiss.IsFocused)
+            throw new InvalidOperationException("Connection details did not receive focus.");
+        // The isolated host has no live session. Exercise wrapping with synthetic values.
+        var fields = details.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray();
+        fields[0].SetCurrentValue(TextBlock.TextProperty, "https://production-workspace.internal.example.org:8443/remote/desktop");
+        fields[1].SetCurrentValue(TextBlock.TextProperty, "workspace-administrator@example.org");
+        fields[2].SetCurrentValue(TextBlock.TextProperty, "研发工作区");
+        await Task.Delay(160);
+        Capture("connection");
+        await ClickAsync(host, dismiss);
+        if (details.IsVisible || !openerButton.IsFocused)
+            throw new InvalidOperationException("Connection details did not restore focus.");
+
         var draft = new TextBox { Text = "unfinished" };
         var owner = windows.Create(new WindowCreateOptions(new AppId("test.app0"), "Draft",
             draft, new Rect(20, 20, 520, 320), IconGlyph: "D"));
