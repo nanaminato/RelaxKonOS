@@ -478,7 +478,7 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
     private IExplorerBrowserModel? ViewModel => DataContext as IExplorerBrowserModel;
 
     /// <summary>地址栏回车跳转。</summary>
-    private void AddressBox_KeyDown(object? sender, KeyEventArgs e)
+    private async void AddressBox_KeyDown(object? sender, KeyEventArgs e)
     {
         switch (e.Key)
         {
@@ -488,8 +488,11 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
                 e.Handled = true;
                 break;
             case Key.Enter when sender is TextBox tb:
-                _ = ViewModel?.AddressbarGoAsync(tb.Text);
                 e.Handled = true;
+                if (ViewModel is not { IsBusy: false } model) return;
+                await model.AddressbarGoAsync(tb.Text);
+                if (ReferenceEquals(model, ViewModel) && model.IsEditingAddress && tb.IsFocused)
+                    tb.SelectAll();
                 break;
         }
     }

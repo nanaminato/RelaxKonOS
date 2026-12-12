@@ -373,7 +373,35 @@ internal static class FusedApplicationChecks
             host.MouseDown(addressPoint, MouseButton.Left); host.MouseUp(addressPoint, MouseButton.Left); Pump();
             Check(explorer.IsEditingAddress && ReferenceEquals(host.FocusManager?.GetFocusedElement(), address),
                 "Clicking an active window's address input focused the frame and cancelled editing.");
-            explorer.CancelAddressEdit(); Pump();
+            var committed = explorer.AddressbarPath;
+            void FailAddress(TextBox input, string? correction = null)
+            {
+                input.Text = "/missing-folder";
+                fake.Pending = new();
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Pump();
+                Check(input.IsFocused && input.IsReadOnly, "A pending folder lookup must retain address focus.");
+                fake.Pending.SetException(new IOException("missing"));
+                fake.Pending = null;
+                Pump();
+                Check(input.IsFocused && !input.IsReadOnly && input.SelectedText == "/missing-folder",
+                    "The failed address should be selected for correction.");
+                if (correction is not null)
+                {
+                    input.SelectedText = correction;
+                    host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    Pump();
+                    return;
+                }
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Pump();
+            }
+            FailAddress(address);
+            Check(!explorer.IsEditingAddress && explorer.AddressInput == committed && explorer.AddressbarPath == committed,
+                "Escape must restore the committed Explorer path.");
             host.Focus();
             explorer.IsBusy = true; explorer.IsBusy = false; Pump();
             Check(host.FocusManager?.GetFocusedElement() is Control focused && focused.GetVisualAncestors().Contains(explorerView),
@@ -430,6 +458,15 @@ internal static class FusedApplicationChecks
                 Pump();
             }
             pickerAddress.Focus();
+            var pickerPath = picker.AddressbarPath;
+            FailAddress(pickerAddress);
+            Check(picker.AddressInput == pickerPath && picker.AddressbarPath == pickerPath && !pickerResult.IsCompleted,
+                "Escape in the picker address must restore the path without dismissing the dialog.");
+            FailAddress(pickerAddress, "/corrected");
+            Check(picker.AddressbarPath == "/corrected" && pickerAddress.IsFocused && !pickerResult.IsCompleted,
+                "Correcting the selected address should navigate without accepting the picker.");
+            pickerAddress.Text = pickerPath;
+            PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
             PickerKey(Key.F, PhysicalKey.F);
             Check(filter.IsFocused && !clear.IsVisible, "Ctrl+F enters an empty picker filter.");
             filter.Text = "report";

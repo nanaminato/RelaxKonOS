@@ -111,13 +111,16 @@ public sealed partial class ServerFilePickerView : UserControl
             _presentation.SetMode(model.ViewMode);
     }
 
-    private void Address_KeyDown(object? sender, KeyEventArgs e)
+    private async void Address_KeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not ExplorerViewModel model || sender is not TextBox address) return;
         if (e.Key == Key.Enter)
         {
-            _ = model.AddressbarGoAsync(address.Text);
             e.Handled = true;
+            if (model.IsBusy) return;
+            await model.AddressbarGoAsync(address.Text);
+            if (ReferenceEquals(model, DataContext) && address.IsFocused)
+                address.SelectAll();
         }
         else if (e.Key == Key.Escape)
         {

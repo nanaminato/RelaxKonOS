@@ -90,7 +90,7 @@
             </Button>
 
         </Grid>
-        <Border x:Name="NavigationToolbar" IsEnabled="{Binding !IsBusy}" Grid.Row="1" Padding="4,8" SizeChanged="NavigationToolbar_SizeChanged">
+        <Border x:Name="NavigationToolbar" Grid.Row="1" Padding="4,8" SizeChanged="NavigationToolbar_SizeChanged">
             <Border.Styles>
                 <!-- The address field and the search field are the header's two text surfaces. The search
                      field's glyph lives inside the frame, so its TextBox stops painting a second frame of
@@ -131,18 +131,18 @@
                 </Style>
             </Border.Styles>
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" ClipToBounds="True">
-                <StackPanel Orientation="Horizontal" Spacing="8">
+                <StackPanel IsEnabled="{Binding !IsBusy}" Orientation="Horizontal" Spacing="8">
                     <Button Classes="header-action" Command="{Binding GoBackCommand}" ToolTip.Tip="{loc:Loc common.back}" AutomationProperties.Name="{loc:Loc common.back}"><Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" VerticalAlignment="Center" Width="16" Height="16" Data="{StaticResource ChromeBackIcon}" /></Button>
                     <Button Classes="header-action" Command="{Binding GoForwardCommand}" ToolTip.Tip="{loc:Loc common.forward}" AutomationProperties.Name="{loc:Loc common.forward}"><Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" VerticalAlignment="Center" Width="16" Height="16" Data="{StaticResource ChromeForwardIcon}" /></Button>
                     <Button x:Name="GoUpButton" Classes="header-action" Command="{Binding GoUpCommand}" ToolTip.Tip="{loc:Loc explorer.up}" AutomationProperties.Name="{loc:Loc explorer.up}"><Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" VerticalAlignment="Center" Width="16" Height="16" Data="{StaticResource ChromeUpIcon}" /></Button>
                     <Button x:Name="RefreshButton" Classes="header-action header-refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="{loc:Loc common.refresh}" AutomationProperties.Name="{loc:Loc common.refresh}"><Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" VerticalAlignment="Center" Width="16" Height="16" Data="{StaticResource ChromeRefreshIcon}" /></Button>
                 </StackPanel>
                 <Grid Grid.Column="1" MinWidth="0">
-                    <TextBox x:Name="AddressBox" Text="{Binding AddressInput, Mode=TwoWay}"
+                    <TextBox x:Name="AddressBox" IsReadOnly="{Binding IsBusy}" Text="{Binding AddressInput, Mode=TwoWay}"
                              IsVisible="{Binding IsEditingAddress}" PlaceholderText="{loc:Loc explorer.computer}"
                              KeyDown="AddressBox_KeyDown" LostFocus="AddressBox_LostFocus"
                              AutomationProperties.Name="{loc:Loc explorer.edit_address}" />
-                    <Border x:Name="AddressBarFrame" PointerPressed="AddressBarFrame_PointerPressed" IsVisible="{Binding !IsEditingAddress}" Height="32"
+                    <Border x:Name="AddressBarFrame" IsEnabled="{Binding !IsBusy}" PointerPressed="AddressBarFrame_PointerPressed" IsVisible="{Binding !IsEditingAddress}" Height="32"
                             CornerRadius="{DynamicResource ControlCornerRadius}" BorderThickness="1"
                             BorderBrush="{DynamicResource BorderDefaultBrush}" Background="{DynamicResource SurfaceSunkenBrush}" Padding="2,0">
                         <Grid ColumnDefinitions="*,Auto">
@@ -168,7 +168,7 @@
                         </Grid>
                     </Border>
                 </Grid>
-                <Grid Grid.Column="2">
+                <Grid Grid.Column="2" IsEnabled="{Binding !IsBusy}">
                     <Border x:Name="InlineSearchHost" Height="32" CornerRadius="{DynamicResource ControlCornerRadius}"
                             Background="{DynamicResource SurfaceSunkenBrush}" BorderThickness="1" BorderBrush="Transparent" Padding="8,0,2,0">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
