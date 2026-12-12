@@ -231,6 +231,12 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         var scroll = switcher.FindControl<ScrollViewer>("OverviewScroll")!;
         var heading = switcher.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("overview-heading"));
         Check(heading.IsVisible == (recipe != TaskSwitcherRecipes.MacOsStrip), $"Heading follows {recipe}.");
+        var headingSurface = heading.FindAncestorOfType<Border>()!;
+        var hint = switcher.FindControl<Border>("OverviewHint")!;
+        Check(headingSurface.IsVisible == heading.IsVisible && hint.IsVisible == !scaled,
+            "Overview label backgrounds follow recipe and short-window visibility.");
+        Check(headingSurface.Background is not null && hint.Background is not null,
+            "Overview labels remain readable over desktop content.");
         Check(scroll.Extent.Height > scroll.Viewport.Height, "Test requires overflowing cards.");
         for (var i = systemUi.SelectedIndex; i > 0; i--) systemUi.HandleKey(Key.Left, KeyModifiers.None);
         systemUi.HandleKey(Key.Tab, KeyModifiers.Shift);

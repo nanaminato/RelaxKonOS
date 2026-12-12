@@ -10,6 +10,13 @@
          motion from the active system style, and the three task-switcher recipes differ only in the
          `recipe-*` class applied to PART_Root by code-behind. No application participates. -->
     <UserControl.Styles>
+        <Style Selector="Border.overview-label">
+            <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
         <!-- ── Card shell ───────────────────────────────────────────────────────────── -->
         <Style Selector="Border.overview-card">
             <Setter Property="Margin" Value="10" />
@@ -30,9 +37,8 @@
             <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
             <Setter Property="BorderThickness" Value="{DynamicResource OverviewSelectionRingThickness}" />
         </Style>
-        <!-- A minimized window is still switchable but is not on screen; the token that fades an
-             unfocused window frame describes exactly this. -->
-        <Style Selector="Border.overview-card.minimized">
+        <!-- Keep the title, close target and selection ring opaque over the wallpaper. -->
+        <Style Selector="Border.overview-card.minimized Image.overview-thumbnail">
             <Setter Property="Opacity" Value="{DynamicResource WindowInactiveOpacity}" />
         </Style>
 
@@ -112,10 +118,12 @@
             Background="{DynamicResource OverlayScrimBrush}"
             PointerPressed="Backdrop_OnPointerPressed">
         <Grid x:Name="OverviewLayout" Margin="40,44,40,26" RowDefinitions="Auto,*,Auto" RowSpacing="18">
-            <TextBlock Grid.Row="0" Classes="overview-heading"
-                       Text="{loc:Loc shell.overview.title}"
-                       FontSize="22" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TextPrimaryBrush}" />
+            <Border Classes="overview-label" Grid.Row="0" IsVisible="{Binding #OverviewTitle.IsVisible}">
+                <TextBlock x:Name="OverviewTitle" Classes="overview-heading"
+                           Text="{loc:Loc shell.overview.title}"
+                           FontSize="22" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+            </Border>
 
             <Grid Grid.Row="1">
                 <ScrollViewer x:Name="OverviewScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -140,7 +148,7 @@
                                             AutomationProperties.Name="{Binding Item.Title}"
                                             Click="CardOpen_OnClick">
                                         <Grid RowDefinitions="*,Auto">
-                                            <Image Grid.Row="0" Margin="10,30,10,8" Stretch="Uniform"
+                                            <Image Classes="overview-thumbnail" Grid.Row="0" Margin="10,30,10,8" Stretch="Uniform"
                                                    Source="{Binding Item.Thumbnail.Image}"
                                                    IsVisible="{Binding Item.Thumbnail.HasImage}" />
                                             <StackPanel Grid.Row="0" Spacing="12"
@@ -158,6 +166,10 @@
                                                        Text="{Binding Item.Title}" Margin="14,0,14,14" />
                                         </Grid>
                                     </Button>
+                                    <Border Width="12" Height="2" CornerRadius="1" Margin="16,16,0,0"
+                                            HorizontalAlignment="Left" VerticalAlignment="Top"
+                                            Background="{DynamicResource TextSecondaryBrush}"
+                                            IsHitTestVisible="False" IsVisible="{Binding Item.IsMinimized}" />
                                     <Button Classes="overview-card-close" Content="&#x00D7;"
                                             AutomationProperties.Name="{loc:Loc shell.overview.close}"
                                             ToolTip.Tip="{loc:Loc shell.overview.close}"
@@ -169,17 +181,20 @@
                 </ItemsControl>
                 </ScrollViewer>
 
-                <TextBlock Text="{loc:Loc shell.overview.empty}"
-                           IsVisible="{Binding !HasWindows}"
-                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                           FontSize="15"
-                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                <Border Classes="overview-label" IsVisible="{Binding !HasWindows}">
+                    <TextBlock Text="{loc:Loc shell.overview.empty}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               FontSize="15"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                </Border>
             </Grid>
 
-            <TextBlock x:Name="OverviewHint" Grid.Row="2" Text="{loc:Loc shell.overview.hint}"
-                       TextAlignment="Center" TextWrapping="Wrap"
-                       FontSize="12"
-                       Foreground="{DynamicResource TextSecondaryBrush}" />
+            <Border Classes="overview-label" Grid.Row="2" x:Name="OverviewHint">
+                <TextBlock Text="{loc:Loc shell.overview.hint}"
+                           TextAlignment="Center" TextWrapping="Wrap"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+            </Border>
         </Grid>
     </Border>
 </UserControl>

@@ -7,6 +7,10 @@ using RelaxKonOS.Client.Apps.Explorer.Dialogs;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using RelaxKonOS.Protocol.Desktop;
+using RelaxKonOS.Protocol.Workspace;
+using RelaxKonOS.Protocol.Workspace.SystemStyles;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Client.Services;
@@ -109,20 +113,32 @@ internal static class NativeShellScaleChecks
         }
     }
 
-    private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows, SystemUiCoordinator coordinator, DesktopShellViewModel vm, bool previews)
+    private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows, SystemUiCoordinator coordinator, DesktopShellViewModel vm, IDesktopShell shell)
     {
+        void Capture(string stage, Control? target = null)
+        {
+            target ??= (Control)host.Content!;
+            var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "native-close");
+            Directory.CreateDirectory(output);
+            using var frame = new RenderTargetBitmap(PixelSize.FromSize(target.Bounds.Size, 1));
+            frame.Render(target);
+            frame.Save(Path.Combine(output, $"{shell.Descriptor.Id}-{stage}.png"), PngBitmapEncoderOptions.Default);
+        }
+
         var draft = new TextBox { Text = "unfinished" };
         var owner = windows.Create(new WindowCreateOptions(new AppId("test.app0"), "Draft",
-            draft, new Rect(20, 20, 520, 320)));
+            draft, new Rect(20, 20, 520, 320), IconGlyph: "D"));
         DraftWindowCloseGuard.Attach(windows, owner, () => false, () => true);
         await Task.Delay(200);
         if (!draft.Focus()) throw new InvalidOperationException("Cannot focus draft.");
+        Capture("caption");
         var close = owner.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_Close");
         // A keyboard user who deliberately focused the caption should return there.
         if (!close.Focus(Avalonia.Input.NavigationMethod.Tab))
             throw new InvalidOperationException("Close caption is not keyboard focusable.");
         close.Command!.Execute(close.CommandParameter);
         await Task.Delay(180);
+        Capture("confirm");
         var prompt = (ConfirmDialogView)windows.Windows.Last().View.Content!;
         await ClickAsync(host, prompt.FindControl<Button>("Cancel")!);
         await Task.Delay(180);
@@ -167,6 +183,7 @@ internal static class NativeShellScaleChecks
             if (minimized) windows.Minimize(owner);
             if (!coordinator.ShowOverview()) throw new InvalidOperationException("Cannot open task view.");
             await Task.Delay(350);
+            Capture(minimized ? "minimized" : "overview");
             var cardClose = host.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("overview-card-close"));
             await ClickAsync(host, cardClose);
             await Task.Delay(180);
@@ -187,6 +204,7 @@ internal static class NativeShellScaleChecks
         await Task.Delay(180);
         if (taskbar.ContextMenu is not TaskbarWindowMenu { IsOpen: true } menu || menu.Items.Count != 2)
             throw new InvalidOperationException($"Missing taskbar close command: {taskbar.ContextMenu?.Items.Count}");
+        Capture("menu", menu);
         var closeItem = (MenuItem)menu.Items[1]!;
         await ClickAsync(TopLevel.GetTopLevel(closeItem)!, closeItem);
         await Task.Delay(180);
@@ -197,7 +215,7 @@ internal static class NativeShellScaleChecks
         if (!draft.IsFocused || windows.Windows.Single() != owner)
             throw new InvalidOperationException("Taskbar cancellation did not resume editing.");
 
-        if (previews)
+        if (shell is WindowsLikeDesktopShell)
         {
             var sibling = windows.Create(new WindowCreateOptions(owner.Info.OwnerAppId, "Second draft",
                 new TextBlock(), new Rect(100, 100, 360, 240)));
@@ -209,6 +227,7 @@ internal static class NativeShellScaleChecks
             await ClickAsync(host, opener);
             await Task.Delay(180);
             if (vm.OpenTaskbarGroup != group) throw new InvalidOperationException("Missing grouped preview.");
+            Capture("preview");
             var previewClose = host.GetVisualDescendants().OfType<Button>().Single(b =>
                 b.CommandParameter == owner && b.Command == vm.CloseTaskbarWindowCommand);
             await ClickAsync(host, previewClose);
@@ -306,6 +325,13 @@ internal static class NativeShellScaleChecks
                          new MacosLikeDesktopShell(), new UbuntuLikeDesktopShell(), new Windows11ShellFactory().Create() })
             {
                 await using var lifetime = shell;
+                if (closeChecks)
+                    appearance.Apply(ThemeKind.Light, AppearancePreferencesDto.Default, shell switch
+                    {
+                        MacosLikeDesktopShell => SystemStyleIds.MacOsLike,
+                        UbuntuLikeDesktopShell => SystemStyleIds.UbuntuLike,
+                        _ => SystemStyleIds.WindowsLike
+                    });
                 var registry = new PreviewSurfaceRegistry(windows);
                 await shell.InitializeAsync(new ShellPresentationContext(state, actions, overlays, registry, snapshot), default);
                 surface.Content = shell.View;
@@ -314,7 +340,7 @@ internal static class NativeShellScaleChecks
                 await shell.ActivateAsync(default);
                 if (closeChecks)
                 {
-                    await VerifyCloseAsync(host, windows, coordinator, vm, shell is WindowsLikeDesktopShell);
+                    await VerifyCloseAsync(host, windows, coordinator, vm, shell);
                     Console.WriteLine($"PASS: {shell.Descriptor.Id} Alt+F4 repeat isolation, overview, taskbar, caption, resume editing and discard.");
                     await shell.DeactivateAsync(default);
                     windows.Detach();
