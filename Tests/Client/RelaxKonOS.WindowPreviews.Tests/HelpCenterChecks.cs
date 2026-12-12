@@ -38,6 +38,31 @@ internal static class HelpCenterChecks
             host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Dispatcher.UIThread.RunJobs();
             Check(model.CurrentDocument?.Route == "docker/uninstall" && reader.IsEffectivelyVisible, "Enter opens match");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(search.Text == " UNINSTALL ", "reading does not clear a hidden filter");
+            host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+            Dispatcher.UIThread.RunJobs();
+            host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(tree.IsKeyboardFocusWithin, "Down enters filtered results");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(search.IsFocused && string.IsNullOrEmpty(search.Text), "clearing results restores typing focus");
+            search.Text = "docker";
+            Dispatcher.UIThread.RunJobs();
+            for (var step = 0; step < 2; step++)
+            {
+                host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Check(tree.SelectedItem == tree.Items[1], "Down selects the next matching guide");
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(reader.IsEffectivelyVisible && model.CurrentDocument == ((HelpTreeNode)tree.Items[1]!).Document,
+                "Enter reads the chosen result");
+            model.Navigate(new Uri("help://guide/docker/uninstall"));
             model.SelectLanguage("zh-CN");
             Check(model.CurrentDocument?.Title == "卸载 Docker" && model.Labels.Title == "帮助中心", "translated route");
             host.Width = 920;
@@ -50,6 +75,11 @@ internal static class HelpCenterChecks
             Dispatcher.UIThread.RunJobs();
             Check(model.CurrentDocument?.Route == "docker/install", "pointer opens guide");
             host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+            Dispatcher.UIThread.RunJobs();
+            host.Width = 400;
+            Dispatcher.UIThread.RunJobs();
+            Check(tree.IsKeyboardFocusWithin && !reader.IsEffectivelyVisible, "narrow layout preserves contents focus");
+            host.Width = 920;
             Dispatcher.UIThread.RunJobs();
             Check(tree.SelectedItem is HelpTreeNode { Document.Route: "docker/uninstall" }
                 && model.CurrentDocument?.Route == "docker/install", "arrow previews selection");

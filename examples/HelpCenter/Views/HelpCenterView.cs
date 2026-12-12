@@ -135,8 +135,20 @@ public sealed class HelpCenterView : UserControl
                 search.Focus();
                 search.SelectAll();
             }
-            else if (e.Key == Key.Escape && !string.IsNullOrEmpty(search.Text))
+            else if (e.KeyModifiers != KeyModifiers.None || languagePicker.IsDropDownOpen) return;
+            else if (search.IsFocused && e.Key == Key.Down && !string.IsNullOrWhiteSpace(search.Text)
+                     && _tree.ContainerFromIndex(0) is TreeViewItem first)
+            {
+                _tree.SelectedItem = first.DataContext;
+                first.Focus(NavigationMethod.Directional);
+                first.BringIntoView();
+            }
+            else if (e.Key == Key.Escape && (search.IsFocused || _tree.IsKeyboardFocusWithin)
+                     && !string.IsNullOrEmpty(search.Text))
+            {
+                search.Focus();
                 search.Clear();
+            }
             else if (e.Key == Key.Escape && compact && browsing)
             {
                 ShowContents(false);
@@ -159,7 +171,9 @@ public sealed class HelpCenterView : UserControl
             grid.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "280,*");
             Grid.SetColumn(right, narrow ? 0 : 1);
             _document.Margin = narrow ? new Thickness(16) : new Thickness(30, 24);
-            ShowContents(narrow && search.IsFocused);
+            var restoreFocus = toggle.IsFocused;
+            ShowContents(narrow && left.IsKeyboardFocusWithin);
+            if (restoreFocus) search.Focus(NavigationMethod.Directional);
         };
         Loaded += (_, _) =>
         {
