@@ -253,6 +253,39 @@ internal static class DesktopClipboardChecks
         await shell.PasteDesktopCommand.ExecuteAsync(folder);
         Check(requests.Skip(2).Select(request => request.Source).SequenceEqual([second.Entry.Path, replacement.Path])
             && !clipboard.HasEntries && errors == beforeTransfer + 1, "Successful retry clears only the remaining cut selection.");
+        var destinations = new List<string>();
+        var reads = 0;
+        ((DesktopClipboardProxy)(object)files).Handler = (method, args) =>
+        {
+            if (method.Name == nameof(IExplorerClient.GetDirectoryAsync))
+            {
+                reads++;
+                var path = (string)args![0]!;
+                return Task.FromResult(new DirectoryDto(path, "folder", FileSystemEntryType.Directory,
+                    [folder.Entry with { Name = "Project.v2 (2)" }],
+                    [new FileEntryDto(path + "/.env (2)", ".env (2)", null, 0, null, null, null, true, false, "")], null, null));
+            }
+            if (method.Name != nameof(IExplorerClient.CopyAsync)) throw new Exception(method.Name);
+            destinations.Add((string)args![1]!);
+            return Task.FromResult(entry);
+        };
+        clipboard.Set([
+            entry with { Name = ".env", Path = "/desktop/folder/.env" },
+            folder.Entry with { Name = "project.v2", Path = "/desktop/folder/project.v2" },
+            entry with { Name = "a.bin", Path = "/desktop/Folder/a.bin" },
+            entry with { Name = "archive.tar.gz", Path = "/desktop/folder/archive.tar.gz" }
+        ], RemoteFileClipboardOperation.Copy);
+        await shell.PasteDesktopCommand.ExecuteAsync(folder);
+        Check(reads == 1 && destinations.SequenceEqual(["/desktop/folder/.env (3)", "/desktop/folder/project.v2 (2)",
+            "/desktop/folder/a.bin", "/desktop/folder/archive.tar (2).gz"]),
+            "One remote listing handles hidden collisions, dotted folders, POSIX case and final file extensions.");
+        destinations.Clear();
+        var windowsFolder = new DesktopFileEntryViewModel(folder.Entry with { Path = @"C:\Desktop\Folder" });
+        clipboard.Set([folder.Entry with { Name = "project.v2", Path = "c:/desktop/folder/project.v2" }], RemoteFileClipboardOperation.Copy);
+        await shell.PasteDesktopCommand.ExecuteAsync(windowsFolder);
+        Check(reads == 2 && destinations.SequenceEqual([@"C:\Desktop\Folder\project.v2 (3)"]) && errors == beforeTransfer + 1,
+            "Windows remote paths normalize separators and ignore case for both the source and occupied names.");
+
 
 
     }

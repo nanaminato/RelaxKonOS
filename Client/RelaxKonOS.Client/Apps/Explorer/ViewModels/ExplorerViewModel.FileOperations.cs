@@ -150,9 +150,7 @@ public sealed partial class ExplorerViewModel
                 {
                     // Read the complete remote directory, including entries hidden by the current view.
                     var directory = await _client.GetDirectoryAsync(targetDirectory);
-                    reservedNames = new HashSet<string>(directory.Directories.Select(e => e.Name)
-                        .Concat(directory.Files.Select(e => e.Name)).Concat(snapshot.Select(e => e.Name)),
-                        ExplorerPath.IsWindows(targetDirectory) ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+                    reservedNames = ExplorerPath.CollectCopyNames(directory, snapshot);
                 }
                 destination = CombineRemotePath(targetDirectory, ExplorerPath.ReserveCopyName(
                     entry.Name, entry.Type == FileSystemEntryType.Directory, reservedNames));

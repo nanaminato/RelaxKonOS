@@ -1,3 +1,5 @@
+using RelaxKonOS.Protocol.Files;
+
 namespace RelaxKonOS.Client.Apps.Explorer.Models;
 
 /// <summary>Lexical operations on server paths, independent of the client OS.
@@ -61,6 +63,10 @@ public static class ExplorerPath
         return stem is not ("CON" or "PRN" or "AUX" or "NUL")
             && !(stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && stem[3] is >= '1' and <= '9');
     }
+
+    public static HashSet<string> CollectCopyNames(DirectoryDto directory, IEnumerable<FileSystemEntryDto> sources) =>
+        new(directory.Directories.Select(e => e.Name).Concat(directory.Files.Select(e => e.Name))
+            .Concat(sources.Select(e => e.Name)), IsWindows(directory.Path) ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     /// <summary>Reserves a numbered sibling name without changing a file's final extension.</summary>
     public static string ReserveCopyName(string name, bool isDirectory, ISet<string> reservedNames)

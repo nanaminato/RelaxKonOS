@@ -100,19 +100,22 @@ public partial class DesktopShellViewModel
         var cut = operation == RemoteFileClipboardOperation.Cut;
         var completed = 0;
         var changed = false;
+        HashSet<string>? reservedNames = null;
         try
         {
             foreach (var entry in entries)
             {
-                var destination = CombineRemotePath(targetDirectory, entry.Name);
-                if (PathEquals(entry.Path, destination))
+                var destination = ExplorerPath.Combine(targetDirectory, entry.Name);
+                if (ExplorerPath.Equal(entry.Path, destination))
                 {
                     if (cut)
                     {
                         completed++;
                         continue;
                     }
-                    destination = await GetAvailableDesktopCopyPathAsync(targetDirectory, entry.Name);
+                    reservedNames ??= ExplorerPath.CollectCopyNames(await _files.GetDirectoryAsync(targetDirectory), entries);
+                    destination = ExplorerPath.Combine(targetDirectory, ExplorerPath.ReserveCopyName(
+                        entry.Name, entry.Type == FileSystemEntryType.Directory, reservedNames));
                 }
                 if (cut)
                     await _files.MoveAsync(entry.Path, destination, overwrite: false);
@@ -139,29 +142,5 @@ public partial class DesktopShellViewModel
     {
         if (PasteHostFilesAsync is null) throw new InvalidOperationException("Desktop file transfer is unavailable.");
         await PasteHostFilesAsync(targetDirectory, sources);
-    }
-
-    private static string CombineRemotePath(string directory, string name)
-    {
-        var separator = directory.Contains('\\') ? '\\' : '/';
-        var trimmed = directory.TrimEnd('\\', '/');
-        return trimmed.Length == 0 ? separator + name : trimmed + separator + name;
-    }
-
-    private static bool PathEquals(string first, string second) => string.Equals(
-        first.TrimEnd('\\', '/'), second.TrimEnd('\\', '/'),
-        OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
-
-    private async Task<string> GetAvailableDesktopCopyPathAsync(string directory, string name)
-    {
-        var baseName = Path.GetFileNameWithoutExtension(name);
-        var extension = Path.GetExtension(name);
-        for (var index = 1; ; index++)
-        {
-            var candidateName = $"{baseName} ({index}){extension}";
-            var candidatePath = CombineRemotePath(directory, candidateName);
-            if (await _files.GetInfoAsync(candidatePath) is null)
-                return candidatePath;
-        }
     }
 }
