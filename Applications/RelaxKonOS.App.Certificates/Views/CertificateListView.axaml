@@ -4,53 +4,56 @@
              xmlns:certificateApp="clr-namespace:RelaxKonOS.App.Certificates"
              x:Name="CertificateList" x:Class="RelaxKonOS.App.Certificates.Views.CertificateListView"
              x:DataType="certificateApp:CertificateManagerViewModel" Classes="builtin-app">
-    <Border Padding="20" Classes="app-panel">
-        <Grid RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" RowSpacing="12">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                <TextBlock Text="{loc:Loc certificates.list}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                    <Button Content="{loc:Loc certificates.refresh}" Command="{Binding RefreshCommand}" />
-                    <Button Classes="primary" Content="{loc:Loc certificates.request.title}" Click="RequestCertificate_Click" />
-                    <Button Content="{loc:Loc certificates.self_signed.title}" Click="CreateSelfSignedCertificate_Click" />
-                </StackPanel>
+    <ScrollViewer x:Name="ListScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Grid x:Name="ListBody" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Text="{loc:Loc certificates.list}" FontSize="20" FontWeight="SemiBold"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="1" Content="{loc:Loc certificates.refresh}" Command="{Binding RefreshCommand}" />
             </Grid>
-            <TextBlock Grid.Row="1" Text="{loc:Loc certificates.list_hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-            <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                <DataGrid x:Name="CertificatesGrid" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+            <WrapPanel Grid.Row="1" ItemSpacing="8" LineSpacing="6">
+                <Button Classes="primary" Content="{loc:Loc certificates.request.title}" Click="RequestCertificate_Click"
+                        IsEnabled="{Binding CanCreateCertificate}" />
+                <Button Content="{loc:Loc certificates.self_signed.title}" Click="CreateSelfSignedCertificate_Click"
+                        IsEnabled="{Binding CanCreateCertificate}" />
+            </WrapPanel>
+            <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="6">
+                <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="12"
+                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                <DataGrid Grid.Row="1" x:Name="CertificatesGrid" Classes="resource-table"
+                          AutomationProperties.Name="{loc:Loc certificates.list}"
                           ItemsSource="{Binding Certificates}"
                           SelectedItem="{Binding SelectedCertificate, Mode=TwoWay}"
-                          AutoGenerateColumns="False"
-                          IsReadOnly="True"
-                          CanUserResizeColumns="True"
-                          CanUserReorderColumns="False"
-                          SelectionMode="Single"
-                          HorizontalScrollBarVisibility="Disabled"
-                          MinWidth="900" Classes="resource-table">
+                          AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="True"
+                          CanUserReorderColumns="False" SelectionMode="Single"
+                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="{ReflectionBinding #CertificateList.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.column.domain}" Binding="{ReflectionBinding PrimaryDomain}" Width="220" />
-                        <DataGridTextColumn Header="{ReflectionBinding #CertificateList.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.column.kind}" SortMemberPath="Kind" Width="120" />
                         <DataGridTextColumn Header="{ReflectionBinding #CertificateList.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.column.status}" SortMemberPath="Status" Width="110" />
+                        <DataGridTextColumn Header="{ReflectionBinding #CertificateList.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.column.kind}" SortMemberPath="Kind" Width="120" />
                         <DataGridTextColumn Header="{ReflectionBinding #CertificateList.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.column.challenge}" SortMemberPath="ChallengeType" Width="130" />
                         <DataGridTextColumn Header="{ReflectionBinding #CertificateList.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.column.issuer}" Binding="{ReflectionBinding Issuer}" Width="180" />
                         <DataGridTextColumn Header="{ReflectionBinding #CertificateList.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.column.not_before}" Binding="{ReflectionBinding NotBefore}" Width="180" />
                         <DataGridTextColumn Header="{ReflectionBinding #CertificateList.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.column.not_after}" Binding="{ReflectionBinding NotAfter}" Width="180" />
                     </DataGrid.Columns>
                 </DataGrid>
-            </ScrollViewer>
-            <WrapPanel Grid.Row="3" ItemHeight="34" HorizontalAlignment="Left">
-                <Button Content="{loc:Loc certificates.action.renew}" Command="{Binding RenewCommand}" Margin="0,0,8,8" />
-                <Button Content="{loc:Loc certificates.action.revoke}" Command="{Binding RevokeCommand}" Margin="0,0,8,8" />
-                <Button Content="{loc:Loc certificates.renewal.title}" IsEnabled="{Binding HasSelectedCertificate}" Click="RenewalHistory_Click" Margin="0,0,8,8" />
-                <Button Content="{loc:Loc certificates.delete}" Command="{Binding DeleteCommand}" Foreground="{DynamicResource DangerBrush}" Margin="0,0,8,8" />
-            </WrapPanel>
-            <Border Grid.Row="4" Background="{DynamicResource SurfaceSunkenBrush}" CornerRadius="8" Padding="12">
-                <StackPanel Spacing="4">
-                    <TextBlock Text="{loc:Loc certificates.fingerprint.sha256}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <TextBox Text="{Binding SelectedCertificate.FingerprintSha256}" IsReadOnly="True" PlaceholderText="{loc:Loc certificates.fingerprint.select_hint}" />
-                    <TextBlock Text="{loc:Loc certificates.fingerprint.help}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" />
-                </StackPanel>
-            </Border>
-            <TextBlock Grid.Row="5" Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" />
+            </Grid>
+            <StackPanel Grid.Row="3" x:Name="SelectionActions" Spacing="8" IsVisible="{Binding HasSelectedCertificate}">
+                <TextBlock Text="{Binding SelectedCertificate.PrimaryDomain}" FontWeight="SemiBold"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedCertificate.PrimaryDomain}" />
+                <WrapPanel ItemSpacing="8" LineSpacing="6">
+                    <Button Content="{loc:Loc certificates.action.renew}" Command="{Binding RenewCommand}" />
+                    <Button Content="{loc:Loc certificates.renewal.title}" Click="RenewalHistory_Click" />
+                    <Button Content="{loc:Loc certificates.action.revoke}" Command="{Binding RevokeCommand}" />
+                    <Button Content="{loc:Loc certificates.delete}" Command="{Binding DeleteCommand}" Foreground="{DynamicResource DangerBrush}" />
+                </WrapPanel>
+                <Grid RowDefinitions="Auto,Auto" RowSpacing="4" IsVisible="{Binding HasFingerprint}">
+                    <TextBlock Text="{loc:Loc certificates.fingerprint.sha256}" FontSize="12"
+                               ToolTip.Tip="{loc:Loc certificates.fingerprint.help}" />
+                    <TextBox Grid.Row="1" Text="{Binding SelectedCertificate.FingerprintSha256, Mode=OneWay}"
+                             AutomationProperties.Name="{loc:Loc certificates.fingerprint.sha256}" IsReadOnly="True" />
+                </Grid>
+            </StackPanel>
         </Grid>
-    </Border>
+    </ScrollViewer>
 </UserControl>

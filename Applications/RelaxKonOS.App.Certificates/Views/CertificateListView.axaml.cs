@@ -17,6 +17,12 @@ public partial class CertificateListView : UserControl
         _showCreateSelfSignedCertificate = showCreateSelfSignedCertificate;
         _showRenewalHistory = showRenewalHistory;
         InitializeComponent();
+        // Keep the grid virtualized and let short windows scroll to the selection actions.
+        ListScroll.SizeChanged += (_, e) =>
+        {
+            ListBody.Height = Math.Max(e.NewSize.Height, e.NewSize.Width < 500 ? 560 : 440);
+            CertificatesGrid.Columns[0].Width = new DataGridLength(Math.Clamp(e.NewSize.Width - 136, 120, 260));
+        };
         foreach (var column in CertificatesGrid.Columns.OfType<DataGridTextColumn>()
             .Where(column => column.SortMemberPath is nameof(CertificateDto.Kind) or nameof(CertificateDto.Status) or nameof(CertificateDto.ChallengeType)))
         {

@@ -2,7 +2,11 @@ using RelaxKonOS.App.Certificates;
 using RelaxKonOS.App.Certificates.Views;
 using RelaxKonOS.AppSDK;
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.Headless;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using RelaxKonOS.Client.Apps.Certificates;
 using RelaxKonOS.Client.Apps.Explorer.Dialogs;
@@ -16,7 +20,6 @@ internal static class CertificateEditorChecks
 {
     public static void Run(ISystemLanguage language)
     {
-        ConfirmSelection(language);
         foreach (var selfSigned in new[] { false, true })
         {
             var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
@@ -123,7 +126,69 @@ internal static class CertificateEditorChecks
             && disconnectedVm.OperationText.Resolve() != LocalizedText.Get("certificates.operation.cancelled"),
             "A cancelled observation retains the original operation identity and never claims that the server cancelled it.");
     }
-    private static void ConfirmSelection(ISystemLanguage language)
+    private static void CheckList(ISystemLanguage language, CertificateDto target)
+    {
+        var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
+        var stub = (CertificateEditorClient)(object)client;
+        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language);
+        var other = target with { Id = Guid.NewGuid(), PrimaryDomain = "other.example.test" };
+        target = target with { PrimaryDomain = new string('a', 55) + ".example.test", FingerprintSha256 = new string('F', 64) };
+        stub.Rows = [target, other];
+        void Refresh() => vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Refresh();
+        var view = new CertificateListView(() => Task.CompletedTask, () => Task.CompletedTask, () => { }) { DataContext = vm };
+        var window = new Window { Width = 300, Height = 560, Content = view };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var grid = view.FindControl<DataGrid>("CertificatesGrid")!;
+            var actions = view.FindControl<StackPanel>("SelectionActions")!;
+            grid.SelectedItem = target;
+            Dispatcher.UIThread.RunJobs();
+            Check(vm.SelectedCertificate == target && actions.IsVisible, "Certificate actions follow the table selection.");
+            foreach (var width in new[] { 300, 860 })
+            {
+                window.Width = width;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Check(grid.Bounds.Height >= 110 && grid.Bounds.Width <= width &&
+                    view.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)
+                        .All(b => b.TranslatePoint(default, view)!.Value.X + b.Bounds.Width <= width + 1),
+                    $"Certificate table and actions fit {width} DIP.");
+                var output = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "certificates");
+                Directory.CreateDirectory(output);
+                using var bitmap = new RenderTargetBitmap(new PixelSize(width, 560));
+                bitmap.Render(window);
+                bitmap.Save(Path.Combine(output, $"list-{language.CurrentLanguage}-{width}.png"));
+            }
+            grid.Focus();
+            window.KeyPress(Avalonia.Input.Key.Down, default, Avalonia.Input.PhysicalKey.ArrowDown, null);
+            window.KeyRelease(Avalonia.Input.Key.Down, default, Avalonia.Input.PhysicalKey.ArrowDown, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(vm.SelectedCertificate == other, "Keyboard navigation updates the certificate action target.");
+            grid.SelectedItem = target;
+            stub.ListFailure = new HttpRequestException("offline");
+            Refresh();
+            Check(vm.IsListStale && vm.SelectedCertificate == target && !vm.DeleteCommand.CanExecute(null)
+                && !vm.RenewCommand.CanExecute(null), "Offline rows stay readable without allowing changes.");
+            stub.ListFailure = null;
+            var updated = target with { FingerprintSha256 = "updated" };
+            stub.Rows = [other, updated];
+            Refresh();
+            Dispatcher.UIThread.RunJobs();
+            Check(!vm.IsListStale && ReferenceEquals(grid.SelectedItem, updated) && vm.DeleteCommand.CanExecute(null),
+                "Refresh restores selection by certificate ID after reordering.");
+            stub.ListFailure = new HttpRequestException("denied", null, System.Net.HttpStatusCode.Forbidden);
+            Refresh();
+            Dispatcher.UIThread.RunJobs();
+            Check(!actions.IsVisible && !vm.HasSelectedCertificate && vm.Certificates.Count == 0,
+                "A permission refusal removes cached certificates and selection actions.");
+        }
+        finally { window.Close(); }
+    }
+
+    public static void ConfirmSelection(ISystemLanguage language)
     {
         var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
         var stub = (CertificateEditorClient)(object)client;
@@ -132,6 +197,7 @@ internal static class CertificateEditorChecks
             null, null, null, null, CertificateStatus.Active, CertificateChallengeType.Dns01,
             CertificateKeyAlgorithm.EcdsaP256, null, null, null, null, DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow, FingerprintSha256: "AB:CD:EF");
+        CheckList(language, target);
         vm.SelectedCertificate = target;
         vm.DeleteCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(stub.Calls == 0, "Deletion requires a confirmation surface.");
@@ -185,11 +251,15 @@ internal static class CertificateEditorChecks
 public class CertificateEditorClient : DispatchProxy
 {
     public TaskCompletionSource<CertificateOperationDto> Pending = new();
+    public IReadOnlyList<CertificateDto> Rows = [];
+    public Exception? ListFailure;
     public object? Request;
     public int Calls;
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        if (method!.Name is not ("RequestAsync" or "CreateSelfSignedAsync" or "DeleteAsync" or "RevokeAsync")) throw new NotSupportedException(method.Name);
+        if (method!.Name == "ListAsync")
+            return ListFailure is null ? Task.FromResult(Rows) : Task.FromException<IReadOnlyList<CertificateDto>>(ListFailure);
+        if (method.Name is not ("RequestAsync" or "CreateSelfSignedAsync" or "DeleteAsync" or "RevokeAsync")) throw new NotSupportedException(method.Name);
         Request = args![0];
         Calls++;
         return Pending.Task;

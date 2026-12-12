@@ -93,13 +93,18 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
             return string.IsNullOrWhiteSpace(op.ProblemCode) ? text : text + Environment.NewLine + ProblemText(op.ProblemCode);
         }));
     }
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand))]
+    private bool _isListStale;
+    public bool CanCreateCertificate => CanManage;
+    public bool HasFingerprint => !string.IsNullOrWhiteSpace(SelectedCertificate?.FingerprintSha256);
     public bool HasSelectedCertificate => SelectedCertificate is not null;
     public ObservableCollection<CertificateDto> Certificates { get; } = [];
     public IReadOnlyList<CertificateOption<CertificateChallengeType>> ChallengeTypes { get; }
     public IReadOnlyList<CertificateOption<CertificateKeyAlgorithm>> KeyAlgorithms { get; }
 
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand))]
-    [NotifyPropertyChangedFor(nameof(HasSelectedCertificate))]
+    [NotifyPropertyChangedFor(nameof(HasSelectedCertificate), nameof(HasFingerprint))]
     [NotifyPropertyChangedFor(nameof(SelectedCertificateDomains))]
     [NotifyPropertyChangedFor(nameof(SelectedRenewalText))]
     private CertificateDto? _selectedCertificate;
@@ -135,8 +140,10 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasOperationActivity))]
     private CertificateStatusText _operationText;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(PreflightCommand), nameof(RequestCommand), nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand))]
+    [NotifyPropertyChangedFor(nameof(CanCreateCertificate))]
     private bool _isLoading;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(PreflightCommand), nameof(RequestCommand), nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand), nameof(CancelOperationCommand))]
+    [NotifyPropertyChangedFor(nameof(CanCreateCertificate))]
     private bool _isOperationRunning;
     public bool CanEditCertificateDraft => !IsLoading && !IsOperationRunning;
     partial void OnIsLoadingChanged(bool value) => OnPropertyChanged(nameof(CanEditCertificateDraft));
@@ -160,32 +167,53 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private async Task RefreshAsync()
     {
+        if (IsLoading) return;
         if (!HasReadPermission)
         {
-            Certificates.Clear();
-            SelectedCertificate = null;
+            ClearList();
             StatusText = Status("certificates.permission.read_required");
             return;
         }
 
         IsLoading = true;
+        StatusText = Status("certificates.status.loading");
         try
         {
-            var certificates = await _client.ListAsync() ?? [];
+            var certificates = await _client.ListAsync();
+            if (!HasReadPermission)
+            {
+                ClearList();
+                StatusText = Status("certificates.permission.read_required");
+                return;
+            }
             var selectedId = SelectedCertificate?.Id;
-            Certificates.Clear();
-            SelectedCertificate = null;
+            ClearList();
             foreach (var certificate in certificates) Certificates.Add(certificate);
             SelectedCertificate = Certificates.FirstOrDefault(certificate => certificate.Id == selectedId);
-            StatusText = Status("certificates.status.ready", certificates.Count);
+            StatusText = certificates.Count == 0
+                ? Status("certificates.status.empty")
+                : Status("certificates.status.ready", certificates.Count);
+        }
+        catch (Exception exception) when (HasReadPermission && Certificates.Count > 0 &&
+            exception is HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError }
+                or IOException or TaskCanceledException)
+        {
+            IsListStale = true;
+            StatusText = Status("certificates.status.stale");
         }
         catch (Exception)
         {
-            Certificates.Clear();
-            SelectedCertificate = null;
+            ClearList();
             StatusText = Status("certificates.status.failed", Text("certificates.error.request_failed"));
         }
         finally { IsLoading = false; }
+    }
+
+    private void ClearList()
+    {
+        SelectedCertificate = null;
+        Certificates.Clear();
+        IsListStale = false;
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]
@@ -506,7 +534,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     private bool CanRefresh => HasReadPermission && !IsLoading && !IsOperationRunning;
     private bool CanManage => HasManagePermission && !IsLoading && !IsOperationRunning;
     private bool CanRequest => CanManage;
-    private bool CanActOnSelected => CanManage && SelectedCertificate is not null;
+    private bool CanActOnSelected => !IsListStale && CanManage && SelectedCertificate is not null;
     private bool CanRenewOrRevokeSelected => CanActOnSelected && SelectedCertificate is { Kind: CertificateKind.Acme } certificate && certificate.Status != CertificateStatus.Revoked;
     private bool CanCancelOperation => IsOperationRunning && _activeOperationId is not null && !_cancelRequested;
 

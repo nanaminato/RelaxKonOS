@@ -163,6 +163,7 @@ if (args.Contains("--certificates-only"))
             var status = certificates.StatusText.Resolve();
             if (status != localization.Get("certificates.status.loading", "") || !statuses.Add(status))
                 throw new InvalidOperationException($"Certificate status did not follow the switch to {culture}.");
+            CertificateEditorChecks.ConfirmSelection(localization);
         }
         Console.WriteLine("Certificate Manager resources resolved in all three languages.");
     }
