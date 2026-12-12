@@ -1,4 +1,8 @@
 using System.Net;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Desktop;
 using System.Reflection;
 using Avalonia.Controls;
 using RelaxKonOS.App.Certificates;
@@ -19,18 +23,19 @@ internal static class CertificateCapabilityChecks
 {
     internal static async Task RunAsync(ShellSettings settings, ISystemLanguage language)
     {
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
-        var session = (EventAlertsAuthFixture)(object)auth;
+        var auth = DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>();
+        var session = (DesktopDistributionAuth)(object)auth;
         var client = DispatchProxy.Create<IServerCertificates, CertificateCapabilityClient>();
         var calls = (CertificateCapabilityClient)(object)client;
         var permissions = new Permission();
+        var navigation = new PackageNavigationProbe(permissions) { Accept = true };
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "certificate-memory.json"));
         using var http = new HttpClient();
         var windows = new RelaxKonOS.WindowManager.WindowManager();
         windows.Attach(new Canvas { Width = 1280, Height = 900 });
-        ExternalAppContextFactory Factory(IServerCertificates certificates) => new(permissions, permissions, language, settings, null!, auth,
+        ExternalAppContextFactory Factory(IServerCertificates certificates) => new(permissions, navigation, language, settings, null!, auth,
             null!, windows, null!, new ExplorerClient(http, auth, memory), new SshDesktopSession(null!, settings), null!, null!, null!,
-            null!, null!, memory, null!, null!, null!, null!, certificates: certificates);
+            null!, navigation, memory, null!, null!, null!, null!, certificates: certificates);
         var factory = Factory(client);
         var capability = factory.Create(new ApplicationManifest(new AppId("relaxkonos.certificates"), "Certificates")).Certificates;
 
@@ -51,12 +56,46 @@ internal static class CertificateCapabilityChecks
         calls.BeforeResponse = null;
         session.ServiceId = "http://fixture.invalid";
         var entry = new CertificatePackageApp();
-        await entry.ActivateAsync(factory.Create(entry.Manifest));
+        CertificateLoginRequiredView Notice(string key, IExternalAppContext? context = null)
+        {
+            entry.ActivateAsync(context ?? factory.Create(entry.Manifest)).GetAwaiter().GetResult();
+            var notice = (CertificateLoginRequiredView)windows.Windows.Single().View.Content!;
+            if (notice.FindControl<TextBlock>("Notice")!.Text != CertificateLocalization.Resolve(language, "certificates." + key))
+                throw new InvalidOperationException("Incorrect certificate access notice for " + key);
+            return notice;
+        }
+        static void Click(Control view, string name)
+        {
+            view.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+        }
+        session.State = AuthSessionState.Unauthenticated;
+        Click(Notice("login_required"), "RetryButton");
+        if (windows.Windows.Count != 0 || navigation.Request?.Uri != RelaxKonOsActivationUris.LaunchApplication(entry.Manifest.Id))
+            throw new InvalidOperationException("A sign-in retry must request a fresh certificate context.");
+        session.State = AuthSessionState.Authenticated;
+        session.Server = new ServerDescriptorDto(HostPlatformKind.Linux, []);
+        Click(Notice("access.unsupported"), "CloseButton");
+        session.Server = new ServerDescriptorDto(HostPlatformKind.Linux, [ServerCapabilities.Certificates]);
+        var stale = factory.Create(entry.Manifest);
+        session.ServiceId = "http://changed.invalid";
+        Click(Notice("access.changed", stale), "CloseButton");
+        session.ServiceId = "http://fixture.invalid";
+        permissions.Granted.Clear();
+        var denied = Notice("permission.read_required");
         var window = windows.Windows.Single();
-        if (window.View.Content is not CertificateManagerWorkspace || calls.Count != 4)
-            throw new InvalidOperationException("The package entry did not open the certificate workspace and load its list.");
+        Click(denied, "SettingsButton");
+        Click(denied, "RetryButton");
+        if (navigation.SettingsApp != entry.Manifest.Id || window.View.Content != denied || calls.Count != 3)
+            throw new InvalidOperationException("Denied certificate access must open scoped settings without reading the server.");
+        permissions.Granted.Add(AppPermissions.ServerCertificatesRead);
+        Click(denied, "RetryButton");
+        if (windows.Windows.Single() != window || window.View.Content is not CertificateManagerWorkspace
+            { DataContext: CertificateManagerViewModel { CanCreateCertificate: false } } || calls.Count != 4)
+            throw new InvalidOperationException("Read access must resume the existing certificate window without enabling writes.");
         windows.ForceClose(window);
-        Console.WriteLine("Certificate package entry opens the SDK workspace and reads the certificate list.");
+        permissions.Granted.Add(AppPermissions.ServerCertificatesManage);
+        Console.WriteLine("PASS: Certificate access distinguishes sign-in, unsupported servers, stale connections and read-only resume.");
 
         using var certificateHttp = new HttpClient(new CertificateReadTransport());
         var httpCapability = Factory(new RemoteCertificateClient(certificateHttp, auth, null!))

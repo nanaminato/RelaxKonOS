@@ -534,7 +534,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-007 [CertificateListView](../../Applications/RelaxKonOS.App.Certificates/Views/CertificateListView.axaml) | DataGrid；ScrollViewer；TextBox；入口：RefreshCommand、RequestCertificate_Click、CreateSelfSignedCertificate_Click | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 已验证删除与吊销的目标确认、取消和选择变化时阻止提交。已验证中英日 300/860 DIP、长域名、键盘切换、刷新重排、断网保留与拒绝读取清空。真机操作待验收 |
-| UI-008 [CertificateLoginRequiredView](../../Client/RelaxKonOS.Client/Apps/Certificates/Views/CertificateLoginRequiredView.axaml) | 展示/容器，随父入口联审 | 认证入口、能力/权限区别；重登录返回原任务 | 结构初查完成，待流程深审与运行验收 |
+| UI-008 [CertificateLoginRequiredView](../../Applications/RelaxKonOS.App.Certificates/Views/CertificateLoginRequiredView.axaml) | 展示/容器，随父入口联审 | 认证入口、能力/权限区别；重登录返回原任务 | 已验证未登录重启、能力缺失、会话变化、权限设置与原窗只读恢复。真实登录及 SSH 待验收 |
 | UI-009 [CertificateManagerWorkspace](../../Client/RelaxKonOS.Client/Apps/Certificates/Views/CertificateManagerWorkspace.axaml) | ScrollViewer；TextBox；ContentControl；入口：CancelOperationCommand、NavigationButton_Click | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
 | UI-010 [CertificateOverviewView](../../Client/RelaxKonOS.Client/Apps/Certificates/Views/CertificateOverviewView.axaml) | 入口：RequestCertificate_Click、CreateSelfSignedCertificate_Click、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
 | UI-011 [CertificateRenewalRunsView](../../Client/RelaxKonOS.Client/Apps/Certificates/Views/CertificateRenewalRunsView.axaml) | DataGrid；入口：RefreshRenewalRunsCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 结构初查完成，待流程深审与运行验收 |

@@ -436,7 +436,7 @@ foreach (var mode in new[] { ThemeKind.Light, ThemeKind.Dark })
     var loginRequired = new RelaxKonOS.App.Certificates.Views.CertificateLoginRequiredView(localization);
     host.Content = loginRequired;
     Dispatcher.UIThread.RunJobs();
-    Check(loginRequired.GetVisualDescendants().OfType<TextBlock>().Single().Text
+    Check(loginRequired.FindControl<TextBlock>("Notice")!.Text
         == LocalizedText.Get("certificates.login_required"), "The certificate sign-in prompt resolves from the application assembly.");
     host.Content = httpsView;
     if (culture == "zh-CN")

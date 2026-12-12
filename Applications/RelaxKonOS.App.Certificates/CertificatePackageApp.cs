@@ -18,14 +18,65 @@ public sealed class CertificatePackageApp : IExternalRemoteApplication
     public async Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var title = Text("certificates.title");
-        if (!context.HasAuthenticatedServer)
+        var server = context.ServerConnection;
+        var permissions = context.Permissions;
+        var title = CertificateLocalization.Resolve(context.SystemLanguage, "certificates.title");
+        string? Unavailable() =>
+            context.ServerFiles.IsSshSession ? "certificates.access.ssh" :
+            !context.HasAuthenticatedServer ? "certificates.login_required" :
+            !server.IsCurrent ? "certificates.access.changed" :
+            !server.Capabilities.Contains(ServerCapabilities.Certificates) ? "certificates.access.unsupported" : null;
+
+        async Task<string?> CheckAccessAsync(CancellationToken token)
         {
-            context.Windows.ShowWindow(title, new CertificateLoginRequiredView(context.SystemLanguage),
-                new Rect(180, 160, 470, 180), Manifest.IconGlyph, false, false, false);
+            if (Unavailable() is { } reason) return reason;
+            foreach (var permission in new[] { AppPermissions.ServerCertificatesRead, AppPermissions.ServerCertificatesManage })
+            {
+                if (permissions.GetStatus(permission) == AppPermissionStatus.Undecided)
+                    await permissions.RequestAsync(permission, token);
+                token.ThrowIfCancellationRequested();
+                if (Unavailable() is { } changed) return changed;
+                if (!permissions.IsGranted(AppPermissions.ServerCertificatesRead)) return "certificates.permission.read_required";
+            }
+            return null;
+        }
+
+        if (await CheckAccessAsync(cancellationToken) is not { } reason)
+        {
+            await OpenWorkspaceAsync(context, null);
             return;
         }
 
+        var notice = new CertificateLoginRequiredView(context.SystemLanguage);
+        notice.ShowReason(reason);
+        var canResume = reason == "certificates.permission.read_required";
+        var owner = context.Windows.ShowWindow(title, notice, canResume
+            ? new Rect(60, 50, 1180, 780) : new Rect(180, 160, 480, 230), Manifest.IconGlyph);
+        var closed = owner.Closed;
+        notice.Configure(context, owner, async () =>
+        {
+            if (!canResume || !server.IsCurrent)
+            {
+                // A single-window relaunch needs a fresh connection and activation context.
+                var activation = context.Activations;
+                var uri = RelaxKonOsActivationUris.LaunchApplication(context.AppId);
+                owner.Window.CloseCommand.Execute(null);
+                if (closed.IsCancellationRequested) activation.Activate(uri);
+                return;
+            }
+            if (await CheckAccessAsync(closed) is { } next)
+            {
+                notice.ShowReason(next);
+                canResume = next == "certificates.permission.read_required";
+                return;
+            }
+            await OpenWorkspaceAsync(context, owner);
+        });
+    }
+
+    private async Task OpenWorkspaceAsync(IExternalAppContext context, IExternalAppWindowHandle? existing)
+    {
+        var title = Text("certificates.title");
         var model = new CertificateManagerViewModel(context.Certificates, context.Permissions, context.SystemLanguage);
         IExternalAppWindowHandle window = null!;
         var workspace = CertificateManagerWorkspace.Create(model,
@@ -39,7 +90,8 @@ public sealed class CertificatePackageApp : IExternalRemoteApplication
                     context.Windows.ShowWindow($"{Text("certificates.renewal.title")} · {certificate.PrimaryDomain}",
                         new CertificateRenewalHistoryView(model, certificate.Id), new Rect(180, 140, 760, 540), Manifest.IconGlyph);
             });
-        window = context.Windows.ShowWindow(title, workspace, new Rect(60, 50, 1180, 780), Manifest.IconGlyph);
+        window = existing ?? context.Windows.ShowWindow(title, workspace, new Rect(60, 50, 1180, 780), Manifest.IconGlyph);
+        if (existing is not null) window.Window.View.Content = workspace;
         model.ConfirmCertificateActionAsync = (caption, message, action) => window.ConfirmAsync(caption, message, action);
         workspace.AttachWindowHeader(window.Window);
         await model.StartAsync();

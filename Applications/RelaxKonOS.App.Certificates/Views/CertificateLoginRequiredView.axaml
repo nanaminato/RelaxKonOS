@@ -2,5 +2,14 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Certificates"
              x:Class="RelaxKonOS.App.Certificates.Views.CertificateLoginRequiredView" Classes="builtin-app">
-    <TextBlock Margin="24" Text="{loc:Loc certificates.login_required}" TextWrapping="Wrap" />
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="20" MaxWidth="460" Spacing="18" VerticalAlignment="Center">
+            <TextBlock x:Name="Notice" TextWrapping="Wrap" />
+            <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
+                <Button x:Name="SettingsButton" Content="{loc:Loc certificates.access.settings}" IsVisible="False" />
+                <Button x:Name="RetryButton" Classes="primary" Content="{loc:Loc certificates.access.retry}" />
+                <Button x:Name="CloseButton" Content="{loc:Loc certificates.access.close}" />
+            </WrapPanel>
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>
