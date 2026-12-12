@@ -633,7 +633,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-069 [NotepadSettingsView](../../Applications/RelaxKonOS.App.Notepad/NotepadSettingsView.axaml) | 入口：CloseSettingsCommand | 默认编码、窄窗口及焦点返回 | 独立官方包 |
-| UI-070 [NotepadView](../../Applications/RelaxKonOS.App.Notepad/NotepadView.axaml) | TextBox；Menu；入口：NewDocumentCommand、OpenDocumentCommand、SaveCommand | 草稿关闭、保存忙碌、目标快照和迟到读取 | 独立官方包 |
+| UI-070 [NotepadView](../../Applications/RelaxKonOS.App.Notepad/NotepadView.axaml) | TextBox；Menu；入口：NewDocumentCommand、OpenDocumentCommand、SaveCommand | 草稿关闭、保存忙碌、目标快照和迟到读取。保存回执丢失后只回读一次原目标，核对期间阻止关闭。另存为结果未确认时保留原路径和草稿，提示核对目标文件。 | 受控测试已验证明确拒绝不回读、内容不符、回读失败、核对成功后切换路径及不重复写入。独立 Release 包生命周期通过，真实断网待验收。 |
 
 ### PortForwarding
 

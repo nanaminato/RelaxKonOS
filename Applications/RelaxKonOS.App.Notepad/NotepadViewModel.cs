@@ -179,13 +179,28 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
         IsSaving = true;
         try
         {
-            await _write(path, TextFileEncodings.Encode(Text, encoding), _closed);
+            var content = TextFileEncodings.Encode(Text, encoding);
+            var verified = false;
+            try
+            {
+                await _write(path, content, _closed);
+            }
+            catch (Exception error) when (!_closed.IsCancellationRequested && EditorWriteVerification.IsUnconfirmed(error))
+            {
+                verified = await EditorWriteVerification.MatchesAsync(path, content, _read, _closed);
+                if (!verified)
+                {
+                    if (revision == _documentRevision && !_closed.IsCancellationRequested)
+                        SetStatus("notepad.status.save_unconfirmed", path);
+                    return;
+                }
+            }
             if (revision == _documentRevision && !_closed.IsCancellationRequested)
             {
                 CurrentPath = path;
                 EncodingName = encoding;
                 IsDirty = false;
-                SetStatus("notepad.status.saved", FileName(path), encoding);
+                SetStatus(verified ? "notepad.status.save_verified" : "notepad.status.saved", FileName(path), encoding);
             }
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested) { }

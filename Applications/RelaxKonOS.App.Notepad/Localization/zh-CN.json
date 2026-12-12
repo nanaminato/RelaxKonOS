@@ -11,6 +11,8 @@
         "notepad.status.opened": "已使用 {1} 打开 {0}",
         "notepad.status.open_failed": "无法打开文件：{0}",
         "notepad.status.connect_before_save": "保存文件前请先连接到 RelaxKonOS Server。",
+        "notepad.status.save_unconfirmed": "保存结果未确认。重试前请核对 {0}。",
+        "notepad.status.save_verified": "已核对 {0}，远端内容与提交内容一致。",
         "notepad.status.saved": "已使用 {1} 保存 {0}",
         "notepad.status.unrepresentable": "{0} 无法表示部分字符。请选择 UTF-8 保存。",
         "notepad.status.save_failed": "无法保存文件：{0}",

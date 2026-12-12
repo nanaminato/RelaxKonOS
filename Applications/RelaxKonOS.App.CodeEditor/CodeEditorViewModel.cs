@@ -590,22 +590,16 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                 else
                     await _files.WriteFileAsync(path, content, _lifetime.Token);
             }
-            catch (Exception error) when (!_disposed && error is not EditorWriteConflictException
-                && error is IOException or TimeoutException or OperationCanceledException
-                    or System.Net.Http.HttpRequestException { StatusCode: null })
+            catch (Exception error) when (!_disposed && EditorWriteVerification.IsUnconfirmed(error))
             {
-                // The server may have committed before the transport failed. Never replay the write.
-                byte[]? observed;
-                try { observed = await _files.ReadFileAsync(path, _lifetime.Token); }
-                catch (Exception) { observed = null; }
+                var matches = await EditorWriteVerification.MatchesAsync(path, content, _files.ReadFileAsync, _lifetime.Token);
                 if (_disposed) return;
-                if (observed is null || !content.AsSpan().SequenceEqual(observed))
+                if (!matches)
                 {
                     SetStatus("code_editor.status.save_unconfirmed", path);
                     return;
                 }
                 verified = true;
-                version = GitTextFileWrite.Version(observed);
             }
             if (_disposed) return;
             if (sameTarget || document.Revision == revision)

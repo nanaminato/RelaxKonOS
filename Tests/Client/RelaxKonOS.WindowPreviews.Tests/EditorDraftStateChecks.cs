@@ -226,6 +226,34 @@ internal static class EditorDraftStateChecks
         Check(notepad.IsDirty && !notepad.IsSaving,
             "An unconfirmed write leaves the document dirty.");
 
+        notepad.RequestSavePathAsync = _ => Task.FromResult<string?>("/remote/copy.txt");
+        var reads = files.ReadCount;
+        files.WriteFailure = new UnauthorizedAccessException();
+        notepad.SaveAsCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(files.ReadCount == reads && notepad.CurrentPath == "/remote/notes.txt" && notepad.IsDirty,
+            "Notepad does not read back an explicitly denied Save As.");
+        files.WriteFailure = new TimeoutException();
+        files.ReadFailure = new IOException("unreachable");
+        notepad.SaveAsCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(files.LastReadPath == "/remote/copy.txt" && notepad.CurrentPath == "/remote/notes.txt"
+            && notepad.IsDirty && notepad.StatusText.Contains("/remote/copy.txt"),
+            "An unconfirmed Save As identifies the attempted target and keeps the previous path.");
+        files.ReadFailure = null;
+        files.PendingRead = new TaskCompletionSource<byte[]?>();
+        var writes = files.WriteCount;
+        notepad.SaveAsCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(notepad.IsSaving && !notepad.CanReplaceAsync().GetAwaiter().GetResult(),
+            "Notepad protects the draft throughout verification.");
+        files.PendingRead.SetResult("changed again"u8.ToArray());
+        Pump(() => !notepad.IsSaving);
+        Check(!notepad.IsDirty && notepad.CurrentPath == "/remote/copy.txt" && files.WriteCount == writes + 1,
+            "Notepad adopts a verified Save As target without resending the write.");
+        files.PendingRead = null;
+        notepad.Text = "unsaved";
+
         // A read that finishes after the user started a new document must not replace it.
         files.WriteFailure = null;
         var read = new TaskCompletionSource<byte[]?>();

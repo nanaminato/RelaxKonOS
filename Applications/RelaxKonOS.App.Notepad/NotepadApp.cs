@@ -120,7 +120,7 @@ public sealed class NotepadApp : IExternalRemoteApplication, IExternalFileOpenAp
         void CheckResult(AppCapabilityResult status, string unavailableMessage)
         {
             if (status == AppCapabilityResult.PermissionDenied) throw new UnauthorizedAccessException();
-            if (status != AppCapabilityResult.Succeeded) throw new IOException(labels[unavailableMessage]);
+            if (status != AppCapabilityResult.Succeeded) throw new InvalidOperationException(labels[unavailableMessage]);
         }
     }
 

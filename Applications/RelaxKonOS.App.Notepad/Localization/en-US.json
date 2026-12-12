@@ -11,6 +11,8 @@
         "notepad.status.opened": "Opened {0} as {1}",
         "notepad.status.open_failed": "Cannot open file: {0}",
         "notepad.status.connect_before_save": "Connect to RelaxKonOS Server before saving files.",
+        "notepad.status.save_unconfirmed": "Save unconfirmed. Check {0} before retrying.",
+        "notepad.status.save_verified": "Verified {0}. Remote content matches the submitted data.",
         "notepad.status.saved": "Saved {0} as {1}",
         "notepad.status.unrepresentable": "{0} cannot encode some characters. Save as UTF-8.",
         "notepad.status.save_failed": "Cannot save file: {0}",
