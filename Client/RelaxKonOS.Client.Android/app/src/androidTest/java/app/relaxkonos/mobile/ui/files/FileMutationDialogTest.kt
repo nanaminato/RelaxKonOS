@@ -23,6 +23,44 @@ class FileMutationDialogTest {
     @get:Rule val rule = createComposeRule()
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
+    private fun renameButton() = rule.onNode(hasText(text(R.string.files_action_rename)) and hasClickAction())
+
+    @Test fun renameSelectsStemAndResetsSelectionWhenTargetChanges() {
+        fun file(name: String, directory: Boolean = false) = RemoteEntry("/tmp/$name", name, directory, 0, null, null)
+        val entry = mutableStateOf(file("archive.tar.gz"))
+        val submitted = mutableListOf<String>()
+        rule.setContent { MaterialTheme { RenameDialog(entry.value, true, {}, { submitted.add(it) }) } }
+        val field = rule.onNode(hasSetTextAction())
+        field.assertIsFocused().performImeAction()
+        rule.runOnIdle { assertTrue(submitted.isEmpty()) }
+        field.performTextInput("backup")
+        field.performImeAction()
+        rule.runOnIdle { assertEquals(listOf("backup.gz"), submitted) }
+        for (target in listOf(file(".env"), file("folder.v2", true), file("README"))) {
+            rule.runOnIdle { entry.value = target }
+            field.assertIsFocused().performTextInput("changed")
+            field.assertTextContains("changed")
+        }
+    }
+
+    @Test fun directoryNameShowsInvalidInputAndGuardsKeyboardSubmission() {
+        val allowed = mutableStateOf(true)
+        val submitted = mutableListOf<String>()
+        rule.setContent { MaterialTheme { NewDirectoryDialog("/tmp", allowed.value, {}, { submitted.add(it) }) } }
+        val field = rule.onNode(hasSetTextAction())
+        for (invalid in listOf("..", "a/b", "  ")) {
+            field.assertIsFocused().performTextReplacement(invalid)
+            rule.onNodeWithText(text(R.string.files_invalid_name)).assertExists()
+            field.performImeAction()
+        }
+        rule.runOnIdle { allowed.value = false }
+        field.performTextReplacement("notes")
+        field.performImeAction()
+        rule.runOnIdle { assertTrue(submitted.isEmpty()); allowed.value = true }
+        field.performImeAction()
+        rule.runOnIdle { assertEquals(listOf("notes"), submitted) }
+    }
+
     @Test fun createBusyThenRefusalKeepsNameAndAllowsCorrection() = nameFailureContract(false)
     @Test fun renameBusyThenRefusalKeepsNameAndAllowsCorrection() = nameFailureContract(true)
 
@@ -37,7 +75,7 @@ class FileMutationDialogTest {
             else NewDirectoryDialog("/tmp", !busy.value, { closed = true }, { submitted = it }, busy.value, error.value)
         } }
         val field = rule.onNodeWithText(text(R.string.files_label_name))
-        val confirm = rule.onNodeWithText(text(if (rename) R.string.common_save else R.string.common_create))
+        val confirm = if (rename) renameButton() else rule.onNodeWithText(text(R.string.common_create))
         field.performTextReplacement("review name")
         Espresso.closeSoftKeyboard()
         rule.runOnIdle { busy.value = true }
@@ -91,7 +129,7 @@ class FileMutationDialogTest {
         } }
         rule.onNodeWithText(text(R.string.files_label_name)).performScrollTo().performTextReplacement("renamed")
         rule.onNodeWithText(text(R.string.common_cancel)).assertIsDisplayed()
-        rule.onNodeWithText(text(R.string.common_save)).assertIsDisplayed().performClick()
+        renameButton().assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals("renamed", submitted) }
     }
 
@@ -175,12 +213,12 @@ class FileMutationDialogTest {
         rule.setContent { MaterialTheme {
             RenameDialog(entry, allowed.value, { dismissed = true }, { submitted = true })
         } }
-        rule.onNodeWithText(text(R.string.common_save)).assertIsNotEnabled()
+        renameButton().assertIsNotEnabled()
         rule.onNodeWithText(text(R.string.files_label_name)).performTextReplacement("renamed")
         Espresso.closeSoftKeyboard()
-        rule.onNodeWithText(text(R.string.common_save)).assertIsEnabled()
+        renameButton().assertIsEnabled()
         rule.runOnIdle { allowed.value = false }
-        rule.onNodeWithText(text(R.string.common_save)).assertIsNotEnabled()
+        renameButton().assertIsNotEnabled()
         rule.onNodeWithText("renamed").assertExists()
         rule.onNodeWithText(text(R.string.common_cancel)).performClick()
         rule.runOnIdle { assertTrue(dismissed); assertFalse(submitted) }

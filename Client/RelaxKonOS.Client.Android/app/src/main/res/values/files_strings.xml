@@ -90,6 +90,7 @@
     <string name="files_label_created">Created</string>
     <string name="files_label_kind">Type</string>
     <string name="files_label_modified">Modified</string>
+    <string name="files_invalid_name">Use a nonblank name without / or \\. Names . and .. are reserved.</string>
     <string name="files_label_name">Name</string>
     <string name="files_label_path">Path</string>
     <string name="files_label_permissions">Permissions</string>

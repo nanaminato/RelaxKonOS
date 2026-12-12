@@ -40,6 +40,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -759,7 +766,7 @@ fun FileOperationOverlays(viewModel: FilesViewModel) {
         )
     }
     viewModel.renameTarget?.let { entry ->
-        RenameDialog(entry, canConfirm = viewModel.canMutate, onDismiss = viewModel::cancelRename, onConfirm = viewModel::confirmRename,
+        RenameDialog(entry, canConfirm = viewModel.canMutate, onDismiss = viewModel::cancelRename, onConfirm = { viewModel.confirmRename(entry, it) },
             busy = viewModel.mutationBusy, error = viewModel.nameOperationMessage)
     }
     viewModel.transferTarget?.let { request ->
@@ -788,59 +795,56 @@ fun FileOperationOverlays(viewModel: FilesViewModel) {
 @Composable
 internal fun NewDirectoryDialog(parentPath: String, canConfirm: Boolean, onDismiss: () -> Unit, onConfirm: (String) -> Unit,
     busy: Boolean = false, error: UiMessage? = null) {
-    var name by remember { mutableStateOf("") }
-    AlertDialog(
-        modifier = Modifier.imePadding(),
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(R.string.files_new_directory_title)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(stringResource(R.string.files_new_directory_body, parentPath.ifBlank { "/" }))
-                error?.let { Text(it.text(), color = MaterialTheme.colorScheme.error) }
-                OutlinedTextField(
-                    value = name,
-                    enabled = !busy,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.files_label_name)) },
-                    shape = MaterialTheme.shapes.medium,
-                )
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onConfirm(name) }, enabled = !busy && canConfirm && FileBrowserPolicy.validName(name)) {
-                Text(stringResource(R.string.common_create))
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.common_cancel)) } },
-    )
+    FileNameDialog(parentPath, null, canConfirm, onDismiss, onConfirm, busy, error)
 }
 
 @Composable
 internal fun RenameDialog(entry: RemoteEntry, canConfirm: Boolean, onDismiss: () -> Unit, onConfirm: (String) -> Unit,
     busy: Boolean = false, error: UiMessage? = null) {
-    var name by remember { mutableStateOf(entry.name) }
+    FileNameDialog(entry.path, entry, canConfirm, onDismiss, onConfirm, busy, error)
+}
+
+@Composable
+private fun FileNameDialog(path: String, entry: RemoteEntry?, canConfirm: Boolean, onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit, busy: Boolean, error: UiMessage?) {
+    val initial = entry?.name.orEmpty()
+    var name by remember(path, entry) {
+        val dot = initial.lastIndexOf('.')
+        val end = if (entry?.isDirectory == false && dot > 0 && dot < initial.lastIndex) dot else initial.length
+        mutableStateOf(TextFieldValue(initial, TextRange(0, end)))
+    }
+    val focus = remember { FocusRequester() }
+    val valid = FileBrowserPolicy.validName(name.text)
+    val invalid = !valid && name.text.isNotEmpty()
+    val enabled = !busy && canConfirm && valid && name.text != initial
+    fun submit() { if (enabled) onConfirm(name.text) }
     AlertDialog(
         modifier = Modifier.imePadding(),
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(R.string.files_rename_title)) },
+        title = { Text(stringResource(if (entry == null) R.string.files_new_directory_title else R.string.files_rename_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(entry.path)
+                Text(if (entry == null) stringResource(R.string.files_new_directory_body, path.ifBlank { "/" }) else path)
                 error?.let { Text(it.text(), color = MaterialTheme.colorScheme.error) }
                 OutlinedTextField(
+                    modifier = Modifier.focusRequester(focus),
                     value = name,
                     enabled = !busy,
                     onValueChange = { name = it },
                     singleLine = true,
                     label = { Text(stringResource(R.string.files_label_name)) },
+                    isError = invalid,
+                    supportingText = if (invalid) { { Text(stringResource(R.string.files_invalid_name)) } } else null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
                     shape = MaterialTheme.shapes.medium,
                 )
+                LaunchedEffect(path, entry) { if (!busy) focus.requestFocus() }
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(name) }, enabled = !busy && canConfirm && FileBrowserPolicy.validName(name) && name != entry.name) {
-                ActionLabel(R.string.common_save)
+            Button(onClick = ::submit, enabled = enabled) {
+                Text(stringResource(if (entry == null) R.string.common_create else R.string.files_action_rename))
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.common_cancel)) } },

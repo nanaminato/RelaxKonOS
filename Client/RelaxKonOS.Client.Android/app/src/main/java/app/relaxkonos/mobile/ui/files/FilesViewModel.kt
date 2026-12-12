@@ -604,8 +604,8 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         renameTarget = null
     }
 
-    fun confirmRename(newName: String) {
-        val target = renameTarget ?: return
+    fun confirmRename(target: RemoteEntry, newName: String) {
+        if (renameTarget !== target || newName == target.name) return
         val owner = container.activeSession ?: return
         if (!FileBrowserPolicy.validName(newName) || !canMutate) return
         mutationBusy = true
