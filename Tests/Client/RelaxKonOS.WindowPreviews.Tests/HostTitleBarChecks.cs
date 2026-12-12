@@ -256,7 +256,7 @@ internal static class HostTitleBarChecks
             var full = Control<Button>(window, "FullScreenButton");
             var title = Control<Border>(window, "WindowTitleBar");
             var editor = new TextBox();
-            Control<ContentControl>(window, "ShellHost").Content = editor;
+            shellHost.Content = editor;
             window.WindowState = WindowState.FullScreen;
             Pump();
             Check(!title.IsVisible && root.Classes.Contains("host-full-screen") &&
@@ -275,9 +275,9 @@ internal static class HostTitleBarChecks
             Escape();
             Check(handled && window.WindowState == WindowState.FullScreen, "The active application gets Escape before the host.");
             var infoButton = Control<Button>(window, "InfoButton");
-            void SwitchPane(Control source)
+            void SwitchPane(Control source, KeyModifiers modifiers = KeyModifiers.None)
             {
-                source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F6 });
+                source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F6, KeyModifiers = modifiers });
                 Pump();
             }
             editor.Focus();
@@ -291,6 +291,21 @@ internal static class HostTitleBarChecks
             Check(bar.IsVisible && infoButton.IsFocused, "Auto-hide preserves keyboard navigation.");
             SwitchPane(infoButton);
             Check(editor.IsFocused, "F6 returns to the desktop editor.");
+            SwitchPane(editor, KeyModifiers.Shift);
+            Check(infoButton.IsFocused, "Shift+F6 reaches the connection bar.");
+            var replacement = new TextBox();
+            shellHost.Content = new StackPanel
+            {
+                Children = { new Button { IsEnabled = false }, new TextBox { IsVisible = false }, replacement }
+            };
+            Pump();
+            SwitchPane(infoButton, KeyModifiers.Shift);
+            Check(replacement.IsFocused, "Shift+F6 skips unavailable controls after the editor is replaced.");
+            SwitchPane(replacement);
+            shellHost.Content = editor;
+            Pump();
+            SwitchPane(infoButton);
+            Check(editor.IsFocused, "F6 finds the restored editor after a second refresh.");
             var infoClose = Control<Button>(window, "CloseConnectionInfo");
             void Click(Button button)
             {

@@ -485,6 +485,20 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool ReturnFromConnectionBar()
+    {
+        if (_barReturnFocus?.TryGetTarget(out var previous) == true &&
+            ShellHost.IsVisualAncestorOf(previous) && previous.IsEffectivelyEnabled && previous.IsEffectivelyVisible &&
+            previous.Focus(NavigationMethod.Tab)) return true;
+
+        // A refresh or window close may have removed the original control.
+        var content = App.Services.GetService<IWindowManager>()?.ActiveWindow?.View.Content as Control;
+        var root = content is not null && ShellHost.IsVisualAncestorOf(content) ? content : ShellHost;
+        return root.GetVisualDescendants().OfType<Control>().Prepend(root)
+            .Any(control => control.Focusable && control.IsTabStop && control.IsEffectivelyEnabled &&
+                control.IsEffectivelyVisible && control is not ScrollViewer && control.Focus(NavigationMethod.Tab));
+    }
+
     private void Root_OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled) return;
@@ -499,14 +513,12 @@ public partial class MainWindow : Window
         }
 
         // Let applications consume F6 first. Only switch between the desktop and host chrome.
-        if (e.Key == Key.F6 && e.KeyModifiers == KeyModifiers.None && !ConnectionInfo.IsVisible &&
+        if (e.Key == Key.F6 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift && !ConnectionInfo.IsVisible &&
             _systemUi?.IsOverviewVisible != true && App.Services.GetService<IWindowManager>()?.IsSystemModalOpen != true)
         {
             if (ConnectionBar.IsKeyboardFocusWithin)
             {
-                if (_barReturnFocus?.TryGetTarget(out var previous) == true &&
-                    ShellHost.IsVisualAncestorOf(previous))
-                    e.Handled = previous.Focus(NavigationMethod.Tab);
+                e.Handled = ReturnFromConnectionBar();
             }
             else if (ShellHost.IsKeyboardFocusWithin)
             {
