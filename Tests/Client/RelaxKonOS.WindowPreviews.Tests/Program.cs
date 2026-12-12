@@ -364,7 +364,7 @@ if (args.Contains("--overview-keyboard-only"))
 }
 if (args.Contains("--server-monitor-only"))
 {
-    ServerMonitorCapabilityChecks.CheckWorkspaceLayout();
+    ServerMonitorCapabilityChecks.CheckWorkspaceLayout(args.Contains("--measure-intervals"));
     Task.Run(ServerMonitorCapabilityChecks.RunAsync).GetAwaiter().GetResult();
     return;
 }

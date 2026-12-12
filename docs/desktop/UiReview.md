@@ -354,7 +354,7 @@ Windows 原生窗口补验（2026-12-13）：Release `--native-help-center` 使�
 
 2026-12-13 Windows Release 默认主题与缩放执行 `--server-monitor-only`。自动采样未完成时按 F5 会等待同一次读取，期间保留最近读数和焦点，成功后图表只追加一次。340 DIP 窄窗中英日文刷新反馈、授权拒绝、连接失效后结束等待和忽略迟到结果均通过。使用模拟采样，已校验 ServerMonitor.roapp 完整性和 Release 程序集。
 
-- 刷新间隔改变时重设计时，设置写入失败时保留窗口中的选择并显示“重试保存”。Windows x64 Release 通过 `--server-monitor-only`，临时路径模拟读写失败后重试并回读两项设置，已校验 roapp 内程序集。未实测各档刷新耗时。
+- 刷新间隔改变时重设计时，设置写入失败时保留窗口中的选择并显示“重试保存”。Windows x64 Release 通过 `--server-monitor-only`，临时路径模拟读写失败后重试并回读两项设置，已校验 roapp 内程序集。追加 `--server-monitor-only --measure-intervals` 在 340×600 无头窗口通过下拉框依次改为 10、1、5、2 秒，下一次本地模拟采样分别在 10038、1025、5027、2021 ms 后触发，四次回读均与选择一致。该计时不含真实服务器延迟。
 
 ### 视频播放器示例包
 

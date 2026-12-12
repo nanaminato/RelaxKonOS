@@ -19,7 +19,7 @@ using RelaxKonOS.Protocol.Privileged;
 
 internal static class ServerMonitorCapabilityChecks
 {
-    public static void CheckWorkspaceLayout()
+    public static void CheckWorkspaceLayout(bool measureIntervals)
     {
         var monitor = DispatchProxy.Create<IServerMonitor, MonitorSampleFixture>();
         var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
@@ -48,6 +48,8 @@ internal static class ServerMonitorCapabilityChecks
             preferences.PersistSettingsCommand.Execute(null);
             Check(!preferences.SettingsUnsaved && store.Load() == new MonitorSettings(2000, 120),
                 "Retry saves both current choices.");
+            if (measureIntervals)
+                MeasureIntervals(preferences, (MonitorSampleFixture)(object)monitor, store);
         }
         finally { directory.Delete(true); }
         var model = new ServerMonitorViewModel(monitor, connection, new MonitorSettings(3000, 31), new MonitorSettingsStore(), "en-US", OpenPermissions);
@@ -257,6 +259,47 @@ internal static class ServerMonitorCapabilityChecks
             Console.WriteLine("PASS: Server Monitor clears on replacement and ignores delayed samples.");
         }
         finally { window.Close(); }
+    }
+
+    private static void MeasureIntervals(ServerMonitorViewModel model, MonitorSampleFixture fixture, MonitorSettingsStore store)
+    {
+        var view = new ServerMonitorMainView { DataContext = model };
+        var window = new Window { Width = 340, Height = 600, Content = view };
+        using var lifetime = new CancellationTokenSource();
+        window.Show();
+        var polling = model.StartAsync(lifetime.Token);
+        try
+        {
+            var tabs = view.FindControl<TabControl>("MonitorTabs")!;
+            tabs.SelectedIndex = tabs.ItemCount - 1;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var selector = view.FindControl<Grid>("RefreshSetting")!.Children.OfType<ComboBox>().Single();
+            Check(selector.IsEffectivelyVisible, "The interval selector is visible in compact settings.");
+            foreach (var milliseconds in new[] { 10000, 1000, 5000, 2000 })
+            {
+                var before = fixture.Reads;
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                selector.SelectedItem = model.RefreshOptions.Single(option => option.Milliseconds == milliseconds);
+                while (fixture.Reads == before && timer.ElapsedMilliseconds < milliseconds + 1500)
+                {
+                    Thread.Sleep(5);
+                    Dispatcher.UIThread.RunJobs();
+                }
+                var elapsed = timer.ElapsedMilliseconds;
+                Console.WriteLine($"Monitor interval {milliseconds} ms, next sample after {elapsed} ms.");
+                Check(fixture.Reads == before + 1 && elapsed >= milliseconds - 50 && elapsed < milliseconds + 1500
+                    && store.Load().RefreshIntervalMilliseconds == milliseconds,
+                    "Changing the selector replaces the pending delay and persists the interval.");
+            }
+        }
+        finally
+        {
+            lifetime.Cancel();
+            Dispatcher.UIThread.RunJobs();
+            window.Close();
+        }
+        Check(polling.IsCompletedSuccessfully, "Closing stops the rescheduled timer.");
     }
 
     public static async Task RunAsync()
