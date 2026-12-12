@@ -254,31 +254,55 @@ public sealed partial class TunnelLogViewModel(IServerTunnels client, TunnelServ
     private readonly CancellationTokenSource _lifetime = new();
     [ObservableProperty] private string _logsText = string.Empty;
     [ObservableProperty] private TunnelMessage _statusText = new(() => localize("tunnels.status.loading"));
-    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RefreshCommand))]
+    private bool _isBusy;
+    [ObservableProperty] private bool _autoRefresh = true;
+    public bool IsActive => !_lifetime.IsCancellationRequested;
     public string ProfileName => profile.Name;
+    private bool CanRefresh => IsActive && !IsBusy;
 
     public async Task StartAsync()
     {
         await RefreshAsync();
-        while (!_lifetime.IsCancellationRequested)
+        while (IsActive)
         {
-            try { await Task.Delay(TimeSpan.FromSeconds(2), _lifetime.Token); await RefreshAsync(); }
-            catch (OperationCanceledException) { }
+            try { await Task.Delay(TimeSpan.FromSeconds(2), _lifetime.Token); }
+            catch (OperationCanceledException) { return; }
+            if (AutoRefresh) await LoadAsync(automatic: true);
         }
     }
-    [RelayCommand]
-    private async Task RefreshAsync()
+
+    [RelayCommand(CanExecute = nameof(CanRefresh))]
+    private Task RefreshAsync() => LoadAsync(automatic: false);
+
+    private async Task LoadAsync(bool automatic)
     {
-        if (IsBusy) return;
+        if (!CanRefresh) return;
         IsBusy = true;
         try
         {
-            LogsText = string.Join(Environment.NewLine, (await client.GetLogsAsync(profile.Id, _lifetime.Token)).Select(log => $"{log.Timestamp:HH:mm:ss} {log.Level}: {log.Message}"));
-            StatusText = Message("tunnels.logs_updated");
+            var entries = await client.GetLogsAsync(profile.Id, _lifetime.Token);
+            if (!IsActive || (automatic && !AutoRefresh)) return;
+            LogsText = string.Join(Environment.NewLine, entries.Select(log => $"{log.Timestamp:HH:mm:ss} {log.Level}: {log.Message}"));
+            StatusText = entries.Count == 0 ? Message("tunnels.logs_empty") : Message("tunnels.logs_updated", DateTime.Now);
         }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { StatusText = Problem(ex); }
+        catch (Exception ex)
+        {
+            if (!IsActive || (automatic && !AutoRefresh)) return;
+            var problem = Problem(ex);
+            StatusText = LogsText.Length == 0 ? problem : Message("tunnels.logs_stale", problem);
+        }
         finally { IsBusy = false; }
     }
-    public void Dispose() => _lifetime.Cancel();
+
+    public void Dispose()
+    {
+        if (!IsActive) return;
+        _lifetime.Cancel();
+        LogsText = string.Empty;
+        StatusText = Message("tunnels.logs_disconnected");
+        OnPropertyChanged(nameof(IsActive));
+        RefreshCommand.NotifyCanExecuteChanged();
+    }
 }

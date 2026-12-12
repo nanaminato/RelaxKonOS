@@ -119,10 +119,13 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
             var logViewModel = new TunnelLogViewModel(client, profile, Label);
             var logWindow = context.Windows.ShowWindow(string.Format(System.Globalization.CultureInfo.CurrentCulture, Label("tunnels.logs.title_format"), profile.Name),
                 new TunnelLogWindowView { DataContext = logViewModel }, new Rect(270, 175, 720, 510), Manifest.IconGlyph);
-            var observation = ObserveLanguage(logViewModel, logWindow.Closed);
+            var observation = ObserveLanguage(logViewModel, logWindow.Closed, () =>
+                logWindow.Window.Title = string.Format(System.Globalization.CultureInfo.CurrentCulture, Label("tunnels.logs.title_format"), profile.Name));
+            var connectionSubscription = connection.ObserveInvalidation(() => DisposeOnUiThread(logViewModel));
             logWindow.Closed.Register(() =>
             {
                 observation.Dispose();
+                connectionSubscription.Dispose();
                 DisposeOnUiThread(logViewModel);
             });
             _ = logViewModel.StartAsync();

@@ -105,6 +105,41 @@ internal static class TunnelCapabilityChecks
         created.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(closed == 2 && refreshed == 2 && calls.Update is { ExpectedRevision: null, Name: "new", RemotePort: 8080 },
             "New tunnel did not close and refresh after successful creation.");
+        using var logs = new TunnelLogViewModel(client, server with { Name = new string('A', 180) }, Label);
+        var logView = new TunnelLogWindowView { DataContext = logs };
+        var logHost = new Window { Content = logView, Width = 320, Height = 280 };
+        logHost.Show();
+        try
+        {
+            var output = logView.FindControl<TextBox>("LogOutput")!;
+            Dispatcher.UIThread.RunJobs();
+            Check(logView.KeyBindings.Single().Command == logs.RefreshCommand && Label("common.refresh") != "common.refresh",
+                "Log keyboard shortcut or refresh label missing.");
+            logs.AutoRefresh = false;
+            logs.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(logs.StatusText.Resolve() == Label("tunnels.logs_empty"), "Missing empty log status.");
+            string line = new string('X', 1200);
+            calls.Logs = Task.FromResult<IReadOnlyList<TunnelLogEntryDto>>([new(now, "info", line)]);
+            logs.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            Check(output.IsReadOnly && output.Text!.Contains(line) && output.Bounds.Width is > 0 and <= 320,
+                "Paused log view cannot display manual refresh.");
+            calls.Logs = Task.FromException<IReadOnlyList<TunnelLogEntryDto>>(new IOException());
+            logs.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(logs.LogsText.Contains(line) && logs.StatusText.Resolve().Contains(Label("tunnels.status.failed")),
+                "Failed log refresh lost data or feedback.");
+            var late = new TaskCompletionSource<IReadOnlyList<TunnelLogEntryDto>>();
+            calls.Logs = late.Task;
+            var request = logs.RefreshCommand.ExecuteAsync(null);
+            Check(!logs.RefreshCommand.CanExecute(null), "Overlapping log requests allowed.");
+            logs.Dispose();
+            late.SetResult([new(now, "info", "obsolete")]);
+            Dispatcher.UIThread.RunJobs();
+            Check(request.IsCompletedSuccessfully && string.IsNullOrEmpty(output.Text) && !logs.RefreshCommand.CanExecute(null)
+                && logs.StatusText.Resolve() == Label("tunnels.logs_disconnected"), "Expired logs returned after disconnect.");
+        }
+        finally { logHost.Close(); }
+        Console.WriteLine("PASS: Tunnel logs handle narrow layouts, manual refresh, failure and late completion.");
         calls.UseOverview = true;
         using var list = new TunnelManagerViewModel(client, true, Label);
         var definitions = new TunnelDefinitionsView { DataContext = list };
@@ -201,6 +236,7 @@ public class TunnelCapabilityClient : DispatchProxy
     public UpsertTunnelDefinitionRequest? Update;
     public IReadOnlyList<TunnelServerProfileDto> Profiles = [];
     public IReadOnlyList<TunnelDefinitionDto> Items = [];
+    public Task<IReadOnlyList<TunnelLogEntryDto>> Logs = Task.FromResult<IReadOnlyList<TunnelLogEntryDto>>([]);
     public bool FailList;
     public bool UseOverview;
     public Guid? Deleted;
@@ -221,6 +257,8 @@ public class TunnelCapabilityClient : DispatchProxy
                 return PendingUpdate!.Task;
             case nameof(IServerTunnels.ListProfilesAsync):
                 return Task.FromResult(Profiles);
+            case nameof(IServerTunnels.GetLogsAsync):
+                return Logs;
             case nameof(IServerTunnels.ListAsync):
                 return FailList ? Task.FromException<IReadOnlyList<TunnelDefinitionDto>>(new IOException()) : Task.FromResult(Items);
             case nameof(IServerTunnels.GetManagedFrpsAsync):

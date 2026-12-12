@@ -1,3 +1,19 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:loc="clr-namespace:RelaxKonOS.App.Tunnels.Views" xmlns:vm="clr-namespace:RelaxKonOS.App.Tunnels" x:Class="RelaxKonOS.App.Tunnels.Views.TunnelLogWindowView" x:DataType="vm:TunnelLogViewModel" Classes="builtin-app">
-  <Grid RowDefinitions="Auto,*,Auto" Margin="18"><Grid ColumnDefinitions="*,Auto"><StackPanel Spacing="2"><TextBlock Text="{Binding ProfileName}" FontSize="18" FontWeight="SemiBold"/><TextBlock Text="{Binding StatusText}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/></StackPanel><Button Grid.Column="1" Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}"/></Grid><TextBox Grid.Row="1" Margin="0,12" Text="{Binding LogsText}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Cascadia Mono,Consolas,monospace" PlaceholderText="{loc:Loc tunnels.logs_placeholder}"/><TextBlock Grid.Row="2" Text="{loc:Loc tunnels.logs_live_hint}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/></Grid>
+    <UserControl.KeyBindings>
+        <KeyBinding Gesture="F5" Command="{Binding RefreshCommand}" />
+    </UserControl.KeyBindings>
+    <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16">
+        <TextBlock Text="{Binding ProfileName}" FontSize="18" FontWeight="SemiBold"
+                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ProfileName}" />
+        <WrapPanel Grid.Row="1" Margin="0,8">
+            <Button Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" Margin="0,0,12,0" />
+            <CheckBox Content="{loc:Loc tunnels.logs_auto}" IsChecked="{Binding AutoRefresh, Mode=TwoWay}"
+                      IsEnabled="{Binding IsActive}" VerticalAlignment="Center" />
+        </WrapPanel>
+        <TextBox x:Name="LogOutput" Grid.Row="2" Text="{Binding LogsText, Mode=OneWay}"
+                 IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                 FontFamily="Cascadia Mono,Consolas,monospace" AutomationProperties.Name="{loc:Loc tunnels.logs}" />
+        <TextBlock Grid.Row="3" Margin="0,8,0,0" Text="{Binding StatusText}" TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" />
+    </Grid>
 </UserControl>
