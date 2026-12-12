@@ -130,6 +130,8 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
         _localization.LanguageChanged += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             PopulateDesktop();
+            OnPropertyChanged(nameof(HostFullScreenMenuText));
+            OnPropertyChanged(nameof(ServerConnectionStatus));
             OnPropertyChanged(nameof(ConnectionServer));
             OnPropertyChanged(nameof(ConnectionUser));
             OnPropertyChanged(nameof(ConnectionWorkspace));

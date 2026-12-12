@@ -20,14 +20,16 @@ public sealed class LocExtension : MarkupExtension
 
     public string Key { get; }
 
-    public override object ProvideValue(IServiceProvider serviceProvider)
+    public override object ProvideValue(IServiceProvider serviceProvider) => CreateBinding(Key);
+
+    internal static Binding CreateBinding(string key)
     {
         var localization = App.Services.GetRequiredService<LocalizationService>();
         return new Binding(nameof(LocalizationService.CurrentLanguage))
         {
             Source = localization,
             Converter = Converter,
-            ConverterParameter = Key
+            ConverterParameter = key
         };
     }
 

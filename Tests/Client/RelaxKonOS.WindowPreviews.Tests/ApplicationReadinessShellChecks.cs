@@ -164,6 +164,42 @@ internal static class ApplicationReadinessShellChecks
                 Check(point is { } position && position.X >= 0 && position.X + empty.Bounds.Width <= host.ClientSize.Width,
                     kind + " keeps localized empty results inside the narrow window.");
                 var clear = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ClearLauncherSearch");
+                var before = ((Avalonia.Media.ISolidColorBrush)empty.Foreground!).Color;
+                var alternate = language == "ja-JP" ? "en-US" : "ja-JP";
+                settings.Language = alternate;
+                settings.Appearance = settings.Appearance with { Mode = dark ? ThemeKind.Light : ThemeKind.Dark };
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(vm.IsStartOpen && search.IsFocused && search.Text == "no-matching-application-in-this-catalog",
+                    kind + " keeps the search and keyboard focus through live language and theme changes.");
+                Check(search.PlaceholderText == LocalizedText.Get("shell.launcher.search_applications")
+                    && Avalonia.Automation.AutomationProperties.GetName(search) == search.PlaceholderText
+                    && Equals(ToolTip.GetTip(clear), LocalizedText.Get("shell.launcher.clear_search"))
+                    && empty.Text == LocalizedText.Get("shell.launcher.no_matching_apps"),
+                    kind + " updates search labels and empty state without reopening.");
+                Check(empty.Foreground is Avalonia.Media.ISolidColorBrush after && before != after.Color,
+                    kind + " changes foreground on an open launcher.");
+                var labelKey = kind switch
+                {
+                    "ubuntu" => "shell.launcher.show_applications",
+                    "macos" => "shell.launcher.launchpad",
+                    _ => "shell.launcher.start"
+                };
+                Check(shell.View.GetVisualDescendants().OfType<Button>().Any(button =>
+                    Equals(ToolTip.GetTip(button), LocalizedText.Get(labelKey)) &&
+                    Avalonia.Automation.AutomationProperties.GetName(button) == LocalizedText.Get(labelKey)),
+                    kind + " updates the launcher button tooltip and accessible name.");
+                if (kind == "macos")
+                {
+                    var windowMenu = shell.View.GetVisualDescendants().OfType<Button>()
+                        .Single(button => Equals(button.Content, LocalizedText.Get("shell.macos.menu.window")));
+                    var commands = windowMenu.ContextMenu!.Items.OfType<MenuItem>().ToArray();
+                    Check(Equals(commands[0].Header, LocalizedText.Get("shell.overview.title")) &&
+                        commands[1].Header is TextBlock fullScreen && fullScreen.Text == vm.HostFullScreenMenuText,
+                        "The macOS Window menu follows language changes without toggling full screen.");
+                }
+                settings.Language = language;
+                settings.Appearance = settings.Appearance with { Mode = dark ? ThemeKind.Dark : ThemeKind.Light };
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 var click = clear.TranslatePoint(new Point(clear.Bounds.Width / 2, clear.Bounds.Height / 2), host)!.Value;
                 host.MouseDown(click, MouseButton.Left);
                 host.MouseUp(click, MouseButton.Left);

@@ -85,7 +85,6 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         var search = new TextBox
         {
             Margin = new Thickness(12, 12, 12, 0),
-            PlaceholderText = LocalizedText.Get("shell.launcher.search_applications", "Search applications"),
         };
         var searchRow = LauncherSearch(search, overlay, vm);
         overlay.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Escape"), Command = vm.CloseStartCommand });
@@ -116,7 +115,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         ThemeResources.Bind(rail, Border.BackgroundProperty, "SurfaceSunkenBrush");
         ThemeResources.Bind(rail, Border.BorderBrushProperty, "BorderSubtleBrush");
         var actions = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto") };
-        var settings = WindowsGlyphButton("⚙", LocalizedText.Get("common.settings", "Settings"), vm.OpenSettingsCommand);
+        var settings = WindowsGlyphButton("⚙", "common.settings", vm.OpenSettingsCommand);
         Grid.SetRow(settings, 1);
         actions.Children.Add(settings);
         var shutdown = WindowsPowerButton(vm.ShutdownCommand);
@@ -170,7 +169,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         ThemeResources.Bind(bar, Border.BoxShadowProperty, "WindowShadow");
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         var startArea = new StackPanel { Orientation = Orientation.Horizontal };
-        var start = WindowsGlyphButton("⊞", LocalizedText.Get("shell.launcher.start", "Start"), vm.ToggleStartCommand);
+        var start = WindowsGlyphButton("⊞", "shell.launcher.start", vm.ToggleStartCommand);
         // The taskbar's click-to-dismiss handler must not turn an open Start list straight back
         // on when the user clicks its own launcher button.
         start.PointerPressed += (_, eventArgs) => eventArgs.Handled = true;
@@ -178,7 +177,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
 
         // Task View sits next to Start, exactly where Windows 11 puts it. The button only asks the
         // host to open the overview: the shell never renders or styles the switcher itself.
-        var taskView = WindowsGlyphButton("⧉", LocalizedText.Get("shell.launcher.task_view", "Task view"), null);
+        var taskView = WindowsGlyphButton("⧉", "shell.launcher.task_view", null);
         taskView.Click += (_, _) =>
         {
             vm.CloseStartCommand.Execute(null);
@@ -209,16 +208,18 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         var tray = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
         var network = WindowsGlyphButton("", "", vm.OpenNetworkSettingsCommand);
         network.Content = ShellIconFactory.Line("M3,4 L21,4 21,16 3,16 Z M12,16 L12,20 M8,20 L16,20", 16);
+        network.Bind(AutomationProperties.NameProperty, new Binding(nameof(vm.ServerConnectionStatus)));
         network.Bind(ToolTip.TipProperty, new Binding(nameof(vm.ServerConnectionStatus)));
         network.Bind(Visual.OpacityProperty, new Binding(nameof(vm.IsServerConnected)) { Converter = new FuncValueConverter<bool, double>(connected => connected ? 1 : 0.45) });
         tray.Children.Add(network);
         // The server protocol currently exposes no remote audio capability.
-        var audioUnavailable = LocalizedText.Get("shell.tray.audio_unavailable", "Remote audio unavailable");
+        const string audioUnavailable = "shell.tray.audio_unavailable";
         var sound = WindowsGlyphButton("", audioUnavailable, null);
         sound.Content = ShellIconFactory.Line("M3,9 L7,9 12,5 12,19 7,15 3,15 Z M16,9 L22,15 M22,9 L16,15", 16);
         sound.Opacity = 0.55;
-        AutomationProperties.SetName(sound, audioUnavailable);
-        sound.Flyout = new Flyout { Content = new TextBlock { Text = audioUnavailable, Margin = new Thickness(8), TextWrapping = TextWrapping.Wrap } };
+        var audioHint = new TextBlock { Margin = new Thickness(8), TextWrapping = TextWrapping.Wrap };
+        audioHint.Bind(TextBlock.TextProperty, LocExtension.CreateBinding(audioUnavailable));
+        sound.Flyout = new Flyout { Content = audioHint };
         tray.Children.Add(sound);
         systemArea.Children.Add(tray);
         var clock = new StackPanel
@@ -244,7 +245,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             BorderBrush = Brushes.Transparent,
             Padding = new Thickness(0),
         };
-        ToolTip.SetTip(showDesktop, LocalizedText.Get("shell.launcher.show_desktop", "Show desktop"));
+        BindActionLabel(showDesktop, "shell.launcher.show_desktop");
         Grid.SetColumn(showDesktop, 2);
         systemArea.Children.Add(showDesktop);
         Grid.SetColumn(systemArea, 2);
@@ -280,7 +281,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         return button;
     }
 
-    private static Button WindowsGlyphButton(string glyph, string tooltip, System.Windows.Input.ICommand? command)
+    private static Button WindowsGlyphButton(string glyph, string labelKey, System.Windows.Input.ICommand? command)
     {
         var glyphText = new TextBlock
         {
@@ -300,7 +301,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         };
         ThemeResources.Bind(button, Control.WidthProperty, "TaskbarIconSize");
         ThemeResources.Bind(button, Control.HeightProperty, "TaskbarIconSize");
-        ToolTip.SetTip(button, tooltip);
+        if (labelKey.Length > 0) BindActionLabel(button, labelKey);
         return button;
     }
 
@@ -321,7 +322,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         };
         ThemeResources.Bind(button, Control.WidthProperty, "TaskbarIconSize");
         ThemeResources.Bind(button, Control.HeightProperty, "TaskbarIconSize");
-        ToolTip.SetTip(button, LocalizedText.Get("shell.launcher.power", "Power"));
+        BindActionLabel(button, "shell.launcher.power");
         return button;
     }
 

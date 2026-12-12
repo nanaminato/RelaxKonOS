@@ -32,6 +32,12 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 {
     protected readonly Grid Root = new();
 
+    protected static void BindActionLabel(Button button, string key)
+    {
+        button.Bind(AutomationProperties.NameProperty, LocExtension.CreateBinding(key));
+        button.Bind(ToolTip.TipProperty, LocExtension.CreateBinding(key));
+    }
+
     protected static Grid LauncherResults(ItemsControl items, TextBox search)
     {
         var scroller = new ScrollViewer
@@ -44,12 +50,12 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 
         var message = new TextBlock
         {
-            Text = LocalizedText.Get("shell.launcher.no_matching_apps", "No matching applications"),
             TextWrapping = TextWrapping.Wrap,
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(12),
             IsHitTestVisible = false,
         };
+        message.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.launcher.no_matching_apps"));
         ThemeResources.Bind(message, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         message.Bind(Visual.IsVisibleProperty, new Binding(nameof(DesktopShellViewModel.HasNoSearchMatches)));
         return new Grid { Children = { scroller, message } };
@@ -82,7 +88,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
     protected static Grid LauncherSearch(TextBox search, Control launcher, DesktopShellViewModel vm)
     {
         search.Bind(TextBox.TextProperty, new Binding(nameof(vm.StartSearchQuery)) { Mode = BindingMode.TwoWay });
-        AutomationProperties.SetName(search, search.PlaceholderText);
+        search.Bind(TextBox.PlaceholderTextProperty, LocExtension.CreateBinding("shell.launcher.search_applications"));
+        search.Bind(AutomationProperties.NameProperty, LocExtension.CreateBinding("shell.launcher.search_applications"));
         var clear = new Button
         {
             Name = "ClearLauncherSearch",
@@ -100,9 +107,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             VerticalAlignment = VerticalAlignment.Stretch,
         };
         ThemeResources.Bind((VectorPath)clear.Content, VectorPath.StrokeProperty, "TextPrimaryBrush");
-        var clearLabel = LocalizedText.Get("shell.launcher.clear_search", "Clear search");
-        AutomationProperties.SetName(clear, clearLabel);
-        ToolTip.SetTip(clear, clearLabel);
+        BindActionLabel(clear, "shell.launcher.clear_search");
         clear.Bind(Visual.IsVisibleProperty, new Binding(nameof(vm.StartSearchQuery)) { Converter = StringConverters.IsNotNullOrEmpty });
         clear.Click += (_, _) =>
         {

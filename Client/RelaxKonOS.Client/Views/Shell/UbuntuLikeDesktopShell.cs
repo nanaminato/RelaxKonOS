@@ -81,7 +81,6 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         {
             MaxWidth = 480,
             Height = 42,
-            PlaceholderText = LocalizedText.Get("shell.launcher.search_applications", "Search applications"),
             FontSize = 14,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
@@ -114,12 +113,13 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*") };
         var activities = new Button
         {
-            Content = LocalizedText.Get("shell.launcher.activities", "Activities"),
+
             Height = 30, Padding = new Thickness(14, 0),
             Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
         };
         ThemeResources.Bind(activities, Button.ForegroundProperty, "TaskbarForegroundBrush");
-        ToolTip.SetTip(activities, LocalizedText.Get("shell.overview.title", "Window overview"));
+        activities.Bind(ContentControl.ContentProperty, LocExtension.CreateBinding("shell.launcher.activities"));
+        BindActionLabel(activities, "shell.overview.title");
         activities.Click += (_, _) =>
         {
             if (Actions?.ShowWindowOverview() == true)
@@ -142,8 +142,8 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         layout.Children.Add(clock);
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 3, Margin = new Thickness(0, 0, 9, 0) };
-        right.Children.Add(UbuntuTopButton("⌂", LocalizedText.Get("shell.launcher.show_desktop", "Show desktop"), vm.ShowDesktopCommand));
-        right.Children.Add(UbuntuTopButton("⚙", LocalizedText.Get("common.settings", "Settings"), vm.OpenSettingsCommand));
+        right.Children.Add(UbuntuTopButton("⌂", "shell.launcher.show_desktop", vm.ShowDesktopCommand));
+        right.Children.Add(UbuntuTopButton("⚙", "common.settings", vm.OpenSettingsCommand));
         right.Children.Add(UbuntuPowerButton(vm.ShutdownCommand));
         Grid.SetColumn(right, 2);
         layout.Children.Add(right);
@@ -161,14 +161,14 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         ThemeResources.Bind(dock, Border.BackgroundProperty, "TaskbarBackgroundBrush");
         ThemeResources.Bind(dock, Border.BorderBrushProperty, "BorderSubtleBrush");
         var actions = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto") };
-        actions.Children.Add(UbuntuDockButton("explorer", LocalizedText.Get("shell.launcher.files", "Files"), vm.OpenFileExplorerCommand));
-        var terminal = UbuntuDockButton("terminal", LocalizedText.Get("shell.launcher.terminal", "Terminal"), vm.OpenTerminalCommand);
+        actions.Children.Add(UbuntuDockButton("explorer", "shell.launcher.files", vm.OpenFileExplorerCommand));
+        var terminal = UbuntuDockButton("terminal", "shell.launcher.terminal", vm.OpenTerminalCommand);
         Grid.SetRow(terminal, 1);
         actions.Children.Add(terminal);
-        var taskManager = UbuntuDockButton("taskmanager", LocalizedText.Get("shell.launcher.task_manager", "Task Manager"), vm.OpenTaskManagerCommand);
+        var taskManager = UbuntuDockButton("taskmanager", "shell.launcher.task_manager", vm.OpenTaskManagerCommand);
         Grid.SetRow(taskManager, 2);
         actions.Children.Add(taskManager);
-        var settings = UbuntuDockButton("settings", LocalizedText.Get("common.settings", "Settings"), vm.OpenSettingsCommand);
+        var settings = UbuntuDockButton("settings", "common.settings", vm.OpenSettingsCommand);
         Grid.SetRow(settings, 3);
         actions.Children.Add(settings);
 
@@ -183,7 +183,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         Grid.SetRow(runningScroll, 4);
         actions.Children.Add(runningScroll);
 
-        var applications = UbuntuDockButton("launchpad", LocalizedText.Get("shell.launcher.show_applications", "Show Applications"), vm.ToggleStartCommand);
+        var applications = UbuntuDockButton("launchpad", "shell.launcher.show_applications", vm.ToggleStartCommand);
         Grid.SetRow(applications, 5);
         actions.Children.Add(applications);
         dock.Child = actions;
@@ -254,7 +254,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
     }
 
     /// <summary>Creates a fixed Ubuntu Dock shortcut using the packaged raster application icon.</summary>
-    private Button UbuntuDockButton(string iconName, string tooltip, System.Windows.Input.ICommand command)
+    private Button UbuntuDockButton(string iconName, string labelKey, System.Windows.Input.ICommand command)
     {
         var image = LoadDockIcon(iconName);
         var button = new Button
@@ -278,11 +278,11 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         };
         button.Width = 48;
         button.Height = 48;
-        ToolTip.SetTip(button, tooltip);
+        BindActionLabel(button, labelKey);
         return button;
     }
 
-    private static Button UbuntuTopButton(string glyph, string tooltip, System.Windows.Input.ICommand command)
+    private static Button UbuntuTopButton(string glyph, string labelKey, System.Windows.Input.ICommand command)
     {
         var glyphText = new TextBlock
         {
@@ -302,13 +302,13 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             Background = Brushes.Transparent,
             BorderBrush = Brushes.Transparent,
         };
-        ToolTip.SetTip(button, tooltip);
+        BindActionLabel(button, labelKey);
         return button;
     }
 
     private static Button UbuntuPowerButton(System.Windows.Input.ICommand command)
     {
-        var button = UbuntuTopButton(string.Empty, LocalizedText.Get("shell.launcher.power", "Power"), command);
+        var button = UbuntuTopButton(string.Empty, "shell.launcher.power", command);
         button.Content = ShellIconFactory.Power("TaskbarForegroundBrush", 18);
         return button;
     }
