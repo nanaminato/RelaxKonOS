@@ -114,7 +114,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     public ObservableCollection<FormatChoice> ExportFormats { get; } = [];
 
     public ProxyServerSnapshot? Snapshot => _snapshot;
-    public bool CanEdit => CanManage && !IsBusy && !_invalidated;
+    public bool CanEdit => CanManage && !IsBusy && !_invalidated && !HasEditorConflict;
     public bool IsSupported => _snapshot?.Capabilities.Supported == true;
     public bool IsInstalled => _snapshot?.Status.Installed == true;
     public bool IsRunning => _snapshot?.Status.Running == true;
@@ -166,13 +166,12 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         if (!_loading && e.PropertyName is nameof(InboundName) or nameof(ListenAddress) or nameof(ListenPort) or nameof(PublicHost)
             or nameof(PublicPort) or nameof(ServerName) or nameof(CertificateId) or nameof(HandshakeHost) or nameof(HandshakePort)
             or nameof(WebSocketPath) or nameof(InboundEnabled) or nameof(ProtocolIndex) or nameof(PrincipalName)
-            or nameof(PrincipalUserId) or nameof(CredentialName) or nameof(CredentialExpiresAt) or nameof(CredentialEnabled)
+            or nameof(PrincipalUserId) or nameof(CredentialOwner) or nameof(CredentialName) or nameof(CredentialExpiresAt) or nameof(CredentialEnabled)
             or nameof(SubscriptionBaseUrl))
-            HasUnsavedChanges = true;
+            MarkEditorChanged();
         if (e.PropertyName is nameof(CredentialName) or nameof(CredentialOwner) or nameof(CredentialExpiresAt)
             or nameof(CanEdit) or nameof(CanManage) or nameof(IsBusy))
             NotifyCredentialValidation();
-        if (!_loading && e.PropertyName == nameof(CredentialOwner)) HasUnsavedChanges = true;
         if (e.PropertyName == nameof(ProtocolIndex))
         {
             NotifyDerived();
@@ -226,9 +225,15 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         NotifyCredentialValidation();
     }
 
+    private void MarkEditorChanged()
+    {
+        if (_baseline is null) HasUnsavedChanges = true;
+        else UpdateDraftState();
+    }
+
     private void GrantChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (!_loading) HasUnsavedChanges = true;
+        if (!_loading) MarkEditorChanged();
         NotifyCredentialValidation();
     }
 
@@ -317,8 +322,8 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         var validation = SingBoxConfiguration.Validate(new ProxyServerConfiguration(_snapshot.Configuration.Revision, all, NullIfEmpty(SubscriptionBaseUrl)));
         if (!validation.Valid) throw new InvalidOperationException(validation.Problems[0]);
         await SubmitAsync(key => client.SaveConfigurationAsync(new SaveProxyServerConfiguration(_snapshot.Configuration.Revision, all, NullIfEmpty(SubscriptionBaseUrl)), key, _lifetime.Token), "proxy_server.saved");
-        HasUnsavedChanges = false;
         SelectedInbound = Inbounds.FirstOrDefault(i => i.Id == inbound.Id);
+        AcceptEditorChanges();
     });
 
     /// <summary>
@@ -337,7 +342,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         if (!await ConfirmDestructiveAsync("proxy_server.delete_inbound", "proxy_server.delete_inbound_warning")) return;
         var all = _snapshot.Configuration.Inbounds.Where(i => i.Id != SelectedInbound.Id).ToArray();
         await SubmitAsync(key => client.SaveConfigurationAsync(new SaveProxyServerConfiguration(_snapshot.Configuration.Revision, all, NullIfEmpty(SubscriptionBaseUrl)), key, _lifetime.Token), "proxy_server.saved");
-        HasUnsavedChanges = false;
+        AcceptEditorChanges();
         SelectedInbound = null;
     });
 
@@ -346,7 +351,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         RequireManage();
         if (_snapshot is null) return;
         await SubmitAsync(key => client.SaveConfigurationAsync(new SaveProxyServerConfiguration(_snapshot.Configuration.Revision, _snapshot.Configuration.Inbounds, NullIfEmpty(SubscriptionBaseUrl)), key, _lifetime.Token), "proxy_server.saved");
-        HasUnsavedChanges = false;
+        AcceptEditorChanges();
     });
 
     [RelayCommand] private void NewPrincipal()
@@ -360,7 +365,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         RequireManage();
         if (string.IsNullOrWhiteSpace(PrincipalName)) throw new InvalidOperationException("proxy_server.principal_invalid");
         await SubmitAsync(key => client.SavePrincipalAsync(new SaveProxyServerPrincipal(SelectedPrincipal?.Id, PrincipalName.Trim(), NullIfEmpty(PrincipalUserId)), key, _lifetime.Token), "proxy_server.saved");
-        HasUnsavedChanges = false;
+        AcceptEditorChanges();
     });
 
     [RelayCommand] private Task DeletePrincipalAsync() => RunAsync(async () =>
@@ -369,7 +374,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         if (SelectedPrincipal is null) return;
         if (!await ConfirmDestructiveAsync("proxy_server.delete_principal", "proxy_server.delete_principal_warning")) return;
         await SubmitAsync(key => client.DeletePrincipalAsync(SelectedPrincipal.Id, key, _lifetime.Token), "proxy_server.saved");
-        HasUnsavedChanges = false;
+        AcceptEditorChanges();
     });
 
     [RelayCommand] private void NewCredential()
@@ -391,7 +396,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         var expires = ParseExpiry(CredentialExpiresAt);
         var request = new ProxyServerCredentialRequest(SelectedCredential?.Id, CredentialOwner!.Id, CredentialName.Trim(), grants, CredentialEnabled, expires);
         await SubmitAsync(key => client.SaveCredentialAsync(request, key, _lifetime.Token), "proxy_server.credential_saved");
-        HasUnsavedChanges = false;
+        AcceptEditorChanges();
     });
 
     [RelayCommand] private Task RotateCredentialAsync() => RunAsync(async () =>
@@ -410,7 +415,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         if (SelectedCredential is null) return;
         if (!await ConfirmDestructiveAsync("proxy_server.delete_credential", "proxy_server.delete_credential_warning")) return;
         await SubmitAsync(key => client.DeleteCredentialAsync(SelectedCredential.Id, key, _lifetime.Token), "proxy_server.credential_saved");
-        HasUnsavedChanges = false;
+        AcceptEditorChanges();
     });
 
     [RelayCommand] private Task ValidateAsync() => RunAsync(async () =>
@@ -542,6 +547,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     private void RequireManage()
     {
         if (!CanManage) throw new InvalidOperationException("proxy_server.permission_denied");
+        if (HasEditorConflict) throw new InvalidOperationException("proxy_server.draft_conflict");
     }
 
     private static string? NullIfEmpty(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -570,6 +576,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
 
     public void InvalidateSession()
     {
+        _drafts.Clear();
         _invalidated = true; CanManage = CanExport = false; ClearExport();
         IssuedToken = ""; IssuedUrls = "";
         _lifetime.Cancel(); OutcomeText = Key("proxy_server.session_changed");

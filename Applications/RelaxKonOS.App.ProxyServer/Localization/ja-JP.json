@@ -211,6 +211,8 @@
     "common.confirm": "確認",
     "common.close": "閉じる",
     "common.discard_title": "変更を破棄しますか？",
-    "common.editor_draft_hint": "閉じると下書きを保持します。保存、適用、確認済みの操作でのみサーバーへ送信します。"
+    "proxy_server.draft_conflict": "サーバーの内容が変更されました。保存中の下書きを破棄すると最新の内容を編集できます。",
+    "proxy_server.discard_editor": "このフォームの未保存の変更は失われます。",
+    "proxy_server.discard": "変更を破棄"
   }
 }

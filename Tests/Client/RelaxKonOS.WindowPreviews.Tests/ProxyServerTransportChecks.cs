@@ -160,6 +160,61 @@ internal static class ProxyServerTransportChecks
         model.SelectedCredential = original with { InboundIds = [inbound.Id, Guid.NewGuid()] };
         Expect("grant_missing");
         Console.WriteLine("PASS: credential owner isolation, expiry and grant validation.");
+        model.SelectedCredential = original;
+        model.BeginEditor("CredentialEditor");
+        model.CredentialOwner = other;
+        model.CredentialName = "Unsaved";
+        model.CredentialGrants[0].IsSelected = false;
+        model.EndEditor();
+        if (model.CredentialName != original.Name || !model.HasUnsavedChanges)
+            throw new InvalidOperationException("Closing lost the draft or leaked it into other actions.");
+        model.SelectedCredential = original with { Id = Guid.NewGuid(), Name = "Other" };
+        model.BeginEditor("CredentialEditor");
+        if (model.HasEditorChanges || model.CredentialName != "Other") throw new InvalidOperationException("Draft crossed records.");
+        model.EndEditor();
+        model.SelectedCredential = original;
+        model.BeginEditor("CredentialEditor");
+        if (model.CredentialGrants[0].IsSelected || model.CredentialOwner != other)
+            throw new InvalidOperationException("Reopening lost the draft.");
+        if (model.DiscardEditorAsync(() => Task.FromResult(false)).GetAwaiter().GetResult()
+            || model.CredentialName != "Unsaved" || !model.HasUnsavedChanges)
+            throw new InvalidOperationException("Cancelling discard lost the draft.");
+        if (!model.DiscardEditorAsync(() => Task.FromResult(true)).GetAwaiter().GetResult()
+            || model.CredentialName != original.Name || model.CredentialOwner != principal
+            || !model.CredentialGrants[0].IsSelected || model.HasUnsavedChanges)
+            throw new InvalidOperationException("Discard did not restore the credential and its grants.");
+        model.EndEditor();
+        model.NewInboundCommand.Execute(null);
+        model.BeginEditor("InboundEditor");
+        var port = model.ListenPort;
+        model.ListenPort = "12345";
+        model.ListenPort = port;
+        if (model.HasUnsavedChanges || !model.DiscardEditorAsync(() => throw new InvalidOperationException("Unchanged form prompted.")).Result)
+            throw new InvalidOperationException("Reverted edit should close immediately.");
+        model.EndEditor();
+        model.BeginEditor("BaseUrlEditor");
+        model.SubscriptionBaseUrl = "https://example.invalid";
+        var pending = new TaskCompletionSource<bool>();
+        var previous = model.DiscardEditorAsync(() => pending.Task);
+        model.EndEditor();
+        model.BeginEditor("PrincipalEditor");
+        model.PrincipalName = "New owner";
+        pending.SetResult(true);
+        if (previous.GetAwaiter().GetResult() || model.PrincipalName != "New owner" || !model.HasUnsavedChanges)
+            throw new InvalidOperationException("A late discard affected a different form.");
+        model.EndEditor();
+        model.SubscriptionBaseUrl = "https://changed.invalid";
+        model.BeginEditor("BaseUrlEditor");
+        if (!model.HasEditorConflict || model.CanEdit || model.SubscriptionBaseUrl != "https://changed.invalid")
+            throw new InvalidOperationException("Stale local URL overlaid a newer server value.");
+        if (!model.DiscardEditorAsync(() => Task.FromResult(true)).GetAwaiter().GetResult()
+            || model.HasEditorConflict || !model.CanEdit || !model.HasUnsavedChanges)
+            throw new InvalidOperationException("Resolving a URL conflict affected the principal draft.");
+        model.EndEditor();
+        model.BeginEditor("PrincipalEditor");
+        if (model.PrincipalName != "New owner") throw new InvalidOperationException("Unrelated draft disappeared.");
+        model.EndEditor();
+        Console.WriteLine("PASS: editor cancellation, discard, reverted edits, stale records and late confirmation.");
 
         void Expect(string error)
         {

@@ -15,8 +15,11 @@
     </ScrollViewer>
     <StackPanel Grid.Row="1" Spacing="8" Margin="0,12,0,0">
       <TextBlock Text="{Binding OutcomeText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-      <TextBlock Text="{loc:Loc common.editor_draft_hint}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" />
-      <Button Content="{loc:Loc common.close}" Click="Close_Click" IsEnabled="{Binding !IsBusy}" HorizontalAlignment="Right" />
+      <TextBlock Text="{loc:Loc proxy_server.draft_conflict}" IsVisible="{Binding HasEditorConflict}" TextWrapping="Wrap" />
+      <WrapPanel HorizontalAlignment="Right" IsEnabled="{Binding !IsBusy}">
+        <Button Content="{loc:Loc proxy_server.discard}" Click="Discard_Click" IsVisible="{Binding HasEditorChanges}" Margin="0,0,8,0" />
+        <Button Content="{loc:Loc common.close}" Click="Close_Click" />
+      </WrapPanel>
     </StackPanel>
   </Grid>
 </UserControl>

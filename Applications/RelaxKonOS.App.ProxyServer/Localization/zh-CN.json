@@ -211,6 +211,8 @@
     "common.confirm": "确认",
     "common.close": "关闭",
     "common.discard_title": "放弃修改？",
-    "common.editor_draft_hint": "关闭会保留本地草稿。只有保存、应用或确认操作才会提交到服务器。"
+    "proxy_server.draft_conflict": "服务器记录已更改。已保留本地草稿，放弃草稿后可编辑最新记录。",
+    "proxy_server.discard_editor": "此表单中未保存的修改将丢失。",
+    "proxy_server.discard": "放弃修改"
   }
 }

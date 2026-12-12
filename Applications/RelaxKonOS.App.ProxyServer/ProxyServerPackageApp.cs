@@ -45,17 +45,21 @@ public sealed class ProxyServerPackageApp : IExternalRemoteApplication
         view.ShowEditorAsync = async (title, editor) =>
         {
             ProxyServerEditorDialog? content = null;
+            model.BeginEditor(editor.Name ?? "");
             try
             {
                 await window.ShowDialogAsync<bool>(title, dialog =>
                 {
                     activeEditor = dialog;
                     dialog.CanCancelAsync = () => Task.FromResult(!model.IsBusy);
-                    return content = new ProxyServerEditorDialog(editor, dialog);
+                    return content = new ProxyServerEditorDialog(editor, dialog, () =>
+                        model.DiscardEditorAsync(() => window.ConfirmNestedAsync(dialog, Label("common.discard_title"),
+                            Label("proxy_server.discard_editor"), Label("proxy_server.discard"))));
                 }, new Size(720, 650));
             }
             finally
             {
+                model.EndEditor();
                 activeEditor = null;
                 content?.DetachEditor();
             }

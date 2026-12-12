@@ -211,6 +211,8 @@
     "common.confirm": "Confirm",
     "common.close": "Close",
     "common.discard_title": "Discard changes?",
-    "common.editor_draft_hint": "Closing keeps the local draft. Only Save, Apply or a confirmed action submits changes to the server."
+    "proxy_server.draft_conflict": "The server record changed. Your local draft is retained. Discard it to edit the current record.",
+    "proxy_server.discard_editor": "Unsaved changes in this form will be lost.",
+    "proxy_server.discard": "Discard changes"
   }
 }
