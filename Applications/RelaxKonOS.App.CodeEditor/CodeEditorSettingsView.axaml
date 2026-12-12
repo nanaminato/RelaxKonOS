@@ -4,22 +4,29 @@
              xmlns:codeEditorApp="clr-namespace:RelaxKonOS.App.CodeEditor;assembly=RelaxKonOS.App.CodeEditor"
              x:Class="RelaxKonOS.App.CodeEditor.CodeEditorSettingsView"
              x:DataType="codeEditorApp:CodeEditorViewModel"
-             Width="440" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="20" RowSpacing="14">
-        <TextBlock Text="{loc:Loc code_editor.settings.title}" FontSize="18" FontWeight="SemiBold" />
-        <Grid Grid.Row="1" ColumnDefinitions="160,*" ColumnSpacing="12">
-            <TextBlock Text="{loc:Loc code_editor.settings.font_size}" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="1" ItemsSource="{Binding FontSizes}" SelectedItem="{Binding FontSize, Mode=TwoWay}" />
-        </Grid>
-        <CheckBox Grid.Row="2" Content="{loc:Loc code_editor.settings.word_wrap}" IsChecked="{Binding WordWrap, Mode=TwoWay}" />
-        <Grid Grid.Row="3" ColumnDefinitions="160,*" ColumnSpacing="12">
-            <TextBlock Text="{loc:Loc code_editor.settings.default_encoding}" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableEncodings}" SelectedItem="{Binding DefaultEncodingName, Mode=TwoWay}" />
-        </Grid>
-        <TextBlock Grid.Row="4" Text="{loc:Loc code_editor.settings.syntax_note}"
-                   TextWrapping="Wrap" Opacity="0.7" />
-        <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Classes="primary" Content="Done" Command="{Binding CloseSettingsCommand}" />
-        </StackPanel>
+             Classes="builtin-app" Background="{DynamicResource SurfaceBrush}">
+    <Grid RowDefinitions="*,Auto">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <Grid Margin="20,16" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto"
+                  RowSpacing="16" ColumnSpacing="12">
+                <TextBlock Text="{loc:Loc code_editor.settings.font_size}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <ComboBox x:Name="FontSizePicker" Grid.Column="1" MinWidth="128" HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="{loc:Loc code_editor.settings.font_size}"
+                          ItemsSource="{Binding FontSizes}" SelectedItem="{Binding FontSize, Mode=TwoWay}" />
+                <TextBlock Grid.Row="1" Text="{loc:Loc code_editor.settings.word_wrap}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <ToggleSwitch x:Name="WrapSwitch" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Right"
+                              OnContent="" OffContent="" AutomationProperties.Name="{loc:Loc code_editor.settings.word_wrap}"
+                              IsChecked="{Binding WordWrap, Mode=TwoWay}" />
+                <TextBlock Grid.Row="2" Text="{loc:Loc code_editor.settings.default_encoding}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <ComboBox x:Name="DefaultEncodingPicker" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="{loc:Loc code_editor.settings.default_encoding}"
+                          ItemsSource="{Binding AvailableEncodings}" SelectedItem="{Binding DefaultEncodingName, Mode=TwoWay}" />
+            </Grid>
+        </ScrollViewer>
+        <Border Grid.Row="1" Background="{DynamicResource SurfaceSunkenBrush}" BorderThickness="0,1,0,0"
+                BorderBrush="{DynamicResource BorderDefaultBrush}" Padding="20,12">
+            <Button x:Name="CloseSettingsButton" HorizontalAlignment="Right" HorizontalContentAlignment="Center" MinWidth="96"
+                    Classes="primary" Content="{loc:Loc common.close}" Command="{Binding CloseSettingsCommand}" IsCancel="True" />
+        </Border>
     </Grid>
 </UserControl>

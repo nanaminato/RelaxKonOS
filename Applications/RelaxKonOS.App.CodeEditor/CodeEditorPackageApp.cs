@@ -126,11 +126,18 @@ public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternal
             Format("code_editor.context.delete_confirm", file), Label("code_editor.context.delete"));
         model.RequestDiscardChangesAsync = document => owner.ConfirmAsync(Label("code_editor.close_dirty_title"),
             Format("code_editor.close_dirty_message", document.DisplayName), Label("code_editor.discard_changes"));
-        model.RequestSettingsAsync = () => owner.ShowDialogAsync<bool>(Label("code_editor.settings.title"), dialog =>
+        model.RequestSettingsAsync = async () =>
         {
-            model.CloseSettingsAction = () => dialog.Close(true);
-            return new CodeEditorSettingsView { DataContext = model };
-        }, new Size(440, 340));
+            try
+            {
+                await owner.ShowDialogAsync<bool>(Label("code_editor.settings.title"), dialog =>
+                {
+                    model.CloseSettingsAction = () => dialog.Close(true);
+                    return new CodeEditorSettingsView { DataContext = model };
+                }, new Size(440, 300));
+            }
+            finally { model.CloseSettingsAction = null; }
+        };
         model.RequestEntryNameAsync = (prompt, initial) => owner.ShowDialogAsync<string>(prompt, dialog =>
         {
             var input = new TextBox { Text = initial };

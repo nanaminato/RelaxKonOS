@@ -28,6 +28,57 @@ using WindowManagerService = RelaxKonOS.WindowManager.WindowManager;
 
 internal static class FusedApplicationChecks
 {
+    private static void CheckEditorSettings(string output, string culture, bool dark)
+    {
+        var language = RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>();
+        using var model = new CodeEditorViewModel(key => CodeEditorLocalization.Resolve(language, key), null);
+        model.NewDocumentCommand.Execute(null);
+        model.Text = "unsaved";
+        var encoding = model.EncodingName;
+        var changes = new List<string>();
+        model.SaveDefaultEncodingAsync = value => { changes.Add(value); return Task.CompletedTask; };
+        var closed = false;
+        model.CloseSettingsAction = () => closed = true;
+        var view = new CodeEditorSettingsView { DataContext = model };
+        var host = new Window { Width = 320, Height = 260, Content = view };
+        host.Show();
+        try
+        {
+            Pump();
+            var font = view.FindControl<ComboBox>("FontSizePicker")!;
+            var wrap = view.FindControl<ToggleSwitch>("WrapSwitch")!;
+            var picker = view.FindControl<ComboBox>("DefaultEncodingPicker")!;
+            var close = view.FindControl<Button>("CloseSettingsButton")!;
+            Check(font.IsKeyboardFocusWithin && Equals(close.Content, model.Labels["common.close"]),
+                "Editor settings must focus the first option and localize Close.");
+            foreach (var control in new Control[] { font, wrap, picker, close })
+            {
+                var point = control.TranslatePoint(default, view)!.Value;
+                Check(point.X >= 0 && point.X + control.Bounds.Width <= view.Bounds.Width + 1 &&
+                    point.Y + control.Bounds.Height <= view.Bounds.Height + 1, "Editor settings overflow the narrow viewport.");
+            }
+            font.SetCurrentValue(ComboBox.SelectedItemProperty, 18d);
+            wrap.SetCurrentValue(ToggleSwitch.IsCheckedProperty, true);
+            var next = model.AvailableEncodings.First(value => value != encoding);
+            picker.SetCurrentValue(ComboBox.SelectedItemProperty, next);
+            Pump();
+            Check(model.FontSize == 18 && model.WordWrap && changes.SequenceEqual([next]) &&
+                model.EncodingName == encoding && model.Text == "unsaved" && model.HasUnsavedDocuments,
+                "Changing defaults must leave the active draft and its encoding intact.");
+            using var bitmap = new RenderTargetBitmap(new PixelSize(320, 260));
+            bitmap.Render(view);
+            bitmap.Save(Path.Combine(output, $"settings-{culture}-{dark}.png"), PngBitmapEncoderOptions.Default);
+            host.Height = 160;
+            Pump();
+            Check(close.TranslatePoint(default, view)!.Value.Y + close.Bounds.Height <= 160,
+                "Short settings windows must keep Close available.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Check(closed, "Escape should close immediate editor settings.");
+        }
+        finally { host.Close(); }
+    }
+
     public static void Run(ShellSettings settings)
     {
         var original = settings.ToPreferences();
@@ -118,6 +169,8 @@ internal static class FusedApplicationChecks
                 };
                 Check(LocalizedText.Get("code_editor.settings.title") == editorSettingsTitle,
                     $"Editor assembly resources must follow the {language} display language.");
+                if (style == SystemStyleIds.WindowsLike && width == 320)
+                    CheckEditorSettings(output, language, dark);
                 foreach (var (managed, name) in new[] { (codeWindow, "code"), (explorerWindow, "explorer") })
                 {
                     codeWindow.View.IsVisible = name == "code";
