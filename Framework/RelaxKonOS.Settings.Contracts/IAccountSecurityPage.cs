@@ -14,7 +14,10 @@ public interface IAccountSecurityPage : INotifyPropertyChanged
     string Method { get; }
     string OwnerDevicePairingRequirement { get; }
     string PairingCode { get; }
-    string PairingServerUrl { get; }
+    string PairingServerUrl { get; set; }
+    bool Busy { get; }
+    bool HasAlias { get; }
+    string LoginAction { get; }
     string SystemLogin { get; }
     string SystemUsername { get; }
     bool CanCreate { get; }

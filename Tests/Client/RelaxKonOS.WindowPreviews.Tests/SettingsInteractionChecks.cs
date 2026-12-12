@@ -300,6 +300,85 @@ internal static class SettingsInteractionChecks
         window.Close();
     }
 
+    public class PairingSession : SettingsWindowSession
+    {
+        public TaskCompletionSource<string> Payload = new();
+        public string? RequestedAddress;
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name == "get_CurrentSession")
+                return ((RelaxKonOS.Protocol.Workspace.SessionDto)base.Invoke(method, args)!) with { AuthenticationMethod = "owner-device-key" };
+            if (method.Name == "CreateOwnerDevicePairingPayloadAsync")
+            {
+                RequestedAddress = (string)args![0]!;
+                return Payload.Task;
+            }
+            return base.Invoke(method, args);
+        }
+    }
+
+    private sealed class PairingAddresses : IOwnerDevicePairingEndpointStore
+    {
+        public TaskCompletionSource<string?> Pending = new();
+        public Task<string?> GetAsync(string serviceId, CancellationToken ct = default) => Pending.Task;
+        public Task SaveAsync(string serviceId, string endpoint, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private static void CheckAccount(ShellSettings settings, string culture)
+    {
+        var session = DispatchProxy.Create<IAuthSession, PairingSession>();
+        var stub = (PairingSession)session;
+        stub.State = AuthSessionState.Authenticated;
+        var addresses = new PairingAddresses();
+        using var http = new HttpClient();
+        using var model = new AccountSecurityPageViewModel(settings, new AccountSecurityClient(http, session), session, null!, addresses);
+        model.Configuration = new AliasConfigurationDto(Guid.NewGuid(), new string('x', 55), new string('a', 32), true, 3, null, null, true, null);
+        var view = new AccountSecurityPageView { DataContext = model };
+        var scroll = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        var window = new Window { Content = scroll, Width = 320, Height = 600 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var address = view.FindControl<TextBox>("PairingAddress")!;
+        address.Text = "https://new.example";
+        addresses.Pending.SetResult("https://old.example");
+        Dispatcher.UIThread.RunJobs();
+        Check(model.PairingServerUrl == "https://new.example" && model.Method == model.Labels("settings.account.method_device"),
+            "Delayed saved address replaced manual input or device sign-in was not recognized.");
+        static string Payload(DateTimeOffset expires) => Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            new OwnerDevicePairingPayload(1, "https://new.example", "offline-test", expires),
+            RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default));
+        stub.Payload.SetResult(Payload(DateTimeOffset.UtcNow.AddMinutes(-1)));
+        model.CreateOwnerDevicePairingCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Dispatcher.UIThread.RunJobs();
+        Check(!model.HasPairingQrCode && model.PairingCode == "", "Expired pairing payload was displayed.");
+        stub.Payload = new();
+        stub.Payload.SetResult(Payload(DateTimeOffset.UtcNow.AddMinutes(10)));
+        var generate = model.CreateOwnerDevicePairingCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(generate.IsCompletedSuccessfully && model.HasPairingQrCode && stub.RequestedAddress == address.Text,
+            "The pairing request did not use the current address.");
+        scroll.ScrollToEnd();
+        Dispatcher.UIThread.RunJobs();
+        var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings");
+        using var image = new RenderTargetBitmap(new PixelSize(320, 600));
+        image.Render(window);
+        image.Save(Path.Combine(output, $"account-{culture}.png"), PngBitmapEncoderOptions.Default);
+        address.Text = "https://next.example";
+        Dispatcher.UIThread.RunJobs();
+        Check(!model.HasPairingQrCode && model.PairingCode == "", "Editing the address retained an obsolete code.");
+        stub.Payload = new();
+        var pending = model.CreateOwnerDevicePairingCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(model.Busy && !address.IsEnabled, "Pairing did not lock address edits.");
+        stub.Logout();
+        Dispatcher.UIThread.RunJobs();
+        stub.Payload.SetResult("obsolete payload");
+        Dispatcher.UIThread.RunJobs();
+        Check(pending.IsCompletedSuccessfully && !model.HasPairingQrCode && model.PairingCode == "" &&
+            model.PairingServerUrl == "" && !model.Busy && model.Configuration is null, "A delayed code survived sign-out.");
+        window.Close();
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -362,6 +441,7 @@ internal static class SettingsInteractionChecks
             CheckLegalText(culture, localization);
             CheckAbout(culture, localization);
             CheckAccessibility(settings, culture);
+            CheckAccount(settings, culture);
             Check(!localization.Get("settings.search.location_unavailable", "missing").Equals("missing"), "Missing translated location status.");
             Check(ReferenceEquals(SettingsSearchTarget.Find(view, "workspace.region"), region), "Language change invalidated the setting target.");
         }

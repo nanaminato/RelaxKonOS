@@ -490,8 +490,6 @@
         "settings.environment.draft_remove": "从批次移除",
         "settings.account.title": "账号与安全",
         "settings.account.description": "登录别名使用现有系统账号与工作区。此设置不影响 SSH、文件共享或系统账号状态。",
-        "settings.account.owner_devices.title": "已配对所有者设备",
-        "settings.account.owner_devices.description": "填写接收设备可访问的局域网或公网地址。二维码不会包含本机连接地址，也不会传输 Server 密码。",
         "settings.account.owner_devices.endpoint": "可访问的配对地址",
         "settings.account.owner_devices.endpoint_placeholder": "https://server.example 或 http://192.168.1.10:5090",
         "settings.account.owner_devices.http_notice": "面向互联网的地址请使用 HTTPS；明文 HTTP 仅适合受信任的局域网。",
@@ -501,6 +499,11 @@
         "settings.account.owner_device_pairing_address_invalid": "请输入接收设备可访问的局域网或公网 HTTP(S) 地址；其他设备不能使用 localhost。",
         "settings.account.owner_device_pairing_failed": "无法生成配对码。请确认当前会话是通过已配对所有者设备登录的。",
         "settings.account.system": "系统账号",
+        "settings.account.pairing_expired": "配对码已过期，请重新生成。",
+        "settings.account.method_device": "已配对设备密钥",
+        "settings.account.not_configured_loaded": "未设置",
+        "settings.account.owner_devices.title": "配对新设备",
+        "settings.account.owner_devices.description": "输入另一台设备可以访问的服务器地址。",
         "settings.account.method": "当前登录方式",
         "settings.account.alias": "登录别名",
         "settings.account.system_login": "允许系统账号直接登录",
@@ -559,7 +562,6 @@
         "settings.account.value_off": "关闭",
         "settings.account.value_on": "开启",
         "settings.account.not_loaded": "尚未读取",
-        "settings.account.not_configured_loaded": "已加载，尚未配置",
         "settings.account.unknown_operation": "未知操作"
     }
 }

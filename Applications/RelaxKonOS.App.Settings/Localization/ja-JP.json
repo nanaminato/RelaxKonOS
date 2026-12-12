@@ -490,8 +490,6 @@
         "settings.environment.draft_remove": "変更から除外",
         "settings.account.title": "アカウントとセキュリティ",
         "settings.account.description": "ログインエイリアスは既存のシステムアカウントとワークスペースに紐づきます。SSH、ファイル共有、OS アカウントには影響しません。",
-        "settings.account.owner_devices.title": "ペアリング済み所有者デバイス",
-        "settings.account.owner_devices.description": "受信側デバイスから到達できる LAN または公開アドレスを入力してください。この QR コードにローカル接続アドレスや Server パスワードは含まれません。",
         "settings.account.owner_devices.endpoint": "到達可能なペアリングアドレス",
         "settings.account.owner_devices.endpoint_placeholder": "https://server.example または http://192.168.1.10:5090",
         "settings.account.owner_devices.http_notice": "インターネット公開アドレスには HTTPS を使用してください。平文 HTTP は信頼できる LAN 専用です。",
@@ -501,6 +499,11 @@
         "settings.account.owner_device_pairing_address_invalid": "受信側デバイスから到達できる LAN または公開 HTTP(S) アドレスを入力してください。localhost は他のデバイスには使用できません。",
         "settings.account.owner_device_pairing_failed": "ペアリングコードを作成できません。現在のセッションがペアリング済み所有者デバイスでサインインしていることを確認してください。",
         "settings.account.system": "システムアカウント",
+        "settings.account.pairing_expired": "コードの有効期限が切れました。再作成してください。",
+        "settings.account.method_device": "ペアリング済みデバイスの鍵",
+        "settings.account.not_configured_loaded": "未設定",
+        "settings.account.owner_devices.title": "別のデバイスをペアリング",
+        "settings.account.owner_devices.description": "相手のデバイスから接続できるサーバーのアドレスを入力します。",
         "settings.account.method": "現在のログイン方法",
         "settings.account.alias": "ログインエイリアス",
         "settings.account.system_login": "システムアカウントで直接ログイン",
@@ -559,7 +562,6 @@
         "settings.account.value_off": "オフ",
         "settings.account.value_on": "オン",
         "settings.account.not_loaded": "未読み込み",
-        "settings.account.not_configured_loaded": "読み込み済み、未設定",
         "settings.account.unknown_operation": "不明な操作"
     }
 }

@@ -25,11 +25,12 @@ public sealed partial class AccountSecurityPageViewModel : SettingsPageViewModel
     {
         this._client = client; this._session = session; this._remembered = remembered; this._pairingEndpoints = pairingEndpoints;
         session.StateChanged += OnSessionChanged;
+        _ = LoadPairingServerUrlAsync();
     }
     protected override void OnLanguageChanged(object? sender, RelaxKonOS.AppSDK.SystemLanguageChangedEventArgs e)
     {
         base.OnLanguageChanged(sender, e);
-        OnPropertyChanged(nameof(Labels));
+        OnPropertyChanged(string.Empty);
     }
 
     public Func<string, string> Labels => key => T(key, key);
@@ -53,6 +54,8 @@ public sealed partial class AccountSecurityPageViewModel : SettingsPageViewModel
         : (Configuration.Alias ?? T("settings.account.not_configured_loaded", "Loaded, not configured"));
     public string Method => _session.CurrentSession is null
         ? T("settings.account.method_unknown", "Login method unknown")
+        : _session.CurrentSession.AuthenticationMethod == "owner-device-key"
+            ? T("settings.account.method_device", "Paired device key")
         : _session.CurrentSession.AuthenticationMethod == "alias"
             ? T("settings.account.method_alias", "Login alias")
             : _session.CurrentSession.AuthenticationMethod == "system"
@@ -62,6 +65,9 @@ public sealed partial class AccountSecurityPageViewModel : SettingsPageViewModel
         ? T("settings.account.value_unknown", "Unknown")
         : T(Configuration.SystemLoginEnabled ? "settings.account.value_on" : "settings.account.value_off",
             Configuration.SystemLoginEnabled ? "On" : "Off");
+    public bool HasAlias => Configuration?.Alias is not null;
+    public string LoginAction => Configuration?.SystemLoginEnabled == true
+        ? T("settings.account.disable_login", "Disable OS login") : T("settings.account.enable_login", "Enable OS login");
     public bool CanCreate => !Busy && Configuration is { Available: true, Alias: null } && _session.CurrentSession?.AuthenticationMethod == "system";
     public bool CanManage => !Busy && Configuration is { Available: true, Alias: not null };
     public bool CanRestore => !Busy && Configuration is { Alias: not null };
@@ -83,6 +89,25 @@ public sealed partial class AccountSecurityPageViewModel : SettingsPageViewModel
     partial void OnPairingQrCodeChanged(Bitmap? value) => OnPropertyChanged(nameof(HasPairingQrCode));
     public bool HasPairingQrCode => PairingQrCode is not null;
 
+    private IDisposable? _expiry;
+    private long _addressRevision;
+    partial void OnPairingServerUrlChanged(string value)
+    {
+        _addressRevision++;
+        ClearPairing();
+    }
+
+    private void ClearPairing()
+    {
+        _expiry?.Dispose();
+        _expiry = null;
+        var old = PairingQrCode;
+        PairingQrCode = null;
+        PairingCode = "";
+        old?.Dispose();
+        if (old is not null) Status = "";
+    }
+
     [RelayCommand]
     public async Task LoadAsync()
     {
@@ -100,28 +125,54 @@ public sealed partial class AccountSecurityPageViewModel : SettingsPageViewModel
     [RelayCommand(CanExecute = nameof(CanCreateOwnerDevicePairing))]
     private async Task CreateOwnerDevicePairingAsync(CancellationToken ct)
     {
-        if (Busy) return;
+        if (!CanCreateOwnerDevicePairing || _disposed) return;
+        var lifetime = _lifetime;
+        var revision = _addressRevision;
+        var address = PairingServerUrl;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
+        var token = linked.Token;
+        var sessionId = _session.CurrentSession?.Id;
+        bool Current() => !_disposed && !token.IsCancellationRequested && lifetime == _lifetime
+            && revision == _addressRevision && _session.State == AuthSessionState.Authenticated
+            && _session.CurrentSession?.Id == sessionId;
+        ClearPairing();
+        Status = "";
         Busy = true;
         try
         {
             if (_session.ServiceId is not { } serviceId) throw new InvalidOperationException("Not connected.");
-            await _pairingEndpoints.SaveAsync(serviceId, PairingServerUrl, ct);
-            var payload = await _session.CreateOwnerDevicePairingPayloadAsync(PairingServerUrl, ct);
+            await _pairingEndpoints.SaveAsync(serviceId, address, token);
+            if (!Current()) return;
+            var payload = await _session.CreateOwnerDevicePairingPayloadAsync(address, token);
+            if (!Current()) return;
+            var expiresAt = OwnerDeviceAuthenticationService.ParsePairingPayload(payload).ExpiresAt;
             using var generator = new QRCodeGenerator();
             using var data = generator.CreateQrCode(payload, QRCodeGenerator.ECCLevel.Q);
             using var qr = new PngByteQRCode(data);
             var png = qr.GetGraphic(8);
             await using var stream = new MemoryStream(png, writable: false);
             var bitmap = new Bitmap(stream);
-            PairingQrCode?.Dispose();
+            var remaining = expiresAt - DateTimeOffset.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+            {
+                bitmap.Dispose();
+                Status = Ref("settings.account.pairing_expired", "Code expired. Create a new code.");
+                return;
+            }
+            _expiry = DispatcherTimer.RunOnce(() =>
+            {
+                if (!ReferenceEquals(PairingQrCode, bitmap)) return;
+                ClearPairing();
+                Status = Ref("settings.account.pairing_expired", "Code expired. Create a new code.");
+            }, remaining);
             PairingQrCode = bitmap;
             PairingCode = payload;
             Status = Ref("settings.account.owner_device_pairing_ready", "Pairing QR code is ready. It expires in 10 minutes and can be used once.");
         }
         catch (OperationCanceledException) { }
-        catch (ArgumentException) { Status = Ref("settings.account.owner_device_pairing_address_invalid", "Enter a reachable LAN or public HTTP(S) address; localhost cannot be used for another device."); }
-        catch (Exception) { Status = Ref("settings.account.owner_device_pairing_failed", "Could not create a pairing code. Confirm that this session was signed in with a paired owner device."); }
-        finally { Busy = false; }
+        catch (ArgumentException) { if (Current()) Status = Ref("settings.account.owner_device_pairing_address_invalid", "Enter a reachable LAN or public HTTP(S) address; localhost cannot be used for another device."); }
+        catch (Exception) { if (Current()) Status = Ref("settings.account.owner_device_pairing_failed", "Could not create a pairing code. Confirm that this session was signed in with a paired owner device."); }
+        finally { if (!_disposed && lifetime == _lifetime) Busy = false; }
     }
 
     [RelayCommand]
@@ -137,14 +188,16 @@ public sealed partial class AccountSecurityPageViewModel : SettingsPageViewModel
             if (request is null || !_client.IsCurrent(connection)) return;
             var result = await _client.ChangeAsync(connection, request, current.Token);
             if (current != _lifetime || !_client.IsCurrent(connection)) return;
+            var cleanupFailed = false;
             if (config.Alias is not null && request is RenameAliasRequest or ChangeAliasPasswordRequest or DeleteAliasRequest)
             {
                 var profiles = await _remembered.LoadAsync(current.Token);
                 var old = profiles.FirstOrDefault(p => SavedLoginProfile.SameProfile(p.ServiceId, p.Identifier, connection.ServiceId, config.Alias));
                 var save = await _remembered.RemoveAsync(connection.ServiceId, config.Alias, current.Token);
-                if (save != RememberedProfileSaveResult.Saved) Status = T("settings.account.saved_cleanup_failed", "Update the saved login for this server manually.");
+                cleanupFailed = save != RememberedProfileSaveResult.Saved;
                 if (old is not null && request is RenameAliasRequest rename)
-                    await _remembered.UpsertAsync(old with { Identifier = rename.Alias }, current.Token);
+                    cleanupFailed |= await _remembered.UpsertAsync(old with { Identifier = rename.Alias }, current.Token) != RememberedProfileSaveResult.Saved;
+                if (_disposed || current != _lifetime || !_client.IsCurrent(connection)) return;
             }
             if (request is ChangeAliasPasswordRequest or DeleteAliasRequest)
             {
@@ -152,7 +205,9 @@ public sealed partial class AccountSecurityPageViewModel : SettingsPageViewModel
                 return;
             }
             Configuration = result;
-            Status = Ref("settings.account.saved", "Account security updated.");
+            Status = cleanupFailed
+                ? Ref("settings.account.saved_cleanup_failed", "Update the saved login for this server manually.")
+                : Ref("settings.account.saved", "Account security updated.");
         }
         catch (OperationCanceledException) { if (current == _lifetime && _client.IsCurrent(connection)) await LoadAsync(); }
         catch (RelaxKonOsAuthException exception)
@@ -168,6 +223,8 @@ public sealed partial class AccountSecurityPageViewModel : SettingsPageViewModel
     {
         if (_disposed) return;
         _lifetime.Cancel(); _lifetime.Dispose(); _lifetime = new CancellationTokenSource(); Configuration = null; Status = ""; Busy = false;
+        ClearPairing();
+        PairingServerUrl = "";
         OnPropertyChanged(nameof(Method));
         OnPropertyChanged(nameof(SystemUsername));
         OnPropertyChanged(nameof(Alias));
@@ -185,13 +242,28 @@ public sealed partial class AccountSecurityPageViewModel : SettingsPageViewModel
     });
     private async Task LoadPairingServerUrlAsync()
     {
+        if (_session.State != AuthSessionState.Authenticated || _session.ServiceId is not { } serviceId) return;
+        var current = _lifetime;
+        var revision = _addressRevision;
         try
         {
-            PairingServerUrl = _session.ServiceId is { } serviceId
-                ? await _pairingEndpoints.GetAsync(serviceId, _lifetime.Token) ?? string.Empty
-                : string.Empty;
+            var address = await _pairingEndpoints.GetAsync(serviceId, current.Token);
+            if (!_disposed && current == _lifetime && _session.ServiceId == serviceId && revision == _addressRevision)
+                PairingServerUrl = address ?? "";
         }
         catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            // An unreadable saved address must not prevent manual entry.
+        }
     }
-    protected override void DisposeCore() { _disposed = true; _lifetime.Cancel(); _lifetime.Dispose(); _session.StateChanged -= OnSessionChanged; PairingQrCode?.Dispose(); }
+
+    protected override void DisposeCore()
+    {
+        _disposed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+        _session.StateChanged -= OnSessionChanged;
+        ClearPairing();
+    }
 }
