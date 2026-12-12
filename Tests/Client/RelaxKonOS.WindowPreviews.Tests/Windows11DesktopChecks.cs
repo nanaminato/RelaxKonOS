@@ -98,6 +98,30 @@ internal static class Windows11DesktopChecks
             host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Check(opener.IsFocused && !vm.IsStartOpen && !vm.IsQuickSettingsOpen, "Escape restores focus to " + openerName + ".");
         }
+        var quickButton = view.FindControl<Button>("QuickSettingsButton")!;
+        host.Width = 320;
+        host.Height = 210;
+        quickButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        void Tab(bool reverse)
+        {
+            var modifiers = reverse ? RawInputModifiers.Shift : RawInputModifiers.None;
+            host.KeyPress(Key.Tab, modifiers, PhysicalKey.Tab, null);
+            host.KeyRelease(Key.Tab, modifiers, PhysicalKey.Tab, null);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        }
+        Tab(true);
+        Check(view.FindControl<Button>("QuickOpenSettings")!.IsFocused, "Shift+Tab wraps to the last quick setting.");
+        Tab(false);
+        Check(view.FindControl<Button>("QuickDisplaySettings")!.IsFocused, "Tab stays in the quick settings panel.");
+        using var quickFrame = host.CaptureRenderedFrame();
+        var outside = new Point(4, 4);
+        host.MouseDown(outside, MouseButton.Left); host.MouseUp(outside, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Check(!vm.IsQuickSettingsOpen && quickButton.IsFocused, "Outside dismissal restores the quick settings opener.");
+        host.Width = 1000;
+        host.Height = 700;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var terminal = new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.terminal"), "终端", "T", null, Availability: new("Missing", "Needs components", false));
         state.PublishDesktop(state.Desktop! with { Applications = [terminal, new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.editor"), "Editor", "E", null)] });
         vm.ToggleStartCommand.Execute(null);

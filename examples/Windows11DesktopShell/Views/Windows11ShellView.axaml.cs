@@ -39,6 +39,11 @@ public partial class Windows11ShellView : UserControl
         SizeChanged += (_, e) =>
         {
             AlignTaskbar();
+            QuickPanel.HorizontalAlignment = e.NewSize.Width < 364
+                ? Avalonia.Layout.HorizontalAlignment.Stretch : Avalonia.Layout.HorizontalAlignment.Right;
+            QuickPanel.Width = Math.Min(340, Math.Max(0, e.NewSize.Width - 24));
+            QuickHeading.IsVisible = e.NewSize.Height >= 300;
+            QuickPanel.Padding = new Thickness(e.NewSize.Height < 300 ? 8 : 16);
             var compact = e.NewSize.Height < 470;
             SearchRow.Margin = compact ? new Thickness(12, 8) : new Thickness(32, 28, 32, 18);
             SectionHeading.IsVisible = StartFooter.IsVisible = !compact;
@@ -51,8 +56,7 @@ public partial class Windows11ShellView : UserControl
         {
             if (e.Key == Key.Escape && DataContext is Windows11ShellViewModel vm && (vm.IsStartOpen || vm.IsQuickSettingsOpen))
             {
-                vm.CloseFlyoutsCommand.Execute(null);
-                _panelOpener?.Focus();
+                DismissPanel(vm);
                 e.Handled = true;
             }
         }, RoutingStrategies.Tunnel);
@@ -131,6 +135,18 @@ public partial class Windows11ShellView : UserControl
         };
     }
 
+    private void DismissPanel_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is Windows11ShellViewModel vm) DismissPanel(vm);
+    }
+
+    private void DismissPanel(Windows11ShellViewModel vm)
+    {
+        vm.CloseFlyoutsCommand.Execute(null);
+        _panelOpener?.Focus();
+        _panelOpener = null;
+    }
+
     private void OpenPanel_OnClick(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button opener || DataContext is not Windows11ShellViewModel vm) return;
@@ -138,7 +154,12 @@ public partial class Windows11ShellView : UserControl
         if (opener == QuickSettingsButton)
         {
             vm.ToggleQuickSettingsCommand.Execute(null);
-            if (vm.IsQuickSettingsOpen) QuickDisplaySettings.Focus();
+            if (vm.IsQuickSettingsOpen)
+            {
+                QuickPanel.UpdateLayout();
+                QuickScroll.Offset = default;
+                QuickDisplaySettings.Focus();
+            }
         }
         else
         {

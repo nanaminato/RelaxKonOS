@@ -164,6 +164,17 @@ internal static class NativeShellScaleChecks
                     await Task.Delay(100);
                     CheckVisible(last, actionsScroll);
                     Console.WriteLine("PASS: last Windows 11 quick action scrolls fully into view.");
+                    example.ToggleQuickSettingsCommand.Execute(null);
+                    await Task.Delay(120);
+                    var quick = shell.View.FindControl<ScrollViewer>("QuickScroll")!;
+                    foreach (var name in new[] { "QuickDisplaySettings", "QuickPersonalization", "QuickOpenSettings" })
+                        CheckVisible(shell.View.FindControl<Button>(name)!, quick);
+                    var top = quick.TranslatePoint(default, host)!.Value;
+                    var bottom = quick.TranslatePoint(new Point(quick.Bounds.Width, quick.Bounds.Height), host)!.Value;
+                    if (top.Y < title.Bounds.Height || top.X < 0 || bottom.X > host.ClientSize.Width || bottom.Y > host.ClientSize.Height)
+                        throw new InvalidOperationException("Quick settings exceed the desktop area.");
+                    example.CloseFlyoutsCommand.Execute(null);
+                    Console.WriteLine("PASS: all three quick settings fit at 200% scale.");
                 }
                 vm.IsStartOpen = false;
                 await Task.Delay(120);

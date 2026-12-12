@@ -21,6 +21,13 @@
         <Style Selector="Button.taskbar:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
         </Style>
+        <Style Selector="Button.quick-action">
+            <Setter Property="MinHeight" Value="40" />
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
+        </Style>
         <Style Selector="Button.start-tile">
             <Setter Property="Margin" Value="4" />
             <Setter Property="Padding" Value="6,14" />
@@ -150,8 +157,8 @@
         </Border>
 
         <Grid Grid.RowSpan="2" IsVisible="{Binding IsStartOpen}">
-            <Button Command="{Binding CloseFlyoutsCommand}" Background="Transparent" BorderBrush="Transparent" />
-            <Border MaxWidth="590" MaxHeight="610" Margin="12,12,12,62" HorizontalAlignment="Stretch"
+            <Button Focusable="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="DismissPanel_OnClick" Background="Transparent" BorderBrush="Transparent" />
+            <Border KeyboardNavigation.TabNavigation="Cycle" MaxWidth="590" MaxHeight="610" Margin="12,12,12,62" HorizontalAlignment="Stretch"
                     VerticalAlignment="Bottom" Background="{DynamicResource StartMenuBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
                     BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" BoxShadow="{DynamicResource ElevationShadow}">
                 <Grid RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="*,Auto">
@@ -237,18 +244,41 @@
         </Grid>
 
         <Grid Grid.RowSpan="2" IsVisible="{Binding IsQuickSettingsOpen}">
-            <Button Command="{Binding CloseFlyoutsCommand}" Background="Transparent" BorderBrush="Transparent" />
-            <Border Width="340" Margin="0,0,12,62" Padding="20" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                    Background="{DynamicResource StartMenuBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}"
-                    BoxShadow="{DynamicResource ElevationShadow}">
-                <StackPanel Spacing="16">
-                    <TextBlock Classes="primary" Text="{Binding QuickSettings}" FontSize="18" FontWeight="SemiBold" />
+            <Button Focusable="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="DismissPanel_OnClick" Background="Transparent" BorderBrush="Transparent" />
+            <Border x:Name="QuickPanel" MaxWidth="340" Margin="12,8,12,60" Padding="16"
+                    KeyboardNavigation.TabNavigation="Cycle" VerticalAlignment="Bottom"
+                    Background="{DynamicResource StartMenuBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
+                    BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" BoxShadow="{DynamicResource ElevationShadow}">
+                <ScrollViewer x:Name="QuickScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="4">
-                        <Button x:Name="QuickDisplaySettings" Content="{Binding DisplaySettings}" Command="{Binding OpenDisplaySettingsCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
-                        <Button Content="{Binding Personalization}" Command="{Binding OpenPersonalizationCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                        <TextBlock x:Name="QuickHeading" Classes="primary" Text="{Binding QuickSettings}"
+                                   FontSize="18" FontWeight="SemiBold" Margin="4,0,4,8" TextWrapping="Wrap" />
+                        <Button x:Name="QuickDisplaySettings" Classes="quick-action" AutomationProperties.Name="{Binding DisplaySettings}"
+                                Command="{Binding OpenDisplaySettingsCommand}">
+                            <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
+                                <Path Data="{StaticResource IconDisplay}" Width="18" Height="18" Stretch="Uniform"
+                                      Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding DisplaySettings}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
+                        <Button x:Name="QuickPersonalization" Classes="quick-action" AutomationProperties.Name="{Binding Personalization}"
+                                Command="{Binding OpenPersonalizationCommand}">
+                            <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
+                                <Path Data="{StaticResource IconSun}" Width="18" Height="18" Stretch="Uniform"
+                                      Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding Personalization}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
+                        <Button x:Name="QuickOpenSettings" Classes="quick-action" AutomationProperties.Name="{Binding OpenSettings}"
+                                Command="{Binding OpenSettingsCommand}">
+                            <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
+                                <Path Data="{StaticResource IconSettings}" Width="18" Height="18" Stretch="Uniform"
+                                      Fill="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding OpenSettings}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
                     </StackPanel>
-                    <Button Content="{Binding OpenSettings}" HorizontalAlignment="Right" Command="{Binding OpenSettingsCommand}" />
-                </StackPanel>
+                </ScrollViewer>
             </Border>
         </Grid>
 
