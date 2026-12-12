@@ -100,6 +100,102 @@ internal static class GitDockChecks
         finally { host.Close(); settings.Language = original; }
     }
 
+    private static async Task CheckRemotesAsync(ShellSettings settings)
+    {
+        var original = settings.Language;
+        var host = new Window { Width = 320, Height = 390 };
+        void Layout() { Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); }
+        try
+        {
+            host.Show();
+            foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                settings.Language = culture;
+                var api = DispatchProxy.Create<IServerGit, DockGitClient>();
+                var fake = (DockGitClient)(object)api;
+                var first = new GitRepositoryDto("one", "One", "/one");
+                var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = first };
+                var view = new GitRemotesView(vm);
+                host.Content = view;
+                var list = view.FindControl<ListBox>("CompactRemotes")!;
+                var grid = view.FindControl<DataGrid>("RemoteGrid")!;
+                Task Refresh() => vm.RefreshRemotesCommand.ExecuteAsync(null);
+                await Refresh();
+                Layout();
+                Check(vm.ShowEmptyRemotes && !vm.FetchSelectedRemoteCommand.CanExecute(null), "Empty remote list disables fetch.");
+                var origin = new GitRemoteDto("origin", "https://example.invalid/one");
+                var upstream = new GitRemoteDto("upstream", "https://example.invalid/" + new string('a', 130), "ssh://example.invalid/repo");
+                fake.ListRemotes = () => Task.FromResult<IReadOnlyList<GitRemoteDto>>([origin, upstream]);
+                await Refresh();
+                Layout();
+                list.SelectedItem = upstream;
+                await Refresh();
+                Layout();
+                Check(list.IsEffectivelyVisible && list.SelectedItem == upstream && vm.SelectedRemote == upstream &&
+                    vm.FetchSelectedRemoteCommand.CanExecute(null), "Refresh preserves the selected remote in compact mode.");
+                var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible &&
+                    (b.CommandParameter is GitRemoteDto || b.Parent is WrapPanel)).ToArray();
+                Check(buttons.Any(b => b.Command == vm.EditRemoteCommand && b.CommandParameter == origin) &&
+                    buttons.Any(b => b.Command == vm.RemoveRemoteCommand && b.CommandParameter == upstream) &&
+                    buttons.All(b => b.TranslatePoint(default, host) is { } pos && pos.X >= 0 && pos.X + b.Bounds.Width <= 320),
+                    "Compact remote actions fit and target their own rows.");
+                using var image = new RenderTargetBitmap(new PixelSize(320, 390));
+                image.Render(host);
+                var folder = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "git-dock");
+                Directory.CreateDirectory(folder);
+                image.Save(Path.Combine(folder, "remotes-" + culture + ".png"), new PngBitmapEncoderOptions());
+                host.Width = 1000;
+                Layout();
+                Check(grid.IsEffectivelyVisible && grid.SelectedItem == upstream, "Wide remote table keeps the same selection.");
+                host.Width = 320;
+                Layout();
+                fake.ListRemotes = () => Task.FromException<IReadOnlyList<GitRemoteDto>>(new IOException("offline"));
+                await Refresh();
+                Check(vm.RemoteLoadError != null && !vm.ShowEmptyRemotes && vm.SelectedRemote == upstream,
+                    "Read failures retain the last remote list with a distinct error.");
+                var pending = new TaskCompletionSource<IReadOnlyList<GitRemoteDto>>();
+                fake.ListRemotes = () => pending.Task;
+                var late = Refresh();
+                Check(vm.IsReadingRemotes && vm.RemoteLoadError == null, "Retry clears the earlier error.");
+                var confirm = new TaskCompletionSource<bool>();
+                vm.ShowConfirmAsync = _ => confirm.Task;
+                var remove = vm.RemoveRemoteCommand.ExecuteAsync(upstream);
+                vm.SelectedRepository = new("two", "Two", "/two");
+                vm.SelectedRepository = first;
+                confirm.SetResult(true);
+                await remove;
+                pending.SetResult([origin]);
+                await late;
+                Check(fake.RemoteWrites.Count == 0 && vm.Remotes.Count == 0 && !vm.IsReadingRemotes,
+                    "Project switches invalidate both delayed confirmations and reads, even on return.");
+                var dialog = new TaskCompletionSource<GitRemoteRequest?>();
+                vm.ShowRemoteDialogAsync = _ => dialog.Task;
+                var add = vm.AddRemoteCommand.ExecuteAsync(null);
+                vm.SelectedRepository = new("two", "Two", "/two");
+                dialog.SetResult(new("origin", origin.FetchUrl));
+                await add;
+                Check(fake.RemoteWrites.Count == 0 && !vm.IsWritingRemote, "Add never writes to a different project.");
+                fake.ListRemotes = () => Task.FromResult<IReadOnlyList<GitRemoteDto>>([origin, upstream]);
+                await Refresh();
+                var renamed = upstream with { Name = "fork" };
+                vm.ShowRemoteDialogAsync = remote => Task.FromResult<GitRemoteRequest?>(
+                    remote == upstream ? new(renamed.Name, renamed.FetchUrl, renamed.PushUrl) : null);
+                fake.ListRemotes = () => Task.FromResult<IReadOnlyList<GitRemoteDto>>([origin, renamed]);
+                await vm.EditRemoteCommand.ExecuteAsync(upstream);
+                Layout();
+                Check(vm.SelectedRemote == renamed && fake.RemoteWrites is ["two"], "A renamed remote stays selected.");
+                vm.ShowConfirmAsync = _ => Task.FromResult(false);
+                await vm.RemoveRemoteCommand.ExecuteAsync(renamed);
+                Check(fake.RemoteWrites.Count == 1 && vm.SelectedRemote == renamed, "Cancelled removal keeps the selected remote.");
+                vm.ShowConfirmAsync = _ => Task.FromResult(true);
+                fake.ListRemotes = () => Task.FromResult<IReadOnlyList<GitRemoteDto>>([origin]);
+                await vm.RemoveRemoteCommand.ExecuteAsync(renamed);
+                Check(fake.RemoteWrites is ["two", "two"] && vm.SelectedRemote == origin, "Confirmed removal selects a surviving remote.");
+            }
+        }
+        finally { host.Close(); settings.Language = original; }
+    }
+
     private static async Task CheckPickerAsync(ShellSettings settings)
     {
         var original = settings.Language;
@@ -516,6 +612,7 @@ internal static class GitDockChecks
         await CheckConflictsAsync();
         await CheckConflictLayoutAsync(settings);
         await CheckDiffLayoutAsync(settings);
+        await CheckRemotesAsync(settings);
         await CheckPickerAsync(settings);
         await CheckHistoryAsync(settings);
         await CheckBranchDialogsAsync(settings);
@@ -875,6 +972,8 @@ public class DockGitClient : DispatchProxy
     public TaskCompletionSource<GitOperationResult>? PendingCheckout;
     public TaskCompletionSource<IReadOnlyList<GitConsoleEntryDto>>? PendingConsole;
     public Func<Task<IReadOnlyList<GitRepositoryDto>>>? ListProjects;
+    public Func<Task<IReadOnlyList<GitRemoteDto>>> ListRemotes = () => Task.FromResult<IReadOnlyList<GitRemoteDto>>([]);
+    public List<string> RemoteWrites { get; } = [];
     public List<GitConsoleEntryDto> ConsoleEntries { get; } = [];
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
@@ -885,7 +984,12 @@ public class DockGitClient : DispatchProxy
             case nameof(IServerGit.ListBranchesAsync): return Task.FromResult<IReadOnlyList<GitBranchDto>>([new("main", A, IsCurrent: true), new("feature/ui", B), new("origin/main", A, IsRemote: true)]);
             case nameof(IServerGit.GetGraphAsync): return Task.FromResult<IReadOnlyList<GitGraphCommitDto>>(new GitGraphCommitDto[] { new(A, [B, C], true), new(B, [D], false), new(C, [D], false), new(D, [ExtraSha(0)], false) }.Concat(Enumerable.Range(0, 20).Select(index => new GitGraphCommitDto(ExtraSha(index), index == 19 ? [] : [ExtraSha(index + 1)], false))).ToArray());
             case nameof(IServerGit.ListTagsAsync): return Task.FromResult<IReadOnlyList<GitTagDto>>([new("v1.0", D)]);
-            case nameof(IServerGit.ListRemotesAsync): return Task.FromResult<IReadOnlyList<GitRemoteDto>>([]);
+            case nameof(IServerGit.ListRemotesAsync): return ListRemotes();
+            case nameof(IServerGit.AddRemoteAsync):
+            case nameof(IServerGit.UpdateRemoteAsync):
+            case nameof(IServerGit.RemoveRemoteAsync):
+                RemoteWrites.Add((string)args![0]!);
+                return Task.FromResult(new GitOperationResult(true));
             case nameof(IServerGit.GetConflictStateAsync): return Task.FromResult(ConflictState);
             case nameof(IServerGit.GetConflictAsync):
                 ConflictReads++;

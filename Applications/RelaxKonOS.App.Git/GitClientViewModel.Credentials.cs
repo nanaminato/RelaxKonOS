@@ -115,20 +115,22 @@ public sealed partial class GitClientViewModel
         finally { CredentialAccountsBusy = false; }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanFetchSelectedRemote))]
     private async Task FetchSelectedRemoteAsync()
     {
         var remote = SelectedRemote;
-        if (remote is null || SelectedRepository is null || IsBusy) return;
+        if (remote is null || !CanFetchSelectedRemote) return;
+        var version = _remoteProjectVersion;
         IsBusy = true;
         try
         {
             var result = await FetchWithCredentialsAsync(new GitFetchRequest(remote.Name));
+            if (version != _remoteProjectVersion) return;
             if (result.Success) SetStatus("git.vm.fetched");
             else await NotifyAsync(FormatLabel("git.vm.failed_format", result.Message));
-            await RefreshAllAsync();
+            if (version == _remoteProjectVersion) await RefreshAllAsync();
         }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.status.error_format", ex.Message)); }
+        catch (Exception ex) { if (version == _remoteProjectVersion) await NotifyAsync(FormatLabel("git.status.error_format", ex.Message)); }
         finally { IsBusy = false; }
     }
 

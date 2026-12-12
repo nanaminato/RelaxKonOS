@@ -15,83 +15,115 @@ public sealed partial class GitClientViewModel
 {
     // ── 远程（remote）管理 ──
 
-    private bool CanManageRemotes => SelectedRepository is not null && !IsBusy;
+    private int _remoteReadVersion;
+    private int _remoteProjectVersion;
+    private bool CanManageRemotes => SelectedRepository is not null && !IsBusy && !IsWritingRemote;
+    private bool CanFetchSelectedRemote => CanManageRemotes && SelectedRemote is not null && !IsReadingRemotes;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RefreshRemotesCommand), nameof(AddRemoteCommand), nameof(EditRemoteCommand),
+        nameof(RemoveRemoteCommand), nameof(FetchSelectedRemoteCommand))]
+    private bool _isWritingRemote;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(FetchSelectedRemoteCommand))]
+    private bool _isReadingRemotes;
+
+    [ObservableProperty] private bool _showEmptyRemotes;
+    [ObservableProperty] private string? _remoteLoadError;
+
+    private void ResetRemotes()
+    {
+        _remoteProjectVersion++;
+        _remoteReadVersion++;
+        IsReadingRemotes = ShowEmptyRemotes = false;
+        RemoteLoadError = null;
+        SelectedRemote = null;
+        Remotes.Clear();
+    }
 
     [RelayCommand(CanExecute = nameof(CanManageRemotes))]
-    private async Task RefreshRemotesAsync()
+    private Task RefreshRemotesAsync() => LoadRemotesAsync();
+
+    private async Task LoadRemotesAsync(string? preferredName = null)
     {
-        if (SelectedRepository is null) { Log("RefreshRemotesAsync: SelectedRepository=null → 跳过"); return; }
-        Log($"RefreshRemotesAsync: 调用 client.ListRemotesAsync(RepoId={SelectedRepository.Id}) …");
+        if (SelectedRepository is not { } repo) return;
+        var version = ++_remoteReadVersion;
+        IsReadingRemotes = true;
+        RemoteLoadError = null;
+        ShowEmptyRemotes = false;
         try
         {
-            var repo = SelectedRepository.Id;
-            var remotes = await client.ListRemotesAsync(repo);
-            if (SelectedRepository?.Id != repo) return;
+            var remotes = await client.ListRemotesAsync(repo.Id);
+            if (version != _remoteReadVersion) return;
+            var name = preferredName ?? SelectedRemote?.Name;
+            SelectedRemote = null;
             Remotes.Clear();
-            foreach (var r in remotes) Remotes.Add(r);
-            Log($"加载远程完成: count={Remotes.Count} items=[{string.Join(",", remotes.Select(r => $"{r.Name}={r.FetchUrl}"))}]");
-            if (Remotes.Count > 0) SelectedRemote = Remotes[0];
-            else SelectedRemote = null;
+            foreach (var remote in remotes) Remotes.Add(remote);
+            SelectedRemote = Remotes.FirstOrDefault(r => r.Name == name) ?? Remotes.FirstOrDefault();
+            ShowEmptyRemotes = Remotes.Count == 0;
         }
         catch (Exception ex)
         {
-            await NotifyAsync(FormatLabel("git.vm.load_remotes_failed_format", ex.Message));
-            Log($"RefreshRemotesAsync 异常：{ex.GetType().Name} {ex.Message}\n{ex.StackTrace}");
+            if (version == _remoteReadVersion)
+                RemoteLoadError = FormatLabel("git.vm.load_remotes_failed_format", ex.Message);
+        }
+        finally
+        {
+            if (version == _remoteReadVersion) IsReadingRemotes = false;
         }
     }
 
     [RelayCommand(CanExecute = nameof(CanManageRemotes))]
-    private async Task AddRemoteAsync()
-    {
-        if (SelectedRepository is null || ShowRemoteDialogAsync is null) return;
-        var request = await ShowRemoteDialogAsync(null);
-        if (request is null) return;
-        try
-        {
-            var result = await client.AddRemoteAsync(SelectedRepository.Id, request);
-            if (result.Success)
-                SetStatus("git.vm.add_remote_format", request.Name);
-            else
-                await NotifyAsync(FormatLabel("git.vm.add_remote_failed_format", result.Message));
-            await RefreshRemotesAsync();
-        }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.vm.add_remote_failed_format", ex.Message)); }
-    }
+    private Task AddRemoteAsync() => ChangeRemoteAsync(null);
 
     [RelayCommand(CanExecute = nameof(CanManageRemotes))]
-    private async Task EditRemoteAsync(GitRemoteDto remote)
-    {
-        if (SelectedRepository is null || remote is null || ShowRemoteDialogAsync is null) return;
-        var request = await ShowRemoteDialogAsync(remote);
-        if (request is null) return;
-        try
-        {
-            var result = await client.UpdateRemoteAsync(SelectedRepository.Id, remote.Name, request);
-            if (result.Success)
-                SetStatus("git.vm.update_remote_format", request.Name);
-            else
-                await NotifyAsync(FormatLabel("git.vm.update_remote_failed_format", result.Message));
-            await RefreshRemotesAsync();
-        }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.vm.update_remote_failed_format", ex.Message)); }
-    }
+    private Task EditRemoteAsync(GitRemoteDto remote) => ChangeRemoteAsync(remote);
 
     [RelayCommand(CanExecute = nameof(CanManageRemotes))]
-    private async Task RemoveRemoteAsync(GitRemoteDto remote)
+    private Task RemoveRemoteAsync(GitRemoteDto remote) => ChangeRemoteAsync(remote, remove: true);
+
+    private async Task ChangeRemoteAsync(GitRemoteDto? remote, bool remove = false)
     {
-        if (SelectedRepository is null || remote is null) return;
-        if (ShowConfirmAsync is not null && !await ShowConfirmAsync(FormatLabel("git.vm.delete_remote_confirm_format", remote.Name)))
-            return;
+        if (!CanManageRemotes || SelectedRepository is not { } repo || (remove && remote is null)) return;
+        var version = _remoteProjectVersion;
+        var failure = remove ? "git.vm.delete_remote_failed_format" :
+            remote is null ? "git.vm.add_remote_failed_format" : "git.vm.update_remote_failed_format";
+        IsWritingRemote = true;
         try
         {
-            var result = await client.RemoveRemoteAsync(SelectedRepository.Id, remote.Name);
-            if (result.Success)
-                SetStatus("git.vm.delete_remote_format", remote.Name);
+            GitRemoteRequest? request = null;
+            if (remove)
+            {
+                if (ShowConfirmAsync is null ||
+                    !await ShowConfirmAsync(FormatLabel("git.vm.delete_remote_confirm_format", remote!.Name))) return;
+            }
             else
-                await NotifyAsync(FormatLabel("git.vm.delete_remote_failed_format", result.Message));
-            await RefreshRemotesAsync();
+            {
+                if (ShowRemoteDialogAsync is null) return;
+                request = await ShowRemoteDialogAsync(remote);
+                if (request is null) return;
+            }
+            if (version != _remoteProjectVersion || IsBusy || (remote is not null && !Remotes.Contains(remote))) return;
+            var result = remove ? await client.RemoveRemoteAsync(repo.Id, remote!.Name) :
+                remote is null ? await client.AddRemoteAsync(repo.Id, request!) :
+                await client.UpdateRemoteAsync(repo.Id, remote.Name, request!);
+            if (version != _remoteProjectVersion) return;
+            if (!result.Success)
+            {
+                await NotifyAsync(FormatLabel(failure, result.Message));
+                return;
+            }
+            var success = remove ? "git.vm.delete_remote_format" :
+                remote is null ? "git.vm.add_remote_format" : "git.vm.update_remote_format";
+            SetStatus(success, request?.Name ?? remote!.Name);
+            await LoadRemotesAsync(request?.Name);
         }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.vm.delete_remote_failed_format", ex.Message)); }
+        catch (Exception ex)
+        {
+            if (version == _remoteProjectVersion) await NotifyAsync(FormatLabel(failure, ex.Message));
+        }
+        finally { IsWritingRemote = false; }
     }
 
     // ── 选中提交变化：加载提交详情（含变更文件列表）──

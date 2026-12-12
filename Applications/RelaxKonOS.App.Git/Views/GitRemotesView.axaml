@@ -5,63 +5,71 @@
              xmlns:proto="clr-namespace:RelaxKonOS.Protocol.Git;assembly=RelaxKonOS.Protocol"
              x:Class="RelaxKonOS.App.Git.Views.GitRemotesView"
              x:DataType="gitApp:GitClientViewModel" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,*,Auto">
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
-            <Button Command="{Binding AddRemoteCommand}">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="➕" />
-                    <TextBlock Text="{loc:Loc git.remotes.add}" />
-                </StackPanel>
+    <UserControl.Resources>
+        <DataTemplate x:Key="RemoteActions" x:DataType="proto:GitRemoteDto">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Padding="8,4" CommandParameter="{Binding}"
+                        Command="{ReflectionBinding $parent[UserControl].DataContext.EditRemoteCommand}">
+                    <TextBlock Text="{loc:Loc git.remotes.edit}" />
+                </Button>
+                <Button Padding="8,4" CommandParameter="{Binding}"
+                        Command="{ReflectionBinding $parent[UserControl].DataContext.RemoveRemoteCommand}">
+                    <TextBlock Text="{loc:Loc git.remotes.delete}" />
+                </Button>
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid RowDefinitions="Auto,Auto,*" Margin="8" RowSpacing="6">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+            <WrapPanel x:Name="Actions" ItemSpacing="4" LineSpacing="4">
+                <Button Padding="10,6" Classes="primary" Content="{loc:Loc git.remotes.add}" Command="{Binding AddRemoteCommand}" />
+                <Button Padding="8,6" Content="{loc:Loc git.editor.fetch}" Command="{Binding FetchSelectedRemoteCommand}" />
+                <Button Padding="8,6" Content="{loc:Loc git.accounts.title}" Command="{Binding ManageCredentialAccountsCommand}" />
+            </WrapPanel>
+            <Button Grid.Column="1" VerticalAlignment="Top" Classes="header-action header-refresh" Command="{Binding RefreshRemotesCommand}"
+                    ToolTip.Tip="{loc:Loc git.remotes.refresh}" AutomationProperties.Name="{loc:Loc git.remotes.refresh}">
+                <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" Stretch="Uniform" Width="14" Height="14"
+                      Data="M19 8 A8 8 0 1 0 20 14 M19 3 V8 H14" />
             </Button>
-            <Button Content="{loc:Loc git.accounts.title}" Command="{Binding ManageCredentialAccountsCommand}" />
-            <Button Content="{loc:Loc git.editor.fetch}" Command="{Binding FetchSelectedRemoteCommand}" />
-            <Button Command="{Binding RefreshRemotesCommand}">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="⟳" />
-                    <TextBlock Text="{loc:Loc git.remotes.refresh}" />
-                </StackPanel>
-            </Button>
-        </StackPanel>
-
-        <Border Grid.Row="1" Padding="4" Classes="app-panel">
-            <DataGrid x:Name="RemoteGrid" ItemsSource="{Binding Remotes}"
-                      AutoGenerateColumns="False" IsReadOnly="True"
-                      HeadersVisibility="Column"
-                      SelectedItem="{Binding SelectedRemote, Mode=TwoWay}"
-                      CanUserResizeColumns="True" CanUserSortColumns="True" Classes="resource-table">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="{loc:Loc git.remotes.col_name}" Binding="{Binding Name}" Width="130" CanUserResize="True" />
-                    <DataGridTextColumn Header="{loc:Loc git.remotes.col_fetch_url}" Binding="{Binding FetchUrl}" Width="2*" CanUserResize="True" />
-                    <DataGridTextColumn Header="{loc:Loc git.remotes.col_push_url}" Binding="{Binding PushUrl}" Width="2*" CanUserResize="True" />
-                    <DataGridTemplateColumn Header="{loc:Loc git.remotes.col_actions}" Width="130" CanUserResize="False">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate x:DataType="proto:GitRemoteDto">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <Button Click="Edit_Click" Tag="{Binding}"
-                                            Padding="6,2" Background="Transparent" Foreground="{DynamicResource TextSecondaryBrush}">
-                                        <StackPanel Orientation="Horizontal" Spacing="4">
-                                            <TextBlock Text="✎" />
-                                            <TextBlock Text="{loc:Loc git.remotes.edit}" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button Click="Remove_Click" Tag="{Binding}"
-                                            Padding="6,2" Background="Transparent" Foreground="{DynamicResource TextPrimaryBrush}">
-                                        <StackPanel Orientation="Horizontal" Spacing="4">
-                                            <TextBlock Text="✕" />
-                                            <TextBlock Text="{loc:Loc git.remotes.delete}" />
-                                        </StackPanel>
-                                    </Button>
+        </Grid>
+        <ProgressBar Grid.Row="1" Height="3" IsIndeterminate="True" IsVisible="{Binding IsReadingRemotes}" />
+        <TextBlock Grid.Row="1" Text="{Binding RemoteLoadError}" TextWrapping="Wrap" MaxLines="2"
+                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding RemoteLoadError}"
+                   IsVisible="{Binding RemoteLoadError, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <Border Grid.Row="2" Classes="app-panel" Padding="4">
+            <Grid>
+                <DataGrid x:Name="RemoteGrid" ItemsSource="{Binding Remotes}" SelectionMode="Single"
+                          AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                          SelectedItem="{Binding SelectedRemote, Mode=TwoWay}"
+                          CanUserResizeColumns="True" CanUserSortColumns="True" Classes="resource-table">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="{loc:Loc git.remotes.col_name}" Binding="{Binding Name}" Width="130" />
+                        <DataGridTextColumn Header="{loc:Loc git.remotes.col_fetch_url}" Binding="{Binding FetchUrl}" Width="*" />
+                        <DataGridTextColumn Header="{loc:Loc git.remotes.col_push_url}" Binding="{Binding PushUrl}" Width="*" />
+                        <DataGridTemplateColumn Header="{loc:Loc git.remotes.col_actions}" Width="156" CellTemplate="{StaticResource RemoteActions}" />
+                    </DataGrid.Columns>
+                </DataGrid>
+                <ListBox x:Name="CompactRemotes" IsVisible="False" ItemsSource="{Binding Remotes}"
+                         SelectedItem="{Binding SelectedRemote, Mode=TwoWay}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="proto:GitRemoteDto">
+                            <StackPanel Spacing="4" Margin="0,4">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding FetchUrl}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{Binding FetchUrl}" AutomationProperties.Name="{loc:Loc git.remotes.col_fetch_url}" />
+                                <StackPanel IsVisible="{Binding PushUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                    <TextBlock Text="{loc:Loc git.remotes.col_push_url}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    <TextBlock Text="{Binding PushUrl}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{Binding PushUrl}" />
                                 </StackPanel>
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-                </DataGrid.Columns>
-            </DataGrid>
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource RemoteActions}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Text="{loc:Loc git.remotes.empty}" TextWrapping="Wrap" Margin="12"
+                           VerticalAlignment="Center" HorizontalAlignment="Center" IsVisible="{Binding ShowEmptyRemotes}" />
+            </Grid>
         </Border>
-
-        <TextBlock Grid.Row="2"
-                   Text="{loc:Loc git.remotes.empty}"
-                   FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="4,8"
-                   IsVisible="{Binding !Remotes.Count}" />
     </Grid>
 </UserControl>

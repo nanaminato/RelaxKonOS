@@ -86,6 +86,8 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanManage), nameof(CanOpenProject))]
     [NotifyCanExecuteChangedFor(nameof(ApplyPatchFileCommand), nameof(CheckoutReferenceCommand), nameof(OpenWorktreeCommand), nameof(NewTagCommand), nameof(RebaseOntoCommand), nameof(MergeIntoHeadCommand), nameof(ResetHeadCommand), nameof(NewWorktreeCommand), nameof(RemoveWorktreeCommand), nameof(SaveStashCommand), nameof(ApplyStashCommand), nameof(PopStashCommand), nameof(DropStashCommand), nameof(ExportWorkingPatchCommand), nameof(CloneRepositoryCommand), nameof(NewProjectCommand), nameof(OpenProjectCommand), nameof(OpenFolderCommand), nameof(RegisterRepositoryCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RefreshRemotesCommand), nameof(AddRemoteCommand), nameof(EditRemoteCommand),
+        nameof(RemoveRemoteCommand), nameof(FetchSelectedRemoteCommand))]
     [NotifyCanExecuteChangedFor(nameof(PullCommand), nameof(PushCommand), nameof(FetchCommand), nameof(RefreshCommand), nameof(ApplyLogFiltersCommand))]
     [NotifyCanExecuteChangedFor(nameof(CheckoutAndUpdateBranchCommand), nameof(CheckoutBranchCommand), nameof(CheckoutCommand), nameof(CheckoutCommitCommand), nameof(CherryPickCommitCommand), nameof(CommitAndPushCommand))]
     [NotifyCanExecuteChangedFor(nameof(CommitCommand), nameof(CompareBranchCommand), nameof(CreateBranchCommand), nameof(CreateBranchFromHereCommand), nameof(DeleteBranchCommand), nameof(DeleteBranchContextCommand))]
@@ -102,7 +104,9 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     [ObservableProperty] private GitCommitDto? _selectedCommit;
     [ObservableProperty] private GitFileChangeDto? _selectedFile;
     [ObservableProperty] private GitDiffDto? _fileDiff;
-    [ObservableProperty] private GitRemoteDto? _selectedRemote;
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(FetchSelectedRemoteCommand))]
+    private GitRemoteDto? _selectedRemote;
     private string _literalStatus = string.Empty;
     private (string Key, object?[] Arguments)? _localizedStatus;
 
@@ -129,6 +133,8 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanManage), nameof(CanOpenProject))]
     [NotifyCanExecuteChangedFor(nameof(ApplyPatchFileCommand), nameof(CheckoutReferenceCommand), nameof(OpenWorktreeCommand), nameof(NewTagCommand), nameof(RebaseOntoCommand), nameof(MergeIntoHeadCommand), nameof(ResetHeadCommand), nameof(NewWorktreeCommand), nameof(RemoveWorktreeCommand), nameof(SaveStashCommand), nameof(ApplyStashCommand), nameof(PopStashCommand), nameof(DropStashCommand), nameof(ExportWorkingPatchCommand), nameof(CloneRepositoryCommand), nameof(NewProjectCommand), nameof(OpenProjectCommand), nameof(OpenFolderCommand), nameof(RegisterRepositoryCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RefreshRemotesCommand), nameof(AddRemoteCommand), nameof(EditRemoteCommand),
+        nameof(RemoveRemoteCommand), nameof(FetchSelectedRemoteCommand))]
     [NotifyCanExecuteChangedFor(nameof(PullCommand), nameof(PushCommand), nameof(FetchCommand), nameof(RefreshCommand), nameof(ApplyLogFiltersCommand))]
     [NotifyCanExecuteChangedFor(nameof(CheckoutAndUpdateBranchCommand), nameof(CheckoutBranchCommand), nameof(CheckoutCommand), nameof(CheckoutCommitCommand), nameof(CherryPickCommitCommand), nameof(CommitAndPushCommand))]
     [NotifyCanExecuteChangedFor(nameof(CommitCommand), nameof(CompareBranchCommand), nameof(CreateBranchCommand), nameof(CreateBranchFromHereCommand), nameof(DeleteBranchCommand), nameof(DeleteBranchContextCommand))]
