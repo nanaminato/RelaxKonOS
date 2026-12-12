@@ -167,6 +167,11 @@ public sealed partial class ExplorerViewModel
 
     partial void OnAddressbarPathChanged(string? value)
     {
+        if (IsPickerMode)
+        {
+            OnPropertyChanged(nameof(HasPendingPickerAddress));
+            ConfirmPickerCommand.NotifyCanExecuteChanged();
+        }
         if (!_isSwitchingTabs && ActiveTab is { } tab) tab.Path = value;
         // AddressbarPath is the committed location; the editable draft lives in AddressInput.
         // Synchronize the tree after a successful directory load, not from property notifications.

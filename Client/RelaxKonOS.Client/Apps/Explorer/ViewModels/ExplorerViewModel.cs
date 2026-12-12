@@ -320,7 +320,18 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     public string PickerConfirmLabel => IsFolderPickerMode
         ? LocalizedText.Get("explorer.picker.select_folder")
         : IsSaveFilePickerMode ? LocalizedText.Get("common.save") : LocalizedText.Get("common.open");
-    public bool CanConfirmPicker => IsPickerMode && !IsBusy && (IsFolderPickerMode
+    public bool HasPendingPickerAddress => IsPickerMode &&
+        !string.Equals(AddressInput ?? string.Empty, AddressbarPath ?? string.Empty, StringComparison.Ordinal);
+
+    partial void OnAddressInputChanged(string? value)
+    {
+        if (!IsPickerMode) return;
+        ConfirmPickerCommand.Cancel();
+        OnPropertyChanged(nameof(HasPendingPickerAddress));
+        ConfirmPickerCommand.NotifyCanExecuteChanged();
+    }
+
+    public bool CanConfirmPicker => IsPickerMode && !IsBusy && !HasPendingPickerAddress && (IsFolderPickerMode
         ? SelectedEntries.Any(IsFolder) || !string.IsNullOrWhiteSpace(AddressbarPath)
         : IsSaveFilePickerMode
             ? !string.IsNullOrWhiteSpace(AddressbarPath) && IsValidSaveFileName(PickerEntryName)
@@ -362,7 +373,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanConfirmPicker))]
     private async Task ConfirmPickerAsync(CancellationToken cancellationToken)
     {
-        if (_disposed || IsBusy || !IsPickerMode || _selectPaths is null) return;
+        if (_disposed || IsBusy || !IsPickerMode || HasPendingPickerAddress || _selectPaths is null) return;
 
         if (IsSaveFilePickerMode)
         {

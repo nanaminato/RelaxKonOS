@@ -127,16 +127,28 @@ public sealed partial class ServerFilePickerView : UserControl
             _presentation.SetMode(model.ViewMode);
     }
 
+    private async void Go_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_model is not { IsBusy: false, HasPendingPickerAddress: true } model) return;
+        PickerAddress.Focus();
+        await NavigateAddressAsync(model);
+    }
+
+    private async Task NavigateAddressAsync(ExplorerViewModel model)
+    {
+        await model.AddressbarGoAsync(PickerAddress.Text);
+        if (ReferenceEquals(model, DataContext) && PickerAddress.IsFocused)
+            PickerAddress.SelectAll();
+    }
+
     private async void Address_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (DataContext is not ExplorerViewModel model || sender is not TextBox address) return;
+        if (DataContext is not ExplorerViewModel model || sender is not TextBox) return;
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
             if (model.IsBusy) return;
-            await model.AddressbarGoAsync(address.Text);
-            if (ReferenceEquals(model, DataContext) && address.IsFocused)
-                address.SelectAll();
+            await NavigateAddressAsync(model);
         }
         else if (e.Key == Key.Escape)
         {

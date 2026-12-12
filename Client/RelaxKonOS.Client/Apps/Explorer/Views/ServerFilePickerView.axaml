@@ -19,7 +19,9 @@
                 <Button IsEnabled="{Binding !IsBusy}" Grid.Column="2" Content="↑" ToolTip.Tip="{loc:Loc explorer.up}" AutomationProperties.Name="{loc:Loc explorer.up}" Command="{Binding GoUpCommand}" />
                 <TextBox x:Name="PickerAddress" IsReadOnly="{Binding IsBusy}" Grid.Column="3" Text="{Binding AddressInput, Mode=TwoWay}" KeyDown="Address_KeyDown"
                          AutomationProperties.Name="{loc:Loc explorer.edit_address}" />
-                <Button IsEnabled="{Binding !IsBusy}" Grid.Column="4" Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" />
+                <Button x:Name="PickerGo" Grid.Column="4" IsVisible="{Binding HasPendingPickerAddress}"
+                        IsEnabled="{Binding !IsBusy}" Content="{loc:Loc common.go}" Click="Go_Click" />
+                <Button IsVisible="{Binding !HasPendingPickerAddress}" IsEnabled="{Binding !IsBusy}" Grid.Column="4" Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">

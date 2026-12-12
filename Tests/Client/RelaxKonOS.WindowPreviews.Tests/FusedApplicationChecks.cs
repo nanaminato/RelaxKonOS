@@ -412,13 +412,18 @@ internal static class FusedApplicationChecks
             {
                 delayed.NavigateToAsync("/a").GetAwaiter().GetResult();
                 var note = delayed.Entries.Single(entry => entry.Name == "note.txt");
-                foreach (var change in new[] { "edit", "navigate", "cancel" })
+                foreach (var change in new[] { "edit", "address", "navigate", "cancel" })
                 {
                     fake.PendingInfo = new();
                     delayed.PickerEntryName = "note.txt";
                     var lookup = delayed.ConfirmPickerCommand.ExecuteAsync(null);
                     Check(!lookup.IsCompleted, "Manual path should await file metadata.");
                     if (change == "edit") delayed.PickerEntryName = "new.txt";
+                    else if (change == "address")
+                    {
+                        delayed.AddressInput = "/draft";
+                        delayed.CancelAddressEdit();
+                    }
                     else if (change == "navigate") delayed.NavigateToAsync("/b").GetAwaiter().GetResult();
                     else delayed.CancelPickerCommand.Execute(null);
                     Pump();
@@ -606,6 +611,28 @@ internal static class FusedApplicationChecks
             PickerKey(Key.Up, PhysicalKey.ArrowUp, RawInputModifiers.Alt);
             Check(nameBox.IsFocused && save.AddressbarPath == "/a" && pickerFiles.DirectoryReads == reads &&
                 !saveDialog.IsCompleted, "Editing the save name must not navigate, refresh or submit.");
+            var saveAddress = saveView.FindControl<TextBox>("PickerAddress")!;
+            var go = saveView.FindControl<Button>("PickerGo")!;
+            saveAddress.Focus();
+            saveAddress.Text = "/missing-folder";
+            Pump();
+            Check(go.IsEffectivelyVisible && !confirm.IsEffectivelyEnabled && !save.CanConfirmPicker,
+                "An uncommitted address cannot save to the previous directory.");
+            fake.FailPath = "/missing-folder";
+            PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+            fake.FailPath = null;
+            Check(!confirm.IsEffectivelyEnabled && save.AddressbarPath == "/a" && !saveDialog.IsCompleted,
+                "A failed address cannot save to the previous directory.");
+            PickerKey(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
+            Check(!go.IsVisible && confirm.IsEffectivelyEnabled && saveAddress.Text == "/a",
+                "Escape restores the loaded folder and enables saving.");
+            saveAddress.Text = "/b";
+            Pump();
+            go.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(save.AddressbarPath == "/b" && !go.IsVisible && confirm.IsEffectivelyEnabled && !saveDialog.IsCompleted,
+                "Go commits the edited folder without submitting the save dialog.");
+            nameBox.Focus();
             nameBox.Text = "bad/name";
             PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
             Check(!saveDialog.IsCompleted && !confirm.IsEffectivelyEnabled, "Invalid file names cannot be submitted.");
@@ -615,7 +642,7 @@ internal static class FusedApplicationChecks
             Check(!saveDialog.IsCompleted && !confirm.IsEffectivelyEnabled, "Pending navigation blocks saving to the previous folder.");
             save.IsBusy = false;
             PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
-            Check(saveDialog.IsCompletedSuccessfully && saveDialog.Result is ["/a/new.txt"],
+            Check(saveDialog.IsCompletedSuccessfully && saveDialog.Result is ["/b/new.txt"],
                 "Enter returns a valid name in the loaded folder to the caller.");
             Console.WriteLine("PASS: Fused editor/explorer across 2 styles, 2 themes, 3 languages, 3 widths; independent tab history, failed/pending reads, close bindings, dirty guards and picker isolation.");
         }
