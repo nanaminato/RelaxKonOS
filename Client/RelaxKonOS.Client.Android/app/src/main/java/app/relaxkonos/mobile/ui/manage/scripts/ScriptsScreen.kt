@@ -242,7 +242,8 @@ internal fun ScriptEditor(owner: SessionState.Active, state: ScriptsUiState, dra
     confirmLeave?.takeIf { it.snapshot === snapshot }?.let { decision -> androidx.compose.runtime.key(decision) { AlertDialog(
         onDismissRequest = { if (current() && confirmLeave === decision) confirmLeave = null },
         title = { Text(stringResource(R.string.ui_discard_draft_title)) },
-        text = { Text(stringResource(R.string.ui_discard_draft_message)) },
+        text = { Text(stringResource(if (state.pending != null || state.problemCode == "scripts.write_unknown" || !state.journalAvailable)
+            R.string.ui_discard_draft_pending else R.string.ui_discard_draft_message)) },
         confirmButton = { TextButton(onClick = { if (confirmLeave === decision) finish() }) {
             Text(stringResource(R.string.editor_discard_changes))
         } },

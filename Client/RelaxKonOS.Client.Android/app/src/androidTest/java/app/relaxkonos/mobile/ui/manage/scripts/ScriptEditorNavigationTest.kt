@@ -215,6 +215,8 @@ class ScriptEditorNavigationTest {
         rule.onNodeWithText(text(R.string.scripts_write_unknown)).assertExists()
         rule.onNodeWithText(text(R.string.guardian_executable)).assertIsNotEnabled()
         Espresso.pressBack()
+        rule.onNodeWithText(text(R.string.ui_discard_draft_pending)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.ui_discard_draft_message)).assertDoesNotExist()
         rule.onNodeWithText(text(R.string.common_cancel)).performClick()
         rule.onNodeWithText("/usr/bin/true").assertExists()
         rule.runOnIdle { assertFalse(left) }

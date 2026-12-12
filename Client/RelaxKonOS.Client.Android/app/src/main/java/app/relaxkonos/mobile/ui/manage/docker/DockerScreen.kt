@@ -178,6 +178,7 @@ internal fun DockerContent(viewModel: DockerViewModel, onBack: (() -> Unit)?, ac
         initialYaml = composeDraft, preview = state.preview, busy = state.busy,
         message = state.message, onDismissMessage = viewModel::dismissMessage,
         submissionAllowed = viewModel.canSubmit,
+        needsVerification = state.pendingUnreadable || state.pendingRequests.isNotEmpty(),
         recoveryContent = { ComposeRequestRecovery(state, viewModel) },
         onPreview = viewModel::preview, onClearPreview = viewModel::clearPreview,
         onDismiss = { viewModel.cancelImport(); composer = false },
@@ -311,19 +312,26 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
     onPreview: (String, String) -> Unit, onClearPreview: () -> Unit,
     onDismiss: () -> Unit, onDeploy: (String, String) -> Unit,
     message: UiMessage? = null, onDismissMessage: () -> Unit = {},
-    submissionAllowed: Boolean = true, recoveryContent: @Composable () -> Unit = {},
+    submissionAllowed: Boolean = true, needsVerification: Boolean = false, recoveryContent: @Composable () -> Unit = {},
 ) {
     var name by remember { mutableStateOf("") }; var yaml by remember(initialYaml) { mutableStateOf(initialYaml) }
-    var confirmLeave by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf<Any?>(null) }
+    val latestBusy by rememberUpdatedState(busy)
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    LaunchedEffect(busy, initialYaml, needsVerification) { confirmLeave = null }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) confirmLeave = false
+            if (event == Lifecycle.Event.ON_PAUSE) confirmLeave = null
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+        onDispose { confirmLeave = null; lifecycle.removeObserver(observer) }
     }
-    val leave = { if (!busy) { if (name.isNotEmpty() || yaml != initialYaml) confirmLeave = true else onDismiss() } }
+    val leave = {
+        if (!latestBusy && confirmLeave == null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            if (name.isNotEmpty() || yaml != initialYaml) confirmLeave = Any() else latestDismiss()
+        }
+    }
     Dialog(onDismissRequest = leave, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize()) {
@@ -353,11 +361,18 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
             }
         }
     }
-    if (confirmLeave) AlertDialog(
-        onDismissRequest = { confirmLeave = false },
-        title = { Text(stringResource(R.string.ui_discard_draft_title)) },
-        text = { Text(stringResource(R.string.ui_discard_draft_message)) },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.editor_discard_changes)) } },
-        dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.common_cancel)) } },
-    )
+    confirmLeave?.let { decision -> key(decision) {
+        fun resolve(discard: Boolean) {
+            if (confirmLeave !== decision || latestBusy || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+            confirmLeave = null
+            if (discard) latestDismiss()
+        }
+        AlertDialog(
+            onDismissRequest = { resolve(false) },
+            title = { Text(stringResource(R.string.ui_discard_draft_title)) },
+            text = { Text(stringResource(if (needsVerification) R.string.ui_discard_draft_pending else R.string.ui_discard_draft_message)) },
+            confirmButton = { TextButton(onClick = { resolve(true) }) { Text(stringResource(R.string.editor_discard_changes)) } },
+            dismissButton = { TextButton(onClick = { resolve(false) }) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    } }
 }

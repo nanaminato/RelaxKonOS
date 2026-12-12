@@ -47,7 +47,8 @@
     <string name="notice_do_not_remind">今後表示しない</string>
     <string name="password_hide">パスワードを隠す</string>
     <string name="password_show">パスワードを表示</string>
-    <string name="ui_discard_draft_message">この下書きはまだ送信されていません。離れると入力内容が消去されます。</string>
+    <string name="ui_discard_draft_message">画面を閉じると下書きの入力内容が消去されます。</string>
+    <string name="ui_discard_draft_pending">画面を閉じると端末の入力内容のみが消去されます。再送信する前にリクエストの状態を確認してください。</string>
     <string name="ui_discard_draft_target">「%1$s」の未保存の変更は失われます。</string>
     <string name="ui_discard_draft_reload">「%1$s」を再読み込みすると、未保存の変更は上書きされます。</string>
     <string name="ui_discard_draft_title">下書きを破棄しますか？</string>

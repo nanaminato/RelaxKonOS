@@ -51,7 +51,8 @@
     <string name="password_hide">Hide the password</string>
     <!-- The eye on a password field: what pressing it does, never what the field currently shows. -->
     <string name="password_show">Show the password</string>
-    <string name="ui_discard_draft_message">This draft has not been submitted. Leaving clears its fields.</string>
+    <string name="ui_discard_draft_message">Leaving clears the fields in this draft.</string>
+    <string name="ui_discard_draft_pending">Leaving clears local input only. Check the request status before submitting again.</string>
     <string name="ui_discard_draft_target">Unsaved changes to “%1$s” will be lost.</string>
     <string name="ui_discard_draft_reload">Reloading “%1$s” will replace your unsaved changes.</string>
     <string name="ui_discard_draft_title">Discard draft?</string>

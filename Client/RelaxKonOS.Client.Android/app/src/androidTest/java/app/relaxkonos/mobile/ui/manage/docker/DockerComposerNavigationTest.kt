@@ -3,6 +3,7 @@ package app.relaxkonos.mobile.ui.manage.docker
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
@@ -44,9 +45,33 @@ class DockerComposerNavigationTest {
         rule.runOnIdle { assertTrue(left); assertFalse(deployed) }
     }
 
+    @Test fun pendingRequestAndReopenedDiscardDoNotReuseEarlierConfirmation() {
+        val pending = mutableStateOf(false)
+        var leaves = 0
+        rule.setContent { MaterialTheme {
+            DockerComposer(initial, null, false, { _, _ -> }, {}, { leaves++ }, { _, _ -> fail() },
+                needsVerification = pending.value)
+        } }
+        rule.onNodeWithText(text(R.string.docker_stack_name)).performTextInput("test-project")
+        Espresso.closeSoftKeyboard()
+        Espresso.pressBack()
+        rule.onNodeWithText(text(R.string.ui_discard_draft_message)).assertIsDisplayed()
+        val old = rule.onNodeWithText(text(R.string.editor_discard_changes))
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        rule.runOnIdle { pending.value = true }
+        rule.onNodeWithText(text(R.string.ui_discard_draft_title)).assertDoesNotExist()
+        Espresso.pressBack()
+        rule.runOnIdle { old(); assertEquals(0, leaves) }
+        rule.onNodeWithText(text(R.string.ui_discard_draft_pending)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.editor_discard_changes)).performClick()
+        rule.runOnIdle { assertEquals(1, leaves) }
+    }
+
     @Test fun unchangedDraftCanCloseImmediately() {
         var left = false
         rule.setContent { MaterialTheme { DockerComposer(initial, null, false, { _, _ -> }, {}, { left = true }, { _, _ -> }) } }
+        // Wait for the dialog root before Espresso selects a window for Back.
+        rule.waitUntil(5_000) { rule.onNodeWithText(text(R.string.docker_stack_name)).isDisplayed() }
         Espresso.pressBack()
         rule.runOnIdle { assertTrue(left) }
         rule.onNodeWithText(text(R.string.ui_discard_draft_title)).assertDoesNotExist()

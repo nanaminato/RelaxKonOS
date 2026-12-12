@@ -47,7 +47,8 @@
     <string name="notice_do_not_remind">不再提醒</string>
     <string name="password_hide">隐藏密码</string>
     <string name="password_show">显示密码</string>
-    <string name="ui_discard_draft_message">此草稿尚未提交。离开会清除填写的内容。</string>
+    <string name="ui_discard_draft_message">离开后将清除草稿中的内容。</string>
+    <string name="ui_discard_draft_pending">离开只会清除本地输入。再次提交前，请先核实请求状态。</string>
     <string name="ui_discard_draft_target">“%1$s”中的未保存修改将丢失。</string>
     <string name="ui_discard_draft_reload">重新加载“%1$s”将覆盖未保存的修改。</string>
     <string name="ui_discard_draft_title">放弃草稿？</string>
