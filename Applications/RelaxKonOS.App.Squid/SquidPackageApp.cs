@@ -6,6 +6,7 @@ using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Core.Primitives;
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.GatewayProxy;
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.App.Squid;
@@ -65,12 +66,22 @@ public sealed class SquidPackageApp : IExternalRemoteApplication
             }
         };
 
-        Task<bool> ConfirmAsync(string title, string message) =>
-            activeEditor is { } dialog
-                ? window.ConfirmNestedAsync(dialog, Label(title), Label(message), Label("common.confirm"))
-                : window.ConfirmAsync(Label(title), Label(message), Label("common.confirm"));
-        model.ConfirmDeleteAccountAsync = _ => ConfirmAsync("squid.account_delete", "squid.account_delete_message");
-        model.ConfirmApplyAsync = () => ConfirmAsync("squid.apply_title", "squid.apply_message");
+        Task<bool> ConfirmAsync(string title, string message, string action = "common.confirm", string? target = null)
+        {
+            var body = target is null ? Label(message) : string.Format(Label(message), target);
+            return activeEditor is { } dialog
+                ? window.ConfirmNestedAsync(dialog, Label(title), body, Label(action))
+                : window.ConfirmAsync(Label(title), body, Label(action));
+        }
+        model.ConfirmServiceAsync = action => action switch
+        {
+            SquidServiceAction.Stop => ConfirmAsync("squid.stop_title", "squid.stop_message", "squid.stop"),
+            SquidServiceAction.Restart => ConfirmAsync("squid.restart_title", "squid.restart_message", "squid.restart"),
+            _ => Task.FromResult(false),
+        };
+        model.ConfirmDeleteAccountAsync = username =>
+            ConfirmAsync("squid.account_delete", "squid.account_delete_message", "squid.delete", username);
+        model.ConfirmApplyAsync = () => ConfirmAsync("squid.apply_title", "squid.apply_message", "squid.apply");
         model.ConfirmReloadAsync = () => ConfirmAsync("common.discard_title", "squid.reload_message");
         window.Window.CanCloseAsync = () => model.IsBusy || model.HasPending || model.HasUnsavedChanges || model.HasAccountDraft
             ? ConfirmAsync("common.discard_title", "squid.close_message") : Task.FromResult(true);

@@ -55,6 +55,7 @@ public partial class SquidViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _accountPassword = "";
     [ObservableProperty] private SquidAccount? _selectedAccount;
     public ObservableCollection<SquidAccount> Accounts { get; } = [];
+    public Func<SquidServiceAction, Task<bool>>? ConfirmServiceAsync { get; set; }
     public Func<string, Task<bool>>? ConfirmDeleteAccountAsync { get; set; }
     public bool RequiresPassword => AccessModeIndex != (int)SquidAccessMode.IpWhitelist;
     /// <summary>The three modes differ in more than a name; the dialog explains the selected one.</summary>
@@ -566,12 +567,25 @@ public partial class SquidViewModel : ObservableObject, IDisposable
         _ => false,
     };
 
-    private Task LifecycleAsync(SquidServiceAction action) => !Allows(action) ? Task.CompletedTask : WorkAsync(async () =>
+    private async Task LifecycleAsync(SquidServiceAction action)
     {
-        var request = new SquidLifecycleRequest(action);
-        Begin((key, ct) => _client.RunLifecycleAsync(request, key, ct));
-        await SubmitAndWatchAsync();
-    });
+        if (!Allows(action)) return;
+        if (action is SquidServiceAction.Stop or SquidServiceAction.Restart)
+        {
+            var snapshot = Snapshot;
+            IsBusy = true;
+            bool accepted;
+            try { accepted = ConfirmServiceAsync is not null && await ConfirmServiceAsync(action); }
+            finally { IsBusy = false; }
+            if (!accepted || !ReferenceEquals(snapshot, Snapshot) || !Allows(action)) return;
+        }
+        await WorkAsync(async () =>
+        {
+            var request = new SquidLifecycleRequest(action);
+            Begin((key, ct) => _client.RunLifecycleAsync(request, key, ct));
+            await SubmitAndWatchAsync();
+        });
+    }
 
     private void Begin(Func<string, CancellationToken, Task<ProxyOperationAcceptedDto>> submit)
     {

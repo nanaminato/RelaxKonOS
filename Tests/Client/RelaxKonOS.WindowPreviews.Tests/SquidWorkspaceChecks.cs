@@ -167,6 +167,37 @@ internal static class SquidWorkspaceChecks
             && vm.RestartCommand.CanExecute(null) && vm.ReloadCommand.CanExecute(null)
             && !vm.EnableCommand.CanExecute(null) && vm.DisableCommand.CanExecute(null),
             "A running, enabled service offers stop, restart, reload and disable only.");
+        var serviceRequests = fake.Submissions.Count;
+        Complete(vm.StopCommand.ExecuteAsync(null));
+        Check(fake.Submissions.Count == serviceRequests, "Stop requires a confirmation host.");
+        vm.ConfirmServiceAsync = action =>
+        {
+            Check(action == SquidServiceAction.Stop && vm.IsBusy && !vm.RestartCommand.CanExecute(null),
+                "Stop confirmation blocks a competing restart.");
+            return Task.FromResult(false);
+        };
+        Complete(vm.StopCommand.ExecuteAsync(null));
+        Check(fake.Submissions.Count == serviceRequests && !vm.IsBusy, "Cancelling stop leaves the service unchanged.");
+        vm.ConfirmServiceAsync = action =>
+        {
+            vm.CanManage = false;
+            return Task.FromResult(true);
+        };
+        Complete(vm.RestartCommand.ExecuteAsync(null));
+        Check(fake.Submissions.Count == serviceRequests, "Losing management permission during confirmation prevents restart.");
+        vm.CanManage = true;
+        foreach (var action in new[] { SquidServiceAction.Restart, SquidServiceAction.Stop })
+        {
+            vm.ConfirmServiceAsync = requested => Task.FromResult(requested == action);
+            var reads = fake.Reads;
+            if (action == SquidServiceAction.Stop)
+                fake.Snapshot = fake.Snapshot with { Status = fake.Snapshot.Status with { Running = false } };
+            Complete((action == SquidServiceAction.Stop ? vm.StopCommand : vm.RestartCommand).ExecuteAsync(null));
+            serviceRequests++;
+            Check(fake.Submissions.Count == serviceRequests && fake.Submissions.Last().Body is SquidLifecycleRequest request
+                && request.Action == action && fake.Reads > reads && vm.IsRunning == fake.Snapshot.Status.Running,
+                $"Confirmed {action} submits once and reads the observed service state.");
+        }
         var bootLabelWhenEnabled = vm.BootActionText.ToString();
         fake.Snapshot = fake.Snapshot with { Status = fake.Snapshot.Status with { Running = false, Enabled = false } };
         Complete(vm.RefreshCommand.ExecuteAsync(null));

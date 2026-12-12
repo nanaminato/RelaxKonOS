@@ -729,6 +729,10 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-122 设置顶栏（[SettingsHeaderView](../../Applications/RelaxKonOS.App.Settings/Views/SettingsHeaderView.axaml) / [SettingsSearchBarView](../../Applications/RelaxKonOS.App.Settings/Views/SettingsSearchBarView.axaml)） | 返回、搜索、清除和结果导航 | 窄窗口、键盘操作、状态反馈 | 已验证逐字输入、单击、↓、Enter、Esc、返回恢复查询，Windows、macOS、Ubuntu 三种窗口样式下清除后恢复焦点且不遮挡窗口按钮。 |
 | UI-123 [SettingsWorkspaceView](../../Applications/RelaxKonOS.App.Settings/Views/SettingsWorkspaceView.axaml) | 侧栏、导航抽屉、标题与固定入口 | 窄窗口、键盘操作、状态反馈 | 320–1920 宽度验证标题布局，验证抽屉取消、切换宽度焦点、侧栏退出搜索、当前分类返回上级、搜索定位标题及保存失败重试。Release 包复测通过。 |
 
+### Squid
+
+Windows Release `--squid-only` 使用模拟网关验证运行中的 Squid 停止、重启和账号删除。停止或重启需一次确认，取消、缺少确认窗口或确认期间管理权限失效时不提交。确认后按请求动作提交一次并读取宿主状态。另通过 `--official-roapp-only` 验证应用包生命周期。未在真实服务器中断代理，未验收原生弹窗的主题与缩放。
+
 ### TaskManager
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
