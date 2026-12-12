@@ -336,10 +336,22 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
             DesktopEntries.Clear();
             foreach (var entry in state.DesktopEntries) DesktopEntries.Add(entry with { });
         }
-        if (!DesktopStyleEntries.SequenceEqual(state.DesktopStyles ?? []))
+        // The catalog includes the running package. Keep unchanged buttons alive across
+        // catalog refreshes so adding or removing another style does not steal focus.
+        var available = state.DesktopStyles ?? [];
+        for (var i = DesktopStyleEntries.Count - 1; i >= 0; i--)
+            if (!available.Contains(DesktopStyleEntries[i])) DesktopStyleEntries.RemoveAt(i);
+        var position = 0;
+        foreach (var style in available)
         {
-            DesktopStyleEntries.Clear();
-            foreach (var desktopStyle in state.DesktopStyles ?? []) DesktopStyleEntries.Add(desktopStyle);
+            if (style.Id == Windows11ShellFactory.ShellId) continue;
+            if (position >= DesktopStyleEntries.Count || DesktopStyleEntries[position] != style)
+            {
+                var existing = DesktopStyleEntries.IndexOf(style);
+                if (existing >= position) DesktopStyleEntries.Move(existing, position);
+                else DesktopStyleEntries.Insert(position, style);
+            }
+            position++;
         }
         AreDesktopIconsVisible = state.AreDesktopIconsVisible;
         HasDesktopStyles = DesktopStyleEntries.Count > 0;
@@ -373,7 +385,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         entry is null ? Task.CompletedTask : _context.Actions.ExecuteDesktopEntryActionAsync(entry.Id, action);
     private async Task OpenDesktopStyleAsync(ShellDesktopStyleEntry? desktopStyle)
     {
-        if (desktopStyle is null) return;
+        if (desktopStyle is null || !DesktopStyleEntries.Contains(desktopStyle)) return;
         await _context.Actions.ActivateDesktopStyleAsync(desktopStyle.Id);
     }
 }

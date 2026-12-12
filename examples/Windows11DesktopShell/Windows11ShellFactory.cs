@@ -4,10 +4,12 @@ namespace RelaxKonOS.Example.Windows11DesktopShell;
 
 public sealed class Windows11ShellFactory : IDesktopShellFactory
 {
+    internal const string ShellId = "com.example.windows11-desktop";
+
     public ShellDescriptor Descriptor { get; } = new(
-        "com.example.windows11-desktop", "Windows 11 Desktop (External)", "1.5.1",
+        ShellId, "Windows 11 Desktop (External)", "1.5.1",
         ShellSourceKind.ExternalPackage, ShellCapabilities.Desktop | ShellCapabilities.AppLauncher | ShellCapabilities.ShellOverlays,
-        "com.example.windows11-desktop");
+        ShellId);
 
     public IDesktopShell Create() => new Windows11Shell(Descriptor);
 }

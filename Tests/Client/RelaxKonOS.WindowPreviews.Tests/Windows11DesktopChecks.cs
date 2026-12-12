@@ -252,9 +252,12 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.5.1");
+        state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
+        Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;
         host.Height = 210;
-        state.PublishDesktop(state.Desktop! with { DesktopStyles = styleEntries });
+        state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle, .. styleEntries] });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var styles = view.FindControl<ItemsControl>("StyleChoices")!;
         var styleScroll = view.FindControl<ScrollViewer>("StyleScroller")!;
@@ -277,6 +280,12 @@ internal static class Windows11DesktopChecks
         Check(choices[0].IsFocused && VisibleChoice(choices[0]), "Home scrolls to the first style.");
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(choices[1].IsFocused && activatedStyles.Count == 0, "Moving focus does not switch desktop style.");
+        state.PublishDesktop(state.Desktop! with { DesktopStyles = styleEntries[1..^1] });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(choices[1].IsFocused, "Removing a different style preserves keyboard focus.");
+        vm.OpenDesktopStyleCommand.Execute(styleEntries[^1]);
+        vm.OpenDesktopStyleCommand.Execute(currentStyle);
+        Check(activatedStyles.Count == 0, "Removed and current styles cannot trigger a switch.");
         Move(Key.Enter, PhysicalKey.Enter);
         Check(activatedStyles.SequenceEqual(["style-2"]), "Enter activates only the focused style.");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [] });
