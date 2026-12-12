@@ -92,7 +92,11 @@ public sealed partial class ServerFilePickerView : UserControl
     private void AttachModel(ExplorerViewModel? model)
     {
         if (ReferenceEquals(_model, model)) return;
-        if (_model is not null) _model.PropertyChanged -= ModelChanged;
+        if (_model is not null)
+        {
+            _model.ConfirmPickerCommand.Cancel();
+            _model.PropertyChanged -= ModelChanged;
+        }
         _model = model;
         if (model is null) return;
         model.PropertyChanged += ModelChanged;

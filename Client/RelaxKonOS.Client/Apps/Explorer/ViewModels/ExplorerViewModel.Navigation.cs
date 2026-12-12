@@ -192,7 +192,11 @@ public sealed partial class ExplorerViewModel
 
     partial void OnIsBusyChanged(bool value)
     {
-        if (IsPickerMode) ConfirmPickerCommand.NotifyCanExecuteChanged();
+        if (IsPickerMode)
+        {
+            if (value) ConfirmPickerCommand.Cancel();
+            ConfirmPickerCommand.NotifyCanExecuteChanged();
+        }
         OnPropertyChanged(nameof(CanChangeTabs));
         NewTabCommand.NotifyCanExecuteChanged();
         CloseTabCommand.NotifyCanExecuteChanged();
@@ -212,6 +216,7 @@ public sealed partial class ExplorerViewModel
     partial void OnPickerEntryNameChanged(string value)
     {
         if (_isUpdatingPickerText) return;
+        ConfirmPickerCommand.Cancel();
         SelectedEntries.Clear();
         ConfirmPickerCommand.NotifyCanExecuteChanged();
     }

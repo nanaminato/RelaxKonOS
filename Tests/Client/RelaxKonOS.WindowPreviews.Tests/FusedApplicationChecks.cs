@@ -361,6 +361,38 @@ internal static class FusedApplicationChecks
             explorer.IsBusy = true; explorer.IsBusy = false; Pump();
             Check(host.FocusManager?.GetFocusedElement() is Control focused && focused.GetVisualAncestors().Contains(explorerView),
                 $"Completing navigation did not restore file-view focus: {host.FocusManager?.GetFocusedElement()?.GetType().Name}, active={explorerWindow.IsActive}.");
+            IReadOnlyList<string>? confirmed = null;
+            using (var delayed = new ExplorerViewModel(files, new ExplorerPickerOptions(ExplorerPickerMode.OpenFile),
+                       paths => confirmed = paths))
+            {
+                delayed.NavigateToAsync("/a").GetAwaiter().GetResult();
+                var note = delayed.Entries.Single(entry => entry.Name == "note.txt");
+                foreach (var change in new[] { "edit", "navigate", "cancel" })
+                {
+                    fake.PendingInfo = new();
+                    delayed.PickerEntryName = "note.txt";
+                    var lookup = delayed.ConfirmPickerCommand.ExecuteAsync(null);
+                    Check(!lookup.IsCompleted, "Manual path should await file metadata.");
+                    if (change == "edit") delayed.PickerEntryName = "new.txt";
+                    else if (change == "navigate") delayed.NavigateToAsync("/b").GetAwaiter().GetResult();
+                    else delayed.CancelPickerCommand.Execute(null);
+                    Pump();
+                    var cancelled = fake.InfoToken.IsCancellationRequested;
+                    Check(lookup.IsCompletedSuccessfully, $"The picker still waits for a cancelled read after {change}.");
+                    fake.PendingInfo.SetResult(note);
+                    Pump();
+                    Check(cancelled && lookup.IsCompletedSuccessfully && confirmed is null,
+                        $"A late lookup cannot confirm the previous path after {change}.");
+                }
+                delayed.PickerEntryName = "next.txt";
+                fake.PendingInfo = new();
+                Check(delayed.ConfirmPickerCommand.CanExecute(null), "The corrected file name can be submitted.");
+                var retry = delayed.ConfirmPickerCommand.ExecuteAsync(null);
+                fake.PendingInfo.SetResult(note with { Path = "/b/next.txt", Name = "next.txt" });
+                Pump();
+                Check(retry.IsCompletedSuccessfully && confirmed is ["/b/next.txt"], "The new lookup returns the corrected path.");
+                fake.PendingInfo = null;
+            }
             using var picker = new ExplorerViewModel(files, new ExplorerPickerOptions(ExplorerPickerMode.OpenFile), _ => { });
             var pickerView = new ServerFilePickerView { DataContext = picker };
             var pickerResult = manager.ShowDialogAsync<string[]>(explorerWindow, "Choose file", dialog =>
@@ -519,12 +551,19 @@ public class HeaderFiles : DispatchProxy
 {
     public string? FailPath { get; set; }
     public TaskCompletionSource<DirectoryDto>? Pending { get; set; }
+    public TaskCompletionSource<FileSystemEntryDto?>? PendingInfo { get; set; }
+    public CancellationToken InfoToken { get; private set; }
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         if (method!.Name == nameof(IExplorerClient.GetDirectoryAsync))
         {
             var path = (string)args![0]!;
             return path == FailPath ? Task.FromException<DirectoryDto>(new IOException("Test read failure")) : Pending?.Task ?? Task.FromResult(Directory(path));
+        }
+        if (method.Name == nameof(IExplorerClient.GetInfoAsync) && PendingInfo is not null)
+        {
+            InfoToken = (CancellationToken)args![1]!;
+            return PendingInfo.Task;
         }
         if (method.Name == nameof(IExplorerClient.GetDrivesAsync)) return Task.FromResult<IReadOnlyList<DriveDto>>([]);
         throw new NotSupportedException(method.Name);

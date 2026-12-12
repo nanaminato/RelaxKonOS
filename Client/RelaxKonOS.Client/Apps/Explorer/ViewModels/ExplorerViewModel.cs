@@ -333,7 +333,9 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         if (entry.Type == FileSystemEntryType.Directory || entry.Type == FileSystemEntryType.Drive)
             await NavigateToAsync(entry.Path);
         else if (IsFilePickerMode)
-            await ConfirmPickerAsync();
+        {
+            if (ConfirmPickerCommand.CanExecute(null)) await ConfirmPickerCommand.ExecuteAsync(null);
+        }
         else
             await OpenEntryAsync(entry);
     }
@@ -351,12 +353,16 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void CancelPicker() => CancelAction?.Invoke();
+    private void CancelPicker()
+    {
+        ConfirmPickerCommand.Cancel();
+        CancelAction?.Invoke();
+    }
 
     [RelayCommand(CanExecute = nameof(CanConfirmPicker))]
-    private async Task ConfirmPickerAsync()
+    private async Task ConfirmPickerAsync(CancellationToken cancellationToken)
     {
-        if (!IsPickerMode || _selectPaths is null) return;
+        if (_disposed || IsBusy || !IsPickerMode || _selectPaths is null) return;
 
         if (IsSaveFilePickerMode)
         {
@@ -391,7 +397,9 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
                     : ExplorerPath.Resolve(AddressbarPath, PickerEntryName);
             try
             {
-                var entry = await _client.GetInfoAsync(path);
+                // A remote provider may finish after cancellation. Release the dialog for a new name immediately.
+                var entry = await _client.GetInfoAsync(path, cancellationToken).WaitAsync(cancellationToken);
+                if (cancellationToken.IsCancellationRequested) return;
                 if (entry is null || !IsSelectableFile(entry))
                 {
                     StatusText = LocalizedText.Ref("explorer.status.file_not_selectable");
@@ -401,6 +409,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
             }
             catch (Exception ex)
             {
+                if (cancellationToken.IsCancellationRequested) return;
                 StatusText = LocalizedText.Ref("explorer.status.file_select_failed", ex.Message);
                 return;
             }
@@ -427,6 +436,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     private void UpdatePickerEntryName()
     {
         if (!IsPickerMode) return;
+        ConfirmPickerCommand.Cancel();
         _isUpdatingPickerText = true;
         PickerEntryName = IsFolderPickerMode
             ? SelectedEntries.FirstOrDefault(IsFolder)?.Name ?? string.Empty
@@ -546,6 +556,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        if (IsPickerMode) ConfirmPickerCommand.Cancel();
         _archiveLifetime.Cancel(); _archiveLifetime.Dispose(); RequestArchivePasswordAsync = null;
         _listingGeneration++; _listingCache.Clear();
         _fileClipboard.Changed -= FileClipboard_Changed;
