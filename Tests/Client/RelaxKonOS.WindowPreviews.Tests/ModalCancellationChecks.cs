@@ -106,6 +106,25 @@ internal static class ModalCancellationChecks
         Console.WriteLine("Docker inspection dialog checks passed.");
         var client = DispatchProxy.Create<IRemoteDockerClient, DockerSubmissionStub>();
         var stub = (DockerSubmissionStub)(object)client;
+        var tableModel = new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true };
+        var containers = new DockerContainersView(() => Task.CompletedTask) { DataContext = tableModel };
+        foreach (var width in new[] { 320, 720 })
+        {
+            containers.Measure(new Avalonia.Size(width, 480));
+            containers.Arrange(new Avalonia.Rect(0, 0, width, 480));
+            Dispatcher.UIThread.RunJobs();
+            var actions = containers.FindControl<StackPanel>("Actions")!;
+            Check(Grid.GetRow(actions) == (width == 320 ? 1 : 0) && actions.DesiredSize.Width <= width - 24,
+                "Container commands must remain accessible at compact widths.");
+        }
+        var table = containers.FindControl<DataGrid>("ContainerTable")!;
+        tableModel.Containers.Add(new("selected", "app", "image", "running", "ok"));
+        tableModel.SelectedContainer = tableModel.Containers[0];
+        table.RaiseEvent(new Avalonia.Input.KeyEventArgs
+        {
+            RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter
+        });
+        Check(stub.Inspected.SequenceEqual(["selected"]), "Enter inspects the selected container exactly once.");
         var renameModel = new DockerManagerViewModel(client, model.Labels)
         {
             IsDockerAvailable = true, ContainerName = "create-draft", SelectedContainer = model.SelectedContainer

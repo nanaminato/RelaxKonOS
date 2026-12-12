@@ -45,7 +45,34 @@ internal static class DockerSubmissionChecks
         confirmation.SetResult(true);
         deleting.GetAwaiter().GetResult();
         Check(stub.ActionRequests == 0, "Confirmation cannot transfer to another Compose project.");
-        Console.WriteLine("Docker submission and deletion target checks passed.");
+        stub.Inventory = [new("replacement", "renamed", "image", "running", "ok")];
+        actions.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(ReferenceEquals(actions.SelectedContainer, stub.Inventory[0]) && !actions.ShowEmptyContainers,
+            "Refresh selects the current record for the same ID.");
+        stub.FailInventory = true;
+        actions.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(actions.ContainerRefreshFailed && actions.Containers.Count == 1 &&
+            !actions.DeleteContainerCommand.CanExecute(null) && !actions.LoadContainerDetailsCommand.CanExecute(null),
+            "Stale rows stay visible but cannot be acted on.");
+        stub.FailInventory = false;
+        actions.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!actions.ContainerRefreshFailed && actions.DeleteContainerCommand.CanExecute(null),
+            "A successful refresh re-enables actions.");
+        var logs = actions.LoadContainerLogsCommand.ExecuteAsync(null);
+        actions.SelectedContainer = new("other", "other", "image", "running", "ok");
+        stub.Logs.SetResult(new(["previous"], false));
+        logs.GetAwaiter().GetResult();
+        Check(!actions.HasContainerLogs, "Old logs cannot attach to a new selection.");
+        var stats = actions.LoadContainerStatsCommand.ExecuteAsync(null);
+        actions.SelectedContainer = stub.Inventory[0];
+        stub.Stats.SetResult(new("other", "10%", "1", "2", "3"));
+        stats.GetAwaiter().GetResult();
+        Check(!actions.HasContainerStats, "Old metrics cannot attach to a new selection.");
+        stub.Inventory = [];
+        actions.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(actions.SelectedContainer is null && actions.ShowEmptyContainers,
+            "Successful empty refresh clears selection and shows an empty state.");
+        Console.WriteLine("Docker submission, deletion target, selection and refresh checks passed.");
     }
 
     private static void Check(bool condition, string message)
@@ -60,6 +87,11 @@ public class DockerSubmissionStub : DispatchProxy
     public DockerStackDeployRequest? Request;
     public int Submissions;
     public int ActionRequests;
+    public List<string> Inspected = [];
+    public IReadOnlyList<DockerContainerDto> Inventory = [];
+    public bool FailInventory;
+    public TaskCompletionSource<DockerContainerLogsDto?> Logs = new();
+    public TaskCompletionSource<DockerContainerStatsDto?> Stats = new();
     public TaskCompletionSource<DockerOperationResult> CreateResult = new();
     public List<DockerContainerCreateRequest> Created = [];
     public TaskCompletionSource<DockerOperationResult> RenameResult = new();
@@ -72,6 +104,15 @@ public class DockerSubmissionStub : DispatchProxy
             ActionRequests++;
             throw new InvalidOperationException("Unexpected Docker action.");
         }
+        if (method.Name == "ListContainersAsync")
+            return FailInventory ? Task.FromException<IReadOnlyList<DockerContainerDto>>(new IOException("offline")) : Task.FromResult(Inventory);
+        if (method.Name == "GetContainerAsync")
+        {
+            Inspected.Add((string)args![0]!);
+            return Task.FromResult<DockerContainerDetailsDto?>(null);
+        }
+        if (method.Name == "GetContainerLogsAsync") return Logs.Task;
+        if (method.Name == "GetContainerStatsAsync") return Stats.Task;
         if (method.Name == "CreateContainerAsync")
         {
             Created.Add((DockerContainerCreateRequest)args![0]!);

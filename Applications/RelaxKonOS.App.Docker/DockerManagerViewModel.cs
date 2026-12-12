@@ -14,6 +14,14 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     public void RefreshLocalization() => OnPropertyChanged(nameof(Labels));
 
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers))]
+    private bool _containerRefreshFailed;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers))]
+    private bool _containerInventoryLoaded;
+    public bool ShowEmptyContainers => ContainerInventoryLoaded && !ContainerRefreshFailed && IsDockerAvailable && !IsLoading && Containers.Count == 0;
+
     public ObservableCollection<DockerContainerDto> Containers { get; } = [];
     public ObservableCollection<DockerImageDto> Images { get; } = [];
     public ObservableCollection<DockerNetworkDto> Networks { get; } = [];
@@ -43,6 +51,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StopEngineCommand))]
     [NotifyCanExecuteChangedFor(nameof(RestartEngineCommand))]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers))]
     private bool _isDockerAvailable;
     [ObservableProperty] private string _engineVersion = "—";
     [ObservableProperty] private string _enginePlatform = "—";
@@ -98,7 +107,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     public Func<string, Task>? ShowErrorDialogAsync { get; set; }
     public IAppActivation? TimelineActivation { get; set; }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasSelectedContainer))]
     private void OpenContainerTimeline()
     {
         if (SelectedContainer is { } container)
@@ -144,7 +153,13 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             StatusText = status.IsAvailable
                 ? text.Ref("docker.status.available", status.ServerVersion ?? "", status.OperatingSystem ?? "")
                 : text.Ref("docker.status.unavailable", status.ProblemCode);
-            Replace(Containers, await containersTask); Replace(Images, await imagesTask);
+            var selectedId = SelectedContainer?.Id;
+            SelectedContainer = null;
+            Replace(Containers, await containersTask);
+            SelectedContainer = Containers.FirstOrDefault(item => item.Id == selectedId);
+            ContainerInventoryLoaded = true;
+            ContainerRefreshFailed = false;
+            Replace(Images, await imagesTask);
             var networks = await networksTask;
             Replace(Networks, networks); Replace(Volumes, await volumesTask);
             Replace(Stacks, await stacksTask);
@@ -154,6 +169,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         }
         catch (Exception exception)
         {
+            ContainerRefreshFailed = true;
             StatusText = text.Ref("docker.status.failed", exception.Message);
         }
         finally { IsLoading = false; }
@@ -243,6 +259,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         await RunQuietReadAsync(text.Get("docker.container.logs"), async () =>
         {
             var logs = await resources.GetContainerLogsAsync(container.Id);
+            if (SelectedContainer?.Id != container.Id) return true;
             if (logs is null) return false;
             ContainerLogs = string.Join(Environment.NewLine, logs.Lines);
             StatusText = text.Ref("docker.action.succeeded", OperationText("logs"), container.Names);
@@ -255,6 +272,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         await RunQuietReadAsync(text.Get("docker.container.stats"), async () =>
         {
             var stats = await resources.GetContainerStatsAsync(container.Id);
+            if (SelectedContainer?.Id != container.Id) return true;
             if (stats is null) return false;
             ContainerStats = text.Format("docker.stats.summary", stats.CpuPercent, stats.MemoryUsage, stats.NetworkIo, stats.BlockIo);
             StatusText = text.Ref("docker.action.succeeded", OperationText("stats"), container.Names);
@@ -262,7 +280,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         });
     }
 
-    private bool HasSelectedContainer => SelectedContainer is not null && !IsLoading;
+    private bool HasSelectedContainer => SelectedContainer is not null && !IsLoading && !ContainerRefreshFailed;
     private bool CanDeleteContainer => HasSelectedContainer;
     partial void OnSelectedContainerChanged(DockerContainerDto? value)
     {
@@ -274,6 +292,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     }
     partial void OnIsLoadingChanged(bool value)
     {
+        OnPropertyChanged(nameof(ShowEmptyContainers));
         NotifyContainerCommands();
         NotifyStackCommands();
         DeleteImageCommand.NotifyCanExecuteChanged(); DeleteNetworkCommand.NotifyCanExecuteChanged(); DeleteVolumeCommand.NotifyCanExecuteChanged();
@@ -283,6 +302,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         StartContainerCommand.NotifyCanExecuteChanged(); StopContainerCommand.NotifyCanExecuteChanged(); RestartContainerCommand.NotifyCanExecuteChanged();
         PauseContainerCommand.NotifyCanExecuteChanged(); UnpauseContainerCommand.NotifyCanExecuteChanged(); DeleteContainerCommand.NotifyCanExecuteChanged();
+        OpenContainerTimelineCommand.NotifyCanExecuteChanged();
         EditContainerCommand.NotifyCanExecuteChanged(); LoadContainerDetailsCommand.NotifyCanExecuteChanged(); LoadContainerLogsCommand.NotifyCanExecuteChanged(); LoadContainerStatsCommand.NotifyCanExecuteChanged();
     }
 
