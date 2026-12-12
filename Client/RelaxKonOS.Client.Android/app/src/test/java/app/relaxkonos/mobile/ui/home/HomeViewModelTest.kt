@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.home
 
+import app.relaxkonos.mobile.core.auth.SessionState
 import androidx.lifecycle.ViewModelStore
 import app.relaxkonos.mobile.*
 import app.relaxkonos.mobile.core.auth.*
@@ -22,7 +23,7 @@ class HomeViewModelTest {
     private val sample = PerformanceWire.snapshot(PerformanceWireTest.SNAPSHOT)
     @Before fun setup() {
         Dispatchers.setMain(StandardTestDispatcher())
-        model = HomeViewModel(session, SystemRepository(gateway, session), RecentOperationJournal()) { null }
+        model = HomeViewModel(session, SystemRepository(gateway, session), RecentOperationJournal { (session.state.value as? SessionState.Active)?.sessionInstanceId }) { null }
         store.put("home", model)
         gateway.onPerformance = { _, _ -> ApiResult.Success(sample) }
     }
@@ -35,7 +36,12 @@ class HomeViewModelTest {
     }
     @Test fun `same address new login clears the old sample and feedback`() = runTest {
         login(); runCurrent(); model.refresh(); runCurrent(); assertNotNull(model.snapshot)
-        login(); runCurrent()
+        val previous = session.state.value as SessionState.Active
+        assertTrue(model.owns(previous))
+        login()
+        assertFalse(model.owns(previous))
+        runCurrent()
+        assertTrue(model.owns(session.state.value as SessionState.Active))
         assertNull(model.snapshot); assertNull(model.message); assertFalse(model.loading)
         model.refresh(); runCurrent(); assertEquals(sample, model.snapshot)
     }

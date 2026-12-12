@@ -17,3 +17,7 @@
 ## 首页指标刷新
 
 `HomeViewModelTest` 的 4 项单元测试和 `HomeFeedbackFlowTest` 的 6 项模拟器测试通过。延迟刷新场景在 emulator-5580 的 360 × 640 dp 测试区域、英文浅色、1.6 倍字体下检查提示换行、旧值可见、刷新禁用与重复请求拦截。响应返回后提示消失，CPU 从 12.5% 更新到 50%。截图为 `home-refreshing-large-font.png`。测试使用模拟网关，未验证真实服务器或 TalkBack 朗读。
+
+## 首页登录隔离
+
+`RecentOperationJournalTest`、`UploadCoordinatorTest`、`HomeViewModelTest` 和 `ManageViewModelTest` 共 29 项单元测试通过。覆盖记录容量、退出清理、旧订阅清空、拒绝迟到写入、续传完成状态归属和指标归属。emulator-5580 的 `HomeFeedbackFlowTest` 和 `ProcessFeedbackFlowTest` 共 14 项通过。首页以英文浅色、360 × 640 dp、1.6 倍字体测试同账号重新登录，验证旧目标消失、新目标可见。使用模拟网关和测试记录，未执行真实跨服务器文件传输或终止进程。

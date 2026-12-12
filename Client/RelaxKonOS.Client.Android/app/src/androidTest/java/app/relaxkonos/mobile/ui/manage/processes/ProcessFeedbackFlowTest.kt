@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.processes
 
+import app.relaxkonos.mobile.core.auth.SessionState
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -36,7 +37,8 @@ class ProcessFeedbackFlowTest {
     private val store = ViewModelStore()
     private lateinit var model: ManageViewModel
     private lateinit var session: AuthSession
-    private val recent = RecentOperationJournal()
+    private val recent = RecentOperationJournal { (session.state.value as? SessionState.Active)?.sessionInstanceId }
+    private val currentOperations get() = recent.entriesFor((session.state.value as SessionState.Active).sessionInstanceId).value
     private val process = RemoteProcess(42, "review-process", 0.0, 10, null, 1, "2026-10-01T00:00:00Z")
     private var listedProcesses = listOf(process)
     private var failFirstRead = true
@@ -97,7 +99,7 @@ class ProcessFeedbackFlowTest {
         rule.onNodeWithText("private process provider detail", substring = true).assertDoesNotExist()
         rule.onNodeWithText(text(R.string.common_retry)).performClick()
         rule.waitUntil(5_000) { reads == 2 && !model.processesLoading }
-        rule.runOnIdle { assertEquals(1, kills); assertNotNull(model.killMessage); assertTrue(recent.entries.value.isEmpty()) }
+        rule.runOnIdle { assertEquals(1, kills); assertNotNull(model.killMessage); assertTrue(currentOperations.isEmpty()) }
         rule.onNodeWithText(text(R.string.manage_processes_kill_unknown)).assertIsDisplayed()
     }
     @Test fun sameAccountReloginClearsOldConfirmationAndFactsWithoutSending() {
@@ -115,7 +117,7 @@ class ProcessFeedbackFlowTest {
         rule.runOnIdle {
             model.confirmKill()
             assertNotEquals(previous.sessionInstanceId, (session.state.value as SessionState.Active).sessionInstanceId)
-            assertEquals(0, kills); assertTrue(recent.entries.value.isEmpty())
+            assertEquals(0, kills); assertTrue(currentOperations.isEmpty())
         }
     }
     private fun confirmationSummary() = InstrumentationRegistry.getInstrumentation().targetContext.getString(
@@ -173,6 +175,6 @@ class ProcessFeedbackFlowTest {
         rule.onNode(hasClickAction() and hasText(text(R.string.manage_processes_kill))).performClick()
         rule.waitUntil(5_000) { model.killMessage != null && !model.processesLoading }
         rule.onNodeWithText(confirmationSummary()).assertDoesNotExist()
-        rule.runOnIdle { model.confirmKill(); assertEquals(1, kills); assertTrue(recent.entries.value.isEmpty()) }
+        rule.runOnIdle { model.confirmKill(); assertEquals(1, kills); assertTrue(currentOperations.isEmpty()) }
     }
 }

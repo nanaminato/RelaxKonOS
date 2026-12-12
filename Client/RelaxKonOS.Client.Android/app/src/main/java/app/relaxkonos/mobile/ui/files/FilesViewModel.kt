@@ -207,7 +207,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (container.activeSession !== owner) return@launch
                 batchReport = result
-                result.completed.forEach { entryPath -> container.recentOperations.record(when (target.action) {
+                result.completed.forEach { entryPath -> container.recentOperations.record(owner.sessionInstanceId, when (target.action) {
                     FileBatchAction.Copy -> RecentOperationKind.Copy
                     FileBatchAction.Move -> RecentOperationKind.Move
                     FileBatchAction.Delete -> RecentOperationKind.Delete
@@ -374,10 +374,15 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
                 if (state == null || state === reportedUpload) return@collect
                 if (!state.isFinished) return@collect
                 reportedUpload = state
+                val owner = container.activeSession
+                if (owner == null || state.loginId != owner.sessionInstanceId) {
+                    container.uploads.dismiss()
+                    return@collect
+                }
                 container.showNotice(
                     UiMessage(R.string.files_uploaded, listOf(state.fileName), tone = StatusTone.Success),
                 )
-                container.recentOperations.record(RecentOperationKind.Upload, state.fileName)
+                container.recentOperations.record(owner.sessionInstanceId, RecentOperationKind.Upload, state.fileName)
                 container.uploads.dismiss()
                 reload()
             }
@@ -574,7 +579,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
                 is ApiResult.Success -> {
                     newDirectoryOpen = false
                     message = UiMessage(R.string.files_created, listOf(target), tone = StatusTone.Success)
-                    container.recentOperations.record(RecentOperationKind.CreateDirectory, target)
+                    container.recentOperations.record(owner.sessionInstanceId, RecentOperationKind.CreateDirectory, target)
                     reload()
                 }
 
@@ -612,7 +617,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
             when (result) {
                 is ApiResult.Success -> {
                     renameTarget = null
-                    container.recentOperations.record(RecentOperationKind.Rename, target.path)
+                    container.recentOperations.record(owner.sessionInstanceId, RecentOperationKind.Rename, target.path)
                     val newPath = container.files.childOf(container.files.parentOf(target.path), newName)
                     checkedPaths = checkedPaths.map { if (it == target.path) newPath else it }.toSet()
                     clipboard = clipboard?.let { copy -> copy.copy(entries = copy.entries.map {
@@ -674,7 +679,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         if (transfer != null || container.fileTransfers.isRunning || batchRunning || mutationBusy) {
             return
         }
-        container.activeSession ?: return
+        val owner = container.activeSession ?: return
         if (needsNotificationPermission()) uploadNotificationPrompt = true
         container.fileTransfers.start(Transfer(label = entry.name, kind = TransferKind.Download)) { generation ->
             var target: DownloadTarget? = null
@@ -711,7 +716,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         if (committed.isSuccess) {
                             if (!container.fileTransfers.isCurrent(generation)) return@start
-                            container.recentOperations.record(RecentOperationKind.Download, entry.path)
+                            container.recentOperations.record(owner.sessionInstanceId, RecentOperationKind.Download, entry.path)
                             container.showNotice(UiMessage(R.string.files_downloaded, listOf(destination.location), tone = StatusTone.Success))
                         } else {
                             container.showNotice(UiMessage(R.string.files_download_failed).withDebugDetail(committed.exceptionOrNull()?.message))
@@ -742,7 +747,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun upload(uri: Uri) {
         if (isUploadBusy()) return
-        container.activeSession ?: return
+        val owner = container.activeSession ?: return
         val directory = path
         if (directory.isBlank()) { message = UiMessage(R.string.files_upload_needs_folder); return }
         if (needsNotificationPermission()) uploadNotificationPrompt = true
@@ -751,7 +756,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
                 val document = withContext(Dispatchers.IO) { runCatching { container.uploadDocuments.open(uri.toString()) }.getOrNull() }
                 if (!container.fileTransfers.isCurrent(generation)) return@start
                 if (document == null) { container.showNotice(UiMessage(R.string.files_upload_unreadable)); return@start }
-                if (document.length != null && isSingleShotLength(document.length!!)) uploadSingleShot(document, directory, generation)
+                if (document.length != null && isSingleShotLength(document.length!!)) uploadSingleShot(document, directory, generation, owner)
                 else startResumable(document, directory)
             } catch (_: CancellationException) {
                 // The request is not replayed when the user cancels or switches owner.
@@ -800,7 +805,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
      * refuses to report one — is answered by the server with `upload-too-large-for-single-shot`, and that
      * specific refusal falls through to the resumable route rather than failing the upload.
      */
-    private suspend fun uploadSingleShot(document: PickedDocument, directory: String, generation: Long) {
+    private suspend fun uploadSingleShot(document: PickedDocument, directory: String, generation: Long, owner: SessionState.Active) {
         val app = getApplication<RelaxKonApplication>()
         val name = document.displayName.ifBlank { app.getString(R.string.files_upload_default_name) }
         container.fileTransfers.update(generation) { it.copy(label = name, totalBytes = document.length) }
@@ -818,7 +823,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         when (result) {
             is ApiResult.Success -> {
                 container.showNotice(UiMessage(R.string.files_uploaded, listOf(name), tone = StatusTone.Success))
-                container.recentOperations.record(RecentOperationKind.Upload, name)
+                container.recentOperations.record(owner.sessionInstanceId, RecentOperationKind.Upload, name)
                 reload()
             }
 

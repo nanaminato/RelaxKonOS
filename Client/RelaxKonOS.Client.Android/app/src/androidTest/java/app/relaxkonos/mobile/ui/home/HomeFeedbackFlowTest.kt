@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.home
 
+import app.relaxkonos.mobile.core.auth.SessionState
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
@@ -38,6 +39,7 @@ class HomeFeedbackFlowTest {
     private val store = ViewModelStore()
     private lateinit var model: HomeViewModel
     private lateinit var session: AuthSession
+    private val recent = RecentOperationJournal { (session.state.value as? SessionState.Active)?.sessionInstanceId }
     private var failRead = false
     private var cancelRead = false
     private var reads = 0
@@ -69,7 +71,7 @@ class HomeFeedbackFlowTest {
         }
         session = AuthSession(gateway); login()
         rule.runOnUiThread {
-            model = HomeViewModel(session, SystemRepository(gateway, session), RecentOperationJournal()) { "review connection" }
+            model = HomeViewModel(session, SystemRepository(gateway, session), recent) { "review connection" }
             store.put("home", model)
         }
         rule.setContent { RelaxKonOSTheme(ColorMode.Light, false) {
@@ -137,6 +139,23 @@ class HomeFeedbackFlowTest {
         rule.waitUntil(5_000) { reads == 3 && model.message == null && !model.loading }
         rule.onNodeWithText(text(R.string.common_retry)).assertDoesNotExist()
         assertSample(12.5); screenshot("home-retry-large-font.png")
+    }
+    @Test fun sameAccountNewLoginHidesPreviousTargetsAndRejectsLateCompletion() {
+        show()
+        rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
+        val previous = (session.state.value as SessionState.Active).sessionInstanceId
+        rule.runOnIdle { recent.record(previous, RecentOperationKind.Upload, "previous.txt") }
+        rule.onNodeWithText("previous.txt").performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { login() }
+        rule.waitUntil(5_000) { reads == 2 && !model.loading }
+        rule.onNodeWithText("previous.txt").assertDoesNotExist()
+        val current = (session.state.value as SessionState.Active).sessionInstanceId
+        rule.runOnIdle {
+            recent.record(current, RecentOperationKind.Rename, "current.txt")
+            recent.record(previous, RecentOperationKind.Download, "late.txt")
+        }
+        rule.onNodeWithText("late.txt").assertDoesNotExist()
+        rule.onNodeWithText("current.txt").performScrollTo().assertIsDisplayed()
     }
     @Test fun sameAddressNewLoginAutomaticallyLoadsNewMetricsWithoutManualRefresh() {
         show(); rule.waitUntil(5_000) { model.snapshot != null && !model.loading }

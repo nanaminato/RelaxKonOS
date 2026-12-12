@@ -436,7 +436,8 @@ class AppContainer(context: Context) {
     val uploadDocuments = AndroidUploadDocuments(appContext)
 
     /** Small, memory-only success journal shown on the expanded home layout. */
-    val recentOperations = RecentOperationJournal()
+    val recentOperations = RecentOperationJournal { activeSession?.sessionInstanceId }
+    init { appScope.launch { session.state.collect { recentOperations.sessionChanged() } } }
 
     /** Pending elevation prompts; a screen renders the dialog and answers it. */
     val elevationPrompts = ElevationCoordinator()

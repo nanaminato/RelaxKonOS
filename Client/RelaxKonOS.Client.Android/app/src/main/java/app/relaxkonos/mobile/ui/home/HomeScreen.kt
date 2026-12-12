@@ -84,8 +84,11 @@ internal fun HomeContent(
     onSwitchLogin: () -> Unit = {},
 ) {
     LaunchedEffect(session) { viewModel.refresh() }
-    val snapshot = viewModel.snapshot
-    val recentOperations = viewModel.recentOperations.collectAsStateValue()
+    val current = viewModel.owns(session)
+    val snapshot = viewModel.snapshot.takeIf { current }
+    val recentOperations = androidx.compose.runtime.key(session.sessionInstanceId) {
+        viewModel.recentOperations(session).collectAsStateValue()
+    }
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
@@ -102,8 +105,11 @@ internal fun HomeContent(
                     contentDescription = stringResource(R.string.desktop_switch_server))
             }
         }
-        viewModel.message?.let { banner ->
-            ActionFeedback(banner, onRetry = { viewModel.refresh() }, onDismiss = { viewModel.dismissMessage() })
+        viewModel.message?.takeIf { current }?.let { banner ->
+            ActionFeedback(banner,
+                onRetry = { if (viewModel.owns(session)) viewModel.refresh() },
+                onDismiss = { if (viewModel.owns(session)) viewModel.dismissMessage() },
+            )
         }
         Surface(shape = RoundedCornerShape(Radius.xl), color = MaterialTheme.colorScheme.secondaryContainer) {
             Column(Modifier.fillMaxWidth().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -113,7 +119,10 @@ internal fun HomeContent(
                         Text(viewModel.connectionDescription(session.serviceId) ?: stringResource(R.string.home_connection_remote),
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    FilledTonalIconButton(onClick = { viewModel.refresh() }, enabled = !viewModel.loading && viewModel.metricsAvailable) {
+                    FilledTonalIconButton(
+                        onClick = { if (viewModel.owns(session)) viewModel.refresh() },
+                        enabled = current && !viewModel.loading && viewModel.metricsAvailable,
+                    ) {
                         DesktopIcon(DesktopIcons.refresh, size = 20.dp, contentDescription = stringResource(R.string.common_refresh))
                     }
                 }

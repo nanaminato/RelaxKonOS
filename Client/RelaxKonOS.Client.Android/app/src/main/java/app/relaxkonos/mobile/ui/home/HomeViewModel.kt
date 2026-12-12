@@ -30,7 +30,7 @@ class HomeViewModel(
     private val recent: RecentOperationJournal,
     val connectionDescription: (String) -> String?,
 ) : ViewModel() {
-    private var owner = session.state.value as? SessionState.Active
+    private var owner by mutableStateOf(session.state.value as? SessionState.Active)
     private var generation = 0
     private var readJob: Job? = null
 
@@ -52,7 +52,9 @@ class HomeViewModel(
 
     val metricsAvailable: Boolean get() = (session.state.value as? SessionState.Active)?.capabilities?.contains(ServerCapabilities.METRICS) == true
 
-    val recentOperations get() = recent.entries
+    fun owns(active: SessionState.Active) = owner === active && session.state.value === active
+
+    fun recentOperations(active: SessionState.Active) = recent.entriesFor(active.sessionInstanceId)
 
     init {
         viewModelScope.launch {

@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage
 
+import app.relaxkonos.mobile.core.auth.SessionState
 import androidx.lifecycle.ViewModelStore
 import app.relaxkonos.mobile.*
 import app.relaxkonos.mobile.R
@@ -19,7 +20,8 @@ import org.junit.Test
 class ManageViewModelTest {
     private val gateway = FakeGateway()
     private val session = AuthSession(gateway)
-    private val recent = RecentOperationJournal()
+    private val recent = RecentOperationJournal { (session.state.value as? SessionState.Active)?.sessionInstanceId }
+    private val currentOperations get() = recent.entriesFor((session.state.value as SessionState.Active).sessionInstanceId).value
     private val store = ViewModelStore()
     private lateinit var model: ManageViewModel
     private val process = RemoteProcess(42, "review-process", 0.0, 10, null, 1, "2026-10-01T00:00:00Z")
@@ -54,7 +56,7 @@ class ManageViewModelTest {
         model.loadProcesses(); runCurrent()
         assertEquals(R.string.manage_processes_kill_unknown, model.killMessage?.resId)
         assertEquals(listOf(process.pid to process.startTime!!), gateway.killCalls)
-        assertTrue(recent.entries.value.isEmpty())
+        assertTrue(currentOperations.isEmpty())
     }
     @Test fun `leaving during termination does not restart reads or replay the write`() = runTest {
         login(); runCurrent(); model.startProcessObserving(); runCurrent()
@@ -67,14 +69,14 @@ class ManageViewModelTest {
         assertTrue(model.processesLoading)
         receipt.complete(ApiResult.Success(ProcessKillResult(true, false, "", null))); runCurrent()
         assertFalse(model.processesLoading); assertEquals(0, reads)
-        assertEquals(1, gateway.killCalls.size); assertEquals(1, recent.entries.value.size)
+        assertEquals(1, gateway.killCalls.size); assertEquals(1, currentOperations.size)
     }
     @Test fun `new login discards old confirmation and cannot send it`() = runTest {
         login(); runCurrent(); model.startProcessObserving(); runCurrent()
         model.requestKill(process); assertNotNull(model.killTarget)
         login(); runCurrent(); model.confirmKill(); runCurrent()
         assertNull(model.killTarget); assertTrue(model.processItems.isEmpty())
-        assertTrue(gateway.killCalls.isEmpty()); assertTrue(recent.entries.value.isEmpty())
+        assertTrue(gateway.killCalls.isEmpty()); assertTrue(currentOperations.isEmpty())
     }
     @Test fun `refresh withdraws confirmation when the original process disappears or pid is reused`() = runTest {
         login(); runCurrent(); model.startProcessObserving(); runCurrent()
@@ -98,6 +100,6 @@ class ManageViewModelTest {
         gateway.onKill = { _, _, _, _ -> ApiResult.Problem(403, "denied", null) }
         model.confirmKill(); runCurrent()
         assertEquals(listOf(process.pid to process.startTime!!), gateway.killCalls)
-        assertTrue(recent.entries.value.isEmpty())
+        assertTrue(currentOperations.isEmpty())
     }
 }

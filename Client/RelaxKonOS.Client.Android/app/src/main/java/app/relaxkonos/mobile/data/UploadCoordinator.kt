@@ -1,6 +1,7 @@
 package app.relaxkonos.mobile.data
 
 import app.relaxkonos.mobile.core.auth.AuthSession
+import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.ApiResult
 import app.relaxkonos.mobile.core.net.FileElevationCapabilities
 import app.relaxkonos.mobile.core.net.ProblemCodes
@@ -115,6 +116,7 @@ data class UploadState(
     val uploadId: String? = null,
     /** True when this transfer was started from a resume entry rather than a fresh pick. */
     val resumed: Boolean = false,
+    val loginId: String? = null,
     /**
      * True while the coordinator is asking the server what it actually holds.
      *
@@ -310,6 +312,7 @@ class UploadCoordinator(
         stateFlow.value = UploadState(
             fileName = document.displayName,
             stage = UploadStage.Preparing,
+            loginId = (session.state.value as? SessionState.Active)?.sessionInstanceId,
             confirmedBytes = 0,
             inFlightBytes = 0,
             // A resume already knows the length; a fresh pick may not, until the provider is asked.
@@ -848,6 +851,7 @@ class UploadCoordinator(
             // dropping it here would leave a continuable upload with nothing but a dismiss button.
             uploadId = current?.uploadId,
             resumed = current?.resumed ?: false,
+            loginId = current?.loginId,
             resynchronising = false,
             failure = failure,
         )

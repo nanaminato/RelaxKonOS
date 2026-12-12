@@ -190,7 +190,13 @@ class UploadCoordinatorTest {
         start(this, StandardTestDispatcher(testScheduler)).resume(remembered)
         advanceUntilIdle()
 
-        assertTrue(coordinator!!.state.value!!.isFinished)
+        val finished = coordinator!!.state.value!!
+        assertTrue(finished.isFinished)
+        val active = session.state.value as app.relaxkonos.mobile.core.auth.SessionState.Active
+        assertEquals(active.sessionInstanceId, finished.loginId)
+        signIn()
+        val next = session.state.value as app.relaxkonos.mobile.core.auth.SessionState.Active
+        assertFalse(next.sessionInstanceId == finished.loginId)
         assertFalse(cached.exists())
     }
 

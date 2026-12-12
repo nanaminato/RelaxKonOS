@@ -225,7 +225,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
                 when (result) {
                     is ApiResult.Success -> {
                         val receipt = result.value
-                        if (receipt.success) recentOperations.record(RecentOperationKind.EndProcess, target.name)
+                        if (receipt.success) recentOperations.record(active.sessionInstanceId, RecentOperationKind.EndProcess, target.name)
                         else killMessage = UiMessage(when {
                             receipt.requiresElevation -> R.string.manage_processes_host_permission
                             receipt.problemCode == "process.instance_changed" || receipt.problemCode == "process.not_found" -> R.string.manage_processes_instance_changed
