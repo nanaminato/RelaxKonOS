@@ -706,6 +706,7 @@ internal static class SettingsWindowChecks
             hostInput.SetCurrentValue(TextBox.TextProperty, "fixture.example");
             Pump();
             Check(model.Host == "fixture.example", "Editing the package hosts page did not update the host draft.");
+            hostInput.SelectionStart = hostInput.SelectionEnd = 4;
             var historyButton = workspace.GetLogicalDescendants().OfType<Button>().Single(button => Equals(button.Tag, "history"));
             historyButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Pump();
@@ -721,6 +722,25 @@ internal static class SettingsWindowChecks
             Check(deployment.GetType().Name == "ServerCenterDeploymentPage" && deployment.GetType().Assembly == workspace.GetType().Assembly
                 && ReferenceEquals(deployment.FindControl<ComboBox>("DeploymentHosts")!.ItemsSource, model.Hosts),
                 "The package must own the deployment page and use the host inventory.");
+            void Navigate(Avalonia.Input.Key key)
+            {
+                workspace.RaiseEvent(new Avalonia.Input.KeyEventArgs
+                {
+                    RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = key, KeyModifiers = Avalonia.Input.KeyModifiers.Alt
+                });
+                Pump();
+            }
+            var pageHost = workspace.FindControl<ContentControl>("ContentHost")!;
+            Navigate(Avalonia.Input.Key.Left);
+            Check(ReferenceEquals(pageHost.Content, history) && historyButton.Classes.Contains("nav-selected"),
+                "Back must restore the history page and active navigation state.");
+            Navigate(Avalonia.Input.Key.Left);
+            Check(ReferenceEquals(pageHost.Content, hostsPage) && hostInput.Text == "fixture.example" && hostInput.SelectionEnd == 4,
+                "Returning to hosts keeps the same editor and caret.");
+            Navigate(Avalonia.Input.Key.Right);
+            Check(ReferenceEquals(pageHost.Content, history), "Forward restores the same history grid.");
+            Navigate(Avalonia.Input.Key.Right);
+            Check(ReferenceEquals(pageHost.Content, deployment), "Forward restores deployment.");
             var managementResult = model.ShowManagementDialogAsync!("details");
             PumpUntil(() => windows.Windows.Any(item => item.IsModalDialog));
             var managementWindow = windows.Windows.Single(item => item.IsModalDialog);

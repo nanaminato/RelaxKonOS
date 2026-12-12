@@ -4,6 +4,12 @@
              x:Class="RelaxKonOS.App.ServerCenter.Views.ServerCenterWorkspace"
              x:DataType="vm:IServerCenterWorkspacePresentation"
              Background="{DynamicResource AppBackgroundBrush}" Classes="builtin-app">
+    <UserControl.Styles>
+        <Style Selector="Button.workspace-nav.nav-selected, Button.workspace-nav.nav-selected:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+    </UserControl.Styles>
     <Grid RowDefinitions="Auto,*,Auto">
         <Grid x:Name="HeaderHost" Grid.Row="0" ColumnDefinitions="*,Auto">
             <wm:WorkspaceWindowHeader x:Name="Header" Title="{Binding Title}" Subtitle="{Binding Subtitle}" IconAsset="avares://RelaxKonOS.App.ServerCenter/Assets/server-center.png" />
@@ -12,6 +18,7 @@
 
         <Grid x:Name="WorkspaceBody" Grid.Row="1" ColumnDefinitions="190,*">
             <Border Classes="app-sidebar">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="14,22" Spacing="4">
                     <Button x:Name="HostsButton" Classes="workspace-nav" Tag="hosts" Click="NavigationButton_Click"
                             Content="{Binding HostsPageTitle}" HorizontalContentAlignment="Left" Padding="10,8" />
@@ -20,16 +27,17 @@
                     <Button Classes="workspace-nav" Tag="history" Click="NavigationButton_Click"
                             Content="{Binding HistoryPageTitle}" HorizontalContentAlignment="Left" Padding="10,8" />
                 </StackPanel>
+                </ScrollViewer>
             </Border>
-            <ContentControl Grid.Column="1" x:Name="ContentHost" Margin="30,24" HorizontalAlignment="Stretch"
+            <ContentControl Grid.Column="1" x:Name="ContentHost" Margin="20,16" HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
         </Grid>
 
         <Border Grid.Row="2" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,1,0,0" MinHeight="44" Padding="18,10">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                 <ProgressBar IsIndeterminate="{Binding IsDeploymentProgressIndeterminate}" Value="{Binding DeploymentTransferProgress}" Width="36" MinWidth="0" Height="3" VerticalAlignment="Center" IsVisible="{Binding ShowWorkspaceProgress}" />
-                <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" ToolTip.Tip="{Binding StatusMessage}" IsVisible="{Binding !HasError}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" />
-                <TextBlock Grid.Column="1" Text="{Binding ErrorMessage}" ToolTip.Tip="{Binding ErrorMessage}" IsVisible="{Binding HasError}" Classes="error" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" />
+                <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" ToolTip.Tip="{Binding StatusMessage}" IsVisible="{Binding !HasError}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="12" />
+                <TextBlock Grid.Column="1" Text="{Binding ErrorMessage}" ToolTip.Tip="{Binding ErrorMessage}" IsVisible="{Binding HasError}" Classes="error" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="12" />
             </Grid>
         </Border>
     </Grid>
