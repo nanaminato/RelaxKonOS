@@ -73,17 +73,22 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             VerticalAlignment = vertical ? VerticalAlignment.Center : VerticalAlignment.Bottom,
             IsHitTestVisible = false,
         };
-        foreach (var active in new[] { false, true })
+        foreach (var (property, length, brush) in new[]
         {
-            var length = active ? 16 : 5;
+            (nameof(group.IsRunning), 5, "TextSecondaryBrush"),
+            (nameof(group.IsActive), 16, "AccentBrush"),
+            (nameof(group.NeedsAttention), 11, "WarningBrush"),
+        })
+        {
             var segment = new Border
             {
                 Width = vertical ? 3 : length,
                 Height = vertical ? length : 3,
                 CornerRadius = new CornerRadius(2),
             };
-            ThemeResources.Bind(segment, Border.BackgroundProperty, active ? "AccentBrush" : "TextSecondaryBrush");
-            segment.Bind(Visual.IsVisibleProperty, new Binding(active ? nameof(group.IsActive) : nameof(group.IsRunning)) { Source = group });
+            segment.Name = property;
+            ThemeResources.Bind(segment, Border.BackgroundProperty, brush);
+            segment.Bind(Visual.IsVisibleProperty, new Binding(property) { Source = group });
             activity.Children.Add(segment);
         }
         var multiple = new Border

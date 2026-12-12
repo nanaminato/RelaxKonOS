@@ -40,7 +40,20 @@ public sealed partial class TaskbarGroupViewModel : ObservableObject
     public int WindowCount => Windows.Count;
     public bool IsRunning => WindowCount > 0;
     public bool HasMultipleWindows => WindowCount > 1;
-    public bool IsActive => Windows.Any(window => window.IsActive);
+    private bool _hasActiveDialog;
+    public bool IsActive => _hasActiveDialog || Windows.Any(window => window.IsActive);
+    [ObservableProperty] private bool _needsAttention;
+
+    internal void UpdateDialogs(IEnumerable<ManagedWindow> dialogs)
+    {
+        var active = dialogs.Any(dialog => dialog.IsActive);
+        if (_hasActiveDialog != active)
+        {
+            _hasActiveDialog = active;
+            OnPropertyChanged(nameof(IsActive));
+        }
+        NeedsAttention = !IsActive && dialogs.Any();
+    }
     public string? IconGlyph => Windows.FirstOrDefault()?.IconGlyph ?? _application?.IconGlyph;
     public IImage? IconImage => Windows.FirstOrDefault()?.IconImage ?? _application?.IconImage;
     public bool HasIconImage => IconImage is not null;

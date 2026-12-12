@@ -156,6 +156,25 @@ internal static class DesktopShellSwitchChecks
                     Dispatcher.UIThread.RunJobs();
                     if (mark.IsVisible)
                         throw new InvalidOperationException("Single windows must drop the group indicator.");
+                    var group = (TaskbarGroupViewModel)groupButton.CommandParameter!;
+                    var attention = groupButton.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "NeedsAttention");
+                    _ = windows.ShowDialogAsync<bool>(first, "Confirm", _ => new Button());
+                    var dialog = windows.Windows.Single(w => w.IsModalDialog);
+                    if (!group.IsActive || group.WindowCount != 1 || attention.IsVisible)
+                        throw new InvalidOperationException("The active dialog must keep its owner active without adding a task.");
+                    windows.Focus(second);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    if (!attention.IsEffectivelyVisible || attention.Background == null || group.IsActive)
+                        throw new InvalidOperationException("A background dialog must request attention.");
+                    windows.Focus(first);
+                    if (!dialog.IsActive || attention.IsVisible || !group.IsActive)
+                        throw new InvalidOperationException("Returning to the dialog must clear attention.");
+                    windows.Focus(second);
+                    windows.ForceClose(dialog);
+                    Dispatcher.UIThread.RunJobs();
+                    if (attention.IsVisible || group.IsActive)
+                        throw new InvalidOperationException("Closing the background dialog must clear attention.");
+                    Console.WriteLine($"PASS {next.Descriptor.Id} background dialog attention");
                     Console.WriteLine($"PASS {next.Descriptor.Id} grouped window selection");
                 }
                 finally { settings.ShowTaskbarWindowPreviews = previews; }

@@ -197,8 +197,13 @@ public partial class DesktopShellViewModel
                 displayName,
                 windows));
         }
+        var dialogs = _windowManager.Windows.Where(window => window.IsModalDialog)
+            .ToLookup(window => window.Info.OwnerAppId);
         foreach (var group in TaskbarGroups)
+        {
+            group.UpdateDialogs(dialogs[group.AppId]);
             group.SetApplication(_allApplications.FirstOrDefault(app => app.Id == group.AppId), IsTaskbarPinned(group.AppId));
+        }
         var ordered = TaskbarGroups.OrderBy(group =>
         {
             var index = _settings.PinnedAppIds.IndexOf(group.AppId.Value);

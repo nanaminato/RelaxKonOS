@@ -495,7 +495,7 @@ internal sealed class DesktopShellStateAdapter : IDisposable
             .ToArray();
         return new ShellDesktopState(applications, entries, _workspace.AreDesktopIconsVisible, desktopStyles,
             _workspace.Settings.CurrentWallpaper, ThemeResources.Brush("DesktopItemLabelForegroundBrush"),
-            _workspace.TaskbarGroups.Select(group => new ShellTaskbarEntry(group.AppId, group.DisplayName, group.IconGlyph, group.IconImage, group.IsPinned, group.WindowCount, group.IsActive)).ToArray(),
+            _workspace.TaskbarGroups.Select(group => new ShellTaskbarEntry(group.AppId, group.DisplayName, group.IconGlyph, group.IconImage, group.IsPinned, group.WindowCount, group.IsActive, group.NeedsAttention)).ToArray(),
             _workspace.ConnectionUserName);
     }
 

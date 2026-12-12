@@ -136,6 +136,7 @@
                                                 <Grid>
                                                     <Border IsVisible="{Binding IsRunning}" Height="3" Width="5" CornerRadius="2" Background="{DynamicResource TextSecondaryBrush}" />
                                                     <Border IsVisible="{Binding IsActive}" Height="3" Width="18" CornerRadius="2" Background="{DynamicResource AccentBrush}" />
+                                                    <Border x:Name="NeedsAttention" IsVisible="{Binding NeedsAttention}" Height="3" Width="11" CornerRadius="2" Background="{DynamicResource WarningBrush}" />
                                                 </Grid>
                                                 <Border x:Name="MultipleWindowMark" IsVisible="{Binding HasMultipleWindows}" Height="3" Width="5" CornerRadius="2" Background="{DynamicResource TextSecondaryBrush}" />
                                             </StackPanel>

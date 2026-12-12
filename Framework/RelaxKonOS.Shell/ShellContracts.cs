@@ -112,7 +112,7 @@ public sealed record ShellDesktopState(
 
 public sealed record ShellTaskbarWindow(WindowId Id, string Title, bool IsActive);
 
-public sealed record ShellTaskbarEntry(AppId Id, string DisplayName, string? IconGlyph, IImage? IconImage, bool IsPinned, int WindowCount, bool IsActive)
+public sealed record ShellTaskbarEntry(AppId Id, string DisplayName, string? IconGlyph, IImage? IconImage, bool IsPinned, int WindowCount, bool IsActive, bool NeedsAttention)
 {
     public bool IsRunning => WindowCount > 0;
     public bool HasMultipleWindows => WindowCount > 1;
