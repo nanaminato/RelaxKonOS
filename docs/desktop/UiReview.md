@@ -688,6 +688,8 @@ SSH 文件内联重命名在 Windows Release `--ssh-files-only` 使用 Avalonia 
 
 ### Notepad
 
+官方记事本包新增窄窗和常规菜单查找、单次替换。Windows Release 无头 `--notepad-only` 在 340 × 320 窗口验证选区带入、大小写与首尾循环、无匹配提示、Esc 恢复焦点、非匹配选区保护、替换与撤销、101 行文档首尾滚动和空查询禁用。已核对三语资源和本地 roapp 内程序集，未通过商店安装验收。
+
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-069 [NotepadSettingsView](../../Applications/RelaxKonOS.App.Notepad/NotepadSettingsView.axaml) | 入口：CloseSettingsCommand | 默认编码、窄窗口及焦点返回 | 独立官方包 |

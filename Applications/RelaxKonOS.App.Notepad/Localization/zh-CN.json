@@ -1,6 +1,13 @@
 {
     "Culture": "zh-CN",
     "Strings": {
+        "notepad.edit": "编辑",
+        "notepad.find": "查找",
+        "notepad.replace": "替换",
+        "notepad.previous": "上一个匹配项",
+        "notepad.next": "下一个匹配项",
+        "notepad.close_search": "关闭查找",
+        "notepad.no_matches": "未找到匹配项",
         "notepad.settings.title": "记事本设置",
         "notepad.settings.default_encoding": "默认打开编码",
         "notepad.status.ready": "就绪",

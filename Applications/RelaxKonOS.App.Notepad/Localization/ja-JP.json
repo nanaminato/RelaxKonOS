@@ -1,6 +1,13 @@
 {
     "Culture": "ja-JP",
     "Strings": {
+        "notepad.edit": "編集",
+        "notepad.find": "検索",
+        "notepad.replace": "置換",
+        "notepad.previous": "前を検索",
+        "notepad.next": "次を検索",
+        "notepad.close_search": "検索を閉じる",
+        "notepad.no_matches": "一致する項目はありません",
         "notepad.settings.title": "メモ帳の設定",
         "notepad.settings.default_encoding": "既定のエンコーディング",
         "notepad.status.ready": "準備完了",

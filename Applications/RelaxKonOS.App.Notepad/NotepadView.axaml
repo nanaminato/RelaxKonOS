@@ -5,7 +5,7 @@
              x:Name="Root"
              x:DataType="notepad:NotepadViewModel"
              Background="{DynamicResource SurfaceBrush}" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,*,Auto">
+    <Grid RowDefinitions="Auto,Auto,*,Auto">
         <Grid x:Name="HeaderHost" Grid.Row="0" ColumnDefinitions="Auto,*">
             <StackPanel x:Name="HeaderLeading" Orientation="Horizontal" VerticalAlignment="Center">
                 <Image Width="18" Height="18" Margin="0,0,6,0" x:Name="HeaderIcon" VerticalAlignment="Center" />
@@ -16,6 +16,10 @@
                         <Separator />
                         <MenuItem Header="{ReflectionBinding Labels[common.save]}" Command="{Binding SaveCommand}" InputGesture="Ctrl+S" />
                         <MenuItem Header="{ReflectionBinding Labels[common.save_as_ellipsis]}" Command="{Binding SaveAsCommand}" InputGesture="Ctrl+Shift+S" />
+                    </MenuItem>
+                    <MenuItem Header="{ReflectionBinding Labels[notepad.edit]}">
+                        <MenuItem Header="{ReflectionBinding Labels[notepad.find]}" Click="OpenFind" InputGesture="Ctrl+F" />
+                        <MenuItem Header="{ReflectionBinding Labels[notepad.replace]}" Click="OpenReplace" InputGesture="Ctrl+H" />
                     </MenuItem>
                     <MenuItem Header="{ReflectionBinding Labels[common.settings]}">
                         <MenuItem Header="{ReflectionBinding Labels[common.preferences_ellipsis]}" Command="{Binding OpenSettingsCommand}" />
@@ -29,6 +33,9 @@
                         <MenuItem Header="{ReflectionBinding Labels[common.save]}" Command="{Binding SaveCommand}" InputGesture="Ctrl+S" />
                         <MenuItem Header="{ReflectionBinding Labels[common.save_as_ellipsis]}" Command="{Binding SaveAsCommand}" InputGesture="Ctrl+Shift+S" />
                         <Separator />
+                        <MenuItem Header="{ReflectionBinding Labels[notepad.find]}" Click="OpenFind" InputGesture="Ctrl+F" />
+                        <MenuItem Header="{ReflectionBinding Labels[notepad.replace]}" Click="OpenReplace" InputGesture="Ctrl+H" />
+                        <Separator />
                         <MenuItem Header="{ReflectionBinding Labels[common.preferences_ellipsis]}" Command="{Binding OpenSettingsCommand}" />
                     </MenuFlyout></Button.Flyout>
                 </Button>
@@ -36,7 +43,25 @@
             <TextBlock x:Name="HeaderCenter" Grid.Column="1" Text="{Binding DocumentName}" ToolTip.Tip="{Binding DocumentName}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
         </Grid>
 
-        <TextBox Grid.Row="1"
+        <StackPanel x:Name="FindBar" Grid.Row="1" IsVisible="False" Margin="8,6" Spacing="4">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
+                <TextBox x:Name="Query" PlaceholderText="{ReflectionBinding Labels[notepad.find]}"
+                         AutomationProperties.Name="{ReflectionBinding Labels[notepad.find]}" />
+                <Button x:Name="Previous" Grid.Column="1" Content="↑" Width="32" Padding="0"
+                        AutomationProperties.Name="{ReflectionBinding Labels[notepad.previous]}" ToolTip.Tip="{ReflectionBinding Labels[notepad.previous]}" />
+                <Button x:Name="NextMatch" Grid.Column="2" Content="↓" Width="32" Padding="0"
+                        AutomationProperties.Name="{ReflectionBinding Labels[notepad.next]}" ToolTip.Tip="{ReflectionBinding Labels[notepad.next]}" />
+                <Button x:Name="CloseSearch" Grid.Column="3" Content="×" Width="32" Padding="0"
+                        AutomationProperties.Name="{ReflectionBinding Labels[notepad.close_search]}" ToolTip.Tip="{ReflectionBinding Labels[notepad.close_search]}" />
+            </Grid>
+            <Grid x:Name="ReplaceRow" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsEnabled="{Binding CanEditDocument}">
+                <TextBox x:Name="Replacement" PlaceholderText="{ReflectionBinding Labels[notepad.replace]}"
+                         AutomationProperties.Name="{ReflectionBinding Labels[notepad.replace]}" />
+                <Button x:Name="ReplaceOne" Grid.Column="1" Content="{ReflectionBinding Labels[notepad.replace]}" />
+            </Grid>
+            <TextBlock x:Name="NoMatches" IsVisible="False" Text="{ReflectionBinding Labels[notepad.no_matches]}" TextWrapping="Wrap" />
+        </StackPanel>
+        <TextBox x:Name="Document" Grid.Row="2" IsInactiveSelectionHighlightEnabled="True" ClearSelectionOnLostFocus="False"
                  Text="{Binding Text}"
                  AcceptsReturn="True"
                  TextWrapping="Wrap"
@@ -48,7 +73,7 @@
                  IsReadOnly="{Binding IsSaving}"
                  CaretBrush="{DynamicResource AccentBrush}" />
 
-        <Border Grid.Row="2" Classes="app-statusbar">
+        <Border Grid.Row="3" Classes="app-statusbar">
             <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="14">
                 <TextBlock Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                 <Button Grid.Column="1" Content="{Binding EncodingName}" FontSize="12" Padding="4,0"

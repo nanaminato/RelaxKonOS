@@ -6,6 +6,8 @@ using RelaxKonOS.Client.Localization;
 using RelaxKonOS.App.CodeEditor;
 using RelaxKonOS.UI.Imaging;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RelaxKonOS.WindowPreviews.Tests;
@@ -27,6 +29,7 @@ internal static class EditorDraftStateChecks
     public static void Run()
     {
         Notepad();
+        NotepadSearch();
         CodeEditor();
         CodeEditorWindowClose();
         CodeEditorWriteReceipt();
@@ -169,6 +172,78 @@ internal static class EditorDraftStateChecks
         public event EventHandler<RelaxKonOS.AppSDK.SystemLanguageChangedEventArgs>? LanguageChanged { add { } remove { } }
     }
 
+    private static void NotepadSearch()
+    {
+        using var model = new NotepadViewModel(new NotepadText(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()),
+            (_, _) => Task.FromResult<byte[]?>("Sun moon SUN"u8.ToArray()), null);
+        var view = new NotepadView { DataContext = model };
+        var host = new Window { Width = 340, Height = 320, Content = view };
+        host.Show();
+        try
+        {
+            void Press(Key key, PhysicalKey code, RawInputModifiers modifiers = RawInputModifiers.None)
+            {
+                host.KeyPress(key, modifiers, code, null);
+                host.KeyRelease(key, modifiers, code, null);
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+            }
+            _ = model.OpenPathAsync("/test.txt");
+            Dispatcher.UIThread.RunJobs();
+            var editor = view.FindControl<TextBox>("Document")!;
+            var query = view.FindControl<TextBox>("Query")!;
+            var replacement = view.FindControl<TextBox>("Replacement")!;
+            editor.Focus();
+            editor.SelectionStart = 0;
+            editor.SelectionEnd = 3;
+            Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            Check(query.IsFocused && query.SelectedText == "Sun", "Find uses the document selection.");
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(editor.SelectedText == "SUN" && query.IsFocused, "Enter finds the next match without moving input focus.");
+            Press(Key.F3, PhysicalKey.F3);
+            Check(editor.SelectedText == "Sun", "Find wraps at the end.");
+            Press(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Shift);
+            Check(editor.SelectedText == "SUN" && !model.IsDirty, "Reverse search wraps without changing the file.");
+            query.Text = "invalid";
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(view.FindControl<TextBlock>("NoMatches")!.IsEffectivelyVisible, "A missing term has inline feedback.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            Check(editor.IsFocused && editor.SelectedText == "SUN", "Escape restores editing at the match.");
+            Press(Key.H, PhysicalKey.H, RawInputModifiers.Control);
+            query.Text = "moon";
+            replacement.Text = "star";
+            replacement.Focus();
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(editor.SelectedText == "moon" && !model.IsDirty, "Replace first finds the term when the selection differs.");
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(model.Text == "Sun star SUN" && model.IsDirty, "Replacement edits just the current match.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+            Check(model.Text == "Sun moon SUN", "Undo restores the previous text.");
+            model.Text = "first\n" + string.Concat(Enumerable.Repeat("line\n", 99)) + "target";
+            editor.CaretIndex = 0;
+            editor.SelectionStart = editor.SelectionEnd = 0;
+            Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            query.Text = "target";
+            var scroller = editor.GetVisualDescendants().OfType<ScrollViewer>().First();
+            Press(Key.Enter, PhysicalKey.Enter);
+            Dispatcher.UIThread.RunJobs();
+            Check(editor.SelectedText == "target" && scroller.Offset.Y > 0 &&
+                scroller.Offset.Y + scroller.Viewport.Height >= scroller.Extent.Height - 16,
+                $"Find reveals the last line of a long file ({scroller.Offset.Y}, {scroller.Viewport.Height}, {scroller.Extent.Height}).");
+            query.Text = "first";
+            Press(Key.H, PhysicalKey.H, RawInputModifiers.Control);
+            Check(query.Text == "first" && replacement.IsEffectivelyVisible, "Switching to Replace preserves the query.");
+            Press(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+            Dispatcher.UIThread.RunJobs();
+            Check(editor.SelectedText == "first" && scroller.Offset.Y < 16, "Reverse search reveals the first line.");
+            query.Text = "";
+            Check(!view.FindControl<Button>("ReplaceOne")!.IsEffectivelyEnabled &&
+                !view.FindControl<Button>("NextMatch")!.IsEffectivelyEnabled, "Empty search disables navigation and replacement.");
+        }
+        finally { host.Close(); }
+    }
+
     private static void Notepad()
     {
         var files = new RecordingExplorerClient();
@@ -181,7 +256,7 @@ internal static class EditorDraftStateChecks
         var host = new Window { Width = 900, Height = 600, Content = view };
         host.Show();
         Dispatcher.UIThread.RunJobs();
-        var editor = view.GetVisualDescendants().OfType<TextBox>().Single();
+        var editor = view.FindControl<TextBox>("Document")!;
         var menu = view.GetVisualDescendants().OfType<Menu>().Single();
 
         Check(!notepad.IsDirty && notepad.CanEditDocument, "A fresh Notepad document is clean and editable.");

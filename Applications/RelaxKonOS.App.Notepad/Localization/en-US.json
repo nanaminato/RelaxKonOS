@@ -1,6 +1,13 @@
 {
     "Culture": "en-US",
     "Strings": {
+        "notepad.edit": "Edit",
+        "notepad.find": "Find",
+        "notepad.replace": "Replace",
+        "notepad.previous": "Previous match",
+        "notepad.next": "Next match",
+        "notepad.close_search": "Close search",
+        "notepad.no_matches": "No matches",
         "notepad.settings.title": "Notebook settings",
         "notepad.settings.default_encoding": "Default encoding",
         "notepad.status.ready": "Ready",
