@@ -126,6 +126,58 @@ internal static class CertificateEditorChecks
             && disconnectedVm.OperationText.Resolve() != LocalizedText.Get("certificates.operation.cancelled"),
             "A cancelled observation retains the original operation identity and never claims that the server cancelled it.");
     }
+    private static void CheckRuns(ISystemLanguage language)
+    {
+        var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
+        var stub = (CertificateEditorClient)(object)client;
+        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language);
+        var view = new CertificateRenewalRunsView { DataContext = vm };
+        var window = new Window { Width = 296, Height = 340, Content = view };
+        void Refresh()
+        {
+            vm.RefreshRenewalRunsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+        }
+        string Label(string key) => CertificateLocalization.Resolve(language, "certificates." + key);
+        try
+        {
+            window.Show();
+            Refresh();
+            Check(vm.RenewalRunsStatus.Resolve() == Label("renewal.empty"), "An empty renewal response has a distinct status.");
+            var now = DateTimeOffset.UtcNow;
+            var first = new CertificateRenewalRunDto(Guid.NewGuid(), now, null, true, 0, 0, 1, 0);
+            var earlier = first with { RunId = Guid.NewGuid(), StartedAt = now.AddDays(-1) };
+            stub.Runs = Task.FromResult<IReadOnlyList<CertificateRenewalRunDto>>([earlier, first]);
+            Refresh();
+            var grid = view.FindControl<DataGrid>("RunsGrid")!;
+            grid.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            var id = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
+            Check(vm.SelectedRun?.Run == first && id.Text == first.RunId.ToString() && id.IsEffectivelyVisible
+                && grid.Bounds.Width <= 296 && grid.Bounds.Height > 100, "The narrow renewal table selects the newest run and exposes its ID.");
+            var updated = first with { CompletedAt = now, Pending = 0, Succeeded = 1 };
+            stub.Runs = Task.FromResult<IReadOnlyList<CertificateRenewalRunDto>>([updated, earlier]);
+            Refresh();
+            Check(vm.SelectedRun?.Run == updated && grid.SelectedItem == vm.SelectedRun, "Refresh follows a completed renewal by ID.");
+            stub.Runs = Task.FromException<IReadOnlyList<CertificateRenewalRunDto>>(new IOException());
+            Refresh();
+            Check(vm.SelectedRun?.Run == updated && vm.RenewalRunsStatus.Resolve() == Label("status.stale"),
+                "An interrupted read retains the last renewal results and marks them stale.");
+            var pending = new TaskCompletionSource<IReadOnlyList<CertificateRenewalRunDto>>();
+            stub.Runs = pending.Task;
+            var loading = vm.RefreshRenewalRunsCommand.ExecuteAsync(null);
+            vm.RefreshRenewalRunsCommand.Cancel();
+            pending.SetResult([]);
+            PumpUntil(() => loading.IsCompleted);
+            Check(vm.SelectedRun?.Run == updated && !vm.IsRenewalRunsLoading, "Cancelled renewal reads ignore late responses.");
+            stub.Runs = Task.FromException<IReadOnlyList<CertificateRenewalRunDto>>(new UnauthorizedAccessException());
+            Refresh();
+            Check(!vm.HasSelectedRun && vm.RenewalRuns.Count == 0 && vm.RenewalRunsStatus.Resolve() == Label("renewal.unavailable"),
+                "A refused renewal read clears results and does not report an empty history.");
+        }
+        finally { window.Close(); }
+    }
+
     private static void CheckOverview(ISystemLanguage language, CertificateDto target)
     {
         var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
@@ -249,6 +301,7 @@ internal static class CertificateEditorChecks
             DateTimeOffset.UtcNow, FingerprintSha256: "AB:CD:EF");
         CheckList(language, target);
         CheckOverview(language, target);
+        CheckRuns(language);
         vm.SelectedCertificate = target;
         vm.DeleteCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(stub.Calls == 0, "Deletion requires a confirmation surface.");
@@ -302,13 +355,15 @@ internal static class CertificateEditorChecks
 public class CertificateEditorClient : DispatchProxy
 {
     public TaskCompletionSource<CertificateOperationDto> Pending = new();
+    public Task<IReadOnlyList<CertificateRenewalRunDto>> Runs = Task.FromResult<IReadOnlyList<CertificateRenewalRunDto>>([]);
     public IReadOnlyList<CertificateDto> Rows = [];
     public Exception? ListFailure;
     public object? Request;
     public int Calls;
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        if (method!.Name == "ListAsync")
+        if (method!.Name == "ListRenewalRunsAsync") return Runs;
+        if (method.Name == "ListAsync")
             return ListFailure is null ? Task.FromResult(Rows) : Task.FromException<IReadOnlyList<CertificateDto>>(ListFailure);
         if (method.Name is not ("RequestAsync" or "CreateSelfSignedAsync" or "DeleteAsync" or "RevokeAsync")) throw new NotSupportedException(method.Name);
         Request = args![0];

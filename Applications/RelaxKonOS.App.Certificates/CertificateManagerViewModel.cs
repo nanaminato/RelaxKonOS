@@ -63,22 +63,59 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     public ObservableCollection<CertificateRenewalRunRow> RenewalRuns { get; } = [];
     [ObservableProperty] private CertificateStatusText _renewalRunsStatus;
     [ObservableProperty] private bool _isRenewalRunsLoading;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedRun))]
+    private CertificateRenewalRunRow? _selectedRun;
+    public bool HasSelectedRun => SelectedRun is not null;
+
     [RelayCommand]
-    private async Task RefreshRenewalRunsAsync()
+    private async Task RefreshRenewalRunsAsync(CancellationToken token)
     {
-        if (!HasReadPermission || IsRenewalRunsLoading) return;
+        if (IsRenewalRunsLoading) return;
+        if (!HasReadPermission)
+        {
+            ClearRuns("certificates.permission.read_required");
+            return;
+        }
         IsRenewalRunsLoading = true;
-        RenewalRunsStatus = Status("certificates.status.loading");
+        RenewalRunsStatus = Status("certificates.renewal.loading");
         try
         {
-            var runs = await _client.ListRenewalRunsAsync();
+            var runs = await _client.ListRenewalRunsAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (!HasReadPermission)
+            {
+                ClearRuns("certificates.permission.read_required");
+                return;
+            }
+            var selectedId = SelectedRun?.Run.RunId;
+            SelectedRun = null;
             RenewalRuns.Clear();
-            foreach (var run in runs) RenewalRuns.Add(new CertificateRenewalRunRow(run, _language));
+            foreach (var run in runs.OrderByDescending(run => run.StartedAt))
+                RenewalRuns.Add(new CertificateRenewalRunRow(run, _language));
+            SelectedRun = RenewalRuns.FirstOrDefault(row => row.Run.RunId == selectedId);
             RenewalRunsStatus = runs.Count == 0 ? Status("certificates.renewal.empty") : default;
         }
-        catch (Exception) { RenewalRunsStatus = Status("certificates.error.request_failed"); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { RenewalRunsStatus = default; }
+        catch (Exception exception) when (RenewalRuns.Count > 0 && CanRetainReadResults(exception))
+        {
+            RenewalRunsStatus = Status("certificates.status.stale");
+        }
+        catch (Exception) { ClearRuns("certificates.renewal.unavailable"); }
         finally { IsRenewalRunsLoading = false; }
     }
+
+    private void ClearRuns(string reason)
+    {
+        SelectedRun = null;
+        RenewalRuns.Clear();
+        RenewalRunsStatus = Status(reason);
+    }
+
+    private bool CanRetainReadResults(Exception exception) => HasReadPermission &&
+        exception is HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError }
+            or IOException or TaskCanceledException;
+
     public async Task<string> LoadRenewalHistoryAsync(Guid id)
     {
         var attempts = await _client.GetRenewalHistoryAsync(id);
@@ -201,9 +238,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
                 ? Status("certificates.status.empty")
                 : Status("certificates.status.ready", certificates.Count);
         }
-        catch (Exception exception) when (HasReadPermission && Certificates.Count > 0 &&
-            exception is HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError }
-                or IOException or TaskCanceledException)
+        catch (Exception exception) when (Certificates.Count > 0 && CanRetainReadResults(exception))
         {
             IsListStale = true;
             StatusText = Status("certificates.status.stale");

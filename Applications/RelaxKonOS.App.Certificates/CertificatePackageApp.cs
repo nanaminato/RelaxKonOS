@@ -94,6 +94,7 @@ public sealed class CertificatePackageApp : IExternalRemoteApplication
         if (existing is not null) window.Window.View.Content = workspace;
         model.ConfirmCertificateActionAsync = (caption, message, action) => window.ConfirmAsync(caption, message, action);
         workspace.AttachWindowHeader(window.Window);
+        window.Closed.Register(model.RefreshRenewalRunsCommand.Cancel);
         await model.StartAsync();
 
         string Text(string key) => CertificateLocalization.Resolve(context.SystemLanguage, key);
