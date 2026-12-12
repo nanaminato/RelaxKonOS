@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using RelaxKonOS.Client.ViewModels.Login;
 using System.ComponentModel;
@@ -16,6 +18,41 @@ public partial class LoginView : UserControl
     {
         InitializeComponent();
         DataContextChanged += LoginView_DataContextChanged;
+        SizeChanged += (_, args) => ArrangeForm(args.NewSize.Width < 540);
+        KeyDown += (_, args) =>
+        {
+            if (args.Key != Key.Escape || _viewModel?.ConnectCommand.CanBeCanceled != true) return;
+            _viewModel.ConnectCommand.Cancel();
+            args.Handled = true;
+        };
+    }
+
+    private bool? _compact;
+
+    private void ArrangeForm(bool compact)
+    {
+        if (_compact == compact) return;
+        _compact = compact;
+        Brand.Margin = compact ? new Thickness(16, 12, 16, 6) : new Thickness(28, 22, 28, 16);
+        Form.Margin = compact ? new Thickness(16, 8, 16, 12) : new Thickness(28, 12, 28, 18);
+        Footer.Padding = compact ? new Thickness(16, 10) : new Thickness(28, 14);
+        Feedback.MaxHeight = compact ? 68 : 92;
+        foreach (var row in new[] { ModeRow, LanguageRow, AddressRow, AccountRow, PasswordRow, BootstrapRow, DeviceRow })
+        {
+            row.RowDefinitions = new RowDefinitions(compact ? "Auto,Auto" : "Auto");
+            var label = row.Children[0];
+            Grid.SetColumnSpan(label, compact ? row.ColumnDefinitions.Count : 1);
+            label.Margin = compact ? new Thickness(0, 0, 0, 5) : new Thickness(0, 7, 12, 0);
+            foreach (var input in row.Children.Skip(1))
+            {
+                Grid.SetRow(input, compact ? 1 : 0);
+                if (row == BootstrapRow || row == DeviceRow)
+                {
+                    Grid.SetColumn(input, compact ? 0 : 1);
+                    Grid.SetColumnSpan(input, compact ? 2 : 1);
+                }
+            }
+        }
     }
 
     private void LoginView_DataContextChanged(object? sender, EventArgs e)
@@ -68,6 +105,8 @@ public partial class LoginView : UserControl
 
     private void LoginViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(LoginViewModel.ErrorMessage) or nameof(LoginViewModel.StatusMessage))
+            Feedback.Offset = default;
         if (e.PropertyName == nameof(LoginViewModel.NeedsHostKeyConfirmation) &&
             _viewModel is { NeedsHostKeyConfirmation: true })
             _ = ShowHostKeyDialogAsync(_viewModel);

@@ -1,4 +1,9 @@
+using System.Reflection;
 using Avalonia.Controls;
+using RelaxKonOS.Client.Services;
+using RelaxKonOS.Client.Services.Auth;
+using RelaxKonOS.Client.Services.ServerCenter;
+using RelaxKonOS.Client.ViewModels.Login;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -8,6 +13,7 @@ internal static class LoginReviewChecks
 {
     internal static void Run()
     {
+        VerifyLayout();
         var owner = new Window { Width = 600, Height = 480 };
         owner.Show();
         try
@@ -48,6 +54,61 @@ internal static class LoginReviewChecks
             }
         }
         finally { owner.Close(); }
+    }
+
+    private static void VerifyLayout()
+    {
+        var directory = Path.Combine(AppContext.BaseDirectory, "preview-qa", "login");
+        Directory.CreateDirectory(directory);
+        var store = new LocalLanguageStore();
+        typeof(LocalLanguageStore).GetField("_path", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(store, Path.Combine(directory, "language.json"));
+        var localization = new LoginLocalizationService(store);
+        using var http = new HttpClient(new NoSettingsNetwork());
+        var keys = new SshHostKeyTrustStore(directory);
+        var targets = new HostTargetStore(directory);
+        var vm = new LoginViewModel(DispatchProxy.Create<IAuthSession, SettingsWindowSession>(), localization,
+            new ServerEndpointResolver(http, new ServerCertificateTrust(directory)), new SshDesktopSession(null!, new ShellSettings(null!)),
+            targets, keys, new SshCredentialStore(directory),
+            new ServerCenterConnectionResolver(keys, targets, new SshNetServerCenterTransportFactory()),
+            new LoginTunnelStore(directory));
+        var view = new LoginView { DataContext = vm };
+        var window = new Window { Width = 680, Height = 740, Content = view };
+        window.Show();
+        try
+        {
+            foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                localization.SetLanguage(language);
+                foreach (var width in new[] { 320, 680 })
+                foreach (var ssh in new[] { false, true })
+                {
+                    window.Width = width;
+                    window.Height = width == 320 ? 540 : 740;
+                    vm.UseSshLogin = ssh;
+                    vm.Identifier = "preview";
+                    vm.ServerUrl = ssh ? "demo.example:22" : "https://demo.example:5000";
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    var input = view.FindControl<TextBox>("AccountInput")!;
+                    var target = ssh ? (Control)view.FindControl<ComboBox>("SshAddress")! : view.FindControl<TextBox>("ServerAddressInput")!;
+                    Check(input.Bounds.Width >= 245 && target.Bounds.Width >= 245 && target.IsEffectivelyVisible,
+                        $"{language} {width} SSH={ssh} address and account use available space.");
+                    using var frame = window.CaptureRenderedFrame();
+                    frame?.Save(Path.Combine(directory, $"{language}-{width}-{ssh}.png"));
+                }
+            }
+            window.Width = 320;
+            window.Height = 400;
+            vm.ErrorMessage = new string('X', 800);
+            vm.HasError = true;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var feedback = view.FindControl<ScrollViewer>("Feedback")!;
+            Check(feedback.Extent.Height > feedback.Viewport.Height && view.FindControl<Button>("ConnectButton")!.Bounds.Height >= 32,
+                "Long login errors scroll without displacing the connect action.");
+        }
+        finally { window.Close(); vm.CancelWindowOperations(); }
     }
 
     private static void Check(bool condition, string message)

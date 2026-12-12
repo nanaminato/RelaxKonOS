@@ -46,7 +46,10 @@ try
         "Selecting a tunnel login fills its remote URL in the actual address control.");
     Check(vm.Identifier == "server-user" && vm.TunnelUserName == "ssh-user" && vm.TunnelHost == "192.168.1.2" && vm.TunnelPort == "22",
         "Server and SSH accounts are filled independently.");
+    vm.IsPasswordVisible = true;
     picker.SelectedItem = directLogin;
+    Check(!vm.IsPasswordVisible && vm.ShowOptions && !vm.CanToggleCredentials,
+        "A passwordless profile stays editable and resets password visibility.");
     Dispatcher.UIThread.RunJobs();
     Check(!vm.UseLoginTunnel && address.Text == directLogin.DirectServerUrl && vm.Identifier == "direct-user",
         "Selecting a direct login restores its address and account.");
@@ -72,6 +75,12 @@ try
     vm.SavedProfiles.Add(remembered);
     picker.SelectedItem = remembered;
     Dispatcher.UIThread.RunJobs();
+    var editCredentials = view.FindControl<Button>("EditCredentials")!;
+    Check(editCredentials.IsVisible && !vm.ShowOptions && !vm.IsPasswordVisible, "A saved direct connection starts collapsed.");
+    vm.ToggleOptionsCommand.Execute(null);
+    vm.IsPasswordVisible = true;
+    vm.ToggleOptionsCommand.Execute(null);
+    Check(!vm.ShowOptions && !vm.IsPasswordVisible, "Collapsing credentials also masks the password.");
     address.Text = "https://FIRST.example:5000/";
     Dispatcher.UIThread.RunJobs();
     Check(vm.SelectedProfile == remembered && vm.Password == "saved-secret",

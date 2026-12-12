@@ -114,12 +114,12 @@ public partial class LoginViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
     [NotifyCanExecuteChangedFor(nameof(BootstrapWindowsOwnerDeviceCommand))]
     [NotifyCanExecuteChangedFor(nameof(ConnectOwnerDeviceCommand))]
-    [NotifyPropertyChangedFor(nameof(ConnectionSettingsDescription))]
-    [NotifyPropertyChangedFor(nameof(IdentityNotice))]
+    [NotifyPropertyChangedFor(nameof(CanToggleCredentials))]
     private bool _useSshLogin;
 
     partial void OnUseSshLoginChanged(bool value)
     {
+        IsPasswordVisible = false;
         OnPropertyChanged(nameof(TunnelOptionsVisible));
         OnPropertyChanged(nameof(OwnerDeviceAvailable));
         OnPropertyChanged(nameof(WindowsOwnerDeviceBootstrapAvailable));
@@ -161,6 +161,7 @@ public partial class LoginViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
+    [NotifyPropertyChangedFor(nameof(CanToggleCredentials))]
     private string _password = string.Empty;
 
     [ObservableProperty]
@@ -194,6 +195,7 @@ public partial class LoginViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(OwnerDeviceOptionsToggleText))]
     [NotifyPropertyChangedFor(nameof(StandardAuthenticationVisible))]
     [NotifyPropertyChangedFor(nameof(PasswordAuthenticationVisible))]
+    [NotifyPropertyChangedFor(nameof(CanToggleCredentials))]
     private bool _showOwnerDeviceOptions;
 
     [ObservableProperty]
@@ -204,6 +206,7 @@ public partial class LoginViewModel : ObservableObject
     private bool _rememberPassword = true;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggleCredentials))]
     private SavedLoginProfile? _selectedProfile;
 
     [ObservableProperty]
@@ -218,8 +221,6 @@ public partial class LoginViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(PasswordVisibilityText))]
     private bool _isPasswordVisible;
 
-    [ObservableProperty]
-    private bool _hasSavedPasswordProfiles;
 
     public IReadOnlyList<SystemLanguageOption> Languages => _localization.AvailableLanguages;
     public SystemLanguageOption? SelectedLanguage
@@ -232,7 +233,7 @@ public partial class LoginViewModel : ObservableObject
         }
     }
 
-    public string OptionsToggleText => T(ShowOptions ? "login.options.hide" : "login.options.show", ShowOptions ? "Hide options" : "Show options");
+    public string OptionsToggleText => T(ShowOptions ? "login.options.hide" : "login.options.show", ShowOptions ? "Collapse credentials" : "Edit credentials");
     public string PasswordVisibilityText => T(IsPasswordVisible ? "login.password.hide" : "login.password.show", IsPasswordVisible ? "Hide" : "Show");
     public string RemoteDesktopConnectionText => T("login.title", "RelaxKonOS");
     public string LoginModeLabel => T("login.mode", "Login method:");
@@ -247,14 +248,10 @@ public partial class LoginViewModel : ObservableObject
     public string IdentifierPlaceholder => T("login.username_placeholder", "For example: alice");
     public string PasswordPlaceholder => T("login.password_placeholder", "Enter password");
     public string RememberServerText => T("login.remember_server", "Remember this computer and username");
-    public string RememberPasswordText => T("login.remember_password", "Save password securely; selecting this computer next time will sign in automatically");
-    public string IdentityNotice => UseSshLogin
-        ? T("login.ssh_identity_notice", "Verify the SSH host key fingerprint before trusting a new host.")
-        : T("login.identity_notice", "You will be prompted to verify the identity of the remote computer.");
-    public string ConnectionSettingsText => T("login.connection_settings", "Connection settings");
-    public string ConnectionSettingsDescription => UseSshLogin
-        ? T("login.ssh_connection_description", "SSH opens a desktop with Terminal, Server Centre, SFTP files, Code Editor, and Image Viewer.")
-        : T("login.connection_settings_description", "RelaxKonOS will open the workspace using this computer's name and local display settings.");
+    public string RememberPasswordText => T("login.remember_password", "Save password for this connection");
+    public bool HasFeedback => HasError || !string.IsNullOrWhiteSpace(StatusMessage);
+    public bool CanToggleCredentials => StandardAuthenticationVisible && !UseSshLogin
+        && SelectedProfile?.HasPassword == true && !string.IsNullOrEmpty(Password);
     public string ConnectText => T("common.connect", "Connect");
     public bool OwnerDeviceAvailable => !UseSshLogin && !UseLoginTunnel;
     public bool StandardAuthenticationVisible => !ShowOwnerDeviceOptions;
@@ -287,8 +284,10 @@ public partial class LoginViewModel : ObservableObject
     public string ObservedFingerprintLabel => T("login.ssh_observed_fingerprint", "Fingerprint this handshake presented");
     public string CancelText => T("common.cancel", "Cancel");
 
+    [NotifyPropertyChangedFor(nameof(HasFeedback))]
     [ObservableProperty] private string _statusMessage = string.Empty;
     [ObservableProperty] private string _errorMessage = string.Empty;
+    [NotifyPropertyChangedFor(nameof(HasFeedback))]
     [ObservableProperty] private bool _hasError;
     [ObservableProperty] private bool _needsHostKeyConfirmation;
     [ObservableProperty] private string _hostKeyFingerprint = string.Empty;
@@ -361,7 +360,7 @@ public partial class LoginViewModel : ObservableObject
         StatusMessage = string.Empty;
     }
 
-    [RelayCommand(CanExecute = nameof(CanConnect))]
+    [RelayCommand(CanExecute = nameof(CanConnect), IncludeCancelCommand = true)]
     private async Task ConnectAsync(CancellationToken ct)
     {
         using var lifetime = LinkWindowCancellation(ct);
@@ -583,8 +582,7 @@ public partial class LoginViewModel : ObservableObject
                 foreach (var profile in profiles)
                     SavedProfiles.Add(profile);
             }
-            HasSavedPasswordProfiles = profiles.Any(profile => profile.HasPassword);
-            if (!UseSshLogin) ShowOptions = !HasSavedPasswordProfiles;
+            if (!UseSshLogin) ShowOptions = true;
 
             // The store is ordered by LastUsedAt, so the first entry is the last selected server.
             // Set it explicitly during startup, then populate fields without initiating a connection.
@@ -622,6 +620,7 @@ public partial class LoginViewModel : ObservableObject
     private void ApplySelectedProfile(SavedLoginProfile profile)
     {
         if (UseSshLogin) return;
+        IsPasswordVisible = false;
         UseLoginTunnel = profile.ServiceIdKind == ServerServiceIdKind.SshTunnelProfile;
         if (UseLoginTunnel)
         {
@@ -642,18 +641,21 @@ public partial class LoginViewModel : ObservableObject
 #endif
         RememberServer = true;
         RememberPassword = profile.HasPassword;
+        ShowOptions = !profile.HasPassword || UseLoginTunnel;
     }
 
     private async Task ApplySelectedSshHostAsync(SavedSshLoginProfile profile)
     {
+        IsPasswordVisible = false;
         Password = string.Empty;
         ServerUrl = profile.Address;
         Identifier = profile.UserName;
         RememberServer = true;
         var credential = await _sshCredentials.FindAsync(
             ServerCenterSshEndpoint.Create(profile.Host, profile.Port, profile.UserName));
-        if (!UseSshLogin || !ReferenceEquals(SelectedSshHost, profile) || !profile.MatchesAddress(ServerUrl)
+        if (!UseSshLogin || Password.Length != 0 || !ReferenceEquals(SelectedSshHost, profile) || !profile.MatchesAddress(ServerUrl)
             || !string.Equals(Identifier.Trim(), profile.UserName, StringComparison.Ordinal)) return;
+        IsPasswordVisible = false;
         Password = credential is { Kind: SshCredentialKind.Password } ? credential.Secret : string.Empty;
         RememberPassword = !string.IsNullOrEmpty(Password);
     }
@@ -682,7 +684,11 @@ public partial class LoginViewModel : ObservableObject
 
     [RelayCommand]
     private void ToggleOptions()
-        => ShowOptions = !ShowOptions;
+    {
+        if (!CanToggleCredentials) return;
+        IsPasswordVisible = false;
+        ShowOptions = !ShowOptions;
+    }
 
     [RelayCommand]
     private void ToggleOwnerDeviceOptions()

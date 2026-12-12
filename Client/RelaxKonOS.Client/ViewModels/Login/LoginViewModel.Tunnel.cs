@@ -46,7 +46,7 @@ public partial class LoginViewModel
     public string TunnelSecretText => T("login.tunnel.secret", "SSH password or private key");
     public string TunnelPassphraseText => T("login.tunnel.passphrase", "Private key passphrase (optional)");
     public string RememberSshText => T("login.tunnel.remember", "Save SSH credentials securely");
-    public string TunnelHintText => T("login.tunnel.hint", "Server address above is on the SSH host, e.g. http://127.0.0.1:5000. The local port is automatic. SSH and Server credentials are separate.");
+    public string TunnelHintText => T("login.tunnel.hint", "Enter the server address as seen from the SSH host, e.g. http://127.0.0.1:5000.");
     public string TestTunnelText => T("login.tunnel.test", "Test connection");
     public string TunnelVerifyHint => T("login.tunnel.verify_hint", "Verify this fingerprint with the host administrator. A previous fingerprint means the host key has changed.");
     private string TunnelError(Exception error) => error switch

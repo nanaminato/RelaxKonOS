@@ -779,8 +779,8 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-151 [LoginView](../../Client/RelaxKonOS.Client/Views/Login/LoginView.axaml) | ScrollViewer；TextBox；入口：RelaxLogin_Click、SshLogin_Click、TogglePasswordVisibilityCommand | 探测忙碌/取消、认证迟到响应已修复；继续窗口生命周期与完整视觉/业务验收 | 局部流程修复及受控回归通过，完整验收待完成 |
-| UI-152 [LoginWindow](../../Client/RelaxKonOS.Client/Views/Login/LoginWindow.axaml) | 展示/容器，随父入口联审 | 用户关闭取消、成功交接及语言订阅释放已修复；继续启动事件链/视觉验收 | 生命周期修复、实际控件 headless 回归通过，原生验收待完成 |
+| UI-151 [LoginView](../../Client/RelaxKonOS.Client/Views/Login/LoginView.axaml) | 窄窗上下排列、三语凭据编辑、取消并重试、长错误独立滚动 | 窄窗口、状态与目标一致性 | 320/680 两种登录方式三语渲染共 12 组，已保存与无密码记录切换、折叠遮罩、隧道回归通过，真实服务联测待验 |
+| UI-152 [LoginWindow](../../Client/RelaxKonOS.Client/Views/Login/LoginWindow.axaml) | 最小窗口边界、Esc 和按钮取消连接，关闭窗口与桌面交接区分 | 窄窗口、状态与目标一致性 | 实际 LoginWindow 受控请求取消重试、关闭与交接测试通过，系统原生启动待验 |
 | UI-153 [SshHostKeyDialog](../../Client/RelaxKonOS.Client/Views/Login/SshHostKeyDialog.axaml) | SSH 目标与算法、SSH/TLS 指纹对照，旧确认隔离，默认取消 | 窄窗口、状态与目标一致性 | 320 宽长指纹、Esc、窗口关闭、回车、空指纹与登录回归通过，未连接真实主机 |
 
 ### 宿主与服务

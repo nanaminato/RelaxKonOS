@@ -1,5 +1,8 @@
 using System.Reflection;
 using Avalonia.Threading;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.Auth;
@@ -38,6 +41,26 @@ internal static class LoginWindowLifetimeChecks
                 Dispatcher.UIThread.RunJobs();
                 var connecting = vm.ConnectCommand.ExecuteAsync(null);
                 check(vm.IsConnecting, "Actual login window has an active endpoint probe.");
+                Dispatcher.UIThread.RunJobs();
+                var view = (LoginView)window.Content!;
+                var cancel = view.FindControl<Button>("CancelConnection")!;
+                check(cancel.IsVisible && cancel.IsEnabled, "The active connection can be canceled from the footer.");
+                cancel.Focus();
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                PumpUntil(connecting);
+                connecting.GetAwaiter().GetResult();
+                Dispatcher.UIThread.RunJobs();
+                check(!vm.IsConnecting && !vm.HasError && !cancel.IsVisible && window.IsVisible &&
+                    vm.Identifier == "test" && vm.ConnectCommand.CanExecute(null), "Escape cancels only the connection and preserves retry input.");
+                connecting = vm.ConnectCommand.ExecuteAsync(null);
+                Dispatcher.UIThread.RunJobs();
+                cancel.Focus();
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                PumpUntil(connecting);
+                connecting.GetAwaiter().GetResult();
+                check(!vm.IsConnecting && !vm.HasError, "The cancel button stops the retry.");
+                connecting = vm.ConnectCommand.ExecuteAsync(null);
+                check(vm.IsConnecting, "A subsequent retry starts without reopening the window.");
                 window.Close();
                 PumpUntil(connecting);
                 connecting.GetAwaiter().GetResult();
