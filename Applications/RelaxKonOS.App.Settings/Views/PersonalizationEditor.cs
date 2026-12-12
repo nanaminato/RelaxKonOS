@@ -76,6 +76,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
                     while (_paletteChoices.Count > choices.Count) _paletteChoices.RemoveAt(_paletteChoices.Count - 1);
                     OnPropertyChanged(nameof(PaletteId));
                     OnPropertyChanged(nameof(SelectedPalette));
+                    OnPropertyChanged(nameof(PaletteName));
                 }
                 finally
                 {
@@ -87,11 +88,13 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
                 break;
             case nameof(ISettingsPersonalizationSource.SystemStyleId):
                 OnPropertyChanged(nameof(SelectedSystemStyleId));
+                OnPropertyChanged(nameof(StyleName));
                 OnPropertyChanged(nameof(SystemStyleProblem));
                 OnPropertyChanged(nameof(HasSystemStyleProblem));
                 OnPropertyChanged(nameof(IsUsingRecommendedStyle));
                 break;
             case nameof(ISettingsPersonalizationSource.SelectedShellId):
+                OnPropertyChanged(nameof(LayoutName));
                 ResetLayoutCommand.NotifyCanExecuteChanged();
                 OnPropertyChanged(nameof(IsUsingRecommendedStyle));
                 break;
@@ -159,6 +162,10 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
         .. (_source.Appearance.CustomPalettes ?? [])
             .Select(palette => new ThemePaletteChoice("custom:" + palette.Id, palette.Name, true)),
     ];
+
+    public string PaletteName => SelectedPalette?.Name ?? PaletteId;
+    public string LayoutName => ShellChoices.FirstOrDefault(x => x.Id == SelectedShellId)?.SelectionDisplayName ?? SelectedShellId;
+    public string StyleName => SystemStyleChoices.FirstOrDefault(x => x.Id == SelectedSystemStyleId)?.SelectionDisplayName ?? SelectedSystemStyleId;
 
     public ThemePaletteChoice? SelectedPalette
     {
@@ -387,6 +394,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
         if (_systemStyleChoices.SequenceEqual(next)) return;
         _systemStyleChoices = next;
         OnPropertyChanged(nameof(SystemStyleChoices));
+        OnPropertyChanged(nameof(StyleName));
         OnPropertyChanged(nameof(SystemStyleProblem));
         OnPropertyChanged(nameof(HasSystemStyleProblem));
         OnPropertyChanged(nameof(IsUsingRecommendedStyle));
@@ -440,6 +448,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
 
         _shellChoices = next;
         OnPropertyChanged(nameof(ShellChoices));
+        OnPropertyChanged(nameof(LayoutName));
         OnPropertyChanged(nameof(SelectedShellId));
         ResetLayoutCommand.NotifyCanExecuteChanged();
     }

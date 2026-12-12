@@ -351,6 +351,18 @@ internal static class SettingsWindowChecks
             model.OpenPageCommand.Execute("personalization/colors"); Pump();
             Click(window, view.Header.BackButton!);
             Check(model.SelectedPage?.Route == "personalization", "Top title-bar back arrow did not navigate.");
+            foreach (var section in new[] { "colors", "style", "layout", "background" })
+            {
+                var route = "personalization/" + section;
+                var row = view.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Tag, route));
+                Check(!string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetHelpText(row)),
+                    $"No current value for {route}.");
+                row.BringIntoView(); Pump();
+                Click(window, row); Pump();
+                Check(model.SelectedPage?.Route == route, $"Overview failed to open {route}.");
+                Click(window, view.Header.BackButton!); Pump();
+                Check(model.SelectedPage?.Route == "personalization", $"Back from {route} lost the overview.");
+            }
             window.Content = null;
             var canvas = new Canvas();
             window.Content = canvas; window.Width = 1100; window.Height = 800;

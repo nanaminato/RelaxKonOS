@@ -3,9 +3,12 @@ using Avalonia.Media;
 
 namespace RelaxKonOS.Settings.Contracts;
 
-public interface IPersonalizationOverview : INotifyPropertyChanged
+public interface IPersonalizationOverview : INotifyPropertyChanged, ICurrentWallpaper
 {
     Func<string, string> Labels { get; }
+    string PaletteName { get; }
+    string StyleName { get; }
+    string LayoutName { get; }
     ThemePalettePreview PalettePreview { get; }
 }
 

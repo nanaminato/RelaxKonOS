@@ -4,18 +4,22 @@ using Avalonia.Media;
 
 namespace RelaxKonOS.Settings.Contracts;
 
+public interface ICurrentWallpaper
+{
+    string WallpaperName { get; }
+    IBrush CurrentWallpaper { get; }
+}
+
 public interface IPersonalizationBackgroundPage
 {
     IPersonalizationBackground Editor { get; }
 }
 
-public interface IPersonalizationBackground : INotifyPropertyChanged
+public interface IPersonalizationBackground : INotifyPropertyChanged, ICurrentWallpaper
 {
     Func<string, string> Labels { get; }
     IReadOnlyList<WallpaperPreview> Wallpapers { get; }
     bool ChoosingImage { get; }
-    string WallpaperName { get; }
-    IBrush CurrentWallpaper { get; }
     int WallpaperIndex { get; set; }
     ICommand ChooseImageCommand { get; }
     ICommand ResetBackgroundCommand { get; }
