@@ -4,63 +4,99 @@
              xmlns:loc="clr-namespace:RelaxKonOS.App.Git.Views"
              x:Class="RelaxKonOS.App.Git.Views.GitConflictResolutionView"
              x:DataType="gitApp:GitClientViewModel" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,Auto,*" Margin="8" RowSpacing="8">
-        <StackPanel Spacing="4">
-            <TextBlock Text="{loc:Loc git.conflicts.title}" FontSize="16" FontWeight="SemiBold" />
-            <TextBlock Text="{Binding ConflictOperationLabel}" TextWrapping="Wrap" />
-            <TextBlock Text="{loc:Loc git.conflicts.guide}" TextWrapping="Wrap" FontSize="12" />
-        </StackPanel>
-        <WrapPanel Grid.Row="1">
-            <Button Content="{loc:Loc git.conflicts.continue}" Command="{Binding ContinueConflictCommand}" Margin="0,0,8,4" />
-            <Button Content="{loc:Loc git.conflicts.abort}" Command="{Binding AbortConflictCommand}" Margin="0,0,8,4" />
-            <Button Content="{loc:Loc git.refresh}" Command="{Binding RefreshCommand}" Margin="0,0,8,4" />
-        </WrapPanel>
-        <Grid Grid.Row="2" ColumnDefinitions="180,5,*">
-            <ListBox ItemsSource="{Binding ConflictPaths}" SelectedItem="{Binding SelectedConflictPath}" IsEnabled="{Binding !ConflictBusy}" />
-            <GridSplitter Grid.Column="1" ResizeDirection="Columns" HorizontalAlignment="Stretch" />
-            <Grid Grid.Column="2" RowDefinitions="Auto,*,Auto,Auto,Auto" RowSpacing="8" Margin="8,0,0,0">
-                <TextBlock Text="{Binding SelectedConflictPath}" TextTrimming="CharacterEllipsis" />
-                <Grid Grid.Row="1" ColumnDefinitions="*,5,*,5,*">
-                    <Grid RowDefinitions="Auto,*">
-                        <TextBlock Text="{loc:Loc git.conflicts.ours}" />
-                        <TextBox Grid.Row="1" Text="{Binding ConflictDetail.OursVersion}" IsReadOnly="True" AcceptsReturn="True" FontFamily="monospace" TextWrapping="NoWrap" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+    <ScrollViewer x:Name="Body" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="10" Margin="2,2,14,4">
+            <WrapPanel ItemSpacing="8" LineSpacing="6">
+                <TextBlock Text="{Binding ConflictOperationLabel}" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Content="{loc:Loc git.conflicts.continue}" Classes="primary" Command="{Binding ContinueConflictCommand}"
+                        IsVisible="{Binding !HasConflicts}" />
+                <Button Content="{loc:Loc git.conflicts.abort}" Command="{Binding AbortConflictCommand}"
+                        IsVisible="{Binding ConflictOperation, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                <Button Content="{loc:Loc git.refresh}" Command="{Binding RefreshCommand}" IsEnabled="{Binding CanSelectConflict}" />
+            </WrapPanel>
+            <StackPanel Spacing="8" IsVisible="{Binding !!ConflictPaths.Count}">
+                <ComboBox x:Name="Files" ItemsSource="{Binding ConflictPaths}" SelectedItem="{Binding SelectedConflictPath, Mode=TwoWay}"
+                          ToolTip.Tip="{Binding SelectedConflictPath}" AutomationProperties.Name="{loc:Loc git.conflicts.files}"
+                          HorizontalAlignment="Stretch" IsEnabled="{Binding CanSelectConflict}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding ReadingConflict}" />
+                <SelectableTextBlock Text="{Binding ConflictError}" IsVisible="{Binding ConflictError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                     TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" />
+                <StackPanel Spacing="8" IsVisible="{Binding ConflictDetail.CanEdit, FallbackValue=False}">
+                    <ComboBox x:Name="Version" SelectedIndex="1" HorizontalAlignment="Stretch"
+                              AutomationProperties.Name="{loc:Loc git.conflicts.version}">
+                        <ComboBoxItem Content="{loc:Loc git.conflicts.ours}" />
+                        <ComboBoxItem Content="{loc:Loc git.conflicts.result}" />
+                        <ComboBoxItem Content="{loc:Loc git.conflicts.theirs}" />
+                    </ComboBox>
+                    <Grid x:Name="Panes" ColumnDefinitions="*,5,*,5,*" Height="240">
+                        <Grid x:Name="OursPane" Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="4">
+                            <TextBlock x:Name="OursLabel" Text="{loc:Loc git.conflicts.ours}" />
+                            <TextBox x:Name="OursBox" Grid.Row="1" Text="{Binding ConflictDetail.OursVersion, Mode=OneWay}" IsReadOnly="True"
+                                     AutomationProperties.Name="{loc:Loc git.conflicts.ours}" AcceptsReturn="True"
+                                     FontFamily="monospace" TextWrapping="NoWrap" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                        </Grid>
+                        <GridSplitter x:Name="OursSplitter" Grid.Column="1" ResizeDirection="Columns" HorizontalAlignment="Stretch" />
+                        <Grid x:Name="ResultPane" Grid.Column="2" RowDefinitions="Auto,*" RowSpacing="4">
+                            <TextBlock x:Name="ResultLabel" Text="{loc:Loc git.conflicts.result}" />
+                            <TextBox x:Name="ResultBox" Grid.Row="1" Text="{Binding ConflictResult, Mode=TwoWay}" IsEnabled="{Binding CanEditConflict}" AcceptsTab="True"
+                                     AutomationProperties.Name="{loc:Loc git.conflicts.result}" AcceptsReturn="True"
+                                     FontFamily="monospace" TextWrapping="NoWrap" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                        </Grid>
+                        <GridSplitter x:Name="ResultSplitter" Grid.Column="3" ResizeDirection="Columns" HorizontalAlignment="Stretch" />
+                        <Grid x:Name="TheirsPane" Grid.Column="4" RowDefinitions="Auto,*" RowSpacing="4">
+                            <TextBlock x:Name="TheirsLabel" Text="{loc:Loc git.conflicts.theirs}" />
+                            <TextBox x:Name="TheirsBox" Grid.Row="1" Text="{Binding ConflictDetail.TheirsVersion, Mode=OneWay}" IsReadOnly="True"
+                                     AutomationProperties.Name="{loc:Loc git.conflicts.theirs}" AcceptsReturn="True"
+                                     FontFamily="monospace" TextWrapping="NoWrap" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                        </Grid>
                     </Grid>
-                    <GridSplitter Grid.Column="1" ResizeDirection="Columns" HorizontalAlignment="Stretch" />
-                    <Grid Grid.Column="2" RowDefinitions="Auto,*">
-                        <TextBlock Text="{loc:Loc git.conflicts.result}" />
-                        <TextBox Grid.Row="1" Text="{Binding ConflictResult, Mode=TwoWay}" IsEnabled="{Binding CanEditConflict}" AcceptsReturn="True" AcceptsTab="True" FontFamily="monospace" TextWrapping="NoWrap" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
-                    </Grid>
-                    <GridSplitter Grid.Column="3" ResizeDirection="Columns" HorizontalAlignment="Stretch" />
-                    <Grid Grid.Column="4" RowDefinitions="Auto,*">
-                        <TextBlock Text="{loc:Loc git.conflicts.theirs}" />
-                        <TextBox Grid.Row="1" Text="{Binding ConflictDetail.TheirsVersion}" IsReadOnly="True" AcceptsReturn="True" FontFamily="monospace" TextWrapping="NoWrap" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
-                    </Grid>
-                </Grid>
-                <StackPanel Grid.Row="2" Spacing="4">
-                    <WrapPanel>
-                        <ComboBox ItemsSource="{Binding ConflictBlocks}" SelectedItem="{Binding SelectedConflictBlock}" MinWidth="100" Margin="0,0,8,0">
-                            <ComboBox.ItemTemplate><DataTemplate x:DataType="gitApp:GitConflictBlock"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <Button Content="{loc:Loc git.conflicts.block_ours}" Command="{Binding ApplyConflictBlockCommand}" CommandParameter="ours" />
-                        <Button Content="{loc:Loc git.conflicts.block_theirs}" Command="{Binding ApplyConflictBlockCommand}" CommandParameter="theirs" />
-                        <Button Content="{loc:Loc git.conflicts.block_both}" Command="{Binding ApplyConflictBlockCommand}" CommandParameter="both" />
-                    </WrapPanel>
-                    <Grid ColumnDefinitions="*,*" MaxHeight="120">
-                        <TextBox Text="{Binding SelectedConflictBlock.Ours}" IsReadOnly="True" AcceptsReturn="True" Background="{DynamicResource SuccessMutedBrush}" FontFamily="monospace" />
-                        <TextBox Grid.Column="1" Text="{Binding SelectedConflictBlock.Theirs}" IsReadOnly="True" AcceptsReturn="True" Background="{DynamicResource AccentMutedBrush}" FontFamily="monospace" />
-                    </Grid>
+                    <StackPanel Spacing="6" IsVisible="{Binding !!ConflictBlocks.Count}">
+                        <WrapPanel ItemSpacing="6" LineSpacing="6" IsEnabled="{Binding CanEditConflict}">
+                            <ComboBox ItemsSource="{Binding ConflictBlocks}" SelectedItem="{Binding SelectedConflictBlock, Mode=TwoWay}"
+                                      MinWidth="90" AutomationProperties.Name="{loc:Loc git.conflicts.block}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="gitApp:GitConflictBlock">
+                                        <TextBlock Text="{Binding Label}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button Content="{loc:Loc git.conflicts.block_ours}" Command="{Binding ApplyConflictBlockCommand}" CommandParameter="ours" />
+                            <Button Content="{loc:Loc git.conflicts.block_theirs}" Command="{Binding ApplyConflictBlockCommand}" CommandParameter="theirs" />
+                            <Button Content="{loc:Loc git.conflicts.block_both}" Command="{Binding ApplyConflictBlockCommand}" CommandParameter="both" />
+                        </WrapPanel>
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="6" MaxHeight="110">
+                            <TextBox Text="{Binding SelectedConflictBlock.Ours, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
+                                     Background="{DynamicResource SuccessMutedBrush}" FontFamily="monospace" TextWrapping="Wrap" />
+                            <TextBox Grid.Column="1" Text="{Binding SelectedConflictBlock.Theirs, Mode=OneWay}" IsReadOnly="True"
+                                     AcceptsReturn="True" Background="{DynamicResource AccentMutedBrush}" FontFamily="monospace" TextWrapping="Wrap" />
+                        </Grid>
+                    </StackPanel>
+                    <TextBlock Text="{loc:Loc git.conflicts.markers}" IsVisible="{Binding HasConflictMarkers}" TextWrapping="Wrap" FontSize="12" />
                 </StackPanel>
-                <Expander Grid.Row="3" Header="{loc:Loc git.conflicts.base}">
-                    <TextBox Text="{Binding ConflictDetail.BaseVersion}" IsReadOnly="True" AcceptsReturn="True" FontFamily="monospace" MaxHeight="140" />
-                </Expander>
-                <WrapPanel Grid.Row="4">
-                    <Button Content="{loc:Loc git.conflicts.accept_ours}" Command="{Binding ResolveConflictCommand}" CommandParameter="ours" Margin="0,0,8,4" />
-                    <Button Content="{loc:Loc git.conflicts.accept_theirs}" Command="{Binding ResolveConflictCommand}" CommandParameter="theirs" Margin="0,0,8,4" />
-                    <Button Content="{loc:Loc git.conflicts.delete}" Command="{Binding ResolveConflictCommand}" CommandParameter="delete" Margin="0,0,8,4" />
-                    <Button Content="{loc:Loc git.conflicts.save}" Command="{Binding SaveConflictCommand}" Margin="0,0,8,4" />
-                    <Button Content="{loc:Loc git.conflicts.reload}" Command="{Binding ReloadConflictCommand}" Margin="0,0,8,4" />
+                <TextBlock Text="{loc:Loc git.conflicts.readonly}" TextWrapping="Wrap" IsVisible="{Binding !ConflictDetail.CanEdit, FallbackValue=False}" />
+                <WrapPanel ItemSpacing="8" LineSpacing="6">
+                    <Button x:Name="Save" Content="{loc:Loc git.conflicts.save}" Classes="primary" Command="{Binding SaveConflictCommand}"
+                            IsVisible="{Binding ConflictDetail.CanEdit, FallbackValue=False}" />
+                    <Button Content="{loc:Loc git.conflicts.reload}" Command="{Binding ReloadConflictCommand}" />
                 </WrapPanel>
-            </Grid>
-        </Grid>
-    </Grid>
+                <Expander Header="{loc:Loc git.conflicts.base}" IsVisible="{Binding ConflictDetail.BaseVersion, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <TextBox Text="{Binding ConflictDetail.BaseVersion, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" FontFamily="monospace" MaxHeight="140" />
+                </Expander>
+                <Expander Header="{loc:Loc git.conflicts.whole}" IsVisible="{Binding ConflictDetail, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <WrapPanel ItemSpacing="8" LineSpacing="6">
+                        <Button Content="{loc:Loc git.conflicts.accept_ours}" Command="{Binding ResolveConflictCommand}" CommandParameter="ours" />
+                        <Button Content="{loc:Loc git.conflicts.accept_theirs}" Command="{Binding ResolveConflictCommand}" CommandParameter="theirs" />
+                        <Button Content="{loc:Loc git.conflicts.delete}" Command="{Binding ResolveConflictCommand}" CommandParameter="delete" />
+                    </WrapPanel>
+                </Expander>
+                <TextBlock Text="{loc:Loc git.conflicts.guide}" IsVisible="{Binding IsRebaseConflict}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>

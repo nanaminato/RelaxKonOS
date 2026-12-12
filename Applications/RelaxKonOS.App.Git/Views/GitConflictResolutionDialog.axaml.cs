@@ -17,7 +17,8 @@ internal partial class GitConflictResolutionDialog : UserControl
         _dialog = dialog;
         InitializeComponent();
         DataContext = viewModel;
-        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        dialog.CanCancelAsync = () => Task.FromResult(!viewModel.ConflictBusy);
+        AttachedToVisualTree += (_, _) => _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         DetachedFromVisualTree += (_, _) => _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
     }
 
@@ -29,5 +30,5 @@ internal partial class GitConflictResolutionDialog : UserControl
             _dialog.Close(true);
     }
 
-    private void Close_Click(object? sender, RoutedEventArgs e) => _dialog.Close(false);
+    private void Close_Click(object? sender, RoutedEventArgs e) => _dialog.Cancel();
 }

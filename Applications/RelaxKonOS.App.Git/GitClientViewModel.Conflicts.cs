@@ -71,6 +71,7 @@ public sealed partial class GitClientViewModel
         SelectedRepository?.Id == _conflictDetailRepository && detail.Path == SelectedConflictPath && ConflictPaths.Contains(detail.Path);
     public bool CanContinueConflict => ConflictOperation is not null && ConflictPaths.Count == 0 && !ConflictBusy && !IsBusy;
     public bool CanAbortConflict => ConflictOperation is not null && !ConflictBusy && !IsBusy;
+    public bool IsRebaseConflict => ConflictOperation == "rebase";
     public string ConflictOperationLabel => ConflictOperation is null ? localize("git.conflicts.no_operation") :
         FormatLabel("git.conflicts.operation", ConflictOperation);
     private int _conflictLoad;
@@ -82,6 +83,7 @@ public sealed partial class GitClientViewModel
     partial void OnConflictOperationChanged(string? value)
     {
         OnPropertyChanged(nameof(ConflictOperationLabel));
+        OnPropertyChanged(nameof(IsRebaseConflict));
         UpdateConflictCommands();
     }
     private void UpdateConflictCommands()
@@ -197,7 +199,7 @@ public sealed partial class GitClientViewModel
         try
         {
             if (choice != "edited" && (ShowConfirmAsync is null ||
-                !await ShowConfirmAsync(FormatLabel("git.conflicts.confirm_replace", detail.Path)))) return;
+                !await ShowConfirmAsync(FormatLabel("git.conflicts.confirm_" + choice, detail.Path)))) return;
             if (!Current() || IsBusy || !await PrepareEditorAsync() || !Current() || IsBusy) return;
             IsBusy = true;
             try

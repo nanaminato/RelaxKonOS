@@ -608,8 +608,8 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 |---|---|---|---|
 | UI-054 [GitBranchesView](../../Applications/RelaxKonOS.App.Git/Views/GitBranchesView.axaml) | 创建、签出、删除本地分支 | 刷新保留选择，提交前复核仓库与分支，删除必须确认。覆盖已有本地分支需显式勾选，改名后重置。 | 已验三语 320 × 200 创建、改名、默认拒绝长确认信息，以及 320 宽工具栏、当前/远程/本地分支、切换仓库、分支提交变化中止、正常删除一次。真实仓库写入待验。 |
 | UI-055 [GitClientWorkspace](../../Applications/RelaxKonOS.App.Git/Views/GitClientWorkspace.axaml) | ContentControl；入口：RefreshCommand、NavigationButton_Click | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
-| UI-056 [GitConflictResolutionDialog](../../Applications/RelaxKonOS.App.Git/Views/GitConflictResolutionDialog.axaml) | 入口：Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
-| UI-057 [GitConflictResolutionView](../../Applications/RelaxKonOS.App.Git/Views/GitConflictResolutionView.axaml) | TextBox；入口：ContinueConflictCommand、AbortConflictCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验按仓库和路径保留草稿、过期响应丢弃、重载失败重试、标记检查、暂存失败及继续操作。界面与真实仓库待验。 |
+| UI-056 [GitConflictResolutionDialog](../../Applications/RelaxKonOS.App.Git/Views/GitConflictResolutionDialog.axaml) | 稍后处理、继续、中止 | 保留当前工作区草稿，确认和写入期间禁止关闭。 | 三语已验稍后处理、忙时关闭拦截、失败保留编辑与完成后状态。真实仓库待验。 |
+| UI-057 [GitConflictResolutionView](../../Applications/RelaxKonOS.App.Git/Views/GitConflictResolutionView.axaml) | TextBox；入口：ContinueConflictCommand、AbortConflictCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验按仓库和路径保留草稿、过期响应丢弃、重载失败重试、标记检查、暂存失败及继续操作。三语 320/1100 宽度、版本切换、二进制只读与保存可见性已验。真实仓库待验。 |
 | UI-058 [GitDiffDialog](../../Applications/RelaxKonOS.App.Git/Views/GitDiffDialog.axaml) | 入口：Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-059 [GitHistoryView](../../Applications/RelaxKonOS.App.Git/Views/GitHistoryView.axaml) | DataGrid；ScrollViewer；入口：RevertCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 结构初查完成，待流程深审与运行验收 |
 | UI-060 [Git 登录提示](../../Applications/RelaxKonOS.App.Git/GitPackageApp.cs) | 展示/容器，随父入口联审 | 认证入口、能力/权限区别；重登录返回原任务 | 结构初查完成，待流程深审与运行验收 |

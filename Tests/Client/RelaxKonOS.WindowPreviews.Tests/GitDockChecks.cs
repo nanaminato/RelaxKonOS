@@ -100,6 +100,81 @@ internal static class GitDockChecks
         finally { host.Close(); settings.Language = original; }
     }
 
+    private static async Task CheckConflictLayoutAsync(ShellSettings settings)
+    {
+        var original = settings.Language;
+        var host = new Window { Width = 1100, Height = 720 };
+        var dialogs = new GitClientDialogs(new BranchPresenter(host), LocalizedText.Get);
+        var folder = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "git-conflicts");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            host.Show();
+            foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                settings.Language = language;
+                var api = DispatchProxy.Create<IServerGit, DockGitClient>();
+                var fake = (DockGitClient)(object)api;
+                fake.ConflictState = new("rebase", ["src/" + new string('W', 130) + ".cs", "binary.bin"]);
+                fake.ReadConflict = path => Task.FromResult(path == "binary.bin"
+                    ? new GitConflictFileDto(path, "2", null, null, null, null, false)
+                    : new GitConflictFileDto(path, "1", "base", "var a = 1;", "var a = 2;",
+                        "<<<<<<< HEAD\nvar a = 1;\n=======\nvar a = 2;\n>>>>>>> topic\n", true));
+                var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = new("repo", "Repo", "/repo") };
+                await vm.RefreshCommand.ExecuteAsync(null);
+                var shown = dialogs.ShowConflictResolutionDialogAsync(null!, vm);
+                Dispatcher.UIThread.RunJobs();
+                var root = (UserControl)host.Content!;
+                var view = root.GetVisualDescendants().OfType<GitConflictResolutionView>().Single();
+                var version = view.FindControl<ComboBox>("Version")!;
+                var files = view.FindControl<ComboBox>("Files")!;
+                var editor = view.FindControl<TextBox>("ResultBox")!;
+                var later = root.FindControl<Button>("Later")!;
+                var scroll = view.FindControl<ScrollViewer>("Body")!;
+                foreach (var width in new[] { 1100, 320, 1100, 320 })
+                {
+                    host.Width = width;
+                    host.Height = width == 320 ? 430 : 720;
+                    Dispatcher.UIThread.RunJobs();
+                    Check(version.IsEffectivelyVisible == (width == 320) && editor.IsEffectivelyVisible &&
+                          editor.Bounds.Width > 230 && scroll.Extent.Width <= scroll.Viewport.Width + 1 &&
+                          later.TranslatePoint(default, root)!.Value.Y + later.Bounds.Height <= root.Bounds.Height + 1,
+                          "Conflict comparison adapts to the viewport and retains a reachable close action.");
+                    var save = view.FindControl<Button>("Save")!;
+                    if (width == 1100)
+                        Check(save.TranslatePoint(default, scroll)!.Value.Y + save.Bounds.Height <= scroll.Viewport.Height + 1,
+                            "Save fits above the fold in the wide conflict resolver.");
+                    using var image = new RenderTargetBitmap(new PixelSize(width, (int)host.Height));
+                    image.Render(host);
+                    image.Save(Path.Combine(folder, $"{language}-{width}.png"), new PngBitmapEncoderOptions());
+                }
+                editor.Text = "manual resolution";
+                foreach (var index in new[] { 0, 2, 1 })
+                {
+                    version.SelectedIndex = index;
+                    Dispatcher.UIThread.RunJobs();
+                    Check(editor.IsEffectivelyVisible == (index == 1) && vm.ConflictResult == "manual resolution",
+                          "Changing versions preserves the edited result.");
+                }
+                files.SelectedIndex = 1;
+                Dispatcher.UIThread.RunJobs();
+                Check(!editor.IsEffectivelyVisible && !view.FindControl<Button>("Save")!.IsEffectivelyVisible &&
+                    vm.ResolveConflictCommand.CanExecute("theirs"), "Binary files offer whole-file decisions only.");
+                files.SelectedIndex = 0;
+                Dispatcher.UIThread.RunJobs();
+                vm.ConflictBusy = true;
+                later.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(!later.IsEffectivelyEnabled && !shown.IsCompleted, "A pending resolution blocks dismissal.");
+                vm.ConflictBusy = false;
+                later.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await shown;
+                Check(vm.ConflictResult == "manual resolution", "Resolve later keeps the draft in the current workspace.");
+                host.Content = null;
+            }
+        }
+        finally { host.Close(); settings.Language = original; }
+    }
+
     private static async Task CheckConflictsAsync()
     {
         var api = DispatchProxy.Create<IServerGit, DockGitClient>();
@@ -140,7 +215,7 @@ internal static class GitDockChecks
         var confirm = new TaskCompletionSource<bool>();
         vm.ShowConfirmAsync = message =>
         {
-            Check(message.Contains("a", StringComparison.Ordinal), "Whole-file decisions identify their target.");
+            Check(message == LocalizedText.Format("git.conflicts.confirm_delete", "a"), "Whole-file decisions identify their target.");
             return confirm.Task;
         };
         var decision = vm.ResolveConflictCommand.ExecuteAsync("delete");
@@ -233,6 +308,7 @@ internal static class GitDockChecks
         var api = DispatchProxy.Create<IServerGit, DockGitClient>();
         var remote = (DockGitClient)(object)api;
         await CheckConflictsAsync();
+        await CheckConflictLayoutAsync(settings);
         await CheckBranchDialogsAsync(settings);
         await CheckBranchTargetsAsync();
         var files = DispatchProxy.Create<IExplorerClient, ProjectFiles>();
