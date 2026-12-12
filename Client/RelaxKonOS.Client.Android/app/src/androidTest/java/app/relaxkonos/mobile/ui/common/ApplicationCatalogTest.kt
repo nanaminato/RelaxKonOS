@@ -22,7 +22,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
-import app.relaxkonos.mobile.ui.nav.CatalogDestination
+import app.relaxkonos.mobile.ui.nav.rememberDesktopState
 import app.relaxkonos.mobile.ui.nav.MobileNavigator
 import app.relaxkonos.mobile.ui.nav.Routes
 import app.relaxkonos.mobile.ui.theme.ColorMode
@@ -145,7 +145,8 @@ class ApplicationCatalogTest {
         val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
         restoration.setContent {
             RelaxKonOSTheme(ColorMode.Light, false) {
-                CatalogDestination(navigator, login) {
+                val desktop = rememberDesktopState(login)
+                if (navigator.route == Routes.MANAGE) desktop.SaveableStateProvider("catalog-" + login) {
                     ApplicationCatalog((1..40).map { index ->
                         CatalogApplication("$index", "Tool $index", "Utility", DesktopIcons.navFiles) {
                             navigator.push(Routes.MANAGE_MONITOR)

@@ -101,16 +101,16 @@ fun MobileNavHost(
         }
     }
     Box(modifier.fillMaxSize()) {
-        CatalogDestination(navigator, session.sessionInstanceId) {
-            ManageScreen(onOpenRoute = { route ->
-                taskTarget = null
-                if (route == Routes.FILES) navigator.select(route) else navigator.push(route)
-            }, modifier = Modifier.fillMaxSize(), onOpenModule = { moduleId ->
-                navigator.openServerModule(ServerModuleNavigationTarget(session.serviceId, session.sessionInstanceId, moduleId))
-            })
-        }
+        val desktop = rememberDesktopState(session.sessionInstanceId)
         when (navigator.route) {
-            Routes.MANAGE -> Unit
+            Routes.MANAGE -> desktop.SaveableStateProvider("catalog-" + session.sessionInstanceId) {
+                ManageScreen(onOpenRoute = { route ->
+                    taskTarget = null
+                    if (route == Routes.FILES) navigator.select(route) else navigator.push(route)
+                }, modifier = Modifier.fillMaxSize(), onOpenModule = { moduleId ->
+                    navigator.openServerModule(ServerModuleNavigationTarget(session.serviceId, session.sessionInstanceId, moduleId))
+                })
+            }
             Routes.MANAGE_DEPLOYMENTS, Routes.MANAGE_DEPLOYMENT_DETAIL -> DeploymentsScreen(
                 layoutState = layoutState,
                 showDetail = navigator.route == Routes.MANAGE_DEPLOYMENT_DETAIL,
@@ -183,14 +183,16 @@ fun MobileNavHost(
             Routes.MORE_ABOUT,
             -> MoreDestination(navigator, layoutState, onSignOut, onSwitchLogin, clearTaskTarget = { taskTarget = null }, onOpenManagedProxy = { taskTarget = null; navigator.push(Routes.MANAGE_PROXY) })
 
-            else -> HomeScreen(
-                session = session,
-                onOpenHelp = { navigator.select(Routes.MORE); navigator.push(Routes.MORE_HELP) },
-                onOpenRoute = { taskTarget = null; if (it == Routes.FILES) navigator.select(it) else navigator.push(it) },
-                onSwitchLogin = { onSwitchLogin(null) },
-                onOpenModule = { moduleId -> navigator.openServerModule(ServerModuleNavigationTarget(session.serviceId, session.sessionInstanceId, moduleId)) },
-                modifier = Modifier.fillMaxSize(),
-            )
+            else -> desktop.SaveableStateProvider("home-" + session.sessionInstanceId) {
+                HomeScreen(
+                    session = session,
+                    onOpenHelp = { navigator.select(Routes.MORE); navigator.push(Routes.MORE_HELP) },
+                    onOpenRoute = { taskTarget = null; if (it == Routes.FILES) navigator.select(it) else navigator.push(it) },
+                    onSwitchLogin = { onSwitchLogin(null) },
+                    onOpenModule = { moduleId -> navigator.openServerModule(ServerModuleNavigationTarget(session.serviceId, session.sessionInstanceId, moduleId)) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
     dependencyPrompt?.let { prompt -> ComponentDependencyAlert(prompt, navigator, onResolved = { dependencyPrompt = null }) }
@@ -273,14 +275,10 @@ private fun FilesDestination(navigator: MobileNavigator, layoutState: LayoutStat
     }
 }
 
-/** Retain only catalog UI state, never the live module reader or a previous login's search. */
+/** Home and the catalog retain independent UI state. Changing login discards both. */
 @Composable
-internal fun CatalogDestination(navigator: MobileNavigator, sessionInstanceId: String, content: @Composable () -> Unit) {
-    key(sessionInstanceId) {
-        val state = rememberSaveableStateHolder()
-        if (navigator.route == Routes.MANAGE) state.SaveableStateProvider(sessionInstanceId, content)
-    }
-}
+internal fun rememberDesktopState(sessionInstanceId: String) =
+    key(sessionInstanceId) { rememberSaveableStateHolder() }
 
 @Composable
 internal fun MoreDestination(

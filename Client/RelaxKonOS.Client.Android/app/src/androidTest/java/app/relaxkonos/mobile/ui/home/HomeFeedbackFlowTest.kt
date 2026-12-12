@@ -18,6 +18,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.ui.common.mobileApplications
 import app.relaxkonos.mobile.ui.nav.Routes
+import app.relaxkonos.mobile.ui.nav.MobileNavigator
+import app.relaxkonos.mobile.ui.nav.rememberDesktopState
 import app.relaxkonos.mobile.ui.theme.RelaxKonOSTheme
 import app.relaxkonos.mobile.ui.theme.ColorMode
 import app.relaxkonos.mobile.R
@@ -55,7 +57,8 @@ class HomeFeedbackFlowTest {
         session.login(ServerConnectionIdentityRules.direct("https://home-review.invalid"), "review", "test".toCharArray()) {}
     }
     private var opened: String? = null
-    private fun show(fontScale: Float = 1.6f) {
+    private val navigator = MobileNavigator(Routes.HOME)
+    private fun show(fontScale: Float = 1.6f, heightDp: Int = 640) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -78,8 +81,16 @@ class HomeFeedbackFlowTest {
             val owner by session.state.collectAsStateWithLifecycle()
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-                Box(Modifier.safeDrawingPadding().requiredSize(360.dp, 640.dp)) {
-                    (owner as? SessionState.Active)?.let { HomeContent(model, it, {}, applications = mobileApplications(it.capabilities, it.privilegedOperations) { route -> opened = route }) }
+                Box(Modifier.safeDrawingPadding().requiredSize(360.dp, heightDp.dp)) {
+                    (owner as? SessionState.Active)?.let { active ->
+                        val desktop = rememberDesktopState(active.sessionInstanceId)
+                        if (navigator.route == Routes.HOME) desktop.SaveableStateProvider("home-" + active.sessionInstanceId) {
+                            HomeContent(model, active, {}, applications = mobileApplications(active.capabilities, active.privilegedOperations) { route ->
+                                opened = route
+                                navigator.push(route)
+                            })
+                        }
+                    }
                 }
             }
         } }
@@ -195,6 +206,35 @@ class HomeFeedbackFlowTest {
         rule.waitUntil(5_000) { reads == 2 && !model.loading }
         assertSample(0.0)
         rule.onNodeWithText(text(R.string.home_metrics_stale_without_time)).assertDoesNotExist()
+    }
+
+    @Test fun returningToHomeRestoresPositionAndRefreshesOnlyForCurrentLogin() {
+        show(2f, heightDp = 320)
+        rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
+        val header = rule.onNodeWithContentDescription(text(R.string.desktop_switch_server))
+        val tile = rule.onNodeWithText(text(R.string.docker_title))
+        tile.performScrollTo().assertIsDisplayed()
+        header.assertIsNotDisplayed()
+        val before = tile.fetchSemanticsNode().boundsInRoot.top
+        tile.performClick()
+        tile.assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(Routes.MANAGE_DOCKER, navigator.route)
+            sample = sample.copy(sequence = 2, cpu = sample.cpu.copy(totalPercent = 50.0))
+            assertEquals(true, navigator.pop())
+        }
+        rule.waitUntil(5_000) { reads == 2 && !model.loading }
+        tile.assertIsDisplayed()
+        assertEquals(before, tile.fetchSemanticsNode().boundsInRoot.top, 2f)
+        rule.onNodeWithText(percent(50.0)).assertExists()
+        rule.runOnIdle { navigator.select(Routes.MANAGE) }
+        tile.assertDoesNotExist()
+        rule.runOnIdle { navigator.select(Routes.HOME) }
+        tile.assertIsDisplayed()
+        header.assertIsNotDisplayed()
+        rule.runOnIdle { login() }
+        rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
+        header.assertIsDisplayed()
     }
 
     @Test fun desktopRendersRealMetricsAndOpensDocker() {
