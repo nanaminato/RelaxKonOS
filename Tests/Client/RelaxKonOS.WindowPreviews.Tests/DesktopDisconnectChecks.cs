@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using System.Reflection;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
@@ -62,8 +63,14 @@ static class DesktopDisconnectChecks
         window.Show();
         try
         {
+            var status = window.FindControl<TextBlock>("DisconnectStatus")!;
+            var overlay = window.FindControl<Border>("DisconnectingOverlay")!;
+            if (stallSave) window.FindControl<Button>("DisconnectButton")!.Focus();
             var disconnect = (Task)typeof(MainWindow).GetMethod("DisconnectAsync",
                 BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null)!;
+            if (stallSave && (!overlay.IsFocused || status.Text != provider.GetRequiredService<LocalizationService>()
+                    .Get("shell.connection.disconnecting.saving", "Saving desktop layout…")))
+                throw new Exception("Pending layout save must take focus and announce its current stage.");
             var deadline = DateTime.UtcNow.AddSeconds(8);
             while (!disconnect.IsCompleted && DateTime.UtcNow < deadline)
             {
@@ -72,6 +79,11 @@ static class DesktopDisconnectChecks
             }
             if (!disconnect.IsCompleted) throw new Exception("Desktop disconnect did not finish.");
             disconnect.GetAwaiter().GetResult();
+            if (ssh && overlay.IsVisible)
+                throw new Exception("SSH disconnect must skip the workspace save prompt.");
+            if (!ssh && status.Text != provider.GetRequiredService<LocalizationService>()
+                    .Get("shell.connection.disconnecting.signout", "Signing out…"))
+                throw new Exception("Sign-out still reports a pending layout save.");
             if (ssh && (!closed || sshSession.IsConnected || identity.LogoutCalls != 0))
                 throw new Exception("SSH desktop did not close independently of workspace persistence.");
             if (!ssh && (identity.LogoutCalls != 1 || client.SaveCalls != 1))

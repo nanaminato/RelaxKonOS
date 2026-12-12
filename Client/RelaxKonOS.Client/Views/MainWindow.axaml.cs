@@ -298,7 +298,6 @@ public partial class MainWindow : Window
 
         _isDisconnecting = true;
         ConnectionInfo.IsVisible = false;
-        ShowDisconnectingOverlay();
         var sshDesktop = App.Services.GetRequiredService<SshDesktopSession>();
         if (sshDesktop.IsConnected)
         {
@@ -313,6 +312,8 @@ public partial class MainWindow : Window
             return;
         }
 
+        DisconnectStatus.Text = _localization.Get("shell.connection.disconnecting.saving", "Saving desktop layout…");
+        ShowDisconnectingOverlay();
         try
         {
             using var saveTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -324,6 +325,7 @@ public partial class MainWindow : Window
             // still allow the user to end the session.
         }
 
+        DisconnectStatus.Text = _localization.Get("shell.connection.disconnecting.signout", "Signing out…");
         try
         {
             // The application-level session handler replaces this window with the login window
@@ -349,6 +351,7 @@ public partial class MainWindow : Window
             : TimeSpan.FromMilliseconds(120);
         DisconnectingOverlay.Opacity = 0;
         DisconnectingOverlay.IsVisible = true;
+        DisconnectingOverlay.Focus();
         Dispatcher.UIThread.Post(() =>
         {
             if (_isDisconnecting)
