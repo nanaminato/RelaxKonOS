@@ -38,10 +38,17 @@ public class DockerSubmissionStub : DispatchProxy
     public TaskCompletionSource<DockerStackOperationDto> Pending = new();
     public DockerStackDeployRequest? Request;
     public int Submissions;
+    public TaskCompletionSource<DockerOperationResult> RenameResult = new();
+    public List<(string Id, string Name)> Renames = [];
 
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        if (method!.Name == "PreviewStackAsync")
+        if (method!.Name == "UpdateContainerAsync")
+        {
+            Renames.Add(((string)args![0]!, ((DockerContainerUpdateRequest)args[1]!).Name));
+            return RenameResult.Task;
+        }
+        if (method.Name == "PreviewStackAsync")
         {
             var definition = (DockerStackDefinitionDto)args![0]!;
             return Task.FromResult(new DockerStackPreviewDto(definition.Name, new string('a', 64), [], [], []));

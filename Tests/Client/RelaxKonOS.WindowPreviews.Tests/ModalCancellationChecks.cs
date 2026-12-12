@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using RelaxKonOS.App.Docker;
+using RelaxKonOS.Client.Apps.Docker;
 using RelaxKonOS.App.Docker.Views;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Apps.Explorer;
@@ -103,6 +104,44 @@ internal static class ModalCancellationChecks
         }
         finally { settings.Language = originalLanguage; }
         Console.WriteLine("Docker inspection dialog checks passed.");
+        var client = DispatchProxy.Create<IRemoteDockerClient, DockerSubmissionStub>();
+        var stub = (DockerSubmissionStub)(object)client;
+        var renameModel = new DockerManagerViewModel(client, model.Labels)
+        {
+            IsDockerAvailable = true, ContainerName = "create-draft", SelectedContainer = model.SelectedContainer
+        };
+        var renameResult = DockerManagerDialogs.ShowEditContainerAsync(owner, renameModel);
+        var renameWindow = manager.Windows.Last();
+        var renameView = (UserControl)renameWindow.View.Content!;
+        var input = renameView.FindControl<TextBox>("NewName")!;
+        var rename = renameView.FindControl<Button>("Rename")!;
+        Check(input.Text == "one" && !rename.IsEnabled, "Unchanged name cannot be saved.");
+        input.Text = " ";
+        Dispatcher.UIThread.RunJobs();
+        Check(!rename.IsEnabled, "Blank container name cannot be saved.");
+        input.Text = " two ";
+        Dispatcher.UIThread.RunJobs();
+        manager.Close(renameWindow);
+        var discardRename = (ConfirmDialogViewModel)((Control)manager.Windows.Last().View.Content!).DataContext!;
+        discardRename.NoCommand.Execute(null);
+        SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return manager.Windows.Count == 2; }, 2000);
+        renameModel.SelectedContainer = new("2", "another", "image", "running", "ok");
+        rename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        rename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        manager.Close(renameWindow);
+        Check(!renameResult.IsCompleted && !input.IsEnabled && stub.Renames.SequenceEqual([("1", "two")]),
+            "Rename pins the original target, trims the name and blocks duplicate submission and close.");
+        stub.RenameResult.SetResult(new(false, "docker.test_refused"));
+        SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return rename.IsEnabled; }, 2000);
+        Check(!renameResult.IsCompleted && input.Text == " two " && rename.IsEnabled &&
+            renameView.FindControl<TextBlock>("Failure")!.IsVisible, "A refused rename keeps the input and permits retry.");
+        stub.RenameResult = new();
+        rename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        stub.RenameResult.SetResult(new(true, ""));
+        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return renameResult.IsCompleted; }, 2000)
+            && renameModel.ContainerName == "create-draft" && stub.Renames.Count == 2,
+            "Successful retry closes the dialog without changing the create draft.");
+        Console.WriteLine("Docker rename dialog checks passed.");
         var result = DockerManagerDialogs.ShowDeployStackAsync(owner, model);
         var draft = manager.Windows.Last();
         model.ComposeYaml = "services: {}";

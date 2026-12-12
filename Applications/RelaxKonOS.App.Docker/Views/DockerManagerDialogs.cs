@@ -10,7 +10,7 @@ public static class DockerManagerDialogs
         owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.container.create"), dialog => new DockerContainerDialogView(vm, dialog), new Size(720, 690));
 
     public static Task ShowEditContainerAsync(IExternalAppWindowHandle owner, DockerManagerViewModel vm) =>
-        owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.container.edit"), dialog => new DockerContainerEditDialogView(vm, dialog), new Size(520, 250));
+        owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.container.edit"), dialog => new DockerContainerEditDialogView(vm, dialog, owner), new Size(520, 250));
 
     public static Task ShowContainerDetailsAsync(IExternalAppWindowHandle owner, DockerManagerViewModel vm) =>
         owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.container.details"), dialog => new DockerContainerDetailsDialogView(vm, dialog), new Size(720, 620));

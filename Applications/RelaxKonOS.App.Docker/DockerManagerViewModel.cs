@@ -227,7 +227,6 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     private async Task EditContainerAsync()
     {
         if (SelectedContainer is null || ShowEditContainerAsync is null) return;
-        ContainerName = SelectedContainer.Names;
         await ShowEditContainerAsync();
     }
     [RelayCommand(CanExecute = nameof(CanDeleteContainer))]
@@ -332,16 +331,16 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     }
 
     /// <summary>Queues the non-destructive in-place container edit and reports whether its dialog can close.</summary>
-    public async Task<bool> TryUpdateContainerAsync()
+    internal async Task<bool> TryUpdateContainerAsync(DockerContainerDto container, string name)
     {
-        var container = SelectedContainer;
-        if (IsLoading || container is null || string.IsNullOrWhiteSpace(ContainerName)) return false;
-        var name = ContainerName.Trim();
-        if (name.Equals(container.Names, StringComparison.Ordinal)) return true;
-        return await RunOperationAsync(
+        name = name.Trim();
+        if (IsLoading || name.Length == 0 || name == container.Names || !await EnsureDockerAvailableAsync()) return false;
+        IsLoading = true;
+        BeginOperation(text.Format("docker.operation.update_container", container.Names));
+        return await CompleteOperationAsync(
             () => resources.UpdateContainerAsync(container.Id, new DockerContainerUpdateRequest(name)),
             result => result.Success ? text.Ref("docker.container.updated", name) : text.Ref("docker.container.update_failed", ProblemText(result.ProblemCode)),
-            operationName: text.Format("docker.operation.update_container", container.Names));
+            null, refreshOnFailure: false);
     }
 
     [RelayCommand] private Task ValidateStackAsync() => PreviewStackAsync();
@@ -670,11 +669,13 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         _ = CompleteOperationAsync(operation, status, onSuccess);
         return true;
     }
-    private async Task CompleteOperationAsync(Func<Task<DockerOperationResult>> operation, Func<DockerOperationResult, DockerLabel> status, Action? onSuccess)
+    private async Task<bool> CompleteOperationAsync(Func<Task<DockerOperationResult>> operation, Func<DockerOperationResult, DockerLabel> status, Action? onSuccess, bool refreshOnFailure = true)
     {
+        var succeeded = false;
         try
         {
             var result = await operation();
+            succeeded = result.Success;
             StatusText = status(result);
             AppendOperationLog(result.LogLines);
             CompleteOperation(StatusText);
@@ -689,7 +690,8 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             await ShowUnavailableForExceptionAsync();
         }
         finally { IsOperationRunning = false; IsLoading = false; }
-        await RefreshAsync();
+        if (succeeded || refreshOnFailure) await RefreshAsync();
+        return succeeded;
     }
     /// <summary>
     /// Watches a durable operation until it reaches a terminal state. The ledger, not this loop, is the

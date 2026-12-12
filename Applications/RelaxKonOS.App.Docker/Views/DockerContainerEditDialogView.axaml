@@ -4,16 +4,18 @@
              xmlns:dockerApp="clr-namespace:RelaxKonOS.App.Docker"
              x:Class="RelaxKonOS.App.Docker.Views.DockerContainerEditDialogView"
              x:DataType="dockerApp:DockerManagerViewModel" Classes="builtin-app">
-    <Grid Margin="20" RowDefinitions="*,Auto" RowSpacing="14">
-        <StackPanel Spacing="8">
-            <TextBlock Text="{loc:Loc docker.container.edit_hint}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-            <TextBlock Text="{loc:Loc docker.container.name}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,6,0,0" />
-            <TextBox Text="{Binding ContainerName, Mode=TwoWay}" />
-            <TextBlock Text="{Binding SelectedContainer.Image}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-        </StackPanel>
+    <Grid Margin="16" RowDefinitions="*,Auto" RowSpacing="12">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="6">
+                <TextBlock x:Name="Target" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <TextBlock Text="{loc:Loc docker.container.name}" />
+                <TextBox x:Name="NewName" AutomationProperties.Name="{loc:Loc docker.container.name}" />
+                <TextBlock x:Name="Failure" IsVisible="False" TextWrapping="Wrap" />
+            </StackPanel>
+        </ScrollViewer>
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Classes="primary" Content="{loc:Loc docker.container.save}" Click="Save_Click" HorizontalContentAlignment="Center" />
-            <Button Content="{loc:Loc common.cancel}" Click="Cancel_Click" HorizontalContentAlignment="Center" />
+            <Button x:Name="Rename" Classes="primary" Content="{loc:Loc docker.container.save}" Click="Save_Click" />
+            <Button x:Name="Cancel" Content="{loc:Loc common.cancel}" Click="Cancel_Click" />
         </StackPanel>
     </Grid>
 </UserControl>

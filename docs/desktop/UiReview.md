@@ -554,7 +554,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 |---|---|---|---|
 | UI-016 [DockerContainerDetailsDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerContainerDetailsDialogView.axaml) | 只读详情、复制全部、关闭 | 小于 520 时属性分行，复制前提示包含环境变量 | 已检查三语、320/720 布局、复制失败与关闭。系统剪贴板写入和远程读取待验收。 |
 | UI-017 [DockerContainerDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerContainerDialogView.axaml) | ScrollViewer；TextBox；入口：Cancel_Click、Create_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
-| UI-018 [DockerContainerEditDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerContainerEditDialogView.axaml) | TextBox；入口：Save_Click、Cancel_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-018 [DockerContainerEditDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerContainerEditDialogView.axaml) | 重命名、取消 | 固定原容器，独立草稿，成功后关闭 | 已验证空值与无变化禁用、取消保留、重复提交保护、拒绝与重试。远程执行待验收。 |
 | UI-019 [DockerContainersView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerContainersView.axaml) | DataGrid；TextBox；入口：RefreshCommand、CreateContainer_Click、StartContainerCommand | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 结构初查完成，待流程深审与运行验收 |
 | UI-020 [DockerErrorDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerErrorDialogView.axaml) | 入口：Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-021 [DockerImageMirrorsView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerImageMirrorsView.axaml) | TextBox；入口：DataContext.SelectCommand, ElementName=Root、DataContext.RemoveCommand, ElementName=Root、AddCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
