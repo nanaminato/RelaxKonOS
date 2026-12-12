@@ -13,6 +13,7 @@ using RelaxKonOS.Examples.VideoPlayer.ViewModels;
 using RelaxKonOS.Examples.VideoPlayer.Views;
 
 AppBuilder.Configure<Application>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
+Application.Current!.Styles.Add(new Avalonia.Themes.Fluent.FluentTheme());
 var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.wav");
 try
 {
@@ -90,6 +91,39 @@ try
         if (selected != null || home.OpenCommand.CanExecute(null)) throw new Exception("Old picker launched playback");
         Console.WriteLine("PASS late picker result ignored");
     }
+    var playbackConnection = new PlaybackConnection();
+    var nextFile = new ServerFilePickResult(AppCapabilityResult.Succeeded);
+    using (var picker = new VideoPlayerHomeViewModel(localizer, new PlaybackConnection(),
+        () => Task.FromResult(nextFile), () => Task.CompletedTask, file => selected = file))
+    await using (var player = new LibVlcPlaybackService())
+    {
+        var denied = new LocalMedia(path, Task.FromResult(new ExternalMediaLeaseResult(AppCapabilityResult.PermissionDenied, null)));
+        using var model = new VideoPlayerViewModel(denied, "/videos/old.mp4", player, localizer) { Picker = picker };
+        var view = new VideoPlayerView { DataContext = model };
+        var window = new Window { Width = 320, Height = 240, Content = view };
+        window.Show();
+        await model.OpenAsync(playbackConnection, default);
+        Dispatcher.UIThread.RunJobs();
+        if (!picker.NeedsPermission || !picker.ShowPickerFeedback) throw new Exception("Playback permission did not expose settings");
+        var open = view.FindControl<Button>("OpenAnotherVideo")!;
+        if (!open.IsEffectivelyVisible || !open.IsEffectivelyEnabled || open.Bounds.Width < 40 || open.Bounds.Right > 320)
+            throw new Exception("Missing narrow playback picker");
+        open.Focus();
+        window.KeyPress(Key.O, RawInputModifiers.Control, PhysicalKey.O, "o");
+        window.KeyRelease(Key.O, RawInputModifiers.Control, PhysicalKey.O, "o");
+        Dispatcher.UIThread.RunJobs();
+        if (selected != null || model.FileName != "old.mp4" || !picker.NeedsPermission)
+            throw new Exception("Cancelling the playback picker changed the selection");
+        nextFile = new(AppCapabilityResult.Succeeded, "/videos/next.mp4");
+        window.UpdateLayout();
+        var point = open.TranslatePoint(new Point(open.Bounds.Width / 2, open.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        if (selected != nextFile.Path) throw new Exception("Open another video did not use the new path");
+        window.Close();
+        Console.WriteLine("PASS narrow playback picker, permission recovery, Ctrl+O cancellation and replacement");
+    }
     var builder = WebApplication.CreateSlimBuilder();
     builder.Logging.ClearProviders();
     builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -109,12 +143,19 @@ try
         {
             var view = new VideoPlayerView();
             player.Attach(view.VideoSurface);
-            using var model = new VideoPlayerViewModel(source, path, player, localizer);
+            var connection = new PlaybackConnection();
+            using var picker = new VideoPlayerHomeViewModel(localizer, connection,
+                () => Task.FromResult(new ServerFilePickResult(AppCapabilityResult.Succeeded)),
+                () => Task.CompletedTask, _ => throw new Exception("Cancelled picker returned a path"));
+            using var model = new VideoPlayerViewModel(source, path, player, localizer) { Picker = picker };
             view.DataContext = model;
             if (model.TogglePlayPauseCommand.CanExecute(null)) throw new Exception("Enabled before opening");
-            var connection = new PlaybackConnection();
             await model.OpenAsync(connection, default);
             Expect("Playing", "Pause");
+            await picker.OpenCommand.ExecuteAsync(null);
+            if (source.Releases != 0 || !model.CanControlPlayback || model.StatusText != "Playing" || picker.ShowPickerFeedback)
+                throw new Exception("Cancelling selection interrupted playback");
+            Console.WriteLine("PASS cancellation preserves the playing lease");
             model.TogglePlayPauseCommand.Execute(null);
             Expect("Paused", "Play");
             var slider = view.FindControl<Slider>("Timeline")!;
@@ -237,8 +278,8 @@ sealed class PlaybackConnection : IExternalServerConnection
     public IReadOnlyList<string> Capabilities => [];
     public IDisposable ObserveInvalidation(Action invalidated)
     {
-        _expired = invalidated;
-        return new Observation(() => _expired = null);
+        _expired += invalidated;
+        return new Observation(() => _expired -= invalidated);
     }
     public void Expire()
     {

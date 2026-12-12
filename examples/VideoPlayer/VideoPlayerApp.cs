@@ -53,33 +53,42 @@ public sealed class VideoPlayerApp : IExternalRemoteApplication, IExternalFileOp
             if (permission != AppPermissionStatus.Granted) return new(AppCapabilityResult.PermissionDenied);
             window.Closed.ThrowIfCancellationRequested();
             if (!context.ServerConnection.IsCurrent) return new(AppCapabilityResult.Unavailable);
-            if (!string.IsNullOrWhiteSpace(path)) return new(AppCapabilityResult.Succeeded, path);
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                var initial = path;
+                path = null;
+                return new(AppCapabilityResult.Succeeded, initial);
+            }
             return await context.ServerFiles.PickAsync(window, new ServerFilePickerOptions(
                 localizer.Get("command.open", "Open video"), ServerFilePickerMode.OpenFile,
                 [new ServerFilePickerFilter(localizer.Get("home.filter", "Videos"),
                     Manifest.SupportedFileExtensions!.Select(extension => "*" + extension).ToArray())]));
         }
 
+        VideoPlayerWindowLifetime? current = null;
         VideoPlayerHomeViewModel home = null!;
-        CancellationTokenRegistration homeLifetime = default;
+        home = new VideoPlayerHomeViewModel(localizer, context.ServerConnection, PickAsync,
+            context.Permissions.OpenSettingsAsync, Play);
+
         void Play(string file)
         {
             if (window.Closed.IsCancellationRequested) return;
             var playback = new LibVlcPlaybackService();
-            var model = new VideoPlayerViewModel(context.Media, file, playback, localizer);
+            var model = new VideoPlayerViewModel(context.Media, file, playback, localizer) { Picker = home };
             var view = new VideoPlayerView { DataContext = model };
             playback.Attach(view.VideoSurface);
+            current?.Dispose();
+            current = new VideoPlayerWindowLifetime(window, playback, model);
             host.Content = view;
-            homeLifetime.Dispose();
-            home.Dispose();
-            window.Closed.Register(model.Dispose);
-            _ = new VideoPlayerWindowLifetime(window, playback);
             _ = model.OpenAsync(context.ServerConnection, window.Closed);
         }
 
-        home = new VideoPlayerHomeViewModel(localizer, context.ServerConnection, PickAsync, context.Permissions.OpenSettingsAsync, Play);
         host.Content = new VideoPlayerHomeView { DataContext = home };
-        homeLifetime = window.Closed.Register(home.Dispose);
+        window.Closed.Register(() =>
+        {
+            current?.Dispose();
+            home.Dispose();
+        });
         return string.IsNullOrWhiteSpace(path) ? Task.CompletedTask : home.OpenCommand.ExecuteAsync(null);
     }
 

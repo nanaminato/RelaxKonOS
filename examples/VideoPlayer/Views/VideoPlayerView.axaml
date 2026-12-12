@@ -3,12 +3,24 @@
              xmlns:vlc="clr-namespace:LibVLCSharp.Avalonia;assembly=LibVLCSharp.Avalonia"
              x:Class="RelaxKonOS.Examples.VideoPlayer.Views.VideoPlayerView"
              Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Ctrl+O" Command="{Binding Picker.OpenCommand}" />
+  </UserControl.KeyBindings>
   <Grid RowDefinitions="Auto,*,Auto">
     <Border Background="{DynamicResource SurfaceBrush}" Padding="14,10">
-      <StackPanel Spacing="2">
-        <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FileName}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-        <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-      </StackPanel>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="4">
+        <StackPanel Spacing="2" VerticalAlignment="Center">
+          <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FileName}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+        </StackPanel>
+        <Button Grid.Column="1" x:Name="OpenAnotherVideo" Content="{Binding Picker.OpenText}"
+                Command="{Binding Picker.OpenCommand}" VerticalAlignment="Center" />
+        <StackPanel Grid.Row="1" Grid.ColumnSpan="2" DataContext="{Binding Picker}" Spacing="4"
+                    IsVisible="{Binding ShowPickerFeedback}">
+          <TextBlock Text="{Binding HintText}" TextWrapping="Wrap" />
+          <Button Content="{Binding SettingsText}" Command="{Binding SettingsCommand}" IsVisible="{Binding NeedsPermission}" />
+        </StackPanel>
+      </Grid>
     </Border>
     <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}">
       <vlc:VideoView x:Name="PlayerSurface" />

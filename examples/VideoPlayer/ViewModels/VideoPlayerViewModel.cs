@@ -10,6 +10,7 @@ namespace RelaxKonOS.Examples.VideoPlayer.ViewModels;
 /// <summary>Coordinates the permission-gated media lease and playback service for one file.</summary>
 public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
 {
+    public VideoPlayerHomeViewModel? Picker { get; init; }
     private readonly IExternalMediaService _media;
     private string _path;
     private IDisposable? _observation;
@@ -104,6 +105,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             }
             if (result.Status == AppCapabilityResult.PermissionDenied)
             {
+                Picker?.ReportPermissionDenied();
                 SetStatus(PlaybackStatus.PermissionDenied);
                 return;
             }
@@ -210,6 +212,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         {
             PlaybackStatus.Preparing => _localizer.Get("status.preparing", "Preparing video…"),
             PlaybackStatus.CreatingLease => _localizer.Get("status.creating_lease", "Creating a protected playback connection…"),
+            PlaybackStatus.PermissionDenied when Picker != null => string.Empty,
             PlaybackStatus.PermissionDenied => _localizer.Get("status.permission_denied", "Permission to read server files is not granted. Grant it in Settings > Applications > Video Player."),
             PlaybackStatus.Unavailable when string.IsNullOrWhiteSpace(_statusDetail) => _localizer.Get("status.unavailable", "The video is currently unavailable."),
             PlaybackStatus.Unavailable => _localizer.Format("status.unavailable_detail", "The video is currently unavailable: {0}", _statusDetail),

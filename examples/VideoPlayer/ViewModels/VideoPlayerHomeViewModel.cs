@@ -31,6 +31,7 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
 
     public string OpenText => _localizer.Get("command.open", "Open video");
     public string SettingsText => _localizer.Get("command.permissions", "App permissions");
+    public bool ShowPickerFeedback => Available && (_failed || NeedsPermission);
     public string HintText => !_connection.IsCurrent ? _localizer.Get("status.expired", "Connection changed. Reopen the video.")
         : _failed ? _localizer.Get("home.failed", "Could not open the video. Try again.")
         : NeedsPermission ? _localizer.Get("home.denied", "Allow access to server files.")
@@ -46,6 +47,7 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
         {
             var result = await _pick();
             if (!Available) return;
+            if (result.Status == AppCapabilityResult.Succeeded && string.IsNullOrWhiteSpace(result.Path)) return;
             NeedsPermission = result.Status == AppCapabilityResult.PermissionDenied;
             _failed = !NeedsPermission && result.Status != AppCapabilityResult.Succeeded;
             if (result.Status == AppCapabilityResult.Succeeded && !string.IsNullOrWhiteSpace(result.Path))
@@ -53,7 +55,21 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
         }
         catch (OperationCanceledException) { }
         catch { _failed = true; }
-        if (!_disposed) OnPropertyChanged(nameof(HintText));
+        if (!_disposed) RefreshFeedback();
+    }
+
+    private void RefreshFeedback()
+    {
+        OnPropertyChanged(nameof(HintText));
+        OnPropertyChanged(nameof(ShowPickerFeedback));
+    }
+
+    internal void ReportPermissionDenied()
+    {
+        if (!Available) return;
+        NeedsPermission = true;
+        _failed = false;
+        RefreshFeedback();
     }
 
     [RelayCommand]
@@ -62,7 +78,7 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
         if (!Available || !NeedsPermission) return;
         try { await _settings(); }
         catch (OperationCanceledException) { }
-        catch { _failed = true; OnPropertyChanged(nameof(HintText)); }
+        catch { _failed = true; RefreshFeedback(); }
     }
 
     private void OnExpired()
@@ -71,7 +87,7 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
         if (_disposed) return;
         NeedsPermission = false;
         OpenCommand.NotifyCanExecuteChanged();
-        OnPropertyChanged(nameof(HintText));
+        RefreshFeedback();
     }
 
     public void Dispose()
