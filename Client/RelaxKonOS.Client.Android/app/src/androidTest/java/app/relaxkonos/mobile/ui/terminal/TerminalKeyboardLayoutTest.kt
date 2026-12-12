@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
@@ -302,6 +303,39 @@ class TerminalKeyboardLayoutTest {
         }
         rule.onNodeWithText("draft").assertIsDisplayed()
         rule.runOnIdle { assertEquals(0, writes.get()) }
+    }
+
+    @Test fun compactMenuFindWorksWithKeyboardAndCollapsedInput() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val keyboard = mutableStateOf(280.dp)
+        val collapsed = mutableStateOf(false)
+        val writes = AtomicInteger()
+        val p = TerminalPresentation().apply { bindOwner(owner) }
+        rule.setContent {
+            MaterialTheme {
+                Box(Modifier.size(360.dp, 640.dp)) {
+                    ServerTerminalContent(owner, state, {}, {}, { writes.incrementAndGet(); true }, { _, _ -> }, {}, {},
+                        imeInsets = WindowInsets(bottom = keyboard.value), inputCollapsed = collapsed.value, presentation = p)
+                }
+            }
+        }
+        rule.runOnIdle { p.edit("draft") }
+        fun findAndClose() {
+            val find = rule.onNodeWithText(context.getString(R.string.terminal_search))
+            find.assertDoesNotExist()
+            rule.onNodeWithContentDescription(context.getString(R.string.terminal_session_actions)).performClick()
+            find.performClick()
+            rule.onNode(hasSetTextAction()).assertIsFocused().performTextInput("missing")
+            rule.onNodeWithText(context.getString(R.string.terminal_no_matches)).assertIsDisplayed()
+            rule.onNodeWithContentDescription(context.getString(R.string.terminal_next_match)).assertIsNotEnabled()
+            rule.onNodeWithContentDescription(context.getString(R.string.common_close)).performClick()
+        }
+        findAndClose()
+        rule.onNodeWithText("draft").assertIsDisplayed()
+        rule.runOnIdle { keyboard.value = 0.dp; collapsed.value = true }
+        findAndClose()
+        rule.onNodeWithTag("terminal-input-collapsed").assertIsDisplayed()
+        rule.runOnIdle { assertEquals("draft", p.input); assertEquals(0, writes.get()) }
     }
 
     @Test fun ansiAndWideOutputUsesRenderedTextAndSearchWithoutSendingInput() {

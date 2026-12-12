@@ -73,6 +73,8 @@
     <string name="terminal_search">查找</string>
     <string name="terminal_previous_match">上一个匹配项</string>
     <string name="terminal_next_match">下一个匹配项</string>
+    <string name="terminal_search_pending">正在查找…</string>
+    <string name="terminal_no_matches">无匹配项</string>
     <string name="terminal_search_count">查找 · %1$d / %2$d</string>
     <string name="terminal_send">发送</string>
     <string name="terminal_server_title">Server 终端</string>

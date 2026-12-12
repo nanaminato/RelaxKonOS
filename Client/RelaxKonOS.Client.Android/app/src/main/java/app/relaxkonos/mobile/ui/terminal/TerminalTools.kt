@@ -79,7 +79,14 @@ internal fun terminalHardwarePayload(event: KeyEvent, applicationCursor: Boolean
 }
 
 @Composable
-internal fun TerminalSearch(p: TerminalPresentation, count: Int) {
+internal fun TerminalSearch(p: TerminalPresentation, matchCount: Int?) {
+    val count = matchCount ?: 0
+    val label = when {
+        p.search.isEmpty() -> stringResource(R.string.terminal_search)
+        matchCount == null -> stringResource(R.string.terminal_search_pending)
+        count == 0 -> stringResource(R.string.terminal_no_matches)
+        else -> stringResource(R.string.terminal_search_count, (p.searchIndex + 1).coerceAtMost(count), count)
+    }
     val focus = remember { FocusRequester() }
     fun move(step: Int) {
         if (count > 0) p.searchIndex = (p.searchIndex + step + count) % count
@@ -99,7 +106,7 @@ internal fun TerminalSearch(p: TerminalPresentation, count: Int) {
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { move(1) }),
-            label = { Text(stringResource(R.string.terminal_search_count, (p.searchIndex + 1).coerceAtMost(count), count), maxLines = 1) })
+            label = { Text(label, maxLines = 1) })
         IconButton(onClick = { move(-1) }, enabled = count > 1, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.terminal_previous_match))
         }

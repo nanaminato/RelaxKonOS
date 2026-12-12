@@ -173,7 +173,7 @@ internal fun ServerTerminalContent(
     val clipboard = LocalClipboard.current
     val clipboardContext = LocalContext.current
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    var xtermCount by remember(state.sessionId, terminalType, presentation.search) { mutableStateOf(0) }
+    var xtermCount by remember(state.sessionId, terminalType, presentation.search) { mutableStateOf<Int?>(null) }
     val searchText = if (terminalType == TerminalType.Xterm || waiting || !outputReady) "" else state.frame.text
     val matches = remember(searchText, presentation.search) { TerminalInputPolicy.matches(searchText, presentation.search) }
     fun cellSpan(cell: TerminalCellStyle): SpanStyle {
@@ -248,7 +248,9 @@ internal fun ServerTerminalContent(
     LaunchedEffect(state.sessionId, inputGeneration) { presentation.bindSession(state.sessionId, inputGeneration) }
     LaunchedEffect(state.sessionId) { outputHorizontal.scrollTo(0) }
     val matchCount = if (terminalType == TerminalType.Xterm) xtermCount else matches.size
-    LaunchedEffect(matchCount) { presentation.searchIndex = presentation.searchIndex.coerceIn(0, (matchCount - 1).coerceAtLeast(0)) }
+    LaunchedEffect(matchCount) {
+        if (matchCount != null) presentation.searchIndex = presentation.searchIndex.coerceIn(0, (matchCount - 1).coerceAtLeast(0))
+    }
     LaunchedEffect(presentation.searchIndex, presentation.search, textLayout) {
         val match = matches.getOrNull(presentation.searchIndex)
         val layout = textLayout
@@ -304,7 +306,7 @@ internal fun ServerTerminalContent(
     BackHandler(enabled = chrome == TerminalChrome.Immersive) { onChromeChange(TerminalChrome.Compact) }
 
     /** The overflow carries what the full header draws as buttons, so the phone default can stay at 48dp. */
-    val actions: @Composable (TerminalChrome, Boolean) -> Unit = { mode, wide ->
+    val actions: @Composable (TerminalChrome, Boolean, Boolean) -> Unit = { mode, wide, compact ->
         Box {
             IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Default.MoreVert, contentDescription = sessionActionsLabel, modifier = Modifier.size(24.dp))
@@ -317,6 +319,9 @@ internal fun ServerTerminalContent(
                     text = { Text(stringResource(R.string.terminal_new)) },
                     onClick = { menuOpen = false; onAttach(null) },
                     enabled = state.connected && !state.busy)
+                if ((compact || inputCollapsed) && !presentation.searchOpen) DropdownMenuItem(
+                    text = { Text(stringResource(R.string.terminal_search)) },
+                    onClick = { menuOpen = false; presentation.searchOpen = true })
                 state.sessions.forEach { session ->
                     val stamp = terminalSessionLabel(session.createdAt, sessionNames[session.sessionId].orEmpty(), System.currentTimeMillis())
                     DropdownMenuItem(text = { Text(stamp) }, enabled = state.connected && !state.busy, onClick = {
@@ -348,7 +353,7 @@ internal fun ServerTerminalContent(
                 if (mode != TerminalChrome.Immersive && !wide) DropdownMenuItem(
                     text = { Text(immersiveChromeLabel) },
                     onClick = { menuOpen = false; onChromeChange(TerminalChrome.Immersive) })
-                DropdownMenuItem(text = { Text(inputToggleLabel) },
+                if (!presentation.searchOpen) DropdownMenuItem(text = { Text(inputToggleLabel) },
                     onClick = { menuOpen = false; onInputCollapsedChange(!inputCollapsed) })
             }
         }
@@ -395,7 +400,7 @@ internal fun ServerTerminalContent(
                     onExpand = { onChromeChange(TerminalChrome.Full) },
                     onRetry = if (!state.connected && !state.connecting) onConnect else null,
                     retryLabel = stringResource(R.string.terminal_reconnect),
-                    actions = { actions(TerminalChrome.Compact, wide) },
+                    actions = { actions(TerminalChrome.Compact, wide, compact) },
                 )
                 if (!inputCollapsed && !compact && !presentation.searchOpen) TerminalOutputToolbar(presentation, state, ::copyOutput, ::reviewClipboard, onClearOutput)
                 state.exitCode?.let { Text(stringResource(R.string.terminal_exit_code, it), style = MaterialTheme.typography.bodySmall) }
@@ -442,7 +447,7 @@ internal fun ServerTerminalContent(
                 IconButton(onClick = { onChromeChange(TerminalChrome.Compact) }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.KeyboardArrowUp, contentDescription = collapseChromeLabel, modifier = Modifier.size(24.dp))
                 }
-                actions(TerminalChrome.Full, wide)
+                actions(TerminalChrome.Full, wide, compact)
             }
             if (!wide && state.sessions.isNotEmpty()) {
                 // One scrolling row rather than a growing column. `Product.Design.md` gives a phone
