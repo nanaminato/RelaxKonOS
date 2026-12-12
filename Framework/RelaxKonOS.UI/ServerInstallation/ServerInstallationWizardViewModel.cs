@@ -174,7 +174,25 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
     public string CacheRootLabel => Text("server_center.wizard.cache_root", "Cache directory (User Mode)");
     public string DockerAccessLabel => Text("server_center.wizard.docker_access", "Authorize server access to Docker (Linux System)");
     public string AllowUnsupportedLabel => Text("server_center.wizard.allow_unsupported", "Allow a Linux system outside the supported matrix");
-    public string OptionsInvalidLabel => Text("server_center.wizard.options_invalid", "Check the port, HTTPS URL and SHA-256.");
+    internal enum Field { Bundle, Url, Digest, Port, Certificate, PrivateKey }
+    internal event Action<Field>? ValidationFailed;
+    private Field? _invalidField;
+
+    private void Reject(Field field, string message)
+    {
+        _invalidField = field;
+        ErrorMessage = message;
+        ValidationFailed?.Invoke(field);
+    }
+
+    private void ClearValidation(Field field)
+    {
+        if (_invalidField == field) ErrorMessage = string.Empty;
+    }
+
+    partial void OnPackageUriChanged(string? value) => ClearValidation(Field.Url);
+    partial void OnPackageDigestChanged(string? value) => ClearValidation(Field.Digest);
+    partial void OnServerPortTextChanged(string value) => ClearValidation(Field.Port);
     public string SourceUrlLabel => Text("server_center.wizard.source_url", "Custom HTTPS download");
     public bool CanAddFirewallRule => IsSystemMode && SelectedNetwork?.Profile == ServerNetworkProfile.Lan;
     partial void OnSelectedNetworkChanged(NetworkOption? value) { OnPropertyChanged(nameof(CanAddFirewallRule)); if (!CanAddFirewallRule) AddFirewallRule = false; }
@@ -264,13 +282,37 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanMoveNext))]
     private void MoveNext()
     {
+        if (!CanMoveNext()) return;
         if (IsSourceStep && (IsLocalBundle || IsRemoteBundle) && !HasBundle)
         {
-            ErrorMessage = BundleRequiredText;
+            Reject(Field.Bundle, BundleRequiredText);
             return;
         }
-        if (IsSourceStep && IsDirectUrl && (!Uri.TryCreate(PackageUri, UriKind.Absolute, out var uri) || uri.Scheme != "https" || !ServerDeploymentInputRules.IsSha256(PackageDigest))) { ErrorMessage = OptionsInvalidLabel; return; }
-        if (IsModeStep && (!int.TryParse(ServerPortText, out var port) || port is < 1 or > 65535)) { ErrorMessage = OptionsInvalidLabel; return; }
+        if (IsSourceStep && IsDirectUrl)
+        {
+            if (!Uri.TryCreate(Optional(PackageUri), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || uri.Host.Length == 0)
+            {
+                Reject(Field.Url, Text("server_center.wizard.invalid_url", "Enter an HTTPS URL for the release ZIP."));
+                return;
+            }
+            if (!ServerDeploymentInputRules.IsSha256(Optional(PackageDigest)))
+            {
+                Reject(Field.Digest, Text("server_center.wizard.invalid_digest", "Enter the 64 hexadecimal digits of the ZIP SHA-256."));
+                return;
+            }
+        }
+        if (IsModeStep && (!int.TryParse(ServerPortText, out var port) || port is < 1 or > 65535))
+        {
+            Reject(Field.Port, Text("server_center.wizard.invalid_port", "Enter a port from 1 to 65535."));
+            return;
+        }
+        if (IsModeStep && IsCustomCertificate && !HasCertificate)
+        {
+            var missingKey = !string.IsNullOrWhiteSpace(CertificatePath);
+            Reject(missingKey ? Field.PrivateKey : Field.Certificate,
+                missingKey ? ChoosePrivateKeyText : ChooseCertificateText);
+            return;
+        }
         ErrorMessage = string.Empty;
         StepIndex++;
     }
@@ -278,7 +320,7 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanMoveBack))]
     private void MoveBack()
     {
-        if (StepIndex > 0) StepIndex--;
+        if (CanMoveBack()) StepIndex--;
     }
 
     [RelayCommand]
@@ -348,6 +390,7 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
 
     partial void OnStepIndexChanged(int value)
     {
+        ErrorMessage = string.Empty;
         OnPropertyChanged(nameof(IsSourceStep));
         OnPropertyChanged(nameof(IsModeStep));
         OnPropertyChanged(nameof(IsReviewStep));
@@ -388,6 +431,7 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
 
     partial void OnSelectedCertificateModeChanged(CertificateModeOption? value)
     {
+        ErrorMessage = string.Empty;
         OnPropertyChanged(nameof(IsCustomCertificate));
         OnPropertyChanged(nameof(IsSelfSignedCertificate));
     }
@@ -406,6 +450,11 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
 
     partial void OnSelectedCertificateFormatChanged(CertificateFormatOption? value)
     {
+        // A file chosen for one format cannot satisfy the other format's requirements.
+        CertificatePath = null;
+        CertificatePrivateKeyPath = null;
+        CertificatePassword = string.Empty;
+        ErrorMessage = string.Empty;
         OnPropertyChanged(nameof(IsPemCertificate));
         OnPropertyChanged(nameof(ChooseCertificateText));
         OnPropertyChanged(nameof(HasCertificate));
@@ -425,7 +474,11 @@ public sealed partial class ServerInstallationWizardViewModel : ObservableObject
         OnPropertyChanged(nameof(HasBundle));
     }
 
-    partial void OnErrorMessageChanged(string value) => OnPropertyChanged(nameof(HasError));
+    partial void OnErrorMessageChanged(string value)
+    {
+        if (string.IsNullOrEmpty(value)) _invalidField = null;
+        OnPropertyChanged(nameof(HasError));
+    }
     partial void OnIsBusyChanged(bool value)
     {
         MoveNextCommand.NotifyCanExecuteChanged();

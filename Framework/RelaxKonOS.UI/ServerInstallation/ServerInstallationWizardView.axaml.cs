@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Threading;
+using Field = RelaxKonOS.UI.ServerInstallation.ServerInstallationWizardViewModel.Field;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 
@@ -16,7 +18,44 @@ public partial class ServerInstallationWizardView : UserControl
         _pickFile = pickFile;
         InitializeComponent();
         DataContext = viewModel;
-        DetachedFromVisualTree += (_, _) => _pickerVersion++;
+        AttachedToVisualTree += (_, _) =>
+        {
+            viewModel.ValidationFailed += FocusInvalidField;
+            viewModel.PropertyChanged += OnWizardChanged;
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _pickerVersion++;
+            viewModel.ValidationFailed -= FocusInvalidField;
+            viewModel.PropertyChanged -= OnWizardChanged;
+        };
+    }
+
+    private void OnWizardChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(_viewModel.SelectedSource) or nameof(_viewModel.SelectedCertificateFormat)
+            or nameof(_viewModel.SelectedCertificateMode) or nameof(_viewModel.StepIndex))
+            _pickerVersion++;
+        if (e.PropertyName == nameof(_viewModel.StepIndex)) StepScroll.ScrollToHome();
+    }
+
+    private void FocusInvalidField(Field field)
+    {
+        Control input = field switch
+        {
+            Field.Url => UrlInput,
+            Field.Digest => DigestInput,
+            Field.Port => PortInput,
+            Field.Certificate => ChooseCertificateButton,
+            Field.PrivateKey => ChoosePrivateKeyButton,
+            _ => _viewModel.IsRemoteBundle ? ChooseServerBundleButton : ChooseBundleButton
+        };
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!input.IsEffectivelyVisible || !_viewModel.HasError) return;
+            input.Focus();
+            input.BringIntoView();
+        }, DispatcherPriority.Loaded);
     }
 
     private async void ChooseBundle_Click(object? sender, RoutedEventArgs e)

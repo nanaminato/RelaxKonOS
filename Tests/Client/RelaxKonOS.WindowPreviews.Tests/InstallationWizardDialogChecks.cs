@@ -13,6 +13,7 @@ internal static class InstallationWizardDialogChecks
     {
         var center = new ServerCenterViewModel(null!, null!, null!, null!, null!, null!, null!,
             new LoginLocalizationService(new LocalLanguageStore()));
+        CheckStepValidation(center);
         var manager = new WindowManagerService();
         manager.Attach(new Canvas { Width = 1000, Height = 700 });
         var owner = manager.Create(new WindowCreateOptions(new("test.installation"), "Owner", new TextBlock(),
@@ -51,6 +52,61 @@ internal static class InstallationWizardDialogChecks
         manager.Close(owner);
         Console.WriteLine("Installation wizard dialog checks passed.");
     }
+    private static void CheckStepValidation(ServerCenterViewModel center)
+    {
+        var wizard = new ServerInstallationWizardViewModel(center, () => { }, () => Task.FromResult(false),
+            () => Task.FromResult<string?>(null), () => Task.CompletedTask,
+            _ => throw new InvalidOperationException("Validation must not submit an installation."));
+        var view = new ServerInstallationWizardView(wizard, (_, _, _) => throw new InvalidOperationException());
+        var window = new Window { Width = 620, Height = 460, Content = view };
+        window.Show();
+        void Next()
+        {
+            wizard.MoveNextCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+        void Invalid(string field)
+        {
+            Next();
+            Check(wizard.HasError && view.FindControl<Control>(field)!.IsFocused,
+                "Validation must point to " + field + " without leaving the step.");
+        }
+        try
+        {
+            wizard.SelectedSource = wizard.Sources.Single(option => option.Source == RelaxKonOS.Protocol.ServerCenter.ServerPackageSourceKind.DirectUrl);
+            wizard.PackageUri = "http://example.test/file.zip";
+            Invalid("UrlInput");
+            var urlMessage = wizard.ErrorMessage;
+            wizard.PackageUri = "https://example.test/file.zip";
+            Check(!wizard.HasError, "Editing the rejected field clears its stale error.");
+            Invalid("DigestInput");
+            Check(wizard.ErrorMessage != urlMessage, "URL and digest errors must be distinct.");
+            wizard.PackageDigest = new string('a', 64);
+            Next();
+            Check(wizard.IsModeStep && !wizard.HasError, "A corrected source advances to mode selection.");
+            wizard.ServerPortText = "65536";
+            Invalid("PortInput");
+            wizard.ServerPortText = "5001";
+            wizard.SelectedCertificateMode = wizard.CertificateModes[1];
+            Invalid("ChooseCertificateButton");
+            wizard.SetCertificate("certificate.pfx");
+            wizard.CertificatePassword = "temporary";
+            wizard.SelectedCertificateFormat = wizard.CertificateFormats.Single(format => format.Format == ServerCertificateFormat.Pem);
+            Check(!wizard.HasCertificate && wizard.CertificatePassword.Length == 0, "A PFX file and secret cannot carry into PEM mode.");
+            wizard.SetCertificate("certificate.pem");
+            Invalid("ChoosePrivateKeyButton");
+            wizard.SetCertificatePrivateKey("certificate.key");
+            Next();
+            Check(wizard.IsReviewStep && !wizard.HasError && view.FindControl<ScrollViewer>("StepScroll")!.Offset.Y == 0,
+                "A valid certificate advances to the beginning of review.");
+            wizard.MoveBackCommand.Execute(null);
+            Check(wizard.IsModeStep && wizard.HasCertificate && wizard.ServerPortText == "5001",
+                "Back retains the corrected inputs.");
+        }
+        finally { window.Close(); }
+    }
+
     private static ConfirmDialogViewModel Confirmation(WindowManagerService manager)
         => (ConfirmDialogViewModel)((Control)manager.Windows.Last().View.Content!).DataContext!;
     private static void PumpUntil(Func<bool> condition)
