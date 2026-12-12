@@ -101,9 +101,12 @@ class ApplicationCatalogTest {
         rule.onNodeWithText("Terminal").performScrollTo().assertIsDisplayed()
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test fun searchPrioritizesTitlesAndDoesNotLaunchOnSubmit() {
         var opened = 0
+        lateinit var inputMode: InputModeManager
         rule.setContent {
+            inputMode = LocalInputModeManager.current
             RelaxKonOSTheme(ColorMode.Light, false) {
                 ApplicationCatalog(listOf("Storage", "My Files", "Files Plus", "Files").map { title ->
                     CatalogApplication(title, title, "Remote files", DesktopIcons.navFiles) { opened++ }
@@ -112,6 +115,11 @@ class ApplicationCatalogTest {
         }
         val input = rule.onNode(hasSetTextAction())
         input.performTextInput(" files ")
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        input.performKeyInput { pressKey(Key.DirectionDown) }
+        rule.onNodeWithText("Files").assertIsFocused()
+            .performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        input.assertIsFocused()
         input.performImeAction()
         input.assertIsNotFocused()
         rule.runOnIdle { assertEquals(0, opened) }
@@ -145,7 +153,9 @@ class ApplicationCatalogTest {
     @Test fun restoredSearchSupportsHardwareKeyboardFromResults() {
         val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
         var width by mutableStateOf(280.dp)
+        lateinit var inputMode: InputModeManager
         restoration.setContent {
+            inputMode = LocalInputModeManager.current
             RelaxKonOSTheme(ColorMode.Light, false) {
                 ApplicationCatalog(listOf("Files", "Terminal").map {
                     CatalogApplication(it, it, "", DesktopIcons.navFiles) { error("Unexpected launch") }
@@ -159,6 +169,7 @@ class ApplicationCatalogTest {
         field.assertTextContains("Term")
         rule.onNodeWithText("Files").assertDoesNotExist()
         val result = rule.onNodeWithText("Terminal")
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
         result.performSemanticsAction(SemanticsActions.RequestFocus)
         result.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
         field.assertIsFocused().assertTextContains("Term")
@@ -169,6 +180,7 @@ class ApplicationCatalogTest {
         rule.onNodeWithText("Files").assertIsDisplayed()
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test fun emptyDirectoryAndUnmatchedSearchHaveDistinctRecoverableStates() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val unavailable = rule.onNodeWithText(context.getString(R.string.catalog_no_applications))
@@ -184,7 +196,11 @@ class ApplicationCatalogTest {
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
         unmatched.assertDoesNotExist()
         rule.runOnIdle { apps = listOf(files) }
-        rule.onNode(hasSetTextAction()).performTextInput("Term")
+        val input = rule.onNode(hasSetTextAction())
+        input.performTextInput("Term")
+        input.performImeAction()
+        input.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        input.assertIsFocused()
         unmatched.performScrollTo().assertIsDisplayed()
         unavailable.assertDoesNotExist()
         rule.runOnIdle { apps = emptyList() }

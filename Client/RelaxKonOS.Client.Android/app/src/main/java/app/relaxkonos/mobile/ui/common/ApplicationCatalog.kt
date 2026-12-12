@@ -6,7 +6,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.*
@@ -43,7 +42,6 @@ internal data class CatalogApplication(
 @Composable
 internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier: Modifier = Modifier) {
     var query by rememberSaveable { mutableStateOf("") }
-    val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val field = remember { FocusRequester() }
     val results = remember { FocusRequester() }
@@ -74,6 +72,10 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         )
         return
     }
+    fun focusFirstResult() {
+        if (matches.isNotEmpty()) results.requestFocus()
+        keyboard?.hide()
+    }
     fun clearSearch() {
         query = ""
         field.requestFocus()
@@ -95,12 +97,16 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
     ) {
         OutlinedTextField(
             value = query, onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().focusRequester(field), singleLine = true,
+            modifier = Modifier.fillMaxWidth().focusRequester(field).onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
+                    event.isAltPressed || event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed
+                ) return@onPreviewKeyEvent false
+                focusFirstResult()
+                true
+            },
+            singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = {
-                if (matches.isEmpty() || !results.requestFocus()) focus.clearFocus()
-                keyboard?.hide()
-            }),
+            keyboardActions = KeyboardActions(onSearch = { focusFirstResult() }),
             label = { Text(stringResource(R.string.manage_search_applications)) },
             leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
             trailingIcon = {
@@ -120,7 +126,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             )
         } else {
             Column(Modifier.weight(1f).verticalScroll(scroll)) {
-                ApplicationTiles(matches, Modifier.focusRequester(results))
+                ApplicationTiles(matches, firstResult = results)
             }
         }
     }
@@ -128,7 +134,11 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
 
 /** Readable icon grid shared by home and search; font scaling reduces the column count. */
 @Composable
-internal fun ApplicationTiles(applications: List<CatalogApplication>, modifier: Modifier = Modifier) {
+internal fun ApplicationTiles(
+    applications: List<CatalogApplication>,
+    modifier: Modifier = Modifier,
+    firstResult: FocusRequester? = null,
+) {
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columns = (maxWidth.value / (78 * fontScale)).toInt().coerceIn(1, 8)
@@ -140,8 +150,11 @@ internal fun ApplicationTiles(applications: List<CatalogApplication>, modifier: 
             rows.forEachIndexed { rowIndex, row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     row.forEachIndexed { columnIndex, app ->
+                        val target = if (rowIndex == 0 && columnIndex == 0 && firstResult != null) {
+                            Modifier.focusRequester(firstResult)
+                        } else Modifier
                         Column(
-                            Modifier.weight(1f).clickable(role = Role.Button, onClick = app.open)
+                            target.weight(1f).clickable(role = Role.Button, onClick = app.open)
                                 .semantics(mergeDescendants = true) {
                                     this[SemanticsProperties.ContentDescription] = listOf(app.title, app.description)
                                         .filter { it.isNotBlank() }.distinct()
