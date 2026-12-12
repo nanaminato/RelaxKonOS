@@ -252,6 +252,7 @@ public sealed class WindowManager : IWindowManager
 
         var session = new ModalSession<TResult>(owner, dialogWindow, blocker, dialogHost, dialog);
         _modalSessions.Add(session);
+        FocusFirstInteractiveControl(dialogWindow, fieldsOnly: true);
         _ = dialog.Result.ContinueWith(_ => Dispatcher.UIThread.Post(() => CloseModalSession(session, opener)),
             TaskScheduler.Default);
         return dialog.Result;
@@ -394,7 +395,7 @@ public sealed class WindowManager : IWindowManager
             TaskScheduler.Default);
     }
 
-    private void FocusFirstInteractiveControl(ManagedWindow dialogWindow)
+    private void FocusFirstInteractiveControl(ManagedWindow dialogWindow, bool fieldsOnly = false)
     {
         // System dialogs are created on the regular window host and then reparented to the
         // full-desktop overlay. Reparenting can discard the focus assigned during Create(), so
@@ -406,7 +407,11 @@ public sealed class WindowManager : IWindowManager
 
             var target = content.GetVisualDescendants().OfType<Control>().Prepend(content)
                 .FirstOrDefault(control => control.Focusable && control.IsEffectivelyEnabled
-                    && control.IsEffectivelyVisible && control.IsTabStop);
+                    && control.IsEffectivelyVisible && control.IsTabStop
+                    && (!fieldsOnly || control is not ScrollViewer));
+            // An owned form may not specify initial focus. Only enter an editable first
+            // field while the frame still owns focus. Never arm a confirmation button.
+            if (fieldsOnly && (!dialogWindow.View.IsFocused || target is not TextBox { IsReadOnly: false })) return;
             if (target is not null) target.Focus(NavigationMethod.Tab);
             else dialogWindow.View.Focus();
         }, DispatcherPriority.Loaded);

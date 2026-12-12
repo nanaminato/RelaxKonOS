@@ -647,6 +647,46 @@ internal static class ModalCancellationChecks
             Dispatcher.UIThread.RunJobs();
             var menu = browser.FindControl<Button>("BrowserMenuButton")!;
             Check(menu.Focus(), "Browser menu can open settings.");
+            var first = new TextBox();
+            var second = new TextBox();
+            var form = new StackPanel { Children =
+            {
+                new TextBox { IsVisible = false }, new TextBox { IsEnabled = false }, first, second
+            } };
+            ModalDialog<bool>? editor = null;
+            manager.ShowDialogAsync<bool>(owner, "Form", dialog =>
+            {
+                editor = dialog;
+                return new ScrollViewer { Content = form };
+            });
+            Dispatcher.UIThread.RunJobs();
+            Check(first.IsFocused, "Owned form skips hidden and disabled fields.");
+            editor!.Cancel();
+            Check(WaitForFocus(menu), "Form dismissal restores its opener.");
+
+            var preferred = new TextBox();
+            manager.ShowDialogAsync<bool>(owner, "Preferred", dialog =>
+            {
+                editor = dialog;
+                return new StackPanel { Children = { new TextBox(), preferred } };
+            });
+            preferred.Loaded += (_, _) => preferred.Focus();
+            Dispatcher.UIThread.RunJobs();
+            Check(preferred.IsFocused, "Deferred focus preserves an application-selected field.");
+            editor!.Cancel();
+            Check(WaitForFocus(menu), "Custom focus preserves the opener.");
+
+            var destructive = new Button { Content = "Delete" };
+            manager.ShowDialogAsync<bool>(owner, "Confirm", dialog =>
+            {
+                editor = dialog;
+                return destructive;
+            });
+            Dispatcher.UIThread.RunJobs();
+            Check(!destructive.IsFocused, "Opening a confirmation must not arm its first button.");
+            editor!.Cancel();
+            Check(WaitForFocus(menu), "Confirmation dismissal restores its opener.");
+
             ModalDialog<bool>? settings = null;
             var result = manager.ShowDialogAsync<bool>(owner, "Settings", dialog =>
             {
