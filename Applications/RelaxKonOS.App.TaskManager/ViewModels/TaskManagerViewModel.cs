@@ -32,6 +32,8 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     private IDisposable? _connectionObserver;
     private int _processModeGeneration;
     private bool _switchingProcessMode;
+    public bool CanInteract => _disposed == 0 && !_lifetime.IsCancellationRequested;
+    private bool CanRefresh => CanInteract && !IsLoading;
 
     public TaskManagerViewModel(IServerProcesses processes, IServerMonitor monitor, IExternalServerConnection connection, ISystemLanguage language)
     {
@@ -71,10 +73,10 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         ? "task_manager.process.normal_mode" : "task_manager.process.administrator_mode");
     partial void OnIsAdministratorModeChanged(bool value) => OnPropertyChanged(nameof(ProcessModeLabel));
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRefresh))]
     private async Task ToggleProcessModeAsync()
     {
-        if (IsLoading || KillProcessCommand.IsRunning) return;
+        if (!CanRefresh || KillProcessCommand.IsRunning) return;
         var nextMode = !IsAdministratorMode;
         _switchingProcessMode = true;
         IsLoading = true;
@@ -102,10 +104,16 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
     public async Task StartAsync(IAppPermissionScope permissions)
     {
-        if (_disposed != 0 || _stream is not null) return;
+        if (!CanInteract || _connectionObserver is not null) return;
         _permissions = permissions;
         _connectionObserver = _connection.ObserveInvalidation(OnConnectionInvalidated);
-        if (!_connection.IsCurrent) return;
+        if (!CanInteract || !_connection.IsCurrent)
+        {
+            _connectionObserver.Dispose();
+            _connectionObserver = null;
+            OnConnectionInvalidated();
+            return;
+        }
         _language.LanguageChanged += OnLanguageChanged;
         var stream = _stream = _monitor.CreatePerformanceStream();
         stream.SnapshotReceived += OnSnapshotReceived;
@@ -116,11 +124,11 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         {
             if (permissions.GetStatus(AppPermissions.ServerMetricsRead) == AppPermissionStatus.Undecided)
                 await permissions.RequestAsync(AppPermissions.ServerMetricsRead, cancellationToken);
-            if (cancellationToken.IsCancellationRequested) return;
+            if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
             await RefreshPerformanceAsync();
-            if (cancellationToken.IsCancellationRequested) return;
+            if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
             var status = await stream.StartAsync(cancellationToken);
-            if (cancellationToken.IsCancellationRequested) return;
+            if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
             ConnectionStatus = _text.Ref(status switch
             {
                 AppCapabilityResult.Succeeded => "task_manager.connection.live",
@@ -131,7 +139,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (cancellationToken.IsCancellationRequested) return;
+            if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
             ConnectionStatus = _text.Ref("task_manager.connection.snapshot");
             StatusText = _text.Ref("task_manager.status.collect_failed", ex.Message);
         }
@@ -146,7 +154,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         _processTimer.Stop();
         _connectionObserver?.Dispose();
         _language.LanguageChanged -= OnLanguageChanged;
-        foreach (var row in _processRows.Values) row.Dispose();
+        foreach (var row in _processRows.Values) { row.ExpandedStateChanged -= OnProcessExpandedStateChanged; row.Dispose(); }
         _processRows.Clear();
         if (_stream is { } stream)
         {
@@ -158,8 +166,9 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         _lifetime.Dispose();
     }
 
-    [RelayCommand] private async Task RefreshAsync()
+    [RelayCommand(CanExecute = nameof(CanRefresh))] private async Task RefreshAsync()
     {
+        if (!CanRefresh || !_connection.IsCurrent) return;
         if (ActiveTab == TaskManagerTab.Processes) await RefreshProcessesAsync(requestPermission: true);
         else await RefreshPerformanceAsync();
     }
@@ -168,7 +177,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     private async Task KillProcessAsync()
     {
         var process = SelectedProcess?.Process;
-        if (process?.StartTime is null) return;
+        if (!CanKill || process?.StartTime is null) return;
         KillFeedback = _text.Format("task_manager.process.terminating", process.Name, process.Id);
         try
         {
@@ -199,8 +208,14 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         "process.termination_unverified" => "task_manager.termination.unverified",
         _ => "task_manager.termination.failed",
     });
-    private bool CanKill => !IsLoading && SelectedProcess?.Process.StartTime is not null;
-    partial void OnIsLoadingChanged(bool value) => KillProcessCommand.NotifyCanExecuteChanged();
+    private bool CanKill => CanRefresh && SelectedProcess?.Process.StartTime is not null;
+    partial void OnIsLoadingChanged(bool value) => NotifyActions();
+    private void NotifyActions()
+    {
+        RefreshCommand.NotifyCanExecuteChanged();
+        ToggleProcessModeCommand.NotifyCanExecuteChanged();
+        KillProcessCommand.NotifyCanExecuteChanged();
+    }
     partial void OnSelectedProcessChanged(ProcessTreeItemViewModel? value) => KillProcessCommand.NotifyCanExecuteChanged();
     [RelayCommand] private void SwitchToPerformance() => ActiveTab = TaskManagerTab.Performance;
     [RelayCommand] private void SwitchToProcesses() => ActiveTab = TaskManagerTab.Processes;
@@ -208,7 +223,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
     partial void OnActiveTabChanged(TaskManagerTab value)
     {
-        if (value == TaskManagerTab.Processes)
+        if (CanInteract && value == TaskManagerTab.Processes)
         {
             _ = RefreshProcessesAsync(requestPermission: true);
             if (IsAutoRefresh) _processTimer.Start();
@@ -220,7 +235,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     {
         switch (value)
         {
-            case true when ActiveTab == TaskManagerTab.Processes && !_processTimer.IsEnabled:
+            case true when CanInteract && ActiveTab == TaskManagerTab.Processes && !_processTimer.IsEnabled:
                 _processTimer.Start();
                 break;
             case false when _processTimer.IsEnabled:
@@ -233,14 +248,14 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
     private async Task RefreshPerformanceAsync()
     {
-        if (_disposed != 0) return;
+        if (!CanInteract || !_connection.IsCurrent) return;
         var cancellationToken = _lifetime.Token;
         try
         {
             var infoTask = _monitor.GetPerformanceInfoAsync(cancellationToken);
             var historyTask = _monitor.GetPerformanceHistoryAsync(cancellationToken: cancellationToken);
             await Task.WhenAll(infoTask, historyTask);
-            if (cancellationToken.IsCancellationRequested) return;
+            if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
             var info = await infoTask;
             var history = await historyTask;
             if (info.Data is null || history.Data is null)
@@ -255,7 +270,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             if (history.Data.Count == 0)
             {
                 var sample = await _monitor.GetPerformanceSnapshotAsync(cancellationToken);
-                if (cancellationToken.IsCancellationRequested) return;
+                if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
                 if (sample.Data is null)
                 {
                     ConnectionStatus = _text.Ref("task_manager.connection.awaiting_sample");
@@ -269,6 +284,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception ex)
         {
+            if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
             ConnectionStatus = _text.Ref("task_manager.connection.unavailable");
             StatusText = _text.Ref("task_manager.status.collect_failed", ex.Message);
         }
@@ -276,12 +292,12 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
     private async Task<bool> EnsureProcessPermissionAsync(bool request)
     {
-        if (_disposed != 0 || _lifetime.IsCancellationRequested || _permissions is null) return false;
+        if (_disposed != 0 || _lifetime.IsCancellationRequested || _permissions is null || !_connection.IsCurrent) return false;
         var token = _lifetime.Token;
         var permission = _permissions.GetStatus(AppPermissions.ServerProcessesManage);
         if (permission == AppPermissionStatus.Undecided && request)
             permission = await _permissions.RequestAsync(AppPermissions.ServerProcessesManage, token);
-        if (token.IsCancellationRequested) return false;
+        if (token.IsCancellationRequested || !_connection.IsCurrent) return false;
         if (permission == AppPermissionStatus.Granted) return true;
         StatusText = _text.Ref("task_manager.process.permission_denied");
         return false;
@@ -305,7 +321,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (!_lifetime.IsCancellationRequested)
+            if (CanInteract && _connection.IsCurrent)
                 StatusText = _text.Ref("task_manager.status.collect_failed", ex.Message);
         }
         finally { IsLoading = false; Interlocked.Exchange(ref _refreshingProcesses, 0); }
@@ -319,10 +335,12 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var first = await _processes.QueryAsync(page: 1, pageSize: pageSize, sort: "memory", administratorMode: elevated, cancellationToken: token);
+            token.ThrowIfCancellationRequested();
             if (first.TotalCount <= first.Items.Count) return first;
             var pageCount = (first.TotalCount + pageSize - 1) / pageSize;
             var remaining = await Task.WhenAll(Enumerable.Range(2, pageCount - 1)
                 .Select(page => _processes.QueryAsync(page: page, pageSize: pageSize, sort: "memory", administratorMode: elevated, cancellationToken: token)));
+            token.ThrowIfCancellationRequested();
             var items = first.Items.Concat(remaining.SelectMany(page => page.Items)).ToArray();
             if (remaining.All(page => page.SampledAt == first.SampledAt && page.TotalCount == first.TotalCount)
                 && items.Length == first.TotalCount && items.Select(item => item.Id).Distinct().Count() == items.Length)
@@ -333,13 +351,13 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
     public async Task LoadProcessIconAsync(ProcessTreeItemViewModel row)
     {
-        if (row.IsIconLoaded || row.IsDisposed) return;
+        if (!CanInteract || row.IsIconLoaded || row.IsDisposed) return;
         row.IsIconLoaded = true;
         if (row.Process.StartTime is not { } startTime) return;
         try
         {
             var icon = await _processes.GetIconAsync(row.Process.Id, startTime, IsAdministratorMode, _lifetime.Token);
-            if (row.IsDisposed || icon is null || icon.Value.Data.Length == 0) return;
+            if (!CanInteract || !_connection.IsCurrent || row.IsDisposed || icon is null || icon.Value.Data.Length == 0) return;
             using var stream = new MemoryStream(icon.Value.Data, writable: false);
             row.IconImage = icon.Value.ContentType == "image/svg+xml"
                 ? new SvgImage { Source = SvgSource.Load(stream) }
@@ -357,7 +375,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         if (_lifetime.IsCancellationRequested || !_connection.IsCurrent) return;
         ConnectionStatus = _text.Ref("task_manager.connection.backfilling");
         await RefreshPerformanceAsync();
-        if (!_lifetime.IsCancellationRequested) ConnectionStatus = _text.Ref("task_manager.connection.live");
+        if (CanInteract && _connection.IsCurrent) ConnectionStatus = _text.Ref("task_manager.connection.live");
     });
     private void OnStreamDisconnected() => Dispatcher.UIThread.Post(() =>
     {
@@ -621,19 +639,38 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         });
     }
 
-    private void OnConnectionInvalidated() => Dispatcher.UIThread.Post(() =>
+    private void OnConnectionInvalidated()
     {
-        if (_disposed != 0) return;
-        _lifetime.Cancel();
-        _processTimer.Stop();
-        if (_stream is not null) _ = _stream.DisposeAsync();
-        Info = null; Snapshot = null; SelectedPerformanceItem = null; PerformanceItems.Clear(); _lastSequence = 0;
-        ConnectionStatus = _text.Ref("task_manager.connection.disconnected");
-        IsAdministratorMode = false; _processModeGeneration++;
-        foreach (var row in _processRows.Values) { row.ExpandedStateChanged -= OnProcessExpandedStateChanged; row.Dispose(); }
-        _processRows.Clear(); _allProcesses.Clear(); FilteredProcesses.Clear(); SelectedProcess = null;
-        ProcessTotalCount = 0; HasNoMatches = false; KillFeedback = string.Empty;
-    });
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(OnConnectionInvalidated);
+            return;
+        }
+        if (!CanInteract) return;
+
+        // The capabilities are bound to this identity. A stream outage can keep a snapshot,
+        // but an invalidated identity must release it and cannot reconnect this window.
+        Stop();
+        IsAutoRefresh = false;
+        IsLoading = false;
+        IsAdministratorMode = false;
+        _processModeGeneration++;
+        Info = null;
+        Snapshot = null;
+        SelectedPerformanceItem = null;
+        PerformanceItems.Clear();
+        _allProcesses.Clear();
+        FilteredProcesses.Clear();
+        SelectedProcess = null;
+        ProcessFilter = string.Empty;
+        ProcessTotalCount = 0;
+        HasNoMatches = false;
+        KillFeedback = string.Empty;
+        ConnectionStatus = _text.Ref("task_manager.connection.ended");
+        StatusText = _text.Ref("task_manager.status.reopen");
+        OnPropertyChanged(nameof(CanInteract));
+        NotifyActions();
+    }
 
     private static string FormatBytes(long? bytes) => bytes is null or < 0 ? "—" : Converters.BytesConverter.FormatBytes(bytes.Value);
     private string FormatRate(long bytes) => Converters.BytesConverter.FormatBytes(bytes) + _text.Get("task_manager.metric.per_second");

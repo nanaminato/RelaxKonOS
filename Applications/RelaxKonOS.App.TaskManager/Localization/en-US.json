@@ -48,6 +48,8 @@
         "task_manager.connection.snapshot_updated": "Snapshot updated",
         "task_manager.connection.unavailable": "Performance data unavailable",
         "task_manager.connection.backfilling": "Reconnected; backfilling history",
+        "task_manager.connection.ended": "Session ended",
+        "task_manager.status.reopen": "Reopen Task Manager.",
         "task_manager.connection.disconnected": "Live connection lost; keeping the last snapshot",
         "task_manager.processor": "Processor",
         "task_manager.disk_io": "Disk I/O",

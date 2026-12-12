@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using RelaxKonOS.AppSDK;
 using RelaxKonOS.App.TaskManager;
 using RelaxKonOS.App.TaskManager.ViewModels;
 using RelaxKonOS.App.TaskManager.Views;
@@ -96,7 +97,78 @@ internal static class TaskManagerSortingChecks
         host.Width = 1300;
         Pump();
         Check(Grid.GetRow(options) == 0, "Process controls return to one row.");
+        CheckInvalidation(host, language);
         Console.WriteLine("PASS: Actual mouse clicks sort all six process columns in both directions; column resize does not trigger sorting.");
+    }
+
+    private static void CheckInvalidation(Window host, ISystemLanguage language)
+    {
+        Action? invalidate = null;
+        var current = true;
+        var connection = TaskManagerProbe.CreateFor<IExternalServerConnection>((name, args) =>
+        {
+            if (name == "get_IsCurrent") return current;
+            if (name != "ObserveInvalidation") throw new NotSupportedException(name);
+            invalidate = (Action)args![0]!;
+            return new CancellationTokenSource();
+        });
+        var disposed = 0;
+        var stream = TaskManagerProbe.CreateFor<IServerPerformanceStream>((name, _) =>
+        {
+            if (name == "StartAsync") return Task.FromResult(AppCapabilityResult.Succeeded);
+            if (name == "DisposeAsync") { disposed++; return ValueTask.CompletedTask; }
+            if (name.StartsWith("add_") || name.StartsWith("remove_")) return null;
+            throw new NotSupportedException(name);
+        });
+        var info = new TaskCompletionSource<ServerPerformanceResult<PerformanceInfoDto>>();
+        var monitor = TaskManagerProbe.CreateFor<IServerMonitor>((name, _) => name switch
+        {
+            "CreatePerformanceStream" => stream,
+            "GetPerformanceInfoAsync" => info.Task,
+            "GetPerformanceHistoryAsync" => Task.FromResult(new ServerPerformanceResult<IReadOnlyList<PerformanceRealtimeSnapshotDto>>(
+                AppCapabilityResult.Succeeded, [])),
+            _ => throw new NotSupportedException(name)
+        });
+        var pending = new TaskCompletionSource<ProcessPageDto>();
+        var now = DateTimeOffset.UtcNow;
+        var first = new ProcessPageDto([new(2, "previous", 2, 1024, "user", now, 1, null)], 1, now);
+        var queries = 0;
+        var processes = TaskManagerProbe.CreateFor<IServerProcesses>((name, _) => name switch
+        {
+            "QueryAsync" => ++queries == 1 ? Task.FromResult(first) : pending.Task,
+            "GetIconAsync" => Task.FromResult<(byte[], string)?>(null),
+            _ => throw new NotSupportedException(name)
+        });
+        var vm = new TaskManagerViewModel(processes, monitor, connection, language);
+        var view = new TaskManagerMainView { DataContext = vm };
+        host.Content = view;
+        var start = vm.StartAsync(new LayoutCertificatePermissions());
+        vm.SwitchToProcessesCommand.Execute(null);
+        vm.ProcessFilter = "previous";
+        Pump();
+        var row = vm.FilteredProcesses.Single();
+        vm.SelectedProcess = row;
+        vm.KillFeedback = "previous";
+        var refresh = vm.RefreshCommand.ExecuteAsync(null);
+        Check(vm.IsLoading && queries == 2, "The second process refresh must be pending.");
+        current = false;
+        invalidate!();
+        Pump();
+        Check(row.IsDisposed && vm.SelectedProcess is null && vm.FilteredProcesses.Count == 0
+            && vm.ProcessFilter.Length == 0 && vm.KillFeedback.Length == 0 && !vm.IsAutoRefresh
+            && !view.FindControl<TextBox>("FilterBox")!.IsEffectivelyEnabled, "Identity switch retained the old process context.");
+        pending.SetResult(first with { TotalCount = 501 });
+        info.SetException(new InvalidOperationException("old server"));
+        Pump();
+        Task.WhenAll(start, refresh).GetAwaiter().GetResult();
+        Check(!vm.RefreshCommand.CanExecute(null) && !vm.ToggleProcessModeCommand.CanExecute(null)
+            && !vm.KillProcessCommand.CanExecute(null) && queries == 2 && vm.FilteredProcesses.Count == 0
+            && vm.StatusText.ToString() == TaskManagerLocalization.Resolve(language, "task_manager.status.reopen")
+            && vm.ConnectionStatus.ToString() == TaskManagerLocalization.Resolve(language, "task_manager.connection.ended"),
+            "A late response replaced the ended session state or fetched another page.");
+        vm.Stop();
+        Check(disposed == 1, "Closing after invalidation disposed the stream twice.");
+        Console.WriteLine("PASS: Session invalidation removes process data, blocks controls and ignores late pages and monitoring errors.");
     }
 
     private static void Pump()
@@ -109,4 +181,16 @@ internal static class TaskManagerSortingChecks
     {
         if (!condition) throw new InvalidOperationException(message);
     }
+}
+
+public class TaskManagerProbe : DispatchProxy
+{
+    private Func<string, object?[]?, object?> _invoke = null!;
+    public static T CreateFor<T>(Func<string, object?[]?, object?> invoke) where T : class
+    {
+        var result = Create<T, TaskManagerProbe>();
+        ((TaskManagerProbe)(object)result)._invoke = invoke;
+        return result;
+    }
+    protected override object? Invoke(MethodInfo? method, object?[]? args) => _invoke(method!.Name, args);
 }

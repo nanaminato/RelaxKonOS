@@ -48,6 +48,8 @@
         "task_manager.connection.snapshot_updated": "スナップショットを更新しました",
         "task_manager.connection.unavailable": "パフォーマンス データを利用できません",
         "task_manager.connection.backfilling": "再接続しました。履歴を補完しています",
+        "task_manager.connection.ended": "セッションが終了しました",
+        "task_manager.status.reopen": "タスク マネージャーを開き直してください。",
         "task_manager.connection.disconnected": "リアルタイム接続が切断されました。最後のスナップショットを保持します",
         "task_manager.processor": "プロセッサ",
         "task_manager.disk_io": "ディスク I/O",

@@ -38,7 +38,7 @@
         </Grid>
         <Border DockPanel.Dock="Bottom" Classes="app-statusbar">
             <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-                <TextBlock Text="{Binding ConnectionStatus}" ToolTip.Tip="{Binding ConnectionStatus}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                <TextBlock AutomationProperties.LiveSetting="Polite" Text="{Binding ConnectionStatus}" ToolTip.Tip="{Binding ConnectionStatus}" FontSize="12" TextTrimming="CharacterEllipsis" />
                 <TextBlock Grid.Column="1" Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}" FontSize="11" TextTrimming="CharacterEllipsis" />
             </Grid>
         </Border>
@@ -152,7 +152,7 @@
                 <Border Grid.Row="0" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,0,0,1" Padding="8,6">
                     <Grid x:Name="ProcessToolbar" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" SizeChanged="ProcessToolbar_SizeChanged">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                            <TextBox x:Name="FilterBox" Text="{Binding ProcessFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox x:Name="FilterBox" IsEnabled="{Binding CanInteract}" Text="{Binding ProcessFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      PlaceholderText="{loc:Loc task_manager.filter_placeholder}" AutomationProperties.Name="{loc:Loc task_manager.filter_placeholder}" KeyDown="FilterBox_KeyDown" />
                             <Button x:Name="ClearProcessFilter" Grid.Column="1" Classes="header-action" IsVisible="{Binding ProcessFilter, Converter={x:Static conv:StringNonEmptyVisibilityConverter.Instance}}"
                                     Command="{Binding ClearFilterCommand}" Click="ClearFilter_Click" ToolTip.Tip="{loc:Loc common.clear}" AutomationProperties.Name="{loc:Loc common.clear}">
@@ -161,7 +161,7 @@
                         </Grid>
                         <WrapPanel x:Name="ProcessOptions" Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock VerticalAlignment="Center" Margin="4,0" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"><Run Text="{Binding ProcessTotalCount}" /><Run Text="{loc:Loc task_manager.process_count_suffix}" /></TextBlock>
-                            <CheckBox Content="{loc:Loc task_manager.auto_refresh}" IsChecked="{Binding IsAutoRefresh, Mode=TwoWay}" VerticalAlignment="Center" Margin="8,0" />
+                            <CheckBox IsEnabled="{Binding CanInteract}" Content="{loc:Loc task_manager.auto_refresh}" IsChecked="{Binding IsAutoRefresh, Mode=TwoWay}" VerticalAlignment="Center" Margin="8,0" />
                             <Button Content="{Binding ProcessModeLabel}" Command="{Binding ToggleProcessModeCommand}" IsEnabled="{Binding !IsLoading}" Padding="12,6" Margin="6,0,0,0" />
                         </WrapPanel>
                     </Grid>

@@ -48,6 +48,8 @@
         "task_manager.connection.snapshot_updated": "快照已更新",
         "task_manager.connection.unavailable": "性能数据不可用",
         "task_manager.connection.backfilling": "已重连，正在补齐历史",
+        "task_manager.connection.ended": "会话已结束",
+        "task_manager.status.reopen": "请重新打开任务管理器。",
         "task_manager.connection.disconnected": "实时连接已断开，保留最后快照",
         "task_manager.processor": "处理器",
         "task_manager.disk_io": "磁盘 I/O",
