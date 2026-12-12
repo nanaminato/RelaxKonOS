@@ -184,7 +184,7 @@ P0；首批已实现并通过受控回归，完整故障与真实界面待验证
 
 真实服务器只读复核：以指定测试账号完成认证（HTTP 200），`/files/drives`、`/files/special`（家目录 `/home/nanami`）、`/files/list`（家目录 5 目录 5 文件、`/tmp` 148 项）与 `/files/content` 均返回 200，读取 `.profile` 807 字节、`.bashrc` 3771 字节、`/etc/hostname` 7 字节，随后登出。该证据只证明编辑器读取路径与真实服务契约一致。
 
-未完成：原生桌面视觉与交互验收（标题栏、Alt+F4、任务栏、窗口总览四种手势的实际渲染与焦点返回）、真实写入/拒绝/断线后的未知结果核实、Terminal 真实断网与迟到输入。不能据此把这些界面标为完整验收。
+未完成：原生桌面视觉与交互验收（标题栏、Alt+F4、任务栏、窗口总览四种手势的实际渲染与焦点返回）、真实写入/拒绝/断线后的未知结果核实、Terminal 跨设备断网与迟到输入。不能据此把这些界面标为完整验收。
 
 ### D-010：融合标题栏的角色槽、macOS 交通灯与多标签落位（2026-10-10）
 
@@ -724,7 +724,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-125 [TerminalSettingsView](../../Applications/RelaxKonOS.App.Terminal/TerminalSettingsView.axaml) | 外观设置、设备 VT 引擎与工作区保存 | 窄窗口、键盘、会话状态 | 三语 320×350 验证设置项和重试可达，模拟连续修改、延迟保存、失败后重试。Managed 与 Native 外观回归通过。 |
-| UI-126 [TerminalView](../../Applications/RelaxKonOS.App.Terminal/TerminalView.axaml) | 会话菜单、粘贴与断线提示、活跃会话关闭确认 | 窄窗口、键盘、会话状态 | 模拟会话验证等待连接与断线时禁止粘贴、保留复制、迟到启动不覆盖断线、切换会话与进程退出。Managed、Native 显示和 Release 包生命周期已验证。真实断网与原生窗口手势待验收。 |
+| UI-126 [TerminalView](../../Applications/RelaxKonOS.App.Terminal/TerminalView.axaml) | 会话菜单、粘贴与断线提示、活跃会话关闭确认 | 窄窗口、键盘、会话状态 | 模拟会话验证等待连接与断线时禁止粘贴、保留复制、迟到启动不覆盖断线、切换会话与进程退出。Managed、Native 显示和 Release 包生命周期已验证。`--terminal-disconnect-only` 通过本机回环 SignalR 主动中断连接，验证粘贴禁用、旧会话迟到输入隔离、身份失效后断开客户端且不发送终止会话请求。跨设备断网与原生窗口手势待验收。 |
 | UI-160 [TerminalWorkspaceView](../../Client/RelaxKonOS.Client/Apps/Terminal/TerminalWorkspaceView.axaml) | ListBox#TabStrip、ScrollViewer#TabScroller、Button#AddTabButton、Button#TabPickerButton | 标签条落位（新建标签跟随最后一个标签）、标签溢出时的滚动与「所有标签页」列表；窄窗口、键盘与屏幕阅读器 | 标签栏行为已实现，TerminalWorkspaceChecks 17 项通过；原生视觉与命中待验收 |
 
 ### TextEditor

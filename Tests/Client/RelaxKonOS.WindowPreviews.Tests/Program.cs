@@ -357,6 +357,7 @@ if (args.Contains("--desktop-clipboard-only"))
     DesktopClipboardChecks.RunAsync(settings, localization, services).GetAwaiter().GetResult();
     return;
 }
+if (args.Contains("--terminal-disconnect-only")) { TerminalDisconnectChecks.Run(); return; }
 if (args.Contains("--terminal-tabs-only"))
 {
     TerminalWorkspaceChecks.Run(settings);

@@ -26,6 +26,8 @@ internal sealed class ExternalTerminal(ExternalServerConnection? connection, Ssh
         return new Session(this, factory, surface, options, remote);
     }
 
+    private IDisposable ObserveInvalidation(Action invalidated) => connection!.ObserveInvalidation(invalidated);
+
     private void RequireCurrentConnection()
     {
         if (!ReferenceEquals(_endpoint, ssh.Endpoint) || connection is { IsCurrent: false })
@@ -36,9 +38,22 @@ internal sealed class ExternalTerminal(ExternalServerConnection? connection, Ssh
         ITerminalTransportOptions options, bool remote) : IExternalTerminalSession
     {
         private bool _disposed;
+        private IDisposable? _invalidation;
+        private int _disconnected;
 
         public event EventHandler? Disconnected;
-        private void OnDisconnected() => Disconnected?.Invoke(this, EventArgs.Empty);
+        private void OnDisconnected()
+        {
+            if (Interlocked.Exchange(ref _disconnected, 1) == 0)
+                Disconnected?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void OnInvalidated()
+        {
+            OnDisconnected();
+            // Detach this client only. A workspace change must not terminate the remote PTY.
+            _ = factory.TransportFactory.StopActiveAsync();
+        }
 
         public ITerminalSurface Surface => surface;
         public bool IsRemote => remote;
@@ -49,7 +64,12 @@ internal sealed class ExternalTerminal(ExternalServerConnection? connection, Ssh
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             terminal.RequireCurrentConnection();
-            if (options is SignalRTransportOptions signal) signal.Disconnected += OnDisconnected;
+            if (options is SignalRTransportOptions signal)
+            {
+                signal.Disconnected += OnDisconnected;
+                _invalidation = terminal.ObserveInvalidation(OnInvalidated);
+                terminal.RequireCurrentConnection();
+            }
             return surface.StartSessionAsync(options, cancellationToken);
         }
 
@@ -57,6 +77,7 @@ internal sealed class ExternalTerminal(ExternalServerConnection? connection, Ssh
         {
             if (_disposed) return;
             _disposed = true;
+            _invalidation?.Dispose();
             if (options is SignalRTransportOptions signal) signal.Disconnected -= OnDisconnected;
             _ = HasAuthenticatedServer ? factory.TransportFactory.KillActiveAsync() : factory.TransportFactory.StopActiveAsync();
             surface.StopSession();

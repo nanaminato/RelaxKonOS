@@ -46,8 +46,7 @@ public sealed class SignalRTransportFactory : ITerminalTransportFactory
     /// <summary>停止并释放最近创建的 SignalR 传输（仅关闭连接，<b>不</b>终止服务端 PTY —— 用于关窗/切换会话/桌面关闭）。</summary>
     public async ValueTask StopActiveAsync()
     {
-        var t = _current;
-        _current = null;
+        var t = Interlocked.Exchange(ref _current, null);
         if (t is null) return;
         try { await t.StopAsync(); } catch { /* best effort */ }
         t.Dispose();
@@ -56,8 +55,7 @@ public sealed class SignalRTransportFactory : ITerminalTransportFactory
     /// <summary>显式终止服务端会话并释放传输（杀 PTY —— 用于"断开"按钮 / 关闭终端窗口）。</summary>
     public async ValueTask KillActiveAsync()
     {
-        var t = _current;
-        _current = null;
+        var t = Interlocked.Exchange(ref _current, null);
         if (t is null) return;
         try { await t.KillAsync(); } catch { /* best effort */ }
         t.Dispose();
