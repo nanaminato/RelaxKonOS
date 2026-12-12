@@ -41,6 +41,7 @@ public sealed partial class ExplorerViewModel
 
     public async Task LoadRootAsync()
     {
+        if (_disposed) return;
         IsBusy = true;
         StatusText = LocalizedText.Ref("explorer.status.loading_navigation");
         try
@@ -48,13 +49,14 @@ public sealed partial class ExplorerViewModel
             // Special locations are optional shortcuts. A root policy may deliberately deny the
             // root-home shortcut while still allowing a drive listing through the read fallback;
             // that must never erase the Computer navigation tree.
-            var specialTask = _client.GetSpecialLocationsAsync();
-            var drivesTask = _client.GetDrivesAsync();
+            var specialTask = _client.GetSpecialLocationsAsync(_lifetime.Token);
+            var drivesTask = _client.GetDrivesAsync(_lifetime.Token);
             var drives = GetNavigationDrives(await drivesTask);
             IReadOnlyList<SpecialLocationDto> specials;
             try { specials = await specialTask; }
             catch { specials = []; }
 
+            if (_disposed) return;
             Nodes.Clear();
 
             // (1) 主目录组节点：静态填充快捷入口（不含 dummy child，叶子节点点击直接导航，不挂 ExpandRequested）。
@@ -101,9 +103,9 @@ public sealed partial class ExplorerViewModel
             thisPc.IsExpanded = true;
             StatusText = LocalizedText.Ref("explorer.status.root_ready", drives.Count, specials.Count);
         }
-        catch (Exception) { StatusText = LocalizedText.Ref("explorer.status.load_failed"); }
+        catch (Exception) { if (!_disposed) StatusText = LocalizedText.Ref("explorer.status.load_failed"); }
         finally { IsBusy = false; }
-        if (IsPickerMode && (_usageMemory is null || _usageMemory.IsCurrent))
+        if (!_disposed && IsPickerMode && (_usageMemory is null || _usageMemory.IsCurrent))
         {
             var directory = _initialDirectory ?? _usageMemory?.Directory(_memoryPurpose + ":" + _pickerOptions!.Mode, true);
             // Restore directly, bypassing the interactive elevation retry.
@@ -116,11 +118,12 @@ public sealed partial class ExplorerViewModel
     private async Task OnNodeExpandRequested(TreeNodeModel node)
     {
         if (node.IsComputer || string.IsNullOrEmpty(node.Path)) { node.MarkChildrenLoaded(); return; }
-        if (node.IsLoading) return;
+        if (_disposed || node.IsLoading) return;
         node.IsLoading = true;
         try
         {
-            var dir = await _client.GetDirectoryAsync(node.Path);
+            var dir = await _client.GetDirectoryAsync(node.Path, _lifetime.Token);
+            if (_disposed) return;
             node.Children.Clear();
             foreach (var sub in dir.Directories)
             {
@@ -135,7 +138,7 @@ public sealed partial class ExplorerViewModel
         {
             // 展开操作由 TreeNodeModel 以 fire-and-forget 方式发起，不能让异常丢失，
             // 否则权限、网络或服务端错误都会表现为一个无法展开的空节点。
-            StatusText = LocalizedText.Ref("explorer.status.path_load_failed", node.Path);
+            if (!_disposed) StatusText = LocalizedText.Ref("explorer.status.path_load_failed", node.Path);
         }
         finally { node.IsLoading = false; }
     }
@@ -239,7 +242,7 @@ public sealed partial class ExplorerViewModel
     {
         // Keep the committed location and listing intact until the server accepts navigation.
         // Ignore overlapping navigation while a request (including tree synchronization) is active.
-        if ((_isSwitchingTabs && !tabSwitch) || _isNavigating || _isRenameBusy || (IsBatchActive && !batchRefresh)) return false;
+        if (_disposed || (_isSwitchingTabs && !tabSwitch) || _isNavigating || _isRenameBusy || (IsBatchActive && !batchRefresh)) return false;
         var scope = FileListCacheScope?.Invoke();
         if (scope != _listingScope)
         {
@@ -264,7 +267,7 @@ public sealed partial class ExplorerViewModel
             LocalizedStatus status;
             if (path is null)
             {
-                var drives = GetNavigationDrives(await _client.GetDrivesAsync());
+                var drives = GetNavigationDrives(await _client.GetDrivesAsync(_lifetime.Token));
                 if (_disposed || (IsPickerMode && generation != _listingGeneration) || FileListCacheScope?.Invoke() != scope) return false;
                 loaded.AddRange(drives.Select(ToDriveEntry));
                 if (FileListCacheEnabled) _listingCache.Put("\0roots", new DirectoryDto("", "", FileSystemEntryType.Drive,
@@ -279,7 +282,7 @@ public sealed partial class ExplorerViewModel
                 DirectoryDto dir;
                 try
                 {
-                    dir = await _client.GetDirectoryAsync(path);
+                    dir = await _client.GetDirectoryAsync(path, _lifetime.Token);
                 }
                 catch (RelaxKonOsAuthException ex) when (interactive &&
                     ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
@@ -289,7 +292,7 @@ public sealed partial class ExplorerViewModel
                     if (RequestFileElevationAsync is null || !await RequestFileElevationAsync(path, FileElevationCapability.Read))
                         throw;
                     if (!StillCurrent()) return false;
-                    dir = await _client.GetDirectoryAsync(path);
+                    dir = await _client.GetDirectoryAsync(path, _lifetime.Token);
                 }
                 if (!StillCurrent()) return false;
                 if (FileListCacheEnabled) _listingCache.Put(dir.Path, dir, dir.Directories.Count + dir.Files.Count);
@@ -354,9 +357,9 @@ public sealed partial class ExplorerViewModel
         var scope = _listingScope;
         try
         {
-            var directory = path is not null ? await _client.GetDirectoryAsync(path)
+            var directory = path is not null ? await _client.GetDirectoryAsync(path, _lifetime.Token)
                 : new DirectoryDto("", "", FileSystemEntryType.Drive,
-                    GetNavigationDrives(await _client.GetDrivesAsync()).Select(ToDriveEntry).ToArray(), [], null, null);
+                    GetNavigationDrives(await _client.GetDrivesAsync(_lifetime.Token)).Select(ToDriveEntry).ToArray(), [], null, null);
             if (_disposed || generation != _listingGeneration || FileListCacheScope?.Invoke() != scope || !FileListCacheEnabled || IsBusy || IsRenaming || IsBatchActive) return;
             _listingCache.Put(path ?? "\0roots", directory, directory.Directories.Count + directory.Files.Count);
             ApplyCachedDirectory(directory); IsShowingCachedFiles = false;

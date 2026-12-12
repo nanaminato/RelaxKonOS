@@ -208,7 +208,7 @@ internal sealed partial class ExplorerHostWorkspace
                         CancelAction = dialog.Cancel,
                     };
                     _ = picker.LoadRootAsync();
-                    return new ServerFilePickerView { DataContext = picker };
+                    return ServerFilePickerView.ForDialog(picker, dialog.Result);
                 }, new Size(740, 490));
         }
         _windows[window] = viewModel;
@@ -425,7 +425,7 @@ internal sealed partial class ExplorerHostWorkspace
                 var picker = new ExplorerViewModel(client, new ExplorerPickerOptions(ExplorerPickerMode.SelectFolder),
                     paths => dialog.Close(paths[0])) { CancelAction = dialog.Cancel };
                 _ = OpenInitialLocationAsync(picker, initialPath, null);
-                return new ServerFilePickerView { DataContext = picker };
+                return ServerFilePickerView.ForDialog(picker, dialog.Result);
             });
         };
         vm.RequestTextInputAsync = async (title, prompt, defaultValue, confirmLabel, validate) =>

@@ -15,6 +15,19 @@ namespace RelaxKonOS.Client.Apps.Explorer.Views;
 /// <summary>Host file selection UI. Its model owns selection, filtering and navigation policy.</summary>
 public sealed partial class ServerFilePickerView : UserControl
 {
+    internal static ServerFilePickerView ForDialog(ExplorerViewModel picker, Task completion)
+    {
+        // Visual detachment can be temporary. Only the modal result ends this model's lifetime.
+        _ = DisposeOnCloseAsync();
+        return new ServerFilePickerView { DataContext = picker };
+
+        async Task DisposeOnCloseAsync()
+        {
+            try { await completion; }
+            finally { picker.Dispose(); }
+        }
+    }
+
     private readonly FileBrowserPresentation _presentation;
     private ExplorerViewModel? _model;
     private LocalizationService? _localization;

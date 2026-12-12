@@ -1144,7 +1144,7 @@ public sealed class ExternalAppContextFactory
                     CancelAction = dialog.Cancel,
                 };
                 _ = picker.LoadRootAsync();
-                return new ServerFilePickerView { DataContext = picker };
+                return ServerFilePickerView.ForDialog(picker, dialog.Result);
             }, new Size(760, 520));
 
             if (!HasGrants()) return new ServerFilePickResult(AppCapabilityResult.PermissionDenied);

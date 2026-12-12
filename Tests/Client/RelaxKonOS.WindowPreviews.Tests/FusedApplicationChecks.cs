@@ -475,6 +475,31 @@ internal static class FusedApplicationChecks
                 Check(retry.IsCompletedSuccessfully && confirmed is ["/b/next.txt"], "The new lookup returns the corrected path.");
                 fake.PendingInfo = null;
             }
+            using (var closing = new ExplorerViewModel(files, new ExplorerPickerOptions(), _ => { },
+                initialDirectory: "/should-not-open"))
+            {
+                fake.PendingDrives = new();
+                var beforeClose = fake.DirectoryReads;
+                var loadingRoot = closing.LoadRootAsync();
+                var modal = manager.ShowDialogAsync<string[]>(explorerWindow, "Opening", dialog =>
+                {
+                    closing.CancelAction = dialog.Cancel;
+                    return ServerFilePickerView.ForDialog(closing, dialog.Result);
+                }, new CoreRect(0, 0, 480, 420));
+                Pump();
+                Check(!loadingRoot.IsCompleted && fake.DriveToken.CanBeCanceled && !fake.DriveToken.IsCancellationRequested,
+                    "The picker owns the pending drive request.");
+                closing.CancelAction!();
+                SpinWait.SpinUntil(() => { Pump(); return modal.IsCompleted && fake.DriveToken.IsCancellationRequested; }, 2000);
+                Check(modal.IsCompletedSuccessfully && fake.DriveToken.IsCancellationRequested,
+                    "Cancelling the picker cancels its pending drive request.");
+                var oldStatus = closing.StatusText.ToString();
+                fake.PendingDrives.SetResult([]);
+                fake.PendingDrives = null;
+                Pump();
+                Check(loadingRoot.IsCompletedSuccessfully && closing.Nodes.Count == 0 && closing.StatusText.ToString() == oldStatus
+                    && fake.DirectoryReads == beforeClose, "Late drives cannot rebuild a closed picker or open its remembered folder.");
+            }
             var previousPickerLanguage = settings.Language;
             foreach (var (options, key, expected) in new[]
             {
@@ -485,11 +510,11 @@ internal static class FusedApplicationChecks
             })
             {
                 using var packages = new ExplorerViewModel(files, options, _ => throw new Exception("Unexpected package selection."));
-                var packageView = new ServerFilePickerView { DataContext = packages };
+                ServerFilePickerView packageView = null!;
                 var choice = manager.ShowDialogAsync<string[]>(explorerWindow, "Choose package", dialog =>
                 {
                     packages.CancelAction = dialog.Cancel;
-                    return packageView;
+                    return packageView = ServerFilePickerView.ForDialog(packages, dialog.Result);
                 }, new CoreRect(0, 0, 480, 420));
                 var listing = HeaderFiles.Directory("/packages");
                 fake.Pending = new();
@@ -516,6 +541,11 @@ internal static class FusedApplicationChecks
                             .Select(entry => entry.Name).Order().SequenceEqual(expected) && fake.DirectoryReads == before,
                         $"Package filter changed its scope at {locale}: {key}.");
                 }
+                fake.Pending = new();
+                var pendingNavigation = packages.NavigateToAsync("/late-package-list");
+                var token = fake.DirectoryToken;
+                Check(token.CanBeCanceled && !token.IsCancellationRequested && !pendingNavigation.IsCompleted,
+                    "The picker owns the pending directory request.");
                 packageView.FindControl<TextBox>("PickerFilter")!.Focus();
                 host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
@@ -523,6 +553,13 @@ internal static class FusedApplicationChecks
                 Check(choice.IsCompletedSuccessfully && choice.Result is null && explorerWindow.IsActive
                     && explorerWindow.View.IsKeyboardFocusWithin,
                     "Escape cancels the package picker and restores its owner.");
+                Pump();
+                Check(token.IsCancellationRequested, "Escape cancels the directory read.");
+                fake.Pending.SetResult(HeaderFiles.Directory("/late-package-list"));
+                fake.Pending = null;
+                Pump();
+                Check(pendingNavigation.IsCompletedSuccessfully && packages.AddressbarPath == "/packages",
+                    "A late directory response cannot change the closed picker location.");
             }
             settings.Language = previousPickerLanguage;
             Pump();
@@ -864,6 +901,9 @@ internal static class FusedApplicationChecks
 
 public class HeaderFiles : DispatchProxy
 {
+    public TaskCompletionSource<IReadOnlyList<DriveDto>>? PendingDrives { get; set; }
+    public CancellationToken DirectoryToken { get; private set; }
+    public CancellationToken DriveToken { get; private set; }
     public int DirectoryReads { get; private set; }
     public string? FailPath { get; set; }
     public TaskCompletionSource<DirectoryDto>? Pending { get; set; }
@@ -874,6 +914,7 @@ public class HeaderFiles : DispatchProxy
         if (method!.Name == nameof(IExplorerClient.GetDirectoryAsync))
         {
             DirectoryReads++;
+            DirectoryToken = (CancellationToken)args![1]!;
             var path = (string)args![0]!;
             if (path == "/empty" && Pending is null)
                 return Task.FromResult(new DirectoryDto(path, path, FileSystemEntryType.Directory, [], [], null, null));
@@ -884,7 +925,13 @@ public class HeaderFiles : DispatchProxy
             InfoToken = (CancellationToken)args![1]!;
             return PendingInfo.Task;
         }
-        if (method.Name == nameof(IExplorerClient.GetDrivesAsync)) return Task.FromResult<IReadOnlyList<DriveDto>>([]);
+        if (method.Name == nameof(IExplorerClient.GetSpecialLocationsAsync))
+            return Task.FromResult<IReadOnlyList<SpecialLocationDto>>([]);
+        if (method.Name == nameof(IExplorerClient.GetDrivesAsync))
+        {
+            DriveToken = (CancellationToken)args![0]!;
+            return PendingDrives?.Task ?? Task.FromResult<IReadOnlyList<DriveDto>>([]);
+        }
         throw new NotSupportedException(method.Name);
     }
     public static DirectoryDto Directory(string path) => new(path, path, FileSystemEntryType.Directory,

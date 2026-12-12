@@ -8,7 +8,6 @@ namespace RelaxKonOS.Client.Apps.Explorer.ViewModels;
 public sealed partial class ExplorerViewModel
 {
     private bool _archivePromptActive;
-    private readonly CancellationTokenSource _archiveLifetime = new();
     public Func<FileArchiveFormat?, bool, CancellationToken, Task<string?>>? RequestArchivePasswordAsync { get; set; }
     public bool CanCompress => !IsPickerMode && !IsBusy && !IsBatchActive && !_archivePromptActive
         && QueueOperationAsync is not null && !string.IsNullOrEmpty(AddressbarPath) && HasSelection
@@ -73,7 +72,7 @@ public sealed partial class ExplorerViewModel
             ArchiveCredentials? credentials = null;
             if (encrypt)
             {
-                var password = await (RequestArchivePasswordAsync?.Invoke(format, false, _archiveLifetime.Token) ?? Task.FromResult<string?>(null));
+                var password = await (RequestArchivePasswordAsync?.Invoke(format, false, _lifetime.Token) ?? Task.FromResult<string?>(null));
                 if (password is null || _disposed || scope != FileListCacheScope?.Invoke()) return;
                 credentials = new ArchiveCredentials(password); credentials.ValidateForCreation(format);
             }

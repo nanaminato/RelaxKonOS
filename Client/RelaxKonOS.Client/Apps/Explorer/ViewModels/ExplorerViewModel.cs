@@ -34,6 +34,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     private readonly ExplorerPickerOptions? _pickerOptions;
     private readonly Action<IReadOnlyList<string>>? _selectPaths;
     private bool _isUpdatingPickerText;
+    private readonly CancellationTokenSource _lifetime = new();
     private bool _pickerInitialized;
     private readonly IUsageMemoryScope? _usageMemory;
     private readonly string _memoryPurpose;
@@ -608,7 +609,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         _disposed = true;
         if (_windowTabs is not null) ObserveBrowserLanguage(false);
         if (IsPickerMode) ConfirmPickerCommand.Cancel();
-        _archiveLifetime.Cancel(); _archiveLifetime.Dispose(); RequestArchivePasswordAsync = null;
+        _lifetime.Cancel(); _lifetime.Dispose(); RequestArchivePasswordAsync = null;
         _listingGeneration++; _listingCache.Clear();
         _fileClipboard.Changed -= FileClipboard_Changed;
     }

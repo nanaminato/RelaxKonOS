@@ -185,7 +185,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
                     var picker = new ExplorerViewModel(files, ServerPackageOptions,
                         paths => dialog.Close(paths), usageMemory: UsageMemoryStore.Capture(context), memoryPurpose: "ComponentCenter.package") { CancelAction = dialog.Cancel };
                     _ = picker.LoadRootAsync();
-                    return new ServerFilePickerView { DataContext = picker };
+                    return ServerFilePickerView.ForDialog(picker, dialog.Result);
                 }, new Size(800, 560));
             if (selected?.FirstOrDefault() is not { } path) return null;
             return await task.CreateFileReferenceAsync(path) is { } reference ? new ComponentPackageSelection(reference, path) : null;
