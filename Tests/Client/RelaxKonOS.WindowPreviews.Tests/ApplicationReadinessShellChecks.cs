@@ -397,6 +397,21 @@ internal static class ApplicationReadinessShellChecks
                     host.MouseUp(center, MouseButton.Left);
                     Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 }
+                var savedPins = settings.PinnedAppIds;
+                foreach (var pinned in new[] { false, true })
+                {
+                    if (pinned) SwitchList("ShowLauncherPins");
+                    var switchName = pinned ? "ShowAllLauncherApps" : "ShowLauncherPins";
+                    var listSwitch = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == switchName);
+                    Check(listSwitch.Focus(), kind + " focuses " + switchName);
+                    settings.PinnedAppIds = [];
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    Check(!listSwitch.IsVisible && search.IsFocused && vm.IsStartOpen &&
+                        vm.StartSearchResults.SequenceEqual(vm.StartApps),
+                        kind + " returns to search when the last pin removes " + switchName);
+                    settings.PinnedAppIds = savedPins;
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                }
                 SwitchList("ShowLauncherPins");
                 Check(vm.StartSearchResults.Single().Id.Value == "relaxkonos.proxy-server" && search.IsFocused,
                     kind + " shows only the pinned app and retains keyboard search.");

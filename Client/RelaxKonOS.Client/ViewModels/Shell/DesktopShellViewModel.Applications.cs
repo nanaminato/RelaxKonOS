@@ -157,20 +157,21 @@ public partial class DesktopShellViewModel
         && LauncherInteraction.Search(_allApplications.Where(app => !ShouldShowApplication(app)), query,
             app => app.DisplayName, app => app.Id.Value, app => app.Description).Any();
 
-    internal event Action? StartResultsReplacing;
+    internal event Action<bool>? LauncherContentChanging;
 
     private void RefreshStartSearchResults()
     {
-        OnPropertyChanged(nameof(CanShowPinnedApps));
-        OnPropertyChanged(nameof(CanShowAllApps));
         var entries = (_showPinnedApps && string.IsNullOrWhiteSpace(StartSearchQuery)
             ? _launcherPins
             : LauncherInteraction.Search(StartApps, StartSearchQuery,
                 app => app.DisplayName, app => app.Id.Value, app => app.Description)).ToArray();
 
-        if (!StartSearchResults.SequenceEqual(entries))
+        var replacingResults = !StartSearchResults.SequenceEqual(entries);
+        LauncherContentChanging?.Invoke(replacingResults);
+        OnPropertyChanged(nameof(CanShowPinnedApps));
+        OnPropertyChanged(nameof(CanShowAllApps));
+        if (replacingResults)
         {
-            StartResultsReplacing?.Invoke();
             StartSearchResults.Clear();
             foreach (var entry in entries)
                 StartSearchResults.Add(entry);
