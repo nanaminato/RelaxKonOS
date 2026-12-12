@@ -197,20 +197,20 @@ internal static class NativeShellScaleChecks
                     edge.X > host.ClientSize.Width + 1 || edge.Y > host.ClientSize.Height + 1)
                     throw new InvalidOperationException($"Launcher out of bounds: {location}..{edge}");
                 Console.WriteLine($"PASS: {shell.Descriptor.Id} reaches both ends of the taskbar and retains the launcher.");
+                host.WindowState = WindowState.FullScreen;
+                await Task.Delay(300);
+                if (title.IsVisible || host.WindowState != WindowState.FullScreen)
+                    throw new InvalidOperationException("Native full screen did not hide the caption.");
+                host.WindowState = WindowState.Normal;
+                await Task.Delay(300);
+                if (!title.IsVisible || Math.Abs(host.ClientSize.Width - normal.Width) > 2 ||
+                    Math.Abs(host.ClientSize.Height - normal.Height) > 2)
+                    throw new InvalidOperationException($"Expected {normal}, restored {host.ClientSize}.");
+                Console.WriteLine($"PASS: {shell.Descriptor.Id} full-screen restore.");
                 await shell.DeactivateAsync(default);
                 windows.Detach();
                 surface.Content = null;
             }
-            host.WindowState = WindowState.FullScreen;
-            await Task.Delay(300);
-            if (title.IsVisible || host.WindowState != WindowState.FullScreen)
-                throw new InvalidOperationException("Native full screen did not hide the caption.");
-            host.WindowState = WindowState.Normal;
-            await Task.Delay(300);
-            if (!title.IsVisible || Math.Abs(host.ClientSize.Width - normal.Width) > 2 ||
-                Math.Abs(host.ClientSize.Height - normal.Height) > 2)
-                throw new InvalidOperationException($"Expected {normal}, restored {host.ClientSize}.");
-            Console.WriteLine("PASS: native scaling and full-screen restore.");
         }
         finally { host.Close(); }
     }

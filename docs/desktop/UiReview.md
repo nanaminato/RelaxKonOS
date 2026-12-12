@@ -800,9 +800,9 @@ Windows 原生单屏验收使用 `dotnet run --project Tests/Client/RelaxKonOS.W
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-155 [DesktopDisplayDialogs](../../Client/RelaxKonOS.Client/Views/Shell/DesktopDisplayDialogs.axaml) | 精简显示项，按需展开应用，保存成功才应用，忙碌保护和会话校验 | 窄窗口、状态与目标一致性 | 320 宽控件、重复保存、失败重试、跳过、保留固定项和切换工作区回归通过，未联机写入 |
-| UI-156 [MacosShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/MacosShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。全屏、缩放和断线待验收。 |
-| UI-157 [UbuntuShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/UbuntuShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。全屏、缩放和断线待验收。 |
+| UI-156 [MacosShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/MacosShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。Windows 单屏宿主 800 × 520 已验证启动器在 100% 至 200% 五档应用缩放下的布局，以及 200% 下 18 组任务入口首尾可达、全屏退出后标题栏和窗口尺寸恢复。断线和多屏待验收。 |
+| UI-157 [UbuntuShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/UbuntuShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。Windows 单屏宿主 800 × 520 已验证启动器在 100% 至 200% 五档应用缩放下的布局，以及 200% 下 18 组任务入口首尾可达、全屏退出后标题栏和窗口尺寸恢复。断线和多屏待验收。 |
 | UI-158 [WindowOverviewView](../../Client/RelaxKonOS.Client/Views/Shell/WindowOverviewView.axaml) | ScrollViewer；入口：CardOpen_OnClick、CardClose_OnClick | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 三种桌面布局均已在 680 × 480、9 个窗口下验证 Tab 和 Shift+Tab 循环、选中卡片完整可见及标题显示。缩放与减少动画待验收 |
-| UI-159 [WindowsShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/WindowsShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。全屏、缩放和断线待验收。 |
+| UI-159 [WindowsShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/WindowsShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。Windows 单屏宿主 800 × 520 已验证启动器在 100% 至 200% 五档应用缩放下的布局，以及 200% 下 18 组任务入口首尾可达、全屏退出后标题栏和窗口尺寸恢复。断线和多屏待验收。 |
 
 本表登记 159 个 XAML 视图，包含展示组件与子视图；动态场景另见补充表。后续实现与验收须逐行更新状态。
