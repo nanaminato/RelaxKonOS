@@ -139,9 +139,18 @@ internal static class DesktopClipboardChecks
             Dispatcher.UIThread.RunJobs();
             Check(buttons[1].ContextMenu!.IsOpen && !buttons[0].ContextMenu!.IsOpen &&
                 !icon.IsDesktopSelected && second.IsDesktopSelected, "Shift+F10 targets the selection, not Ctrl focus.");
-            buttons[1].ContextMenu!.Close();
+            var keyboardMenu = buttons[1].ContextMenu!;
+            var available = keyboardMenu.Items.OfType<MenuItem>().Where(item => item.IsEffectivelyEnabled && item.IsVisible).ToArray();
+            Check(available.Length >= 2 && available[0].IsFocused, $"Shift+F10 focuses the first available command. Count {available.Length}, focus {host.FocusManager?.GetFocusedElement()}");
+            host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+            host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
             Dispatcher.UIThread.RunJobs();
-            buttons[0].Focus();
+            Check(available[1].IsFocused, "Down moves to the next available command.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(!keyboardMenu.IsOpen && buttons[0].IsFocused && second.IsDesktopSelected && !icon.IsDesktopSelected,
+                "Escape restores the original focus and keeps the selection.");
             published = null;
             Shortcut(Key.C, PhysicalKey.C);
             Check(published?.Single() == second.Entry && clipboard.Operation == RemoteFileClipboardOperation.Copy,

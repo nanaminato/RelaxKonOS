@@ -824,15 +824,13 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                     DesktopShellViewModel.IsDesktopItemSelected));
             else if (!focusOnly) vm.SelectDesktopItemCommand.Execute(vm.DesktopItems[index]);
         }, RoutingStrategies.Tunnel);
-        var contextMenu = new ContextMenu();
-        contextMenu.Opening += (_, _) =>
+        button.ContextMenu = new DesktopIconMenu(() =>
         {
             var entries = CreateDesktopItemContextMenu(vm, item).ItemsSource!.Cast<object>().ToList();
             if (item is ShortcutEntryViewModel && vm.DesktopSelectionFor(item).Length == 1 && vm.DesktopApplicationId(item) is { } appId)
                 entries.Add(new MenuItem { Header = LocalizedText.Get(vm.IsTaskbarPinned(appId) ? "shell.taskbar.unpin" : "shell.taskbar.pin"), Command = vm.ToggleTaskbarPinCommand, CommandParameter = appId });
-            contextMenu.ItemsSource = entries;
-        };
-        button.ContextMenu = contextMenu;
+            return entries;
+        });
         return button;
     }
 

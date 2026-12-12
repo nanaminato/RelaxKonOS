@@ -564,8 +564,11 @@ internal static class Windows11DesktopChecks
         var selectedMenu = buttons.First(b => b.DataContext is ShellDesktopEntry { IsSelected: true }).ContextMenu!;
         Check(selectedMenu.IsOpen && !buttons[7].ContextMenu!.IsOpen && vm.DesktopEntries.Count(x => x.IsSelected) == 2,
             "Shift+F10 opens the multiple selection menu without adding the focused icon.");
-        selectedMenu.Close();
-        Dispatcher.UIThread.RunJobs();
+        Check(selectedMenu.Items.OfType<MenuItem>().First(item => item.IsEffectivelyEnabled).IsFocused,
+            "The selection menu focuses its first enabled command.");
+        Move(Key.Escape, PhysicalKey.Escape);
+        Check(!selectedMenu.IsOpen && buttons[7].IsFocused && vm.DesktopEntries.Count(x => x.IsSelected) == 2,
+            "Escape returns to the unselected focus icon without losing the selection.");
         actions.ClearDesktopSelection();
         buttons[7].Focus();
         Move(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);

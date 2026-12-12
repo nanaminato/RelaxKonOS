@@ -50,9 +50,7 @@ public partial class DesktopShortcutsView : UserControl
         if (sender is Control { DataContext: ShellDesktopEntry entry } control
             && DataContext is Windows11ShellViewModel viewModel)
         {
-            var menu = new ContextMenu();
-            menu.Opening += (_, _) => menu.ItemsSource = CreateContextMenu(viewModel, entry).ItemsSource;
-            control.ContextMenu = menu;
+            control.ContextMenu = new DesktopIconMenu(() => CreateContextMenu(viewModel, entry).ItemsSource);
             control.RemoveHandler(PointerPressedEvent, DesktopShortcut_OnPointerPressed);
             control.AddHandler(PointerPressedEvent, DesktopShortcut_OnPointerPressed, RoutingStrategies.Bubble, handledEventsToo: true);
         }

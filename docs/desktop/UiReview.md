@@ -912,7 +912,7 @@ Windows 11 示例的快捷设置在窗口缩小时保持焦点按钮完整可见
 
 桌面键盘粘贴按实际选区决定目标。Release 无头剪贴板测试覆盖三种内置桌面和 Windows 11 示例的单选文件夹、焦点分离及混合多选。内置桌面另测空选区和单选文件。使用模拟剪贴板与传输回调。桌面切换与应用入口回归通过，示例重新打包并校验程序集。
 
-三种内置桌面与 Windows 11 示例的 Shift+F10 打开当前选区菜单。没有选区时先选中焦点图标。Windows x64 Release 无头测试通过 `--desktop-clipboard-only`、`--desktop-shell-switch-only`、`--windows11-only` 和 `--readiness-only`。内置桌面验证焦点与单选分离，示例验证多选和空选区，已核对示例包与共享 Shell 程序集。
+三种内置桌面与 Windows 11 示例的 Shift+F10 打开当前选区菜单。没有选区时先选中焦点图标。Windows x64 Release 无头测试通过 `--desktop-clipboard-only`、`--desktop-shell-switch-only`、`--windows11-only` 和 `--readiness-only`。键盘打开时显式构建菜单并聚焦首个可用命令。内置桌面验证焦点与单选分离、下移至第二条命令，示例验证多选和空选区。四套桌面均验证 Esc 关闭并回到原焦点、选区保留，已核对示例包与共享 Shell 程序集。
 
 三种内置桌面与 Windows 11 示例支持 Ctrl 移动焦点和 Ctrl+空格非连续选择。Release 无头回归通过桌面剪贴板、桌面切换与应用入口检查。内置桌面以模拟剪贴板验证焦点位于未选文件时复制、剪切仍使用实际选区，清空选区后不发布文件。示例验证跨列移动及切换选择，已核对发布包程序集。
 
