@@ -178,7 +178,6 @@
     <string name="files_view_options">表示</string>
     <string name="remote_path_browse">サーバーを参照</string>
     <string name="remote_path_empty">このフォルダーは空です。</string>
-    <string name="remote_path_load_failed">フォルダーを開けませんでした: %1$s</string>
     <string name="remote_path_no_matches">一致するファイルまたはフォルダーはありません。</string>
     <string name="remote_path_roots">サーバーの場所</string>
     <string name="remote_path_select_directory">このフォルダーを使用</string>

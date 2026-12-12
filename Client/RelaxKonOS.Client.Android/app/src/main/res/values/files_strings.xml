@@ -182,7 +182,6 @@
     <string name="files_view_options">View</string>
     <string name="remote_path_browse">Browse server</string>
     <string name="remote_path_empty">This folder is empty.</string>
-    <string name="remote_path_load_failed">Could not open folder: %1$s</string>
     <string name="remote_path_no_matches">No matching files or folders.</string>
     <string name="remote_path_roots">Server locations</string>
     <string name="remote_path_select_directory">Use this folder</string>

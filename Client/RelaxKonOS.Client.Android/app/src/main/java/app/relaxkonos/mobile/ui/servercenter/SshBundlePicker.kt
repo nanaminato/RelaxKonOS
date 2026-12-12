@@ -3,9 +3,17 @@ package app.relaxkonos.mobile.ui.servercenter
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.relaxkonos.mobile.ui.common.RefreshProgressIndicator
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import app.relaxkonos.mobile.ui.common.ActionLabel
+import app.relaxkonos.mobile.ui.common.DirectoryButton
+import app.relaxkonos.mobile.ui.common.FileSearchField
+import app.relaxkonos.mobile.ui.common.ListRow
+import app.relaxkonos.mobile.ui.common.rememberFileListState
+import app.relaxkonos.mobile.ui.icons.DesktopIcon
+import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,15 +22,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalContext
 import app.relaxkonos.mobile.RelaxKonApplication
 import app.relaxkonos.mobile.R
@@ -102,7 +105,17 @@ internal fun SshBundlePickerContent(
     var showingPath by remember(state.path) { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.surface) {
+        val keyboard = LocalSoftwareKeyboardController.current
+        var query by remember(state.path) { mutableStateOf("") }
+        val term = query.trim()
+        val listState = rememberFileListState(state.path, term)
+        val canGoUp = state.path != "/" && !state.busy
+        fun up() {
+            keyboard?.hide()
+            onUp()
+        }
+        BackHandler(enabled = canGoUp && !showingPath) { up() }
+        Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().padding(Spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -110,35 +123,42 @@ internal fun SshBundlePickerContent(
                         style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
                 }
-                Text(state.path, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { showingPath = true }
-                        .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically))
-                if (state.path != "/") TextButton(onClick = onUp, enabled = !state.busy) {
-                    Text(stringResource(R.string.common_back))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { up() }, enabled = canGoUp) {
+                        DesktopIcon(DesktopIcons.parentDirectory, contentDescription = stringResource(R.string.files_action_up))
+                    }
+                    DirectoryButton(state.path, enabled = true, modifier = Modifier.weight(1f)) { showingPath = true }
+                    IconButton(onClick = onRetry, enabled = !state.busy) {
+                        DesktopIcon(DesktopIcons.refresh, contentDescription = stringResource(R.string.common_refresh))
+                    }
                 }
+                FileSearchField(query, { query = it }, stringResource(R.string.common_search), Modifier.fillMaxWidth())
                 RefreshProgressIndicator(visible = state.busy)
-                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
                     if (state.problem != null) item {
                         Column {
-                            Text(stringResource(R.string.remote_path_load_failed,
-                                stringResource(R.string.ssh_files_connection_failed)),
+                            Text(sshFileProblemText(state.problem),
                                 color = MaterialTheme.colorScheme.error)
                             TextButton(onClick = onRetry, enabled = !state.busy) { ActionLabel(R.string.common_retry) }
                         }
                     }
                     if (state.connected && !state.busy && state.problem == null) {
-                        val entries = state.entries.filter { !it.isSymbolicLink &&
-                            (it.isDirectory || it.name.endsWith(".zip", ignoreCase = true)) }
-                        if (entries.isEmpty()) item { Text(stringResource(R.string.ssh_bundle_folder_empty)) }
-                        else {
-                            items(entries, key = { it.path }) { entry ->
-                                TextButton(onClick = { onOpen(entry) }, modifier = Modifier.fillMaxWidth()) {
-                                    Text(if (entry.isDirectory) "${entry.name}/" else entry.name,
-                                        modifier = Modifier.weight(1f))
-                                }
-                            }
+                        val entries = state.entries.filter {
+                            !it.isSymbolicLink && (it.isDirectory || it.name.endsWith(".zip", ignoreCase = true)) &&
+                                it.name.contains(term, ignoreCase = true)
+                        }
+                        if (entries.isEmpty()) item {
+                            Text(stringResource(if (term.isEmpty()) R.string.ssh_bundle_folder_empty else R.string.remote_path_no_matches))
+                        }
+                        items(entries, key = { it.path }) { entry ->
+                            ListRow(
+                                title = entry.name,
+                                leading = { DesktopIcon(if (entry.isDirectory) DesktopIcons.folder else DesktopIcons.file, size = 28.dp) },
+                                onClick = {
+                                    keyboard?.hide()
+                                    onOpen(entry)
+                                },
+                            )
                         }
                     }
                 }
@@ -148,7 +168,7 @@ internal fun SshBundlePickerContent(
     if (showingPath) AlertDialog(
         onDismissRequest = { showingPath = false },
         title = { Text(stringResource(R.string.files_label_path)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(state.path) } },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { SelectionContainer { Text(state.path) } } },
         confirmButton = { TextButton(onClick = { showingPath = false }) { Text(stringResource(R.string.common_close)) } },
     )
 }

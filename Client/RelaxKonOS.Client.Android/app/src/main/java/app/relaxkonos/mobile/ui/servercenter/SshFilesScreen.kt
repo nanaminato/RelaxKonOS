@@ -481,7 +481,7 @@ internal fun NameDialog(title: String, value: String, onValue: (String) -> Unit,
         title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                problem?.let { Text(problemText(it), color = MaterialTheme.colorScheme.error) }
+                problem?.let { Text(sshFileProblemText(it), color = MaterialTheme.colorScheme.error) }
                 if (unknown) Text(stringResource(R.string.ssh_files_unknown), color = MaterialTheme.colorScheme.error)
                 FileNameField(value, onValue, target?.name.orEmpty(), target?.isDirectory == false, !busy && !unknown,
                     R.string.ssh_files_invalid_name.takeUnless { valid }, ::submit)
@@ -500,10 +500,10 @@ internal fun NameDialog(title: String, value: String, onValue: (String) -> Unit,
 internal fun SshFilesFeedback(state: SshFilesUiState) {
     OperationMessageDialog(state.problem?.takeUnless {
         state.busy || state.newDirectory != null || state.renameTarget != null
-    }?.let { problemText(it) }, eventKey = state.feedbackVersion)
+    }?.let { sshFileProblemText(it) }, eventKey = state.feedbackVersion)
 }
 
-@Composable private fun problemText(problem: String): String = stringResource(when (problem) {
+@Composable internal fun sshFileProblemText(problem: String): String = stringResource(when (problem) {
     "text-unreadable" -> R.string.ssh_files_text_unreadable
     "cleanup-failed" -> R.string.ssh_files_cleanup_failed
     "text-too-large" -> R.string.ssh_files_text_too_large

@@ -81,6 +81,37 @@ class SshBundlePickerTest {
         rule.runOnIdle { assertEquals(bundle, selected); assertFalse(closed) }
     }
 
+    @Test fun searchingBundlesResetsOnNavigationAndBackReturnsToParent() {
+        val folder = SshFileEntry("/releases", "releases", true, false)
+        val bundle = SshFileEntry("/releases/app.ZIP", "app.ZIP", false, false)
+        val state = mutableStateOf(SshFilesUiState(path = "/", connected = true, entries = listOf(folder)))
+        val selected = mutableListOf<String>()
+        var closed = false
+        rule.setContent {
+            MaterialTheme {
+                SshBundlePickerContent(state.value, { closed = true },
+                    onUp = { state.value = state.value.copy(path = "/", entries = listOf(folder)) },
+                    onRetry = {},
+                    onOpen = {
+                        if (it.isDirectory) state.value = state.value.copy(path = it.path, entries = listOf(bundle))
+                        else selected.add(it.path)
+                    })
+            }
+        }
+        fun search(value: String) = rule.onNode(hasSetTextAction()).performTextReplacement(value)
+        search("missing")
+        rule.onNodeWithText(text(R.string.remote_path_no_matches)).assertIsDisplayed()
+        search("REL")
+        rule.onNodeWithText(folder.name).performClick()
+        rule.onNodeWithText(bundle.name).assertIsDisplayed()
+        search("APP")
+        rule.onNodeWithText(bundle.name).performClick()
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        androidx.test.espresso.Espresso.pressBack()
+        rule.onNodeWithText(folder.name).assertIsDisplayed()
+        rule.runOnIdle { assertFalse(closed); assertEquals(listOf(bundle.path), selected) }
+    }
+
     @Test fun failedReadOffersRetryAndBusyReadCannotSelectStalePackage() {
         val bundle = SshFileEntry("/tmp/package.zip", "package.zip", false, false)
         val state = mutableStateOf(SshFilesUiState(path = "/tmp", connected = true,
@@ -95,7 +126,7 @@ class SshBundlePickerTest {
         rule.onNodeWithText(text(R.string.common_retry)).performScrollTo().performClick()
         rule.runOnIdle { assertEquals(1, retries); state.value = state.value.copy(busy = true) }
         rule.onNodeWithText(text(R.string.common_retry)).assertIsNotEnabled()
-        rule.onNodeWithText(text(R.string.common_back)).assertIsNotEnabled()
+        rule.onNodeWithContentDescription(text(R.string.files_action_up)).assertIsNotEnabled()
         rule.onNodeWithText(text(R.string.common_cancel)).performClick()
         rule.runOnIdle { assertEquals(0, opened); assertTrue(closed) }
     }
