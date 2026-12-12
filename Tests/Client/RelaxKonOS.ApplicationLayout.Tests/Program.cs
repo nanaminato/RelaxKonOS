@@ -282,7 +282,7 @@ foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
     host.Height = 520;
     host.Content = activity;
     Dispatcher.UIThread.RunJobs();
-        Check(activity.Bounds.Height <= 40, "Collapsed activity uses only one status row.");
+    Check(activity.Bounds.Height <= 40, $"Collapsed activity uses only one status row ({activity.Bounds}).");
     var toggle = activity.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => b.Name == "OperationLogToggle");
     Check(toggle.IsChecked != true, "Logs stay hidden until requested.");
     toggle.IsChecked = true;
@@ -300,8 +300,23 @@ foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
     vm.IsOperationRunning = false;
     Dispatcher.UIThread.RunJobs();
     Check(!activity.GetVisualDescendants().OfType<ProgressBar>().Single().IsVisible, "Completed activity stops animating.");
+    host.Width = 320;
+    vm.OperationTitle = new string('T', 120);
+    vm.OperationStatus = new string('S', 200);
+    toggle.IsChecked = true;
+    Dispatcher.UIThread.RunJobs();
+    var target = activity.FindControl<TextBlock>("Target")!;
+    var outcome = activity.FindControl<TextBlock>("Outcome")!;
+    var dismiss = activity.FindControl<Button>("Dismiss")!;
+    Check(target.Bounds.Width > 60 && outcome.Bounds.Width > 60 && outcome.Bounds.Y >= target.Bounds.Bottom,
+        $"Compact activity separates the target and the outcome in {culture}.");
+    Check(dismiss.TranslatePoint(default, activity) is { } close && close.X + dismiss.Bounds.Width <= activity.Bounds.Width &&
+        toggle.TranslatePoint(default, activity) is { } expand && expand.X >= target.TranslatePoint(default, activity)!.Value.X + target.Bounds.Width,
+        "Long status text leaves the log toggle and dismiss button accessible.");
     vm.CloseOperationActivityCommand.Execute(null);
-    Check(!vm.HasOperationActivity, "Completed activity can be dismissed.");
+    Check(!vm.HasOperationActivity && !vm.IsOperationLogExpanded && vm.OperationLog.Length == 0,
+        "Dismissing completed output clears the log and expansion state.");
+    host.Width = 800;
     if (culture == "zh-CN")
     {
         appearance.Apply(ThemeKind.Light, AppearancePreferencesDto.Default, SystemStyleIds.WindowsLike);
@@ -317,6 +332,17 @@ foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
             vm.IsOperationLogExpanded = expanded;
             Dispatcher.UIThread.RunJobs();
             var bar = workspace.GetVisualDescendants().OfType<RelaxKonOS.App.Docker.Views.DockerOperationActivityView>().Single();
+            if (expanded)
+            {
+                host.Width = 320;
+                host.Height = 300;
+                Dispatcher.UIThread.RunJobs();
+                Check(bar.Bounds.Height < 150 && bar.GetVisualDescendants().OfType<TextBox>().Single().Bounds.Height >= 60,
+                    "Short workspace retains room for both the page and the expanded log.");
+                host.Width = 800;
+                host.Height = 520;
+                Dispatcher.UIThread.RunJobs();
+            }
             var point = bar.TranslatePoint(default, workspace)!.Value;
             Check(Math.Abs(point.Y + bar.Bounds.Height - workspace.Bounds.Height) <= 1, "Activity is docked at the bottom of the workspace.");
             using var bitmap = new RenderTargetBitmap(new PixelSize(800, 520));

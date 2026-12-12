@@ -22,7 +22,7 @@
             </StackPanel>
         </Grid>
 
-        <dockerViews:DockerOperationActivityView Grid.Row="2" />
+        <dockerViews:DockerOperationActivityView x:Name="Activity" Grid.Row="2" />
 
         <Grid x:Name="WorkspaceBody" Grid.Row="1" ClipToBounds="True" ColumnDefinitions="190,*">
             <Border Grid.Column="0" Classes="app-sidebar">

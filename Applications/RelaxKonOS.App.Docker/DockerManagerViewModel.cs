@@ -1016,7 +1016,9 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     private void CloseOperationActivity()
     {
         if (IsOperationRunning) return;
+        IsOperationLogExpanded = false;
         OperationTitle = string.Empty;
+        OperationStatus = string.Empty;
         OperationLog = string.Empty;
     }
     private void AppendOperationLog(IEnumerable<string>? lines)

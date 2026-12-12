@@ -563,7 +563,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-024 [DockerManagerWorkspace](../../Applications/RelaxKonOS.App.Docker/Views/DockerManagerWorkspace.axaml) | 导航、资源入口、状态 | 重复选择当前页保留表格，窄窗下可打开状态详情。宽窄切换恢复侧栏和内容尺寸 | 已验证三语、浅深色、三种桌面样式、320/640/800 布局与资源页切换。真实引擎操作待验收。 |
 | UI-025 [创建网络](../../Applications/RelaxKonOS.App.Docker/Views/DockerResourceDialogView.axaml) | 输入、提交、取消 | 仅修改驱动也保护草稿，重试保留驱动 | 已验中英日 320 × 220 窗口按钮边界、空输入、重复提交、忙碌关闭、拒绝与重试。远程执行待验收。 |
 | UI-026 [DockerNetworksView](../../Applications/RelaxKonOS.App.Docker/Views/DockerNetworksView.axaml) | 刷新、资源操作、空状态 | 按 ID 恢复选择，Enter 打开网络详情 | 已验证三语 320/720 工具栏、刷新与失败锁定、目标消失。原生长列和远程操作待验收。 |
-| UI-027 [DockerOperationActivityView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerOperationActivityView.axaml) | TextBox；入口：CloseOperationActivityCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 结构初查完成，待流程深审与运行验收 |
+| UI-027 [DockerOperationActivityView](../../Applications/RelaxKonOS.App.Docker/Views/DockerOperationActivityView.axaml) | 进度、目标、操作日志、关闭 | 窄窗下目标和结果分行显示，日志高度随窗口调整。运行时仅可折叠，完成后关闭清空。 | 已验证三语长标题、320 × 300 展开与宽窗恢复、运行中保护、完成后清理。真实日志与系统剪贴板待验收。 |
 | UI-028 [DockerOverviewView](../../Applications/RelaxKonOS.App.Docker/Views/DockerOverviewView.axaml) | 导航、资源入口、状态 | 引擎命令可换行，资源计数可直接进入对应列表，保留中断警告 | 已验证三语、浅深色、三种桌面样式、320/640/800 布局与资源页切换。真实引擎操作待验收。 |
 | UI-029 [DockerProxyView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerProxyView.axaml) | TextBox；入口：SaveCommand、ClearCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
 | UI-030 [拉取镜像](../../Applications/RelaxKonOS.App.Docker/Views/DockerResourceDialogView.axaml) | 输入、提交、取消 | 镜像示例只出现在输入框，拉取期间显示进度 | 已验中英日 320 × 220 窗口按钮边界、空输入、重复提交、忙碌关闭、拒绝与重试。远程执行待验收。 |

@@ -42,6 +42,7 @@ public partial class DockerManagerWorkspace : UserControl
         CompactWorkspaceNavigation.Install(this, WorkspaceBody, (Binding)new LocExtension("common.view").ProvideValue(null!));
         SizeChanged += (_, e) =>
         {
+            Activity.FitWorkspace(e.NewSize.Height);
             HeaderStatusLabel.IsVisible = e.NewSize.Width >= 600;
             ContentHost.Margin = e.NewSize.Width < 700 ? new Thickness(8) : new Thickness(20, 16);
         };
