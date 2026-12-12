@@ -17,10 +17,15 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     private MonitorSettings _settings;
     private CancellationTokenSource? _shutdown;
     private int _isRefreshing;
+    private readonly Func<Task> _openPermissions;
+    private bool _showPermissionPath;
+    private int _permissionVersion;
+    [ObservableProperty] private bool _needsPermission;
 
-    public ServerMonitorViewModel(IServerMonitor monitor, IExternalServerConnection connection, MonitorSettings settings, MonitorSettingsStore settingsStore, string language)
+    public ServerMonitorViewModel(IServerMonitor monitor, IExternalServerConnection connection, MonitorSettings settings, MonitorSettingsStore settingsStore, string language, Func<Task> openPermissions)
     {
         _monitor = monitor;
+        _openPermissions = openPermissions;
         _connection = connection;
         _settings = settings.Normalize();
         _settingsStore = settingsStore;
@@ -106,10 +111,39 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         }
         if (_expired) return;
         _expired = true;
+        NeedsPermission = false;
         _shutdown?.Cancel();
         ClearHistory();
         ClearReadings(text => text.Reopen);
         RefreshCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnNeedsPermissionChanged(bool value)
+    {
+        _permissionVersion++;
+        _showPermissionPath = false;
+        OpenPermissionsCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(NeedsPermission))]
+    private async Task OpenPermissionsAsync()
+    {
+        if (!NeedsPermission || !CanRefresh()) return;
+        var version = _permissionVersion;
+        try
+        {
+            await _openPermissions();
+            if (version != _permissionVersion || !CanRefresh()) return;
+            _showPermissionPath = false;
+            SetStatus(text => text.Denied);
+        }
+        catch (OperationCanceledException) { }
+        catch
+        {
+            if (version != _permissionVersion || !CanRefresh()) return;
+            _showPermissionPath = true;
+            SetStatus(text => text.PermissionPath);
+        }
     }
 
     private bool CanRefresh() => !_expired && _connection.IsCurrent;
@@ -166,7 +200,14 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch
         {
-            await Dispatcher.UIThread.InvokeAsync(() => { if (!cancellationToken.IsCancellationRequested && CanRefresh()) ClearReadings(text => text.Offline); });
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (!cancellationToken.IsCancellationRequested && CanRefresh())
+                {
+                    NeedsPermission = false;
+                    ClearReadings(text => text.Offline);
+                }
+            });
         }
         finally
         {
@@ -176,10 +217,11 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
 
     private void ApplyResult(ServerMetricsResult result)
     {
-        if (result.Status == AppCapabilityResult.PermissionDenied)
+        NeedsPermission = result.Status == AppCapabilityResult.PermissionDenied;
+        if (NeedsPermission)
         {
             ClearHistory();
-            ClearReadings(text => text.Denied);
+            ClearReadings(text => _showPermissionPath ? text.PermissionPath : text.Denied);
             return;
         }
         if (result.Status != AppCapabilityResult.Succeeded || result.Snapshot is null)

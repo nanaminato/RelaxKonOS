@@ -34,7 +34,9 @@
       <TabItem Header="{Binding Labels.Performance}">
         <ScrollViewer Padding="0,10,0,0" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="14">
-            <TextBlock Text="{Binding StatusText}" IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" />
+            <TextBlock AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}" IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" />
+            <Button x:Name="OpenPermissions" Content="{Binding Labels.Permissions}" Command="{Binding OpenPermissionsCommand}"
+                    IsVisible="{Binding NeedsPermission}" HorizontalAlignment="Left" />
             <Grid x:Name="MetricsGrid" ColumnDefinitions="*,*,*" ColumnSpacing="12" RowSpacing="12">
               <Border Classes="card">
                 <StackPanel Spacing="4"><TextBlock Text="CPU" Classes="muted" /><TextBlock Text="{Binding CpuPercentText}" FontSize="28" FontWeight="SemiBold" /><TextBlock Text="{Binding UptimeText}" Classes="muted" /></StackPanel>

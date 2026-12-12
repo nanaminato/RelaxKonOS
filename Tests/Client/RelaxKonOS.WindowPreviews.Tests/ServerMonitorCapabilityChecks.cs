@@ -26,7 +26,15 @@ internal static class ServerMonitorCapabilityChecks
         var session = (EventAlertsAuthFixture)(object)auth;
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "monitor-ui-memory.json"));
         var connection = new ExternalServerConnection(memory.Capture(auth));
-        var model = new ServerMonitorViewModel(monitor, connection, new MonitorSettings(3000, 31), new MonitorSettingsStore(), "en-US");
+        int permissionRequests = 0;
+        var delayedSettings = new TaskCompletionSource();
+        Task OpenPermissions() => ++permissionRequests switch
+        {
+            1 => Task.FromException(new InvalidOperationException("Synthetic settings failure")),
+            2 => Task.CompletedTask,
+            _ => delayedSettings.Task
+        };
+        var model = new ServerMonitorViewModel(monitor, connection, new MonitorSettings(3000, 31), new MonitorSettingsStore(), "en-US", OpenPermissions);
         Check(model.SelectedRefreshOption?.Milliseconds == 1000 && model.SelectedHistoryOption?.Samples == 60,
             "Unsupported preferences resolve to selectable defaults.");
         Check(!model.ClearHistoryCommand.CanExecute(null), "Empty charts cannot be cleared.");
@@ -78,7 +86,23 @@ internal static class ServerMonitorCapabilityChecks
             Check(!model.ClearHistoryCommand.CanExecute(null) && model.NetworkHistory.Count == 0 && model.Disks.Count == 0
                 && model.CpuCores.Count == 0 && model.StatusText == model.Labels.Denied,
                 "Permission denial clears previous readings and history.");
+            var permissions = view.FindControl<Button>("OpenPermissions")!;
+            window.UpdateLayout();
+            Check(permissions.IsEffectivelyVisible && permissions.IsEffectivelyEnabled, "Denied metrics offer app permissions.");
+            model.OpenPermissionsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Read(new(AppCapabilityResult.PermissionDenied, null));
+            Check(model.StatusText == model.Labels.PermissionPath, "Polling retains the manual path if settings cannot open.");
+            model.OpenPermissionsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(permissionRequests == 2 && model.NeedsPermission, "Opening settings does not imply a grant.");
+            var pendingSettings = model.OpenPermissionsCommand.ExecuteAsync(null);
+            Check(!pendingSettings.IsCompleted && !permissions.IsEffectivelyEnabled, "Opening settings suppresses duplicate requests.");
             Read(null);
+            delayedSettings.SetException(new InvalidOperationException("Late settings failure"));
+            Dispatcher.UIThread.RunJobs();
+            Check(pendingSettings.IsCompletedSuccessfully && model.StatusText.Length == 0,
+                "A delayed settings failure cannot overwrite recovered metrics.");
+            Check(!permissions.IsEffectivelyVisible && !model.OpenPermissionsCommand.CanExecute(null),
+                "The permission action disappears on the first authorized reading.");
             Check(model.NetworkMaximum == 4194304 && model.CpuHistory.Count == 1, "New permission starts a clean series.");
             var chart = new RelaxKonOS.Examples.ServerMonitor.Controls.HistoryChart
             {
