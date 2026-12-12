@@ -18,7 +18,9 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
@@ -52,7 +54,8 @@ internal fun HelpContent(
     capabilities: Set<String>?,
     onFeature: (MobileFeature) -> Unit,
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
+    var input by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    val query = input.text
     val term = query.trim()
     val field = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -69,6 +72,7 @@ internal fun HelpContent(
         it.available(capabilities) && (allTasks || matches(it.title, it.description))
     }
     val tasks = features.isNotEmpty() || (capabilities == null && (allTasks || matches(R.string.help_sign_in)))
+    val noMatches = !connect && !install && !tasks && !recovery && !guides
     BoxWithConstraints(modifier.fillMaxSize()) {
         val short = maxHeight < 240.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val scope = rememberCoroutineScope()
@@ -79,21 +83,26 @@ internal fun HelpContent(
             if (short) scope.launch { target.scrollTo(fieldTop) }
         }
         fun clearSearch() {
-            query = ""
+            input = TextFieldValue()
             focusSearch(directory)
         }
-        val keys = Modifier.searchShortcuts(query, { focusSearch(scroll) }, ::clearSearch)
+        val keys = Modifier.searchShortcuts(query, {
+            focusSearch(scroll)
+            input = input.copy(selection = TextRange(0, query.length), composition = null)
+        }, ::clearSearch)
         val page = if (short) keys.verticalScroll(scroll) else keys
         Column(page.fillMaxWidth().padding(horizontal = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ScreenHeader(stringResource(R.string.help_title), onBack = onBack, compact = short)
             OutlinedTextField(
-                query, { query = it }, Modifier.fillMaxWidth().focusRequester(field).onPlaced { fieldTop = it.positionInParent().y.toInt() },
+                input, { input = it }, Modifier.fillMaxWidth().focusRequester(field).onPlaced { fieldTop = it.positionInParent().y.toInt() },
                 singleLine = true, label = { Text(stringResource(R.string.help_search)) },
                 leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
                     keyboard?.hide()
-                    if (short && term.isNotEmpty()) scope.launch { scroll.scrollTo(resultTop) }
+                    if (short && term.isNotEmpty()) scope.launch {
+                        scroll.scrollTo(if (noMatches) fieldTop else resultTop)
+                    }
                 }),
                 trailingIcon = {
                     if (query.isNotEmpty()) TextButton(onClick = ::clearSearch) {
@@ -104,7 +113,7 @@ internal fun HelpContent(
             val results = if (short) Modifier else Modifier.weight(1f).verticalScroll(scroll)
             Column(results.onPlaced { resultTop = it.positionInParent().y.toInt() }.padding(bottom = Spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                if (!connect && !install && !tasks && !recovery && !guides) EmptyHint(stringResource(R.string.help_no_match))
+                if (noMatches) EmptyHint(stringResource(R.string.help_no_match))
                 if (connect) SectionCard(stringResource(R.string.help_connect_title)) {
                     Text(stringResource(R.string.help_connect_body))
                     TextButton(onClick = onOpenServerCenter) { Text(stringResource(R.string.server_center_open)) }

@@ -82,6 +82,15 @@ class HelpScreenTest {
         field.assertIsFocused().assertIsDisplayed().performTextInput("missing-123456")
         field.performImeAction()
         rule.onNodeWithText(label(R.string.help_no_match)).assertIsDisplayed()
+        field.assertIsFocused().assertIsDisplayed()
+        field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.performTextInput(label(R.string.nav_files))
+        field.performImeAction()
+        files.performScrollTo().assertIsDisplayed()
+        files.performSemanticsAction(SemanticsActions.RequestFocus)
+        files.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.assertIsDisplayed().assertIsFocused().performTextInput("missing-654321")
+        field.assertTextContains("missing-654321")
         field.performKeyInput { pressKey(Key.Escape) }
         field.assertIsFocused().assertIsDisplayed()
         files.performScrollTo().assertIsDisplayed()
