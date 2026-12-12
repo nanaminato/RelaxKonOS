@@ -224,11 +224,7 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            await PreparePushPreviewAsync(branch.Name);
-            if (ShowPushDialogAsync is not null)
-                await ShowPushDialogAsync();
-            else
-                await ExecutePushFromDialogAsync(null);
+            await OpenPushPreviewAsync(branch.Name);
         }
         catch (Exception ex) { await NotifyAsync(FormatLabel("git.status.error_format", ex.Message)); }
         finally { IsBusy = false; }

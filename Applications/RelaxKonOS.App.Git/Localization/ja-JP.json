@@ -585,7 +585,8 @@
 
         "git.dialog.push.title": "コミットをプッシュ",
         "git.dialog.push.commit": "コミット",
-        "git.dialog.push.push": "プッシュ(P)",
+        "git.dialog.push.target_changed": "プッシュ先が変わりました。プレビューを再読み込みしてください。",
+        "git.dialog.push.push": "プッシュ",
         "git.dialog.push.cancel": "キャンセル",
         "git.dialog.push.pushing": "プッシュ中…",
         "git.dialog.credentials.title": "Git 認証情報が必要です",
@@ -622,6 +623,7 @@
         "git.dialog.push.commit_subject": "コミットメッセージ",
         "git.dialog.push.commit_author_date_format": "{0}、{1}、{2}",
         "git.dialog.push.selected_commit": "選択したコミット",
+        "git.dialog.push.preview_scope": "全 {1} 件のうち先頭 {0} 件",
         "git.dialog.push.all_commits": "すべてのコミット",
         "git.dialog.push.files_changed": "変更ファイル",
         "git.dialog.push.single_commit_summary": "1 コミット、{0} ファイル",

@@ -585,7 +585,8 @@
 
         "git.dialog.push.title": "将提交推送到",
         "git.dialog.push.commit": "提交",
-        "git.dialog.push.push": "推送(P)",
+        "git.dialog.push.target_changed": "推送目标已变化，请重新加载预览。",
+        "git.dialog.push.push": "推送",
         "git.dialog.push.cancel": "取消",
         "git.dialog.push.pushing": "正在推送…",
         "git.dialog.credentials.title": "需要 Git 凭据",
@@ -622,6 +623,7 @@
         "git.dialog.push.commit_subject": "提交信息",
         "git.dialog.push.commit_author_date_format": "{0}，{1}，{2}",
         "git.dialog.push.selected_commit": "选中提交",
+        "git.dialog.push.preview_scope": "预览前 {0} 条，共 {1} 条",
         "git.dialog.push.all_commits": "全部提交",
         "git.dialog.push.files_changed": "修改的文件",
         "git.dialog.push.single_commit_summary": "1 个提交，{0} 个文件",

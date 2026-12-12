@@ -100,6 +100,113 @@ internal static class GitDockChecks
         finally { host.Close(); settings.Language = original; }
     }
 
+    private static async Task CheckPushPreviewAsync(ShellSettings settings)
+    {
+        var original = settings.Language;
+        var host = new Window { Width = 320, Height = 360 };
+        var dialogs = new GitClientDialogs(new BranchPresenter(host), LocalizedText.Get);
+        void Layout() { Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); }
+        try
+        {
+            host.Show();
+            foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                settings.Language = culture;
+                var api = DispatchProxy.Create<IServerGit, DockGitClient>();
+                var fake = (DockGitClient)(object)api;
+                var vm = new GitClientViewModel(api, LocalizedText.Get)
+                {
+                    SelectedRepository = new("repo", "Repo", "/repo"),
+                    Status = new("main", [], [], [], [], "v")
+                };
+                var late = new TaskCompletionSource<GitPushPreviewDto>();
+                fake.Preview = () => late.Task;
+                var load = vm.PreparePushPreviewAsync();
+                var result = dialogs.ShowPushDialogAsync(null!, vm);
+                Layout();
+                var root = (UserControl)host.Content!;
+                var submit = root.FindControl<Button>("PushButton")!;
+                var cancel = root.FindControl<Button>("CancelButton")!;
+                var retry = root.FindControl<Button>("Retry")!;
+                var pages = root.FindControl<ComboBox>("PreviewPage")!;
+                var list = root.FindControl<ListBox>("CommitList")!;
+                var files = root.FindControl<Border>("FilesPane")!;
+                Check(!submit.IsEnabled && cancel.IsEnabled && vm.PushIsLoading, "Preview waits without blocking cancellation.");
+                var target = "feature/" + new string('x', 90);
+                vm.PushSelectedBranch = target;
+                var preview = new GitPushPreviewDto("main", "origin", target, true, 122, [DockGitClient.Commits[0]]);
+                fake.Preview = () => Task.FromResult(preview);
+                await vm.LoadPushPreviewAsync();
+                late.SetException(new IOException("old"));
+                await load;
+                Layout();
+                Check(vm.PushCommitCount == 122 && vm.PushScopeLabel.Contains("122") && submit.IsEnabled && !retry.IsVisible && vm.PushFileCount == 4,
+                    "A stale failure cannot replace the new destination or its uncapped total.");
+                Check(pages.IsEffectivelyVisible && list.IsEffectivelyVisible && list.Bounds.Width > 260 && !files.IsVisible,
+                    "Compact push preview gives the commit list a full pane.");
+                list.SelectedIndex = 0;
+                Layout();
+                Check(files.IsEffectivelyVisible && files.Bounds.Width > 260 && vm.PushHasSelectedCommit,
+                    "Selecting a commit opens its files at narrow widths.");
+                var folder = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "git-dock");
+                Directory.CreateDirectory(folder);
+                using var image = new RenderTargetBitmap(new PixelSize(320, 360));
+                image.Render(host);
+                image.Save(Path.Combine(folder, "push-" + culture + ".png"), new PngBitmapEncoderOptions());
+                host.Width = 850;
+                Layout();
+                Check(files.IsEffectivelyVisible && list.IsEffectivelyVisible && !pages.IsVisible && list.SelectedIndex == 0,
+                    "Widening restores the two panes and selection.");
+                host.Width = 320;
+                Layout();
+                fake.Preview = () => Task.FromResult(preview with { RemoteBranch = "wrong" });
+                await vm.LoadPushPreviewAsync();
+                Check(!vm.CanConfirmPush && !await vm.ExecutePushFromDialogAsync(null), "A mismatched preview cannot authorize a push.");
+                fake.Preview = () => Task.FromException<GitPushPreviewDto>(new IOException("offline"));
+                await vm.LoadPushPreviewAsync();
+                Layout();
+                Check(retry.IsEffectivelyVisible && !submit.IsEnabled && vm.PushSelectedBranch == target,
+                    "Preview failure retains the target and offers retry.");
+                fake.Preview = () => Task.FromResult(preview with { AheadCount = 0, Commits = [] });
+                retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Layout();
+                Check(!submit.IsEnabled && !retry.IsVisible, "Existing up-to-date branches have nothing to push.");
+                fake.Preview = () => Task.FromResult(preview with { RemoteBranchExists = false, AheadCount = 0, Commits = [] });
+                await vm.LoadPushPreviewAsync();
+                Layout();
+                Check(submit.IsEnabled, "A missing remote branch can be created even with no new commits.");
+                fake.PendingPush = new();
+                submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Layout();
+                Check(!submit.IsEnabled && !cancel.IsEnabled && !result.IsCompleted && !await vm.ExecutePushFromDialogAsync(null)
+                    && fake.Pushes.Count == 1 && fake.Pushes[0].RemoteBranch == target, "In-flight push is single-shot and cannot be dismissed.");
+                fake.PendingPush.SetResult(new GitOperationResult(false, Message: "offline"));
+                Layout();
+                Check(cancel.IsEnabled && submit.IsEnabled && vm.PushStatusMessage.Contains("offline"), "Failed push keeps the target for retry.");
+                cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(!await result, "Cancellation closes the idle push dialog.");
+                vm.SelectedRepository = new("two", "Other", "/two");
+                Check(!vm.CanConfirmPush && !await vm.ExecutePushFromDialogAsync(null), "Project changes invalidate the confirmation.");
+                vm.Status = new("main", [], [], [], [], "v");
+                var delayed = new TaskCompletionSource<GitPushPreviewDto>();
+                fake.Preview = () => delayed.Task;
+                vm.ShowPushDialogAsync = () => dialogs.ShowPushDialogAsync(null!, vm);
+                var opening = vm.PushCommand.ExecuteAsync(null);
+                Layout();
+                root = (UserControl)host.Content!;
+                Check(vm.PushIsLoading && !opening.IsCompleted, "The preview window opens before the response arrives.");
+                root.FindControl<Button>("CancelButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await opening;
+                delayed.SetResult(preview with { RemoteBranch = "main" });
+                Layout();
+                Check(!vm.IsBusy && !vm.CanConfirmPush && vm.PushCommits.Count == 0 && fake.Pushes.Count == 1,
+                    "Closing a pending preview discards late data without pushing.");
+            }
+        }
+        finally { host.Close(); settings.Language = original; }
+    }
+
     private static async Task CheckPushTargetAsync(ShellSettings settings)
     {
         var original = settings.Language;
@@ -695,6 +802,7 @@ internal static class GitDockChecks
         await CheckConflictsAsync();
         await CheckConflictLayoutAsync(settings);
         await CheckDiffLayoutAsync(settings);
+        await CheckPushPreviewAsync(settings);
         await CheckPushTargetAsync(settings);
         await CheckRemotesAsync(settings);
         await CheckPickerAsync(settings);
@@ -1058,6 +1166,9 @@ public class DockGitClient : DispatchProxy
     public Func<Task<IReadOnlyList<GitRepositoryDto>>>? ListProjects;
     public Func<Task<IReadOnlyList<GitRemoteDto>>> ListRemotes = () => Task.FromResult<IReadOnlyList<GitRemoteDto>>([]);
     public Func<Task<IReadOnlyList<GitBranchDto>>>? ReadBranches;
+    public Func<Task<GitPushPreviewDto>>? Preview;
+    public TaskCompletionSource<GitOperationResult>? PendingPush;
+    public List<GitPushRequest> Pushes { get; } = [];
     public List<string> RemoteWrites { get; } = [];
     public List<GitConsoleEntryDto> ConsoleEntries { get; } = [];
     protected override object? Invoke(MethodInfo? method, object?[]? args)
@@ -1098,7 +1209,10 @@ public class DockGitClient : DispatchProxy
                 var commit = Commits.Single(commit => commit.Sha == (string)args![1]!);
                 return Task.FromResult(new GitCommitDetailDto(commit.Sha, commit.Author, commit.AuthorDate, commit.Subject, [B, C], [new("Client/Views/Workspace.axaml"), new("Client/Views/Workspace.axaml.cs"), new("Client/ViewModels/GitLog.cs"), new("docs/Git.md")], commit.Body));
             case nameof(IServerGit.GetDiffAsync): return Task.FromResult(new GitDiffDto((string)args![1]!, "v", Patch: "diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new\n"));
-            case nameof(IServerGit.GetPushPreviewAsync): return Task.FromResult(new GitPushPreviewDto("main", "origin", "main", true, 1, [Commits[0]]));
+            case nameof(IServerGit.PushAsync):
+                Pushes.Add((GitPushRequest)args![1]!);
+                return PendingPush!.Task;
+            case nameof(IServerGit.GetPushPreviewAsync): return Preview?.Invoke() ?? Task.FromResult(new GitPushPreviewDto("main", "origin", "main", true, 1, [Commits[0]]));
             case nameof(IServerGit.DeleteBranchAsync):
             case nameof(IServerGit.CreateBranchAsync):
             case nameof(IServerGit.CheckoutAsync):

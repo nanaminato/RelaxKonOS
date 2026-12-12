@@ -7,37 +7,29 @@
              x:Class="RelaxKonOS.App.Git.Views.GitPushDialog"
              x:DataType="gitApp:GitClientViewModel" Classes="builtin-app">
     <Grid Margin="12" RowDefinitions="Auto,*,Auto" RowSpacing="8">
-        <!-- Row 0: Branch line + commit count -->
-        <StackPanel Grid.Row="0" Orientation="Horizontal">
-            <TextBlock x:Name="BranchLineText"
-                       FontSize="14"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource TextPrimaryBrush}"
-                       Cursor="Hand"
-                       Text="{Binding PushBranchLineText}"
-                       PointerPressed="BranchLine_PointerPressed"/>
-            <TextBlock FontSize="12"
-                       Foreground="{DynamicResource TextPrimaryBrush}"
-                       Margin="8,0,0,0"
-                       Text="{Binding PushCommitCountLabel}"/>
-            <TextBlock FontSize="12"
-                       Foreground="{DynamicResource TextPrimaryBrush}"
-                       Margin="8,0,0,0"
-                       Text="{Binding PushStatusMessage}"/>
+        <StackPanel Spacing="4">
+            <Button x:Name="Target" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                    IsEnabled="{Binding !PushInProgress}" Click="ChangeTarget_Click"
+                    AutomationProperties.Name="{loc:Loc git.dialog.push.target_title}" ToolTip.Tip="{Binding PushBranchLineText}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBlock Text="{Binding PushBranchLineText}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <Path Grid.Column="1" Data="M1 2 L6 7 L11 2" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.4" VerticalAlignment="Center" />
+                </Grid>
+            </Button>
+            <TextBlock Text="{Binding PushStatusMessage}" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="{Binding PushStatusMessage}" IsVisible="{Binding PushStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding PushIsLoading}" />
+            <ComboBox x:Name="PreviewPage" HorizontalAlignment="Stretch" SelectedIndex="0" IsVisible="False">
+                <ComboBoxItem Content="{Binding PushCommitCountLabel}" />
+                <ComboBoxItem Content="{Binding PushFileCountLabel}" />
+            </ComboBox>
         </StackPanel>
 
-        <!-- Row 1: Resizable commit list and file tree -->
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="200" MinWidth="120"/>
-                <ColumnDefinition Width="5"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <!-- Left: commit list -->
-            <StackPanel Grid.Column="0">
-                <Button x:Name="AllCommitsButton"
-                        Content="{loc:Loc git.dialog.push.all_commits}"
+        <Grid Grid.Row="1" x:Name="Panes" ColumnDefinitions="240,5,*" IsEnabled="{Binding !PushInProgress}">
+            <Grid x:Name="CommitsPane" RowDefinitions="Auto,Auto,*">
+                <TextBlock x:Name="CountLabel" Text="{Binding PushCommitCountLabel}" Margin="8,4" />
+                <Button Grid.Row="1" x:Name="AllCommitsButton"
+                        Content="{Binding PushScopeLabel}"
                         Classes.active="{Binding PushAllCommitsActive}"
                         FontSize="12"
                         Padding="8,6"
@@ -55,7 +47,7 @@
                         </Style>
                     </Button.Styles>
                 </Button>
-                <ListBox x:Name="CommitList"
+                <ListBox Grid.Row="2" x:Name="CommitList" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          Background="Transparent"
                          BorderThickness="0"
                          Padding="0"
@@ -76,14 +68,14 @@
                                            TextTrimming="CharacterEllipsis"
                                            TextWrapping="NoWrap"
                                            VerticalAlignment="Center"
-                                           Text="{Binding Subject}"/>
+                                           ToolTip.Tip="{Binding Subject}" Text="{Binding Subject}"/>
                             </Border>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-            </StackPanel>
+            </Grid>
 
-            <GridSplitter Grid.Column="1"
+            <GridSplitter x:Name="PaneSplitter" Grid.Column="1"
                           Width="5"
                           HorizontalAlignment="Stretch"
                           ResizeDirection="Columns"
@@ -91,9 +83,9 @@
                           Background="Transparent"/>
 
             <!-- Right: file-change tree, with commit metadata only for a concrete commit selection. -->
-            <Border Grid.Column="2" Padding="8" MinWidth="180" Classes="app-panel">
+            <Border x:Name="FilesPane" Grid.Column="2" Padding="8" Classes="app-panel">
                 <Grid x:Name="PushPreviewGrid" RowDefinitions="Auto,*,0,0" RowSpacing="0">
-                    <TextBlock FontSize="11"
+                    <TextBlock x:Name="FileCountLabel" FontSize="12"
                                Foreground="{DynamicResource TextPrimaryBrush}"
                                Margin="0,4,0,0"
                                Text="{Binding PushFileCountLabel}"/>
@@ -118,7 +110,7 @@
                                             CornerRadius="3"
                                             Padding="4,0"
                                             Background="{DynamicResource SurfaceBrush}">
-                                        <TextBlock FontSize="10" Foreground="{DynamicResource TextOnAccentBrush}" Text="{Binding Status}"/>
+                                        <TextBlock FontSize="10" Foreground="{DynamicResource TextPrimaryBrush}" Text="{Binding Status}"/>
                                     </Border>
                                 </StackPanel>
                             </TreeDataTemplate>
@@ -141,6 +133,7 @@
                             Padding="8"
                             Margin="0"
                             IsVisible="{Binding PushHasSelectedCommit}">
+                        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Spacing="2" VerticalAlignment="Top">
                             <TextBlock FontSize="14"
                                        FontWeight="SemiBold"
@@ -150,24 +143,21 @@
                             <TextBlock FontSize="11"
                                        Foreground="{DynamicResource TextPrimaryBrush}"
                                        Margin="0,4,0,0"
-                                       Text="{Binding PushSelectedCommitLabel}"/>
+                                       TextWrapping="Wrap" Text="{Binding PushSelectedCommitLabel}"/>
                         </StackPanel>
+                        </ScrollViewer>
                     </Border>
                 </Grid>
             </Border>
         </Grid>
 
-        <!-- Row 2: Push button + Cancel -->
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="{loc:Loc git.dialog.push.push}"
-                    Background="{DynamicResource SurfaceBrush}"
-                    Foreground="{DynamicResource TextOnAccentBrush}"
-                    Padding="20,6"
-                    Click="Push_Click"/>
-            <Button Content="{loc:Loc git.dialog.push.cancel}"
-                    Padding="14,6"
-                    Margin="8,0,0,0"
-                    Click="Cancel_Click"/>
-        </StackPanel>
+        <WrapPanel Grid.Row="2" HorizontalAlignment="Right" ItemSpacing="6" LineSpacing="4">
+            <Button x:Name="Retry" Content="{loc:Loc git.log.retry}" IsVisible="{Binding PushPreviewFailed}"
+                    IsEnabled="{Binding !PushInProgress}" Click="Retry_Click" />
+            <Button x:Name="PushButton" Content="{loc:Loc git.dialog.push.push}" Classes="primary"
+                    IsEnabled="{Binding CanConfirmPush}" Click="Push_Click" />
+            <Button x:Name="CancelButton" Content="{loc:Loc git.dialog.push.cancel}"
+                    IsEnabled="{Binding !PushInProgress}" Click="Cancel_Click" />
+        </WrapPanel>
     </Grid>
 </UserControl>

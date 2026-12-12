@@ -585,7 +585,8 @@
 
         "git.dialog.push.title": "Push commits to",
         "git.dialog.push.commit": "Commit",
-        "git.dialog.push.push": "Push(P)",
+        "git.dialog.push.target_changed": "The push target changed. Reload the preview.",
+        "git.dialog.push.push": "Push",
         "git.dialog.push.cancel": "Cancel",
         "git.dialog.push.pushing": "Pushing…",
         "git.dialog.credentials.title": "Git credentials required",
@@ -622,6 +623,7 @@
         "git.dialog.push.commit_subject": "Commit message",
         "git.dialog.push.commit_author_date_format": "{0}, {1}, {2}",
         "git.dialog.push.selected_commit": "Selected commit",
+        "git.dialog.push.preview_scope": "Previewing {0} of {1} commits",
         "git.dialog.push.all_commits": "All commits",
         "git.dialog.push.files_changed": "Files changed",
         "git.dialog.push.single_commit_summary": "1 commit, {0} file(s)",

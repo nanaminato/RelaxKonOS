@@ -21,6 +21,7 @@ public sealed partial class GitClientViewModel
         Interlocked.Increment(ref _graphRequestVersion);
         GraphCommits.Clear(); Tags.Clear(); Stashes.Clear(); Worktrees.Clear(); SelectedBranch = null;
         Status = null; Branches.Clear(); ResetRemotes();
+        ResetPushPreview();
         SelectedCommit = null; Commits.Clear(); CommitChangedFiles.Clear();
         StagedFiles.Clear(); UnstagedFiles.Clear(); UntrackedFiles.Clear(); ConflictFiles.Clear();
         SelectedConflictPath = null;

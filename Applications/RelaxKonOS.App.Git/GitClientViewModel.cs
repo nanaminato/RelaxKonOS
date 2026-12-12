@@ -164,10 +164,10 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PushSelectedCommitLabel))]
     private GitCommitDto? _pushSelectedCommit;
-    [ObservableProperty] private string _pushSelectedRemote = string.Empty;
-    [ObservableProperty] private string _pushSelectedBranch = string.Empty;
-    [ObservableProperty] private string _pushLocalBranchName = string.Empty;
-    [ObservableProperty] private bool _pushIsLoading;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanConfirmPush))] private string _pushSelectedRemote = string.Empty;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanConfirmPush))] private string _pushSelectedBranch = string.Empty;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanConfirmPush))] private string _pushLocalBranchName = string.Empty;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanConfirmPush))] private bool _pushIsLoading;
     [ObservableProperty] private string _pushStatusMessage = string.Empty;
 
     private int _pushSelectionVersion;
@@ -187,6 +187,9 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     /// <summary>Ahead total reported by the server; the materialized <see cref="PushCommits"/> list is capped.</summary>
     public int PushCommitCount => _pushAheadCount;
     public string PushCommitCountLabel => FormatLabel("git.dialog.push.n_commits_format", PushCommitCount);
+    public string PushScopeLabel => PushCommitCount > PushCommits.Count
+        ? FormatLabel("git.dialog.push.preview_scope", PushCommits.Count, PushCommitCount)
+        : localize("git.dialog.push.all_commits");
     public string PushFileCountLabel => FormatLabel("git.dialog.push.n_files_format", PushFileCount);
     public bool PushHasCommits => PushCommits.Count > 0;
 

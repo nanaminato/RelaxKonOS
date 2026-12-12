@@ -18,6 +18,55 @@ public sealed partial class GitClientViewModel
     /// <summary>Total commits the pending push would upload. The preview list itself is capped by the
     /// server, so the header must not report the materialized row count.</summary>
     private int _pushAheadCount;
+    private int _pushPreviewVersion;
+    private GitPushPreviewDto? _preview;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanConfirmPush))]
+    private bool _pushInProgress;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanConfirmPush))] private bool _pushPreviewFailed;
+
+    public bool CanConfirmPush => !PushInProgress && !PushPreviewFailed && !PushIsLoading && _preview is { } preview &&
+        (preview.AheadCount > 0 || !preview.RemoteBranchExists) && MatchesTarget(preview);
+
+    private bool MatchesTarget(GitPushPreviewDto preview) => preview.LocalBranch == PushLocalBranchName &&
+        preview.Remote == PushSelectedRemote && preview.RemoteBranch == PushSelectedBranch;
+
+    private void ResetPushPreview()
+    {
+        _pushPreviewVersion++;
+        BeginPushSelection();
+        _preview = null;
+        _pushAheadCount = 0;
+        PushCommits.Clear();
+        PushSelectedCommit = null;
+        ClearPushFilePreview();
+        PushPreviewFailed = false;
+        PushIsLoading = false;
+        PushStatusMessage = "";
+        NotifyPushSummary();
+    }
+
+    private void NotifyPushSummary()
+    {
+        OnPropertyChanged(nameof(PushBranchLineText));
+        OnPropertyChanged(nameof(PushCommitCount));
+        OnPropertyChanged(nameof(PushCommitCountLabel));
+        OnPropertyChanged(nameof(PushScopeLabel));
+        OnPropertyChanged(nameof(PushHasCommits));
+        OnPropertyChanged(nameof(CanConfirmPush));
+    }
+
+    private async Task OpenPushPreviewAsync(string? branch = null)
+    {
+        if (ShowPushDialogAsync is null || SelectedRepository is null) return;
+        var projectVersion = _remoteProjectVersion;
+        if (Status is null) await RefreshAllAsync();
+        if (Status is null || projectVersion != _remoteProjectVersion) return;
+        _ = PreparePushPreviewAsync(branch);
+        try { await ShowPushDialogAsync(); }
+        finally { ResetPushPreview(); }
+    }
 
     /// <summary>Prepares the push dialog state by resolving the default destination from the branch's
     /// upstream (when it has one) and then loading the preview. Called before showing the push dialog.</summary>
@@ -29,7 +78,7 @@ public sealed partial class GitClientViewModel
         var branch = Branches.FirstOrDefault(candidate =>
             !candidate.IsRemote && string.Equals(candidate.Name, PushLocalBranchName, StringComparison.Ordinal));
 
-        var upstream = branch?.Tracking ?? (branch?.IsCurrent == true ? Status.Upstream : null);
+        var upstream = branch?.Tracking ?? (PushLocalBranchName == Status.Branch ? Status.Upstream : null);
         if (!string.IsNullOrWhiteSpace(upstream))
         {
             var parts = upstream.Split('/');
@@ -60,47 +109,41 @@ public sealed partial class GitClientViewModel
     /// commits instead of reporting zero.</summary>
     public async Task LoadPushPreviewAsync()
     {
-        if (SelectedRepository is null) return;
-
+        if (SelectedRepository is not { } repo) return;
+        ResetPushPreview();
+        var version = _pushPreviewVersion;
         PushIsLoading = true;
         PushStatusMessage = localize("git.dialog.push.loading_commits");
-
         try
         {
-            PushCommits.Clear();
-            ClearPushFilePreview();
-            PushSelectedCommit = null;
-            _pushAheadCount = 0;
-
-            var preview = await client.GetPushPreviewAsync(SelectedRepository.Id, PushLocalBranchName,
+            var preview = await client.GetPushPreviewAsync(repo.Id, PushLocalBranchName,
                 PushSelectedRemote, PushSelectedBranch);
-
+            if (version != _pushPreviewVersion) return;
+            if (!MatchesTarget(preview))
+            {
+                PushPreviewFailed = true;
+                PushStatusMessage = localize("git.dialog.push.target_changed");
+                return;
+            }
             _pushAheadCount = preview.AheadCount;
             foreach (var commit in preview.Commits) PushCommits.Add(commit);
-
+            NotifyPushSummary();
+            await LoadAllPushChangesAsync(BeginPushSelection());
+            if (version != _pushPreviewVersion) return;
+            _preview = preview;
             PushStatusMessage = !preview.RemoteBranchExists
                 ? FormatLabel("git.dialog.push.new_remote_branch_format", $"{preview.Remote}/{preview.RemoteBranch}")
-                : preview.AheadCount == 0
-                    ? localize("git.dialog.push.no_commits_ahead")
-                    : FormatLabel("git.vm.push_n_commits_ahead_format", preview.AheadCount);
-
-            var selectionVersion = BeginPushSelection();
-            await LoadAllPushChangesAsync(selectionVersion);
+                : preview.AheadCount == 0 ? localize("git.dialog.push.no_commits_ahead") : "";
         }
         catch (Exception ex)
         {
+            if (version != _pushPreviewVersion) return;
+            PushPreviewFailed = true;
             PushStatusMessage = FormatLabel("git.vm.push_dialog_prepare_failed", ex.Message);
-            Log($"LoadPushPreviewAsync 异常：{ex.GetType().Name} {ex.Message}");
         }
         finally
         {
-            PushIsLoading = false;
-            OnPropertyChanged(nameof(PushBranchLineText));
-            OnPropertyChanged(nameof(PushFileCount));
-            OnPropertyChanged(nameof(PushFileCountLabel));
-            OnPropertyChanged(nameof(PushCommitCount));
-            OnPropertyChanged(nameof(PushCommitCountLabel));
-            OnPropertyChanged(nameof(PushHasCommits));
+            if (version == _pushPreviewVersion) PushIsLoading = false;
         }
     }
 
@@ -116,7 +159,7 @@ public sealed partial class GitClientViewModel
         }
         catch (Exception ex)
         {
-            Log($"LoadPushCommitFilesAsync 异常：{ex.Message}");
+            ReportPushFileFailure(selectionVersion, ex);
         }
     }
 
@@ -129,24 +172,21 @@ public sealed partial class GitClientViewModel
         var fileCommitReferences = new Dictionary<string, string>(StringComparer.Ordinal);
         var firstCommitFiles = new List<GitFileChangeDto>();
 
-        foreach (var commit in PushCommits)
+        foreach (var commit in PushCommits.ToArray())
         {
-            try
+            var detail = await client.GetCommitDetailAsync(SelectedRepository.Id, commit.Sha);
+            if (selectionVersion != _pushSelectionVersion) return;
+            foreach (var f in detail.ChangedFiles)
             {
-                var detail = await client.GetCommitDetailAsync(SelectedRepository.Id, commit.Sha);
-                foreach (var f in detail.ChangedFiles)
+                if (allPaths.Add(f.Path))
                 {
-                    if (allPaths.Add(f.Path))
-                    {
-                        firstCommitFiles.Add(f);
-                        // In aggregate mode, show the first listed (most recent) commit
-                        // which changed the file instead of comparing an already-committed
-                        // change to the current worktree.
-                        fileCommitReferences[f.Path] = commit.Sha;
-                    }
+                    firstCommitFiles.Add(f);
+                    // In aggregate mode, show the first listed (most recent) commit
+                    // which changed the file instead of comparing an already-committed
+                    // change to the current worktree.
+                    fileCommitReferences[f.Path] = commit.Sha;
                 }
             }
-            catch { /* skip failed commits */ }
         }
 
         if (selectionVersion != Volatile.Read(ref _pushSelectionVersion)) return;
@@ -171,7 +211,15 @@ public sealed partial class GitClientViewModel
         PushSelectedCommit = null;
         var selectionVersion = BeginPushSelection();
         ClearPushFilePreview();
-        await LoadAllPushChangesAsync(selectionVersion);
+        try { await LoadAllPushChangesAsync(selectionVersion); }
+        catch (Exception ex) { ReportPushFileFailure(selectionVersion, ex); }
+    }
+
+    private void ReportPushFileFailure(int selectionVersion, Exception ex)
+    {
+        if (selectionVersion != _pushSelectionVersion) return;
+        PushPreviewFailed = true;
+        PushStatusMessage = FormatLabel("git.vm.push_dialog_prepare_failed", ex.Message);
     }
 
     partial void OnPushSelectedCommitChanged(GitCommitDto? value)
@@ -238,9 +286,9 @@ public sealed partial class GitClientViewModel
     private async Task SelectPushRemoteBranch(ManagedWindow? owner)
     {
         if (ShowRemoteBranchPickerDialogAsync is null || SelectedRepository is null) return;
-        var projectVersion = _remoteProjectVersion;
+        var version = _pushPreviewVersion;
         var result = await ShowRemoteBranchPickerDialogAsync(owner, PushSelectedRemote, PushSelectedBranch);
-        if (projectVersion == _remoteProjectVersion && result.HasValue &&
+        if (version == _pushPreviewVersion && result.HasValue &&
             (result.Value.Remote != PushSelectedRemote || result.Value.Branch != PushSelectedBranch))
         {
             PushSelectedRemote = result.Value.Remote;
@@ -282,12 +330,7 @@ public sealed partial class GitClientViewModel
                 CommitMessage = string.Empty;
                 await RefreshAllAsync();
 
-                await PreparePushPreviewAsync();
-
-                if (ShowPushDialogAsync is not null)
-                {
-                    await ShowPushDialogAsync();
-                }
+                await OpenPushPreviewAsync();
             }
             else
             {
@@ -301,18 +344,15 @@ public sealed partial class GitClientViewModel
 
     /// <summary>Shows the push dialog for preview/confirmation after a regular commit.
     /// Called from CommitAsync after successful commit.</summary>
-    public async Task ShowPushDialogAfterCommitAsync()
-    {
-        await PreparePushPreviewAsync();
-        if (ShowPushDialogAsync is not null)
-            await ShowPushDialogAsync();
-    }
+    public Task ShowPushDialogAfterCommitAsync() => OpenPushPreviewAsync();
 
     /// <summary>Executes the push from the preview dialog. If Git reports missing HTTPS credentials,
     /// prompts within that dialog and retries once with the supplied credentials.</summary>
     public async Task<bool> ExecutePushFromDialogAsync(ManagedWindow? owner)
     {
-        if (SelectedRepository is null) return false;
+        if (!CanConfirmPush || SelectedRepository is not { } repo) return false;
+        var version = _pushPreviewVersion;
+        PushInProgress = true;
         SetStatus("git.vm.push_progress");
         PushStatusMessage = localize("git.dialog.push.pushing");
         try
@@ -322,25 +362,33 @@ public sealed partial class GitClientViewModel
                 LocalBranch: PushLocalBranchName,
                 Remote: PushSelectedRemote,
                 RemoteBranch: PushSelectedBranch);
-            var result = await client.PushAsync(SelectedRepository.Id, pushRequest);
+            var result = await client.PushAsync(repo.Id, pushRequest);
+            if (version != _pushPreviewVersion) return false;
             if (result.RequiresCredentials)
             {
-                if (ShowGitCredentialsDialogAsync is null) return false;
+                if (ShowGitCredentialsDialogAsync is null)
+                {
+                    PushStatusMessage = localize("git.dialog.credentials.failed");
+                    return false;
+                }
                 var credentials = await ShowGitCredentialsDialogAsync(owner, result.CredentialHost);
+                if (version != _pushPreviewVersion) return false;
                 if (credentials is null)
                 {
                     PushStatusMessage = localize("git.dialog.credentials.canceled");
                     return false;
                 }
-                result = await client.PushAsync(SelectedRepository.Id, pushRequest with
+                result = await client.PushAsync(repo.Id, pushRequest with
                 {
                     Credentials = credentials,
                     SaveCredentials = credentials.SaveCredentials,
                 });
             }
 
+            if (version != _pushPreviewVersion) return false;
             if (result.Success)
             {
+                _preview = null;
                 SetStatus("git.vm.pushed");
                 PushStatusMessage = localize("git.vm.pushed");
                 await RefreshAllAsync();
@@ -355,22 +403,28 @@ public sealed partial class GitClientViewModel
                     : await ShowPushRejectedDialogAsync(owner);
                 if (integration is not null)
                 {
-                    if (!await PrepareEditorAsync()) return false;
+                    if (version != _pushPreviewVersion || !await PrepareEditorAsync() || version != _pushPreviewVersion) return false;
                     PushStatusMessage = localize("git.dialog.push_rejected.updating");
                     var pull = await PullWithCredentialsAsync(integration with
                     {
                         Remote = pushRequest.Remote,
                         Refspec = pushRequest.RemoteBranch,
                     }, owner);
+                    if (version != _pushPreviewVersion) return false;
                     await RefreshAllAsync();
+                    if (version != _pushPreviewVersion) return false;
                     if (pull.Conflicts is { Count: > 0 })
                     {
+                        _preview = null;
+                        PushPreviewFailed = true;
                         PushStatusMessage = localize("git.dialog.push_rejected.resolve_conflicts");
                         await PresentConflictResolutionAsync(owner);
                     }
                     else if (pull.Success)
                     {
-                        PushStatusMessage = localize("git.dialog.push_rejected.ready_to_retry");
+                        await LoadPushPreviewAsync();
+                        if (_preview is { AheadCount: > 0 })
+                            PushStatusMessage = localize("git.dialog.push_rejected.ready_to_retry");
                     }
                     else
                     {
@@ -387,9 +441,10 @@ public sealed partial class GitClientViewModel
         }
         catch (Exception ex)
         {
-            PushStatusMessage = FormatLabel("git.status.error_format", ex.Message);
+            if (version == _pushPreviewVersion) PushStatusMessage = FormatLabel("git.status.error_format", ex.Message);
             return false;
         }
+        finally { PushInProgress = false; }
     }
 
     private static bool IsNonFastForwardPushRejection(GitOperationResult result)
