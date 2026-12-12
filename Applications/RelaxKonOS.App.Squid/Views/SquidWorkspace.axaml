@@ -436,7 +436,7 @@
                   </StackPanel>
                   <WrapPanel Grid.Column="1" VerticalAlignment="Top">
                     <Button Classes="card-action" Margin="0,0,8,0" Content="{loc:Loc squid.account_create}" Tag="AccountEditor:new" CommandParameter="{loc:Loc squid.account_create}" Click="EditorButton_Click" IsEnabled="{Binding CanManageAccounts}" />
-                    <Button Classes="card-action" Content="{loc:Loc squid.edit_account}" Tag="AccountEditor" CommandParameter="{loc:Loc squid.edit_account}" Click="EditorButton_Click" IsEnabled="{Binding CanEditSelectedAccount}" />
+                    <Button Classes="card-action" Content="{loc:Loc squid.edit_account}" Tag="AccountEditor" CommandParameter="{loc:Loc squid.edit_account_title}" Click="EditorButton_Click" IsEnabled="{Binding CanEditSelectedAccount}" />
                   </WrapPanel>
                 </Grid>
                 <TextBlock Classes="summary-value" Text="{Binding AccountsSummary}" IsVisible="{Binding HasAccounts}" />

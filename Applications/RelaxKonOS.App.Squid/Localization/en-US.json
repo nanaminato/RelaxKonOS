@@ -10,6 +10,7 @@
     "common.close": "Close",
     "common.discard_title": "Discard changes?",
         "squid.edit_account": "Edit account…",
+        "squid.edit_account_title": "Edit account",
     "squid.intro": "Manage the Linux server HTTP/CONNECT gateway. Lists accept one entry per line. HTTPS is tunneled without decryption.",
     "squid.bind_address": "Listen IP address",
     "squid.port": "Listen port (1024–65535)",

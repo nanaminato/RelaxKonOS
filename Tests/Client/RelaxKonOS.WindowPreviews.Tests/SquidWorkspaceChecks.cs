@@ -64,7 +64,7 @@ internal static class SquidWorkspaceChecks
         }
     }
 
-    public static void Run(LocalizationService language)
+    public static void Run(ShellSettings settings, LocalizationService language)
     {
         string Label(string key, string fallback) => SquidLocalization.Resolve(language, key, fallback);
         string Text(string key) => Label(key, key);
@@ -358,7 +358,8 @@ internal static class SquidWorkspaceChecks
                 Check(field.GetLogicalAncestors().OfType<StackPanel>().Any(panel => panel.Name?.EndsWith("Editor", StringComparison.Ordinal) == true && !panel.IsVisible), "Editable text fields belong to an unopened editor, not the main workspace.");
         }
         var openedAccount = 0;
-        vm.Accounts.Add(new SquidAccount("known", true));
+        var longName = new string('W', 64);
+        vm.Accounts.Add(new SquidAccount(longName, true));
         view.ShowEditorAsync = (_, editor) =>
         {
             var creating = openedAccount++ == 0;
@@ -371,11 +372,70 @@ internal static class SquidWorkspaceChecks
                 vm.NewAccountName = "-invalid";
                 vm.AccountPassword = "short";
                 Check(vm.InvalidAccountName && vm.InvalidAccountPassword, "Field errors explain invalid account input.");
-                vm.NewAccountName = "known";
+                vm.NewAccountName = longName;
                 vm.AccountPassword = "test-only-password";
                 Check(vm.DuplicateAccountName && !vm.CanCreateAccount, "Duplicate usernames cannot be submitted.");
             }
-            else Check(vm.SelectedAccount?.Username == "known", "Editing retains the chosen identity.");
+            else Check(vm.SelectedAccount?.Username == longName, "Editing retains the chosen identity.");
+            var canvas = new Canvas { Width = 800, Height = 620 };
+            var host = new Window { Content = canvas, Width = 800, Height = 620 };
+            host.Show();
+            var manager = new RelaxKonOS.WindowManager.WindowManager();
+            manager.Attach(canvas);
+            var owner = manager.Create(new RelaxKonOS.WindowManager.WindowCreateOptions(new("test.squid"), "Squid", new TextBlock(),
+                new RelaxKonOS.Core.Primitives.Rect(0, 0, 800, 620)));
+            var originalLanguage = settings.Language;
+            var originalAppearance = settings.Appearance;
+            try
+            {
+                foreach (var (culture, dark, width) in new[] { ("zh-CN", false, 360), ("en-US", true, 360), ("ja-JP", false, 440) })
+                {
+                    settings.Language = culture;
+                    settings.Appearance = originalAppearance with { Mode = dark ? RelaxKonOS.Protocol.Desktop.ThemeKind.Dark : RelaxKonOS.Protocol.Desktop.ThemeKind.Light };
+                    vm.RefreshLanguage();
+                    SquidEditorDialog? wrapper = null;
+                    RelaxKonOS.WindowManager.ModalDialog<bool>? modal = null;
+                    var task = manager.ShowDialogAsync<bool>(owner, Text(creating ? "squid.account_create" : "squid.edit_account_title"), dialog =>
+                    {
+                        modal = dialog;
+                        return wrapper = new SquidEditorDialog(editor, dialog);
+                    }, new RelaxKonOS.Core.Primitives.Rect(20, 20, width, 400));
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    var panel = wrapper!;
+                    Check(panel.Bounds.Width > 0 && !panel.FindControl<TextBlock>("DraftHint")!.IsVisible,
+                        "Account dialogs omit configuration draft instructions.");
+                    var fields = panel.GetVisualDescendants().OfType<TextBox>().Where(box => box.IsEffectivelyVisible).ToArray();
+                    Check(fields.Length == (creating ? 2 : 1) && fields.All(box => box.Bounds.Width > 100),
+                        "Only editable fields occupy the account dialog.");
+                    var feedback = panel.FindControl<TextBlock>("EditorOutcome")!;
+                    Check(vm.HasOutcome && !feedback.IsVisible, "The previous operation stays on the workspace.");
+                    var path = Path.Combine(previewDirectory, $"squid-account-{(creating ? "create" : "edit")}-{culture}.png");
+                    var surface = modal!.Window!.View;
+                    using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize((int)surface.Bounds.Width, (int)surface.Bounds.Height));
+                    frame.Render(surface);
+                    frame.Save(path, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+                    var previous = vm.OutcomeText;
+                    vm.OutcomeText = new SquidMessage(() => "Account operation failed");
+                    Dispatcher.UIThread.RunJobs();
+                    Check(feedback.IsEffectivelyVisible && feedback.Text == "Account operation failed",
+                        "The current editor shows its own result.");
+                    vm.OutcomeText = default;
+                    Check(!feedback.IsVisible, "Starting another operation clears editor feedback.");
+                    panel.DetachEditor();
+                    vm.OutcomeText = previous;
+                    Check(!feedback.IsVisible, "A detached editor stops receiving outcomes.");
+                    modal.Close(true);
+                    Dispatcher.UIThread.RunJobs();
+                    Complete(task);
+                }
+            }
+            finally
+            {
+                settings.Language = originalLanguage;
+                settings.Appearance = originalAppearance;
+                vm.RefreshLanguage();
+                host.Close();
+            }
             return Task.CompletedTask;
         };
         foreach (var tag in new[] { "AccountEditor:new", "AccountEditor" })

@@ -58,7 +58,7 @@ public sealed class SquidPackageApp : IExternalRemoteApplication
                     if (editor.Name == "AccountEditor") model.AccountSaved = () => dialog.Close(true);
                     dialog.CanCancelAsync = () => Task.FromResult(!model.IsBusy);
                     return content = new SquidEditorDialog(editor, dialog);
-                }, new Size(720, 650));
+                }, editor.Name == "AccountEditor" ? new Size(440, 400) : new Size(720, 650));
             }
             finally
             {
