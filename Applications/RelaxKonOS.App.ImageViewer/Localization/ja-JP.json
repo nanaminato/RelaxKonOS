@@ -17,6 +17,7 @@
         "image_viewer.status.settings_failed": "アクセス許可の設定を開けません。",
         "image_viewer.image_filter": "画像",
         "image_viewer.status.open_hint": "サーバー上の画像を選択してください。",
+        "image_viewer.status.reopen": "接続が変更されました。画像ビューアーを開き直してください。",
         "image_viewer.status.connect_before_open": "画像ファイルを開く前に RelaxKonOS Server に接続してください。",
         "image_viewer.status.loading": "画像を読み込んでいます…",
         "image_viewer.status.file_missing": "画像ファイルは存在しなくなりました。",

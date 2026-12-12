@@ -38,6 +38,7 @@ public class ImageViewerApp : IExternalRemoteApplication, IExternalFileOpenAppli
                     permission = await context.Permissions.RequestAsync(AppPermissions.ServerFilesRead, window.Closed);
                 if (permission != AppPermissionStatus.Granted) throw new UnauthorizedAccessException();
                 window.Closed.ThrowIfCancellationRequested();
+                if (!model.CanReadFiles) return null;
                 var result = await context.ServerFiles.PickAsync(window, new ServerFilePickerOptions(
                     model.OpenText, ServerFilePickerMode.OpenFile,
                     [new ServerFilePickerFilter(model.ImageFilterText, ImageDecoder.SupportedExtensions
@@ -50,6 +51,8 @@ public class ImageViewerApp : IExternalRemoteApplication, IExternalFileOpenAppli
                 };
             };
             view.AttachWindow(window.Window);
+            if (!context.ServerFiles.IsSshSession)
+                model.ObserveConnection(context.ServerConnection);
         }
         catch
         {
@@ -57,7 +60,7 @@ public class ImageViewerApp : IExternalRemoteApplication, IExternalFileOpenAppli
             throw;
         }
 
-        if (string.IsNullOrWhiteSpace(path)) return;
+        if (string.IsNullOrWhiteSpace(path) || !model.CanReadFiles) return;
 
         using var opening = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, window.Closed);
         try

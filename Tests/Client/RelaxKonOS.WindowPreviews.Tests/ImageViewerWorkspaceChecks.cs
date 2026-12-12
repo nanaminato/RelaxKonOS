@@ -8,6 +8,8 @@ using Avalonia.Threading;
 using RelaxKonOS.App.ImageViewer;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services;
+using RelaxKonOS.Client.Services.Auth;
+using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Examples.ImageViewerPilot;
 using RelaxKonOS.WindowManager;
@@ -34,6 +36,10 @@ internal static class ImageViewerWorkspaceChecks
             var context = DispatchProxy.Create<IExternalAppContext, ImageViewerPackageFixture>();
             var fixture = (ImageViewerPackageFixture)(object)context;
             fixture.ReadPermission = AppPermissionStatus.Undecided;
+            var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+            var session = (EventAlertsAuthFixture)(object)auth;
+            var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "image-memory.json"));
+            fixture.Connection = new ExternalServerConnection(memory.Capture(auth));
             var official = new ImageViewerApp();
             fixture.Initialize(manager, localization, official.Manifest.Id);
             Check(official.Manifest.SupportsFile("/test/photo.JFIF"), "Image Viewer lost its file associations.");
@@ -70,6 +76,19 @@ internal static class ImageViewerWorkspaceChecks
             settings.Language = "ja-JP";
             Dispatcher.UIThread.RunJobs();
             Check(officialWindow.Title == "画像ビューアー" && model.ZoomInText == "拡大", "The open window did not follow the workspace language.");
+            fixture.Pending = new();
+            var late = model.OpenPathAsync("/test/late.svg");
+            Check(model.IsLoading && model.HasImage, "Existing image remains during loading.");
+            session.ServiceId = "https://next.invalid";
+            Task.Run(session.NotifyStateChanged).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            Check(!model.HasImage && !model.IsLoading && model.CurrentPath == null && model.DimensionsText.Length == 0
+                && !model.OpenImageCommand.CanExecute(null) && model.StatusText.Contains("接続"),
+                "An expired connection must remove the image and disable opening files.");
+            fixture.Pending.SetResult(new ServerFileReadResult(AppCapabilityResult.Succeeded, new MemoryStream(Svg), "late.svg"));
+            Dispatcher.UIThread.RunJobs();
+            Check(late.IsCompletedSuccessfully && !model.HasImage, "Late image data cannot restore the expired preview.");
+            fixture.Pending = null;
             manager.Close(officialWindow);
             Check(!model.HasImage, "Closing the official window retained the image.");
 
@@ -98,6 +117,8 @@ internal static class ImageViewerWorkspaceChecks
             Check(failed.StatusText == "Cannot open the image. Check the file and connection.", "Error did not translate.");
             Check(pilotView.DataContext is ImageViewerViewModel { HasImage: false }, "Closing the package window retained the image.");
 
+            fixture.IsSshSession = false;
+            fixture.Connection = new ExternalServerConnection(memory.Capture(auth));
             pilot.ActivateAsync(context).GetAwaiter().GetResult();
             var blank = manager.Windows.Single();
             var picker = (ImageViewerViewModel)((ImageViewerView)blank.View.Content!).DataContext!;
@@ -116,7 +137,14 @@ internal static class ImageViewerWorkspaceChecks
             picker.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(ReferenceEquals(displayed, picker.ImageSource) && picker.ZoomPercent == 100
                 && picker.StatusText.StartsWith("Cannot open"), "Picker failure lost the current image.");
+            session.State = AuthSessionState.Unauthenticated;
+            session.NotifyStateChanged();
+            Dispatcher.UIThread.RunJobs();
+            Check(!picker.HasImage && !blank.Title.Contains("chosen.svg") && !picker.OpenImageCommand.CanExecute(null)
+                && picker.StatusText == "Connection changed. Reopen Image Viewer.", "Sign-out retained the pilot preview or title.");
             manager.Close(blank);
+            fixture.IsSshSession = true;
+            Console.WriteLine("PASS IMAGE VIEWER: sign-out, server replacement, delayed response and SSH isolation.");
             fixture.ReadPermission = AppPermissionStatus.Denied;
             settings.Language = "zh-CN";
             Dispatcher.UIThread.RunJobs();
@@ -187,6 +215,8 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
     private IWindowManager _manager = null!;
     private ISystemLanguage _language = null!;
     private AppId _id;
+    internal IExternalServerConnection? Connection { get; set; }
+    internal TaskCompletionSource<ServerFileReadResult>? Pending { get; set; }
     public string? ReadPath { get; private set; }
     public AppPermissionStatus ReadPermission { get; set; } = AppPermissionStatus.Granted;
     public int PermissionRequests { get; private set; }
@@ -205,6 +235,7 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
     {
         "get_ServerFiles" or "get_Windows" or "get_Permissions" => this,
+        "get_ServerConnection" => Connection,
         "get_SystemLanguage" => _language,
         "get_TextEditorPreferences" => null,
         "get_Activations" when Activations is not null => Activations,
@@ -215,6 +246,7 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
     public Task<ServerFileReadResult> OpenReadAsync(string path, CancellationToken cancellationToken = default)
     {
         ReadPath = path;
+        if (Pending != null) return Pending.Task;
         return Task.FromResult(ReadPermission != AppPermissionStatus.Granted
             ? new ServerFileReadResult(AppCapabilityResult.PermissionDenied, null, null)
             : new ServerFileReadResult(AppCapabilityResult.Succeeded, new MemoryStream(ImageViewerWorkspaceChecks.Svg), "pilot.svg"));

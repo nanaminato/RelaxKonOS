@@ -19,6 +19,8 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _loadCts;
     private string _statusKey = "image_viewer.status.open_hint";
     private bool _disposed;
+    private bool _expired;
+    private IDisposable? _connectionObservation;
     private bool _fitToViewport;
     private double _viewportWidth;
     private double _viewportHeight;
@@ -61,7 +63,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException) { }
         catch (Exception)
         {
-            if (!_disposed) SetStatus("image_viewer.status.settings_failed");
+            if (CanReadFiles) SetStatus("image_viewer.status.settings_failed");
         }
     }
 
@@ -155,7 +157,8 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         }
     }
 
-    private bool CanOpenImage => !_disposed && !IsLoading && RequestImageAsync is not null;
+    internal bool CanReadFiles => !_disposed && !_expired;
+    private bool CanOpenImage => CanReadFiles && !IsLoading && RequestImageAsync is not null;
     partial void OnIsLoadingChanged(bool value) => OpenImageCommand.NotifyCanExecuteChanged();
 
     [RelayCommand(CanExecute = nameof(CanOpenImage))]
@@ -170,17 +173,17 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException) { }
         catch (UnauthorizedAccessException)
         {
-            if (!_disposed) SetStatus("image_viewer.status.permission_denied");
+            if (CanReadFiles) SetStatus("image_viewer.status.permission_denied");
         }
         catch (Exception)
         {
-            if (!_disposed) SetStatus("image_viewer.status.open_failed");
+            if (CanReadFiles) SetStatus("image_viewer.status.open_failed");
         }
     }
 
     public async Task OpenPathAsync(string path, CancellationToken cancellationToken = default)
     {
-        if (_disposed || cancellationToken.IsCancellationRequested) return;
+        if (!CanReadFiles || cancellationToken.IsCancellationRequested) return;
         if (_readFile is null)
         {
             SetStatus("image_viewer.status.connect_before_open");
@@ -248,6 +251,36 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         }
     }
 
+    internal void ObserveConnection(IExternalServerConnection connection) =>
+        _connectionObservation = connection.ObserveInvalidation(ExpireConnection);
+
+    private void ExpireConnection()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(ExpireConnection);
+            return;
+        }
+        if (_disposed || _expired) return;
+        _expired = true;
+        RequestImageAsync = null;
+        OpenPermissionsAsync = null;
+        _loadCts?.Cancel();
+        IsLoading = false;
+        ReleaseImage();
+        CurrentPath = null;
+        PixelWidth = PixelHeight = 0;
+        DisplayWidth = DisplayHeight = 0;
+        SetStatus("image_viewer.status.reopen");
+    }
+
+    private void ReleaseImage()
+    {
+        var image = ImageSource;
+        ImageSource = null;
+        (image as IDisposable)?.Dispose();
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -256,9 +289,8 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         OpenPermissionsAsync = null;
         _language.LanguageChanged -= OnLanguageChanged;
         _loadCts?.Cancel();
-        var image = ImageSource;
-        ImageSource = null;
-        (image as IDisposable)?.Dispose();
+        _connectionObservation?.Dispose();
+        ReleaseImage();
     }
 
     private string Text(string key) => ImageViewerText.Get(_language.CurrentLanguage, key);
