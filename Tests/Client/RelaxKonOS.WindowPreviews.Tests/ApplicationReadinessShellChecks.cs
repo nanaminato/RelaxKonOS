@@ -154,7 +154,38 @@ internal static class ApplicationReadinessShellChecks
             bitmap.Save(Path.Combine(directory, kind + "-" + language + (dark ? "-dark.png" : "-light.png")), new PngBitmapEncoderOptions());
             {
                 vm.IsStartOpen = false;
-                if (kind != "windows")
+                if (kind == "windows")
+                {
+                    var previousDate = vm.DateText;
+                    var previousClock = vm.Clock;
+                    vm.DateText = "Wednesday, September 30, 2026";
+                    vm.Clock = "11:59 PM";
+                    var date = shell.View.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Name == "WindowsTaskbarDate");
+                    var strip = shell.View.GetVisualDescendants().OfType<ScrollViewer>().Single(b => b.Name == "WindowsTaskbarApps");
+                    var controls = shell.View.GetVisualDescendants().OfType<Button>().Where(b => b.Content is Viewbox).ToArray();
+                    foreach (var width in new[] { 1000, 320, 419, 420, 560 })
+                    {
+                        host.Width = width;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        var audio = controls.Single(b => Equals(ToolTip.GetTip(b), LocalizedText.Get("shell.tray.audio_unavailable")));
+                        Check(audio.IsVisible == (width >= 420) && strip.Bounds.Width >= 80 &&
+                            date.Bounds.Width <= 140 && Equals(ToolTip.GetTip(date), vm.DateText)
+                            && date.TranslatePoint(new Point(date.Bounds.Width, 0), host)!.Value.X <= width,
+                            $"Windows long date keeps taskbar groups accessible at {width} in {language}.");
+                        foreach (var key in new[] { "shell.launcher.start", "shell.launcher.task_view", "shell.launcher.show_desktop" })
+                        {
+                            var action = controls.Single(b => Equals(ToolTip.GetTip(b), LocalizedText.Get(key)));
+                            Check(action.IsEffectivelyVisible && action.Bounds.Width >= 32 &&
+                                action.TranslatePoint(new Point(action.Bounds.Width, 0), host)!.Value.X <= width &&
+                                action.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()
+                                .Any(path => path.Stroke != null) && Avalonia.Automation.AutomationProperties.GetName(action) == LocalizedText.Get(key),
+                                "Windows vector action remains labelled and visible: " + key);
+                        }
+                    }
+                    vm.DateText = previousDate;
+                    vm.Clock = previousClock;
+                }
+                else
                 {
                     var bar = shell.View.GetVisualDescendants().OfType<Grid>().Single(g =>
                         g.Name == (kind == "macos" ? "MacosTopBar" : "UbuntuTopBar"));

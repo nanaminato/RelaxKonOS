@@ -115,10 +115,10 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         ThemeResources.Bind(rail, Border.BackgroundProperty, "SurfaceSunkenBrush");
         ThemeResources.Bind(rail, Border.BorderBrushProperty, "BorderSubtleBrush");
         var actions = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto") };
-        var settings = WindowsGlyphButton("⚙", "common.settings", vm.OpenSettingsCommand);
+        var settings = WindowsIconButton(ShellIconFactory.Line(ShellIconFactory.Settings, 20), "common.settings", vm.OpenSettingsCommand);
         Grid.SetRow(settings, 1);
         actions.Children.Add(settings);
-        var shutdown = WindowsPowerButton(vm.ShutdownCommand);
+        var shutdown = WindowsIconButton(ShellIconFactory.Power("TextPrimaryBrush", 18), "shell.launcher.power", vm.ShutdownCommand);
         Grid.SetRow(shutdown, 2);
         actions.Children.Add(shutdown);
         rail.Child = actions;
@@ -169,7 +169,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         ThemeResources.Bind(bar, Border.BoxShadowProperty, "WindowShadow");
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         var startArea = new StackPanel { Orientation = Orientation.Horizontal };
-        var start = WindowsGlyphButton("⊞", "shell.launcher.start", vm.ToggleStartCommand);
+        var start = WindowsIconButton(ShellIconFactory.Line(ShellIconFactory.Apps, 21), "shell.launcher.start", vm.ToggleStartCommand);
         // The taskbar's click-to-dismiss handler must not turn an open Start list straight back
         // on when the user clicks its own launcher button.
         start.PointerPressed += (_, eventArgs) => eventArgs.Handled = true;
@@ -177,7 +177,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
 
         // Task View sits next to Start, exactly where Windows 11 puts it. The button only asks the
         // host to open the overview: the shell never renders or styles the switcher itself.
-        var taskView = WindowsGlyphButton("⧉", "shell.launcher.task_view", null);
+        var taskView = WindowsIconButton(ShellIconFactory.Line("M3,7 H16 V20 H3 Z M8,4 H21 V16 H19", 20), "shell.launcher.task_view", null);
         taskView.Click += (_, _) =>
         {
             vm.CloseStartCommand.Execute(null);
@@ -205,18 +205,17 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         Grid.SetColumn(runningApps, 1);
         layout.Children.Add(runningApps);
 
-        var systemArea = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,8") };
+        var systemArea = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto") };
         var tray = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
-        var network = WindowsGlyphButton("", "", vm.OpenNetworkSettingsCommand);
-        network.Content = ShellIconFactory.Line("M3,4 L21,4 21,16 3,16 Z M12,16 L12,20 M8,20 L16,20", 16);
+        var network = WindowsIconButton(ShellIconFactory.Line("M8,3 H16 V9 H8 Z M12,9 V12 H5 V15 M12,12 H19 V15 M2,15 H8 V21 H2 Z M16,15 H22 V21 H16 Z", 18), "", vm.OpenNetworkSettingsCommand);
         network.Bind(AutomationProperties.NameProperty, new Binding(nameof(vm.ServerConnectionStatus)));
         network.Bind(ToolTip.TipProperty, new Binding(nameof(vm.ServerConnectionStatus)));
         network.Bind(Visual.OpacityProperty, new Binding(nameof(vm.IsServerConnected)) { Converter = new FuncValueConverter<bool, double>(connected => connected ? 1 : 0.45) });
         tray.Children.Add(network);
         // The server protocol currently exposes no remote audio capability.
         const string audioUnavailable = "shell.tray.audio_unavailable";
-        var sound = WindowsGlyphButton("", audioUnavailable, null);
-        sound.Content = ShellIconFactory.Line("M3,9 L7,9 12,5 12,19 7,15 3,15 Z M16,9 L22,15 M22,9 L16,15", 16);
+        var sound = WindowsIconButton(ShellIconFactory.Line("M3,9 L7,9 12,5 12,19 7,15 3,15 Z M16,9 L22,15 M22,9 L16,15", 16),
+            audioUnavailable, null);
         sound.Opacity = 0.55;
         var audioHint = new TextBlock { Margin = new Thickness(8), TextWrapping = TextWrapping.Wrap };
         audioHint.Bind(TextBlock.TextProperty, LocExtension.CreateBinding(audioUnavailable));
@@ -234,19 +233,24 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         time.Bind(TextBlock.TextProperty, new Binding(nameof(vm.Clock)));
         var date = new TextBlock { FontSize = 11, HorizontalAlignment = HorizontalAlignment.Right };
         ThemeResources.Bind(date, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        date.Name = "WindowsTaskbarDate";
+        date.TextTrimming = TextTrimming.CharacterEllipsis;
+        date.MaxWidth = 140;
+        date.Bind(ToolTip.TipProperty, new Binding(nameof(vm.DateText)));
         date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.DateText)));
+        runningApps.Name = "WindowsTaskbarApps";
+        layout.SizeChanged += (_, e) =>
+        {
+            sound.IsVisible = e.NewSize.Width >= 420;
+            clock.Margin = sound.IsVisible ? new Thickness(10, 0, 8, 0) : new Thickness(2, 0);
+            date.MaxWidth = Math.Clamp(e.NewSize.Width - 340, 72, 140);
+        };
         clock.Children.Add(time);
         clock.Children.Add(date);
         Grid.SetColumn(clock, 1);
         systemArea.Children.Add(clock);
-        var showDesktop = new Button
-        {
-            Command = vm.ShowDesktopCommand,
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
-            Padding = new Thickness(0),
-        };
-        BindActionLabel(showDesktop, "shell.launcher.show_desktop");
+        var showDesktop = WindowsIconButton(ShellIconFactory.Line(ShellIconFactory.Desktop, 18),
+            "shell.launcher.show_desktop", vm.ShowDesktopCommand);
         Grid.SetColumn(showDesktop, 2);
         systemArea.Children.Add(showDesktop);
         Grid.SetColumn(systemArea, 2);
@@ -283,39 +287,12 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         return button;
     }
 
-    private static Button WindowsGlyphButton(string glyph, string labelKey, System.Windows.Input.ICommand? command)
+    private static Button WindowsIconButton(Control icon, string labelKey, System.Windows.Input.ICommand? command)
     {
-        var glyphText = new TextBlock
-        {
-            Text = glyph,
-            FontSize = 20,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        ThemeResources.Bind(glyphText, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         var button = new Button
         {
-            Content = glyphText,
+            Content = icon,
             Command = command,
-            Padding = new Thickness(0),
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
-        };
-        ThemeResources.Bind(button, Control.WidthProperty, "TaskbarIconSize");
-        ThemeResources.Bind(button, Control.HeightProperty, "TaskbarIconSize");
-        if (labelKey.Length > 0) BindActionLabel(button, labelKey);
-        return button;
-    }
-
-    private static Button WindowsPowerButton(System.Windows.Input.ICommand command)
-    {
-        // A stroked SVG-style power path avoids font fallback rendering the U+23FB glyph as a box.
-        var button = new Button
-        {
-            Content = ShellIconFactory.Power("TextPrimaryBrush", 16),
-            Command = command,
-            Width = 48,
-            Height = 46,
             Padding = new Thickness(0),
             Background = Brushes.Transparent,
             BorderBrush = Brushes.Transparent,
@@ -324,7 +301,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         };
         ThemeResources.Bind(button, Control.WidthProperty, "TaskbarIconSize");
         ThemeResources.Bind(button, Control.HeightProperty, "TaskbarIconSize");
-        BindActionLabel(button, "shell.launcher.power");
+        if (labelKey.Length > 0) BindActionLabel(button, labelKey);
         return button;
     }
 
