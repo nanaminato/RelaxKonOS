@@ -7,6 +7,8 @@
     "home.filter": "Videos",
     "home.denied": "Allow access to server files.",
     "home.failed": "Could not open the video. Try again.",
+    "command.backward": "Back 5 seconds",
+    "command.forward": "Forward 5 seconds",
     "command.stop": "Stop",
     "status.preparing": "Preparing video…",
     "status.creating_lease": "Creating a protected playback connection…",

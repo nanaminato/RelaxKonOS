@@ -17,10 +17,10 @@ Application.Current!.Styles.Add(new Avalonia.Themes.Fluent.FluentTheme());
 var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.wav");
 try
 {
-    // Two seconds of silent, mono PCM. Exercise the packaged native player without a server.
+    // Twelve seconds of silent, mono PCM. Exercise the packaged native player without a server.
     using (var file = new BinaryWriter(File.Create(path)))
     {
-        const int bytes = 32000;
+        const int bytes = 192000;
         file.Write("RIFF"u8);
         file.Write(36 + bytes);
         file.Write("WAVEfmt "u8);
@@ -168,7 +168,7 @@ try
             Press(Key.P, RawInputModifiers.Control);
             Expect("Paused", "Play");
             var slider = view.FindControl<Slider>("Timeline")!;
-            if (!slider.IsEnabled || slider.Maximum != 2 || model.DurationText != "0:02")
+            if (!slider.IsEnabled || slider.Maximum != 12 || model.DurationText != "0:12")
                 throw new Exception($"Unexpected timeline: {slider.IsEnabled} {slider.Maximum} {model.DurationText}");
             slider.SetCurrentValue(Slider.ValueProperty, 1.25d);
             Dispatcher.UIThread.RunJobs();
@@ -180,6 +180,26 @@ try
             if (slider.Value != 0 || player.Time > 100)
                 throw new Exception($"Keyboard seek did not clamp to start: {slider.Value}, VLC {player.Time}");
             Console.WriteLine("PASS keyboard seek to start");
+            var forward = view.FindControl<Button>("SkipForward")!;
+            var backward = view.FindControl<Button>("SkipBackward")!;
+            hostWindow.Width = 320;
+            Dispatcher.UIThread.RunJobs();
+            hostWindow.UpdateLayout();
+            if (!forward.IsEffectivelyEnabled || !backward.Focus())
+                throw new Exception($"Skip availability: {forward.IsEffectivelyEnabled}, {backward.IsEffectivelyEnabled}");
+            foreach (var button in ((StackPanel)forward.Parent!).Children.OfType<Button>())
+            {
+                var x = button.TranslatePoint(default, hostWindow)!.Value.X;
+                if (x < 0 || x + button.Bounds.Width > 320)
+                    throw new Exception($"Compact {button.Content} at {x} width {button.Bounds.Width} in {hostWindow.ClientSize}");
+            }
+            Press(Key.Right, RawInputModifiers.Control);
+            if (model.Position != 5 || Math.Abs(player.Time - 5000) > 100 || !backward.IsFocused)
+                throw new Exception($"Forward shortcut failed: {model.Position}, {player.Time}");
+            Press(Key.Left, RawInputModifiers.Control);
+            if (model.Position != 0 || player.Time > 100) throw new Exception("Backward shortcut failed.");
+            slider.Focus();
+            Console.WriteLine("PASS compact player skip shortcuts");
             language.Change("ja-JP");
             Expect("一時停止中", "再生");
             language.Change("zh-CN");
@@ -193,6 +213,16 @@ try
             if (slider.IsEnabled || slider.Value != 0) throw new Exception("Stopped timeline still active");
             model.TogglePlayPauseCommand.Execute(null);
             Expect("Playing", "Pause");
+            var deadline = Environment.TickCount64 + 3000;
+            while (!forward.IsEffectivelyEnabled && Environment.TickCount64 < deadline)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(10);
+            }
+            if (!forward.Focus()) throw new Exception("Skip forward unavailable after restart");
+            Press(Key.Enter);
+            Press(Key.Enter);
+            if (model.Position < 10) throw new Exception($"Skip buttons failed to advance playback: {model.Position}");
             Expect("Stopped", "Play");
             model.TogglePlayPauseCommand.Execute(null);
             Expect("Playing", "Pause");
@@ -209,7 +239,7 @@ try
             view.FindControl<Button>("OpenAnotherVideo")!.Focus();
             Press(Key.P, RawInputModifiers.Control);
             Press(Key.MediaPlayPause);
-            if (model.CanControlPlayback || model.CanSeek) throw new Exception("Expired playback restarted");
+            if (forward.IsEffectivelyEnabled || backward.IsEffectivelyEnabled || model.CanControlPlayback || model.CanSeek) throw new Exception("Expired playback restarted");
             hostWindow.Close();
             Console.WriteLine("PASS active connection replacement");
 

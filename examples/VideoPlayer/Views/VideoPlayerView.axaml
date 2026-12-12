@@ -5,6 +5,8 @@
              Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
   <UserControl.KeyBindings>
     <KeyBinding Gesture="Ctrl+O" Command="{Binding Picker.OpenCommand}" />
+    <KeyBinding Gesture="Ctrl+Left" Command="{Binding SkipBackwardCommand}" />
+    <KeyBinding Gesture="Ctrl+Right" Command="{Binding SkipForwardCommand}" />
     <KeyBinding Gesture="Ctrl+P" Command="{Binding TogglePlayPauseCommand}" />
     <KeyBinding Gesture="MediaPlayPause" Command="{Binding TogglePlayPauseCommand}" />
     <KeyBinding Gesture="MediaStop" Command="{Binding StopCommand}" />
@@ -38,8 +40,14 @@
           <TextBlock Grid.Column="2" Text="{Binding DurationText}" VerticalAlignment="Center" />
         </Grid>
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+          <Button x:Name="SkipBackward" Width="42" Padding="4,0" HorizontalContentAlignment="Center" Content="−5 s"
+                  Command="{Binding SkipBackwardCommand}" AutomationProperties.Name="{Binding BackwardText}"
+                  ToolTip.Tip="{Binding BackwardText, StringFormat='{}{0} (Ctrl+←)'}" />
           <Button Classes="primary" Content="{Binding PlayPauseText}" Command="{Binding TogglePlayPauseCommand}"
                   ToolTip.Tip="{Binding PlayPauseText, StringFormat='{}{0} (Ctrl+P)'}" MinWidth="88" HorizontalContentAlignment="Center" />
+          <Button x:Name="SkipForward" Width="42" Padding="4,0" HorizontalContentAlignment="Center" Content="+5 s"
+                  Command="{Binding SkipForwardCommand}" AutomationProperties.Name="{Binding ForwardText}"
+                  ToolTip.Tip="{Binding ForwardText, StringFormat='{}{0} (Ctrl+→)'}" />
           <Button Content="{Binding StopText}" Command="{Binding StopCommand}"
                   MinWidth="80" HorizontalContentAlignment="Center" />
         </StackPanel>

@@ -49,7 +49,22 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _elapsedText = "0:00";
     [ObservableProperty] private string _durationText = "–:––";
 
-    // Only input from the slider goes through this setter. Clock updates must never seek.
+    [ObservableProperty] private string _backwardText = string.Empty;
+    [ObservableProperty] private string _forwardText = string.Empty;
+
+    partial void OnCanSeekChanged(bool value)
+    {
+        SkipBackwardCommand.NotifyCanExecuteChanged();
+        SkipForwardCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSeek))]
+    private void SkipBackward() => Position -= 5;
+
+    [RelayCommand(CanExecute = nameof(CanSeek))]
+    private void SkipForward() => Position += 5;
+
+    // Only user input goes through this setter. Clock updates must never seek.
     public double Position
     {
         get => _position;
@@ -206,6 +221,8 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         PlayPauseText = _playbackStatus == PlaybackStatus.Playing
             ? _localizer.Get("command.pause", "Pause")
             : _localizer.Get("command.play", "Play");
+        BackwardText = _localizer.Get("command.backward", "Back 5 seconds");
+        ForwardText = _localizer.Get("command.forward", "Forward 5 seconds");
         SeekLabel = _localizer.Get("command.seek", "Playback position");
         StopText = _localizer.Get("command.stop", "Stop");
         StatusText = _playbackStatus switch
