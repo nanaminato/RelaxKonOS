@@ -349,7 +349,6 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 Gesture = KeyGesture.Parse("Ctrl+Shift+D"),
             });
         }
-        workspace.Children.Add(_backdrop);
         var icons = new ItemsControl
         {
             Margin = this is MacosLikeDesktopShell ? new Thickness(14, 14, 14, 88) : new Thickness(14),
@@ -358,7 +357,45 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         };
         icons.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.DesktopItems)));
         icons.Bind(Visual.IsVisibleProperty, new Binding(nameof(vm.AreDesktopIconsVisible)));
-        workspace.Children.Add(icons);
+        var desktop = new Grid { Children = { _backdrop, icons } };
+        var viewport = new ScrollViewer
+        {
+            Content = desktop,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Focusable = false,
+        };
+        var mirrored = this is MacosLikeDesktopShell;
+        if (mirrored)
+        {
+            // The floating Dock overlays the bottom of the desktop. Keep the scrollbar
+            // in the reserved icon margin without shrinking the wallpaper hit area.
+            viewport.TemplateApplied += (_, args) =>
+            {
+                if (args.NameScope.Find<ScrollBar>("PART_HorizontalScrollBar") is { } bar)
+                    bar.RenderTransform = new TranslateTransform(0, -76);
+            };
+            // The first column stays at the right edge as the number of columns changes.
+            double previousLimit = 0;
+            viewport.ScrollChanged += (_, _) =>
+            {
+                var limit = Math.Max(0, viewport.Extent.Width - viewport.Viewport.Width);
+                if (limit == previousLimit) return;
+                var distance = Math.Max(0, previousLimit - viewport.Offset.X);
+                previousLimit = limit;
+                viewport.Offset = new Vector(Math.Max(0, limit - distance), 0);
+            };
+        }
+        viewport.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || e.Delta.X != 0 || e.Delta.Y == 0) return;
+            var limit = viewport.Extent.Width - viewport.Viewport.Width;
+            if (limit <= 0) return;
+            var step = mirrored ? -DesktopIconPanel.CellWidth : DesktopIconPanel.CellWidth;
+            viewport.Offset = new Vector(Math.Clamp(viewport.Offset.X - e.Delta.Y * step, 0, limit), 0);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        workspace.Children.Add(viewport);
         if (this is MacosLikeDesktopShell) _windowHost.Margin = new Thickness(0, 0, 0, 88);
         InstallDesktopSelection(workspace, icons, vm);
         workspace.Children.Add(_windowHost);

@@ -7,7 +7,7 @@ namespace RelaxKonOS.Client.Views.Shell;
 /// <summary>Desktop column ordering, mirrored for macOS without mirroring labels or artwork.</summary>
 internal sealed class DesktopIconPanel(bool fromRight) : Panel
 {
-    private const double CellWidth = 102;
+    internal const double CellWidth = 102;
     private const double CellHeight = 104;
 
     protected override Size MeasureOverride(Size availableSize)

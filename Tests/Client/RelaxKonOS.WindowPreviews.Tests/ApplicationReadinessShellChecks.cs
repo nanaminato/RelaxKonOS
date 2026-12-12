@@ -150,17 +150,53 @@ internal static class ApplicationReadinessShellChecks
                 PressIconKey(Key.Up, PhysicalKey.ArrowUp);
                 Check(icons[0].IsFocused && installer.IsDesktopSelected, "Up returns to App Installer.");
                 var grid = icons[0].GetVisualAncestors().OfType<ItemsControl>().First();
+                var viewport = grid.GetVisualAncestors().OfType<ScrollViewer>().First();
+                viewport.Width = 164;
                 grid.Height = 110;
                 host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                bool VisibleIcon(int index) => icons[index].TranslatePoint(default, viewport) is { } position &&
+                    position.X >= 0 && position.X + icons[index].Bounds.Width <= viewport.Viewport.Width + 1;
+                Check(VisibleIcon(0) && !VisibleIcon(1), "Overflow starts on the first desktop column.");
+                var wheel = icons[0].TranslatePoint(new Point(30, 30), host)!.Value;
+                void ScrollIcons(int direction)
+                {
+                    host.MouseWheel(wheel, new Vector(0, direction), RawInputModifiers.None);
+                    Dispatcher.UIThread.RunJobs();
+                    host.UpdateLayout();
+                }
+                ScrollIcons(-1);
+                Check(VisibleIcon(1), "The wheel exposes the last desktop column.");
+                var edge = icons[1].TranslatePoint(new Point(-5, -5), host)!.Value;
+                var center = icons[1].TranslatePoint(new Point(45, 45), host)!.Value;
+                host.MouseDown(edge, MouseButton.Left);
+                host.MouseMove(center);
+                host.MouseUp(center, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                Check(VisibleIcon(1) && icons[1].Classes.Contains("selected") && !installer.IsDesktopSelected,
+                    "Marquee selection follows the scrolled desktop.");
+                ScrollIcons(1);
+                Check(VisibleIcon(0), "The wheel returns to the first column.");
+                icons[0].Focus(NavigationMethod.Tab);
                 var mirrored = shell is MacosLikeDesktopShell;
+                if (mirrored)
+                {
+                    var scrollbar = viewport.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>()
+                        .Single(bar => bar.Orientation == Avalonia.Layout.Orientation.Horizontal);
+                    Check(scrollbar.TranslatePoint(new Point(0, scrollbar.Bounds.Height), viewport) is { } bottom &&
+                        bottom.Y <= viewport.Bounds.Height - 76 && bottom.Y > 0,
+                        "Desktop scrollbar stays above the floating Dock.");
+                }
                 void Across(bool left) => PressIconKey(left ? Key.Left : Key.Right,
                     left ? PhysicalKey.ArrowLeft : PhysicalKey.ArrowRight);
                 PressIconKey(Key.Down, PhysicalKey.ArrowDown);
                 Check(icons[0].IsFocused, "Down at the column boundary keeps focus on the same desktop icon.");
                 Across(mirrored);
-                Check(icons[1].IsFocused, shell.GetType().Name + " follows desktop column order after reflow.");
+                Check(icons[1].IsFocused && VisibleIcon(1), shell.GetType().Name + " follows desktop column order after reflow.");
                 Across(!mirrored);
-                Check(icons[0].IsFocused, "The opposite arrow returns to the original column.");
+                Check(icons[0].IsFocused && VisibleIcon(0), "The opposite arrow returns to the original column.");
                 PressIconKey(Key.Enter, PhysicalKey.Enter);
                 Check(windows.Windows.Single().Info.OwnerAppId.Value == installerId, "Enter launches the focused desktop item.");
                 windows.ForceClose(windows.Windows.Single());
