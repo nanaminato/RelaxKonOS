@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 
 namespace RelaxKonOS.Client.Views.Shell;
 
@@ -28,6 +29,20 @@ internal sealed class DesktopIconPanel(bool fromRight) : Panel
             Children[index].Arrange(new Rect(x, index % rows * CellHeight, CellWidth, CellHeight));
         }
         return finalSize;
+    }
+
+    public int Neighbor(int index, Key key)
+    {
+        var rows = Rows(Bounds.Height);
+        var next = key switch
+        {
+            Key.Up when index % rows > 0 => index - 1,
+            Key.Down when index % rows < rows - 1 => index + 1,
+            Key.Left => index + (fromRight ? rows : -rows),
+            Key.Right => index + (fromRight ? -rows : rows),
+            _ => -1
+        };
+        return next >= 0 && next < Children.Count ? next : -1;
     }
 
     private int Rows(double height) => double.IsFinite(height)

@@ -678,6 +678,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
             Tag = DesktopEntryMarker };
         button.Classes.Add("desktop-shortcut");
+        AutomationProperties.SetName(button, name);
+        ToolTip.SetTip(button, name);
         button.BorderThickness = new Thickness(1);
         button.Padding = new Thickness(5);
         void UpdateSelection() => button.Classes.Set("selected", DesktopShellViewModel.IsDesktopItemSelected(item));
@@ -706,29 +708,32 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             else if (properties.IsRightButtonPressed && !DesktopShellViewModel.IsDesktopItemSelected(item))
                 vm.SelectDesktopItemCommand.Execute(item);
         }, RoutingStrategies.Bubble, handledEventsToo: true);
-        button.DoubleTapped += (_, _) =>
-        {
-            switch (item)
-            {
-                case AppEntryViewModel app: app.LaunchCommand.Execute(null); break;
-                case DesktopFileEntryViewModel file: vm.OpenDesktopEntryCommand.Execute(file); break;
-                case ShortcutEntryViewModel shortcut: shortcut.ActivateCommand.Execute(null); break;
-            }
-        };
+        button.DoubleTapped += (_, _) => ActivateDesktopItem(vm, item);
         if (item is DesktopFileEntryViewModel entry)
         {
             button.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Ctrl+C"), Command = vm.CopyDesktopEntryCommand, CommandParameter = entry });
             button.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Ctrl+X"), Command = vm.CutDesktopEntryCommand, CommandParameter = entry });
             button.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Ctrl+V"), Command = vm.PasteDesktopCommand, CommandParameter = entry });
         }
-        button.KeyDown += (_, args) =>
+        button.AddHandler(InputElement.KeyDownEvent, (_, args) =>
         {
-            if (args.Key == Key.Enter)
+            if (args.KeyModifiers != KeyModifiers.None) return;
+            if (args.Key is Key.Enter or Key.Space)
             {
-                ActivateDesktopItem(vm, item);
                 args.Handled = true;
+                if (args.Key == Key.Enter) ActivateDesktopItem(vm, item);
+                else vm.SelectDesktopItemCommand.Execute(item);
+                return;
             }
-        };
+            if (args.Key is not (Key.Up or Key.Down or Key.Left or Key.Right) ||
+                button.FindAncestorOfType<DesktopIconPanel>() is not { } panel) return;
+            args.Handled = true;
+            var index = panel.Neighbor(vm.DesktopItems.IndexOf(item), args.Key);
+            if (index < 0 || index >= vm.DesktopItems.Count) return;
+            var target = panel.Children[index].GetVisualDescendants().OfType<Button>().FirstOrDefault();
+            if (target?.Focus(NavigationMethod.Directional) == true)
+                vm.SelectDesktopItemCommand.Execute(vm.DesktopItems[index]);
+        }, RoutingStrategies.Tunnel);
         var contextMenu = new ContextMenu();
         contextMenu.Opening += (_, _) =>
         {

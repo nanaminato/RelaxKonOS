@@ -125,6 +125,45 @@ internal static class ApplicationReadinessShellChecks
                 Check(!shell.View.GetVisualDescendants().OfType<Control>().SelectMany(control => control.KeyBindings)
                     .Any(binding => binding.Command == vm.PasteDesktopCommand || binding.Command == vm.OpenDesktopDisplaySettingsCommand),
                     shell.GetType().Name + " omits workspace desktop gestures on SSH.");
+                vm.IsStartOpen = false;
+                vm.DesktopItems.Clear();
+                var installer = vm.AllApplications.Single(a => a.Id.Value == installerId);
+                vm.DesktopItems.Add(installer);
+                vm.DesktopItems.Add(vm.AllApplications.First(a => a != installer));
+                host.UpdateLayout();
+                var icons = shell.View.GetVisualDescendants().OfType<Button>()
+                    .Where(b => b.Classes.Contains("desktop-shortcut")).ToArray();
+                void PressIconKey(Key key, PhysicalKey physical)
+                {
+                    host.KeyPress(key, RawInputModifiers.None, physical, null);
+                    host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                    Dispatcher.UIThread.RunJobs();
+                    host.UpdateLayout();
+                }
+                Check(icons.Length == 2 && icons[0].Focus(NavigationMethod.Tab), "Keyboard can reach desktop icons.");
+                Check(Avalonia.Automation.AutomationProperties.GetName(icons[0]) == installer.DisplayName &&
+                    Equals(ToolTip.GetTip(icons[0]), installer.DisplayName), "Desktop icon exposes the full name.");
+                PressIconKey(Key.Space, PhysicalKey.Space);
+                Check(installer.IsDesktopSelected && windows.Windows.Count == 0, "Space selects without launching.");
+                PressIconKey(Key.Down, PhysicalKey.ArrowDown);
+                Check(icons[1].IsFocused && !installer.IsDesktopSelected, "Down moves selection to the next icon.");
+                PressIconKey(Key.Up, PhysicalKey.ArrowUp);
+                Check(icons[0].IsFocused && installer.IsDesktopSelected, "Up returns to App Installer.");
+                var grid = icons[0].GetVisualAncestors().OfType<ItemsControl>().First();
+                grid.Height = 110;
+                host.UpdateLayout();
+                var mirrored = shell is MacosLikeDesktopShell;
+                void Across(bool left) => PressIconKey(left ? Key.Left : Key.Right,
+                    left ? PhysicalKey.ArrowLeft : PhysicalKey.ArrowRight);
+                PressIconKey(Key.Down, PhysicalKey.ArrowDown);
+                Check(icons[0].IsFocused, "Down at the column boundary keeps focus on the same desktop icon.");
+                Across(mirrored);
+                Check(icons[1].IsFocused, shell.GetType().Name + " follows desktop column order after reflow.");
+                Across(!mirrored);
+                Check(icons[0].IsFocused, "The opposite arrow returns to the original column.");
+                PressIconKey(Key.Enter, PhysicalKey.Enter);
+                Check(windows.Windows.Single().Info.OwnerAppId.Value == installerId, "Enter launches the focused desktop item.");
+                windows.ForceClose(windows.Windows.Single());
                 host.Close();
                 shell.DisposeAsync().GetAwaiter().GetResult();
             }
