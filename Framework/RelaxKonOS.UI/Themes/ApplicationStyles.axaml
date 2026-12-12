@@ -18,7 +18,7 @@
     <Setter Property="Padding" Value="24,16" />
   </Style>
   <Style Selector="Border.app-sidebar">
-    <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AppBackgroundBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
     <Setter Property="BorderThickness" Value="0,0,1,0" />
   </Style>
@@ -109,11 +109,10 @@
     <Setter Property="Width" Value="28" /><Setter Property="Height" Value="28" />
     <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
     <Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="4,0" />
-    <Setter Property="CornerRadius" Value="7" />
-    <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="ContentTemplate">
       <DataTemplate>
         <Path Width="14" Height="14" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}"
