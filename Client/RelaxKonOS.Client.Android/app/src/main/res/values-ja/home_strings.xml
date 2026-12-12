@@ -12,6 +12,8 @@
     <string name="home_label_workspace">ワークスペース</string>
     <string name="home_metrics_absent">このサーバーはホスト指標を報告していません。</string>
     <string name="home_metrics_empty">まだ計測値がありません。</string>
+    <string name="home_metric_unavailable">データなし</string>
+    <string name="home_metrics_stale_without_time">最後の計測値は古くなっています。</string>
     <string name="home_metrics_stale">最後の計測値は古くなっています（%1$s）。</string>
     <string name="home_recent_copy">コピー</string>
     <string name="home_recent_create_directory">フォルダーを作成</string>

@@ -83,6 +83,15 @@ class HomeFeedbackFlowTest {
     @After fun cleanup() { rule.runOnUiThread { store.clear() } }
     private fun refresh() = rule.onNodeWithContentDescription(text(R.string.common_refresh)).performScrollTo().performClick()
     private fun assertSample(value: Double) = rule.onNodeWithText(percent(value)).performScrollTo().assertIsDisplayed()
+    private fun assertMetricLayout(stacked: Boolean) {
+        val cpu = rule.onNodeWithText(text(R.string.home_label_cpu)).performScrollTo().fetchSemanticsNode().boundsInRoot
+        val memory = rule.onNodeWithText(text(R.string.home_label_memory)).fetchSemanticsNode().boundsInRoot
+        if (stacked) {
+            org.junit.Assert.assertTrue(memory.top > cpu.bottom && memory.left == cpu.left)
+        } else {
+            org.junit.Assert.assertTrue(memory.top == cpu.top && memory.left > cpu.right)
+        }
+    }
     private fun screenshot(name: String) {
         rule.waitForIdle()
         InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(500, 5_000)
@@ -119,8 +128,34 @@ class HomeFeedbackFlowTest {
         refresh(); rule.waitUntil(5_000) { reads == 2 && model.snapshot != null && !model.loading }
         assertSample(12.5)
     }
+    @Test fun missingCapacityAndStaleTimeAreNotPresentedAsZeroReadings() {
+        sample = sample.copy(
+            memory = sample.memory.copy(totalBytes = 0, usedBytes = 0),
+            filesystems = listOf(FilesystemUsage("/data", 0, 0, 0, 0.0)),
+            health = PerformanceHealth(true, null, null),
+        )
+        show(2f)
+        rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
+        assertMetricLayout(stacked = true)
+        val unavailable = text(R.string.home_metric_unavailable)
+        rule.onNodeWithText(text(R.string.home_metrics_stale_without_time)).performScrollTo().assertIsDisplayed()
+        assertSample(12.5)
+        rule.onNodeWithText(unavailable).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("/data · $unavailable").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(percent(0.0)).assertDoesNotExist()
+        rule.runOnIdle {
+            sample = sample.copy(sequence = 2, memory = sample.memory.copy(totalBytes = 1024),
+                health = PerformanceHealth(false, null, null))
+        }
+        refresh()
+        rule.waitUntil(5_000) { reads == 2 && !model.loading }
+        assertSample(0.0)
+        rule.onNodeWithText(text(R.string.home_metrics_stale_without_time)).assertDoesNotExist()
+    }
+
     @Test fun desktopRendersRealMetricsAndOpensDocker() {
         show(1f); rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
+        assertMetricLayout(stacked = false)
         rule.onNodeWithText(text(R.string.docker_title)).performScrollTo().assertIsDisplayed()
         screenshot("application-desktop-home.png")
         rule.onNodeWithText(text(R.string.docker_title)).performClick()

@@ -1,6 +1,8 @@
 package app.relaxkonos.mobile.ui.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -114,23 +116,39 @@ internal fun HomeContent(
                     !viewModel.metricsAvailable -> Text(stringResource(R.string.home_metrics_absent), style = MaterialTheme.typography.bodySmall)
                     snapshot == null -> Text(stringResource(if (viewModel.loading) R.string.common_loading else R.string.home_metrics_empty), style = MaterialTheme.typography.bodySmall)
                     else -> {
-                        if (snapshot.isStale) Text(stringResource(R.string.home_metrics_stale, formatTimestamp(snapshot.lastSampleMillis).orEmpty()),
-                            style = MaterialTheme.typography.bodySmall)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.home_label_cpu), style = MaterialTheme.typography.labelMedium)
-                                Text(stringResource(R.string.home_value_percent, snapshot.cpuPercent), style = MaterialTheme.typography.titleMedium)
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.home_label_memory), style = MaterialTheme.typography.labelMedium)
-                                val memoryPercent = if (snapshot.memoryTotalBytes > 0) snapshot.memoryUsedBytes.toDouble() / snapshot.memoryTotalBytes * 100 else 0.0
-                                Text(stringResource(R.string.home_value_percent, memoryPercent), style = MaterialTheme.typography.titleMedium)
+                        if (snapshot.isStale) {
+                            val time = formatTimestamp(snapshot.lastSampleMillis)
+                            Text(
+                                if (time == null) stringResource(R.string.home_metrics_stale_without_time)
+                                else stringResource(R.string.home_metrics_stale, time),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        val unavailable = stringResource(R.string.home_metric_unavailable)
+                        val cpu = snapshot.cpuPercent.takeIf { it in 0.0..100.0 }
+                        val memory = snapshot.memoryTotalBytes.takeIf { it > 0 && snapshot.memoryUsedBytes in 0..it }
+                            ?.let { snapshot.memoryUsedBytes.toDouble() / it * 100 }
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val cpuLabel = stringResource(R.string.home_label_cpu)
+                            val memoryLabel = stringResource(R.string.home_label_memory)
+                            if (maxWidth < 200.dp * LocalDensity.current.fontScale) {
+                                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                    HomeMetric(cpuLabel, cpu)
+                                    HomeMetric(memoryLabel, memory)
+                                }
+                            } else {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+                                    HomeMetric(cpuLabel, cpu, Modifier.weight(1f))
+                                    HomeMetric(memoryLabel, memory, Modifier.weight(1f))
+                                }
                             }
                         }
                         snapshot.filesystems.firstOrNull()?.let { disk ->
-                            Text(disk.id + " · " + stringResource(R.string.home_value_used_of_total,
-                                formatSize(disk.usedBytes).orEmpty(), formatSize(disk.totalBytes).orEmpty()),
-                                style = MaterialTheme.typography.bodySmall)
+                            val usage = if (disk.totalBytes > 0 && disk.usedBytes in 0..disk.totalBytes)
+                                stringResource(R.string.home_value_used_of_total,
+                                    formatSize(disk.usedBytes).orEmpty(), formatSize(disk.totalBytes).orEmpty())
+                            else unavailable
+                            Text(disk.id + " · " + usage, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -192,3 +210,15 @@ private fun recentOperationLabel(operation: RecentOperation): String = stringRes
         RecentOperationKind.EndProcess -> R.string.home_recent_end_process
     },
 )
+
+@Composable
+private fun HomeMetric(label: String, percent: Double?, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.labelMedium)
+        Text(
+            if (percent == null) stringResource(R.string.home_metric_unavailable)
+            else stringResource(R.string.home_value_percent, percent),
+            style = MaterialTheme.typography.titleMedium,
+        )
+    }
+}

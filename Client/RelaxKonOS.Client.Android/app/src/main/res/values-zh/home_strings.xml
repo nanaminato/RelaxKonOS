@@ -12,6 +12,8 @@
     <string name="home_label_workspace">工作区</string>
     <string name="home_metrics_absent">该服务器不上报主机指标。</string>
     <string name="home_metrics_empty">还没有取到数据。</string>
+    <string name="home_metric_unavailable">暂无数据</string>
+    <string name="home_metrics_stale_without_time">最近一次数据已过期。</string>
     <string name="home_metrics_stale">最近一次数据已过期（%1$s）。</string>
     <string name="home_recent_copy">已复制</string>
     <string name="home_recent_create_directory">已新建目录</string>

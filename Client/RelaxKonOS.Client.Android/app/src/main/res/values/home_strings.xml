@@ -12,6 +12,8 @@
     <string name="home_label_workspace">Workspace</string>
     <string name="home_metrics_absent">This server does not report host metrics.</string>
     <string name="home_metrics_empty">No reading has been taken yet.</string>
+    <string name="home_metric_unavailable">Unavailable</string>
+    <string name="home_metrics_stale_without_time">The last reading is out of date.</string>
     <string name="home_metrics_stale">The last reading is out of date (%1$s).</string>
     <string name="home_recent_copy">Copied</string>
     <string name="home_recent_create_directory">Created folder</string>
