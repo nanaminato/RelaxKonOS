@@ -19,6 +19,7 @@ public sealed partial class ServerFilePickerView : UserControl
     public ServerFilePickerView()
     {
         InitializeComponent();
+        SizeChanged += (_, e) => ArrangePicker(e.NewSize.Width);
         Loaded += (_, _) =>
         {
             if (_model?.IsSaveFilePickerMode != true || (IsKeyboardFocusWithin && !PickerAddress.IsFocused)) return;
@@ -41,6 +42,23 @@ public sealed partial class ServerFilePickerView : UserControl
         {
             if (this.IsAttachedToVisualTree()) AttachModel(DataContext as ExplorerViewModel);
         };
+    }
+
+    private void ArrangePicker(double width)
+    {
+        var compact = width < 520;
+        if (compact && PickerFolders.IsKeyboardFocusWithin) PickerAddress.Focus();
+        PickerFolders.IsVisible = !compact;
+        Grid.SetRow(PickerType, compact ? 1 : 0);
+        Grid.SetColumn(PickerType, compact ? 0 : 2);
+        Grid.SetColumnSpan(PickerType, compact ? 2 : 1);
+        PickerType.Width = compact ? double.NaN : 180;
+        PickerType.Margin = compact ? new Avalonia.Thickness(0, 6, 0, 0) : default;
+
+        var available = width - (compact ? 24 : 192);
+        EntriesTable.Columns[1].IsVisible = available >= 470;
+        EntriesTable.Columns[2].IsVisible = available >= 580;
+        EntriesTable.Columns[3].IsVisible = available >= 360;
     }
 
     private void ClearFilter()

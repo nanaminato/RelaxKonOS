@@ -418,6 +418,38 @@ internal static class FusedApplicationChecks
             var nameBox = saveView.FindControl<TextBox>("PickerName")!;
             var confirm = saveView.FindControl<Button>("PickerConfirm")!;
             Check(nameBox.IsFocused && nameBox.SelectedText == "report.v2", "Save as selects only the stem.");
+            var saveWindow = manager.Windows.Single(w => w.View.Content == saveView);
+            Resize(saveWindow, 320);
+            Pump(); host.UpdateLayout();
+            var typePicker = saveView.GetVisualDescendants().OfType<ComboBox>().Single();
+            Check(nameBox.Bounds.Width >= 150 && !Overlap(nameBox, typePicker, saveView) &&
+                saveView.FindControl<Grid>("FileList")!.Bounds.Width >= 260 && nameBox.IsFocused,
+                "Narrow save picker keeps the file name, type and entries usable.");
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(AppContext.BaseDirectory, "preview-qa"));
+            using (var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(
+                (int)saveView.Bounds.Width, (int)saveView.Bounds.Height)))
+            {
+                frame.Render(saveView);
+                frame.Save(System.IO.Path.Combine(AppContext.BaseDirectory, "preview-qa", "save-narrow.png"),
+                    new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            }
+            var folderTree = saveView.FindControl<TreeView>("PickerFolders")!;
+            var table = saveView.FindControl<DataGrid>("EntriesTable")!;
+            foreach (var locale in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                settings.Language = locale;
+                foreach (var width in new[] { 320, 480, 530, 960, 320 })
+                {
+                    Resize(saveWindow, width);
+                    Pump(); host.UpdateLayout();
+                    Check(!Overlap(nameBox, typePicker, saveView) && nameBox.Bounds.Width >= 140 &&
+                        typePicker.Bounds.Width >= 170 && nameBox.IsFocused && nameBox.SelectedText == "report.v2",
+                        $"Save fields lost space or selection at {locale}/{width}.");
+                    Check(folderTree.IsVisible == (width >= 530) &&
+                        (width != 960 || table.Columns.All(column => column.IsVisible)),
+                        $"Save picker did not restore navigation and columns at {locale}/{width}.");
+                }
+            }
             nameBox.Text = "bad/name";
             PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
             Check(!saveDialog.IsCompleted && !confirm.IsEffectivelyEnabled, "Invalid file names cannot be submitted.");
