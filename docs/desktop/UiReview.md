@@ -748,7 +748,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-137 [TunnelOverviewView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelOverviewView.axaml) | 服务器、隧道和运行时状态行直接跳转，区分空数据与查询失败 | 窄窗口、键盘操作、状态反馈 | 320 宽窗口模拟部分失败和重试，验证统计及列表跳转。Release 包通过 |
 | UI-138 [TunnelProfileEditorView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelProfileEditorView.axaml) | 配置按版本保存，令牌失败单独重试，放弃草稿与删除凭据前确认，窄屏单列 | 窄窗口、键盘操作、状态反馈 | 320 与 620 宽窗口、无效端口、缺失目标、取消、保存中锁定、令牌重试与断线测试及 Release 包通过，未修改真实配置 |
 | UI-139 [TunnelRuntimeView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelRuntimeView.axaml) | 分列 frpc 客户端与 frps 服务状态，定向刷新，跳转对应组件管理页 | 窄窗口、键盘操作、状态反馈 | 320 宽长版本、部分失败与未知状态、模拟跳转目标和断线测试及 Release 包通过，未实测宿主跳转 |
-| UI-140 [TunnelServersView](../../Client/RelaxKonOS.Client/Apps/Tunnels/Views/TunnelServersView.axaml) | DataGrid；入口：EditProfileCommand、NewProfileCommand、OpenLogsButton_Click | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 结构初查完成，待流程深审与运行验收 |
+| UI-140 [TunnelServersView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelServersView.axaml) | 单选服务器，回车编辑或只读查看日志，停止确认绑定目标，旧数据禁用操作 | 窄窗口、键盘操作、状态反馈 | 360 宽列表、重排与删除、读取失败、确认时切换目标和只读回车测试及 Release 包通过。联合部署项目编译通过，未跑真实联合部署 |
 
 ### WebServers
 

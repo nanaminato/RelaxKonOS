@@ -143,10 +143,15 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         finally { IsBusy = false; }
     }
 
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private Task NewProfileAsync() => OpenProfileEditorAsync?.Invoke(null) ?? Task.CompletedTask;
+    private bool CanCreateProfile => CanManage && IsConnected && !IsBusy;
+    public bool ShowEmptyProfiles => _profilesCurrent && Profiles.Count == 0 && !IsBusy;
+    private bool HasCurrentProfile => IsConnected && _profilesCurrent && !IsBusy &&
+        SelectedProfile is { } profile && Profiles.Contains(profile);
 
-    private bool CanEditProfile => CanManage && IsConnected && !IsBusy && HasSelectedProfile;
+    [RelayCommand(CanExecute = nameof(CanCreateProfile))]
+    private Task NewProfileAsync() => CanCreateProfile && OpenProfileEditorAsync is { } open ? open(null) : Task.CompletedTask;
+
+    private bool CanEditProfile => CanManage && HasCurrentProfile;
 
     [RelayCommand(CanExecute = nameof(CanEditProfile))]
     private async Task EditProfileAsync()
@@ -157,7 +162,8 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         try
         {
             current = await client.GetProfileAsync(profile.Id, Lifetime);
-            if (!IsConnected || SelectedProfile?.Id != profile.Id) return;
+            if (!IsConnected) return;
+            if (SelectedProfile?.Id != profile.Id) { StatusText = Message("tunnels.status.ready"); return; }
             if (current?.Id != profile.Id) { StatusText = Problem("tunnel.profile_not_found"); return; }
             StatusText = Message("tunnels.status.ready");
         }
@@ -174,13 +180,16 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         ? OpenTunnelEditorAsync?.Invoke(tunnel) ?? Task.CompletedTask
         : Task.CompletedTask;
 
-    [RelayCommand]
-    private Task OpenLogsAsync(TunnelServerProfileDto? profile) => profile is null
-        ? Task.CompletedTask
-        : OpenLogsWindowAsync?.Invoke(profile) ?? Task.CompletedTask;
+    [RelayCommand(CanExecute = nameof(HasCurrentProfile))]
+    private Task OpenLogsAsync() => HasCurrentProfile && SelectedProfile is { } profile && OpenLogsWindowAsync is { } open
+        ? open(profile) : Task.CompletedTask;
 
-    [RelayCommand(CanExecute = nameof(CanApplySelected))] private Task ApplySelectedAsync() => RunProfileOperationAsync(profile => client.ApplyAsync(profile.Id, _lifetime.Token));
-    [RelayCommand(CanExecute = nameof(CanApplySelected))] private Task StopSelectedAsync() => RunProfileOperationAsync(profile => client.StopAsync(profile.Id, _lifetime.Token));
+    [RelayCommand(CanExecute = nameof(CanEditProfile))]
+    private Task ApplySelectedAsync() => RunProfileOperationAsync(stop: false);
+
+    [RelayCommand(CanExecute = nameof(CanEditProfile))]
+    private Task StopSelectedAsync() => RunProfileOperationAsync(stop: true);
+
     [RelayCommand(CanExecute = nameof(CanManageFrps))]
     private async Task ToggleManagedFrpsAsync()
     {
@@ -256,7 +265,6 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
 
     private bool CanRefreshFrps => !IsBusy && !_lifetime.IsCancellationRequested;
     private bool CanConfigureFrps => CanManage && CanRefreshFrps;
-    private bool CanApplySelected => CanManage && HasSelectedProfile && !IsBusy;
     private bool CanManageFrps => CanRefreshFrps && ShowFrpsDetails && ShowFrpsAction;
     partial void OnSelectedProfileChanged(TunnelServerProfileDto? value) => NotifyProfileCommands();
     partial void OnSelectedTunnelChanged(TunnelDefinitionDto? value)
@@ -320,22 +328,46 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     }
     private void NotifyProfileCommands()
     {
-        ApplySelectedCommand.NotifyCanExecuteChanged(); StopSelectedCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(ShowEmptyProfiles));
+        NewProfileCommand.NotifyCanExecuteChanged();
+        OpenLogsCommand.NotifyCanExecuteChanged();
+        ApplySelectedCommand.NotifyCanExecuteChanged();
+        StopSelectedCommand.NotifyCanExecuteChanged();
         EditProfileCommand.NotifyCanExecuteChanged();
     }
 
-    private async Task RunProfileOperationAsync(Func<TunnelServerProfileDto, Task<TunnelOperationResultDto>> operation)
+    private async Task RunProfileOperationAsync(bool stop)
     {
-        if (IsBusy || SelectedProfile is null) return;
+        if (!CanEditProfile || SelectedProfile is not { } target) return;
+        var previous = StatusText;
         IsBusy = true;
         try
         {
-            var result = await operation(SelectedProfile);
-            StatusText = result.Succeeded ? Message("tunnels.status.operation", Localize($"tunnels.connection_state.{result.State}")) : Problem(result.ProblemCode);
+            if (stop && (RequestConfirmationAsync is null || !await RequestConfirmationAsync(
+                Localize("tunnels.stop"), Format("tunnels.server.stop_confirmation", target.Name))))
+            {
+                StatusText = previous;
+                return;
+            }
+            if (!IsConnected || SelectedProfile?.Id != target.Id)
+            {
+                StatusText = previous;
+                return;
+            }
+            var result = stop ? await client.StopAsync(target.Id, Lifetime) : await client.ApplyAsync(target.Id, Lifetime);
+            if (!IsConnected) return;
+            var outcome = result.Succeeded
+                ? Message("tunnels.status.operation", Localize($"tunnels.connection_state.{result.State}"))
+                : Problem(result.ProblemCode);
+            StatusText = Message("tunnels.server.result", target.Name, outcome);
+            try { await RefreshCoreAsync(); }
+            catch (Exception ex)
+            {
+                if (result.Succeeded && IsConnected) StatusText = Problem(ex);
+            }
         }
-        catch (Exception ex) { StatusText = Problem(ex); }
+        catch (Exception ex) { if (IsConnected) StatusText = Problem(ex); }
         finally { IsBusy = false; }
-        await RefreshAsync();
     }
 
     private async Task RefreshCoreAsync()
@@ -354,8 +386,11 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
             ProfilesFailed = false;
             _lifetime.Token.ThrowIfCancellationRequested();
             var id = SelectedProfile?.Id;
-            Replace(Profiles, profiles);
-            SelectedProfile = Profiles.FirstOrDefault(x => x.Id == id);
+            if (!Profiles.SequenceEqual(profiles))
+            {
+                Replace(Profiles, profiles);
+                SelectedProfile = Profiles.FirstOrDefault(x => x.Id == id);
+            }
             _profilesCurrent = true;
         }
         await Task.WhenAll(LoadProfilesAsync(), tunnelsTask, frpsTask, LoadRuntimeAsync());
@@ -455,6 +490,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     {
         _lifetime.Cancel();
         OnPropertyChanged(nameof(IsConnected));
+        NotifyProfileCommands();
         IsFrpsLoaded = false;
         FrpsError = Message("tunnels.login_required");
         FrpsLoadFailed = true;

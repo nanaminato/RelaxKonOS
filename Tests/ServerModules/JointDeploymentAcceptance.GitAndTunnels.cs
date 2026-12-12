@@ -223,6 +223,9 @@ internal static partial class JointDeploymentAcceptance
                     type.GetProperty("SelectedProfile")!.SetValue(model, profile);
                     if (command.CanExecute(null))
                     {
+                        if (!start)
+                            type.GetProperty("RequestConfirmationAsync")!.SetValue(model,
+                                (Func<string, string, Task<bool>>)((_, message) => Task.FromResult(message.Contains(profile.Name, StringComparison.Ordinal))));
                         // The installed package loads its own MVVM assembly.
                         command.Execute(null);
                         if (command.GetType().GetProperty("ExecutionTask")?.GetValue(command) is not Task execution)

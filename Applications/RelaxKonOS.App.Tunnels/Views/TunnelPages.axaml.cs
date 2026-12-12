@@ -36,11 +36,24 @@ public partial class TunnelDefinitionsView : UserControl
 }
 public partial class TunnelServersView : UserControl
 {
-    public TunnelServersView() => InitializeComponent();
-    private void OpenLogsButton_Click(object? sender, RoutedEventArgs e)
+    public TunnelServersView()
     {
-        if (sender is Button { DataContext: TunnelServerProfileDto profile } && DataContext is TunnelManagerViewModel viewModel)
-            viewModel.OpenLogsCommand.Execute(profile);
+        InitializeComponent();
+        ServersGrid.AddHandler(KeyDownEvent, (_, args) =>
+        {
+            if (args.Key != Avalonia.Input.Key.Enter || args.KeyModifiers != Avalonia.Input.KeyModifiers.None ||
+                DataContext is not TunnelManagerViewModel model) return;
+            var command = model.CanManage ? model.EditProfileCommand : model.OpenLogsCommand;
+            if (!command.CanExecute(null)) return;
+            args.Handled = true;
+            command.Execute(null);
+        }, RoutingStrategies.Tunnel);
+        var mode = ServersGrid.Columns.OfType<DataGridTextColumn>().Single(c => c.SortMemberPath == "RuntimeMode");
+        mode.Binding = new Avalonia.Data.Binding(nameof(TunnelServerProfileDto.RuntimeMode))
+        {
+            Converter = new Avalonia.Data.Converters.FuncValueConverter<TunnelRuntimeMode, string>(value =>
+                (DataContext as TunnelObservableObject)?.Labels($"tunnels.option.{value}") ?? value.ToString())
+        };
     }
 }
 public partial class TunnelRuntimeView : UserControl { public TunnelRuntimeView() => InitializeComponent(); }

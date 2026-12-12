@@ -157,7 +157,11 @@ internal static class TunnelCapabilityChecks
             existing.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(calls.ProfileUpdates == 1 && calls.ProfileRequest?.ExpectedRevision == 7 && calls.TokenTargets.Count == 2,
                 "Profile edit lost revision or overwrote unchanged token.");
-            using var manager = new TunnelManagerViewModel(client, true, Label) { SelectedProfile = server };
+            calls.UseOverview = true;
+            calls.Profiles = [server];
+            using var manager = new TunnelManagerViewModel(client, true, Label);
+            manager.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            manager.SelectedProfile = server;
             bool opened = false;
             manager.OpenProfileEditorAsync = _ => { opened = true; return Task.CompletedTask; };
             manager.EditProfileCommand.ExecuteAsync(null).GetAwaiter().GetResult();
@@ -169,6 +173,52 @@ internal static class TunnelCapabilityChecks
         }
         finally { profileHost.Close(); }
         Console.WriteLine("PASS: Server profiles guard drafts and retry only failed token writes.");
+        using var servers = new TunnelManagerViewModel(client, true, Label);
+        var serverView = new TunnelServersView { DataContext = servers };
+        var serverHost = new Window { Content = serverView, Width = 360, Height = 420 };
+        serverHost.Show();
+        try
+        {
+            void RefreshServers()
+            {
+                servers.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                Dispatcher.UIThread.RunJobs();
+            }
+            RefreshServers();
+            var grid = serverView.FindControl<DataGrid>("ServersGrid")!;
+            grid.SelectedItem = server;
+            var latest = server with { Name = "changed", Revision = 2 };
+            var other = server with { Id = Guid.NewGuid(), Name = "other" };
+            calls.Profiles = [other, latest];
+            RefreshServers();
+            Check(ReferenceEquals(grid.SelectedItem, latest) && servers.EditProfileCommand.CanExecute(null), "Server selection lost on reorder.");
+            calls.FailProfiles = true;
+            RefreshServers();
+            Check(servers.ProfilesFailed && ReferenceEquals(grid.SelectedItem, latest) && !servers.ApplySelectedCommand.CanExecute(null)
+                && !servers.EditProfileCommand.CanExecute(null) && !servers.StopSelectedCommand.CanExecute(null), "Stale profile remained actionable.");
+            calls.FailProfiles = false;
+            RefreshServers();
+            servers.RequestConfirmationAsync = (_, _) => { grid.SelectedItem = other; return Task.FromResult(true); };
+            servers.StopSelectedCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(calls.StoppedProfile is null, "Stop followed a changed selection.");
+            servers.RequestConfirmationAsync = (_, message) => Task.FromResult(message.Contains(other.Name));
+            servers.StopSelectedCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(calls.StoppedProfile == other.Id && servers.StatusText.Resolve().Contains(other.Name), "Stop targeted wrong server or lost feedback.");
+            using var reader = new TunnelManagerViewModel(client, false, Label);
+            serverView.DataContext = reader;
+            reader.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            grid.SelectedItem = latest;
+            TunnelServerProfileDto? logged = null;
+            reader.OpenLogsWindowAsync = item => { logged = item; return Task.CompletedTask; };
+            grid.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+            Check(logged == latest && !reader.EditProfileCommand.CanExecute(null), "Read-only Enter did not open selected logs.");
+            calls.Profiles = [];
+            reader.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(reader.ShowEmptyProfiles && reader.SelectedProfile is null && !reader.OpenLogsCommand.CanExecute(null), "Deleted server still selectable.");
+        }
+        finally { serverHost.Close(); }
+        Console.WriteLine("PASS: Server list retains selection, guards stale operations and opens read-only logs.");
         using var shellModel = new TunnelManagerViewModel(client, true, Label);
         var input = new TextBox();
         int settingsCreated = 0;
@@ -600,6 +650,8 @@ public class TunnelCapabilityClient : DispatchProxy
     public Task<IReadOnlyList<TunnelLogEntryDto>>? FrpsLogs;
     public Task<ManagedFrpsConfigurationDto>? Overview;
     public int Starts, Stops;
+    public bool FailProfiles;
+    public Guid? StoppedProfile;
     public bool FailList;
     public Task<TunnelRuntimeDto>? RuntimeResult;
     public bool UseOverview;
@@ -625,7 +677,10 @@ public class TunnelCapabilityClient : DispatchProxy
                 Update = (UpsertTunnelDefinitionRequest)args![1]!;
                 return PendingUpdate!.Task;
             case nameof(IServerTunnels.ListProfilesAsync):
-                return Task.FromResult(Profiles);
+                return FailProfiles ? Task.FromException<IReadOnlyList<TunnelServerProfileDto>>(new IOException()) : Task.FromResult(Profiles);
+            case nameof(IServerTunnels.StopAsync):
+                StoppedProfile = (Guid)args![0]!;
+                return Task.FromResult(new TunnelOperationResultDto(true, TunnelConnectionState.Disconnected));
             case nameof(IServerTunnels.GetLogsAsync):
                 return Logs;
             case nameof(IServerTunnels.ListAsync):
