@@ -34,9 +34,10 @@
     <string name="proxy_server_credential_enabled">启用</string>
     <string name="proxy_server_credential_expires">%1$s 到期</string>
     <string name="proxy_server_credential_expiry">到期日（YYYY-MM-DD）</string>
-    <string name="proxy_server_credential_expiry_hint">留空表示不过期，日期按 UTC 零点读取。</string>
+    <string name="proxy_server_credential_expiry_hint">新设日期按 UTC 零点生效。留空表示不过期。</string>
+    <string name="proxy_server_choose_principal">请选择可用的代理用户。</string>
     <string name="proxy_server_credential_grants">授权入站</string>
-    <string name="proxy_server_credential_grants_hint">只有当多个入站期望相同形态的秘密时，一个凭据才能同时授权给它们。</string>
+    <string name="proxy_server_credential_grants_hint">VLESS 入站不能与密码类入站共用凭据。</string>
     <string name="proxy_server_credential_hint">凭据在 VLESS 下是 UUID，在 Trojan 与 Hysteria2 下是密码。保存不会撤销已有连接，发布才会。</string>
     <string name="proxy_server_credential_name">名称</string>
     <string name="proxy_server_credential_no_expiry">不过期</string>
@@ -135,4 +136,8 @@
     <string name="proxy_server_runtime_edit">安装或更新运行时…</string>
     <string name="proxy_server_inbound_edit">编辑入站</string>
     <string name="proxy_server_save_draft">保存草稿</string>
+    <string name="proxy_server_credential_edit">编辑凭据</string>
+    <string name="proxy_server_principal_edit">编辑代理用户</string>
+    <string name="proxy_server_choose_inbound">请至少选择一个入站。</string>
+    <string name="proxy_server_missing_grant">已授权的入站不可用，请刷新列表后再编辑。</string>
 </resources>

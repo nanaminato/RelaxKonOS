@@ -34,9 +34,10 @@
     <string name="proxy_server_credential_enabled">有効</string>
     <string name="proxy_server_credential_expires">%1$s に失効</string>
     <string name="proxy_server_credential_expiry">失効日（YYYY-MM-DD）</string>
-    <string name="proxy_server_credential_expiry_hint">空欄は無期限です。日付は UTC の 0 時として読み取ります。</string>
+    <string name="proxy_server_credential_expiry_hint">新しい日付は UTC の 0 時に適用されます。空欄は無期限です。</string>
+    <string name="proxy_server_choose_principal">利用可能なプロキシユーザーを選択してください。</string>
     <string name="proxy_server_credential_grants">許可する受信サービス</string>
-    <string name="proxy_server_credential_grants_hint">同じ形の秘密を前提とする受信サービスに限り、1 つの資格情報を複数に許可できます。</string>
+    <string name="proxy_server_credential_grants_hint">VLESS とパスワード方式のインバウンドでは同じ資格情報を使用できません。</string>
     <string name="proxy_server_credential_hint">資格情報は VLESS では UUID、Trojan と Hysteria2 ではパスワードです。保存だけでは既存の接続は失効せず、公開で失効します。</string>
     <string name="proxy_server_credential_name">名前</string>
     <string name="proxy_server_credential_no_expiry">無期限</string>
@@ -135,4 +136,8 @@
     <string name="proxy_server_runtime_edit">実行環境のインストール・更新…</string>
     <string name="proxy_server_inbound_edit">インバウンドを編集</string>
     <string name="proxy_server_save_draft">下書きを保存</string>
+    <string name="proxy_server_credential_edit">資格情報を編集</string>
+    <string name="proxy_server_principal_edit">プロキシユーザーを編集</string>
+    <string name="proxy_server_choose_inbound">インバウンドを 1 つ以上選択してください。</string>
+    <string name="proxy_server_missing_grant">許可済みのインバウンドが見つかりません。一覧を更新してから編集してください。</string>
 </resources>

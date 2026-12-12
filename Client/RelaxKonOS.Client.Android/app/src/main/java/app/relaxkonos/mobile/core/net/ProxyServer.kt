@@ -176,7 +176,14 @@ class SaveProxyServerCredential(val id: String?, val principalId: String, val na
     fun body() = JsonBody().string("id", id).string("principalId", principalId).string("name", name.trim())
         .raw("inboundIds", JSONArray().apply { inboundIds.forEach { put(it) } }.toString())
         .bool("enabled", enabled)
-        .raw("expiresAt", expiresAtMillis?.let { "\"" + IsoInstant.fromEpochMillis(it) + "\"" } ?: "null")
+        .apply {
+            if (expiresAtMillis == null) raw("expiresAt", "null")
+            else {
+                val utc = IsoInstant.fromEpochMillis(expiresAtMillis)
+                val fraction = Math.floorMod(expiresAtMillis, 1000L)
+                string("expiresAt", if (fraction == 0L) utc else utc.dropLast(1) + "." + fraction.toString().padStart(3, '0') + "Z")
+            }
+        }
 }
 
 /** Rotation never returns the new secret; a lost secret is rotated again. */

@@ -396,13 +396,13 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
         ProxyServerBaseUrlEditor(config, state.busy, { request -> model.saveConfiguration(request); baseUrlDraft = null }) { baseUrlDraft = null }
     } }
     credentialDraft?.let { draft -> key(owner, epoch, draft) {
-        CredentialEditor(draft, facts, state.busy, { id, principalId, name, inboundIds, enabled, expiresMillis ->
+        CredentialEditor(draft.credential, facts?.principals.orEmpty(), facts?.configuration?.inbounds.orEmpty(), state.busy, { id, principalId, name, inboundIds, enabled, expiresMillis ->
             model.saveCredential(id, principalId, name, inboundIds, enabled, expiresMillis)
             credentialDraft = null
         }) { credentialDraft = null }
     } }
     principalDraft?.let { draft -> key(owner, epoch, draft) {
-        PrincipalEditor(draft, state.busy, { id, name, userId ->
+        PrincipalEditor(draft.principal, state.busy, { id, name, userId ->
             model.savePrincipal(id, name, userId)
             principalDraft = null
         }) { principalDraft = null }
@@ -464,76 +464,96 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
 }
 
 /** Credential form. Required: a name, a proxy user and at least one authorized inbound. */
-@Composable private fun CredentialEditor(draft: CredentialDraft, facts: ProxyServerSnapshot?, busy: Boolean,
+@Composable internal fun CredentialEditor(credential: ProxyServerCredential?, principals: List<ProxyServerPrincipal>,
+    inbounds: List<ProxyServerInbound>, busy: Boolean,
     submit: (String?, String, String, List<String>, Boolean, Long?) -> Unit, dismiss: () -> Unit) {
-    val credential = draft.credential
+    val initialPrincipal = remember { credential?.principalId ?: principals.firstOrNull()?.id.orEmpty() }
+    val initialGrants = remember { credential?.inboundIds?.toSet().orEmpty() }
+    val initialExpiry = remember { credential?.expiresAtMillis?.let { IsoInstant.fromEpochMillis(it).take(10) }.orEmpty() }
     var name by remember { mutableStateOf(credential?.name.orEmpty()) }
-    var principalId by remember { mutableStateOf(credential?.principalId ?: facts?.principals?.firstOrNull()?.id.orEmpty()) }
-    var grants by remember { mutableStateOf(credential?.inboundIds?.toSet().orEmpty()) }
+    var principalId by remember { mutableStateOf(initialPrincipal) }
+    var grants by remember { mutableStateOf(initialGrants) }
     var enabled by remember { mutableStateOf(credential?.enabled ?: true) }
-    var expiry by remember { mutableStateOf(credential?.expiresAtMillis?.let { IsoInstant.fromEpochMillis(it).take(10) }.orEmpty()) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val inbounds = facts?.configuration?.inbounds.orEmpty()
-    val expiryError = stringResource(R.string.proxy_server_expiry_invalid)
-    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, modifier = Modifier.imePadding(),
-        title = { Text(stringResource(R.string.proxy_server_credential_add)) },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                ProxyServerTextField(name, !busy, R.string.proxy_server_credential_name) { name = it }
-                Text(stringResource(R.string.proxy_server_credential_owner))
-                facts?.principals.orEmpty().forEach { principal ->
-                    RadioOption(principal.id == principalId, principal.displayName, !busy) { principalId = principal.id }
-                }
-                Text(stringResource(R.string.proxy_server_credential_grants))
-                Text(stringResource(R.string.proxy_server_credential_grants_hint), style = MaterialTheme.typography.bodySmall)
-                inbounds.forEach { inbound ->
-                    CheckboxOption(grants.contains(inbound.id), inbound.name, !busy) { checked ->
-                        grants = if (checked) grants + inbound.id else grants - inbound.id
+    var expiry by remember { mutableStateOf(initialExpiry) }
+    val expires = remember(expiry) {
+        when (val date = expiry.trim()) {
+            initialExpiry -> credential?.expiresAtMillis
+            "" -> null
+            else -> IsoInstant.toEpochMillis(date + "T00:00:00Z")
+        }
+    }
+    val invalidExpiry = expiry.isNotBlank() && expires == null
+    val ownerAvailable = principals.any { it.id == principalId }
+    val selected = inbounds.filter { it.id in grants }
+    val grantError = when {
+        inbounds.isEmpty() -> R.string.proxy_server_inbounds_empty
+        grants.isEmpty() -> R.string.proxy_server_choose_inbound
+        selected.size != grants.size -> R.string.proxy_server_missing_grant
+        selected.any { it.protocol.isVless != selected.first().protocol.isVless } -> R.string.proxy_server_credential_grants_hint
+        else -> null
+    }
+    val dirty = name != credential?.name.orEmpty() || principalId != initialPrincipal || grants != initialGrants ||
+        enabled != (credential?.enabled ?: true) || expiry != initialExpiry
+    val title = stringResource(if (credential == null) R.string.proxy_server_credential_add else R.string.proxy_server_credential_edit)
+    DraftCloseGuard(!busy, dirty, dismiss, credential ?: title, credential?.name ?: title) { close ->
+        AlertDialog(onDismissRequest = close, modifier = Modifier.imePadding(),
+            title = { Text(title) },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    ProxyServerTextField(name, !busy, R.string.proxy_server_credential_name) { name = it }
+                    Text(stringResource(R.string.proxy_server_credential_owner))
+                    if (!ownerAvailable) Text(stringResource(R.string.proxy_server_choose_principal),
+                        color = MaterialTheme.colorScheme.error)
+                    principals.forEach { principal ->
+                        RadioOption(principal.id == principalId, principal.displayName, !busy) { principalId = principal.id }
                     }
+                    Text(stringResource(R.string.proxy_server_credential_grants))
+                    if (grantError != null) Text(stringResource(grantError), style = MaterialTheme.typography.bodySmall,
+                        color = if (grants.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+                    inbounds.forEach { inbound ->
+                        CheckboxOption(grants.contains(inbound.id), inbound.name, !busy) { checked ->
+                            grants = if (checked) grants + inbound.id else grants - inbound.id
+                        }
+                    }
+                    ProxyServerTextField(expiry, !busy, R.string.proxy_server_credential_expiry) { expiry = it }
+                    if (invalidExpiry) Text(stringResource(R.string.proxy_server_expiry_invalid), color = MaterialTheme.colorScheme.error)
+                    else Text(stringResource(R.string.proxy_server_credential_expiry_hint), style = MaterialTheme.typography.bodySmall)
+                    CheckboxOption(enabled, stringResource(R.string.proxy_server_credential_enabled), !busy) { enabled = it }
                 }
-                ProxyServerTextField(expiry, !busy, R.string.proxy_server_credential_expiry) { expiry = it }
-                Text(stringResource(R.string.proxy_server_credential_expiry_hint), style = MaterialTheme.typography.bodySmall)
-                CheckboxOption(enabled, stringResource(R.string.proxy_server_credential_enabled), !busy) { enabled = it }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            Button(enabled = !busy, onClick = {
-                val expires = expiry.trim().takeIf(String::isNotEmpty)?.let {
-                    // A date field means midnight UTC of that day; the shared wire parser validates it.
-                    runCatching { IsoInstant.requireEpochMillis(it + "T00:00:00Z") }.getOrNull()
-                }
-                if (expiry.isNotBlank() && expires == null) {
-                    error = expiryError
-                    return@Button
-                }
-                if (name.isBlank() || principalId.isBlank() || grants.isEmpty()) return@Button
-                submit(credential?.id, principalId, name.trim(), inbounds.filter { grants.contains(it.id) }.map { it.id }, enabled, expires)
-            }) { ActionLabel(R.string.common_save) }
-        },
-        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { ActionLabel(R.string.common_cancel) } })
+            },
+            confirmButton = {
+                Button(enabled = !busy && dirty && name.isNotBlank() && ownerAvailable &&
+                    grantError == null && !invalidExpiry, onClick = {
+                    submit(credential?.id, principalId, name.trim(), selected.map { it.id }, enabled, expires)
+                }) { ActionLabel(R.string.common_save) }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = close) { ActionLabel(R.string.common_cancel) } })
+    }
 }
 
 /** Proxy user form. The linked account is a record of ownership, never an access grant. */
-@Composable private fun PrincipalEditor(draft: PrincipalDraft, busy: Boolean,
+@Composable internal fun PrincipalEditor(principal: ProxyServerPrincipal?, busy: Boolean,
     submit: (String?, String, String?) -> Unit, dismiss: () -> Unit) {
-    val principal = draft.principal
     var name by remember { mutableStateOf(principal?.displayName.orEmpty()) }
     var userId by remember { mutableStateOf(principal?.userId.orEmpty()) }
-    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, modifier = Modifier.imePadding(),
-        title = { Text(stringResource(R.string.proxy_server_principal_add)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                ProxyServerTextField(name, !busy, R.string.proxy_server_principal_name) { name = it }
-                ProxyServerTextField(userId, !busy, R.string.proxy_server_principal_user) { userId = it }
-            }
-        },
-        confirmButton = {
-            Button(enabled = !busy && name.isNotBlank(), onClick = {
-                submit(principal?.id, name.trim(), userId.trim().takeIf(String::isNotEmpty))
-            }) { ActionLabel(R.string.common_save) }
-        },
-        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { ActionLabel(R.string.common_cancel) } })
+    val dirty = name != principal?.displayName.orEmpty() || userId != principal?.userId.orEmpty()
+    val title = stringResource(if (principal == null) R.string.proxy_server_principal_add else R.string.proxy_server_principal_edit)
+    DraftCloseGuard(!busy, dirty, dismiss, principal ?: title, principal?.displayName ?: title) { close ->
+        AlertDialog(onDismissRequest = close, modifier = Modifier.imePadding(),
+            title = { Text(title) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    ProxyServerTextField(name, !busy, R.string.proxy_server_principal_name) { name = it }
+                    ProxyServerTextField(userId, !busy, R.string.proxy_server_principal_user) { userId = it }
+                }
+            },
+            confirmButton = {
+                Button(enabled = !busy && dirty && name.isNotBlank(), onClick = {
+                    submit(principal?.id, name.trim(), userId.trim().takeIf(String::isNotEmpty))
+                }) { ActionLabel(R.string.common_save) }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = close) { ActionLabel(R.string.common_cancel) } })
+    }
 }
 
 @Composable private fun ProxyServerTextField(value: String, enabled: Boolean, label: Int, change: (String) -> Unit) {
