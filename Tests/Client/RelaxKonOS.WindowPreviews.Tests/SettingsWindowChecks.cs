@@ -206,9 +206,15 @@ internal static class SettingsWindowChecks
             var scroll = view.FindControl<ScrollViewer>("SettingsPageScroll")!;
             Click(window, menu); Check(drawer.IsVisible, "Compact menu did not open.");
             Check(ReferenceEquals(window.FocusManager?.GetFocusedElement(), view.FindControl<Button>("CloseNavigationButton")), "Drawer did not take focus.");
+            var drawerList = view.FindControl<ListBox>("DrawerNavigationList")!;
+            var beforeBrowse = model.SelectedPage;
+            drawerList.SelectedItem = model.NavigationPages.First(page => page != model.SelectedCategory);
+            Pump();
+            Check(model.SelectedPage == beforeBrowse, "Browsing drawer categories navigated before activation.");
             window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
             Check(!drawer.IsVisible && ReferenceEquals(window.FocusManager?.GetFocusedElement(), menu), "Escape did not close drawer and restore focus.");
             Click(window, menu);
+            Check(drawerList.SelectedItem == model.SelectedCategory, "Reopened drawer retained a cancelled selection.");
             view.FindControl<ListBox>("DrawerNavigationList")!.ScrollIntoView(model.NavigationPages.Single(page => page.Route == "time-language")); Pump();
             var timeButton = drawer.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Tag, "time-language"));
             Click(window, timeButton);
@@ -313,7 +319,7 @@ internal static class SettingsWindowChecks
                     Capture(window, size, Path.Combine(output, $"window-home-{language}-{size.Width}x{size.Height}.png"));
                 }
             }
-            foreach (var width in new[] { 640, 1024, 1440, 1920 })
+            foreach (var width in new[] { 320, 640, 1024, 1440, 1920 })
             {
                 window.Width = width; window.Height = 900;
                 foreach (var route in new[] { "system", "time-language", "personalization", "apps", "about" })
@@ -330,6 +336,9 @@ internal static class SettingsWindowChecks
                     var pin = view.FindControl<Avalonia.Controls.Primitives.ToggleButton>("PinCurrentPageButton")!;
                     if (pin.IsVisible)
                     {
+                        if (width == 320)
+                            Check(pin.TranslatePoint(default, view)!.Value.Y >= heading.TranslatePoint(new Point(0, heading.Bounds.Height), view)!.Value.Y - 1,
+                                $"Pin crowds the heading at {width} on {route}.");
                         var pinRight = pin.TranslatePoint(new Point(pin.Bounds.Width, 0), scroll)!.Value.X;
                         Check(scroll.Bounds.Width - pinRight >= 24, "Pin action crowds the scrollbar.");
                     }
@@ -364,6 +373,22 @@ internal static class SettingsWindowChecks
             window.Width = 640; window.Height = 480; Pump();
             Click(window, menu); Check(drawer.IsVisible, "Drawer cannot reopen after repeated navigation.");
             window.Width = 1024; Pump(); Check(!drawer.IsVisible, "Wide layout retained the compact drawer.");
+            var sidebarList = view.FindControl<ListBox>("SidebarNavigationList")!;
+            Check(sidebarList.IsKeyboardFocusWithin, "Resizing left keyboard focus inside a hidden drawer.");
+            var category = model.NavigationPages.Single(page => page.Route == "personalization");
+            model.SearchQuery = "region"; Pump();
+            sidebarList.ScrollIntoView(category); Pump();
+            var categoryRow = sidebarList.GetVisualDescendants().OfType<ListBoxItem>().Single(row => row.DataContext == category);
+            Click(window, categoryRow);
+            Check(!model.HasSearch && model.SelectedPage?.Route == "personalization", "Sidebar left search covering the new page.");
+            model.OpenPageCommand.Execute("personalization/colors"); Pump();
+            Click(window, categoryRow);
+            Check(model.SelectedPage?.Route == "personalization", "Active sidebar category could not return from detail.");
+            model.SearchQuery = category.LocalizedDisplayName; Pump();
+            var pageEntry = model.SearchResults.Single(item => item.SettingId == "page.personalization");
+            model.OpenSearchResultCommand.Execute(pageEntry); Pump();
+            Check(view.FindControl<TextBlock>("PageHeading")!.IsFocused && scroll.Offset.Y == 0,
+                "Page search did not focus the destination heading.");
             model.OpenPageCommand.Execute("personalization/colors"); Pump();
             var parentBreadcrumb = view.FindControl<Button>("ParentBreadcrumb")!;
             Check(parentBreadcrumb.IsVisible && Equals(parentBreadcrumb.Content, model.ParentTitle), "Large breadcrumb does not identify parent.");

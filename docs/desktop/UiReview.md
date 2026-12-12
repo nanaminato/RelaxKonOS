@@ -710,7 +710,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-120 [PerformanceOptionsDialogView](../../Applications/RelaxKonOS.App.Settings/Views/PerformanceOptionsDialogView.axaml) | 预设、单项效果、应用与取消 | 窄窗口、键盘操作、状态反馈 | 中英日 320×340 验证直接勾选、恢复自定义组合、应用后取消及无改动确定。安装包验证关闭重开不写入草稿。 |
 | UI-121 [ServerHttpsDialogView](../../Applications/RelaxKonOS.App.Settings/Views/ServerHttpsDialogView.axaml) | 证书选择、刷新、核对与部署 | 窄窗口、键盘操作、状态反馈 | 中英日 320×410 验证指纹与操作区，模拟刷新失败保留选择、过期和吊销阻断、变更选择后重新确认及权限校验。Release 包验证打开和关闭，未替换真实服务器证书。 |
 | UI-122 设置顶栏（[SettingsHeaderView](../../Applications/RelaxKonOS.App.Settings/Views/SettingsHeaderView.axaml) / [SettingsSearchBarView](../../Applications/RelaxKonOS.App.Settings/Views/SettingsSearchBarView.axaml)） | 返回、搜索、清除和结果导航 | 窄窗口、键盘操作、状态反馈 | 已验证逐字输入、单击、↓、Enter、Esc、返回恢复查询，Windows、macOS、Ubuntu 三种窗口样式下清除后恢复焦点且不遮挡窗口按钮。 |
-| UI-123 [SettingsView](../../Client/RelaxKonOS.Client/Apps/Settings/Views/SettingsView.axaml) | ScrollViewer；ContentControl；入口：OnQuickLinkClick、OpenPageCommand | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
+| UI-123 [SettingsWorkspaceView](../../Applications/RelaxKonOS.App.Settings/Views/SettingsWorkspaceView.axaml) | 侧栏、导航抽屉、标题与固定入口 | 窄窗口、键盘操作、状态反馈 | 320–1920 宽度验证标题布局，验证抽屉取消、切换宽度焦点、侧栏退出搜索、当前分类返回上级、搜索定位标题及保存失败重试。Release 包复测通过。 |
 
 ### TaskManager
 

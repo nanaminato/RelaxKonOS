@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.App.Settings.Views;
@@ -22,7 +23,7 @@ public partial class SettingsWorkspaceView : UserControl
             if (args.KeyModifiers == KeyModifiers.None && args.Key is Key.Down or Key.Enter)
                 args.Handled = SearchMatches.ActivateFirst(args.Key == Key.Enter);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        _navigation = new SettingsNavigationPresentation(SettingsPageScroll, PageContent, () =>
+        _navigation = new SettingsNavigationPresentation(SettingsPageScroll, PageContent, PageHeading, () =>
             {
                 // Showing results for the first keystroke must not select that character.
                 if (!SettingsSearchBar.SearchBox.IsFocused) SettingsSearchBar.FocusSearch();
@@ -39,7 +40,26 @@ public partial class SettingsWorkspaceView : UserControl
             Sidebar.IsVisible = !compact;
             CompactNavigation.IsVisible = compact;
             SettingsHeader.TitleText.IsVisible = args.NewSize.Width >= 360;
-            if (!compact) CloseNavigationDrawer(restoreFocus: false);
+            if (!compact && NavigationDrawer.IsVisible)
+            {
+                CloseNavigationDrawer(restoreFocus: false);
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (!SidebarNavigationList.IsEffectivelyVisible) return;
+                    var index = Math.Max(0, SidebarNavigationList.SelectedIndex);
+                    SidebarNavigationList.ScrollIntoView(index);
+                    SidebarNavigationList.UpdateLayout();
+                    SidebarNavigationList.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional);
+                }, Avalonia.Threading.DispatcherPriority.Loaded);
+            }
+        };
+        HeadingLayout.SizeChanged += (_, args) =>
+        {
+            var narrow = args.NewSize.Width < 460;
+            Grid.SetColumnSpan(Breadcrumbs, narrow ? 2 : 1);
+            Grid.SetRow(PinCurrentPageButton, narrow ? 1 : 0);
+            Grid.SetColumn(PinCurrentPageButton, narrow ? 0 : 1);
+            PinCurrentPageButton.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
         };
         KeyDown += (_, args) =>
         {
@@ -96,6 +116,11 @@ public partial class SettingsWorkspaceView : UserControl
     private void OnOpenNavigationClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
     {
         NavigationDrawer.IsVisible = true;
+        if (DataContext is ISettingsWorkspace model)
+        {
+            DrawerNavigationList.SetCurrentValue(ListBox.SelectedItemProperty, model.SelectedCategory);
+            if (model.SelectedCategory is { } page) DrawerNavigationList.ScrollIntoView(page);
+        }
         CloseNavigationButton.Focus();
     }
 
@@ -106,6 +131,34 @@ public partial class SettingsWorkspaceView : UserControl
         if (!NavigationDrawer.IsVisible) return;
         NavigationDrawer.IsVisible = false;
         if (restoreFocus && NavigationMenuButton.IsEffectivelyVisible) NavigationMenuButton.Focus();
+    }
+
+    private void OnDrawerKeyDown(object? sender, KeyEventArgs args)
+    {
+        if (args.Key != Key.Enter || DrawerNavigationList.SelectedItem is not SettingsPageModel page) return;
+        NavigateTo(page.Route);
+        args.Handled = true;
+    }
+
+    private void OnSidebarTapped(object? sender, TappedEventArgs args)
+    {
+        if (args.Source is Visual source &&
+            source.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext is SettingsPageModel page)
+            ActivateCategory(page);
+    }
+
+    private void OnSidebarKeyDown(object? sender, KeyEventArgs args)
+    {
+        if (args.Key != Key.Enter || SidebarNavigationList.SelectedItem is not SettingsPageModel page) return;
+        ActivateCategory(page);
+        args.Handled = true;
+    }
+
+    private void ActivateCategory(SettingsPageModel page)
+    {
+        // Re-selecting the current category raises no selection change on a detail page.
+        if (DataContext is ISettingsWorkspace model && (model.HasSearch || model.SelectedPage?.Route != page.Route))
+            NavigateTo(page.Route);
     }
 
     private void OnQuickLinkClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args)

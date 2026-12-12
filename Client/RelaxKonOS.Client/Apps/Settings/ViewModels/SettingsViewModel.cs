@@ -173,7 +173,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
     public SettingsPageViewModel? SelectedCategory
     {
         get => IsLocal && SelectedPage?.Route == "system/preferences" ? SelectedPage : Pages.FirstOrDefault(page => page.Route == (SelectedPage is PersonalizationDetailPageViewModel ? "personalization" : SelectedPage?.Route == "default-apps" ? "apps" : SelectedPage?.Route == "system/preferences" ? "system" : SelectedPage?.Route == "network/adapter" ? "network" : SelectedPage?.Route is "apps/detail" or "apps/permissions" ? "apps" : SelectedPage?.Route));
-        set { if (value is not null && value != SelectedCategory) SelectPage(value.Route); }
+        set { if (value is not null && value != SelectedCategory) OpenPage(value.Route); }
     }
     public bool IsAppsCategory => SelectedPage?.Route == "apps";
     public string? ParentRoute => IsLocal && SelectedPage?.Route == "system/preferences" ? null : SelectedPage is PersonalizationDetailPageViewModel ? "personalization" : SelectedPage?.Route == "default-apps" ? "apps" : SelectedPage?.Route == "system/preferences" ? "system" : SelectedPage?.Route == "network/adapter" ? "network" : SelectedPage?.Route == "apps/detail" ? "apps" : SelectedPage?.Route == "apps/permissions" ? "apps/detail/" + Uri.EscapeDataString(Pages.OfType<AppsPageViewModel>().Single().Editor.SelectedApp!.Id.Value) : null;

@@ -97,7 +97,7 @@
                     <TextBlock Text="{Binding ConnectionSummary}" TextWrapping="Wrap" FontSize="12" Classes="subtle" />
                     <SelectableTextBlock Text="{Binding ConnectionAddress}" TextWrapping="Wrap" FontSize="12" />
                 </StackPanel>
-                <ListBox Grid.Row="1" ItemsSource="{Binding NavigationPages}" SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
+                <ListBox x:Name="SidebarNavigationList" Grid.Row="1" Tapped="OnSidebarTapped" DoubleTapped="OnSidebarTapped" KeyDown="OnSidebarKeyDown" ItemsSource="{Binding NavigationPages}" SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
                          Background="Transparent" BorderThickness="0" Padding="0"
                          AutomationProperties.Name="{settingsApp:Loc settings.search.category}"
                          ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -119,8 +119,10 @@
         </Border>
         <Grid Grid.Column="1" RowDefinitions="Auto,*" Margin="16,16,16,0" RowSpacing="12">
             <Grid x:Name="CompactNavigation" Grid.Row="0" IsVisible="False" ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                <Button x:Name="NavigationMenuButton" Content="☰" Click="OnOpenNavigationClick"
-                        AutomationProperties.Name="{settingsApp:Loc settings.navigation.open_menu}" ToolTip.Tip="{settingsApp:Loc settings.navigation.open_menu}" />
+                <Button x:Name="NavigationMenuButton" Click="OnOpenNavigationClick"
+                        AutomationProperties.Name="{settingsApp:Loc settings.navigation.open_menu}" ToolTip.Tip="{settingsApp:Loc settings.navigation.open_menu}">
+                    <Path Data="M2,5 H20 M2,11 H20 M2,17 H20" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" />
+                </Button>
             </Grid>
             <ScrollViewer x:Name="SettingsPageScroll" Grid.Row="1" IsVisible="{Binding !HasSearch}" HorizontalScrollBarVisibility="Disabled" Padding="0,0,24,24">
                 <StackPanel x:Name="SettingsContentColumn" Spacing="12" MaxWidth="1040" HorizontalAlignment="Stretch">
@@ -129,8 +131,8 @@
                     <TextBlock Text="{settingsApp:Loc settings.device.save_failed}" TextWrapping="Wrap" />
                     <Button Content="{settingsApp:Loc settings.save.retry}" Command="{Binding RetryDeviceSaveCommand}" />
                 </StackPanel>
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                                    <WrapPanel VerticalAlignment="Center">
+                <Grid x:Name="HeadingLayout" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <WrapPanel x:Name="Breadcrumbs" VerticalAlignment="Center">
                         <Button x:Name="GrandparentBreadcrumb" Content="{Binding GrandparentTitle}" IsVisible="{Binding HasGrandparentPage}"
                                 Command="{Binding OpenPageCommand}" CommandParameter="apps" FontSize="28" FontWeight="SemiBold"
                                 Foreground="{DynamicResource TextSecondaryBrush}" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Center" />
@@ -148,10 +150,8 @@
                 <TextBlock Text="{Binding PageScopeDescription}" IsVisible="{Binding HasPageScopeDescription}" TextWrapping="Wrap" Classes="subtle" />
                 <Button Content="{settingsApp:Loc settings.page.default_apps}" IsVisible="{Binding IsAppsCategory}" Command="{Binding OpenPageCommand}" CommandParameter="default-apps" HorizontalAlignment="Left" />
             </StackPanel>
-            <StackPanel Spacing="4">
-                <TextBlock Text="{Binding SearchLocationStatus}" TextWrapping="Wrap" Foreground="{DynamicResource AccentBrush}" />
-
-            </StackPanel>
+            <TextBlock Text="{Binding SearchLocationStatus}" TextWrapping="Wrap" Foreground="{DynamicResource AccentBrush}"
+                       AutomationProperties.LiveSetting="Polite" IsVisible="{Binding SearchLocationStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
                     <ContentControl x:Name="PageContent" Content="{Binding SelectedPage.Presentation}" />
                 </StackPanel>
@@ -190,7 +190,7 @@
                         <TextBlock Text="{Binding ConnectionSummary}" TextWrapping="Wrap" Classes="subtle" />
                         <SelectableTextBlock Text="{Binding ConnectionAddress}" TextWrapping="Wrap" />
                     </StackPanel>
-                    <ListBox x:Name="DrawerNavigationList" Grid.Row="2" ItemsSource="{Binding NavigationPages}" SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
+                    <ListBox x:Name="DrawerNavigationList" Grid.Row="2" ItemsSource="{Binding NavigationPages}" SelectedItem="{Binding SelectedCategory, Mode=OneWay}" KeyDown="OnDrawerKeyDown"
                              Background="Transparent" BorderThickness="0" AutomationProperties.Name="{settingsApp:Loc settings.search.category}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>

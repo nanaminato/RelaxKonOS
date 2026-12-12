@@ -10,15 +10,17 @@ public sealed class SettingsNavigationPresentation
 {
     private readonly ScrollViewer _scroll;
     private readonly Control _pageContent;
+    private readonly Control _heading;
     private readonly Action _focusSearch;
     private readonly Action _closeDrawer;
     private readonly Func<string, string> _labels;
 
-    public SettingsNavigationPresentation(ScrollViewer scroll, Control pageContent, Action focusSearch,
+    public SettingsNavigationPresentation(ScrollViewer scroll, Control pageContent, Control heading, Action focusSearch,
         Action closeDrawer, Func<string, string> labels)
     {
         this._scroll = scroll;
         this._pageContent = pageContent;
+        _heading = heading;
         this._focusSearch = focusSearch;
         this._closeDrawer = closeDrawer;
         this._labels = labels;
@@ -98,7 +100,12 @@ public sealed class SettingsNavigationPresentation
         Dispatcher.UIThread.Post(() =>
         {
             if (generation != _navigationGeneration || _observedModel is not { } model || model.SelectedPage?.Route != entry.Route || model.HasSearch) return;
-            if (entry.SettingId.StartsWith("page.", StringComparison.Ordinal)) return;
+            if (entry.SettingId.StartsWith("page.", StringComparison.Ordinal))
+            {
+                _scroll.Offset = default;
+                _heading.Focus();
+                return;
+            }
             var target = SettingsSearchTarget.Find(_pageContent, entry.SettingId);
             model.SearchLocationStatus = target is null
                 ? _labels("settings.search.location_unavailable")
