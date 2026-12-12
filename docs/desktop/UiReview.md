@@ -194,7 +194,7 @@ Windows 单屏、系统缩放 100% 下运行 `RelaxKonOS.WindowPreviews.Tests --
 
 内置 Windows 桌面另测同一应用两个窗口的原生缩略图关闭。最小化草稿后打开分组预览，点击该草稿的关闭按钮。确认框打开时预览收起，取消后草稿恢复编辑焦点，另一窗口保持打开。
 
-视觉复核（Windows 单屏、浅色、800 × 520、系统缩放 100%）：`--native-shell-close` 在测试输出目录的 `preview-qa/native-close/` 保存 Avalonia 渲染图。四套桌面已查看标题栏、放弃确认、任务栏菜单、普通与最小化总览，内置 Windows 另看分组缩略图。内置桌面分别加载对应窗口样式，示例使用 Windows 样式，时钟、连接状态和示例壁纸为测试数据。总览标题、提示和空状态使用主题底色，最小化时仅淡化预览图，保留标题和选择框对比度。三种布局另通过 `--overview-keyboard-only` 常规及双倍缩放检查。
+视觉复核（Windows 单屏、浅色、800 × 520、系统缩放 100%）：`--native-shell-close` 在测试输出目录的 `preview-qa/native-close/` 保存 Avalonia 渲染图。四套桌面已查看标题栏、放弃确认、任务栏菜单、普通与最小化总览，内置 Windows 另看分组缩略图。内置桌面分别加载对应窗口样式，示例使用 Windows 样式，连接状态使用测试数据。Windows 11 示例使用宿主内置壁纸和固定日期时间，原生测试核对壁纸绑定。五档缩放与关闭测试均按内置桌面加载各自的窗口样式。总览标题、提示和空状态使用主题底色，最小化时仅淡化预览图，保留标题和选择框对比度。三种布局另通过 `--overview-keyboard-only` 常规及双倍缩放检查。
 
 同一环境运行 `--native-shell-close --dark`，深色渲染图另存于 `preview-qa/native-close-dark/`。四套桌面的关闭交互均通过，复查了深色确认框、任务栏菜单、最小化总览及内置 Windows 分组预览。仅检测到一个显示器。
 
@@ -446,7 +446,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 - 构建：`dotnet build Client/RelaxKonOS.Client.Desktop/RelaxKonOS.Client.Desktop.csproj -c Debug -o D:/tmp/rk-ui` 与 9 个客户端测试项目增量构建 0 错误、5 个既有客户端警告。
 - 真实服务只读复核：指定测试账号认证 200，`/files/drives`、`/files/special`、`/files/list`、`/files/content` 均 200，读取 `.profile`/`.bashrc`/`/etc/hostname` 成功，随后登出；未执行任何写入。
 - Explorer 内联改名使用窗口关闭保护。名称未改时直接退出，已改时确认放弃，取消后保留草稿并请求恢复编辑焦点。`IExplorerBrowserModel.IsRenameBusy` 在确认和提交期间阻止失焦重复提交。切到浏览区、导航工具栏或标签页内的控件时才处理失焦提交。已验证模型取消、放弃和提交中拒绝关闭。安装包无头界面测试验证标题栏关闭按钮按下和释放均未发送改名请求，取消后草稿和编辑焦点恢复，切到搜索框可结束未修改的编辑。原生手势和焦点仍需验收。
-- 视觉复核（Windows 单屏、浅色、800 × 520、系统缩放 100%）：`--native-shell-close` 在测试输出目录的 `preview-qa/native-close/` 保存 Avalonia 渲染图。四套桌面已查看标题栏、放弃确认、任务栏菜单、普通与最小化总览，内置 Windows 另看分组缩略图。内置桌面分别加载对应窗口样式，示例使用 Windows 样式，时钟、连接状态和示例壁纸为测试数据。总览标题、提示和空状态使用主题底色，最小化时仅淡化预览图，保留标题和选择框对比度。三种布局另通过 `--overview-keyboard-only` 常规及双倍缩放检查。
+- 视觉复核（Windows 单屏、浅色、800 × 520、系统缩放 100%）：`--native-shell-close` 在测试输出目录的 `preview-qa/native-close/` 保存 Avalonia 渲染图。四套桌面已查看标题栏、放弃确认、任务栏菜单、普通与最小化总览，内置 Windows 另看分组缩略图。内置桌面分别加载对应窗口样式，示例使用 Windows 样式，连接状态使用测试数据。Windows 11 示例使用宿主内置壁纸和固定日期时间，原生测试核对壁纸绑定。五档缩放与关闭测试均按内置桌面加载各自的窗口样式。总览标题、提示和空状态使用主题底色，最小化时仅淡化预览图，保留标题和选择框对比度。三种布局另通过 `--overview-keyboard-only` 常规及双倍缩放检查。
 
 未完成：多屏视觉复核、未知写入核实、Terminal 真实断网验收。
 

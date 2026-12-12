@@ -303,7 +303,11 @@ internal static class NativeShellScaleChecks
         var overlays = DispatchProxy.Create<IShellOverlayService, DesktopClipboardProxy>();
         var state = new ShellStateStore();
         state.Publish(vm);
-        state.PublishDesktop(new ShellDesktopState([new(new("test.native"), "Native", "N", null)], [], true, IsWorkspaceDesktop: true, TaskbarEntries: groups));
+        vm.Clock = "23:59";
+        vm.DateText = "2026-12-12";
+        state.PublishDesktop(new ShellDesktopState([new(new("test.native"), "Native", "N", null)], [], true,
+            IsWorkspaceDesktop: true, Wallpaper: settings.CurrentWallpaper, TaskbarEntries: groups,
+            Clock: vm.Clock, DateText: vm.DateText));
         var snapshot = DispatchProxy.Create<ILocalizationSnapshot, DesktopClipboardProxy>();
         ((DesktopClipboardProxy)(object)snapshot).Handler = (method, args) =>
             method.Name == "get_Language" ? "en-US" : method.Name == "Get" ? args![1] : null;
@@ -325,19 +329,20 @@ internal static class NativeShellScaleChecks
                          new MacosLikeDesktopShell(), new UbuntuLikeDesktopShell(), new Windows11ShellFactory().Create() })
             {
                 await using var lifetime = shell;
-                if (closeChecks)
-                    appearance.Apply(theme, AppearancePreferencesDto.Default with { Mode = theme }, shell switch
-                    {
-                        MacosLikeDesktopShell => SystemStyleIds.MacOsLike,
-                        UbuntuLikeDesktopShell => SystemStyleIds.UbuntuLike,
-                        _ => SystemStyleIds.WindowsLike
-                    });
+                appearance.Apply(theme, AppearancePreferencesDto.Default with { Mode = theme }, shell switch
+                {
+                    MacosLikeDesktopShell => SystemStyleIds.MacOsLike,
+                    UbuntuLikeDesktopShell => SystemStyleIds.UbuntuLike,
+                    _ => SystemStyleIds.WindowsLike
+                });
                 var registry = new PreviewSurfaceRegistry(windows);
                 await shell.InitializeAsync(new ShellPresentationContext(state, actions, overlays, registry, snapshot), default);
                 surface.Content = shell.View;
                 windows.Attach(registry.Surfaces!.WindowHost);
                 windows.AttachFullScreenHost(registry.Surfaces.FullScreenWindowHost);
                 await shell.ActivateAsync(default);
+                if (shell is Windows11Shell && shell.View.FindControl<Grid>("DesktopArea")?.Background != settings.CurrentWallpaper)
+                    throw new InvalidOperationException("The packaged desktop did not bind the host wallpaper.");
                 if (closeChecks)
                 {
                     await VerifyCloseAsync(host, windows, coordinator, vm, shell, theme);
