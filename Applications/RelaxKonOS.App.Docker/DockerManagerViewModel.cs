@@ -15,12 +15,16 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
 
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers))]
-    private bool _containerRefreshFailed;
+    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers), nameof(ShowEmptyImages), nameof(ShowEmptyNetworks), nameof(ShowEmptyVolumes))]
+    private bool _inventoryRefreshFailed;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers))]
-    private bool _containerInventoryLoaded;
-    public bool ShowEmptyContainers => ContainerInventoryLoaded && !ContainerRefreshFailed && IsDockerAvailable && !IsLoading && Containers.Count == 0;
+    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers), nameof(ShowEmptyImages), nameof(ShowEmptyNetworks), nameof(ShowEmptyVolumes))]
+    private bool _inventoryLoaded;
+    private bool InventoryReady => InventoryLoaded && !InventoryRefreshFailed && IsDockerAvailable && !IsLoading;
+    public bool ShowEmptyContainers => InventoryReady && Containers.Count == 0;
+    public bool ShowEmptyImages => InventoryReady && Images.Count == 0;
+    public bool ShowEmptyNetworks => InventoryReady && Networks.Count == 0;
+    public bool ShowEmptyVolumes => InventoryReady && Volumes.Count == 0;
 
     public ObservableCollection<DockerContainerDto> Containers { get; } = [];
     public ObservableCollection<DockerImageDto> Images { get; } = [];
@@ -51,7 +55,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StopEngineCommand))]
     [NotifyCanExecuteChangedFor(nameof(RestartEngineCommand))]
-    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers))]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyContainers), nameof(ShowEmptyImages), nameof(ShowEmptyNetworks), nameof(ShowEmptyVolumes))]
     private bool _isDockerAvailable;
     [ObservableProperty] private string _engineVersion = "—";
     [ObservableProperty] private string _enginePlatform = "—";
@@ -152,11 +156,22 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             SelectedContainer = null;
             Replace(Containers, await containersTask);
             SelectedContainer = Containers.FirstOrDefault(item => item.Id == selectedId);
-            ContainerInventoryLoaded = true;
-            ContainerRefreshFailed = false;
+            var image = SelectedImage;
+            var networkId = SelectedNetwork?.Id;
+            var volumeName = SelectedVolume?.Name;
+            SelectedImage = null;
+            SelectedNetwork = null;
+            SelectedVolume = null;
             Replace(Images, await imagesTask);
             var networks = await networksTask;
-            Replace(Networks, networks); Replace(Volumes, await volumesTask);
+            Replace(Networks, networks);
+            Replace(Volumes, await volumesTask);
+            SelectedImage = Images.FirstOrDefault(item => image is not null && item.Id == image.Id &&
+                item.Repository == image.Repository && item.Tag == image.Tag);
+            SelectedNetwork = Networks.FirstOrDefault(item => item.Id == networkId);
+            SelectedVolume = Volumes.FirstOrDefault(item => item.Name == volumeName);
+            InventoryLoaded = true;
+            InventoryRefreshFailed = false;
             Replace(Stacks, await stacksTask);
             Replace(AvailableNetworks, networks.Select(network => network.Name).Prepend("bridge").Distinct(StringComparer.Ordinal));
             if (!AvailableNetworks.Contains(ContainerNetwork, StringComparer.Ordinal)) ContainerNetwork = "bridge";
@@ -164,7 +179,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         }
         catch (Exception exception)
         {
-            ContainerRefreshFailed = true;
+            InventoryRefreshFailed = true;
             StatusText = text.Ref("docker.status.failed", exception.Message);
         }
         finally { IsLoading = false; }
@@ -275,7 +290,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         });
     }
 
-    private bool HasSelectedContainer => SelectedContainer is not null && !IsLoading && !ContainerRefreshFailed;
+    private bool HasSelectedContainer => SelectedContainer is not null && !IsLoading && !InventoryRefreshFailed;
     private bool CanDeleteContainer => HasSelectedContainer;
     partial void OnSelectedContainerChanged(DockerContainerDto? value)
     {
@@ -288,6 +303,9 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     partial void OnIsLoadingChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowEmptyContainers));
+        OnPropertyChanged(nameof(ShowEmptyImages));
+        OnPropertyChanged(nameof(ShowEmptyNetworks));
+        OnPropertyChanged(nameof(ShowEmptyVolumes));
         NotifyContainerCommands();
         NotifyStackCommands();
         DeleteImageCommand.NotifyCanExecuteChanged(); DeleteNetworkCommand.NotifyCanExecuteChanged(); DeleteVolumeCommand.NotifyCanExecuteChanged();
@@ -564,13 +582,14 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     [RelayCommand(CanExecute = nameof(CanDeleteImage))] private async Task DeleteImageAsync()
     {
         var image = SelectedImage; if (image is null) return;
-        if (!await ConfirmDeletionAsync(text.Format("docker.image.delete_confirmation", image.Repository))) return;
+        var target = $"{image.Repository}:{image.Tag} ({image.Id})";
+        if (!await ConfirmDeletionAsync(text.Format("docker.image.delete_confirmation", target)) || SelectedImage != image || !CanDeleteImage) return;
         await RunOperationAsync(
             () => resources.DeleteImageAsync(image.Id, new DockerImageOperationRequest(image.Id, true)),
             result => result.Success ? text.Ref("docker.image.deleted", image.Repository) : text.Ref("docker.image.delete_failed", ProblemText(result.ProblemCode)),
             operationName: text.Format("docker.operation.delete_image", image.Repository));
     }
-    private bool CanDeleteImage => SelectedImage is not null && !IsLoading;
+    private bool CanDeleteImage => SelectedImage is not null && !IsLoading && !InventoryRefreshFailed;
     partial void OnSelectedImageChanged(DockerImageDto? value) => DeleteImageCommand.NotifyCanExecuteChanged();
 
     internal Task<bool> TryCreateNetworkAsync(string name, string driver) =>
@@ -581,13 +600,13 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     [RelayCommand(CanExecute = nameof(CanDeleteNetwork))] private async Task DeleteNetworkAsync()
     {
         var network = SelectedNetwork; if (network is null) return;
-        if (!await ConfirmDeletionAsync(text.Format("docker.network.delete_confirmation", network.Name))) return;
+        if (!await ConfirmDeletionAsync(text.Format("docker.network.delete_confirmation", network.Name)) || SelectedNetwork != network || !CanDeleteNetwork) return;
         await RunOperationAsync(
             () => resources.DeleteNetworkAsync(network.Id, true),
             result => result.Success ? text.Ref("docker.network.deleted", network.Name) : text.Ref("docker.network.delete_failed", ProblemText(result.ProblemCode)),
             operationName: text.Format("docker.operation.delete_network", network.Name));
     }
-    private bool CanDeleteNetwork => SelectedNetwork is not null && !IsLoading;
+    private bool CanDeleteNetwork => SelectedNetwork is not null && !IsLoading && !InventoryRefreshFailed;
     [RelayCommand(CanExecute = nameof(CanLoadNetworkDetails))]
     private async Task LoadNetworkDetailsAsync()
     {
@@ -610,7 +629,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         if (loaded && !string.IsNullOrWhiteSpace(ResourceDetailsText) && ShowResourceDetailsAsync is not null)
             await ShowResourceDetailsAsync();
     }
-    private bool CanLoadNetworkDetails => SelectedNetwork is not null && !IsLoading;
+    private bool CanLoadNetworkDetails => SelectedNetwork is not null && !IsLoading && !InventoryRefreshFailed;
     partial void OnSelectedNetworkChanged(DockerNetworkDto? value)
     {
         ResourceDetailsText = string.Empty;
@@ -626,13 +645,13 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     [RelayCommand(CanExecute = nameof(CanDeleteVolume))] private async Task DeleteVolumeAsync()
     {
         var volume = SelectedVolume; if (volume is null) return;
-        if (!await ConfirmDeletionAsync(text.Format("docker.volume.delete_confirmation", volume.Name))) return;
+        if (!await ConfirmDeletionAsync(text.Format("docker.volume.delete_confirmation", volume.Name)) || SelectedVolume != volume || !CanDeleteVolume) return;
         await RunOperationAsync(
             () => resources.DeleteVolumeAsync(volume.Name, true),
             result => result.Success ? text.Ref("docker.volume.deleted", volume.Name) : text.Ref("docker.volume.delete_failed", ProblemText(result.ProblemCode)),
             operationName: text.Format("docker.operation.delete_volume", volume.Name));
     }
-    private bool CanDeleteVolume => SelectedVolume is not null && !IsLoading;
+    private bool CanDeleteVolume => SelectedVolume is not null && !IsLoading && !InventoryRefreshFailed;
     [RelayCommand(CanExecute = nameof(CanLoadVolumeDetails))]
     private async Task LoadVolumeDetailsAsync()
     {
@@ -655,7 +674,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         if (loaded && !string.IsNullOrWhiteSpace(ResourceDetailsText) && ShowResourceDetailsAsync is not null)
             await ShowResourceDetailsAsync();
     }
-    private bool CanLoadVolumeDetails => SelectedVolume is not null && !IsLoading;
+    private bool CanLoadVolumeDetails => SelectedVolume is not null && !IsLoading && !InventoryRefreshFailed;
     partial void OnSelectedVolumeChanged(DockerVolumeDto? value)
     {
         ResourceDetailsText = string.Empty;

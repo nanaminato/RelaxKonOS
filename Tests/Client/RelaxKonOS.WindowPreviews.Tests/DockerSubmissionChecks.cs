@@ -6,11 +6,11 @@ using RelaxKonOS.Protocol.Docker;
 
 internal static class DockerSubmissionChecks
 {
-    public static void Run()
+    public static void Run(ISystemLanguage language)
     {
         var client = DispatchProxy.Create<IRemoteDockerClient, DockerSubmissionStub>();
         var stub = (DockerSubmissionStub)(object)client;
-        var vm = new DockerManagerViewModel(client, new DockerText(RelaxKonOS.Client.Localization.LocalizedText.Get)) { IsDockerAvailable = true, StackName = "draft", ComposeYaml = "services: {}" };
+        var vm = new DockerManagerViewModel(client, DockerLocalization.ForLanguage(language)) { IsDockerAvailable = true, StackName = "draft", ComposeYaml = "services: {}" };
         var submitting = vm.TryDeployStackAsync();
         Check(!submitting.IsCompleted && vm.IsLoading, "Editor waits for a durable submission receipt.");
         Check(!vm.TryDeployStackAsync().GetAwaiter().GetResult() && stub.Submissions == 1, "Duplicate submission is blocked.");
@@ -45,18 +45,34 @@ internal static class DockerSubmissionChecks
         confirmation.SetResult(true);
         deleting.GetAwaiter().GetResult();
         Check(stub.ActionRequests == 0, "Confirmation cannot transfer to another Compose project.");
+        actions.SelectedImage = new("same-id", "sample", "stable", "10MB", "yesterday");
+        actions.SelectedNetwork = new("network-id", "default", "bridge", "local");
+        actions.SelectedVolume = new("data", "local", "/old");
+        stub.Images = [new("same-id", "sample", "edge", "10MB", "today"),
+            new("same-id", "sample", "stable", "10MB", "today")];
+        stub.Networks = [new("different", "default", "bridge", "local"), new("network-id", "renamed", "bridge", "local")];
+        stub.Volumes = [new("data", "local", "/new")];
         stub.Inventory = [new("replacement", "renamed", "image", "running", "ok")];
         actions.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(ReferenceEquals(actions.SelectedContainer, stub.Inventory[0]) && !actions.ShowEmptyContainers,
             "Refresh selects the current record for the same ID.");
+        Check(ReferenceEquals(actions.SelectedImage, stub.Images[1]) && ReferenceEquals(actions.SelectedNetwork, stub.Networks[1])
+            && ReferenceEquals(actions.SelectedVolume, stub.Volumes[0]), "Refresh matches the exact image tag, network ID and volume name.");
+        var warning = "";
+        actions.RequestDeletionConfirmationAsync = message => { warning = message; return Task.FromResult(false); };
+        actions.DeleteImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(warning.Contains("sample:stable") && warning.Contains("same-id"), "Delete names the tag and ID being removed.");
         stub.FailInventory = true;
         actions.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(actions.ContainerRefreshFailed && actions.Containers.Count == 1 &&
+        Check(actions.InventoryRefreshFailed && actions.Containers.Count == 1 &&
             !actions.DeleteContainerCommand.CanExecute(null) && !actions.LoadContainerDetailsCommand.CanExecute(null),
             "Stale rows stay visible but cannot be acted on.");
+        Check(!actions.DeleteImageCommand.CanExecute(null) && !actions.DeleteNetworkCommand.CanExecute(null)
+            && !actions.DeleteVolumeCommand.CanExecute(null) && !actions.LoadNetworkDetailsCommand.CanExecute(null)
+            && !actions.LoadVolumeDetailsCommand.CanExecute(null), "Refresh failure disables all stale resource targets.");
         stub.FailInventory = false;
         actions.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(!actions.ContainerRefreshFailed && actions.DeleteContainerCommand.CanExecute(null),
+        Check(!actions.InventoryRefreshFailed && actions.DeleteContainerCommand.CanExecute(null),
             "A successful refresh re-enables actions.");
         var logs = actions.LoadContainerLogsCommand.ExecuteAsync(null);
         actions.SelectedContainer = new("other", "other", "image", "running", "ok");
@@ -68,10 +84,16 @@ internal static class DockerSubmissionChecks
         stub.Stats.SetResult(new("other", "10%", "1", "2", "3"));
         stats.GetAwaiter().GetResult();
         Check(!actions.HasContainerStats, "Old metrics cannot attach to a new selection.");
+        stub.Images = [stub.Images[0]];
+        stub.Networks = [];
+        stub.Volumes = [];
         stub.Inventory = [];
         actions.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(actions.SelectedContainer is null && actions.ShowEmptyContainers,
             "Successful empty refresh clears selection and shows an empty state.");
+        Check(actions.SelectedImage is null && !actions.ShowEmptyImages && actions.SelectedNetwork is null &&
+            actions.ShowEmptyNetworks && actions.SelectedVolume is null && actions.ShowEmptyVolumes,
+            "Removing one tag never selects another tag of the same image. Empty lists clear stale targets.");
         Console.WriteLine("Docker submission, deletion target, selection and refresh checks passed.");
     }
 
@@ -91,6 +113,9 @@ public class DockerSubmissionStub : DispatchProxy
     public List<object> ResourceRequests = [];
     public List<string> Inspected = [];
     public IReadOnlyList<DockerContainerDto> Inventory = [];
+    public IReadOnlyList<DockerImageDto> Images = [];
+    public IReadOnlyList<DockerNetworkDto> Networks = [];
+    public IReadOnlyList<DockerVolumeDto> Volumes = [];
     public bool FailInventory;
     public TaskCompletionSource<DockerContainerLogsDto?> Logs = new();
     public TaskCompletionSource<DockerContainerStatsDto?> Stats = new();
@@ -105,6 +130,19 @@ public class DockerSubmissionStub : DispatchProxy
         {
             ActionRequests++;
             throw new InvalidOperationException("Unexpected Docker action.");
+        }
+        if (method.Name == "ListImagesAsync") return Task.FromResult(Images);
+        if (method.Name == "ListNetworksAsync") return Task.FromResult(Networks);
+        if (method.Name == "ListVolumesAsync") return Task.FromResult(Volumes);
+        if (method.Name == "GetNetworkAsync")
+        {
+            Inspected.Add((string)args![0]!);
+            return Task.FromResult<DockerNetworkDetailsDto?>(null);
+        }
+        if (method.Name == "GetVolumeAsync")
+        {
+            Inspected.Add((string)args![0]!);
+            return Task.FromResult<DockerVolumeDetailsDto?>(null);
         }
         if (method.Name == "ListContainersAsync")
             return FailInventory ? Task.FromException<IReadOnlyList<DockerContainerDto>>(new IOException("offline")) : Task.FromResult(Inventory);

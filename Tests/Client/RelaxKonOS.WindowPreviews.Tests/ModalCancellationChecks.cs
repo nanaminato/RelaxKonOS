@@ -172,6 +172,7 @@ internal static class ModalCancellationChecks
             foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
             {
                 settings.Language = culture;
+                CheckResourceTables(canvas, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
                 CheckResourceDialogs(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
             }
         }
@@ -200,6 +201,42 @@ internal static class ModalCancellationChecks
         Check(result.IsCompleted && manager.Windows.Count == 1, "Discarding the Docker Compose draft closes both modals.");
         manager.Close(owner.Window);
         Console.WriteLine("Docker Compose modal cancellation checks passed.");
+    }
+
+    private static void CheckResourceTables(Canvas canvas, DockerManagerViewModel vm, DockerSubmissionStub stub)
+    {
+        vm.Networks.Add(new("net-id", "net", "bridge", "local"));
+        vm.Volumes.Add(new("vol", "local", "/data"));
+        foreach (var page in new UserControl[] { new DockerImagesView(() => Task.CompletedTask),
+            new DockerNetworksView(() => Task.CompletedTask), new DockerVolumesView(() => Task.CompletedTask) })
+        {
+            page.DataContext = vm;
+            page.Height = 360;
+            canvas.Children.Add(page);
+            foreach (var width in new[] { 320, 720 })
+            {
+                page.Width = width;
+                Dispatcher.UIThread.RunJobs();
+                var actions = page.FindControl<StackPanel>("Actions")!;
+                var position = actions.TranslatePoint(default, page)!.Value;
+                Check(Grid.GetRow(actions) == (width == 320 ? 1 : 0) && position.X >= 0 && actions.Bounds.Width > 0 &&
+                    position.X + actions.Bounds.Width <= width, $"Resource toolbar must fit at {width}.");
+            }
+            if (page is not DockerImagesView)
+            {
+                var network = page is DockerNetworksView;
+                var table = page.FindControl<DataGrid>(network ? "NetworkTable" : "VolumeTable")!;
+                table.SelectedIndex = 0;
+                Dispatcher.UIThread.RunJobs();
+                stub.Inspected.Clear();
+                table.RaiseEvent(new Avalonia.Input.KeyEventArgs
+                {
+                    RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter
+                });
+                Check(stub.Inspected.SequenceEqual([network ? "net-id" : "vol"]), "Enter inspects the selected resource once.");
+            }
+            canvas.Children.Remove(page);
+        }
     }
 
     private static void CheckResourceDialogs(WindowManagerService manager, IExternalAppWindowHandle owner,

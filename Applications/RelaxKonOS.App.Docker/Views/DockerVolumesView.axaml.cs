@@ -11,6 +11,7 @@ public partial class DockerVolumesView : UserControl
     {
         _showCreateDialog = showCreateDialog;
         InitializeComponent();
+        DockerResourceTable.Attach(this, Actions, VolumeTable, vm => vm.LoadVolumeDetailsCommand);
     }
 
     private async void CreateVolume_Click(object? sender, RoutedEventArgs e) => await _showCreateDialog();

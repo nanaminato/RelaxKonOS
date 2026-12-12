@@ -11,6 +11,7 @@ public partial class DockerImagesView : UserControl
     {
         _showPullDialog = showPullDialog;
         InitializeComponent();
+        DockerResourceTable.Attach(this, Actions, ImageTable);
     }
 
     private async void PullImage_Click(object? sender, RoutedEventArgs e) => await _showPullDialog();

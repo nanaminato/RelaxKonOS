@@ -13,9 +13,9 @@
                     <Button IsEnabled="{Binding !IsLoading}" Classes="primary" Content="{loc:Loc docker.container.create}" Click="CreateContainer_Click" />
                 </StackPanel>
             </Grid>
-            <TextBlock Grid.Row="1" IsVisible="{Binding ContainerRefreshFailed}" Text="{loc:Loc docker.containers.refresh_failed}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+            <TextBlock Grid.Row="1" IsVisible="{Binding InventoryRefreshFailed}" Text="{loc:Loc docker.inventory.refresh_failed}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
             <TextBlock Grid.Row="2" IsVisible="{Binding ShowEmptyContainers}" Text="{loc:Loc docker.containers.empty}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-            <DataGrid x:Name="ContainerTable" Grid.Row="2" IsVisible="{Binding !ShowEmptyContainers}" HorizontalAlignment="Stretch" ItemsSource="{Binding Containers}" SelectedItem="{Binding SelectedContainer, Mode=TwoWay}" DoubleTapped="ContainersGrid_DoubleTapped" AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="True" CanUserReorderColumns="False" SelectionMode="Single" HorizontalScrollBarVisibility="Auto" Classes="resource-table">
+            <DataGrid x:Name="ContainerTable" Grid.Row="2" IsVisible="{Binding !ShowEmptyContainers}" HorizontalAlignment="Stretch" ItemsSource="{Binding Containers}" SelectedItem="{Binding SelectedContainer, Mode=TwoWay}" AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="True" CanUserReorderColumns="False" SelectionMode="Single" HorizontalScrollBarVisibility="Auto" Classes="resource-table">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.name}" Binding="{ReflectionBinding Names}" Width="180" />
                     <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.image}" Binding="{ReflectionBinding Image}" Width="210" />

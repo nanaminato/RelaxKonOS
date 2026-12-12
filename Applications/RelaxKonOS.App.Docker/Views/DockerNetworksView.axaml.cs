@@ -11,6 +11,7 @@ public partial class DockerNetworksView : UserControl
     {
         _showCreateDialog = showCreateDialog;
         InitializeComponent();
+        DockerResourceTable.Attach(this, Actions, NetworkTable, vm => vm.LoadNetworkDetailsCommand);
     }
 
     private async void CreateNetwork_Click(object? sender, RoutedEventArgs e) => await _showCreateDialog();

@@ -244,7 +244,7 @@ if (args.Contains("--docker-inventory-only"))
     Task.Run(async () =>
     {
         await DockerInventoryCapabilityChecks.RunAsync();
-        DockerSubmissionChecks.Run();
+        DockerSubmissionChecks.Run(localization);
     }).GetAwaiter().GetResult();
     return;
 }
@@ -380,7 +380,7 @@ if (args.Contains("--forward-runtime-only"))
 WelcomeWorkspaceChecks.Run(settings, localization, services);
 ModalCancellationChecks.Run();
 ModalCancellationChecks.RunDocker(settings, localization);
-DockerSubmissionChecks.Run();
+DockerSubmissionChecks.Run(localization);
 FirewallSubmissionChecks.Run();
 ServerCenterDialogChecks.Run();
 InstallationWizardDialogChecks.Run();

@@ -558,11 +558,11 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-019 [DockerContainersView](../../Applications/RelaxKonOS.App.Docker/Views/DockerContainersView.axaml) | 刷新、创建、容器操作、详情 | 按 ID 保留选择，失败保留旧行并禁用行操作，空列表给出反馈。Enter 打开选中行详情。 | 已验 320/720 工具栏、键盘、刷新失败与恢复、迟到日志与统计、删除目标变更。原生长列和远程操作待验收。 |
 | UI-020 [DockerErrorDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerErrorDialogView.axaml) | 入口：Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-021 [DockerImageMirrorsView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerImageMirrorsView.axaml) | TextBox；入口：DataContext.SelectCommand, ElementName=Root、DataContext.RemoveCommand, ElementName=Root、AddCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
-| UI-022 [DockerImagesView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerImagesView.axaml) | DataGrid；入口：RefreshCommand、PullImage_Click、DeleteImageCommand | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 结构初查完成，待流程深审与运行验收 |
+| UI-022 [DockerImagesView](../../Applications/RelaxKonOS.App.Docker/Views/DockerImagesView.axaml) | 刷新、资源操作、空状态 | 按 ID、仓库和标签恢复选择，删除确认显示完整引用和 ID | 已验证三语 320/720 工具栏、刷新与失败锁定、目标消失。原生长列和远程操作待验收。 |
 | UI-023 [DockerLoginRequiredView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerLoginRequiredView.axaml) | 展示/容器，随父入口联审 | 认证入口、能力/权限区别；重登录返回原任务 | 结构初查完成，待流程深审与运行验收 |
 | UI-024 [DockerManagerWorkspace](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerManagerWorkspace.axaml) | ScrollViewer；ContentControl；入口：OpenInstallationCommand、NavigationButton_Click | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
 | UI-025 [创建网络](../../Applications/RelaxKonOS.App.Docker/Views/DockerResourceDialogView.axaml) | 输入、提交、取消 | 仅修改驱动也保护草稿，重试保留驱动 | 已验中英日 320 × 220 窗口按钮边界、空输入、重复提交、忙碌关闭、拒绝与重试。远程执行待验收。 |
-| UI-026 [DockerNetworksView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerNetworksView.axaml) | DataGrid；入口：RefreshCommand、CreateNetwork_Click、LoadNetworkDetailsCommand | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 结构初查完成，待流程深审与运行验收 |
+| UI-026 [DockerNetworksView](../../Applications/RelaxKonOS.App.Docker/Views/DockerNetworksView.axaml) | 刷新、资源操作、空状态 | 按 ID 恢复选择，Enter 打开网络详情 | 已验证三语 320/720 工具栏、刷新与失败锁定、目标消失。原生长列和远程操作待验收。 |
 | UI-027 [DockerOperationActivityView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerOperationActivityView.axaml) | TextBox；入口：CloseOperationActivityCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 结构初查完成，待流程深审与运行验收 |
 | UI-028 [DockerOverviewView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerOverviewView.axaml) | 入口：StartEngineCommand、StopEngineCommand、RestartEngineCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
 | UI-029 [DockerProxyView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerProxyView.axaml) | TextBox；入口：SaveCommand、ClearCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
@@ -572,7 +572,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-033 [DockerStacksView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerStacksView.axaml) | DataGrid；ScrollViewer；入口：RefreshCommand、DeployStack_Click、StartStackCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
 | UI-034 [DockerUnavailableDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerUnavailableDialogView.axaml) | 入口：Refresh_Click、Confirm_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-035 [创建卷](../../Applications/RelaxKonOS.App.Docker/Views/DockerResourceDialogView.axaml) | 输入、提交、取消 | 单一可用驱动只读显示 | 已验中英日 320 × 220 窗口按钮边界、空输入、重复提交、忙碌关闭、拒绝与重试。远程执行待验收。 |
-| UI-036 [DockerVolumesView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerVolumesView.axaml) | DataGrid；入口：RefreshCommand、CreateVolume_Click、LoadVolumeDetailsCommand | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 结构初查完成，待流程深审与运行验收 |
+| UI-036 [DockerVolumesView](../../Applications/RelaxKonOS.App.Docker/Views/DockerVolumesView.axaml) | 刷新、资源操作、空状态 | 按名称恢复选择，Enter 打开卷详情 | 已验证三语 320/720 工具栏、刷新与失败锁定、目标消失。原生长列和远程操作待验收。 |
 | UI-037 [DockerWindowsSetupGuideDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerWindowsSetupGuideDialogView.axaml) | ScrollViewer；入口：Refresh_Click、Confirm_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 
 ### Explorer
