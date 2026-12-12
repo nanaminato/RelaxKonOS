@@ -718,11 +718,21 @@ public sealed class ExternalAppContextFactory
         public async Task<HostAdministratorCredentials?> RequestAsync(IExternalAppWindowHandle owner, string? errorMessage)
         {
             if (owner is not ExternalAppWindowHandle || !HasAccess()) return null;
-            var credentials = await windows.ShowSystemDialogAsync<HostAdministratorCredentials?>(
+            ModalDialog<HostAdministratorCredentials?>? prompt = null;
+            var result = windows.ShowSystemDialogAsync<HostAdministratorCredentials?>(
                 LocalizedText.Get("file_services.host_password"),
-                dialog => new RelaxKonOS.Client.Apps.FileServices.Views.HostAdministratorCredentialsDialogView(dialog,
-                    LocalizedText.Get("file_services.host_password_message"), errorMessage, memory.Administrator ?? string.Empty),
-                new Size(460, 250));
+                dialog =>
+                {
+                    prompt = dialog;
+                    return new RelaxKonOS.Client.Apps.FileServices.Views.HostAdministratorCredentialsDialogView(dialog,
+                        LocalizedText.Get("file_services.host_password_message"), errorMessage, memory.Administrator ?? string.Empty);
+                },
+                new Size(460, 320));
+            void Dismiss() => Avalonia.Threading.Dispatcher.UIThread.Post(() => prompt?.Cancel());
+            using var closed = owner.Closed.Register(Dismiss);
+            using var changed = connection.ObserveInvalidation(Dismiss);
+            if (!HasAccess()) Dismiss();
+            var credentials = await result;
             return HasAccess() ? credentials : null;
 
             bool HasAccess() => owner.Window.Info.OwnerAppId == appId && windows.Windows.Contains(owner.Window)

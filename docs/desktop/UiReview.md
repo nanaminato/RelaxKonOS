@@ -600,7 +600,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-050 [FileServicesSharesView](../../Applications/RelaxKonOS.App.FileServices/Views/FileServicesSharesView.axaml) | DataGrid；入口：NewShareCommand、EditShareCommand、DeleteShareCommand | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 三语 320 × 400 已验空列表、非托管共享操作禁用，读取失败保留已有选择，未安装时显示不可用。 |
 | UI-051 [FileServicesUsersView](../../Applications/RelaxKonOS.App.FileServices/Views/FileServicesUsersView.axaml) | DataGrid；入口：ToggleUserCommand、SetSambaPasswordCommand | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 三语 320 × 400 已验空列表、不可用账户提示与命令禁用。失去 Samba 能力返回概览。 |
 | UI-052 [FileServicesWorkspace](../../Applications/RelaxKonOS.App.FileServices/Views/FileServicesWorkspace.axaml) | ContentControl；入口：RefreshCommand、Navigation_Click | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 已验三语紧凑菜单、隐藏不支持的用户页、重复选择保留页面及 320/900 宽度切换。 |
-| UI-053 [HostAdministratorCredentialsDialogView](../../Client/RelaxKonOS.Client/Apps/FileServices/Views/HostAdministratorCredentialsDialogView.axaml) | TextBox；入口：Cancel_Click、Confirm_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-053 [HostAdministratorCredentialsDialogView](../../Client/RelaxKonOS.Client/Apps/FileServices/Views/HostAdministratorCredentialsDialogView.axaml) | 管理员账户、密码、确认与取消 | 显式账户必填，密码保留空格。失去文件服务请求窗口或连接时关闭提示。 | 三语 320 × 190 长提示、预填与清空、Enter 焦点及提交、只读权限、关闭与切换服务器取消已验。真实主机认证待验。 |
 
 ### Git
 

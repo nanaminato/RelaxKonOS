@@ -12,6 +12,7 @@ using RelaxKonOS.App.FileServices.Views;
 using RelaxKonOS.Client.Apps.Explorer;
 using RelaxKonOS.Client.Apps.Explorer.Dialogs;
 using RelaxKonOS.Client.Apps.FileServices;
+using RelaxKonOS.Client.Apps.FileServices.Views;
 using RelaxKonOS.Client.Services.Dialogs;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.AppPermissions;
@@ -167,8 +168,61 @@ internal static class FileShareDialogChecks
         finally { host.Close(); settings.Language = original; }
     }
 
+    private static void CheckAdministratorInput(ShellSettings settings)
+    {
+        var original = settings.Language;
+        var host = new Window { Width = 320, Height = 190 };
+        try
+        {
+            host.Show();
+            foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
+            foreach (var prefill in new[] { "", "fixture" })
+            {
+                settings.Language = culture;
+                var manager = new WindowManagerService();
+                manager.Attach(new Canvas { Width = 800, Height = 600 });
+                ModalDialog<HostAdministratorCredentials?>? handle = null;
+                manager.ShowShellDialogAsync<HostAdministratorCredentials?>("Administrator", dialog =>
+                {
+                    handle = dialog;
+                    return new TextBlock();
+                }, new RelaxKonOS.Core.Primitives.Size(460, 320));
+                var view = new HostAdministratorCredentialsDialogView(handle!, new string('W', 180),
+                    RelaxKonOS.Client.Localization.LocalizedText.Get("file_services.host_password_invalid"), prefill);
+                host.Content = view;
+                Dispatcher.UIThread.RunJobs();
+                var account = view.FindControl<TextBox>("AccountBox")!;
+                var password = view.FindControl<TextBox>("PasswordBox")!;
+                var confirm = view.FindControl<Button>("Confirm")!;
+                var cancel = view.FindControl<Button>("Cancel")!;
+                Check((prefill.Length == 0 ? account : password).IsFocused && !confirm.IsEnabled &&
+                      password.PasswordChar != default && cancel.TranslatePoint(default, view)!.Value.Y +
+                      cancel.Bounds.Height <= view.Bounds.Height + 1, "Administrator prompt focus, masking and fixed footer.");
+                void Enter()
+                {
+                    host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                }
+                password.Text = " fixture ";
+                account.Text = "  ";
+                password.Focus();
+                Enter();
+                Check(!confirm.IsEnabled && !handle!.Result.IsCompleted, "Clearing an account never restores a default silently.");
+                account.Text = " user ";
+                account.Focus();
+                Enter();
+                Check(password.IsFocused && confirm.IsEnabled && !handle!.Result.IsCompleted, "Account Enter advances to the password.");
+                Enter();
+                Check(handle!.Result.IsCompletedSuccessfully && handle.Result.Result is { Username: "user", Password: " fixture " }
+                      && string.IsNullOrEmpty(password.Text), "Trim only the account and clear the submitted password.");
+            }
+        }
+        finally { host.Close(); settings.Language = original; }
+    }
+
     public static void Run(ShellSettings settings)
     {
+        CheckAdministratorInput(settings);
         CheckConfirmations(settings);
         CheckLists(settings);
         CheckCapabilityAsync().GetAwaiter().GetResult();
@@ -350,7 +404,21 @@ internal static class FileShareDialogChecks
         var owner = context.Windows.ShowWindow("Fixture", new TextBlock());
         Check(await context.FileServicesAdministratorPrompt!.RequestAsync(owner, null) is null && windows.Windows.Count == 1,
             "Read-only access cannot open the system administrator prompt.");
+        permissions.Granted.Add(AppPermissions.ServerFileServicesManage);
+        var pending = context.FileServicesAdministratorPrompt.RequestAsync(owner, null);
+        Check(windows.Windows.Count == 2 && !pending.IsCompleted, "Granted requests open the system prompt.");
+        session.ServiceId = "http://replacement.invalid";
+        session.NotifyStateChanged();
+        PumpUntil(() => pending.IsCompleted && windows.Windows.Count == 1);
+        Check(pending.Result is null, "A server change dismisses the prior administrator prompt.");
         windows.ForceClose(owner.Window);
+        context = factory.Create(entry.Manifest);
+        owner = context.Windows.ShowWindow("Fixture", new TextBlock());
+        pending = context.FileServicesAdministratorPrompt!.RequestAsync(owner, null);
+        Check(windows.Windows.Count == 2 && !pending.IsCompleted, "A new workspace can request its own prompt.");
+        windows.ForceClose(owner.Window);
+        PumpUntil(() => pending.IsCompleted && windows.Windows.Count == 0);
+        Check(pending.Result is null, "Closing the requesting workspace dismisses its administrator prompt.");
 
         static async Task RejectAsync<T>(Func<Task> operation) where T : Exception
         {

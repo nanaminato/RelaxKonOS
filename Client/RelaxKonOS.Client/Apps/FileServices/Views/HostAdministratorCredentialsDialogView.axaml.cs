@@ -1,7 +1,7 @@
 using RelaxKonOS.AppSDK;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using RelaxKonOS.Client.Localization;
+using Avalonia.Input;
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.Client.Apps.FileServices.Views;
@@ -9,23 +9,38 @@ namespace RelaxKonOS.Client.Apps.FileServices.Views;
 internal partial class HostAdministratorCredentialsDialogView : UserControl
 {
     private readonly ModalDialog<HostAdministratorCredentials?> _dialog;
-    private readonly string _defaultAdministrator;
 
     public HostAdministratorCredentialsDialogView(ModalDialog<HostAdministratorCredentials?> dialog, string? message,
         string? errorMessage, string defaultAdministrator)
     {
         _dialog = dialog;
-        _defaultAdministrator = defaultAdministrator;
         InitializeComponent();
         MessageText.Text = message;
         MessageText.IsVisible = !string.IsNullOrEmpty(message);
         ErrorText.Text = errorMessage;
         ErrorText.IsVisible = !string.IsNullOrEmpty(errorMessage);
         AccountBox.Text = defaultAdministrator;
-        AttachedToVisualTree += (_, _) => { if (!string.IsNullOrEmpty(defaultAdministrator)) PasswordBox.Focus(); };
-        AccountBox.PlaceholderText = LocalizedText.Get("file_services.host_account");
-        PasswordBox.PlaceholderText = LocalizedText.Get("settings.host_time.password");
+        AccountBox.TextChanging += (_, _) => UpdateAction();
+        PasswordBox.TextChanging += (_, _) => UpdateAction();
+        UpdateAction();
+        Loaded += (_, _) => (string.IsNullOrWhiteSpace(AccountBox.Text) ? AccountBox : PasswordBox).Focus();
+        DetachedFromVisualTree += (_, _) => PasswordBox.Text = null;
+        AccountBox.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            if (!string.IsNullOrWhiteSpace(AccountBox.Text)) PasswordBox.Focus();
+        };
+        PasswordBox.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            Submit();
+        };
     }
+
+    private void UpdateAction() => Confirm.IsEnabled = !string.IsNullOrWhiteSpace(AccountBox.Text)
+        && !string.IsNullOrEmpty(PasswordBox.Text);
 
     private void Cancel_Click(object? sender, RoutedEventArgs e)
     {
@@ -33,11 +48,13 @@ internal partial class HostAdministratorCredentialsDialogView : UserControl
         _dialog.Cancel();
     }
 
-    private void Confirm_Click(object? sender, RoutedEventArgs e)
+    private void Confirm_Click(object? sender, RoutedEventArgs e) => Submit();
+
+    private void Submit()
     {
-        var password = PasswordBox.Text ?? string.Empty;
-        PasswordBox.Text = null;
         var account = AccountBox.Text?.Trim();
-        _dialog.Close(new HostAdministratorCredentials(string.IsNullOrWhiteSpace(account) ? _defaultAdministrator : account, password));
+        if (string.IsNullOrEmpty(account) || PasswordBox.Text is not { Length: > 0 } password) return;
+        PasswordBox.Text = null;
+        _dialog.Close(new HostAdministratorCredentials(account, password));
     }
 }
