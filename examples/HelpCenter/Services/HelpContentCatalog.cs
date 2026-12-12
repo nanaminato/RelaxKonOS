@@ -37,7 +37,8 @@ public sealed class HelpContentCatalog
         var neutral = requested?.Split('-', 2)[0];
         if (!string.IsNullOrWhiteSpace(neutral))
         {
-            var neutralMatch = _languages.Values.FirstOrDefault(content => content.Code.Equals(neutral, StringComparison.OrdinalIgnoreCase));
+            var neutralMatch = _languages.Values.FirstOrDefault(content =>
+                content.Code.Split('-', 2)[0].Equals(neutral, StringComparison.OrdinalIgnoreCase));
             if (neutralMatch is not null) return neutralMatch;
         }
         return _languages["en"];

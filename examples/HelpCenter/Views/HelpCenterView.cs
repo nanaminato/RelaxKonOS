@@ -53,23 +53,40 @@ public sealed class HelpCenterView : UserControl
                 _viewModel.Open(document);
         };
 
-        var left = new DockPanel { Width = 278, Margin = new Thickness(18), LastChildFill = true };
+        var left = new DockPanel { Margin = new Thickness(16), LastChildFill = true };
         DockPanel.SetDock(languagePicker, Dock.Top);
         left.Children.Add(languagePicker);
         left.Children.Add(_tree);
 
         _document = new MarkdownDocumentView { Margin = new Thickness(30, 24) };
-        _status = new TextBlock { Foreground = ThemeResources.Brush("DangerBrush"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(30, 0, 30, 16) };
+        _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24, 0, 24, 16) };
+        ThemeResources.Bind(_status, TextBlock.ForegroundProperty, "DangerBrush");
+        void UpdateStatus()
+        {
+            _status.Text = viewModel.Status;
+            _status.IsVisible = !string.IsNullOrWhiteSpace(viewModel.Status);
+        }
+        UpdateStatus();
         var right = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(_status, Dock.Bottom);
         right.Children.Add(_status);
-        right.Children.Add(new ScrollViewer { Content = _document, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        var reader = new ScrollViewer { Content = _document, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        right.Children.Add(reader);
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("315,*") };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("280,*"), RowDefinitions = new RowDefinitions("*") };
         grid.Children.Add(left);
         Grid.SetColumn(right, 1);
         grid.Children.Add(right);
         Content = grid;
+        SizeChanged += (_, e) =>
+        {
+            var narrow = e.NewSize.Width < 640;
+            if (narrow == (grid.RowDefinitions.Count == 2)) return;
+            grid.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "280,*");
+            grid.RowDefinitions = new RowDefinitions(narrow ? "2*,3*" : "*");
+            Grid.SetColumn(right, narrow ? 0 : 1);
+            Grid.SetRow(right, narrow ? 1 : 0);
+        };
 
         viewModel.PropertyChanged += (_, change) =>
         {
@@ -79,9 +96,12 @@ public sealed class HelpCenterView : UserControl
                 languagePicker.SelectedItem = viewModel.SelectedLanguage;
             }
             if (change.PropertyName == nameof(HelpCenterViewModel.CurrentDocument))
+            {
                 _document.SetDocument(viewModel.CurrentDocument);
+                reader.ScrollToHome();
+            }
             if (change.PropertyName == nameof(HelpCenterViewModel.Status))
-                _status.Text = viewModel.Status;
+                UpdateStatus();
         };
         _document.SetDocument(viewModel.CurrentDocument);
     }
