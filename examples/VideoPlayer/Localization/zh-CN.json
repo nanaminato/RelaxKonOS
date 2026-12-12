@@ -3,7 +3,6 @@
   "strings": {
     "app.name": "视频播放器",
     "home.hint": "在文件资源管理器中打开受支持的视频文件，然后选择“打开方式 > 视频播放器”。",
-    "command.play_pause": "播放 / 暂停",
     "command.stop": "停止",
     "status.preparing": "正在准备视频…",
     "status.creating_lease": "正在创建受保护的播放连接…",
@@ -14,6 +13,8 @@
     "status.playing": "正在播放",
     "status.paused": "已暂停",
     "status.stopped": "已停止",
-    "status.failed": "无法播放视频：{0}"
+    "status.failed": "无法播放此视频。",
+    "command.play": "播放",
+    "command.pause": "暂停"
   }
 }

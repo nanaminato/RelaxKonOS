@@ -1,3 +1,4 @@
+using LibVLCSharp.Shared;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.AppSDK;
@@ -14,12 +15,14 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     private readonly VideoPlayerLocalizer _localizer;
     private PlaybackStatus _playbackStatus = PlaybackStatus.Preparing;
     private string? _statusDetail;
+    private bool _disposed;
 
     public VideoPlayerViewModel(IExternalMediaService media, string path, LibVlcPlaybackService playback, VideoPlayerLocalizer localizer)
     {
         _media = media;
         _path = path;
         _playback = playback;
+        _playback.StateChanged += OnPlaybackChanged;
         _localizer = localizer;
         FileName = Path.GetFileName(path);
         _localizer.LanguageChanged += OnLanguageChanged;
@@ -38,6 +41,11 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         {
             SetStatus(PlaybackStatus.CreatingLease);
             var result = await _media.OpenPlaybackAsync(_path, cancellationToken);
+            if (_disposed || cancellationToken.IsCancellationRequested)
+            {
+                if (result.Lease is not null) await result.Lease.DisposeAsync();
+                return;
+            }
             if (result.Status == AppCapabilityResult.PermissionDenied)
             {
                 SetStatus(PlaybackStatus.PermissionDenied);
@@ -51,31 +59,44 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
 
             SetStatus(PlaybackStatus.Starting);
             _playback.Start(result.Lease.PlaybackUri, result.Lease);
-            CanControlPlayback = true;
-            SetStatus(PlaybackStatus.Playing);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        catch (Exception exception)
+        catch (Exception)
         {
-            SetStatus(PlaybackStatus.Failed, exception.Message);
+            SetStatus(PlaybackStatus.Failed);
         }
     }
 
     [RelayCommand(CanExecute = nameof(CanControlPlayback))]
-    private void TogglePlayPause()
+    private void TogglePlayPause() => _playback.TogglePlayPause();
+
+    private bool CanStop => CanControlPlayback && _playbackStatus != PlaybackStatus.Stopped;
+
+    [RelayCommand(CanExecute = nameof(CanStop))]
+    private void Stop() => _playback.Stop();
+
+    private void OnPlaybackChanged(VLCState state)
     {
-        _playback.TogglePlayPause();
-        SetStatus(_playback.IsPlaying ? PlaybackStatus.Playing : PlaybackStatus.Paused);
+        if (_playbackStatus == PlaybackStatus.Failed) return;
+        switch (state)
+        {
+            case VLCState.Playing: SetStatus(PlaybackStatus.Playing); break;
+            case VLCState.Paused: SetStatus(PlaybackStatus.Paused); break;
+            case VLCState.Stopped:
+            case VLCState.Ended: SetStatus(PlaybackStatus.Stopped); break;
+            case VLCState.Error: SetStatus(PlaybackStatus.Failed); break;
+        }
+        CanControlPlayback = _playbackStatus != PlaybackStatus.Failed;
+        StopCommand.NotifyCanExecuteChanged();
     }
 
-    [RelayCommand(CanExecute = nameof(CanControlPlayback))]
-    private void Stop()
+    public void Dispose()
     {
-        _playback.Stop();
-        SetStatus(PlaybackStatus.Stopped);
+        _disposed = true;
+        CanControlPlayback = false;
+        _playback.StateChanged -= OnPlaybackChanged;
+        _localizer.LanguageChanged -= OnLanguageChanged;
     }
-
-    public void Dispose() => _localizer.LanguageChanged -= OnLanguageChanged;
 
     partial void OnCanControlPlaybackChanged(bool value)
     {
@@ -94,7 +115,9 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
 
     private void RefreshLocalizedText()
     {
-        PlayPauseText = _localizer.Get("command.play_pause", "Play / Pause");
+        PlayPauseText = _playbackStatus == PlaybackStatus.Playing
+            ? _localizer.Get("command.pause", "Pause")
+            : _localizer.Get("command.play", "Play");
         StopText = _localizer.Get("command.stop", "Stop");
         StatusText = _playbackStatus switch
         {
@@ -107,7 +130,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             PlaybackStatus.Playing => _localizer.Get("status.playing", "Playing"),
             PlaybackStatus.Paused => _localizer.Get("status.paused", "Paused"),
             PlaybackStatus.Stopped => _localizer.Get("status.stopped", "Stopped"),
-            PlaybackStatus.Failed => _localizer.Format("status.failed", "Unable to play video: {0}", _statusDetail ?? string.Empty),
+            PlaybackStatus.Failed => _localizer.Get("status.failed", "Unable to play this video."),
             _ => string.Empty,
         };
     }

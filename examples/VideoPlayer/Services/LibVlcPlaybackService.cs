@@ -15,7 +15,9 @@ public sealed class LibVlcPlaybackService : IAsyncDisposable
     private MediaPlayer? _player;
     private IExternalMediaLease? _lease;
 
-    public bool IsPlaying => _player?.IsPlaying == true;
+    public event Action<VLCState>? StateChanged;
+    private void Publish(VLCState state) =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => StateChanged?.Invoke(state));
 
     public void Attach(VideoView videoView) => _videoView = videoView;
 
@@ -24,20 +26,29 @@ public sealed class LibVlcPlaybackService : IAsyncDisposable
         if (_videoView is null)
             throw new InvalidOperationException("A video surface must be attached before playback starts.");
 
+        _lease = lease;
         InitializeCore();
         _libVlc = new LibVLC("--no-video-title-show");
         _player = new MediaPlayer(_libVlc) { EnableHardwareDecoding = true };
+        _player.Playing += (_, _) => Publish(VLCState.Playing);
+        _player.Paused += (_, _) => Publish(VLCState.Paused);
+        _player.Stopped += (_, _) => Publish(VLCState.Stopped);
+        _player.EndReached += (_, _) => Publish(VLCState.Ended);
+        _player.EncounteredError += (_, _) => Publish(VLCState.Error);
         _videoView.MediaPlayer = _player;
-        _lease = lease;
         _media = new Media(_libVlc, playbackUri);
-        _player.Play(_media);
+        if (!_player.Play(_media)) Publish(VLCState.Error);
     }
 
     public void TogglePlayPause()
     {
         if (_player is null) return;
         if (_player.IsPlaying) _player.Pause();
-        else _player.Play();
+        else
+        {
+            if (_player.State == VLCState.Ended) _player.Stop();
+            if (!_player.Play()) Publish(VLCState.Error);
+        }
     }
 
     public void Stop() => _player?.Stop();

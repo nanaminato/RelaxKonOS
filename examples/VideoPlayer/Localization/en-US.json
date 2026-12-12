@@ -3,7 +3,6 @@
   "strings": {
     "app.name": "Video Player",
     "home.hint": "Open a supported video in File Explorer, then choose Open with > Video Player.",
-    "command.play_pause": "Play / Pause",
     "command.stop": "Stop",
     "status.preparing": "Preparing video…",
     "status.creating_lease": "Creating a protected playback connection…",
@@ -14,6 +13,8 @@
     "status.playing": "Playing",
     "status.paused": "Paused",
     "status.stopped": "Stopped",
-    "status.failed": "Unable to play video: {0}"
+    "status.failed": "Unable to play this video.",
+    "command.play": "Play",
+    "command.pause": "Pause"
   }
 }
