@@ -23,6 +23,7 @@ public sealed partial class GitClientViewModel
         Status = null; Branches.Clear(); Remotes.Clear(); SelectedRemote = null;
         SelectedCommit = null; Commits.Clear(); CommitChangedFiles.Clear();
         StagedFiles.Clear(); UnstagedFiles.Clear(); UntrackedFiles.Clear(); ConflictFiles.Clear();
+        SelectedConflictPath = null;
         HasConflicts = false; ConflictOperation = null; ConflictPaths.Clear();
         RebuildChangesList();
         Interlocked.Increment(ref _logFilterRequestVersion);

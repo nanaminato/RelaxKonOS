@@ -186,7 +186,7 @@
         "git.conflicts.save": "保存结果并标记已解决",
         "git.conflicts.reload": "重新载入文件",
         "git.conflicts.discard": "放弃当前未保存的编辑并重新载入？",
-        "git.conflicts.confirm_replace": "这将替换或删除整个文件并暂存，放弃当前编辑。确认继续？",
+        "git.conflicts.confirm_replace": "替换或删除“{0}”并暂存？未保存的编辑将丢失。",
         "git.conflicts.confirm_abort": "中止当前 Git 操作？Git 将尝试恢复操作前的状态，已完成的冲突解决会被丢弃。",
         "git.conflicts.failed": "冲突操作失败",
         "git.dialog.conflicts.title": "解决冲突",

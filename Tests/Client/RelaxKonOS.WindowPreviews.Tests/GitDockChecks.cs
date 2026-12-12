@@ -100,6 +100,81 @@ internal static class GitDockChecks
         finally { host.Close(); settings.Language = original; }
     }
 
+    private static async Task CheckConflictsAsync()
+    {
+        var api = DispatchProxy.Create<IServerGit, DockGitClient>();
+        var fake = (DockGitClient)(object)api;
+        var first = new GitRepositoryDto("one", "First", "/one");
+        var second = new GitRepositoryDto("two", "Second", "/two");
+        var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = first };
+        fake.ConflictState = new("merge", ["a", "b"]);
+        var pending = new TaskCompletionSource<GitConflictFileDto>();
+        fake.ReadConflict = path => pending.Task;
+        var refresh = vm.RefreshCommand.ExecuteAsync(null);
+        Check(vm.ReadingConflict && fake.ConflictReads == 1, "Selecting the first conflict starts exactly one read.");
+        GitConflictFileDto File(string name) => new(name, "revision", "base", "mine", "other",
+            "<<<<<<< HEAD\nmine\n=======\nother\n>>>>>>> feature\n", true);
+        fake.ReadConflict = path => Task.FromResult(File(path));
+        vm.SelectedConflictPath = "b";
+        pending.SetResult(File("a"));
+        await refresh;
+        Check(vm.ConflictDetail?.Path == "b" && vm.HasConflictMarkers && !vm.SaveConflictCommand.CanExecute(null),
+            "A late read cannot replace the active conflict or enable staging unresolved markers.");
+        vm.ApplyConflictBlockCommand.Execute("both");
+        Check(vm.ConflictResult == "mine\nother\n" && vm.SaveConflictCommand.CanExecute(null),
+            "Applying both sides removes the marker block and enables staging.");
+        vm.ConflictResult = "draft b";
+        vm.SelectedConflictPath = "a";
+        vm.ConflictResult = "draft a";
+        vm.SelectedConflictPath = "b";
+        Check(vm.ConflictResult == "draft b", "Switching files restores independent conflict drafts.");
+        vm.ShowConfirmAsync = _ => Task.FromResult(true);
+        fake.ReadConflict = _ => Task.FromException<GitConflictFileDto>(new IOException("offline"));
+        await vm.ReloadConflictCommand.ExecuteAsync(null);
+        Check(vm.ConflictResult == "draft b" && vm.ConflictError == "offline" && vm.ReloadConflictCommand.CanExecute(null),
+            "Failed reload leaves the draft intact and supports retry.");
+        fake.ReadConflict = path => Task.FromResult(File(path));
+        await vm.ReloadConflictCommand.ExecuteAsync(null);
+        Check(vm.ConflictError.Length == 0 && vm.HasConflictMarkers, "A successful retry replaces only the confirmed draft.");
+        vm.SelectedConflictPath = "a";
+        var confirm = new TaskCompletionSource<bool>();
+        vm.ShowConfirmAsync = message =>
+        {
+            Check(message.Contains("a", StringComparison.Ordinal), "Whole-file decisions identify their target.");
+            return confirm.Task;
+        };
+        var decision = vm.ResolveConflictCommand.ExecuteAsync("delete");
+        await vm.SaveConflictCommand.ExecuteAsync(null);
+        Check(vm.ConflictBusy && fake.Resolutions.Count == 0, "Pending confirmation locks other conflict actions.");
+        vm.SelectedRepository = second;
+        confirm.SetResult(true);
+        await decision;
+        Check(vm.ConflictDetail is null && vm.ConflictResult == "" && fake.Resolutions.Count == 0,
+            "Changing repository clears the editor and invalidates the pending decision.");
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Check(vm.HasConflictMarkers, "Same-named conflicts in different repositories do not share edits.");
+        vm.ConflictResult = "draft in second repository";
+        vm.SelectedRepository = first;
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Check(vm.ConflictResult == "draft a", "Returning to the original repository restores its own draft.");
+        await vm.ContinueConflictCommand.ExecuteAsync(null);
+        Check(fake.OperationWrites == 0, "Direct continue cannot bypass unresolved files.");
+        await vm.SaveConflictCommand.ExecuteAsync(null);
+        Check(fake.Resolutions.Single() is { Path: "a", Revision: "revision", Content: "draft a", Choice: "edited" } &&
+            vm.ConflictResult == "draft a", "A failed stage preserves text and submits the original revision.");
+        fake.ConflictState = new("merge", []);
+        fake.ResolveSuccess = true;
+        await vm.SaveConflictCommand.ExecuteAsync(null);
+        Check(vm.CanContinueConflict && vm.ConflictDetail is null, "Resolving the last file enables Continue.");
+        fake.ConflictState = new(null, []);
+        await vm.ContinueConflictCommand.ExecuteAsync(null);
+        Check(fake.OperationWrites == 1 && !vm.ShowConflictPage, "A successful continue finishes the active operation.");
+        vm.SelectedRepository = second;
+        fake.ConflictState = new("merge", ["a"]);
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Check(vm.ConflictResult == "draft in second repository", "Completing another operation does not clear unrelated drafts.");
+    }
+
     private static async Task CheckBranchTargetsAsync()
     {
         var api = DispatchProxy.Create<IServerGit, DockGitClient>();
@@ -157,6 +232,7 @@ internal static class GitDockChecks
     {
         var api = DispatchProxy.Create<IServerGit, DockGitClient>();
         var remote = (DockGitClient)(object)api;
+        await CheckConflictsAsync();
         await CheckBranchDialogsAsync(settings);
         await CheckBranchTargetsAsync();
         var files = DispatchProxy.Create<IExplorerClient, ProjectFiles>();
@@ -451,6 +527,12 @@ public class DockGitClient : DispatchProxy
     private static string ExtraSha(int index) => (index + 100).ToString("x40");
     public static readonly GitCommitDto[] Commits = InitialCommits.Concat(Enumerable.Range(0, 20).Select(index => new GitCommitDto(ExtraSha(index), ExtraSha(index)[..7], index % 3 == 0 ? "nanami" : "nanaminato", "dev@example.invalid", $"2026-10-{23 - index / 8:00}T{23 - index % 8:00}:15:00+09:00", new[] { "Refine the project file tree and context actions", "Add localization for editor commands", "Keep unsaved document buffers during checkout", "Render Git history with parent connections", "Update workspace documentation" }[index % 5]))).ToArray();
     public TaskCompletionSource<IReadOnlyList<GitCommitDto>>? PendingLog;
+    public GitConflictStateDto ConflictState = new(null, []);
+    public Func<string, Task<GitConflictFileDto>>? ReadConflict;
+    public int ConflictReads;
+    public int OperationWrites;
+    public bool ResolveSuccess;
+    public List<GitResolveRequest> Resolutions { get; } = [];
     public int BranchWrites;
     public TaskCompletionSource<GitOperationResult>? PendingCheckout;
     public TaskCompletionSource<IReadOnlyList<GitConsoleEntryDto>>? PendingConsole;
@@ -464,7 +546,16 @@ public class DockGitClient : DispatchProxy
             case nameof(IServerGit.GetGraphAsync): return Task.FromResult<IReadOnlyList<GitGraphCommitDto>>(new GitGraphCommitDto[] { new(A, [B, C], true), new(B, [D], false), new(C, [D], false), new(D, [ExtraSha(0)], false) }.Concat(Enumerable.Range(0, 20).Select(index => new GitGraphCommitDto(ExtraSha(index), index == 19 ? [] : [ExtraSha(index + 1)], false))).ToArray());
             case nameof(IServerGit.ListTagsAsync): return Task.FromResult<IReadOnlyList<GitTagDto>>([new("v1.0", D)]);
             case nameof(IServerGit.ListRemotesAsync): return Task.FromResult<IReadOnlyList<GitRemoteDto>>([]);
-            case nameof(IServerGit.GetConflictStateAsync): return Task.FromResult(new GitConflictStateDto(null, []));
+            case nameof(IServerGit.GetConflictStateAsync): return Task.FromResult(ConflictState);
+            case nameof(IServerGit.GetConflictAsync):
+                ConflictReads++;
+                return ReadConflict!((string)args![1]!);
+            case nameof(IServerGit.ResolveConflictsAsync):
+                Resolutions.Add((GitResolveRequest)args![1]!);
+                return Task.FromResult(new GitOperationResult(ResolveSuccess));
+            case nameof(IServerGit.ConflictOperationAsync):
+                OperationWrites++;
+                return Task.FromResult(new GitOperationResult(true));
             case nameof(IServerGit.GetConsoleAsync): return PendingConsole?.Task ?? Task.FromResult<IReadOnlyList<GitConsoleEntryDto>>(ConsoleEntries.Where(entry => entry.Sequence > (long)args![1]!).ToArray());
             case nameof(IServerGit.GetLogAsync):
                 var query = args![3] as GitLogQuery;

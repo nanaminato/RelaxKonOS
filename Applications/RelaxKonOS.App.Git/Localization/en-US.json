@@ -186,7 +186,7 @@
         "git.conflicts.save": "Save and mark resolved",
         "git.conflicts.reload": "Reload file",
         "git.conflicts.discard": "Discard unsaved edits and reload?",
-        "git.conflicts.confirm_replace": "Replace or delete the entire file and stage it, discarding editor changes?",
+        "git.conflicts.confirm_replace": "Replace or delete “{0}” and stage the change? Unsaved edits will be lost.",
         "git.conflicts.confirm_abort": "Abort the Git operation? Git will attempt to restore the previous state and discard conflict resolutions.",
         "git.conflicts.failed": "Conflict operation failed",
         "git.dialog.conflicts.title": "Resolve Conflicts",

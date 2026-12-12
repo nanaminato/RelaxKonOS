@@ -377,7 +377,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
                 foreach (var f in Status.Unstaged) UnstagedFiles.Add(f);
                 foreach (var f in Status.Untracked) UntrackedFiles.Add(f);
                 foreach (var f in Status.Conflicts) ConflictFiles.Add(f);
-                HasConflicts = ConflictFiles.Count > 0;
+                if (ConflictFiles.Count > 0) HasConflicts = true;
                 Log($"文件变更计数: Staged={StagedFiles.Count} Unstaged={UnstagedFiles.Count} " +
                     $"Untracked={UntrackedFiles.Count} Conflicts={ConflictFiles.Count}");
             }
@@ -422,7 +422,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
                 foreach (var f in Status.Unstaged) UnstagedFiles.Add(f);
                 foreach (var f in Status.Untracked) UntrackedFiles.Add(f);
                 foreach (var f in Status.Conflicts) ConflictFiles.Add(f);
-                HasConflicts = ConflictFiles.Count > 0;
+                if (ConflictFiles.Count > 0) HasConflicts = true;
             }
             await RefreshConflictStateAsync();
             RebuildChangesList();
