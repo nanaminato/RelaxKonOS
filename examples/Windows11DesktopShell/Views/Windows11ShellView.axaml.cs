@@ -36,6 +36,7 @@ public partial class Windows11ShellView : UserControl
         PinnedTiles.ItemTemplate = AppTiles.ItemTemplate;
         LauncherInteraction.Attach(LauncherSearch, StartHome, QuickActionsScroll, "start-tile");
         QuickPanel.AddHandler(KeyDownEvent, NavigateQuickSettings, RoutingStrategies.Tunnel);
+        LauncherInteraction.KeepFocusVisible(QuickPanel, QuickScroll);
         Windows11ShellViewModel? launcher = null;
         DataContextChanged += (_, _) =>
         {

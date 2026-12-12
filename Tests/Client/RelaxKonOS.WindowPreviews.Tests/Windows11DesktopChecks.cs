@@ -131,6 +131,18 @@ internal static class Windows11DesktopChecks
             openSettings.TranslatePoint(default, quickScroll) is { } lastPoint &&
             lastPoint.Y >= 0 && lastPoint.Y + openSettings.Bounds.Height <= quickScroll.Viewport.Height + 1,
             "End reveals the complete final quick setting in a short window.");
+        host.Height = 700;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(quickScroll.Offset.Y == 0 && openSettings.IsFocused, "Expanding quick settings preserves keyboard focus.");
+        host.Height = 210;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(openSettings.IsFocused && openSettings.TranslatePoint(default, quickScroll) is { } resizedPoint &&
+            resizedPoint.Y >= 0 && resizedPoint.Y + openSettings.Bounds.Height <= quickScroll.Viewport.Height + 1,
+            "Shrinking quick settings keeps the focused action fully visible.");
+        quickScroll.Offset = default;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(quickScroll.Offset.Y == 0, "A manual scroll can move away from the focused quick setting.");
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(personalization.IsFocused, "Up moves to the previous quick setting.");
         Move(Key.Home, PhysicalKey.Home);
