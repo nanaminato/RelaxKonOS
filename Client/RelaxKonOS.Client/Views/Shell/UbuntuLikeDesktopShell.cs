@@ -91,7 +91,6 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         var searchRow = LauncherSearch(search, panel, vm);
-        panel.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Escape"), Command = vm.CloseStartCommand });
         layout.Children.Add(searchRow);
         var apps = new ItemsControl
         {

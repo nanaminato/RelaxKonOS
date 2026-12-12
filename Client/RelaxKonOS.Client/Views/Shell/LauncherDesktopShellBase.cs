@@ -124,9 +124,24 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             Children = { search, clear },
         };
         search.Margin = default;
+        KeyboardNavigation.SetTabNavigation(launcher, KeyboardNavigationMode.Cycle);
+        Control? opener = null;
+        launcher.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
+            var target = opener;
+            vm.CloseStartCommand.Execute(null);
+            if (target is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+                && TopLevel.GetTopLevel(target) is { } host && host == TopLevel.GetTopLevel(launcher))
+                target.Focus(NavigationMethod.Tab);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         launcher.PropertyChanged += (_, change) =>
         {
-            if (change.Property != Visual.IsVisibleProperty || !launcher.IsVisible) return;
+            if (change.Property != Visual.IsVisibleProperty) return;
+            opener = launcher.IsVisible
+                ? TopLevel.GetTopLevel(launcher)?.FocusManager?.GetFocusedElement() as Control : null;
+            if (!launcher.IsVisible) return;
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 if (search.IsEffectivelyVisible) search.Focus();

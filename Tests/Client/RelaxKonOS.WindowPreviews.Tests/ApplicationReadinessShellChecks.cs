@@ -151,7 +151,12 @@ internal static class ApplicationReadinessShellChecks
                 vm.IsStartOpen = false;
                 host.Width = 560;
                 host.Height = 400;
-                vm.IsStartOpen = true;
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                var opener = shell.View.GetVisualDescendants().OfType<Button>()
+                    .Last(b => b.IsEffectivelyVisible && ReferenceEquals(b.Command, vm.ToggleStartCommand));
+                Check(opener.Focus(), kind + " launcher button is focusable.");
+                opener.Command!.Execute(null);
                 Dispatcher.UIThread.RunJobs();
                 host.UpdateLayout();
                 var search = shell.View.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsEffectivelyVisible);
@@ -164,6 +169,28 @@ internal static class ApplicationReadinessShellChecks
                 Check(point is { } position && position.X >= 0 && position.X + empty.Bounds.Width <= host.ClientSize.Width,
                     kind + " keeps localized empty results inside the narrow window.");
                 var clear = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ClearLauncherSearch");
+                var launcher = search.GetVisualAncestors().OfType<Control>().First(control =>
+                    KeyboardNavigation.GetTabNavigation(control) == KeyboardNavigationMode.Cycle);
+                void CheckCycle(Button[] targets)
+                {
+                    foreach (var reverse in new[] { false, true })
+                    {
+                        var modifiers = reverse ? RawInputModifiers.Shift : RawInputModifiers.None;
+                        var visited = false;
+                        for (var step = 0; step < targets.Length + 24; step++)
+                        {
+                            host.KeyPress(Key.Tab, modifiers, PhysicalKey.Tab, null);
+                            host.KeyRelease(Key.Tab, modifiers, PhysicalKey.Tab, null);
+                            Dispatcher.UIThread.RunJobs();
+                            if (!launcher.IsKeyboardFocusWithin)
+                                throw new Exception(kind + " Tab escaped to the desktop.");
+                            if (search.IsFocused) break;
+                            if (targets.Any(b => b.IsFocused)) visited = true;
+                        }
+                        Check(search.IsFocused && visited, kind + " Tab cycles through visible launcher actions.");
+                    }
+                }
+                CheckCycle([clear]);
                 var before = ((Avalonia.Media.ISolidColorBrush)empty.Foreground!).Color;
                 var alternate = language == "ja-JP" ? "en-US" : "ja-JP";
                 settings.Language = alternate;
@@ -244,9 +271,11 @@ internal static class ApplicationReadinessShellChecks
                 }
                 Move(Key.Up, PhysicalKey.ArrowUp);
                 Check(search.IsFocused, kind + " Up from the top row returns to search.");
-                Console.WriteLine($"PASS: narrow launcher {kind} {language} dark={dark}");
+                CheckCycle(results);
                 search.Text = "missing";
-                vm.IsStartOpen = false;
+                Move(Key.Escape, PhysicalKey.Escape);
+                Check(!vm.IsStartOpen && opener.IsFocused, kind + " Escape returns focus to the original launcher button.");
+                Console.WriteLine($"PASS: narrow launcher {kind} {language} dark={dark}");
                 Check(string.IsNullOrEmpty(vm.StartSearchQuery), kind + " clears the query on dismissal.");
                 if (kind == "ubuntu")
                 {

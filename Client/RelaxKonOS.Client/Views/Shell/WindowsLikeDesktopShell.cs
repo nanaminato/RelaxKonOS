@@ -88,7 +88,6 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             Margin = new Thickness(12, 12, 12, 0),
         };
         var searchRow = LauncherSearch(search, overlay, vm);
-        overlay.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Escape"), Command = vm.CloseStartCommand });
         Grid.SetColumn(searchRow, 1);
         layout.Children.Add(searchRow);
 
