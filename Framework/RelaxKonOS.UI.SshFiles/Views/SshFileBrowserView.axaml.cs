@@ -169,6 +169,8 @@ internal partial class SshFileBrowserView : UserControl
             _sessionClipboard.Changed -= ClipboardChanged;
             _sessionClipboard.Moved -= FilesMoved;
             _attachmentVersion++;
+            AddressBox.IsReadOnly = false;
+            SetAddressEditing(false);
             if (_readingDirectory || _showingCachedFiles)
             {
                 if (_readingDirectory) _busy = false;
@@ -365,7 +367,9 @@ internal partial class SshFileBrowserView : UserControl
         PickerEntryName.Text = IsPackagePicker && Selection() is [var picked] ? picked.Name : string.Empty;
         ConfirmPickerButton.IsEnabled = CanConfirmPackage();
         NavigationTree.IsEnabled = !_busy;
-        NavigationToolbar.IsEnabled = CommandToolbar.IsEnabled = !_busy;
+        // Keep the read-only address editor focused while resolving a typed path.
+        AddressDisplay.IsEnabled = InlineSearchHost.IsEnabled = CompactSearchButton.IsEnabled = !_busy;
+        CommandToolbar.IsEnabled = !_busy;
         OverflowProperties.IsEnabled = !_busy && selected.Length == 1;
         FolderTabs.IsEnabled = FolderPickerButton.IsEnabled = NewTabButton.IsEnabled = !_busy;
     }

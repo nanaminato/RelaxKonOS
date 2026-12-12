@@ -28,6 +28,7 @@ internal static class SshFileBrowserLayoutChecks
         CheckExternalSessionBinding();
         CheckLateResponses();
         CheckRefreshFailures();
+        CheckAddressHistory();
         for (var mode = 0; mode < 4; mode++) CheckRenameFocus(mode);
         var original = settings.ToPreferences();
         var labels = RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>();
@@ -454,6 +455,64 @@ internal static class SshFileBrowserLayoutChecks
             Pump();
             Check(!file.IsEditing && !editor.IsReadOnly && stub.DirectoryReads == reads,
                 "Late SSH success cannot refresh the replacement connection or leave an editor locked.");
+        }
+        finally { host.Close(); }
+    }
+
+    private static void CheckAddressHistory()
+    {
+        var session = DispatchProxy.Create<ISshFileSession, DeferredSession>();
+        var stub = (DeferredSession)session;
+        stub.Read.SetResult(("/demo", []));
+        var browser = CreateView(session);
+        var host = new Window { Content = browser, Width = 960, Height = 640 };
+        host.Show();
+        try
+        {
+            Pump();
+            var address = browser.FindControl<TextBox>("AddressBox")!;
+            var back = browser.FindControl<Button>("BackButton")!;
+            var forward = browser.FindControl<Button>("ForwardButton")!;
+            var tab = browser.ActiveTab;
+            void KeyPress(Control target, Key key, KeyModifiers modifiers = KeyModifiers.None)
+            {
+                target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
+                Pump();
+            }
+            KeyPress(browser, Key.L, KeyModifiers.Control);
+            address.Text = "/typo";
+            stub.Read = new();
+            KeyPress(address, Key.Enter);
+            Check(address.IsReadOnly && !back.IsEnabled, "SSH address must wait for the pending read.");
+            stub.Read.SetException(new IOException("missing"));
+            Pump();
+            Check(address.IsVisible && !address.IsReadOnly && address.SelectedText == "/typo" &&
+                tab.Path == "/demo" && !back.IsEnabled, "Failed SSH address should remain selected for correction.");
+            KeyPress(address, Key.Escape);
+            Check(!address.IsVisible && address.Text == "/demo" && !back.IsEnabled,
+                "Escape must discard the failed draft without adding history.");
+            KeyPress(browser, Key.L, KeyModifiers.Control);
+            address.Text = "/next";
+            stub.Read = new();
+            stub.Read.SetResult(("/next", []));
+            KeyPress(address, Key.Enter);
+            Check(!address.IsVisible && back.IsEnabled && !forward.IsEnabled && tab.Path == "/next",
+                "Corrected SSH address should commit once.");
+            stub.Read = new();
+            stub.Read.SetException(new IOException("offline"));
+            KeyPress(browser, Key.Left, KeyModifiers.Alt);
+            Check(tab.Path == "/next" && back.IsEnabled && !forward.IsEnabled && tab.HistoryIndex == 1,
+                "A failed SSH back action moved the history cursor.");
+            stub.Read = new();
+            stub.Read.SetResult(("/resolved", []));
+            KeyPress(browser, Key.Left, KeyModifiers.Alt);
+            Check(tab.Path == "/resolved" && tab.HistoryIndex == 0 && !back.IsEnabled && forward.IsEnabled,
+                "A resolved SSH path must advance the history cursor.");
+            stub.Read = new();
+            stub.Read.SetResult(("/next", []));
+            KeyPress(browser, Key.Right, KeyModifiers.Alt);
+            Check(tab.Path == "/next" && tab.HistoryIndex == 1 && back.IsEnabled && !forward.IsEnabled,
+                "SSH forward did not restore the next folder.");
         }
         finally { host.Close(); }
     }

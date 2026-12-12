@@ -28,9 +28,38 @@ internal partial class SshFileBrowserView
         if (e.Key == Key.Escape) { e.Handled = true; SetAddressEditing(false); _presentation.Focus(); return; }
         if (e.Key != Key.Enter) return;
         e.Handled = true;
-        var requestedPath = AddressBox.Text ?? ".";
-        SetAddressEditing(false);
-        await NavigateAsync(requestedPath);
+        if (_busy || AddressBox.IsReadOnly) return;
+        var requestedPath = AddressBox.Text;
+        if (string.IsNullOrEmpty(requestedPath))
+        {
+            SetAddressEditing(false);
+            _presentation.Focus();
+            return;
+        }
+
+        var attachment = _attachmentVersion;
+        var endpoint = _session.Connection;
+        AddressBox.IsReadOnly = true;
+        try
+        {
+            var opened = await NavigateAsync(requestedPath);
+            if (attachment != _attachmentVersion || !AddressBox.IsVisible ||
+                !ReferenceEquals(endpoint, _session.Connection)) return;
+            if (opened)
+            {
+                SetAddressEditing(false);
+                _presentation.Focus();
+            }
+            else
+            {
+                AddressBox.Text = requestedPath;
+                AddressBox.SelectAll();
+            }
+        }
+        finally
+        {
+            if (attachment == _attachmentVersion) AddressBox.IsReadOnly = false;
+        }
     }
 
     private void EditAddress_Click(object? sender, RoutedEventArgs e) => SetAddressEditing(true);
@@ -41,8 +70,8 @@ internal partial class SshFileBrowserView
     {
         AddressBox.IsVisible = editing;
         AddressDisplay.IsVisible = !editing;
-        if (!editing) return;
         AddressBox.Text = _path;
+        if (!editing) return;
         AddressBox.Focus();
         AddressBox.SelectAll();
     }
@@ -347,21 +376,18 @@ internal partial class SshFileBrowserView
         finally { node.IsLoading = false; }
     }
 
-    private async Task BackAsync()
-    {
-        if (_historyIndex <= 0) return;
-        var next = _historyIndex - 1;
-        await NavigateAsync(_history[next], false);
-        if (_path == _history[next]) _historyIndex = next;
-        UpdateControls();
-    }
+    private Task BackAsync() => MoveInHistoryAsync(_historyIndex - 1);
 
-    private async Task ForwardAsync()
+    private Task ForwardAsync() => MoveInHistoryAsync(_historyIndex + 1);
+
+    private async Task MoveInHistoryAsync(int next)
     {
-        if (_historyIndex >= _history.Count - 1) return;
-        var next = _historyIndex + 1;
-        await NavigateAsync(_history[next], false);
-        if (_path == _history[next]) _historyIndex = next;
+        if (_busy || next < 0 || next >= _history.Count) return;
+        var tab = _activeTab;
+        if (!await NavigateAsync(_history[next], false) || !ReferenceEquals(tab, _activeTab)) return;
+        _history[next] = _path;
+        _historyIndex = next;
+        CaptureActiveTab();
         UpdateControls();
     }
 
