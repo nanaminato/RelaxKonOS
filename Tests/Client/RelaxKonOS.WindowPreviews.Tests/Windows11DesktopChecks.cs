@@ -111,6 +111,24 @@ internal static class Windows11DesktopChecks
         Check(vm.FilteredApplications.Count == 0 && !vm.IsPinnedOpen, "unmatched search does not show unrelated pinned actions.");
         state.PublishDesktop(state.Desktop! with { Applications = [terminal] });
         Check(vm.FilteredApplications.Count == 0, "catalog refresh preserves the active search filter.");
+        var clear = view.FindControl<Button>("ClearLauncherSearch")!;
+        host.UpdateLayout();
+        var clearPoint = clear.TranslatePoint(new Point(clear.Bounds.Width / 2, clear.Bounds.Height / 2), host)!.Value;
+        host.MouseDown(clearPoint, MouseButton.Left); host.MouseUp(clearPoint, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Check(vm.IsStartOpen && vm.IsPinnedOpen && search.IsFocused && !clear.IsVisible,
+            "Clearing a search restores quick actions and keeps typing focus.");
+        var pinnedOverview = view.FindControl<Button>("StartTaskView")!;
+        host.UpdateLayout();
+        var overviewPoint = pinnedOverview.TranslatePoint(new Point(pinnedOverview.Bounds.Width / 2, pinnedOverview.Bounds.Height / 2), host)!.Value;
+        host.MouseDown(overviewPoint, MouseButton.Left); host.MouseUp(overviewPoint, MouseButton.Left);
+        Check(overviewCalls == 2 && !vm.IsStartOpen, "Start dismisses before opening Task View.");
+        vm.ToggleStartCommand.Execute(null);
+        vm.ToggleAllAppsCommand.Execute(null);
+        vm.SearchQuery = "missing";
+        vm.ToggleQuickSettingsCommand.Execute(null);
+        Check(vm.IsQuickSettingsOpen && !vm.IsStartOpen && !vm.IsAllAppsOpen && vm.SearchQuery.Length == 0,
+            "Quick settings closes Start without retaining a stale search.");
         vm.CloseFlyoutsCommand.Execute(null);
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         state.PublishDesktop(state.Desktop! with { DesktopEntries = state.Desktop!.DesktopEntries.Select(entry => entry.Id == "app"

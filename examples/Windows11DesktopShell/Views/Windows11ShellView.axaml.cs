@@ -15,6 +15,11 @@ public partial class Windows11ShellView : UserControl
     public Windows11ShellView()
     {
         InitializeComponent();
+        ClearLauncherSearch.Click += (_, _) =>
+        {
+            if (DataContext is Windows11ShellViewModel vm) vm.SearchQuery = string.Empty;
+            LauncherSearch.Focus();
+        };
         LauncherSearch.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter || DataContext is not Windows11ShellViewModel { IsSearching: true } vm) return;

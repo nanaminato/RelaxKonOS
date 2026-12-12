@@ -153,7 +153,14 @@
                     VerticalAlignment="Bottom" Background="{DynamicResource StartMenuBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
                     BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" BoxShadow="{DynamicResource ElevationShadow}">
                 <Grid RowDefinitions="Auto,Auto,*,Auto">
-                    <TextBox x:Name="LauncherSearch" Text="{Binding SearchQuery, Mode=TwoWay}" PlaceholderText="{Binding SearchPlaceholder}" Margin="32,28,32,18" Height="38" CornerRadius="{DynamicResource ControlCornerRadius}" />
+                    <Grid Margin="32,28,32,18" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                        <TextBox x:Name="LauncherSearch" Text="{Binding SearchQuery, Mode=TwoWay}" PlaceholderText="{Binding SearchPlaceholder}"
+                                 AutomationProperties.Name="{Binding SearchPlaceholder}" Height="38" CornerRadius="{DynamicResource ControlCornerRadius}" />
+                        <Button Grid.Column="1" x:Name="ClearLauncherSearch" Width="38" Height="38" Padding="0" HorizontalContentAlignment="Center"
+                                IsVisible="{Binding IsSearching}" ToolTip.Tip="{Binding ClearSearch}" AutomationProperties.Name="{Binding ClearSearch}">
+                            <Path Data="M2 2 L14 14 M2 14 L14 2" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="14" Height="14" Stretch="Uniform" />
+                        </Button>
+                    </Grid>
                     <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="38,0,38,12">
                         <TextBlock Classes="primary" Text="{Binding StartSectionTitle}" FontSize="15" FontWeight="SemiBold" />
                         <Button Grid.Column="1" IsVisible="{Binding !IsSearching}" Content="{Binding AllAppsButtonText}" Padding="12,5" Command="{Binding ToggleAllAppsCommand}" />
@@ -172,7 +179,10 @@
                             <StackPanel Spacing="7"><Path Data="{StaticResource IconRefresh}" Fill="{DynamicResource AccentBrush}" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding RefreshDesktop}" FontSize="12" TextAlignment="Center" /></StackPanel>
                         </Button>
                         <Button Classes="start-tile" Command="{Binding ShowDesktopCommand}">
-                            <StackPanel Spacing="7"><Path Data="{StaticResource IconTaskView}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding ShowDesktop}" FontSize="12" TextAlignment="Center" /></StackPanel>
+                            <StackPanel Spacing="7"><Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding ShowDesktop}" FontSize="12" TextAlignment="Center" /></StackPanel>
+                        </Button>
+                        <Button x:Name="StartTaskView" Classes="start-tile" Command="{Binding ShowWindowOverviewCommand}">
+                            <StackPanel Spacing="7"><Path Data="{StaticResource IconTaskView}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding TaskView}" FontSize="12" TextAlignment="Center" /></StackPanel>
                         </Button>
                     </UniformGrid>
                     <TextBlock Grid.Row="2" Margin="38,12" IsVisible="{Binding IsSearchEmpty}" Text="{Binding NoMatchingApps}" Foreground="{DynamicResource TextSecondaryBrush}" />

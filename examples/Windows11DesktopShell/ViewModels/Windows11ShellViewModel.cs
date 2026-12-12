@@ -151,7 +151,8 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string RefreshDesktop => T("common.refresh_desktop", "Refresh desktop");
     public string ShowDesktop => T("common.show_desktop", "Show desktop");
     public string QuickSettings => T("taskbar.quick_settings", "Quick settings");
-    public string SearchPlaceholder => T("start.search_placeholder", "Type here to search");
+    public string SearchPlaceholder => T("start.search_placeholder", "Search apps");
+    public string ClearSearch => T("start.clear_search", "Clear search");
     public string QuickActions => T("start.quick_actions", "Quick actions");
     public string NoMatchingApps => T("start.no_matches", "No matching applications");
     public string AllApps => T("start.all_apps", "All apps  ›");
@@ -234,7 +235,12 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         SearchQuery = string.Empty;
         IsAllAppsOpen = !IsAllAppsOpen;
     }
-    private void ToggleQuickSettings() { IsStartOpen = false; IsQuickSettingsOpen = !IsQuickSettingsOpen; }
+    private void ToggleQuickSettings()
+    {
+        var open = !IsQuickSettingsOpen;
+        CloseFlyouts();
+        IsQuickSettingsOpen = open;
+    }
     private void CloseFlyouts() { IsStartOpen = false; IsAllAppsOpen = false; SearchQuery = string.Empty; IsQuickSettingsOpen = false; }
     private void RefreshSearchResults()
     {
