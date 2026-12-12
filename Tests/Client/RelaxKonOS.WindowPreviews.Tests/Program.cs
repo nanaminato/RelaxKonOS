@@ -352,6 +352,7 @@ if (args.Contains("--docker-dialogs-only"))
     ModalCancellationChecks.RunDocker(settings, localization);
     return;
 }
+if (args.Contains("--ssh-files-only")) { SshFileBrowserLayoutChecks.Run(settings); return; }
 if (args.Contains("--fused-apps-only"))
 {
     FusedWindowHeaderChecks.Run(settings);

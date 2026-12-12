@@ -676,7 +676,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-091 [ServerCenterWorkspace](../../Applications/RelaxKonOS.App.ServerCenter/Views/ServerCenterWorkspace.axaml) | ContentControl；入口：NavigationButton_Click | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | Release 安装包验证重复启动复用、Alt+左右键导航、返回恢复编辑器与光标、卸载关闭。真实主机待验收 |
 | UI-092 [ServerInstallationWizardView](../../Framework/RelaxKonOS.UI/ServerInstallation/ServerInstallationWizardView.axaml) | ScrollViewer；TextBox；入口：ChooseBundle_Click、ChooseServerBundleCommand、ShowHostAddressesCommand | 分步校验与焦点、返回保留输入、安装和更新区分、取消及密码清理 | Release 中英日 320 宽预览和 720 宽恢复、错误字段定位、本地关闭与远端入口、安装包和服务器中心专项回归通过。真实主机安装待验收 |
 | UI-093 [SshFileBrowserView](../../Framework/RelaxKonOS.UI.SshFiles/Views/SshFileBrowserView.axaml) | DataGrid；TreeView；ScrollViewer；TextBox；ContextMenu；入口：Back_Click、Forward_Click、Up_Click | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 离线样本已验证三种桌面样式、浅深主题、中英日及 320–960 五档宽度，覆盖筛选、无匹配提示、清除后焦点、标签与选择保留。远程刷新和身份切换待验收。 |
-| UI-094 [SshFileDeleteDialog](../../Framework/RelaxKonOS.UI.SshFiles/Views/SshFileDeleteDialog.axaml) | 入口：Cancel_Click、Delete_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-094 [SshFileDeleteDialog](../../Framework/RelaxKonOS.UI.SshFiles/Views/SshFileDeleteDialog.axaml) | 入口：Cancel_Click、Delete_Click | 完整目标路径、默认取消、连接与选择复核 | 320 × 260 中英日浅深色离线预览通过，验证长路径、初始焦点与 Esc 取消。未执行远端删除 |
 | UI-095 [SshFileNameDialog](../../Framework/RelaxKonOS.UI.SshFiles/Views/SshFileNameDialog.axaml) | TextBox；入口：Cancel_Click、Save_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-096 [SshFilePropertiesDialog](../../Framework/RelaxKonOS.UI.SshFiles/Views/SshFilePropertiesDialog.axaml) | 入口：Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 

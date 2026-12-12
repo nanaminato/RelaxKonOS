@@ -140,8 +140,12 @@ internal partial class SshFileBrowserView
         if (_busy || IsPackagePicker || _session.Connection is not { } endpoint) return;
         var selected = Selection();
         if (selected.Length == 0 || TopLevel.GetTopLevel(this) is not Window owner) return;
-        if (!await new SshFileDeleteDialog(selected.Length, _language).ShowDialog<bool>(owner)
-            || !ReferenceEquals(endpoint, _session.Connection)) return;
+        var tab = ActiveTab;
+        var directory = _path;
+        if (!await new SshFileDeleteDialog(selected, _language).ShowDialog<bool>(owner)
+            || _busy || !ReferenceEquals(endpoint, _session.Connection) || !ReferenceEquals(tab, ActiveTab)
+            || directory != _path || !ReferenceEquals(TopLevel.GetTopLevel(this), owner)
+            || !selected.ToHashSet().SetEquals(Selection())) return;
         await ChangeAsync(() => _session.DeletePathsAsync(endpoint,
             selected.Select(entry => (entry.Path, entry.IsDirectory && !entry.IsLink)).ToArray()));
     }

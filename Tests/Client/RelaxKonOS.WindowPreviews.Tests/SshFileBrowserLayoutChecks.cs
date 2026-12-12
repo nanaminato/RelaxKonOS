@@ -52,6 +52,8 @@ internal static class SshFileBrowserLayoutChecks
                 settings.SystemStyleId = style;
                 settings.Appearance = settings.Appearance with { Mode = dark ? ThemeKind.Dark : ThemeKind.Light };
                 settings.Language = language;
+                if (style == SystemStyleIds.WindowsLike && width == 320)
+                    CheckDialogs(host, labels, language, dark);
                 window.View.Width = width;
                 window.Info.Bounds = new CoreRect(10, 10, width, 640);
                 Pump(); host.UpdateLayout(); Pump();
@@ -336,6 +338,36 @@ internal static class SshFileBrowserLayoutChecks
         var services = RelaxKonOS.Client.App.Services;
         return new(session, services.GetRequiredService<LocalizationService>(),
             new SshTransferPicker(() => UsageMemoryStore.CaptureServices(services)), selectPackage: selectPackage);
+    }
+
+    private static void CheckDialogs(Window host, LocalizationService labels, string language, bool dark)
+    {
+        var path = "/home/demo/" + new string('x', 100) + "/documents";
+        var entries = new[]
+        {
+            new SshFileEntry("documents", path, true, false, 0, DateTime.Now, labels),
+            new SshFileEntry("notes.txt", "/home/demo/notes.txt", false, false, 2048, DateTime.Now, labels)
+        };
+        var directory = Path.Combine(AppContext.BaseDirectory, "preview-qa", "ssh-dialogs");
+        Directory.CreateDirectory(directory);
+        void Capture(Window dialog, string name)
+        {
+            Pump();
+            dialog.UpdateLayout();
+            using var frame = new RenderTargetBitmap(new PixelSize(320, 260));
+            frame.Render(dialog);
+            frame.Save(Path.Combine(directory, $"{name}-{language}-{(dark ? "dark" : "light")}.png"), PngBitmapEncoderOptions.Default);
+        }
+        var removal = new SshFileDeleteDialog(entries, labels) { Width = 320, Height = 260 };
+        var result = removal.ShowDialog<bool>(host);
+        Capture(removal, "delete");
+        var cancel = removal.FindControl<Button>("CancelButton")!;
+        Check(cancel.IsFocused && removal.FindControl<SelectableTextBlock>("TargetPaths")!.Text ==
+            string.Join(Environment.NewLine, entries.Select(entry => entry.Path)),
+            "Permanent removal displays the exact paths and defaults to cancellation.");
+        removal.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        Pump();
+        Check(result.IsCompletedSuccessfully && !result.Result, "Escape must never approve deletion.");
     }
 
     private static void Pump() => Dispatcher.UIThread.RunJobs();
