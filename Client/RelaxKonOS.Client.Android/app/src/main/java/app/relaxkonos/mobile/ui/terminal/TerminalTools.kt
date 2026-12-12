@@ -3,6 +3,10 @@ package app.relaxkonos.mobile.ui.terminal
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import android.graphics.Typeface
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,6 +18,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
@@ -142,31 +147,59 @@ internal fun TerminalOutputToolbar(p: TerminalPresentation, state: ServerTermina
 internal fun TerminalAppearanceDialog(p: TerminalPresentation, onRead: () -> Unit, onSave: (TerminalSettings) -> Unit) {
     var value by remember(p.settings) { mutableStateOf(p.settings.copy(fontSize = p.localFontSize ?: p.settings.fontSize)) }
     var size by remember(p.settings) { mutableStateOf(value.fontSize.toString()) }
-    val valid = runCatching { TerminalSettingsWire.validate(value.copy(fontSize = size.toDouble())) }.isSuccess
+    fun edited() {
+        if (p.settingsMessage?.resId == R.string.terminal_settings_saved) p.settingsMessage = null
+    }
+    val familyError = !TerminalSettingsWire.validFontFamily(value.fontFamily)
+    val sizeError = !TerminalSettingsWire.validFontSize(size.toDoubleOrNull())
+    val colors = listOf(R.string.terminal_background to value.backgroundColor, R.string.terminal_foreground to value.foregroundColor,
+        R.string.terminal_cursor_color to value.cursorColor)
+    val valid = !familyError && !sizeError && colors.all { TerminalSettingsWire.validColor(it.second) }
+    val scroll = rememberScrollState()
+    LaunchedEffect(p.settingsMessage) { if (p.settingsMessage != null) scroll.scrollTo(0) }
     AlertDialog(onDismissRequest = { if (!p.settingsBusy) p.settingsOpen = false },
         title = { Text(stringResource(R.string.terminal_settings)) }, text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(stringResource(R.string.terminal_settings_scope))
+            Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 p.settingsMessage?.let { Text(it.text()) }
                 if (!p.settingsVerified) OutlinedButton(onClick = onRead, enabled = !p.settingsBusy) { ActionLabel(R.string.common_refresh) }
-                OutlinedTextField(value.fontFamily, { value = value.copy(fontFamily = it) }, singleLine = true, enabled = !p.settingsBusy,
-                    label = { Text(stringResource(R.string.terminal_font_family)) })
-                Text(stringResource(R.string.terminal_font_android))
-                OutlinedTextField(size, { size = it }, singleLine = true, enabled = !p.settingsBusy,
-                    label = { Text(stringResource(R.string.terminal_font_size)) }, isError = size.toDoubleOrNull()?.let { !it.isFinite() || it !in 8.0..40.0 } != false)
-                listOf("Campbell", "One Half Dark", "Solarized Dark", "Light").forEach { name ->
-                    TextButton(onClick = { value = TerminalSettingsWire.scheme(value, name) }, enabled = !p.settingsBusy) {
-                        Text(if (value.colorScheme == name) "$name ✓" else name)
+                Text(stringResource(R.string.terminal_settings_scope))
+                OutlinedTextField(value.fontFamily, { edited(); value = value.copy(fontFamily = it) }, singleLine = true, enabled = !p.settingsBusy,
+                    label = { Text(stringResource(R.string.terminal_font_family)) }, isError = familyError,
+                    supportingText = { Text(stringResource(if (familyError) R.string.terminal_family_error else R.string.terminal_font_android)) })
+                OutlinedTextField(size, { edited(); size = it }, singleLine = true, enabled = !p.settingsBusy,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    label = { Text(stringResource(R.string.terminal_font_size)) }, isError = sizeError,
+                    supportingText = if (sizeError) {{ Text(stringResource(R.string.terminal_size_error)) }} else null)
+                Column(Modifier.selectableGroup()) {
+                    listOf("Campbell", "One Half Dark", "Solarized Dark", "Light").forEach { name ->
+                        val preset = TerminalSettingsWire.scheme(value, name)
+                        val selected = value.colorScheme == name && value.backgroundColor.equals(preset.backgroundColor, true)
+                            && value.foregroundColor.equals(preset.foregroundColor, true) && value.cursorColor.equals(preset.cursorColor, true)
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, enabled = !p.settingsBusy,
+                            role = Role.RadioButton, onClick = { edited(); value = preset }), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            RadioButton(selected, onClick = null, enabled = !p.settingsBusy)
+                            Surface(color = terminalColor(preset.backgroundColor), contentColor = terminalColor(preset.foregroundColor),
+                                shape = MaterialTheme.shapes.small) {
+                                Text("Aa", modifier = Modifier.padding(Spacing.xs), fontFamily = FontFamily.Monospace)
+                            }
+                            Text(name)
+                        }
                     }
                 }
-                listOf(R.string.terminal_background to value.backgroundColor, R.string.terminal_foreground to value.foregroundColor,
-                    R.string.terminal_cursor_color to value.cursorColor).forEachIndexed { index, (label, color) ->
-                    OutlinedTextField(color, { next -> value = when (index) {
+                colors.forEachIndexed { index, (label, color) ->
+                    val invalid = !TerminalSettingsWire.validColor(color)
+                    OutlinedTextField(color, { next -> edited(); value = when (index) {
                         0 -> value.copy(backgroundColor = next); 1 -> value.copy(foregroundColor = next); else -> value.copy(cursorColor = next)
-                    } }, singleLine = true, enabled = !p.settingsBusy, label = { Text(stringResource(label)) })
+                    } }, singleLine = true, enabled = !p.settingsBusy, label = { Text(stringResource(label)) },
+                        isError = invalid, supportingText = if (invalid) {{ Text(stringResource(R.string.terminal_color_error)) }} else null)
                 }
             }
-        }, confirmButton = { Button(onClick = { onSave(value.copy(fontSize = size.toDouble(), fontFamily = value.fontFamily.trim(),
+        }, confirmButton = {
+            val focusManager = LocalFocusManager.current
+            Button(onClick = {
+                focusManager.clearFocus()
+                onSave(value.copy(fontSize = size.toDouble(), fontFamily = value.fontFamily.trim(),
             backgroundColor = value.backgroundColor.uppercase(), foregroundColor = value.foregroundColor.uppercase(), cursorColor = value.cursorColor.uppercase())) },
             enabled = valid && p.settingsVerified && !p.settingsBusy) { ActionLabel(R.string.common_save) } },
         dismissButton = { TextButton(onClick = { p.settingsOpen = false }, enabled = !p.settingsBusy) { Text(stringResource(R.string.common_close)) } })

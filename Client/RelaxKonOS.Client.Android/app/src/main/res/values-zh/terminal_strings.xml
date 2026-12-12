@@ -52,7 +52,7 @@
     <string name="terminal_empty">尚未选中会话。请选择上方会话，或新建会话。</string>
     <string name="terminal_exit_code">退出码：%1$d</string>
     <string name="terminal_failed">终端连接失败，远端会话可能仍在运行。</string>
-    <string name="terminal_font_android">Android 对本机不可用的桌面字体使用系统等宽字体，并保留指定字体供桌面使用。</string>
+    <string name="terminal_font_android">本机缺少该字体时使用等宽字体，桌面端保留原设置。</string>
     <string name="terminal_font_family">指定字体</string>
     <string name="terminal_font_larger">放大终端字体</string>
     <string name="terminal_font_size">字号（8–40）</string>
@@ -85,7 +85,7 @@
     <string name="terminal_sessions_title">会话</string>
     <string name="terminal_settings">终端外观</string>
     <string name="terminal_settings_changed">设置已变化或保存被拒绝，请重新读取后再保存。</string>
-    <string name="terminal_settings_saved">工作区外观已保存并读回。</string>
+    <string name="terminal_settings_saved">已保存工作区外观。</string>
     <string name="terminal_settings_scope">保存后作用于此工作区所有终端。字号按钮临时调整本页显示，保存可能覆盖并发外观修改。</string>
     <string name="terminal_settings_unavailable">无法读取工作区外观，终端仍可使用。</string>
     <string name="terminal_settings_unknown">保存结果未知，请重新读取实际设置，不会自动重发。</string>
@@ -95,4 +95,7 @@
     <string name="terminal_type_native">原生终端（Server 模式）</string>
     <string name="terminal_type_xterm">xterm.js</string>
     <string name="scripts_empty">暂无脚本任务。新建任务可在服务器运行程序。</string>
+    <string name="terminal_family_error">请输入字体名称，最多 128 个字符。</string>
+    <string name="terminal_size_error">请输入 8 到 40 之间的字号。</string>
+    <string name="terminal_color_error">请输入 # 和六位十六进制数，例如 #0078D4。</string>
 </resources>

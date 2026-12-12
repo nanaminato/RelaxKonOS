@@ -33,10 +33,15 @@ object TerminalSettingsWire {
         val parsed = UUID.fromString(id); require(parsed.toString().equals(id, ignoreCase = true))
         return "/api/v1.0/workspaces/$parsed/terminal-settings"
     }
+    private val hexColor = Regex("#[0-9a-fA-F]{6}")
+    fun validColor(color: String) = hexColor.matches(color)
+    fun validFontFamily(name: String) = name.isNotBlank() && name.length <= 128
+    fun validFontSize(size: Double?) = size != null && size.isFinite() && size in 8.0..40.0
+
     fun validate(s: TerminalSettings) {
-        require(s.fontFamily.isNotBlank() && s.fontFamily.length <= 128 && s.colorScheme.isNotBlank() && s.colorScheme.length <= 64)
-        require(s.fontSize.isFinite() && s.fontSize in 8.0..40.0)
-        listOf(s.backgroundColor, s.foregroundColor, s.cursorColor).forEach { require(Regex("#[0-9a-fA-F]{6}").matches(it)) }
+        require(validFontFamily(s.fontFamily) && s.colorScheme.isNotBlank() && s.colorScheme.length <= 64)
+        require(validFontSize(s.fontSize))
+        listOf(s.backgroundColor, s.foregroundColor, s.cursorColor).forEach { require(validColor(it)) }
         require(s.scrollbackLines in 0..100000 && s.cursorStyle in listOf("block", "underline", "bar"))
         require(TerminalBackends.isKnown(s.backend)) { "Unsupported terminal backend." }
     }

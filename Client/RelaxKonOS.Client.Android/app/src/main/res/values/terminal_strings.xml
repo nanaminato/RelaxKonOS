@@ -52,7 +52,7 @@
     <string name="terminal_empty">No session selected. Choose a session above or create a new one.</string>
     <string name="terminal_exit_code">Exit code: %1$d</string>
     <string name="terminal_failed">Terminal connection failed. The remote session may still be running.</string>
-    <string name="terminal_font_android">Android uses its system monospace font for desktop fonts that are unavailable on this device. The requested family is preserved for the desktop.</string>
+    <string name="terminal_font_android">Unavailable fonts use Android’s monospace font. The desktop keeps your choice.</string>
     <string name="terminal_font_family">Requested font family</string>
     <string name="terminal_font_larger">Increase terminal font size</string>
     <string name="terminal_font_size">Font size (8–40)</string>
@@ -85,7 +85,7 @@
     <string name="terminal_sessions_title">Sessions</string>
     <string name="terminal_settings">Terminal appearance</string>
     <string name="terminal_settings_changed">Settings changed or were refused. Reload before saving.</string>
-    <string name="terminal_settings_saved">Workspace appearance saved and read back.</string>
+    <string name="terminal_settings_saved">Workspace appearance saved.</string>
     <string name="terminal_settings_scope">Saved for every terminal in this workspace. Font buttons adjust this view temporarily. Saving can replace concurrent appearance changes.</string>
     <string name="terminal_settings_unavailable">Workspace appearance could not be read. The terminal remains available.</string>
     <string name="terminal_settings_unknown">Save result unknown. Reload actual settings; the request is never replayed automatically.</string>
@@ -95,4 +95,7 @@
     <string name="terminal_type_native">Native (Server mode)</string>
     <string name="terminal_type_xterm">xterm.js</string>
     <string name="scripts_empty">No script tasks yet. Create a task to run a program on the server.</string>
+    <string name="terminal_family_error">Enter a font name of up to 128 characters.</string>
+    <string name="terminal_size_error">Enter a size from 8 to 40.</string>
+    <string name="terminal_color_error">Use # and six hex digits, e.g. #0078D4.</string>
 </resources>
