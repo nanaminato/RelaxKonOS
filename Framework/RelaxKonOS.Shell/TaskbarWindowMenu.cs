@@ -37,7 +37,8 @@ public sealed class TaskbarWindowMenu : ContextMenu
         // ContextMenu.Open does not raise the context-request Opening event.
         Populate(current);
         Open(button);
-        if (Items[0] is MenuItem first) first.Focus(NavigationMethod.Tab);
+        var active = current.FirstOrDefault(window => window.IsActive) ?? current[0];
+        Items.OfType<MenuItem>().First(item => Equals(item.Tag, active.Id)).Focus(NavigationMethod.Tab);
         return true;
     }
 
@@ -52,20 +53,22 @@ public sealed class TaskbarWindowMenu : ContextMenu
         items.Add(_pin());
         if (current.Count > 0)
         {
-            var close = new MenuItem { Header = _closeLabel() };
+            var label = _closeLabel();
+            var close = new MenuItem { Header = label };
             if (current.Count == 1)
             {
                 var id = current[0].Id;
+                AutomationProperties.SetName(close, $"{label} {current[0].Title}");
                 close.Click += (_, _) => InvokeWindow(id, _close);
             }
             else
-                close.ItemsSource = current.Select(window => WindowItem(window, _close)).ToArray();
+                close.ItemsSource = current.Select(window => WindowItem(window, _close, label)).ToArray();
             items.Add(close);
         }
         ItemsSource = items;
     }
 
-    private MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action)
+    private MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action, string? actionLabel = null)
     {
         var label = new TextBlock
         {
@@ -73,7 +76,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
             FontWeight = window.IsActive ? FontWeight.SemiBold : FontWeight.Normal,
         };
         var item = new MenuItem { Header = label, Tag = window.Id };
-        AutomationProperties.SetName(item, window.Title);
+        AutomationProperties.SetName(item, actionLabel is null ? window.Title : $"{actionLabel} {window.Title}");
         ToolTip.SetTip(item, window.Title);
         item.Click += (_, _) => InvokeWindow(window.Id, action);
         return item;

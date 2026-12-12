@@ -120,6 +120,19 @@ internal static class DesktopShellSwitchChecks
                     if (menu.IsOpen) throw new Exception("Window list stayed open after activation.");
                     Dispatcher.UIThread.RunJobs();
                     if (!extra.IsOnScreen || !extra.IsActive) throw new Exception("The chosen window was not restored.");
+                    extra.Title = "Renamed document";
+                    groupButton.Focus();
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    var renamed = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, extra.Info.Id));
+                    if (!renamed.IsFocused || Avalonia.Automation.AutomationProperties.GetName(renamed) != extra.Title)
+                        throw new Exception("Reopening a group must focus the renamed active document.");
+                    var closeMenu = menu.Items.OfType<MenuItem>().Single(item => item.Items.Count == 2);
+                    var closeChoice = closeMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, extra.Info.Id));
+                    var closeName = Avalonia.Automation.AutomationProperties.GetName(closeChoice);
+                    if (closeName == extra.Title || closeName?.Contains(extra.Title) != true)
+                        throw new Exception("The close submenu must announce the action and the current document title.");
+                    menu.Close();
+                    Dispatcher.UIThread.RunJobs();
                     if (next is WindowsLikeDesktopShell)
                     {
                         settings.ShowTaskbarWindowPreviews = true;

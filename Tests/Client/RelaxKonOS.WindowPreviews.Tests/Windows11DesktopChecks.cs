@@ -631,12 +631,13 @@ internal static class Windows11DesktopChecks
         Check(taskbarButton.IsEffectivelyVisible, "a pinned closed application is rendered in the taskbar.");
         var forwarded = 0;
         var activated = 0;
+        var documents = new ShellTaskbarWindow[] { new(new(10), "First", true), new(new(20), "Second", false) };
         var closedId = 0;
         var beforeTaskbarHandler = ((DesktopClipboardProxy)(object)actions).Handler;
         ((DesktopClipboardProxy)(object)actions).Handler = (method, values) =>
         {
             if (method.Name == nameof(IShellActions.GetTaskbarWindows))
-                return new ShellTaskbarWindow[] { new(new(10), "First", true), new(new(20), "Second", false) };
+                return documents;
             if (method.Name == nameof(IShellActions.CloseWindow))
             {
                 closedId = ((RelaxKonOS.Core.Windows.WindowId)values![0]!).Value;
@@ -680,13 +681,26 @@ internal static class Windows11DesktopChecks
         secondWindow.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(!groupButton.ContextMenu.IsOpen, "the list closes before returning focus to the window.");
         Check(activated == 20, "window selection activates the requested host window.");
+        documents = [new(new(10), "First", false), new(new(20), "Renamed", true)];
         host.MouseDown(groupPoint, MouseButton.Left); host.MouseUp(groupPoint, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
+        var currentDocument = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item =>
+            Equals(item.Tag, new RelaxKonOS.Core.Windows.WindowId(20)));
+        Check(currentDocument.IsFocused && Avalonia.Automation.AutomationProperties.GetName(currentDocument) == "Renamed",
+            "Reopening the list highlights the renamed current window.");
         var closeMenu = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item => item.Items.Count == 2);
         closeMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, new RelaxKonOS.Core.Windows.WindowId(10)))
             .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(closedId == 10 && !groupButton.ContextMenu.IsOpen && activated == 20,
             "Closing a background window dismisses the menu and targets only that window.");
+        host.MouseDown(groupPoint, MouseButton.Left); host.MouseUp(groupPoint, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        var stale = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item =>
+            Equals(item.Tag, new RelaxKonOS.Core.Windows.WindowId(10)));
+        documents = [documents[1]];
+        stale.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(!groupButton.ContextMenu.IsOpen && activated == 20,
+            "A stale menu item cannot activate a window removed while the list was open.");
         var manager = new RelaxKonOS.WindowManager.WindowManager();
         manager.Attach(view.WindowHostSurface);
         manager.AttachFullScreenHost(view.FullScreenHostSurface);
