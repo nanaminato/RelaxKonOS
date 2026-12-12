@@ -30,6 +30,7 @@ public partial class Windows11ShellView : UserControl
             if (DataContext is Windows11ShellViewModel vm) vm.SearchQuery = string.Empty;
             LauncherSearch.Focus();
         };
+        StartLayer.AddHandler(KeyDownEvent, NavigateStart, RoutingStrategies.Tunnel);
         LauncherInteraction.Attach(LauncherSearch, AppTiles, AppResults, "start-tile");
         PinnedTiles.ItemsPanel = AppTiles.ItemsPanel;
         PinnedTiles.ItemTemplate = AppTiles.ItemTemplate;
@@ -188,6 +189,25 @@ public partial class Windows11ShellView : UserControl
         vm.CloseFlyoutsCommand.Execute(null);
         _panelOpener?.Focus();
         _panelOpener = null;
+    }
+
+    private void NavigateStart(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || DataContext is not Windows11ShellViewModel { IsStartOpen: true } vm) return;
+        if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+        {
+            if (!LauncherSearch.Focus(NavigationMethod.Directional)) return;
+            LauncherSearch.SelectAll();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key != Key.Left || e.KeyModifiers != KeyModifiers.Alt) return;
+        if (vm.IsSearching) vm.SearchQuery = string.Empty;
+        else if (vm.IsAllAppsOpen) vm.ToggleAllAppsCommand.Execute(null);
+        else return;
+        AppResults.Offset = default;
+        LauncherSearch.Focus(NavigationMethod.Directional);
+        e.Handled = true;
     }
 
     private void NavigateQuickSettings(object? sender, KeyEventArgs e)

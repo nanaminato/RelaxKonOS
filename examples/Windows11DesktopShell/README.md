@@ -2,6 +2,8 @@
 
 Start shares the taskbar pin list. Right-click an application in Start to pin or unpin it. Only applications in the current catalog appear above quick actions.
 
+In Start, press Ctrl+F to select the current search text. Alt+Left clears the search first, then returns from All apps to pinned apps. Esc closes Start.
+
 This project is a self-contained external RelaxKonOS desktop shell. It intentionally references only
 `RelaxKonOS.Shell`; it does not depend on the Client project or its service container.
 

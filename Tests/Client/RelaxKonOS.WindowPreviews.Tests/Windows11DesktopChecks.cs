@@ -170,8 +170,26 @@ internal static class Windows11DesktopChecks
         Check(vm.IsPinnedOpen && search.IsFocused, "Back returns focus to Start search.");
         SwitchList();
         Check(vm.IsAllAppsOpen && catalogScroll.Offset.Y == 0, "Opening All apps starts at the first row.");
-        SwitchList();
-        search.Focus();
+        void StartShortcut(Key key, PhysicalKey physical, RawInputModifiers modifiers)
+        {
+            host.KeyPress(key, modifiers, physical, null);
+            host.KeyRelease(key, modifiers, physical, null);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        }
+        search.Text = "tool";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Move(Key.End, PhysicalKey.End);
+        Check(!search.IsFocused, "Start shortcut test needs focus in search results.");
+        StartShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+        Check(search.IsFocused && search.SelectedText == "tool", "Ctrl+F selects the existing Start query from results.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        StartShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+        Check(vm.IsAllAppsOpen && !vm.IsSearching && search.IsFocused && catalogScroll.Offset.Y == 0,
+            "Alt+Left clears the query and returns to All apps.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        StartShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+        Check(vm.IsStartOpen && vm.IsPinnedOpen && search.IsFocused, "Alt+Left returns from All apps to pins.");
         search.Text = "tool";
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
         Check(vm.FilteredApplications.First() == exact, "Exact app name precedes partial matches.");
