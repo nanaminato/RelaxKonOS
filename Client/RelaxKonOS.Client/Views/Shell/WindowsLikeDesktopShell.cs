@@ -242,6 +242,11 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         runningApps.Name = "WindowsTaskbarApps";
         layout.SizeChanged += (_, e) =>
         {
+            if (e.NewSize.Width < 420 && (sound.IsKeyboardFocusWithin || sound.Flyout!.IsOpen))
+            {
+                sound.Flyout!.Hide();
+                network.Focus(NavigationMethod.Directional);
+            }
             sound.IsVisible = e.NewSize.Width >= 420;
             clock.Margin = sound.IsVisible ? new Thickness(10, 0, 8, 0) : new Thickness(2, 0);
             date.MaxWidth = Math.Clamp(e.NewSize.Width - 340, 72, 140);

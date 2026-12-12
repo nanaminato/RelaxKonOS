@@ -71,7 +71,8 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         ThemeResources.Bind(bar, Border.BorderBrushProperty, "BorderSubtleBrush");
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var menus = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        menus.Children.Add(MacosStatusButton(ShellIconFactory.Line(ShellIconFactory.Apps, 18), "shell.launcher.launchpad", vm.ToggleStartCommand));
+        var launcher = MacosStatusButton(ShellIconFactory.Line(ShellIconFactory.Apps, 18), "shell.launcher.launchpad", vm.ToggleStartCommand);
+        menus.Children.Add(launcher);
         var settings = MacosMenuButton(null, "shell.launcher.system_settings", vm.OpenSettingsCommand, literal: "RelaxKonOS");
         var files = MacosMenuButton("common.file", "shell.launcher.open_files", vm.OpenFileExplorerCommand);
         var desktop = MacosMenuButton("common.view", "shell.launcher.show_desktop", vm.ShowDesktopCommand);
@@ -121,14 +122,46 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         status.Children.Add(clock);
         status.Children.Add(date);
         status.Children.Add(MacosStatusButton(ShellIconFactory.Power("TextPrimaryBrush", 20), "shell.launcher.power", vm.ShutdownCommand));
+        var collapsible = new[] { settings, files, desktop, help };
+        var returnTarget = files;
         layout.Name = "MacosTopBar";
         layout.SizeChanged += (_, e) =>
         {
             var wide = e.NewSize.Width >= 800;
-            settings.IsVisible = files.IsVisible = desktop.IsVisible = help.IsVisible = wide;
-            more.IsVisible = !wide;
-            if (wide && menu.IsOpen) menu.Close();
+            if (!wide && !more.IsVisible)
+            {
+                more.IsVisible = true;
+                if (collapsible.FirstOrDefault(button => button.IsFocused) is { } focused)
+                {
+                    returnTarget = focused;
+                    more.Focus(NavigationMethod.Directional);
+                }
+                else if (shortcuts.Children.OfType<Button>().FirstOrDefault(button => button.IsFocused) is { } shortcut)
+                {
+                    if (shortcut.Command == vm.ToggleStartCommand)
+                        launcher.Focus(NavigationMethod.Directional);
+                    else
+                    {
+                        returnTarget = shortcut.Command == vm.ShowDesktopCommand ? desktop : settings;
+                        more.Focus(NavigationMethod.Directional);
+                    }
+                }
+            }
+            foreach (var button in collapsible) button.IsVisible = wide;
             shortcuts.IsVisible = wide;
+            if (wide && more.IsVisible)
+            {
+                var restore = more.IsFocused || menu.IsOpen;
+                if (menu.IsOpen)
+                {
+                    if (menu.SelectedItem is MenuItem selected &&
+                        collapsible.FirstOrDefault(button => button.Command == selected.Command) is { } target)
+                        returnTarget = target;
+                    menu.Close();
+                }
+                if (restore) returnTarget.Focus(NavigationMethod.Directional);
+                more.IsVisible = false;
+            }
             date.IsVisible = e.NewSize.Width >= 520;
         };
         Grid.SetColumn(status, 1);

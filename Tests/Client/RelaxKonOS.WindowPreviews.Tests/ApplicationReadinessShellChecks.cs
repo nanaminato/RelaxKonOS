@@ -274,6 +274,15 @@ internal static class ApplicationReadinessShellChecks
                         host.Width = width;
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         var audio = controls.Single(b => Equals(ToolTip.GetTip(b), LocalizedText.Get("shell.tray.audio_unavailable")));
+                        if (width == 1000)
+                        {
+                            Check(audio.Focus(), "Windows audio hint takes focus.");
+                            audio.Flyout!.ShowAt(audio);
+                            Dispatcher.UIThread.RunJobs();
+                        }
+                        if (width == 320)
+                            Check(!audio.Flyout!.IsOpen && controls.Single(b => b.Command == vm.OpenNetworkSettingsCommand).IsFocused,
+                                "Windows closes the hidden audio hint and keeps focus in the tray.");
                         Check(audio.IsVisible == (width >= 420) && strip.Bounds.Width >= 80 &&
                             date.Bounds.Width <= 140 && Equals(ToolTip.GetTip(date), vm.DateText)
                             && date.TranslatePoint(new Point(date.Bounds.Width, 0), host)!.Value.X <= width,
@@ -335,6 +344,34 @@ internal static class ApplicationReadinessShellChecks
                                 more.ContextMenu.Close();
                             }
                         }
+                    }
+                    if (kind == "macos")
+                    {
+                        var barActions = bar.GetVisualDescendants().OfType<Button>().ToArray();
+                        var more = barActions.Single(b => b.Name == "MacosMore");
+                        var help = barActions.Single(b => b.Command == vm.OpenHelpCenterCommand);
+                        Check(help.Focus(), "Wide Help receives keyboard focus.");
+                        host.Width = 799;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        Check(more.IsFocused, "Collapsing Help moves keyboard focus to More.");
+                        more.ContextMenu!.Open(more);
+                        Dispatcher.UIThread.RunJobs();
+                        host.Width = 800;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        Check(!more.ContextMenu.IsOpen && help.IsFocused, "Widening closes More and restores Help focus.");
+                        var settingsButtons = barActions.Where(b => b.Command == vm.OpenSettingsCommand).ToArray();
+                        Check(settingsButtons.Last().Focus(), "Settings shortcut receives focus.");
+                        host.Width = 520;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        Check(more.IsFocused, "Collapsed Settings shortcut moves focus to More.");
+                        host.Width = 800;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        Check(settingsButtons.First().IsFocused, "Widening restores the Settings command.");
+                        var launchers = barActions.Where(b => b.Command == vm.ToggleStartCommand).ToArray();
+                        Check(launchers.Last().Focus(), "Launchpad shortcut receives focus.");
+                        host.Width = 520;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        Check(launchers.First().IsFocused, "Compact Launchpad retains a visible keyboard target.");
                     }
                     vm.Clock = previousClock;
                     vm.DateText = previousDate;
