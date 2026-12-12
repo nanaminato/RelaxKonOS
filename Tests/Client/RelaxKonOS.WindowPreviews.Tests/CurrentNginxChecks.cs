@@ -130,6 +130,10 @@ internal static class CurrentNginxChecks
         var center = new ComponentNginxSelection(client, new WebServerWindowConnection(session),
             platform, new FirewallTestPermissions(), authorization);
         manager.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        var statusReads = host.StatusReads;
+        manager.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(host.CandidateReads == 0 && host.StatusReads > statusReads && manager.SelectedRuntimeState == WebServerRuntimeState.Running,
+            "Refreshing the same Nginx updates status without querying integration candidates.");
         center.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(manager.SelectedServer?.Id == "first", platform + " manager resolves the host selection without a picker.");
         center.SelectedServer = host.Servers[1];
@@ -153,16 +157,23 @@ internal static class CurrentNginxChecks
         }
         var candidate = new WebServerIntegrationCandidateDto("external", "nginx", WebServerType.Nginx,
             "/external/nginx", "/external/nginx.conf", "1.28", DateTimeOffset.UtcNow);
+        center.IntegrationCandidates.Add(candidate);
         center.SelectedIntegrationCandidate = candidate;
-        center.RequestIntegrationConfirmationAsync = () =>
+        center.RequestIntegrationConfirmationAsync = target =>
         {
-            center.SelectedIntegrationCandidate = null;
+            var message = ComponentNginxSelection.IntegrationMessage(target);
+            Check(message.Contains(candidate.ExecutablePath) && message.Contains(candidate.ConfigurationPath!) &&
+                !center.RefreshCommand.CanExecute(null), "Integration displays the target and locks refresh.");
+            center.SelectedIntegrationCandidate = candidate with { ConfigurationPath = "/changed/nginx.conf" };
             return Task.FromResult(true);
         };
         center.IntegrateCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(host.IntegrationCalls == 0, "Changing the integration candidate during confirmation blocks dispatch.");
         center.SelectedIntegrationCandidate = candidate;
-        center.RequestIntegrationConfirmationAsync = () => Task.FromResult(true);
+        center.RequestIntegrationConfirmationAsync = _ => Task.FromResult(false);
+        center.IntegrateCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(host.IntegrationCalls == 0 && !center.IsBusy, "Cancelled integration leaves the target untouched.");
+        center.RequestIntegrationConfirmationAsync = _ => Task.FromResult(true);
         center.IntegrateCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(host.IntegrationCalls == 1, "Component Center integration uses the domain flow without an installation panel.");
         host.Current = null;
@@ -171,7 +182,7 @@ internal static class CurrentNginxChecks
         host.Fail = true;
         manager.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(manager.SelectedServer is null && manager.Servers.Count == 0, "A failed selection read clears old management targets.");
-        Console.WriteLine("Current Nginx desktop checks passed (8 assertions, 4 previews).");
+        Console.WriteLine("Current Nginx desktop checks passed (4 previews).");
     }
     private static void Capture(Control view, string name, int width)
     {
@@ -201,6 +212,7 @@ public class CurrentNginxClient : SiteEditorClient
     public string? Current = "first";
     public bool Fail;
     public int IntegrationCalls;
+    public int CandidateReads, StatusReads;
     public WebServerDto[] Servers = [
         new("first", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated, "/usr/sbin/nginx", "/etc/nginx/nginx.conf", "1.26", DateTimeOffset.UtcNow, new(true, true, true)),
         new("second", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated, "/opt/nginx", "/opt/nginx.conf", "1.28", DateTimeOffset.UtcNow, new(true, true, true))];
@@ -208,11 +220,22 @@ public class CurrentNginxClient : SiteEditorClient
     {
         "IntegrateCandidateAsync" => Integrate(),
         "ListAsync" => Task.FromResult<IReadOnlyList<WebServerDto>>(Servers),
-        "ListIntegrationCandidatesAsync" => Task.FromResult<IReadOnlyList<WebServerIntegrationCandidateDto>>([]),
+        "ListIntegrationCandidatesAsync" => Candidates(),
+        "GetStatusAsync" => ReadStatus((string)args![0]!),
         "GetCurrentNginxAsync" => Fail ? Task.FromException<CurrentNginxDto>(new IOException("Unavailable")) : Task.FromResult(new CurrentNginxDto(Current)),
         "SelectCurrentNginxAsync" => Select((CurrentNginxDto)args![0]!),
         _ => base.Invoke(method, args)
     };
+    private Task<IReadOnlyList<WebServerIntegrationCandidateDto>> Candidates()
+    {
+        CandidateReads++;
+        return Task.FromResult<IReadOnlyList<WebServerIntegrationCandidateDto>>([]);
+    }
+    private Task<WebServerStatusDto?> ReadStatus(string id)
+    {
+        StatusReads++;
+        return Task.FromResult<WebServerStatusDto?>(new(id, WebServerRuntimeState.Running));
+    }
     private Task<WebServerOperationDto?> Integrate() { IntegrationCalls++; return Task.FromResult<WebServerOperationDto?>(null); }
     private Task<CurrentNginxDto> Select(CurrentNginxDto request) { Current = request.ServerId; return Task.FromResult(request); }
 }

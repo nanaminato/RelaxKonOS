@@ -43,8 +43,6 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
             () => context.ComponentDependencies?.CreateSettingsView(owner) ?? new ContentControl());
         owner = context.Windows.ShowWindow(title, workspace, new Rect(70, 55, 1080, 680), Manifest.IconGlyph);
         workspace.AttachWindowHeader(owner.Window);
-        model.RequestIntegrationConfirmationAsync = () => owner.ConfirmAsync(Text("webservers.integration.confirmation.title"),
-            Text("webservers.integration.confirmation.message"), Text("webservers.integration.confirmation.confirm"));
         model.OpenFileBrowserAtPathAsync = path =>
         {
             if (!context.Activations.Activate(RelaxKonOsActivationUris.ExplorerPath(path)).IsAccepted)

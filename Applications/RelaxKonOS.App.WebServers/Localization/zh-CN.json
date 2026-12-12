@@ -119,7 +119,7 @@
     "webservers.managed.uninstall.message": "此操作会停止并卸载选中的 Nginx，托管网站将不可用。Ubuntu 会清除系统 Nginx 包及其包配置；Windows 会删除由 RelaxKonOS 安装的 Nginx。继续吗？",
     "webservers.managed.uninstall.confirm": "确认卸载",
     "webservers.integration.confirmation.title": "集成 Nginx",
-    "webservers.integration.confirmation.message": "此操作会在 Nginx 已包含的 conf.d 目录中创建仅由 RelaxKonOS 所有的 relaxkonos.conf，并先运行配置测试后才重载 Nginx。不会修改现有站点配置。是否继续？",
+    "webservers.integration.confirmation.message": "程序  {0}\n配置  {1}\n\n将在已加载的 conf.d 目录中创建 relaxkonos.conf，配置测试通过后重载 Nginx。现有站点配置保持不变。",
     "webservers.integration.confirmation.confirm": "确认集成",
     "webservers.column.id": "ID",
     "webservers.column.type": "类型",

@@ -754,7 +754,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-141 [NginxIntegrationConfirmationDialogView](../../Client/RelaxKonOS.Client/Apps/WebServers/Views/NginxIntegrationConfirmationDialogView.axaml) | 入口：CancelCommand、ConfirmCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-141 [Nginx 接入确认](../../Client/RelaxKonOS.Client/Apps/ComponentCenter/ComponentNginxSelection.cs) | 组件中心调用共享确认窗口，显示程序和配置路径。Web 服务器应用不再查询接入候选 | 取消、同 ID 路径变化、授权期间身份变化、重复刷新 | Linux 与 Windows 模拟检查及 Web 服务器 Release 包通过，未接入真实实例 |
 | UI-142 [WebServerInstancesPageView](../../Client/RelaxKonOS.Client/Apps/WebServers/Views/WebServerInstancesPageView.axaml) | ScrollViewer；TextBox；入口：RefreshCommand、DiscoverCommand、IntegrateCommand | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 结构初查完成，待流程深审与运行验收 |
 | UI-143 [WebServerLoginRequiredView](../../Client/RelaxKonOS.Client/Apps/WebServers/Views/WebServerLoginRequiredView.axaml) | 展示/容器，随父入口联审 | 认证入口、能力/权限区别；重登录返回原任务 | 结构初查完成，待流程深审与运行验收 |
 | UI-144 [WebServerManagerWorkspace](../../Client/RelaxKonOS.Client/Apps/WebServers/Views/WebServerManagerWorkspace.axaml) | ScrollViewer；TextBox；ContentControl；入口：CancelOperationCommand、NavigationButton_Click | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |

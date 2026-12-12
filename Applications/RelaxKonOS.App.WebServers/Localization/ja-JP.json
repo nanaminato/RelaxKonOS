@@ -119,7 +119,7 @@
     "webservers.managed.uninstall.message": "選択した Nginx を停止してアンインストールします。公開サイトが利用できなくなります。Ubuntu ではシステムの Nginx パッケージとその設定、Windows では管理対象のインストールを削除します。続行しますか？",
     "webservers.managed.uninstall.confirm": "アンインストール",
     "webservers.integration.confirmation.title": "Nginx を統合",
-    "webservers.integration.confirmation.message": "Nginx が既に読み込んでいる conf.d ディレクトリに RelaxKonOS 所有の relaxkonos.conf を作成し、構成テストに成功した場合のみ Nginx をリロードします。既存のサイト構成は変更しません。続行しますか？",
+    "webservers.integration.confirmation.message": "実行ファイル  {0}\n設定ファイル  {1}\n\n読み込み対象の conf.d に relaxkonos.conf を作成し、設定テストに成功した場合のみ Nginx を再読み込みします。既存のサイト設定は変更しません。",
     "webservers.integration.confirmation.confirm": "統合する",
     "webservers.column.id": "ID",
     "webservers.column.type": "種類",

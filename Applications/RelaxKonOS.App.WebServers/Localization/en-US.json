@@ -119,7 +119,7 @@
     "webservers.managed.uninstall.message": "This stops and uninstalls the selected Nginx. Hosted websites will become unavailable. Ubuntu purges the system Nginx package and its package configuration; Windows removes the managed installation. Continue?",
     "webservers.managed.uninstall.confirm": "Uninstall",
     "webservers.integration.confirmation.title": "Integrate Nginx",
-    "webservers.integration.confirmation.message": "This creates a RelaxKonOS-owned relaxkonos.conf in Nginx's already-included conf.d directory, tests the configuration, and only then reloads Nginx. Existing site configuration is not changed. Continue?",
+    "webservers.integration.confirmation.message": "Executable  {0}\nConfiguration  {1}\n\nRelaxKonOS will create relaxkonos.conf in the included conf.d directory and reload Nginx only after the configuration test passes. Existing site settings stay unchanged.",
     "webservers.integration.confirmation.confirm": "Integrate",
     "webservers.column.id": "ID",
     "webservers.column.type": "Type",

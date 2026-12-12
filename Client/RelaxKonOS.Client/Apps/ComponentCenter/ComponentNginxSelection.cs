@@ -50,7 +50,7 @@ internal sealed partial class ComponentNginxSelection(IServerWebServers client, 
     [NotifyPropertyChangedFor(nameof(HasOperationActivity))]
     private LocalizedStatus _operationText;
 
-    public Func<Task<bool>>? RequestIntegrationConfirmationAsync { get; set; }
+    public Func<WebServerIntegrationCandidateDto, Task<bool>>? RequestIntegrationConfirmationAsync { get; set; }
     public Func<Task<bool>>? RequestManagedUninstallConfirmationAsync { get; set; }
     private Action? _dismissRuntimeFeedback;
     private Func<Task>? _uninstallRuntimeAsync;
@@ -66,7 +66,12 @@ internal sealed partial class ComponentNginxSelection(IServerWebServers client, 
     private bool CanManage => CanRead && permissions.IsGranted(AppPermissions.ServerWebServersManage);
     private bool CanRefresh => CanRead && !IsBusy;
     private bool CanSelect => CanManage && !IsBusy && SelectedServer is not null;
-    private bool CanIntegrate => CanManage && !IsBusy && SelectedIntegrationCandidate is not null;
+    private bool CanIntegrate => CanManage && !IsBusy && SelectedIntegrationCandidate is { } selected
+        && IntegrationCandidates.Contains(selected);
+
+    public static string IntegrationMessage(WebServerIntegrationCandidateDto candidate) =>
+        LocalizedText.Format("webservers.integration.confirmation.message", candidate.ExecutablePath,
+            string.IsNullOrWhiteSpace(candidate.ConfigurationPath) ? "—" : candidate.ConfigurationPath);
     private bool CanUninstall => CanSelect && _uninstallRuntimeAsync is not null && SelectedServer?.Capabilities?.CanUninstall == true;
 
     [RelayCommand(CanExecute = nameof(CanRefresh))]
@@ -136,18 +141,20 @@ internal sealed partial class ComponentNginxSelection(IServerWebServers client, 
     private async Task IntegrateAsync()
     {
         if (!CanIntegrate || SelectedIntegrationCandidate is not { } candidate
-            || RequestIntegrationConfirmationAsync is not { } confirm || !await confirm()
-            || !CanIntegrate || SelectedIntegrationCandidate?.Id != candidate.Id) return;
+            || RequestIntegrationConfirmationAsync is not { } confirm) return;
 
-        _dismissRuntimeFeedback?.Invoke();
+        bool TargetIsCurrent() => CanManage && SelectedIntegrationCandidate == candidate
+            && IntegrationCandidates.Contains(candidate);
         IsBusy = true;
         var label = LocalizedStatus.Key("webservers.operation.kind.integrate");
-        OperationText = LocalizedStatus.Format("webservers.operation.starting", label);
         try
         {
+            if (!await confirm(candidate) || !TargetIsCurrent()) return;
+            _dismissRuntimeFeedback?.Invoke();
+            OperationText = LocalizedStatus.Format("webservers.operation.starting", label);
             var operation = await authorization.ExecuteAsync(HostElevationCapability.NginxConfigurationWrite, candidate.Id, async () =>
             {
-                if (!CanManage || SelectedIntegrationCandidate?.Id != candidate.Id)
+                if (!TargetIsCurrent())
                     throw new OperationCanceledException();
                 return await client.IntegrateCandidateAsync(candidate.Id, new IntegrateWebServerRequest(true));
             });

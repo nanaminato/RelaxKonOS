@@ -235,8 +235,9 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
                 dialog => BindModuleReview(views.CreateModuleConsent(dialog), modules), new Size(700, 660));
         }
         if (model.NginxSelection is { } nginxSelection)
-            nginxSelection.RequestIntegrationConfirmationAsync = () => ConfirmAsync(
-                LocalizedText.Get("webservers.integration.confirmation.title"), LocalizedText.Get("webservers.integration.confirmation.message"));
+            nginxSelection.RequestIntegrationConfirmationAsync = candidate => ConfirmAsync(
+                LocalizedText.Get("webservers.integration.confirmation.title"), ComponentNginxSelection.IntegrationMessage(candidate),
+                LocalizedText.Get("webservers.integration.confirmation.confirm"));
         if (model.NginxSelection is { } nginxMaintenance)
             nginxMaintenance.RequestManagedUninstallConfirmationAsync = () => ConfirmAsync(
                 LocalizedText.Get("webservers.managed.uninstall.title"), LocalizedText.Get("webservers.managed.uninstall.message"));
@@ -565,11 +566,11 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
             }
         }
 
-        async Task<bool> ConfirmAsync(string title, string message)
+        async Task<bool> ConfirmAsync(string title, string message, string? confirmLabel = null)
         {
             var accepted = false;
             await ShowOwnedAsync<bool>( title, dialog => new ConfirmDialogView
-            { DataContext = new ConfirmDialogViewModel(message, value => { accepted = value; dialog.Close(value); }) }, new Size(560, 280));
+            { DataContext = new ConfirmDialogViewModel(message, value => { accepted = value; dialog.Close(value); }, confirmLabel) }, new Size(560, 280));
             return accepted;
         }
     }

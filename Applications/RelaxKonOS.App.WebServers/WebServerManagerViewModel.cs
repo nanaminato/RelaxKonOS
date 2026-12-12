@@ -118,7 +118,6 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     }
 
     public ObservableCollection<WebServerDto> Servers { get; } = [];
-    public ObservableCollection<WebServerIntegrationCandidateDto> IntegrationCandidates { get; } = [];
     public ObservableCollection<WebServerStatusDto> Statuses { get; } = [];
     public ObservableCollection<WebServerSiteDto> Sites { get; } = [];
     public ObservableCollection<CertificateDto> Certificates { get; } = [];
@@ -131,8 +130,6 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     [NotifyPropertyChangedFor(nameof(IsIntegratedServer), nameof(IsManagedServer), nameof(IsIntegratedOrManagedServer), nameof(IsManagedServerRunning), nameof(ManagementHint), nameof(ManagedLifecycleActionText))]
     [NotifyCanExecuteChangedFor(nameof(RefreshSitesCommand))]
     private WebServerDto? _selectedServer;
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(IntegrateCommand))]
-    private WebServerIntegrationCandidateDto? _selectedIntegrationCandidate;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(EditSiteCommand))]
     private WebServerSiteDto? _selectedSite;
     [ObservableProperty] private WebServerStatusText _statusText;
@@ -159,23 +156,21 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     [ObservableProperty] private string _sitePrivateKeyPath = string.Empty;
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand))]
-    [NotifyCanExecuteChangedFor(nameof(RefreshSitesCommand), nameof(RefreshCommand), nameof(DiscoverCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RefreshSitesCommand), nameof(RefreshCommand))]
     private bool _isSavingSite;
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand))]
     private bool _siteFactsAvailable;
     private long _siteReadVersion;
     [ObservableProperty] private WebServerStatusText _siteStatusText = string.Empty;
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(DiscoverCommand), nameof(IntegrateCommand), nameof(EnableAcmeHttp01Command), nameof(StartManagedCommand), nameof(StopCommand), nameof(ToggleManagedCommand), nameof(RestartCommand), nameof(ReloadCommand), nameof(TestConfigurationCommand), nameof(RefreshStatusCommand), nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand))]
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(EnableAcmeHttp01Command), nameof(StartManagedCommand), nameof(StopCommand), nameof(ToggleManagedCommand), nameof(RestartCommand), nameof(ReloadCommand), nameof(TestConfigurationCommand), nameof(RefreshStatusCommand), nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand))]
     [NotifyCanExecuteChangedFor(nameof(RefreshSitesCommand))]
     private bool _isLoading;
     // Every action uses IsOperationRunning in its CanExecute predicate. Keep the command state
     // in sync before and after polling, otherwise controls can retain a stale disabled state.
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(DiscoverCommand), nameof(IntegrateCommand), nameof(EnableAcmeHttp01Command), nameof(StartManagedCommand), nameof(StopCommand), nameof(ToggleManagedCommand), nameof(RestartCommand), nameof(ReloadCommand), nameof(TestConfigurationCommand), nameof(RefreshStatusCommand), nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand), nameof(CancelOperationCommand))]
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(EnableAcmeHttp01Command), nameof(StartManagedCommand), nameof(StopCommand), nameof(ToggleManagedCommand), nameof(RestartCommand), nameof(ReloadCommand), nameof(TestConfigurationCommand), nameof(RefreshStatusCommand), nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand), nameof(CancelOperationCommand))]
     [NotifyCanExecuteChangedFor(nameof(RefreshSitesCommand))]
     private bool _isOperationRunning;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsManagedInstallAvailable))]
-    private bool _hasManagedInstallation;
 
     private Guid? _currentOperationId;
 
@@ -190,7 +185,6 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     public bool IsManagedServer => SelectedServer?.ManagementMode == WebServerManagementMode.Managed;
     public bool IsIntegratedOrManagedServer => IsIntegratedServer || IsManagedServer;
     public bool IsManagedServerRunning => IsManagedServer && SelectedRuntimeState == WebServerRuntimeState.Running;
-    public bool IsManagedInstallAvailable => !HasManagedInstallation;
     public string ManagedLifecycleActionText => IsManagedServerRunning
         ? Text("webservers.action.stop")
         : Text("webservers.action.start");
@@ -204,7 +198,6 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     public string ManagementHint => Text("webservers.current.management_hint");
 
     /// <summary>Supplied by the application shell so the view model never constructs UI directly.</summary>
-    public Func<Task<bool>>? RequestIntegrationConfirmationAsync { get; set; }
     /// <summary>Routes a known static-site directory into RemoteExplorer.</summary>
     public Func<string, Task>? OpenFileBrowserAtPathAsync { get; set; }
     /// <summary>Opens the RemoteExplorer picker for certificate or key files on the server.</summary>
@@ -230,12 +223,9 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         if (!HasReadPermission)
         {
             Servers.Clear();
-            IntegrationCandidates.Clear();
             Statuses.Clear();
             SelectedServer = null;
-            SelectedIntegrationCandidate = null;
             SelectedRuntimeState = WebServerRuntimeState.Unknown;
-            HasManagedInstallation = false;
             StatusText = Status("webservers.permission.read_required");
             return;
         }
@@ -244,75 +234,29 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         try
         {
             var servers = await _client.ListAsync() ?? [];
-            var candidates = await _client.ListIntegrationCandidatesAsync() ?? [];
             var current = await _client.GetCurrentNginxAsync();
             if (!HasReadPermission) return;
-            ApplyDiscoveryResults(servers, candidates);
-            SelectedServer = Servers.FirstOrDefault(server => server.Id == current?.ServerId);
+            Servers.Clear();
+            Statuses.Clear();
+            SelectedRuntimeState = WebServerRuntimeState.Unknown;
+            SelectedStatusText = string.Empty;
+            foreach (var server in servers) Servers.Add(server);
+            var selected = Servers.FirstOrDefault(server => server.Id == current?.ServerId);
+            if (selected is not null && SelectedServer == selected)
+                await Task.WhenAll(RefreshStatusAsync(), LoadSitesAsync());
+            else
+                SelectedServer = selected;
             StatusText = Status(SelectedServer is null ? "webservers.current.unavailable" : "webservers.current.ready");
         }
         catch (Exception)
         {
             Servers.Clear();
-            IntegrationCandidates.Clear();
             Statuses.Clear();
             SelectedServer = null;
-            SelectedIntegrationCandidate = null;
             SelectedRuntimeState = WebServerRuntimeState.Unknown;
-            HasManagedInstallation = false;
             StatusText = Status("webservers.status.failed", Text("webservers.error.request_failed"));
         }
         finally { IsLoading = false; }
-    }
-
-    [RelayCommand(CanExecute = nameof(CanDiscover))]
-    private async Task DiscoverAsync()
-    {
-        IsLoading = true;
-        StatusText = Status("webservers.discover.running");
-        try
-        {
-            var servers = await _client.DiscoverAsync() ?? [];
-            var candidates = await _client.ListIntegrationCandidatesAsync() ?? [];
-            var current = await _client.GetCurrentNginxAsync();
-            if (!HasReadPermission) return;
-            ApplyDiscoveryResults(servers, candidates);
-            SelectedServer = Servers.FirstOrDefault(server => server.Id == current?.ServerId);
-            StatusText = Status(SelectedServer is null ? "webservers.current.unavailable" : "webservers.current.ready");
-        }
-        catch (Exception)
-        {
-            StatusText = Status("webservers.discover.failed", Text("webservers.error.request_failed"));
-        }
-        finally { IsLoading = false; }
-    }
-
-    private void ApplyDiscoveryResults(
-        IReadOnlyList<WebServerDto> servers,
-        IReadOnlyList<WebServerIntegrationCandidateDto> candidates)
-    {
-        Servers.Clear();
-        IntegrationCandidates.Clear();
-        Statuses.Clear();
-        SelectedServer = null;
-        SelectedIntegrationCandidate = null;
-        SelectedRuntimeState = WebServerRuntimeState.Unknown;
-        SelectedStatusText = string.Empty;
-
-        foreach (var server in servers) Servers.Add(server);
-        foreach (var candidate in candidates) IntegrationCandidates.Add(candidate);
-
-        var managedCount = servers.Count(server => server.ManagementMode == WebServerManagementMode.Managed);
-        var integratedCount = servers.Count(server => server.ManagementMode == WebServerManagementMode.Integrated);
-        HasManagedInstallation = managedCount > 0;
-        StatusText = IsLinuxServer
-            ? Status(SelectedServer is null ? "webservers.current.unavailable" : "webservers.current.ready")
-            : Status(
-            "webservers.discovery.summary",
-            servers.Count + candidates.Count,
-            managedCount,
-            integratedCount,
-            candidates.Count);
     }
 
     [RelayCommand(CanExecute = nameof(CanRefreshStatus))]
@@ -366,16 +310,6 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
             TestResultText = Status("webservers.test.failed", Text("webservers.error.request_failed"));
         }
         finally { IsLoading = false; }
-    }
-
-    [RelayCommand(CanExecute = nameof(CanIntegrate))]
-    private async Task IntegrateAsync()
-    {
-        var candidate = SelectedIntegrationCandidate;
-        if (candidate is null) return;
-        if (RequestIntegrationConfirmationAsync is null || !await RequestIntegrationConfirmationAsync()) return;
-        await RunOperationAsync("integrate", ct => _authorization.ExecuteAsync(HostElevationCapability.NginxConfigurationWrite, candidate.Id,
-            () => _client.IntegrateCandidateAsync(candidate.Id, new IntegrateWebServerRequest(true), ct), ct));
     }
 
     [RelayCommand(CanExecute = nameof(CanEnableAcmeHttp01))]
@@ -897,12 +831,10 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     private bool HasManagePermission => HasReadPermission && _permissions.IsGranted(AppPermissions.ServerWebServersManage);
     private bool CanRefresh => HasReadPermission && !IsSavingSite && !IsLoading && !IsOperationRunning;
     private bool CanRefreshSites => HasReadPermission && !IsSavingSite && !IsLoading && !IsOperationRunning && SelectedServer is not null;
-    private bool CanDiscover => HasReadPermission && !IsSavingSite && !IsLoading && !IsOperationRunning;
     // A server from an older deployment can omit the capabilities object. Treat that response as
     // read-only instead of letting command re-evaluation crash while the DataGrid selects it.
     private bool CanRefreshStatus => HasReadPermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanRead == true;
     private bool CanTestConfiguration => HasReadPermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanTestConfiguration == true;
-    private bool CanIntegrate => HasManagePermission && !IsLoading && !IsOperationRunning && SelectedIntegrationCandidate is not null;
     private bool CanEnableAcmeHttp01 => CanManageSites;
     private bool CanStart => HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanStart == true;
     private bool CanStop => HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanStop == true;
