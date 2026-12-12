@@ -519,6 +519,25 @@ internal static class Windows11DesktopChecks
         Move(Key.Home, PhysicalKey.Home);
         Check(vm.DesktopEntries.Count(entry => entry.IsSelected) == 1 && buttons[0].IsFocused,
             "Plain Home replaces the range with one selection.");
+        desktopScroll.Width = 400;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        void ClickIcon(int index, RawInputModifiers modifiers)
+        {
+            var point = buttons[index].TranslatePoint(new Point(40, 40), host)!.Value;
+            host.MouseDown(point, MouseButton.Left, modifiers);
+            host.MouseUp(point, MouseButton.Left, modifiers);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        }
+        ClickIcon(1, RawInputModifiers.None);
+        ClickIcon(6, RawInputModifiers.Shift);
+        Check(vm.DesktopEntries.Where(x => x.IsSelected).SequenceEqual(vm.DesktopEntries.Skip(1).Take(6)),
+            "Shift-click includes intermediate icons across columns.");
+        ClickIcon(3, RawInputModifiers.Shift);
+        Check(vm.DesktopEntries.Where(x => x.IsSelected).SequenceEqual(vm.DesktopEntries.Skip(1).Take(3)),
+            "A second Shift-click shrinks the original range.");
+        Move(Key.Home, PhysicalKey.Home, RawInputModifiers.Shift);
+        Check(vm.DesktopEntries.Where(x => x.IsSelected).SequenceEqual(vm.DesktopEntries.Take(2)),
+            "Shift+Home keeps the pointer anchor when crossing it.");
         state.PublishDesktop(originalDesktop);
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         buttons = Icons();

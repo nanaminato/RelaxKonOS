@@ -6,7 +6,14 @@ public sealed class DesktopSelectionRange<T> where T : class
     private T? _anchor;
     private T? _end;
 
-    public void Reset() => _anchor = _end = null;
+    public void Reset(T? item = null) => _anchor = _end = item;
+
+    public IEnumerable<T> ExtendTo(IList<T> items, T target, Func<T, bool> selected)
+    {
+        var current = _end is not null && items.Contains(_end) && selected(_end)
+            ? _end : items.FirstOrDefault(selected) ?? target;
+        return Extend(items, current, target, selected);
+    }
 
     public IEnumerable<T> Extend(IList<T> items, T current, T target, Func<T, bool> selected)
     {

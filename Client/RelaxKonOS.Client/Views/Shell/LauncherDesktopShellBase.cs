@@ -753,18 +753,28 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         UpdateSelection();
         button.AddHandler(InputElement.PointerPressedEvent, (_, args) =>
         {
-            button.FindAncestorOfType<DesktopIconPanel>()?.SelectionRange.Reset();
+            var range = button.FindAncestorOfType<DesktopIconPanel>()?.SelectionRange;
             var properties = args.GetCurrentPoint(button).Properties;
             if (properties.IsLeftButtonPressed)
             {
                 if ((args.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
+                {
                     vm.ToggleDesktopSelection(item);
-                else if ((args.KeyModifiers & KeyModifiers.Shift) != 0)
-                    vm.SetDesktopSelection(vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).Append(item));
-                else vm.SelectDesktopItemCommand.Execute(item);
+                    range?.Reset(DesktopShellViewModel.IsDesktopItemSelected(item) ? item : null);
+                }
+                else if (args.KeyModifiers.HasFlag(KeyModifiers.Shift) && range is not null)
+                    vm.SetDesktopSelection(range.ExtendTo(vm.DesktopItems, item, DesktopShellViewModel.IsDesktopItemSelected));
+                else
+                {
+                    range?.Reset(item);
+                    vm.SelectDesktopItemCommand.Execute(item);
+                }
             }
             else if (properties.IsRightButtonPressed && !DesktopShellViewModel.IsDesktopItemSelected(item))
+            {
+                range?.Reset(item);
                 vm.SelectDesktopItemCommand.Execute(item);
+            }
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         button.DoubleTapped += (_, _) => ActivateDesktopItem(vm, item);
         if (item is DesktopFileEntryViewModel entry)

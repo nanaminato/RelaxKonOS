@@ -21,18 +21,25 @@ public partial class DesktopShortcutsView : UserControl
 
     private void DesktopShortcut_OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        _selectionRange.Reset();
         var properties = e.GetCurrentPoint(this).Properties;
         if (!(properties.IsLeftButtonPressed || properties.IsRightButtonPressed)
             || sender is not Control { DataContext: ShellDesktopEntry entry }
             || DataContext is not Windows11ShellViewModel viewModel) return;
         if (properties.IsRightButtonPressed && entry.IsSelected) return;
-        var selected = viewModel.DesktopEntries.Where(item => item.IsSelected).Select(item => item.Id).ToArray();
         if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 && properties.IsLeftButtonPressed)
+        {
+            _selectionRange.Reset(entry.IsSelected ? null : entry);
+            var selected = viewModel.DesktopEntries.Where(item => item.IsSelected).Select(item => item.Id);
             viewModel.SetDesktopSelection(entry.IsSelected ? selected.Except([entry.Id]) : selected.Append(entry.Id));
-        else if ((e.KeyModifiers & KeyModifiers.Shift) != 0 && properties.IsLeftButtonPressed)
-            viewModel.SetDesktopSelection(selected.Append(entry.Id));
-        else viewModel.SelectDesktopEntry(entry);
+        }
+        else if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && properties.IsLeftButtonPressed)
+            viewModel.SetDesktopSelection(_selectionRange.ExtendTo(viewModel.DesktopEntries, entry, item => item.IsSelected)
+                .Select(item => item.Id));
+        else
+        {
+            _selectionRange.Reset(entry);
+            viewModel.SelectDesktopEntry(entry);
+        }
     }
 
     private void DesktopShortcut_OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)

@@ -257,6 +257,26 @@ internal static class ApplicationReadinessShellChecks
                     vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 2 && windows.Windows.Count == 0,
                     "Shift+Down selects two icons without launching.");
                 PressIconKey(Key.Home, PhysicalKey.Home);
+                viewport.Width = 400;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                void ClickIcon(int index, RawInputModifiers modifiers)
+                {
+                    var point = icons[index].TranslatePoint(new Point(40, 40), host)!.Value;
+                    host.MouseDown(point, MouseButton.Left, modifiers);
+                    host.MouseUp(point, MouseButton.Left, modifiers);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                }
+                ClickIcon(0, RawInputModifiers.None);
+                ClickIcon(2, RawInputModifiers.Shift);
+                Check(vm.DesktopItems.All(DesktopShellViewModel.IsDesktopItemSelected),
+                    "Shift-click selects the full range across columns.");
+                ClickIcon(1, RawInputModifiers.Shift);
+                Check(icons[1].IsFocused && installer.IsDesktopSelected && !lastFile.IsDesktopSelected &&
+                    vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 2,
+                    "Shift-click shrinks a range toward its original anchor.");
+                PressIconKey(Key.Home, PhysicalKey.Home, RawInputModifiers.Shift);
+                Check(installer.IsDesktopSelected && vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 1,
+                    "Shift+Home continues the pointer range.");
                 vm.DesktopItems.Remove(lastFile);
                 PressIconKey(Key.Enter, PhysicalKey.Enter);
                 Check(windows.Windows.Single().Info.OwnerAppId.Value == installerId, "Enter launches the focused desktop item.");
