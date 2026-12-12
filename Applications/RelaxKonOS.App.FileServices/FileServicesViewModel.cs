@@ -23,6 +23,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         set
         {
             ShowingRuntimeStatus = false;
+            OnPropertyChanged(nameof(ShowingRuntimeStatus));
             _status = value;
             OnPropertyChanged(nameof(StatusText));
         }
@@ -332,7 +333,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         foreach (var item in SharePermissions)
         {
             if (string.IsNullOrWhiteSpace(item.Principal)) { Status = Message("file_services.share_permission_invalid", "Each permission requires a principal."); return false; }
-            if (IsWindowsServer && !System.Text.RegularExpressions.Regex.IsMatch(item.Principal.Trim(), @"^S-[0-9]+(-[0-9]+)+$")) { Status = Ref("windows_sid_required"); return false; }
+            if (!item.HasValidPrincipal) { Status = Ref("windows_sid_required"); return false; }
             rules.Add(new FileSharePermissionDto(item.Principal.Trim(), item.SelectedAccess.Value));
         }
         request = new UpsertFileShareRequest(ShareName.Trim(), SharePath.Trim(), string.IsNullOrWhiteSpace(ShareDescription) ? null : ShareDescription.Trim(), ShareReadOnly, ShareEnabled, ShareGuestAllowed, rules); return true;

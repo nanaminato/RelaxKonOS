@@ -1,58 +1,78 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.FileServices.Views"
-             xmlns:fsApp="clr-namespace:RelaxKonOS.App.FileServices" xmlns:fs="clr-namespace:RelaxKonOS.App.FileServices"
+             xmlns:fsApp="clr-namespace:RelaxKonOS.App.FileServices"
              xmlns:views="clr-namespace:RelaxKonOS.App.FileServices.Views"
              x:Class="RelaxKonOS.App.FileServices.Views.FileServicesShareDialogView" x:DataType="fsApp:FileServicesViewModel" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,*,Auto" Margin="20" RowSpacing="12">
-        <StackPanel Grid.Row="0" Spacing="10" MaxWidth="760" HorizontalAlignment="Stretch">
-            <TextBlock Text="{Binding PlatformHelp}" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" />
-        </StackPanel>
-        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-            <StackPanel Spacing="10" MaxWidth="760" HorizontalAlignment="Stretch" IsEnabled="{Binding CanEditShareDraft}">
-            <TextBlock Text="{loc:Loc file_services.share_name}" />
-            <TextBox Text="{Binding ShareName, Mode=TwoWay}" />
-            <TextBlock Text="{loc:Loc file_services.share_path}" />
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBox Text="{Binding SharePath, Mode=TwoWay}" MinWidth="0" />
-                <Button Grid.Column="1" Content="{loc:Loc file_services.browse}" Click="BrowsePath_Click" />
-            </Grid>
-            <TextBlock Text="{loc:Loc file_services.share_description}" />
-            <TextBox Text="{Binding ShareDescription, Mode=TwoWay}" />
-            <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Text="{loc:Loc file_services.share_permissions}" VerticalAlignment="Center" />
-                <Button Grid.Column="1" Content="{loc:Loc file_services.permission_add}" Click="AddPermission_Click" />
-            </Grid>
-            <ItemsControl ItemsSource="{Binding SharePermissions}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="fsApp:FileSharePermissionEditor">
-                        <Grid ColumnDefinitions="*,160,Auto" ColumnSpacing="8" Margin="0,0,0,6">
-                            <StackPanel Spacing="4">
-                                <ComboBox IsVisible="{Binding HasPrincipalOptions}" ItemsSource="{Binding PrincipalOptions}" SelectedItem="{Binding SelectedPrincipal, Mode=TwoWay}" HorizontalAlignment="Stretch">
-                                    <ComboBox.ItemTemplate><DataTemplate x:DataType="fsApp:FileSharePrincipalOption"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
-                                </ComboBox>
-                            <TextBox PlaceholderText="{loc:Loc file_services.permission_principal}" Text="{Binding Principal, Mode=TwoWay}" MinWidth="0" />
-                            </StackPanel>
-                            <ComboBox Grid.Column="1" ItemsSource="{Binding AccessOptions}" SelectedItem="{Binding SelectedAccess, Mode=TwoWay}">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate x:DataType="fsApp:FileShareAccessOption"><TextBlock Text="{Binding Label}" /></DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                            <Button Grid.Column="2" Content="{loc:Loc file_services.permission_remove}" Tag="{Binding}" Click="RemovePermission_Click" />
-                        </Grid>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <CheckBox Content="{loc:Loc file_services.share_read_only}" IsChecked="{Binding ShareReadOnly, Mode=TwoWay}" />
-            <CheckBox Content="{loc:Loc file_services.share_enabled}" IsChecked="{Binding ShareEnabled, Mode=TwoWay}" />
-            <CheckBox Content="{loc:Loc file_services.share_guest}" IsChecked="{Binding ShareGuestAllowed, Mode=TwoWay}" />
+    <Grid RowDefinitions="*,Auto,Auto" Margin="16" RowSpacing="8">
+        <ScrollViewer x:Name="EditorScroll" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8" Margin="0,0,14,4" MaxWidth="760" IsEnabled="{Binding CanEditShareDraft}">
+                <TextBlock Text="{loc:Loc file_services.share_name}" />
+                <TextBox x:Name="NameBox" Text="{Binding ShareName, Mode=TwoWay}" AutomationProperties.Name="{loc:Loc file_services.share_name}" />
+                <TextBlock Text="{loc:Loc file_services.share_path}" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox x:Name="PathBox" Text="{Binding SharePath, Mode=TwoWay}" MinWidth="0" AutomationProperties.Name="{loc:Loc file_services.share_path}" />
+                    <Button Grid.Column="1" Content="{loc:Loc file_services.browse}" Click="BrowsePath_Click" />
+                </Grid>
+                <TextBlock Text="{loc:Loc file_services.share_description}" />
+                <TextBox Text="{Binding ShareDescription, Mode=TwoWay}" AutomationProperties.Name="{loc:Loc file_services.share_description}" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,6,0,0">
+                    <TextBlock Text="{loc:Loc file_services.share_permissions}" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    <Button x:Name="AddPermission" Grid.Column="1" Content="{loc:Loc file_services.permission_add}" Click="AddPermission_Click" />
+                </Grid>
+                <TextBlock Text="{Binding PlatformHelp}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <ItemsControl x:Name="Permissions" ItemsSource="{Binding SharePermissions}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="fsApp:FileSharePermissionEditor">
+                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" Margin="0,0,0,10"
+                                  SizeChanged="PermissionRow_SizeChanged">
+                                <StackPanel Spacing="4">
+                                    <ComboBox IsVisible="{Binding HasPrincipalOptions}" ItemsSource="{Binding PrincipalOptions}"
+                                              SelectedItem="{Binding SelectedPrincipal, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                                              AutomationProperties.Name="{loc:Loc file_services.permission_principal}">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="fsApp:FileSharePrincipalOption">
+                                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <TextBox x:Name="PrincipalBox" PlaceholderText="{loc:Loc file_services.permission_principal}"
+                                             AutomationProperties.Name="{loc:Loc file_services.permission_principal}"
+                                             Text="{Binding Principal, Mode=TwoWay}" MinWidth="0" />
+                                </StackPanel>
+                                <WrapPanel Grid.Column="1" ItemSpacing="8" LineSpacing="4" VerticalAlignment="Bottom">
+                                    <ComboBox ItemsSource="{Binding AccessOptions}" SelectedItem="{Binding SelectedAccess, Mode=TwoWay}"
+                                              AutomationProperties.Name="{loc:Loc file_services.share_permissions}" MinWidth="130">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="fsApp:FileShareAccessOption">
+                                                <TextBlock Text="{Binding Label}" />
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <Button Content="{loc:Loc file_services.permission_remove}" Tag="{Binding}" Click="RemovePermission_Click" />
+                                </WrapPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <CheckBox IsChecked="{Binding ShareReadOnly, Mode=TwoWay}">
+                    <TextBlock Text="{loc:Loc file_services.share_read_only}" TextWrapping="Wrap" />
+                </CheckBox>
+                <CheckBox IsChecked="{Binding ShareEnabled, Mode=TwoWay}">
+                    <TextBlock Text="{loc:Loc file_services.share_enabled}" TextWrapping="Wrap" />
+                </CheckBox>
+                <CheckBox IsChecked="{Binding ShareGuestAllowed, Mode=TwoWay}">
+                    <TextBlock Text="{loc:Loc file_services.share_guest}" TextWrapping="Wrap" />
+                </CheckBox>
             </StackPanel>
         </ScrollViewer>
-        <WrapPanel Grid.Row="2" HorizontalAlignment="Right" IsEnabled="{Binding CanCloseShareDraft}">
-            <Button Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" Margin="0,0,8,8" />
-            <Button Content="{loc:Loc common.cancel}" Click="Cancel_Click" Margin="0,0,8,8" />
-            <Button x:Name="SaveButton" Content="{loc:Loc common.save}" Click="Save_Click" IsEnabled="{Binding CanManage}" />
+        <ScrollViewer Grid.Row="1" MaxHeight="58" IsVisible="{Binding !ShowingRuntimeStatus}" HorizontalScrollBarVisibility="Disabled">
+            <TextBlock FontSize="12" x:Name="DraftStatus" Text="{Binding StatusText}" Margin="0,0,14,0" TextWrapping="Wrap" />
+        </ScrollViewer>
+        <WrapPanel Grid.Row="2" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6" IsEnabled="{Binding CanCloseShareDraft}">
+            <Button Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" IsVisible="{Binding !FactsAvailable}" />
+            <Button x:Name="SaveButton" Classes="primary" Content="{loc:Loc common.save}" Click="Save_Click" IsEnabled="{Binding CanManage}" />
+            <Button x:Name="CancelButton" Content="{loc:Loc common.cancel}" Click="Cancel_Click" />
         </WrapPanel>
     </Grid>
 </UserControl>

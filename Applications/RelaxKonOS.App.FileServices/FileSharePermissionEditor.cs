@@ -13,6 +13,12 @@ public sealed partial class FileSharePermissionEditor : ObservableObject
     private readonly IReadOnlyList<FileShareAccessOption> _accessOptions;
     public IReadOnlyList<FileShareAccessOption> AccessOptions => _accessOptions;
     [ObservableProperty] private string _principal;
+    public bool HasValidPrincipal => !string.IsNullOrWhiteSpace(Principal) &&
+        (!IsWindowsServer || System.Text.RegularExpressions.Regex.IsMatch(Principal.Trim(), @"^S-[0-9]+(-[0-9]+)+$"));
+
+    partial void OnPrincipalChanged(string value) =>
+        SelectedPrincipal = PrincipalOptions.FirstOrDefault(option => option.Value == value);
+
     [ObservableProperty] private FileShareAccessOption _selectedAccess;
 
     public FileSharePermissionEditor(Func<string, string> localize, string principal = "", FileShareAccess access = FileShareAccess.Read, bool isWindowsServer = false, IEnumerable<string>? linuxUsers = null)
@@ -24,7 +30,7 @@ public sealed partial class FileSharePermissionEditor : ObservableObject
                new FileSharePrincipalOption("S-1-5-11", localize("file_services.principal.authenticated_users")), new FileSharePrincipalOption("S-1-1-0", localize("file_services.principal.everyone"))]
             : (linuxUsers ?? []).Distinct(StringComparer.Ordinal).OrderBy(username => username, StringComparer.Ordinal).Select(username => new FileSharePrincipalOption(username, username)).ToArray();
         _principal = principal;
-        _selectedPrincipal = PrincipalOptions.FirstOrDefault(option => string.Equals(option.Value, principal, StringComparison.OrdinalIgnoreCase));
+        _selectedPrincipal = PrincipalOptions.FirstOrDefault(option => option.Value == principal);
         _selectedAccess = _accessOptions.First(x => x.Value == access);
     }
 }

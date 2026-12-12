@@ -37,6 +37,10 @@ vm.SharePermissions[0].SelectedPrincipal = vm.SharePermissions[0].PrincipalOptio
 Check(vm.SharePermissions[0].Principal == "S-1-5-32-544", "Group choice submits SID");
 vm.ShareName = "normal share"; vm.SharePath = @"D:\";
 vm.SharePermissions[0].Principal = "Administrator";
+Check(vm.SharePermissions[0].SelectedPrincipal is null, "Editing the SID clears the old Windows group");
+vm.SharePermissions[0].Principal = "S-1-5-32-544";
+Check(vm.SharePermissions[0].SelectedPrincipal == vm.SharePermissions[0].PrincipalOptions[0], "Entering a known SID selects its group");
+vm.SharePermissions[0].Principal = "Administrator";
 Check(!await vm.SaveShareAsync(false) && client.Writes == 1, "Account name receives SID validation before submission");
 vm.SharePermissions.Clear();
 client.Linux = true;

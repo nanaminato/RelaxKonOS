@@ -220,8 +220,79 @@ internal static class FileShareDialogChecks
         finally { host.Close(); settings.Language = original; }
     }
 
+    private static void CheckShareEditor(ShellSettings settings)
+    {
+        var original = settings.Language;
+        var host = new Window { Width = 320, Height = 320 };
+        var output = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "file-services");
+        Directory.CreateDirectory(output);
+        try
+        {
+            host.Show();
+            foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                settings.Language = culture;
+                var client = DispatchProxy.Create<IServerFileServices, ShareDialogClient>();
+                ((ShareDialogClient)(object)client).Windows = true;
+                var vm = new FileServicesViewModel(client, new FirewallTestPermissions(), () => true,
+                    RelaxKonOS.Client.Localization.LocalizedText.Get);
+                vm.StartAsync().GetAwaiter().GetResult();
+                var manager = new WindowManagerService();
+                manager.Attach(new Canvas { Width = 800, Height = 600 });
+                ModalDialog<bool>? handle = null;
+                manager.ShowShellDialogAsync<bool>("Share", dialog =>
+                {
+                    handle = dialog;
+                    return new TextBlock();
+                }, new RelaxKonOS.Core.Primitives.Size(720, 500));
+                var view = new FileServicesShareDialogView(vm, handle!, false, DraftDialogGuard.Attach);
+                host.Content = view;
+                Dispatcher.UIThread.RunJobs();
+                var save = view.FindControl<Button>("SaveButton")!;
+                var scroll = view.FindControl<ScrollViewer>("EditorScroll")!;
+                vm.ShareName = "fixture";
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Check(view.FindControl<TextBox>("PathBox")!.IsFocused && !handle!.Result.IsCompleted,
+                      "An incomplete draft stays open and focuses the missing path.");
+                vm.SharePath = @"D:\RelaxKonOSShares\fixture";
+                view.FindControl<Button>("AddPermission")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                var input = view.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PrincipalBox");
+                Check(input.IsFocused && scroll.Offset.Y > 0, "New permission receives focus and scrolls into view.");
+                input.Text = "invalid";
+                save.Focus();
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Check(input.IsFocused && vm.StatusText == vm.Labels("file_services.windows_sid_required") &&
+                      view.FindControl<TextBlock>("DraftStatus")!.IsEffectivelyVisible,
+                      "Invalid SID returns focus to the offending permission.");
+                foreach (var width in new[] { 320, 720, 320 })
+                {
+                    host.Width = width;
+                    Dispatcher.UIThread.RunJobs();
+                    var row = input.GetVisualAncestors().OfType<Grid>().First();
+                    Check(input.Bounds.Width > 180 && Grid.GetRow(row.Children[1]) == (width == 320 ? 1 : 0) &&
+                          save.TranslatePoint(default, view)!.Value.Y + save.Bounds.Height <= view.Bounds.Height + 1 &&
+                          scroll.Extent.Width <= scroll.Viewport.Width + 1, "Permission rows adapt without clipping Save.");
+                }
+                using var image = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(320, 320));
+                image.Render(host);
+                image.Save(Path.Combine(output, "editor-" + culture + ".png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                var remove = view.GetVisualDescendants().OfType<Button>().Single(button => button.Tag == vm.SharePermissions[0]);
+                remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Check(vm.SharePermissions.Count == 0 && view.FindControl<Button>("AddPermission")!.IsFocused,
+                      "Removing the final permission returns focus to Add.");
+                handle!.Close(false);
+            }
+        }
+        finally { host.Close(); settings.Language = original; }
+    }
+
     public static void Run(ShellSettings settings)
     {
+        CheckShareEditor(settings);
         CheckAdministratorInput(settings);
         CheckConfirmations(settings);
         CheckLists(settings);
@@ -444,9 +515,10 @@ internal static class FileShareDialogChecks
 public class ShareDialogClient : DispatchProxy
 {
     public bool Samba { get; set; }
+    public bool Windows { get; set; }
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
-        "GetCapabilitiesAsync" => Task.FromResult(new FileServiceCapabilitiesDto(true, false, Samba, true, false)),
+        "GetCapabilitiesAsync" => Task.FromResult(new FileServiceCapabilitiesDto(true, false, Samba, true, Windows)),
         "GetStatusAsync" => Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, "test", true, true)),
         "ListUsersAsync" => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]),
         "ListSharesAsync" => Task.FromResult<IReadOnlyList<FileShareDto>>([]),
