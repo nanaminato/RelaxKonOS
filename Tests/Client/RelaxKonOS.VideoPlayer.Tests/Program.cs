@@ -149,6 +149,14 @@ try
                 () => Task.CompletedTask, _ => throw new Exception("Cancelled picker returned a path"));
             using var model = new VideoPlayerViewModel(source, path, player, localizer) { Picker = picker };
             view.DataContext = model;
+            var hostWindow = new Window { Width = 640, Height = 420, Content = view };
+            hostWindow.Show();
+            void Press(Key key, RawInputModifiers modifiers = RawInputModifiers.None)
+            {
+                hostWindow.KeyPress(key, modifiers, PhysicalKey.None, "");
+                hostWindow.KeyRelease(key, modifiers, PhysicalKey.None, "");
+                Dispatcher.UIThread.RunJobs();
+            }
             if (model.TogglePlayPauseCommand.CanExecute(null)) throw new Exception("Enabled before opening");
             await model.OpenAsync(connection, default);
             Expect("Playing", "Pause");
@@ -156,7 +164,8 @@ try
             if (source.Releases != 0 || !model.CanControlPlayback || model.StatusText != "Playing" || picker.ShowPickerFeedback)
                 throw new Exception("Cancelling selection interrupted playback");
             Console.WriteLine("PASS cancellation preserves the playing lease");
-            model.TogglePlayPauseCommand.Execute(null);
+            view.FindControl<Slider>("Timeline")!.Focus();
+            Press(Key.P, RawInputModifiers.Control);
             Expect("Paused", "Play");
             var slider = view.FindControl<Slider>("Timeline")!;
             if (!slider.IsEnabled || slider.Maximum != 2 || model.DurationText != "0:02")
@@ -175,10 +184,11 @@ try
             Expect("一時停止中", "再生");
             language.Change("zh-CN");
             Expect("已暂停", "播放");
-            model.TogglePlayPauseCommand.Execute(null);
+            if (!slider.IsFocused) throw new Exception("Pause moved focus off the timeline");
+            Press(Key.MediaPlayPause);
             Expect("正在播放", "暂停");
             language.Change("en-US");
-            model.StopCommand.Execute(null);
+            Press(Key.MediaStop);
             Expect("Stopped", "Play");
             if (slider.IsEnabled || slider.Value != 0) throw new Exception("Stopped timeline still active");
             model.TogglePlayPauseCommand.Execute(null);
@@ -196,6 +206,11 @@ try
             language.Change("zh-CN");
             if (!model.StatusText.Contains("连接已更改")) throw new Exception("Expired message lost localization.");
             language.Change("en-US");
+            view.FindControl<Button>("OpenAnotherVideo")!.Focus();
+            Press(Key.P, RawInputModifiers.Control);
+            Press(Key.MediaPlayPause);
+            if (model.CanControlPlayback || model.CanSeek) throw new Exception("Expired playback restarted");
+            hostWindow.Close();
             Console.WriteLine("PASS active connection replacement");
 
             void Expect(string status, string action)
