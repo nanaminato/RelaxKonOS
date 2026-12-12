@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using Avalonia.Media.Imaging;
 using RelaxKonOS.Client.Services;
 using Avalonia.Threading;
@@ -39,6 +40,7 @@ internal static class PortForwardSubmissionChecks
             {
                 settings.Language = culture;
                 CheckConnection(language);
+                CheckWorkspace(language);
             }
         }
         finally { settings.Language = previous; }
@@ -195,6 +197,93 @@ internal static class PortForwardSubmissionChecks
         probe.GetAwaiter().GetResult();
         if (probeVm.StatusText != beforeProbeStatus) throw new Exception("Closed probe changed the disposed window's status.");
     }
+    private static void CheckWorkspace(ISystemLanguage language)
+    {
+        var service = DispatchProxy.Create<IPortForwardingService, PendingForwardService>();
+        var fake = (PendingForwardService)service;
+        using var model = new PortForwardingViewModel(service, key => PortForwardingLocalization.Resolve(language, key, key));
+        var view = new PortForwardingMainView { DataContext = model };
+        var window = new Window { Width = 320, Height = 460, Content = view };
+        void Layout()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+        }
+        void Click(string name)
+        {
+            view.FindControl<Button>(name)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Layout();
+        }
+        try
+        {
+            window.Show();
+            Layout();
+            var page = view.GetVisualDescendants().OfType<PortForwardingForwardsView>().Single();
+            var list = page.FindControl<ListBox>("ForwardList")!;
+            var actions = page.FindControl<WrapPanel>("SelectionActions")!;
+            if (!model.ShowEmptyList || actions.IsVisible)
+                throw new Exception($"Empty={model.ShowEmptyList}, actions={actions.IsVisible}, bound={page.DataContext == model}, list={list.Items.Count}, selected={model.HasSelectedForward}");
+            var first = new PortForwardInfo(Guid.NewGuid(), "localhost", 7000, 7300, "http",
+                "/" + new string('a', 170), DateTimeOffset.UtcNow, model.Labels("port_forwarding.status.running"));
+            var other = first with { Id = Guid.NewGuid(), RemotePort = 81, LocalPort = 7301, PathAndQuery = "/" };
+            fake.Items = [first, other];
+            model.RefreshCommand.Execute(null);
+            Layout();
+            list.SelectedIndex = 0;
+            Layout();
+            if (model.SelectedForward != first || !actions.IsVisible || actions.Bounds.Width > 296 ||
+                list.Bounds.Width > 296 || list.Bounds.Height < 100)
+                throw new Exception("Narrow selection actions or the forward list exceed the available space.");
+            var output = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "port-forwarding");
+            using var bitmap = new RenderTargetBitmap(new PixelSize(320, 460));
+            bitmap.Render(window);
+            bitmap.Save(Path.Combine(output, $"list-{language.CurrentLanguage}.png"), PngBitmapEncoderOptions.Default);
+            var replacement = first with { RemotePort = 7001 };
+            fake.Items = [other, replacement];
+            model.RefreshCommand.Execute(null);
+            Layout();
+            if (list.SelectedItem != replacement || model.SelectedForward != replacement)
+                throw new Exception("A refreshed forward should follow its ID, not its position.");
+            PortForwardInfo? edited = null;
+            model.ShowForwardEditorAsync = row => { edited = row; return Task.CompletedTask; };
+            list.ContainerFromIndex(list.SelectedIndex)!.Focus();
+            window.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
+            window.KeyRelease(Key.Enter, default, PhysicalKey.Enter, null);
+            Layout();
+            if (edited != replacement) throw new Exception("Enter did not edit the current forward.");
+            window.Width = 820;
+            Layout();
+            Click("ConnectionButton");
+            Click("ForwardsButton");
+            if (list.SelectedItem != replacement || !list.IsKeyboardFocusWithin)
+                throw new Exception("Returning from SSH settings lost the selected forward or keyboard focus.");
+            fake.Items = [other];
+            model.RefreshCommand.Execute(null);
+            Layout();
+            if (actions.IsVisible || model.SelectedForward != null)
+                throw new Exception("A removed forward must not transfer its actions to a different target.");
+            Click("ConnectionButton");
+            model.SshHost = "test";
+            model.SaveConnectionSettingsCommand.Execute(null);
+            model.SshPassword = "temporary";
+            fake.Denied = true;
+            model.RefreshCommand.Execute(null);
+            Layout();
+            if (model.ShowEmptyList || !model.AccessDenied || model.Forwards.Count != 0 || model.SshPassword.Length != 0 ||
+                model.HasStatus || !view.FindControl<TextBlock>("PermissionNotice")!.IsVisible ||
+                view.FindControl<ContentControl>("ContentHost")!.IsVisible)
+                throw new Exception("A refused refresh must clear confidential data and distinguish permission loss from an empty list.");
+            fake.Denied = false;
+            model.RefreshCommand.Execute(null);
+            Layout();
+            if (model.AccessDenied || model.Forwards.Count != 1 || !view.FindControl<ContentControl>("ContentHost")!.IsVisible)
+                throw new Exception("Refresh after permission recovery failed to restore the current page.");
+            Console.WriteLine($"PASS: {language.CurrentLanguage} compact forwards, keyboard editing, reordering, navigation and permission loss.");
+        }
+        finally { window.Close(); }
+    }
+
     private static void CheckConnection(ISystemLanguage language)
     {
         var service = DispatchProxy.Create<IPortForwardingService, PendingForwardService>();
@@ -268,7 +357,7 @@ internal static class PortForwardSubmissionChecks
 public class PendingForwardService : DispatchProxy
 {
     public int Saves, Starts, Reads;
-    public bool FailSave;
+    public bool FailSave, Denied;
     public IReadOnlyList<PortForwardInfo> Items = [];
     public Guid? UpdatedId;
     public TaskCompletionSource<PortForwardInfo> Pending = new();
@@ -283,7 +372,7 @@ public class PendingForwardService : DispatchProxy
         _ => throw new NotSupportedException(method.Name)
     };
     private object? Save() { Saves++; if (FailSave) throw new IOException("test settings refusal"); return null; }
-    private IReadOnlyList<PortForwardInfo> Read() { Reads++; return Items; }
+    private IReadOnlyList<PortForwardInfo> Read() { Reads++; if (Denied) throw new UnauthorizedAccessException(); return Items; }
     private Task<PortForwardInfo> Start() { Starts++; return Pending.Task; }
     private Task<PortForwardInfo> Update(Guid id) { UpdatedId = id; return Task.FromResult(Items.Single(item => item.Id == id)); }
 }

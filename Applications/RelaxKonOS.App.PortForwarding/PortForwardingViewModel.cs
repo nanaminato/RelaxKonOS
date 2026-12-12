@@ -47,16 +47,23 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
     public void OnLanguageChanged(object? sender, SystemLanguageChangedEventArgs args) =>
         OnPropertyChanged(string.Empty);
 
-    private void SetStatus(Func<string> status)
+    public bool HasStatus => _status is not null;
+
+    private void SetStatus(Func<string>? status)
     {
         _status = status;
         OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(HasStatus));
     }
 
     private Func<string> Message(string key, params object?[] arguments) => () =>
         arguments.Length == 0 ? _localize(key) : string.Format(System.Globalization.CultureInfo.CurrentCulture, _localize(key), arguments);
     [ObservableProperty] private bool _isBusy;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyList))]
+    private bool _accessDenied;
+    public bool ShowEmptyList => !AccessDenied && Forwards.Count == 0;
     public bool HasSelectedForward => SelectedForward is not null;
     public Func<PortForwardInfo?, Task>? ShowForwardEditorAsync { get; set; }
     public Func<Task>? CloseForwardEditorAsync { get; set; }
@@ -95,12 +102,13 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
         SshHost != (_savedConnection.SshHost ?? string.Empty) ||
         SshUser != (_savedConnection.SshUser ?? string.Empty) ||
         SshPortText != _savedConnection.SshPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
-    private bool CanSaveConnection => !_disposed && !IsBusy && HasConnectionChanges && !HasInvalidSshPort;
+    private bool CanSaveConnection => !_disposed && !AccessDenied && !IsBusy && HasConnectionChanges && !HasInvalidSshPort;
     private bool CanResetConnection => !_disposed && !IsBusy && HasConnectionChanges;
 
     partial void OnSshHostChanged(string value) => ConnectionEdited();
     partial void OnSshUserChanged(string value) => ConnectionEdited();
     partial void OnSshPortTextChanged(string value) => ConnectionEdited();
+    partial void OnAccessDeniedChanged(bool value) => UpdateConnectionCommands();
     partial void OnIsBusyChanged(bool value) => UpdateConnectionCommands();
 
     private void ConnectionEdited()
@@ -108,7 +116,7 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
         if (_applyingConnection) return;
         // A one-use password belongs to the destination for which it was entered.
         SshPassword = string.Empty;
-        SetStatus(Message("port_forwarding.status.ready"));
+        SetStatus(null);
         UpdateConnectionCommands();
     }
 
@@ -139,7 +147,7 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
         if (!CanResetConnection) return;
         SshPassword = string.Empty;
         ApplySavedConnection();
-        SetStatus(Message("port_forwarding.status.ready"));
+        SetStatus(null);
     }
 
     [RelayCommand(CanExecute = nameof(CanSaveConnection))]
@@ -329,12 +337,23 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
         if (_disposed) return;
         IReadOnlyList<PortForwardInfo> current;
         try { current = _service.List(); }
-        catch (UnauthorizedAccessException) { current = []; }
-        catch (OperationCanceledException) { current = []; }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or OperationCanceledException)
+        {
+            AccessDenied = true;
+            SetStatus(null);
+            SshPassword = string.Empty;
+            SelectedForward = null;
+            Forwards.Clear();
+            OnPropertyChanged(nameof(ShowEmptyList));
+            return;
+        }
+        AccessDenied = false;
+        // Clearing ItemsSource may synchronously clear the two-way ListBox selection.
+        var selectedId = SelectedForward?.Id;
         Forwards.Clear();
         foreach (var forward in current) Forwards.Add(forward);
-        if (SelectedForward is { } selected)
-            SelectedForward = current.FirstOrDefault(forward => forward.Id == selected.Id);
+        SelectedForward = current.FirstOrDefault(forward => forward.Id == selectedId);
+        OnPropertyChanged(nameof(ShowEmptyList));
     }
 
     public void Dispose()

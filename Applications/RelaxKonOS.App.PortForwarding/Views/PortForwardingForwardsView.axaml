@@ -5,33 +5,44 @@
              xmlns:forward="clr-namespace:RelaxKonOS.AppSDK;assembly=RelaxKonOS.App.SDK"
              x:Class="RelaxKonOS.App.PortForwarding.Views.PortForwardingForwardsView"
              x:DataType="vm:PortForwardingViewModel" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14">
-        <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Spacing="3">
-                <TextBlock Text="{loc:Loc port_forwarding.running}" FontSize="20" FontWeight="SemiBold" />
-                <TextBlock Text="{loc:Loc port_forwarding.forwards_hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-            </StackPanel>
-            <Button Grid.Column="1" Classes="primary" Content="{loc:Loc port_forwarding.new_forward}" Command="{Binding OpenCreateForwardCommand}" VerticalAlignment="Center" />
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Text="{loc:Loc port_forwarding.forwards_page}" FontSize="20" FontWeight="SemiBold"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            <Button x:Name="NewButton" Grid.Column="1" Classes="primary" Content="{loc:Loc port_forwarding.new_forward}"
+                    Command="{Binding OpenCreateForwardCommand}" IsEnabled="{Binding !IsBusy}" IsVisible="{Binding !AccessDenied}" />
         </Grid>
-
-        <ListBox Grid.Row="1" ItemsSource="{Binding Forwards}" SelectedItem="{Binding SelectedForward, Mode=TwoWay}" BorderThickness="0" Background="Transparent">
+        <ListBox x:Name="ForwardList" Grid.Row="1" ItemsSource="{Binding Forwards}"
+                 SelectedItem="{Binding SelectedForward, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}"
+                 AutomationProperties.Name="{loc:Loc port_forwarding.running}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 BorderThickness="0" Background="Transparent">
+            <ListBox.Styles>
+                <Style Selector="ListBoxItem">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                </Style>
+            </ListBox.Styles>
             <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="forward:PortForwardInfo">
-                    <Border Classes="card" Margin="0,3">
-                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12">
-                            <TextBlock Text="{Binding LocalUri}" FontFamily="Consolas" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="{Binding Status}" Opacity="0.7" />
-                            <TextBlock Grid.Row="1" FontSize="12" Opacity="0.65"><Run Text="{loc:Loc port_forwarding.server_target}" /><Run Text=": " /><Run Text="{Binding Target}" /></TextBlock>
+                    <Grid RowDefinitions="Auto,Auto" RowSpacing="5" Margin="6,8">
+                        <TextBlock Text="{Binding LocalUri}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                   ToolTip.Tip="{Binding LocalUri}" />
+                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock Text="{Binding Target}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis" ToolTip.Tip="{loc:Loc port_forwarding.server_target}" />
+                            <TextBlock Grid.Column="1" Text="{Binding Status}" FontSize="12" />
                         </Grid>
-                    </Border>
+                    </Grid>
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>
-
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-            <Button Content="{loc:Loc port_forwarding.test}" Command="{Binding TestSelectedCommand}" IsEnabled="{Binding !IsBusy}" />
-            <Button Content="{loc:Loc port_forwarding.edit}" Command="{Binding OpenEditForwardCommand}" IsEnabled="{Binding HasSelectedForward}" />
-            <Button Content="{loc:Loc port_forwarding.stop}" Command="{Binding RemoveSelectedCommand}" IsEnabled="{Binding !IsBusy}" />
-        </StackPanel>
+        <TextBlock Grid.Row="1" x:Name="EmptyState" IsVisible="{Binding ShowEmptyList}" Text="{loc:Loc port_forwarding.empty}"
+                   TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+        <WrapPanel Grid.Row="2" x:Name="SelectionActions" IsVisible="{Binding HasSelectedForward}" IsEnabled="{Binding !IsBusy}"
+                   ItemSpacing="8" LineSpacing="6" HorizontalAlignment="Right">
+            <Button Content="{loc:Loc port_forwarding.test}" Command="{Binding TestSelectedCommand}" />
+            <Button Content="{loc:Loc port_forwarding.edit}" Command="{Binding OpenEditForwardCommand}" />
+            <Button Content="{loc:Loc port_forwarding.stop}" Command="{Binding RemoveSelectedCommand}" Foreground="{DynamicResource DangerBrush}" />
+        </WrapPanel>
     </Grid>
 </UserControl>

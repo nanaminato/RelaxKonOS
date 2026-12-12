@@ -14,16 +14,18 @@
         <Grid x:Name="WorkspaceBody" Grid.Row="1" ColumnDefinitions="190,*">
             <Border Grid.Column="0" Classes="app-sidebar">
                 <StackPanel Spacing="4" Margin="14,22">
-                    <TextBlock Text="{loc:Loc port_forwarding.workspace}" Foreground="{DynamicResource TextTertiaryBrush}" FontSize="11" FontWeight="SemiBold" Margin="10,0,0,6" />
                     <Button x:Name="ForwardsButton" Classes="workspace-nav" Tag="forwards" Click="NavigationButton_Click" Content="{loc:Loc port_forwarding.forwards_page}" HorizontalContentAlignment="Left" Padding="10,8" />
-                    <Button Classes="workspace-nav" Tag="connection" Click="NavigationButton_Click" Content="{loc:Loc port_forwarding.connection_page}" HorizontalContentAlignment="Left" Padding="10,8" />
+                    <Button x:Name="ConnectionButton" Classes="workspace-nav" Tag="connection" Click="NavigationButton_Click" Content="{loc:Loc port_forwarding.connection_page}" HorizontalContentAlignment="Left" Padding="10,8" />
                 </StackPanel>
             </Border>
-            <Grid Grid.Column="1" RowDefinitions="*,Auto">
-                <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                    <ContentControl x:Name="ContentHost" Margin="30,24" HorizontalAlignment="Stretch" />
+            <Grid Grid.Column="1" x:Name="PageBody" RowDefinitions="*,Auto" Margin="18,16">
+                <TextBlock x:Name="PermissionNotice" IsVisible="{Binding AccessDenied}"
+                           Text="{loc:Loc port_forwarding.permission.required}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <ContentControl x:Name="ContentHost" IsVisible="{Binding !AccessDenied}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                <ScrollViewer Grid.Row="1" MaxHeight="64" Margin="0,8,0,0" IsVisible="{Binding HasStatus}"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
                 </ScrollViewer>
-                <TextBlock Grid.Row="1" Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="30,0,30,18" />
             </Grid>
         </Grid>
     </Grid>

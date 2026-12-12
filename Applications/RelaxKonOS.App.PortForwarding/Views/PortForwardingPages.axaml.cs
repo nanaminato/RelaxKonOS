@@ -5,7 +5,26 @@ namespace RelaxKonOS.App.PortForwarding.Views;
 
 public partial class PortForwardingForwardsView : UserControl
 {
-    public PortForwardingForwardsView() => InitializeComponent();
+    public PortForwardingForwardsView()
+    {
+        InitializeComponent();
+        Loaded += (_, _) =>
+        {
+            if (ForwardList.SelectedItem is { } selected)
+            {
+                ForwardList.ScrollIntoView(selected);
+                ForwardList.ContainerFromIndex(ForwardList.SelectedIndex)?.Focus();
+            }
+            else NewButton.Focus();
+        };
+        ForwardList.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Enter || DataContext is not PortForwardingViewModel { IsBusy: false } model ||
+                !model.OpenEditForwardCommand.CanExecute(null)) return;
+            e.Handled = true;
+            model.OpenEditForwardCommand.Execute(null);
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+    }
 }
 
 public partial class PortForwardingConnectionView : UserControl
