@@ -1,11 +1,12 @@
 package app.relaxkonos.mobile.ui.common
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import java.util.concurrent.atomic.AtomicInteger
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -25,12 +26,6 @@ class RemotePathResultsTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val path = mutableStateOf("/home")
     private var selected: String? = null
-    private var keyboardHidden = false
-    private val keyboard = object : SoftwareKeyboardController {
-        override fun show() { keyboardHidden = false }
-        override fun hide() { keyboardHidden = true }
-    }
-
     private fun show(kind: RemotePathKind) {
         rule.setContent {
             RelaxKonOSTheme(ColorMode.Light, false) {
@@ -41,13 +36,41 @@ class RemotePathResultsTest {
                         RemoteEntry("$folder/notes.txt", "notes.txt", false, 1, null, null),
                         RemoteEntry("$folder/Pictures", "Pictures", true, null, null, null),
                     ))
-                    CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
-                        RemotePathResults(folder, listing, false, kind, { it.endsWith(".png") },
-                            R.string.remote_path_empty, { path.value = it }, { selected = it })
+                    RemotePathResults(folder, listing, false, kind, { it.endsWith(".png") },
+                        R.string.remote_path_empty, { path.value = it }, { selected = it })
+                }
+            }
+        }
+    }
+
+    @Test fun openingFolderDismissesSystemKeyboardAndShowsChild() {
+        val bottom = AtomicInteger(-1)
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                Dialog(onDismissRequest = {}, properties = DialogProperties(
+                    usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+                )) {
+                    val ime = WindowInsets.ime.getBottom(LocalDensity.current)
+                    SideEffect { bottom.set(ime) }
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                        val folder = path.value
+                        val name = if (folder == "/home") "Pictures" else "Albums"
+                        val entry = RemoteEntry("$folder/$name", name, true, null, null, null)
+                        RemotePathResults(folder, DirectoryListing(folder, folder, listOf(entry)), false,
+                            RemotePathKind.Directory, { true }, R.string.remote_path_empty,
+                            { path.value = it }, { error("A folder tap must only navigate") })
                     }
                 }
             }
         }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTouchInput { click() }
+        rule.waitUntil(15_000) { bottom.get() > 0 }
+        field.performTextInput("pic")
+        rule.onNodeWithText("Pictures").assertIsDisplayed().performTouchInput { click() }
+        rule.waitUntil(15_000) { bottom.get() == 0 }
+        rule.onNodeWithText("Albums").assertIsDisplayed()
+        rule.runOnIdle { assertEquals("/home/Pictures", path.value) }
     }
 
     @Test fun clearingNoMatchesPreservesAllowedTypes() {
@@ -71,9 +94,7 @@ class RemotePathResultsTest {
         rule.onNodeWithText("Pictures").assertIsDisplayed()
         rule.onNodeWithText("photo.png").assertDoesNotExist()
         field.performTextReplacement("pic")
-        rule.runOnIdle { keyboardHidden = false }
         rule.onNodeWithText("Pictures").performClick()
-        rule.runOnIdle { org.junit.Assert.assertTrue(keyboardHidden) }
         rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).assertDoesNotExist()
         rule.runOnIdle {
             assertEquals("/home/Pictures", path.value)

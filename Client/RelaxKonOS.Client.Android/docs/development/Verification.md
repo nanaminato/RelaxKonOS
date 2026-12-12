@@ -490,7 +490,12 @@ pwsh -NoProfile -File tools/Run-Instrumentation.ps1 `
 pwsh -NoProfile -File tools/Run-Instrumentation.ps1 `
   -Classes app.relaxkonos.mobile.ui.terminal.SshTerminalKeyboardLayoutTest#systemKeyboardKeepsInputVisibleAndImeSendUsesTheSameTerminal `
   -ExpectedTests 1 -ShowSoftwareKeyboard
+pwsh -NoProfile -File tools/Run-Instrumentation.ps1 `
+  -Classes app.relaxkonos.mobile.ui.common.RemotePathResultsTest `
+  -ExpectedTests 3 -ShowSoftwareKeyboard
 ```
+
+远端路径选择器使用本地目录样本和系统输入法。触摸搜索框后须观察到软键盘占用高度大于零，筛选并点选目录后须等到高度归零，并能看到不匹配原关键词的下级目录。
 
 `-Device` 指定 ADB 序列号，`-AdbPath` 指定可执行文件。`-ShowSoftwareKeyboard` 在成功和失败后均恢复并回读原设置，恢复不成功同样失败；这不替代键盘可见性、窗口焦点与实际布局检查。需要字节码预验证或 AOT 时须检查命令正文的 `Success`，不能仅依赖 ADB 退出码，更不能把预编译视为冷启动验收。
 
