@@ -1,6 +1,9 @@
 using RelaxKonOS.App.ApplicationDeployments;
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace RelaxKonOS.App.ApplicationDeployments.Views;
 
@@ -15,12 +18,32 @@ public partial class ApplicationDeploymentsWorkspace : UserControl
 
     private ApplicationDeploymentsViewModel? _viewModel;
     private bool _compact;
-    private bool _showDetail;
+    private Guid? _detailId;
 
     public ApplicationDeploymentsWorkspace()
     {
         InitializeComponent();
-        SizeChanged += (_, e) => { _compact = e.NewSize.Width > 0 && e.NewSize.Width < CompactWidth; ApplyLayout(); };
+        SizeChanged += (_, e) =>
+        {
+            var compact = e.NewSize.Width is > 0 and < CompactWidth;
+            if (compact == _compact) return;
+            _compact = compact;
+            ApplyLayout();
+        };
+        ApplicationList.Tapped += (_, e) =>
+        {
+            if (e.Source is Control source &&
+                source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { IsSelected: true })
+                OpenSelection();
+        };
+        ApplicationList.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Enter && _compact && _viewModel?.HasSelection == true)
+            {
+                OpenSelection();
+                e.Handled = true;
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
 
     public void AttachWindowHeader(RelaxKonOS.WindowManager.ManagedWindow window)
@@ -36,6 +59,7 @@ public partial class ApplicationDeploymentsWorkspace : UserControl
     {
         base.OnDataContextChanged(e);
         if (_viewModel is not null) _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        _detailId = null;
         _viewModel = DataContext as ApplicationDeploymentsViewModel;
         if (_viewModel is not null) _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         ApplyLayout();
@@ -43,25 +67,41 @@ public partial class ApplicationDeploymentsWorkspace : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is not (nameof(ApplicationDeploymentsViewModel.HasSelection)
-            or nameof(ApplicationDeploymentsViewModel.SelectedApplication))) return;
-        // Choosing an application is the one navigation this workspace has; in a narrow window it has
-        // to move to the detail page on its own, or the selection would appear to do nothing.
-        _showDetail = _viewModel?.HasSelection == true;
+        if (e.PropertyName != nameof(ApplicationDeploymentsViewModel.SelectedApplication)) return;
+        if (_viewModel?.IsReplacingApplications == true)
+        {
+            // A list reset may briefly clear selection before restoring the same application.
+            if (_viewModel.SelectedApplication is { } row && row.Id != _detailId) _detailId = null;
+            ApplyLayout();
+            return;
+        }
+        OpenSelection();
+    }
+
+    private void OpenSelection()
+    {
+        _detailId = _viewModel?.SelectedApplication?.Id;
         ApplyLayout();
+        if (_compact && _detailId.HasValue) BackToListButton.Focus();
     }
 
     private void BackToList_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        _showDetail = false;
+        _detailId = null;
         ApplyLayout();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!ListPane.IsVisible || ApplicationList.SelectedIndex < 0) return;
+            ApplicationList.ScrollIntoView(ApplicationList.SelectedIndex);
+            ApplicationList.ContainerFromIndex(ApplicationList.SelectedIndex)?.Focus();
+        }, DispatcherPriority.Loaded);
     }
 
     private void ApplyLayout()
     {
         if (_viewModel is null || ListPane is null || DetailHost is null) return;
         var hasSelection = _viewModel.HasSelection;
-        var detailPage = _showDetail && hasSelection;
+        var detailPage = hasSelection && _detailId == _viewModel.SelectedApplication?.Id;
 
         ListPane.IsVisible = !_compact || !detailPage;
         DetailHost.IsVisible = !_compact || detailPage;

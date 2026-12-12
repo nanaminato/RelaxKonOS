@@ -146,6 +146,15 @@ internal static class ApplicationDeploymentsWorkspaceChecks
                 Wide(language, output);
             }
             Narrow(settings, output);
+            var switching = Model(out var host);
+            var late = new TaskCompletionSource<ApplicationDeploymentSnapshotDto?>();
+            host.NextSnapshot = late.Task;
+            switching.SelectedApplication = switching.Applications[1];
+            switching.SelectedApplication = switching.Applications[0];
+            late.SetResult(host.Snapshots[switching.Applications[1].Id]);
+            Dispatcher.UIThread.RunJobs();
+            Check(switching.Revisions.Count == 2 && switching.Operations.Count == 2,
+                "A late response cannot replace the current application history.");
             EmptyState(settings, output);
             CatalogReceipt();
             ManagedCatalogForm();
@@ -396,6 +405,23 @@ internal static class ApplicationDeploymentsWorkspaceChecks
                 Pump(window);
                 Check(list.IsVisible && !detail.IsVisible && model.HasSelection,
                     "The back action returns to the list without dropping the selection.");
+                var items = view.FindControl<ListBox>("ApplicationList")!;
+                Check(items.IsKeyboardFocusWithin, "Back restores keyboard focus to the application list.");
+                window.KeyPress(Avalonia.Input.Key.Enter, default, Avalonia.Input.PhysicalKey.Enter, null);
+                window.KeyRelease(Avalonia.Input.Key.Enter, default, Avalonia.Input.PhysicalKey.Enter, null);
+                Pump(window);
+                Check(detail.IsVisible, "Enter reopens the selected application.");
+                back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump(window);
+                model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                Pump(window);
+                Check(list.IsVisible && !detail.IsVisible, "Refresh preserves the list page.");
+                var item = items.ContainerFromIndex(items.SelectedIndex)!;
+                var point = item.TranslatePoint(new Point(16, 16), window)!.Value;
+                window.MouseDown(point, Avalonia.Input.MouseButton.Left);
+                window.MouseUp(point, Avalonia.Input.MouseButton.Left);
+                Pump(window);
+                Check(detail.IsVisible, "Clicking the selected row reopens its detail.");
             }
             finally { window.Close(); }
         }
@@ -591,6 +617,7 @@ public class DeploymentHostStub : DispatchProxy
     public List<ApplicationDto> Applications { get; } = [];
     public Dictionary<Guid, ApplicationDeploymentSnapshotDto> Snapshots { get; } = [];
     public DeploymentOperationDto? ActiveOperation { get; set; }
+    public Task<ApplicationDeploymentSnapshotDto?>? NextSnapshot { get; set; }
     public bool FailSnapshots { get; set; }
     public CatalogApplicationTopologyDto? Topology { get; set; }
     public CatalogApplicationInstallDto? InstallReceipt { get; set; }
@@ -695,6 +722,7 @@ public class DeploymentHostStub : DispatchProxy
 
     private Task<ApplicationDeploymentSnapshotDto?> Snapshot(Guid applicationId)
     {
+        if (NextSnapshot is { } pending) { NextSnapshot = null; return pending; }
         if (FailSnapshots) throw new HttpRequestException("the host is unreachable");
         return Task.FromResult(Snapshots.GetValueOrDefault(applicationId));
     }

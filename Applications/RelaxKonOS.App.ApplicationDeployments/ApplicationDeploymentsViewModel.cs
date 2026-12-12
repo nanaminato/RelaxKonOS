@@ -27,6 +27,9 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
     /// <summary>The application whose snapshot is on screen, so a refresh of the same row does not
     /// blank the detail before the new snapshot arrives.</summary>
     private Guid? _loadedApplicationId;
+    private long _snapshotVersion;
+    private long _logVersion;
+    internal bool IsReplacingApplications => _suppressSelectionReload;
 
     public ApplicationDeploymentsViewModel(IServerApplicationDeployments client, IAppPermissionScope permissions, Func<string, string> localize) : base(localize)
     {
@@ -297,8 +300,11 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
 
     private async Task LoadSnapshotAsync(Guid applicationId, bool observeOperation = true)
     {
-        var snapshot = await _client.GetSnapshotAsync(applicationId);
-        if (snapshot is null) return;
+        var version = ++_snapshotVersion;
+        ApplicationDeploymentSnapshotDto? snapshot;
+        try { snapshot = await _client.GetSnapshotAsync(applicationId); }
+        catch (Exception exception) when (version != _snapshotVersion && IsExpected(exception)) { return; }
+        if (version != _snapshotVersion || snapshot is null || SelectedApplication?.Id != applicationId) return;
 
         Revisions.Clear();
         foreach (var revision in snapshot.Revisions)
@@ -524,12 +530,14 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
             try
             {
                 var refreshed = await _client.GetOperationAsync(current.OperationId, token);
+                if (token.IsCancellationRequested) return;
                 if (refreshed is null) break;
                 current = refreshed;
             }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception exception) when (IsExpected(exception))
             {
-                ErrorText = Describe(exception);
+                if (!token.IsCancellationRequested) ErrorText = Describe(exception);
                 return;
             }
         }
@@ -608,9 +616,11 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         if (!int.TryParse(LogTailText, out var tail)) tail = 200;
         tail = Math.Clamp(tail, 1, 1000);
         LogTailText = tail.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        var version = ++_logVersion;
         try
         {
             var logs = await _client.GetLogsAsync(application.Id, tail);
+            if (version != _logVersion) return;
             LogLines.Clear();
             // The server already sanitized and length-limited every line; the client adds no framing.
             foreach (var line in logs.Lines) LogLines.Add(line);
@@ -621,7 +631,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         }
         catch (Exception exception) when (IsExpected(exception))
         {
-            ErrorText = Describe(exception);
+            if (version == _logVersion) ErrorText = Describe(exception);
         }
     }
 
@@ -635,6 +645,9 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         SelectedRevision = null;
         if (!sameApplication)
         {
+            ++_snapshotVersion;
+            ++_logVersion;
+            StopObserving();
             Revisions.Clear();
             Operations.Clear();
             LogLines.Clear();

@@ -518,7 +518,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-002 [ApplicationDeploymentsLoginRequiredView](../../Applications/RelaxKonOS.App.ApplicationDeployments/Views/ApplicationDeploymentsLoginRequiredView.axaml) | 登录、连接变化、部署服务缺失与读取权限 | 重新启动绑定新会话，授权后原窗口继续，读取权限不授予管理能力 | 三语 SDK 测试验证提示、重试路由、权限设置和原窗口只读启动。Release 官方包测试通过。真实登录与 SSH 切换待验。 |
-| UI-003 [ApplicationDeploymentsWorkspace](../../Client/RelaxKonOS.Client/Apps/ApplicationDeployments/Views/ApplicationDeploymentsWorkspace.axaml) | TabControl；TextBox；入口：CancelOperationCommand、NewDeploymentCommand、RefreshCommand | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
+| UI-003 [ApplicationDeploymentsWorkspace](../../Applications/RelaxKonOS.App.ApplicationDeployments/Views/ApplicationDeploymentsWorkspace.axaml) | TabControl；TextBox；入口：CancelOperationCommand、NewDeploymentCommand、RefreshCommand | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 已通过三语窗口测试，覆盖窄窗返回焦点、同项重开、刷新留页、详情乱序和失败保留。真实服务器操作待验收 |
 | UI-004 [DeploymentWizardView](../../Client/RelaxKonOS.Client/Apps/ApplicationDeployments/Views/DeploymentWizardView.axaml) | ScrollViewer；TextBox；入口：LoadImageTagsCommand、ChooseLocalArchiveCommand、ChooseServerArchiveCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 
 ### Browser
