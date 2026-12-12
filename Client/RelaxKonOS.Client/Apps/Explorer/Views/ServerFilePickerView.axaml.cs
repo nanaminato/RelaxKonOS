@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using RelaxKonOS.AppSDK;
+using RelaxKonOS.Client.Services;
 using System.ComponentModel;
 using RelaxKonOS.Client.Apps.Explorer.Converters;
 using RelaxKonOS.UI.FileBrowser;
@@ -15,6 +17,9 @@ public sealed partial class ServerFilePickerView : UserControl
 {
     private readonly FileBrowserPresentation _presentation;
     private ExplorerViewModel? _model;
+    private LocalizationService? _localization;
+
+    private void LanguageChanged(object? sender, SystemLanguageChangedEventArgs args) => _model?.RefreshPickerLabels();
 
     public ServerFilePickerView()
     {
@@ -37,8 +42,18 @@ public sealed partial class ServerFilePickerView : UserControl
         _presentation.AttachFilterNavigation(PickerFilter);
         _presentation.Items.DoubleTapped += Entries_DoubleTapped;
         _presentation.Items.KeyDown += Entries_KeyDown;
-        AttachedToVisualTree += (_, _) => AttachModel(DataContext as ExplorerViewModel);
-        DetachedFromVisualTree += (_, _) => AttachModel(null);
+        AttachedToVisualTree += (_, _) =>
+        {
+            _localization = App.Services?.GetService(typeof(LocalizationService)) as LocalizationService;
+            if (_localization is not null) _localization.LanguageChanged += LanguageChanged;
+            AttachModel(DataContext as ExplorerViewModel);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (_localization is not null) _localization.LanguageChanged -= LanguageChanged;
+            _localization = null;
+            AttachModel(null);
+        };
         DataContextChanged += (_, _) =>
         {
             if (this.IsAttachedToVisualTree()) AttachModel(DataContext as ExplorerViewModel);
@@ -118,6 +133,7 @@ public sealed partial class ServerFilePickerView : UserControl
         _model = model;
         if (model is null) return;
         model.PropertyChanged += ModelChanged;
+        model.RefreshPickerLabels();
         _presentation.SetMode(model.ViewMode);
     }
 

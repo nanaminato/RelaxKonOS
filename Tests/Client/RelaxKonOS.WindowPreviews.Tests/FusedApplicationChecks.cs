@@ -630,6 +630,7 @@ internal static class FusedApplicationChecks
                 frame.Save(System.IO.Path.Combine(AppContext.BaseDirectory, "preview-qa", "save-narrow.png"),
                     new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
             }
+            var status = saveView.FindControl<TextBlock>("PickerStatus")!;
             var saveFilter = saveView.FindControl<TextBox>("PickerFilter")!;
             var folderTree = saveView.FindControl<TreeView>("PickerFolders")!;
             var table = saveView.FindControl<DataGrid>("EntriesTable")!;
@@ -640,6 +641,13 @@ internal static class FusedApplicationChecks
                 {
                     Resize(saveWindow, width);
                     Pump(); host.UpdateLayout();
+                    Check(Equals(confirm.Content, LocalizedText.Get("common.save"))
+                        && Avalonia.Automation.AutomationProperties.GetName(nameBox) == LocalizedText.Get("explorer.picker.file_name_label"),
+                        $"Save controls did not follow {locale}.");
+                    Check(status.Text == string.Format(LocalizedText.Get("explorer.status.directory_ready"), 1, 1)
+                        && status.TextLayout.TextLines.Count == 1
+                        && !status.TextLayout.TextLines[0].HasCollapsed,
+                        $"Folder and file counts must fit on one line at {locale}/{width}: {status.Text}.");
                     var hint = new TextBlock { Text = saveFilter.PlaceholderText, FontSize = saveFilter.FontSize,
                         FontFamily = saveFilter.FontFamily };
                     hint.Measure(Size.Infinity);
@@ -674,6 +682,10 @@ internal static class FusedApplicationChecks
             fake.FailPath = "/missing-folder";
             PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
             fake.FailPath = null;
+            Check(status.Text == LocalizedText.Get("explorer.status.load_failed")
+                && status.TextLayout.TextLines.Count == 2 && status.TextLayout.TextLines.All(line => !line.HasCollapsed)
+                && status.Text == ToolTip.GetTip(status)?.ToString() && table.Bounds.Height > 34,
+                "The narrow picker shows the complete Japanese retry message and keeps the file list usable.");
             Check(!confirm.IsEffectivelyEnabled && save.AddressbarPath == "/a" && !saveDialog.IsCompleted,
                 "A failed address cannot save to the previous directory.");
             PickerKey(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);

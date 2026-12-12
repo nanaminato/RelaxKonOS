@@ -273,7 +273,16 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         Breadcrumbs.Add(new ExplorerBreadcrumb(LocalizedText.Get("explorer.computer"), null));
         foreach (var crumb in ExplorerBreadcrumb.FromPath(AddressbarPath)) Breadcrumbs.Add(crumb);
     }
-    [ObservableProperty] private LocalizedStatus _statusText;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(PickerStatusText))]
+    private LocalizedStatus _statusText;
+    public string PickerStatusText => StatusText.ToString();
+
+    internal void RefreshPickerLabels()
+    {
+        OnPropertyChanged(nameof(PickerStatusText));
+        OnPropertyChanged(nameof(PickerEntryLabel));
+        OnPropertyChanged(nameof(PickerConfirmLabel));
+    }
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private FileSystemEntryDto? _selectedEntry;
     [ObservableProperty] private TreeNodeModel? _selectedNode;

@@ -261,7 +261,7 @@ public sealed partial class ExplorerViewModel
         {
             var loaded = new List<FileSystemEntryDto>();
             string? confirmedPath;
-            string status;
+            LocalizedStatus status;
             if (path is null)
             {
                 var drives = GetNavigationDrives(await _client.GetDrivesAsync());
@@ -270,7 +270,7 @@ public sealed partial class ExplorerViewModel
                 if (FileListCacheEnabled) _listingCache.Put("\0roots", new DirectoryDto("", "", FileSystemEntryType.Drive,
                     loaded.ToArray(), [], null, null), loaded.Count);
                 confirmedPath = null;
-                status = LocalizedText.Format("explorer.status.drives_ready", drives.Count);
+                status = LocalizedText.Ref("explorer.status.drives_ready", drives.Count);
             }
             else
             {
@@ -299,7 +299,7 @@ public sealed partial class ExplorerViewModel
                         .Select(f => new FileSystemEntryDto(f.Path, f.Name, f.Size, FileSystemEntryType.File,
                             f.Created, f.Modified, f.Accessed, f.IsHidden, f.IsSystem, f.MimeType)));
                 confirmedPath = dir.Path;
-                status = LocalizedText.Format("explorer.status.directory_ready", dir.Directories.Count, dir.Files.Count);
+                status = LocalizedText.Ref("explorer.status.directory_ready", dir.Directories.Count, dir.Files.Count);
             }
             if (_usageMemory is not null && !_usageMemory.IsCurrent) return false;
             IsShowingCachedFiles = false;
