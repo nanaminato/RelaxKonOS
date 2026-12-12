@@ -180,7 +180,15 @@
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="vm:ProcessTreeItemViewModel">
                                         <Grid ColumnDefinitions="20,20,*" Margin="{Binding Indent}" ColumnSpacing="6">
-                                            <Button Content="{Binding ExpandGlyph}" Command="{Binding ToggleExpandedCommand}" IsVisible="{Binding HasChildren}" Width="20" Height="24" Padding="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Center" />
+                                            <Button Command="{Binding ToggleExpandedCommand}" IsVisible="{Binding HasChildren}"
+                                                    AutomationProperties.Name="{loc:Loc task_manager.toggle_group}" ToolTip.Tip="{loc:Loc task_manager.toggle_group}"
+                                                    Width="20" Height="24" Padding="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Center"
+                                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                                                <Grid Width="12" Height="12">
+                                                    <Path IsVisible="{Binding !IsExpanded}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Data="M4,1 L9,6 L4,11" />
+                                                    <Path IsVisible="{Binding IsExpanded}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Data="M1,4 L6,9 L11,4" />
+                                                </Grid>
+                                            </Button>
                                             <Image Grid.Column="1" Source="{Binding IconImage}" IsVisible="{Binding HasIconImage}" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" DataContextChanged="ProcessIcon_DataContextChanged" AttachedToVisualTree="ProcessIcon_AttachedToVisualTree" />
                                             <Border Grid.Column="1" IsVisible="{Binding !HasIconImage}" Width="20" Height="20" VerticalAlignment="Center" Background="Transparent">
                                                 <Path Width="16" Height="14" Stretch="Uniform" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1" Data="M1,1 H17 V15 H1 Z M1,5 H17 M4,3 H5 M7,3 H8 M4,8 H8 M4,11 H11" />

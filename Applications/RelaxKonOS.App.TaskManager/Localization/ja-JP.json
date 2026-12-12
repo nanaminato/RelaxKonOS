@@ -30,6 +30,7 @@
         "task_manager.threads": "スレッド",
         "task_manager.status.collecting": "システム データを収集しています…",
         "task_manager.status.stale": "パフォーマンス データが古くなっています  ·  プロセス {0}",
+        "task_manager.toggle_group": "プロセス グループの展開と折りたたみ",
         "task_manager.status.updated": "更新済み — {0:HH:mm:ss} CPU {1} プロセス {2}",
         "task_manager.status.collect_failed": "データ収集に失敗しました：{0}",
         "task_manager.process.terminating": "プロセス {0} (PID {1}) を終了しています…",

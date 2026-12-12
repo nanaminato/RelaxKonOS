@@ -543,7 +543,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                     row.ExpandedStateChanged += OnProcessExpandedStateChanged;
                     _processRows.Add(key, row);
                 }
-                else row.Update(process, row.Depth, row.HasChildren);
+                else row.Process = process;
                 rows.Add(row);
                 byId[process.Id] = row;
             }
@@ -577,12 +577,6 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                 children[id].Add(row);
                 parentIds[row.Process.Id] = id;
             }
-            foreach (var row in rows)
-            {
-                row.Update(row.Process, row.Depth, children[row.Process.Id].Count > 0);
-                row.GroupProcessCount = 1 + children[row.Process.Id].Count;
-            }
-
             var filter = ProcessFilter.Trim();
             bool Matches(ProcessInfoDto process) => string.IsNullOrWhiteSpace(filter)
                 || process.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
@@ -602,17 +596,18 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                 }
             }
 
+            foreach (var row in rows)
+                row.ApplyFilter(filter, children[row.Process.Id].Count(child => included.Contains(child.Process.Id)));
+
             FilteredProcesses.Clear();
             var visited = new HashSet<int>();
             void AddVisible(ProcessTreeItemViewModel row, int depth)
             {
                 var id = row.Process.Id;
                 if (!included.Contains(id) || !visited.Add(id)) return;
-                row.Update(row.Process, depth, children[id].Count > 0);
-                var hasIncludedChild = children[id].Any(child => included.Contains(child.Process.Id));
-                var showChildren = row.IsExpanded || (!string.IsNullOrWhiteSpace(filter) && hasIncludedChild);
+                row.Depth = depth;
                 FilteredProcesses.Add(row);
-                if (showChildren)
+                if (row.IsExpanded)
                     foreach (var child in SortProcessRows(children[id])) AddVisible(child, depth + 1);
             }
 

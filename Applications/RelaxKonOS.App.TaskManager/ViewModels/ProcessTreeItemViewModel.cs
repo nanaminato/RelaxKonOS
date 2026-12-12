@@ -19,29 +19,35 @@ public sealed partial class ProcessTreeItemViewModel(ProcessInfoDto process) : O
     public Thickness Indent => new(Depth * 18, 0, 0, 0);
     [ObservableProperty] private int _groupProcessCount = 1;
     public string DisplayName => GroupProcessCount > 1 ? $"{Process.Name} ({GroupProcessCount})" : Process.Name;
-    public string ExpandGlyph => IsExpanded ? "⌄" : "›";
+    private string _filter = string.Empty;
+    private bool _expandedBeforeFilter;
+
+    internal void ApplyFilter(string filter, int visibleChildren)
+    {
+        HasChildren = visibleChildren > 0;
+        GroupProcessCount = visibleChildren + 1;
+        if (string.Equals(_filter, filter, StringComparison.OrdinalIgnoreCase)) return;
+        if (_filter.Length == 0) _expandedBeforeFilter = IsExpanded;
+        _filter = filter;
+        IsExpanded = filter.Length == 0 ? _expandedBeforeFilter : true;
+    }
+
     public string FallbackIcon => IconFor(Process.Name);
     public bool HasIconImage => IconImage is not null;
     public event EventHandler? ExpandedStateChanged;
-
-    public void Update(ProcessInfoDto process, int depth, bool hasChildren)
-    {
-        Process = process;
-        Depth = depth;
-        HasChildren = hasChildren;
-        OnPropertyChanged(nameof(Indent));
-        OnPropertyChanged(nameof(FallbackIcon));
-        ToggleExpandedCommand.NotifyCanExecuteChanged();
-    }
 
     [RelayCommand(CanExecute = nameof(HasChildren))]
     private void ToggleExpanded() => IsExpanded = !IsExpanded;
 
     partial void OnGroupProcessCountChanged(int value) => OnPropertyChanged(nameof(DisplayName));
-    partial void OnProcessChanged(ProcessInfoDto value) => OnPropertyChanged(nameof(DisplayName));
+    partial void OnProcessChanged(ProcessInfoDto value)
+    {
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(FallbackIcon));
+    }
     partial void OnDepthChanged(int value) => OnPropertyChanged(nameof(Indent));
     partial void OnIconImageChanged(IImage? value) => OnPropertyChanged(nameof(HasIconImage));
-    partial void OnIsExpandedChanged(bool value) { OnPropertyChanged(nameof(ExpandGlyph)); ExpandedStateChanged?.Invoke(this, EventArgs.Empty); }
+    partial void OnIsExpandedChanged(bool value) => ExpandedStateChanged?.Invoke(this, EventArgs.Empty);
     partial void OnHasChildrenChanged(bool value) => ToggleExpandedCommand.NotifyCanExecuteChanged();
 
     public void Dispose()

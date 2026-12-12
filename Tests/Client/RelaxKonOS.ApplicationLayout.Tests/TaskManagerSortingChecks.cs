@@ -97,6 +97,41 @@ internal static class TaskManagerSortingChecks
         host.Width = 1300;
         Pump();
         Check(Grid.GetRow(options) == 0, "Process controls return to one row.");
+        processes.Add(processes[0] with { Id = 404, ParentProcessId = 20 });
+        processes.Add(processes[0] with { Id = 405, ParentProcessId = 20 });
+        vm.ProcessFilter = "404";
+        Pump();
+        var parent = vm.FilteredProcesses.First();
+        Check(parent.Process.Id == 20 && parent.IsExpanded && parent.GroupProcessCount == 2
+            && vm.FilteredProcesses.Last().Process.Id == 404, "PID search reveals only the matching child and its parent.");
+        void ToggleGroup()
+        {
+            var button = grid.GetVisualDescendants().OfType<Button>()
+                .Single(b => b.IsEffectivelyVisible && b.Command == parent.ToggleExpandedCommand);
+            var center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(center, MouseButton.Left);
+            host.MouseUp(center, MouseButton.Left);
+            Pump();
+        }
+        ToggleGroup();
+        processes[0] = processes[0] with { CpuPercent = 17 };
+        vm.SortProcesses("Name");
+        Check(!parent.IsExpanded && vm.FilteredProcesses.Count == 1 && parent.Process.CpuPercent == 17,
+            "Search collapse survives a fresh reading and sort.");
+        vm.ProcessFilter = "405";
+        Check(parent.IsExpanded && vm.FilteredProcesses.Last().Process.Id == 405, "Changing PID reveals the next result.");
+        vm.ProcessFilter = "20";
+        Check(!parent.HasChildren && !parent.ToggleExpandedCommand.CanExecute(null), "A parent-only match offers no empty expansion.");
+        vm.ProcessFilter = "";
+        Pump();
+        Check(!parent.IsExpanded && parent.GroupProcessCount == 3, "Clear restores the collapsed full group.");
+        ToggleGroup();
+        vm.ProcessFilter = "404";
+        Pump();
+        ToggleGroup();
+        vm.ProcessFilter = "";
+        Check(parent.IsExpanded && vm.FilteredProcesses.Count == 5, "Search collapse does not change the original expanded group.");
+        Console.WriteLine("PASS: Process group mouse toggles, PID filtering, sort and clear.");
         CheckMetricGaps(host, language);
         CheckInvalidation(host, language);
         Console.WriteLine("PASS: Actual mouse clicks sort all six process columns in both directions; column resize does not trigger sorting.");

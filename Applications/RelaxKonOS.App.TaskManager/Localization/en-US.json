@@ -30,6 +30,7 @@
         "task_manager.threads": "Threads",
         "task_manager.status.collecting": "Collecting system data…",
         "task_manager.status.stale": "Performance data out of date  ·  Processes {0}",
+        "task_manager.toggle_group": "Expand or collapse process group",
         "task_manager.status.updated": "Updated — {0:HH:mm:ss}  CPU {1}  Processes {2}",
         "task_manager.status.collect_failed": "Collection failed: {0}",
         "task_manager.process.terminating": "Ending process {0} (PID {1})…",

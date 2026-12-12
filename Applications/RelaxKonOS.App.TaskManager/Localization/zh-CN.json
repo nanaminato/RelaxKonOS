@@ -30,6 +30,7 @@
         "task_manager.threads": "线程",
         "task_manager.status.collecting": "正在收集系统数据…",
         "task_manager.status.stale": "性能数据已过期  ·  进程 {0}",
+        "task_manager.toggle_group": "展开或折叠进程组",
         "task_manager.status.updated": "已更新 — {0:HH:mm:ss}  CPU {1}  进程 {2}",
         "task_manager.status.collect_failed": "收集系统数据失败：{0}",
         "task_manager.process.terminating": "正在结束进程 {0} (PID {1})…",
