@@ -166,7 +166,12 @@
                         </WrapPanel>
                     </Grid>
                 </Border>
-                <Border Grid.Row="1" Padding="8,4" IsVisible="{Binding KillFeedback, Converter={x:Static conv:StringNonEmptyVisibilityConverter.Instance}}"><TextBlock Text="{Binding KillFeedback}" FontSize="12" TextWrapping="Wrap" /></Border>
+                <StackPanel Grid.Row="1">
+                    <TextBlock x:Name="ProcessNotice" Text="{Binding ProcessNotice}" IsVisible="{Binding HasProcessNotice}"
+                               AutomationProperties.LiveSetting="Polite" Margin="8,4" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding KillFeedback}" FontSize="12" Margin="8,4" TextWrapping="Wrap"
+                               IsVisible="{Binding KillFeedback, Converter={x:Static conv:StringNonEmptyVisibilityConverter.Instance}}" />
+                </StackPanel>
                 <Border Grid.Row="2" Background="{DynamicResource SurfaceBrush}">
                     <Grid>
                     <DataGrid x:Name="ProcessesGrid" ItemsSource="{Binding FilteredProcesses}"

@@ -30,7 +30,9 @@
         "task_manager.status.stale": "パフォーマンス データが古くなっています  ·  プロセス {0}",
         "task_manager.toggle_group": "プロセス グループの展開と折りたたみ",
         "task_manager.status.updated": "更新済み — {0:HH:mm:ss} CPU {1} プロセス {2}",
-        "task_manager.status.collect_failed": "データ収集に失敗しました：{0}",
+        "task_manager.process.load_failed": "プロセスを読み込めません。更新して再試行してください。",
+        "task_manager.process.refresh_failed": "プロセス一覧が古い可能性があります。終了する前に更新してください。",
+        "task_manager.process.mode_failed": "プロセスモードを切り替えられません。権限を確認してください。",
         "task_manager.process.terminating": "プロセス {0} (PID {1}) を終了しています…",
         "task_manager.process.terminated": "プロセス {0} (PID {1}) を終了しました。",
         "task_manager.process.elevation_required": "アクセスが拒否されました。{0} (PID {1}) を終了できませんでした。{2}",
@@ -94,6 +96,6 @@
         "task_manager.metric.placeholder": "—",
         "task_manager.termination.instance_changed": "元のプロセスは変更されました。一覧を更新して対象を選び直してください。",
         "task_manager.termination.permission_denied": "ホスト OS が終了を拒否しました。ホスト側の権限を確認してください。",
-        "task_manager.termination.unverified": "終了は未確認です。一覧を更新してください。自動で再送しないでください。",
+        "task_manager.termination.unverified": "プロセスの終了を確認できません。一覧を更新して確認してください。",
         "task_manager.termination.failed": "プロセスを終了できませんでした。一覧を更新し、ホストを確認してください。","task_manager.user":"ユーザー","task_manager.process_count_suffix":" プロセス"}
 }

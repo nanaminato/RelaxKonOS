@@ -330,24 +330,65 @@ internal static class TaskManagerSortingChecks
         var now = DateTimeOffset.UtcNow;
         var first = new ProcessPageDto([new(2, "previous", 2, 1024, "user", now, 1, null)], 1, now);
         var queries = 0;
+        var attempts = 0;
+        var permission = AppPermissionStatus.Granted;
+        var permissions = TaskManagerProbe.CreateFor<IAppPermissionScope>((name, _) => name switch
+        {
+            "GetStatus" => permission,
+            "IsGranted" => permission == AppPermissionStatus.Granted,
+            _ => throw new NotSupportedException(name)
+        });
         var processes = TaskManagerProbe.CreateFor<IServerProcesses>((name, _) => name switch
         {
-            "QueryAsync" => ++queries == 1 ? Task.FromResult(first) : pending.Task,
+            "TerminateAsync" => ++attempts == 1 ? throw new IOException("private transport detail")
+                : throw new InvalidOperationException("Unexpected replay"),
+            "QueryAsync" => ++queries switch
+            {
+                1 or 3 or 5 => Task.FromResult(first),
+                2 => Task.FromException<ProcessPageDto>(new IOException("private process detail")),
+                _ => pending.Task
+            },
             "GetIconAsync" => Task.FromResult<(byte[], string)?>(null),
             _ => throw new NotSupportedException(name)
         });
         var vm = new TaskManagerViewModel(processes, monitor, connection, language);
         var view = new TaskManagerMainView { DataContext = vm };
         host.Content = view;
-        var start = vm.StartAsync(new LayoutCertificatePermissions());
+        var start = vm.StartAsync(permissions);
         vm.SwitchToProcessesCommand.Execute(null);
         vm.ProcessFilter = "previous";
         Pump();
         var row = vm.FilteredProcesses.Single();
         vm.SelectedProcess = row;
+        var notice = view.FindControl<TextBlock>("ProcessNotice")!;
+        vm.KillProcessCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(attempts == 1 && vm.KillFeedback == TaskManagerLocalization.Resolve(language, "task_manager.termination.unverified"),
+            "Transport failure must show an unverified outcome and only refresh the list.");
+        Pump();
+        Check(notice.IsEffectivelyVisible && notice.Text == TaskManagerLocalization.Resolve(language, "task_manager.process.refresh_failed")
+            && vm.SelectedProcess == row && vm.ProcessFilter == "previous" && !vm.KillProcessCommand.CanExecute(null),
+            "Failed process refresh must preserve selection, warn inline and block stale actions.");
+        vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Pump();
+        Check(attempts == 1 && !notice.IsVisible && vm.KillProcessCommand.CanExecute(null), "Process retry did not restore actions.");
+        var denied = vm.RefreshCommand.ExecuteAsync(null);
+        permission = AppPermissionStatus.Denied;
+        pending.SetResult(first);
+        Pump();
+        Check(denied.IsCompletedSuccessfully && row.IsDisposed && vm.FilteredProcesses.Count == 0 &&
+            vm.SelectedProcess is null && !vm.KillProcessCommand.CanExecute(null) &&
+            notice.Text == TaskManagerLocalization.Resolve(language, "task_manager.process.permission_denied"),
+            "Revocation during a process query must discard the response and clear previous rows.");
+        permission = AppPermissionStatus.Granted;
+        vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Pump();
+        row = vm.FilteredProcesses.Single();
+        vm.SelectedProcess = row;
+        Check(!notice.IsVisible && vm.ProcessFilter == "previous", "Reauthorization should preserve the filter.");
         vm.KillFeedback = "previous";
+        pending = new();
         var refresh = vm.RefreshCommand.ExecuteAsync(null);
-        Check(vm.IsLoading && queries == 2, "The second process refresh must be pending.");
+        Check(vm.IsLoading && queries == 6, "The final process refresh must be pending.");
         current = false;
         invalidate!();
         Pump();
@@ -359,7 +400,7 @@ internal static class TaskManagerSortingChecks
         Pump();
         Task.WhenAll(start, refresh).GetAwaiter().GetResult();
         Check(!vm.RefreshCommand.CanExecute(null) && !vm.ToggleProcessModeCommand.CanExecute(null)
-            && !vm.KillProcessCommand.CanExecute(null) && queries == 2 && vm.FilteredProcesses.Count == 0
+            && !vm.KillProcessCommand.CanExecute(null) && queries == 6 && vm.FilteredProcesses.Count == 0
             && vm.StatusText.ToString() == TaskManagerLocalization.Resolve(language, "task_manager.status.reopen")
             && vm.ConnectionStatus.ToString() == TaskManagerLocalization.Resolve(language, "task_manager.connection.ended"),
             "A late response replaced the ended session state or fetched another page.");

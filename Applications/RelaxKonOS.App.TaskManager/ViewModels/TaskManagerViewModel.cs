@@ -78,6 +78,11 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private TaskManagerLabel _statusText;
     [ObservableProperty] private TaskManagerLabel _connectionStatus;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasProcessNotice))]
+    private TaskManagerLabel _processNotice;
+    public bool HasProcessNotice => ProcessNotice.Key is not null;
+    private bool _processListExpired;
     [ObservableProperty] private string _killFeedback = string.Empty;
     [ObservableProperty] private TaskManagerTab _activeTab = TaskManagerTab.Performance;
     [ObservableProperty] private string _processFilter = string.Empty;
@@ -103,15 +108,13 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                 await _processes.AuthorizeAdministratorAsync(_lifetime.Token);
             if (_disposed != 0 || !_connection.IsCurrent) return;
             IsAdministratorMode = nextMode;
-            _processModeGeneration++;
-            foreach (var row in _processRows.Values) { row.ExpandedStateChanged -= OnProcessExpandedStateChanged; row.Dispose(); }
-            _processRows.Clear(); _allProcesses.Clear(); FilteredProcesses.Clear(); SelectedProcess = null;
-            ProcessTotalCount = 0; HasNoMatches = false; KillFeedback = string.Empty;
+            ClearProcesses();
+            ProcessNotice = default;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             if (_disposed == 0 && _connection.IsCurrent)
-                StatusText = _text.Ref("task_manager.status.collect_failed", ex.Message);
+                ProcessNotice = _text.Ref("task_manager.process.mode_failed");
             return;
         }
         finally { _switchingProcessMode = false; IsLoading = false; }
@@ -200,13 +203,14 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             var result = await _processes.TerminateAsync(process.Id, process.StartTime.Value, IsAdministratorMode, _lifetime.Token);
             if (_disposed != 0 || !_connection.IsCurrent) return;
             if (result.Success) { KillFeedback = _text.Format("task_manager.process.terminated", process.Name, process.Id); SelectedProcess = null; }
+            else if (result.ProblemCode == "process.termination_unverified") KillFeedback = TerminationProblem(result);
             else if (result.RequiresElevation) KillFeedback = _text.Format("task_manager.process.elevation_required", process.Name, process.Id, TerminationProblem(result));
             else KillFeedback = _text.Format("task_manager.process.termination_failed", TerminationProblem(result));
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             if (_disposed == 0 && _connection.IsCurrent)
-                KillFeedback = _text.Format("task_manager.process.termination_failed", ex.Message);
+                KillFeedback = _text.Get("task_manager.termination.unverified");
         }
         finally
         {
@@ -223,7 +227,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         "process.termination_unverified" => "task_manager.termination.unverified",
         _ => "task_manager.termination.failed",
     });
-    private bool CanKill => CanRefresh && SelectedProcess?.Process.StartTime is not null;
+    private bool CanKill => CanRefresh && !_processListExpired && SelectedProcess?.Process.StartTime is not null;
     partial void OnIsLoadingChanged(bool value) => NotifyActions();
     private void NotifyActions()
     {
@@ -347,6 +351,30 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         }
     }
 
+    private void ClearProcesses()
+    {
+        _processModeGeneration++;
+        foreach (var row in _processRows.Values)
+        {
+            row.ExpandedStateChanged -= OnProcessExpandedStateChanged;
+            row.Dispose();
+        }
+        _processRows.Clear();
+        _allProcesses.Clear();
+        FilteredProcesses.Clear();
+        SelectedProcess = null;
+        ProcessTotalCount = 0;
+        HasNoMatches = false;
+        KillFeedback = string.Empty;
+    }
+
+    private void RejectProcesses()
+    {
+        ClearProcesses();
+        IsAdministratorMode = false;
+        ProcessNotice = _text.Ref("task_manager.process.permission_denied");
+    }
+
     private async Task<bool> EnsureProcessPermissionAsync(bool request)
     {
         if (_disposed != 0 || _lifetime.IsCancellationRequested || _permissions is null || !_connection.IsCurrent) return false;
@@ -356,7 +384,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             permission = await _permissions.RequestAsync(AppPermissions.ServerProcessesManage, token);
         if (token.IsCancellationRequested || !_connection.IsCurrent) return false;
         if (permission == AppPermissionStatus.Granted) return true;
-        StatusText = _text.Ref("task_manager.process.permission_denied");
+        RejectProcesses();
         return false;
     }
 
@@ -371,15 +399,25 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             if (!await EnsureProcessPermissionAsync(requestPermission)) return;
             var page = await QueryAllProcessesAsync();
             if (_disposed != 0 || generation != _processModeGeneration || !_connection.IsCurrent) return;
+            if (!await EnsureProcessPermissionAsync(false)) return;
+            _processListExpired = false;
+            ProcessNotice = default;
             _allProcesses = page.Items.ToList();
             RebuildFilteredProcesses(SelectedProcess);
             StatusText = UpdatedStatus(page.SampledAt, Snapshot);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (Exception ex)
+        catch (Exception error)
         {
-            if (CanInteract && _connection.IsCurrent)
-                StatusText = _text.Ref("task_manager.status.collect_failed", ex.Message);
+            if (!CanInteract || !_connection.IsCurrent || generation != _processModeGeneration) return;
+            if (error is UnauthorizedAccessException || _permissions?.GetStatus(AppPermissions.ServerProcessesManage) != AppPermissionStatus.Granted)
+            {
+                RejectProcesses();
+                return;
+            }
+            _processListExpired = true;
+            ProcessNotice = _text.Ref(_allProcesses.Count == 0
+                ? "task_manager.process.load_failed" : "task_manager.process.refresh_failed");
         }
         finally { IsLoading = false; Interlocked.Exchange(ref _refreshingProcesses, 0); }
     }
@@ -726,19 +764,14 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         IsAutoRefresh = false;
         IsLoading = false;
         IsAdministratorMode = false;
-        _processModeGeneration++;
+        ProcessNotice = default;
         Info = null;
         Snapshot = null;
         SelectedPerformanceItem = null;
         PerformanceItems.Clear();
         ResetTrend();
-        _allProcesses.Clear();
-        FilteredProcesses.Clear();
-        SelectedProcess = null;
+        ClearProcesses();
         ProcessFilter = string.Empty;
-        ProcessTotalCount = 0;
-        HasNoMatches = false;
-        KillFeedback = string.Empty;
         ConnectionStatus = _text.Ref("task_manager.connection.ended");
         StatusText = _text.Ref("task_manager.status.reopen");
         OnPropertyChanged(nameof(CanInteract));
