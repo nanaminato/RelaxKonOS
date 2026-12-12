@@ -578,6 +578,8 @@ SSH 隧道登录按当前方式提示输入密码或多行私钥。切换方式�
 
 ### Browser
 
+Windows Release 无头测试覆盖标签双向循环、地址草稿隔离、关闭相邻标签、模拟重定向完成后保留输入及恢复最终网址。已核对浏览器包内程序集。原生网页获取焦点时的组合键路由仍待验证。
+
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-005 [BrowserMainView](../../Applications/RelaxKonOS.App.Browser/Views/BrowserMainView.axaml) | TextBox；ContentControl；入口：CloseTab_Click、AddTabCommand、GoBackCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证 320/480/640/1100 四档宽度、中英日、浅深色、地址编辑撤销、集合清除确认及焦点返回。Windows x64 Release 包已通过回环页面跳转、420 宽历史记录与 1000 宽书签切换。异地同步待验收。 |

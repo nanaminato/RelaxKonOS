@@ -37,6 +37,35 @@ internal static class TabStripLayoutChecks
         host.Show();
         Dispatcher.UIThread.RunJobs();
 
+        model.AddTabCommand.Execute(null);
+        model.OnNavigationStarted(new Uri("https://example.org/start"));
+        model.AddressText = "next query";
+        var destination = new Uri("https://example.org/end");
+        model.OnNavigationCompleted(destination, true);
+        Check(model.AddressText == "next query" && model.RestoreAddress()
+            && model.AddressText == destination.ToString(), "Completion preserves new input and Escape uses the final URL");
+        model.CloseSelectedTab();
+
+        var original = model.SelectedTab!;
+        model.AddressText = "unfinished";
+        model.AddTabCommand.Execute(null);
+        var second = model.SelectedTab!;
+        Check(model.AddressText == "", "New tabs start without another tab's input");
+        model.AddressText = "other";
+        model.AddTabCommand.Execute(null);
+        model.CycleTab(reverse: false);
+        Dispatcher.UIThread.RunJobs();
+        Check(model.SelectedTab == original && model.AddressText == "unfinished",
+            "Forward cycling wraps and restores the address draft");
+        Check(model.RestoreAddress(), "Escape discards just this tab's input");
+        model.CycleTab(reverse: true);
+        model.CloseSelectedTab();
+        Check(model.SelectedTab == second && model.AddressText == "other",
+            "Reverse cycling wraps and closing restores the adjacent draft");
+        model.CloseSelectedTab();
+        Dispatcher.UIThread.RunJobs();
+        Check(model.SelectedTab == original && model.AddressText == "", "Discarded input stays discarded");
+
         var header = view.FindControl<Grid>("HeaderTabs")!;
         var scroller = view.FindControl<ScrollViewer>("TabScroller")!;
         var strip = view.FindControl<ListBox>("TabStrip")!;

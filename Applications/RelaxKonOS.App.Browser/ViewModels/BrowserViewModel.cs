@@ -85,11 +85,24 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
 
     public void CloseSelectedTab() => CloseTab(SelectedTab);
 
+    public void CycleTab(bool reverse)
+    {
+        if (Tabs.Count < 2 || SelectedTab is null) return;
+        var index = Tabs.IndexOf(SelectedTab);
+        SelectedTab = Tabs[(index + (reverse ? -1 : 1) + Tabs.Count) % Tabs.Count];
+    }
+
+    partial void OnSelectedTabChanging(BrowserTabViewModel? value)
+    {
+        if (SelectedTab is { } current)
+            current.AddressDraft = AddressText == (current.Source?.ToString() ?? "") ? null : AddressText;
+    }
+
     partial void OnSelectedTabChanged(BrowserTabViewModel? value)
     {
         if (value is not null) ViewTabSelectedRequested?.Invoke(value);
         _currentUri = value?.Source;
-        AddressText = value?.Source?.ToString() ?? "";
+        AddressText = value?.AddressDraft ?? value?.Source?.ToString() ?? "";
         IsLoading = value?.IsLoading ?? false;
         StatusText = value?.Source is { } current
             ? Text.Ref(value.IsLoading ? "browser.status.loading_url" : "browser.status.completed", current)
@@ -227,8 +240,10 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
         NotifyPageState();
         if (url is not null && isSuccess)
         {
+            // A redirect may finish while the user is already typing the next address.
+            if (AddressText == (_currentUri?.ToString() ?? ""))
+                AddressText = url.ToString();
             _currentUri = url;
-            AddressText = url.ToString();
             StatusText = Text.Ref("browser.status.completed", url);
             // 异步记录到服务端历史（fire-and-forget 友好：失败只更新状态栏不阻塞 UI）
             _ = RecordVisitAsync(url);

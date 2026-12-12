@@ -71,6 +71,14 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
                 e.Handled = true;
                 return;
             }
+            if (!e.IsRepeat && e.Key == new RemoteKey("Tab")
+                && (e.Modifiers == RemoteKeyModifiers.Control
+                    || e.Modifiers == (RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift)))
+            {
+                viewModel.CycleTab(e.Modifiers.HasFlag(RemoteKeyModifiers.Shift));
+                e.Handled = true;
+                return;
+            }
             if (e.Key == RemoteKey.Letter('W') && e.Modifiers == RemoteKeyModifiers.Control)
             {
                 viewModel.CloseSelectedTab();

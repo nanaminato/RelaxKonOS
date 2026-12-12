@@ -6,6 +6,7 @@ namespace RelaxKonOS.App.Browser.ViewModels;
 /// <summary>Each tab owns its navigation state; the view owns its native surface.</summary>
 public partial class BrowserTabViewModel(ISystemLanguage? language) : BrowserLocalizedObject(language)
 {
+    internal string? AddressDraft { get; set; }
     [ObservableProperty] private Uri? _source;
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private bool _canGoBack;
