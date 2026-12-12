@@ -24,7 +24,28 @@ internal static class DockerSubmissionChecks
             DockerStackOperationState.Succeeded, default, null, null, "test", DateTimeOffset.UtcNow,
             null, DateTimeOffset.UtcNow, false, []));
         Check(submitting.GetAwaiter().GetResult(), "A receipt permits closing the editor.");
-        Console.WriteLine("Docker submission checks passed.");
+        var actions = new DockerManagerViewModel(client, vm.Labels)
+        {
+            IsDockerAvailable = true,
+            SelectedContainer = new("first", "app", "image", "running", "ok"),
+            SelectedStack = new("first", "running", "", "")
+        };
+        var confirmation = new TaskCompletionSource<bool>();
+        actions.RequestDeletionConfirmationAsync = _ => confirmation.Task;
+        var deleting = actions.DeleteContainerCommand.ExecuteAsync(null);
+        Check(!deleting.IsCompleted, "Container deletion waits for confirmation.");
+        actions.SelectedContainer = new("replacement", "app", "image", "running", "ok");
+        confirmation.SetResult(true);
+        deleting.GetAwaiter().GetResult();
+        Check(stub.ActionRequests == 0, "Confirmation cannot delete a replacement with the same container name.");
+        confirmation = new();
+        deleting = actions.DeleteStackCommand.ExecuteAsync(null);
+        Check(!deleting.IsCompleted, "Stack deletion waits for confirmation.");
+        actions.SelectedStack = new("another", "running", "", "");
+        confirmation.SetResult(true);
+        deleting.GetAwaiter().GetResult();
+        Check(stub.ActionRequests == 0, "Confirmation cannot transfer to another Compose project.");
+        Console.WriteLine("Docker submission and deletion target checks passed.");
     }
 
     private static void Check(bool condition, string message)
@@ -38,12 +59,18 @@ public class DockerSubmissionStub : DispatchProxy
     public TaskCompletionSource<DockerStackOperationDto> Pending = new();
     public DockerStackDeployRequest? Request;
     public int Submissions;
+    public int ActionRequests;
     public TaskCompletionSource<DockerOperationResult> RenameResult = new();
     public List<(string Id, string Name)> Renames = [];
 
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        if (method!.Name == "UpdateContainerAsync")
+        if (method!.Name is "ApplyContainerActionAsync" or "ApplyStackActionAsync")
+        {
+            ActionRequests++;
+            throw new InvalidOperationException("Unexpected Docker action.");
+        }
+        if (method.Name == "UpdateContainerAsync")
         {
             Renames.Add(((string)args![0]!, ((DockerContainerUpdateRequest)args[1]!).Name));
             return RenameResult.Task;

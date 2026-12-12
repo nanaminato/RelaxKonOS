@@ -234,6 +234,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         var container = SelectedContainer;
         if (container is null || !await ConfirmDeletionAsync(text.Format("docker.container.delete_confirmation", container.Names))) return;
+        if (SelectedContainer?.Id != container.Id) return;
         await ApplyContainerActionAsync("delete", true);
     }
     [RelayCommand(CanExecute = nameof(HasSelectedContainer))] private async Task LoadContainerLogsAsync()
@@ -330,7 +331,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             operationName: text.Format("docker.operation.container_action", OperationText(action), container.Names));
     }
 
-    /// <summary>Queues the non-destructive in-place container edit and reports whether its dialog can close.</summary>
+    /// <summary>Waits for the rename result before allowing the dialog to close.</summary>
     internal async Task<bool> TryUpdateContainerAsync(DockerContainerDto container, string name)
     {
         name = name.Trim();
@@ -431,6 +432,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         var stack = SelectedStack;
         if (stack is null || !await ConfirmDeletionAsync(text.Format("docker.stack.delete_confirmation", stack.Name))) return;
+        if (SelectedStack?.Name != stack.Name) return;
         await ApplySelectedStackActionAsync("delete", confirmed: true);
     }
     [RelayCommand(CanExecute = nameof(HasSelectedStack))]
