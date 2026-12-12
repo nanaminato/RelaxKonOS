@@ -218,13 +218,20 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
         GoForwardCommand.NotifyCanExecuteChanged();
     }
 
+    private void FollowPageAddress(Uri url)
+    {
+        // Redirects can start and finish after the user has begun editing the next address.
+        var follow = AddressText == (_currentUri?.ToString() ?? "");
+        if (_currentUri != url) { _currentBookmark = null; IsCurrentBookmarked = false; }
+        _currentUri = url;
+        if (follow) AddressText = url.ToString();
+    }
+
     /// <summary>由 View code-behind 在 NativeWebView.NavigationStarted 触发时调用。
     /// 更新地址栏为实际正在加载的 URI；记录"开始加载"状态。</summary>
     public void OnNavigationStarted(Uri url)
     {
-        if (_currentUri != url) { _currentBookmark = null; IsCurrentBookmarked = false; }
-        _currentUri = url;
-        AddressText = url.IsAbsoluteUri ? url.ToString() : url.OriginalString;
+        FollowPageAddress(url);
         IsLoading = true;
         if (SelectedTab is { } tab) { tab.Source = url; tab.IsLoading = true; }
         NotifyPageState();
@@ -240,10 +247,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
         NotifyPageState();
         if (url is not null && isSuccess)
         {
-            // A redirect may finish while the user is already typing the next address.
-            if (AddressText == (_currentUri?.ToString() ?? ""))
-                AddressText = url.ToString();
-            _currentUri = url;
+            FollowPageAddress(url);
             StatusText = Text.Ref("browser.status.completed", url);
             // 异步记录到服务端历史（fire-and-forget 友好：失败只更新状态栏不阻塞 UI）
             _ = RecordVisitAsync(url);

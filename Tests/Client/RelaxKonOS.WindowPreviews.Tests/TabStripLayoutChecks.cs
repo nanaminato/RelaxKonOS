@@ -39,11 +39,18 @@ internal static class TabStripLayoutChecks
 
         model.AddTabCommand.Execute(null);
         model.OnNavigationStarted(new Uri("https://example.org/start"));
+        Check(model.AddressText == "https://example.org/start", "An untouched address follows navigation");
         model.AddressText = "next query";
+        model.OnNavigationStarted(new Uri("https://example.org/redirect"));
+        Check(model.AddressText == "next query", "A redirect start preserves pending input");
         var destination = new Uri("https://example.org/end");
         model.OnNavigationCompleted(destination, true);
         Check(model.AddressText == "next query" && model.RestoreAddress()
             && model.AddressText == destination.ToString(), "Completion preserves new input and Escape uses the final URL");
+        model.AddressText = "";
+        model.OnNavigationStarted(new Uri("https://example.org/later"));
+        Check(model.AddressText == "" && model.RestoreAddress() && model.AddressText == "https://example.org/later",
+            "A deliberately cleared address stays empty until Escape");
         model.CloseSelectedTab();
 
         var original = model.SelectedTab!;
