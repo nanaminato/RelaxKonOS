@@ -17,6 +17,7 @@
         "shell.connection.disconnecting.saving": "Saving desktop layout…",
         "shell.connection.disconnecting.signout": "Signing out…",
         "shell.connection.info": "Connection information",
+        "shell.style.switch_failed": "Couldn’t switch desktop styles. Try again or choose another style.",
         "shell.connection.info_tooltip": "View connection information",
         "shell.connection.server": "Server",
         "shell.connection.user": "User",

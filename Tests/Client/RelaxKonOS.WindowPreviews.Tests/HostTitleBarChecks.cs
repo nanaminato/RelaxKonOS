@@ -11,6 +11,9 @@ using Microsoft.Extensions.DependencyInjection;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using RelaxKonOS.Client.Services;
+using RelaxKonOS.Client.Services.Developer;
+using RelaxKonOS.Client.Services.VirtualSystemDrive;
+using RelaxKonOS.Runtime;
 using RelaxKonOS.Client.Services.SystemUi;
 using RelaxKonOS.Client.Views;
 using RelaxKonOS.Protocol.Workspace.SystemStyles;
@@ -40,6 +43,11 @@ internal static class HostTitleBarChecks
         var windows = new WindowManagerService();
         using var overview = new WindowOverviewController(windows);
         using var coordinator = new SystemUiCoordinator(windows, overview);
+        var shellSettings = new ShellSettings(null!);
+        var drive = new VirtualSystemDrive(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "host-drive"));
+        var factory = new RelaxKonOS.Example.Windows11DesktopShell.Windows11ShellFactory();
+        RelaxKonOS.Shell.IDesktopShell? activated = null;
+        var attempts = 0;
         using var services = new ServiceCollection()
             .AddSingleton(localization)
             .AddSingleton(new DesktopDevicePreferences(
@@ -49,6 +57,19 @@ internal static class HostTitleBarChecks
                 RelaxKonOS.Client.Services.Auth.IAuthSession, DisconnectSessionProxy>())
             .AddSingleton<DesktopNotificationService>()
             .AddSingleton(coordinator)
+            .AddSingleton(sp =>
+            {
+                var packages = new DeveloperPackageManager(new ApplicationManager(windows, sp), null!, windows,
+                    new RoappCatalogChecks.Permissions(), new RoappCatalogChecks.Diagnostics(), drive);
+                var catalog = new ShellCatalog(packages, localization);
+                var factories = (Dictionary<string, Func<RelaxKonOS.Shell.IDesktopShell>>)typeof(ShellCatalog)
+                    .GetField("_factories", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(catalog)!;
+                factories.Add(factory.Descriptor.Id, () => ++attempts <= 2
+                    ? throw new InvalidOperationException("Synthetic activation failure")
+                    : activated = factory.Create());
+                return new ShellRuntime(catalog, windows, shellSettings,
+                    new ShellPreferenceStore(drive), null!, coordinator);
+            })
             .BuildServiceProvider();
         typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, services);
 
@@ -59,6 +80,34 @@ internal static class HostTitleBarChecks
             window.WindowState = WindowState.Normal;
             Pump();
 
+            var runtime = services.GetRequiredService<ShellRuntime>();
+            var shellHost = Control<ContentControl>(window, "ShellHost");
+            typeof(ShellRuntime).GetField("_host", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(runtime, shellHost);
+            var prior = shellSettings.ShellSelection;
+            var failure = Control<Border>(window, "ShellFailure");
+            var dismiss = Control<Button>(window, "DismissShellFailureButton");
+            var existing = new TextBox();
+            shellHost.Content = existing;
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                Check(!runtime.SelectDesktopStyleAsync(factory.Descriptor.Id).GetAwaiter().GetResult(),
+                    "An unavailable shell reports a failed activation.");
+                Pump();
+                Check(failure.IsVisible && shellSettings.ShellSelection == prior && shellHost.Content == existing,
+                    "A failed switch retains desktop content and preference, and a retry reports failure again.");
+                if (attempt != 0) continue;
+                dismiss.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Check(!failure.IsVisible, "The desktop switch error can be dismissed.");
+            }
+            var retry = runtime.SelectDesktopStyleAsync(factory.Descriptor.Id);
+            var timeout = System.Diagnostics.Stopwatch.StartNew();
+            while (!retry.IsCompleted && timeout.Elapsed < TimeSpan.FromSeconds(5)) { Pump(); Thread.Sleep(5); }
+            Check(retry.IsCompletedSuccessfully && retry.Result && !failure.IsVisible &&
+                shellHost.Content == activated?.View && shellSettings.SelectedShellId == factory.Descriptor.Id,
+                "A successful retry activates Windows 11, commits the selection and clears the failure.");
+            runtime.DetachHostAsync(shellHost).GetAwaiter().GetResult();
+            activated!.DisposeAsync().GetAwaiter().GetResult();
+            Console.WriteLine("PASS: desktop style activation failure, dismissal, repeated failure and successful retry.");
             var minimize = Control<Button>(window, "MinimizeButton");
             var maximize = Control<Button>(window, "MaximizeButton");
             var close = Control<Button>(window, "CloseButton");

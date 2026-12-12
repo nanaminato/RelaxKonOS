@@ -17,6 +17,7 @@
         "shell.connection.disconnecting.saving": "デスクトップの配置を保存しています…",
         "shell.connection.disconnecting.signout": "サインアウトしています…",
         "shell.connection.info": "接続情報",
+        "shell.style.switch_failed": "デスクトップ スタイルを変更できませんでした。再試行するか、別のスタイルを選んでください。",
         "shell.connection.info_tooltip": "接続情報を表示",
         "shell.connection.server": "サーバー",
         "shell.connection.user": "ユーザー",

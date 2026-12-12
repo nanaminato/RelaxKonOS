@@ -41,6 +41,7 @@ public partial class MainWindow : Window
     private WindowState _windowStateBeforeFullScreen = WindowState.Maximized;
     private readonly LocalizationService _localization;
     private SystemUiCoordinator? _systemUi;
+    private readonly ShellRuntime? _runtime;
     private DesktopShellViewModel? _attachedShell;
     private int _desktopLoadGeneration;
     private bool _isDisconnecting;
@@ -58,6 +59,12 @@ public partial class MainWindow : Window
         _isPinned = _devicePreferences.Value.KeepConnectionBarVisible;
         _notifications = App.Services.GetRequiredService<DesktopNotificationService>();
         NotificationBanner.DataContext = _notifications;
+        _runtime = App.Services.GetService<ShellRuntime>();
+        if (_runtime is not null)
+        {
+            _runtime.ShellActivationFailed += OnShellActivationFailed;
+            _runtime.ShellChanged += OnShellChanged;
+        }
         RefreshLocalizedText();
         DisconnectingOverlay.Transitions = new Transitions { _disconnectOverlayFade };
         _hideBarTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -132,9 +139,17 @@ public partial class MainWindow : Window
             App.Services.GetRequiredService<ExplorerOperationCenter>().Completed -= OnDesktopFileOperationCompleted;
         }
         _attachedShell = null;
-        if (App.Services.GetService<ShellRuntime>() is { } runtime)
-            _ = runtime.DetachHostAsync(ShellHost);
+        if (_runtime is not null)
+        {
+            _runtime.ShellActivationFailed -= OnShellActivationFailed;
+            _runtime.ShellChanged -= OnShellChanged;
+            _ = _runtime.DetachHostAsync(ShellHost);
+        }
     }
+
+    private void OnShellActivationFailed(object? sender, string diagnostic) => ShellFailure.IsVisible = true;
+    private void OnShellChanged(object? sender, string id) => ShellFailure.IsVisible = false;
+    private void DismissShellFailure(object? sender, RoutedEventArgs e) => ShellFailure.IsVisible = false;
 
     private Task PublishDesktopFilesAsync(IReadOnlyList<FileSystemEntryDto> entries)
     {

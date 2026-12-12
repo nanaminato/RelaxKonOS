@@ -223,16 +223,12 @@ public sealed class ShellRuntime
         _ = SwitchAsync(id, persist: true, intentVersion: intent);
     }
 
-    private Task<bool> SelectDesktopStyleAsync(string shellId)
+    internal Task<bool> SelectDesktopStyleAsync(string shellId)
     {
-        var id = ShellApi.ResolveId(shellId);
-        if (_catalog.TryGet(id, out var shell))
-            _settings.SelectShell(shell);
-        else
-            _settings.SelectedShellId = id;
-        // The ShellSelectionChanged event above starts the versioned transition. Returning here
-        // avoids a second, unversioned request that could overwrite a newer user selection.
-        return Task.FromResult(true);
+        // An explicit desktop shortcut must not publish a preference for a shell that
+        // never activated. SwitchAsync commits the selection after activation succeeds.
+        var intent = Interlocked.Increment(ref _switchIntentVersion);
+        return SwitchAsync(shellId, persist: true, intentVersion: intent);
     }
 
     private sealed class SurfaceRegistry : IShellSurfaceRegistry

@@ -197,6 +197,18 @@
             </Grid>
         </Border>
 
+        <Border x:Name="ShellFailure" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Top"
+                MaxWidth="480" Margin="16,56,16,0" Padding="14,8" ZIndex="46"
+                Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
+                BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <TextBlock Text="{loc:Loc shell.style.switch_failed}" TextWrapping="Wrap" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                <Button x:Name="DismissShellFailureButton" Grid.Column="1" Content="{loc:Loc settings.device.dismiss}"
+                        Click="DismissShellFailure" />
+            </Grid>
+        </Border>
+
         <Border x:Name="NotificationBanner" x:DataType="services:DesktopNotificationService" IsVisible="{Binding HasNotification}"
                 HorizontalAlignment="Right" VerticalAlignment="Bottom" MaxWidth="400" Margin="16,16,16,60" Padding="16" ZIndex="45"
                 Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8">

@@ -17,6 +17,7 @@
         "shell.connection.disconnecting.saving": "正在保存桌面布局…",
         "shell.connection.disconnecting.signout": "正在退出登录…",
         "shell.connection.info": "连接信息",
+        "shell.style.switch_failed": "无法切换桌面样式。请重试或选择其他样式。",
         "shell.connection.info_tooltip": "查看连接信息",
         "shell.connection.server": "服务器",
         "shell.connection.user": "用户",
