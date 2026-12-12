@@ -278,6 +278,33 @@ internal static class Windows11DesktopChecks
         Move(Key.Down, PhysicalKey.ArrowDown);
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(quickTiles[3].IsFocused, "Wide quick actions use three columns.");
+        Move(Key.End, PhysicalKey.End);
+        host.Width = 320;
+        host.Height = 340;
+        var homeScroll = view.FindControl<ScrollViewer>("QuickActionsScroll")!;
+        void CheckOverviewVisible(string reason)
+        {
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var top = pinnedOverview.TranslatePoint(default, homeScroll)!.Value.Y;
+            Check(pinnedOverview.IsFocused && top >= 0 && top + pinnedOverview.Bounds.Height <= homeScroll.Viewport.Height + 1,
+                reason);
+        }
+        CheckOverviewVisible("Resizing keeps the focused quick action in view.");
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin] });
+        CheckOverviewVisible("Adding a pin keeps the focused quick action in view.");
+        homeScroll.Offset = default;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(homeScroll.Offset.Y == 0 && pinnedOverview.IsFocused,
+            "Scrolling without resizing does not snap back to keyboard focus.");
+        Move(Key.Home, PhysicalKey.Home);
+        Check(pins.IsKeyboardFocusWithin, "Home moves from quick actions to the first pin.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(quickTiles[0].IsFocused, "Down moves from the last pin row into quick actions.");
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [] });
+        host.Width = 1000;
+        host.Height = 700;
+        Dispatcher.UIThread.RunJobs();
         host.UpdateLayout();
         var overviewPoint = pinnedOverview.TranslatePoint(new Point(pinnedOverview.Bounds.Width / 2, pinnedOverview.Bounds.Height / 2), host)!.Value;
         host.MouseDown(overviewPoint, MouseButton.Left); host.MouseUp(overviewPoint, MouseButton.Left);

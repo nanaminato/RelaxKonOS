@@ -76,6 +76,7 @@ public static class LauncherInteraction
     public static void Attach(TextBox search, Control items, ScrollViewer scroller, string tileClass)
     {
         search.TextChanged += (_, _) => scroller.Offset = default;
+        scroller.ScrollChanged += RevealFocusedTile;
         items.AddHandler(InputElement.KeyDownEvent, NavigateTiles, RoutingStrategies.Tunnel);
         search.KeyDown += (_, e) =>
         {
@@ -86,6 +87,14 @@ public static class LauncherInteraction
 
         IEnumerable<Button> ResultButtons() => items.GetVisualDescendants().OfType<Button>()
             .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Classes.Contains(tileClass));
+
+        void RevealFocusedTile(object? sender, ScrollChangedEventArgs args)
+        {
+            // React to layout changes without overriding deliberate wheel or touch scrolling.
+            if (args.ExtentDelta == default && args.ViewportDelta == default) return;
+            if (items.IsKeyboardFocusWithin && scroller.IsEffectivelyVisible)
+                ResultButtons().FirstOrDefault(button => button.IsFocused)?.BringIntoView();
+        }
 
         static bool FocusResult(Button button)
         {
