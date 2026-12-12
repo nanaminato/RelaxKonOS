@@ -47,7 +47,6 @@ public sealed class HistoryChart : Control
     public HistoryChart()
     {
         Height = 128;
-        MinWidth = 260;
     }
 
     public override void Render(DrawingContext context)

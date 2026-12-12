@@ -1,4 +1,7 @@
 using System.Reflection;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using RelaxKonOS.Examples.ServerMonitor.Views;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Apps.TaskManager;
 using RelaxKonOS.Client.Services;
@@ -11,6 +14,29 @@ using RelaxKonOS.Protocol.Privileged;
 
 internal static class ServerMonitorCapabilityChecks
 {
+    public static void CheckWorkspaceLayout()
+    {
+        var view = new ServerMonitorMainView();
+        var window = new Window { Width = 960, Height = 600, Content = view };
+        window.Show();
+        try
+        {
+            var charts = view.FindControl<Grid>("ChartsGrid")!;
+            foreach (var width in new[] { 960, 420, 960 })
+            {
+                window.Width = width;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var columns = width < 680 ? 1 : 2;
+                Check(charts.ColumnDefinitions.Count == columns && Grid.GetRow(charts.Children[3]) == 3 / columns,
+                    "Chart positions follow the available workspace width.");
+                Check(charts.Bounds.Width <= window.ClientSize.Width && charts.Children.All(card => card.Bounds.Right <= charts.Bounds.Width + 1),
+                    "All charts fit the visible window width.");
+            }
+        }
+        finally { window.Close(); }
+    }
+
     public static async Task RunAsync()
     {
         var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();

@@ -187,6 +187,7 @@ if (args.Contains("--registry-capability-only"))
 }
 if (args.Contains("--server-monitor-only"))
 {
+    ServerMonitorCapabilityChecks.CheckWorkspaceLayout();
     Task.Run(ServerMonitorCapabilityChecks.RunAsync).GetAwaiter().GetResult();
     return;
 }

@@ -8,6 +8,11 @@
   "iconPath": "assets/icon.png",
   "iconGlyph": "📈",
   "description": "Performance dashboard with locally saved refresh preferences",
+  "localizedMetadata": {
+    "en-US": { "displayName": "Server Monitor", "description": "Monitor CPU, memory, storage and network usage." },
+    "zh-CN": { "displayName": "服务器监控", "description": "查看服务器的 CPU、内存、磁盘和网络使用情况。" },
+    "ja-JP": { "displayName": "サーバー モニター", "description": "CPU、メモリ、ディスク、ネットワークの使用状況を確認します。" }
+  },
   "serverRequirements": {
     "capabilities": ["server.metrics"]
   },
