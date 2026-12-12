@@ -716,10 +716,11 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
             var editor = EntriesScrollViewer.GetVisualDescendants().OfType<TextBox>()
                 .FirstOrDefault(textBox => textBox.Classes.Contains("inline-rename")
                     && ReferenceEquals(textBox.DataContext, entry));
-            if (editor is null) return;
+            if (editor is null || !ReferenceEquals(ViewModel?.EditingEntry, entry)) return;
             editor.Focus();
-            var extensionIndex = entry.Type == FileSystemEntryType.File ? entry.Name.LastIndexOf('.') : -1;
-            if (extensionIndex > 0)
+            var draft = editor.Text ?? entry.Name;
+            var extensionIndex = entry.Type == FileSystemEntryType.File ? draft.LastIndexOf('.') : -1;
+            if (extensionIndex > 0 && extensionIndex < draft.Length - 1)
             {
                 editor.SelectionStart = 0;
                 editor.SelectionEnd = extensionIndex;
@@ -731,6 +732,11 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
     private async void RenameBox_KeyDown(object? sender, KeyEventArgs e)
     {
         if (sender is not TextBox { DataContext: FileSystemEntryDto entry } editor || ViewModel is not { } vm) return;
+        if (vm.IsRenameBusy || editor.IsReadOnly)
+        {
+            e.Handled = e.Key is Key.Escape or Key.Enter;
+            return;
+        }
         switch (e.Key)
         {
             case Key.Escape:
@@ -753,24 +759,39 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         // LostFocus runs before the new target is published. Caption and shell gestures must
         // leave the draft for the window close guard instead of submitting it on pointer-down.
         await Task.Yield();
-        if (editor.IsFocused || vm.IsRenameBusy || !ReferenceEquals(ViewModel, vm)
-            || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not Control target
-            || (target != this && !this.IsVisualAncestorOf(target)
-                && !NavigationToolbar.IsVisualAncestorOf(target) && !HeaderTabs.IsVisualAncestorOf(target))) return;
+        if (editor.IsFocused || vm.IsRenameBusy || !ReferenceEquals(ViewModel, vm) || !HasBrowserFocus()) return;
         await CommitRenameFromEditorAsync(vm, entry, editor);
     }
 
+    private bool HasBrowserFocus() =>
+        TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control target &&
+        (target == this || this.IsVisualAncestorOf(target) ||
+         NavigationToolbar.IsVisualAncestorOf(target) || HeaderTabs.IsVisualAncestorOf(target));
+
     private async Task CommitRenameFromEditorAsync(IExplorerBrowserModel vm, FileSystemEntryDto entry, TextBox editor)
     {
-        if (!ReferenceEquals(vm.EditingEntry, entry)) return;
-        if (await vm.CommitRenameAsync())
+        if (!ReferenceEquals(vm.EditingEntry, entry) || vm.IsRenameBusy || editor.IsReadOnly) return;
+        editor.IsReadOnly = true;
+        bool committed;
+        try { committed = await vm.CommitRenameAsync(); }
+        finally { editor.IsReadOnly = false; }
+
+        if (!ReferenceEquals(ViewModel, vm)) return;
+        if (committed)
         {
-            _presentation.Focus();
+            if (HasBrowserFocus()) _presentation.Focus();
             return;
         }
 
-        if (ReferenceEquals(vm.EditingEntry, entry))
-            Dispatcher.UIThread.Post(() => { editor.Focus(); editor.SelectAll(); });
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(ViewModel, vm) && ReferenceEquals(vm.EditingEntry, entry)
+                && ReferenceEquals(editor.DataContext, entry) && !vm.IsRenameBusy && HasBrowserFocus())
+            {
+                editor.Focus();
+                editor.SelectAll();
+            }
+        });
     }
 
     private void ClearPendingDrag()

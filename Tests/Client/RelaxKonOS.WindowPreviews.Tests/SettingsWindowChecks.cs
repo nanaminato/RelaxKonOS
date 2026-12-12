@@ -1365,6 +1365,56 @@ internal static class SettingsWindowChecks
             Pump();
             Check(!explorer.IsRenaming && files.RenameCalls == 0, "Moving within Explorer must finish an unchanged edit.");
             Console.WriteLine("PASS: installed Explorer title-bar close protects the draft and restores inline focus.");
+            explorer.RenameCommand.Execute(null);
+            Pump();
+            editor.Text = "pending";
+            files.PendingRename = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            void RenameKey(Key key) => editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+            try
+            {
+                RenameKey(Key.Enter);
+                PumpUntil(() => files.RenameCalls == 1);
+                Check(editor.IsReadOnly && explorer.IsRenameBusy, "The submitted filename must stay fixed during the request.");
+                RenameKey(Key.Escape);
+                RenameKey(Key.Enter);
+                Check(explorer.IsRenaming && files.RenameCalls == 1, "Escape and Enter must not interrupt or repeat a submitted rename.");
+                var outside = new TextBox();
+                var otherWindow = windows.Create(new RelaxKonOS.WindowManager.WindowCreateOptions(
+                    new AppId("test.other"), "Other", outside, new RelaxKonOS.Core.Primitives.Rect(0, 0, 420, 300)));
+                Pump();
+                Check(outside.Focus(), "Another application can take focus while rename is pending.");
+                files.PendingRename.SetException(new IOException("Name already exists"));
+                PumpUntil(() => !explorer.IsRenameBusy);
+                Pump();
+                Check(outside.IsFocused && !editor.IsReadOnly && explorer.RenameDraft == "pending" && explorer.IsRenaming,
+                    "A late rename refusal must keep the editable draft without stealing focus.");
+                windows.ForceClose(otherWindow);
+                Pump();
+                editor.Focus();
+                RenameKey(Key.Escape);
+                Pump();
+                Check(!explorer.IsRenaming, "The user can cancel the rejected draft.");
+            }
+            finally
+            {
+                files.PendingRename.TrySetCanceled();
+                PumpUntil(() => !explorer.IsRenameBusy);
+                explorer.CancelRename();
+                files.PendingRename = null;
+            }
+            explorer.RenameCommand.Execute(null);
+            Pump();
+            editor.Text = "accepted";
+            files.PendingRename = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            RenameKey(Key.Enter);
+            PumpUntil(() => files.RenameCalls == 2);
+            files.PendingRename.SetResult(folder with { Name = "accepted", Path = directoryPath + "/accepted" });
+            PumpUntil(() => !explorer.IsBusy && !explorer.IsRenameBusy);
+            Pump();
+            Check(!explorer.IsRenaming && workspace.View.IsKeyboardFocusWithin,
+                "A successful foreground rename must keep keyboard navigation in Explorer.");
+            files.PendingRename = null;
+            Console.WriteLine("PASS: installed Explorer preserves pending rename and external keyboard focus.");
             var archive = explorer.InvokeEntryAsync(new FileSystemEntryDto(directoryPath + "/test.zip", "test.zip", 25,
                 FileSystemEntryType.File, null, null, null, false, false, null));
             PumpUntil(() => archive.IsCompleted);
@@ -1775,15 +1825,18 @@ public class ExplorerPackageFiles : DispatchProxy, IArchiveClient
 
     public int RenameCalls { get; private set; }
 
-    private object UnexpectedRename()
+    public TaskCompletionSource<FileSystemEntryDto>? PendingRename { get; set; }
+
+    private object Rename()
     {
         RenameCalls++;
+        if (PendingRename is not null) return PendingRename.Task;
         throw new InvalidOperationException("Unexpected Explorer rename request.");
     }
 
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
-        nameof(IExplorerClient.RenameAsync) => UnexpectedRename(),
+        nameof(IExplorerClient.RenameAsync) => Rename(),
         nameof(IExplorerClient.GetDrivesAsync) => Task.FromResult<IReadOnlyList<DriveDto>>([]),
         nameof(IExplorerClient.GetSpecialLocationsAsync) => Task.FromResult<IReadOnlyList<SpecialLocationDto>>([]),
         nameof(IExplorerClient.ElevateFileAccessAsync) => Task.FromResult(new FileElevationResult(false, false)),

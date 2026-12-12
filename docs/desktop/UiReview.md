@@ -594,6 +594,8 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 ### Explorer
 
+Windows Release `--explorer-package-only` 用应用安装器载入本地 Explorer 包，在 Avalonia headless 下模拟重命名延迟。提交中的名称只读，Esc 和重复 Enter 不取消或重复写入。切换到另一应用后原请求失败，焦点保留在新窗口，返回文件管理器仍可取消草稿。前台成功路径保持窗口内的键盘导航。另通过 Explorer 的 492 项回归。未执行真实服务器写入。
+
 SSH 文件内联重命名在 Windows Release `--ssh-files-only` 使用 Avalonia headless 和模拟连接验证。960×640、默认主题和缩放下，F2 进入编辑，移出浏览器不提交，Enter 或转到当前浏览器搜索框提交一次。拒绝后保留草稿，迟到拒绝不抢外部焦点。切换连接后旧草稿不能写入新服务器。另验证四种视图下扩展名选区、非法名称和 Esc，以及 `relaxkonos.ssh-files` 的 Release 包生命周期。未执行真实 SSH 写入。
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
