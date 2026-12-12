@@ -60,7 +60,9 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
         var view = new TunnelManagerView
         {
             DataContext = vm,
-            CreateDependencySettings = () => owner is null ? null : settings ??= context.ComponentDependencies?.CreateSettingsView(owner),
+            CreateDependencySettings = context.ComponentDependencies is { } dependencies
+                ? () => owner is null ? null : settings ??= dependencies.CreateSettingsView(owner)
+                : null,
         };
         var window = context.Windows.ShowWindow(Label("tunnels.title"), view, new Rect(90, 65, 1040, 680), Manifest.IconGlyph);
         owner = window;

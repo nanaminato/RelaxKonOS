@@ -1,20 +1,42 @@
 <UserControl xmlns:wm="clr-namespace:RelaxKonOS.WindowManager;assembly=RelaxKonOS.WindowManager" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:loc="clr-namespace:RelaxKonOS.App.Tunnels.Views" xmlns:vm="clr-namespace:RelaxKonOS.App.Tunnels" x:Class="RelaxKonOS.App.Tunnels.Views.TunnelManagerView" x:DataType="vm:TunnelManagerViewModel" Background="{DynamicResource AppBackgroundBrush}" Classes="builtin-app">
   <Grid RowDefinitions="Auto,*,Auto">
-    <Grid x:Name="HeaderHost" ColumnDefinitions="*,Auto">
-            <wm:WorkspaceWindowHeader x:Name="Header" Title="{loc:Loc tunnels.title}" Subtitle="{loc:Loc tunnels.subtitle}" IconAsset="avares://RelaxKonOS.App.Tunnels/Assets/tunnels.png" />
+    <Grid IsEnabled="{Binding IsConnected}" x:Name="HeaderHost" ColumnDefinitions="*,Auto">
+            <wm:WorkspaceWindowHeader x:Name="Header" Title="{loc:Loc tunnels.title}" IconAsset="avares://RelaxKonOS.App.Tunnels/Assets/tunnels.png" />
             <Button x:Name="HeaderActions" Grid.Column="1" Classes="header-action header-refresh" Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsBusy}" ToolTip.Tip="{loc:Loc common.refresh}" AutomationProperties.Name="{loc:Loc common.refresh}" VerticalAlignment="Center"><Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" Stretch="Uniform" Width="16" Height="16" Data="M19 8 A8 8 0 1 0 20 14 M19 3 V8 H14" /></Button>
         </Grid>
-    <Grid x:Name="WorkspaceBody" Grid.Row="1" ClipToBounds="True" ColumnDefinitions="190,*"><Border Classes="app-sidebar"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Spacing="4" Margin="14,22"><TextBlock Text="{loc:Loc tunnels.workspace}" Foreground="{DynamicResource TextTertiaryBrush}" FontSize="11" FontWeight="SemiBold" Margin="10,0,0,6" /><Button x:Name="OverviewButton" Classes="workspace-nav" Tag="overview" Click="NavigationButton_Click" Content="{loc:Loc tunnels.overview}" HorizontalContentAlignment="Left" Padding="10,8" /><Button Classes="workspace-nav" Tag="tunnels" Click="NavigationButton_Click" Content="{loc:Loc tunnels.items}" HorizontalContentAlignment="Left" Padding="10,8" /><Button Classes="workspace-nav" Tag="servers" Click="NavigationButton_Click" Content="{loc:Loc tunnels.servers}" HorizontalContentAlignment="Left" Padding="10,8" /><Button Classes="workspace-nav" Tag="frps" Click="NavigationButton_Click" Content="{loc:Loc tunnels.frps}" HorizontalContentAlignment="Left" Padding="10,8" /><Button Classes="workspace-nav" Tag="runtime" Click="NavigationButton_Click" Content="{loc:Loc tunnels.runtime_page}" HorizontalContentAlignment="Left" Padding="10,8" /><Button Classes="workspace-nav" Tag="settings" Click="NavigationButton_Click" Content="{loc:Loc common.settings}" HorizontalContentAlignment="Left" Padding="10,8" /></StackPanel></ScrollViewer></Border><ContentControl x:Name="ContentHost" Grid.Column="1" Margin="30,24" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" /></Grid>
-<Border Grid.Row="2"  Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,1,0,0">
- <Grid RowDefinitions="Auto,38">
-  <TextBox Text="{Binding OperationLog, Mode=OneWay}" IsVisible="{Binding IsOperationLogExpanded}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Height="180" Margin="12,8,12,4" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" ScrollViewer.VerticalScrollBarVisibility="Auto" />
-  <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="12,0">
-   <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="36" MinWidth="0" Height="3" VerticalAlignment="Center" />
-   <TextBlock Grid.Column="1" Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="12" />
-   <ToggleButton Grid.Column="2" Content="{loc:Loc common.operation_log}" IsChecked="{Binding IsOperationLogExpanded, Mode=TwoWay}" Padding="8,2" Height="28" />
-
-  </Grid>
- </Grid>
-</Border>
+    <TextBlock Grid.Row="1" IsVisible="{Binding !IsConnected}" Text="{loc:Loc tunnels.login_required}"
+               Margin="20" VerticalAlignment="Center" TextWrapping="Wrap"/>
+    <Grid x:Name="WorkspaceBody" Grid.Row="1" IsVisible="{Binding IsConnected}" ClipToBounds="True" ColumnDefinitions="190,*">
+      <Border Classes="app-sidebar">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="4" Margin="12,16">
+            <Button x:Name="OverviewButton" Classes="workspace-nav" Tag="overview" Click="NavigationButton_Click" Content="{loc:Loc tunnels.overview}" HorizontalContentAlignment="Left" Padding="10,8" />
+            <Button x:Name="TunnelsButton" Classes="workspace-nav" Tag="tunnels" Click="NavigationButton_Click" Content="{loc:Loc tunnels.items}" HorizontalContentAlignment="Left" Padding="10,8" />
+            <Button x:Name="ServersButton" Classes="workspace-nav" Tag="servers" Click="NavigationButton_Click" Content="{loc:Loc tunnels.servers}" HorizontalContentAlignment="Left" Padding="10,8" />
+            <Button x:Name="FrpsButton" Classes="workspace-nav" Tag="frps" Click="NavigationButton_Click" Content="{loc:Loc tunnels.frps}" HorizontalContentAlignment="Left" Padding="10,8" />
+            <Button x:Name="RuntimeButton" Classes="workspace-nav" Tag="runtime" Click="NavigationButton_Click" Content="{loc:Loc tunnels.runtime_page}" HorizontalContentAlignment="Left" Padding="10,8" />
+            <Button x:Name="SettingsButton" Classes="workspace-nav" Tag="settings" Click="NavigationButton_Click" Content="{loc:Loc common.settings}" HorizontalContentAlignment="Left" Padding="10,8" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+      <ContentControl x:Name="ContentHost" Grid.Column="1" Margin="20,16" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+      <TextBlock x:Name="CompactTitle" Margin="56,0,12,0" IsVisible="False" VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+    </Grid>
+    <Border Grid.Row="2" IsVisible="{Binding IsConnected}" Background="{DynamicResource SurfaceBrush}"
+            BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,1,0,0">
+      <Grid RowDefinitions="Auto,38">
+        <TextBox x:Name="History" Text="{Binding OperationLog, Mode=OneWay}" IsVisible="{Binding IsOperationLogExpanded}"
+                 AutomationProperties.Name="{loc:Loc common.operation_log}" IsReadOnly="True" AcceptsReturn="True"
+                 TextWrapping="Wrap" Height="180" Margin="12,8,12,4" FontFamily="Cascadia Mono,Consolas,monospace"
+                 FontSize="12" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="12,0">
+          <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="36" MinWidth="0" Height="3" VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="1" Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}"
+                     TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="12"/>
+          <ToggleButton Grid.Column="2" Content="{loc:Loc common.operation_log}" IsChecked="{Binding IsOperationLogExpanded, Mode=TwoWay}" Padding="8,2" Height="28"/>
+        </Grid>
+      </Grid>
+    </Border>
   </Grid>
 </UserControl>

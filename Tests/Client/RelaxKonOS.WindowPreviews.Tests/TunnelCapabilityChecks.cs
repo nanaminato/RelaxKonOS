@@ -105,6 +105,72 @@ internal static class TunnelCapabilityChecks
         created.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(closed == 2 && refreshed == 2 && calls.Update is { ExpectedRevision: null, Name: "new", RemotePort: 8080 },
             "New tunnel did not close and refresh after successful creation.");
+        using var shellModel = new TunnelManagerViewModel(client, true, Label);
+        var input = new TextBox();
+        int settingsCreated = 0;
+        var shell = new TunnelManagerView
+        {
+            DataContext = shellModel,
+            CreateDependencySettings = () => { settingsCreated++; return input; }
+        };
+        var shellHost = new Window { Content = shell, Width = 900, Height = 500 };
+        shellHost.Show();
+        try
+        {
+            var content = shell.FindControl<ContentControl>("ContentHost")!;
+            var body = shell.FindControl<Grid>("WorkspaceBody")!;
+            var menu = body.Children.OfType<Button>().Single(b => b.Name == "CompactWorkspaceMenu");
+            var title = shell.FindControl<TextBlock>("CompactTitle")!;
+            void Navigate(string name)
+            {
+                var button = shell.FindControl<Button>(name)!;
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Check(button.Classes.Contains("nav-selected"), "Navigation selection missing.");
+            }
+            void Cycle(Control source)
+            {
+                source.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+                    Key = Avalonia.Input.Key.F6 });
+                Dispatcher.UIThread.RunJobs();
+            }
+            Navigate("SettingsButton");
+            input.Text = "draft";
+            input.Focus();
+            Cycle(input);
+            Check(shell.FindControl<Button>("SettingsButton")!.IsFocused, "F6 failed to return to sidebar.");
+            Navigate("TunnelsButton");
+            var definitionsPage = content.Content;
+            Navigate("TunnelsButton");
+            Check(content.Content == definitionsPage && definitionsPage is TunnelDefinitionsView, "Repeated navigation rebuilt the page.");
+            shellHost.Width = 320;
+            shellHost.Height = 360;
+            shellModel.IsOperationLogExpanded = true;
+            Dispatcher.UIThread.RunJobs();
+            Check(menu.IsVisible && title.IsVisible && title.Text == Label("tunnels.items") && content.Bounds.Height > 60,
+                "Compact navigation or log layout lost the active page.");
+            var flyout = (MenuFlyout)menu.Flyout!;
+            flyout.ShowAt(menu);
+            Dispatcher.UIThread.RunJobs();
+            var settingsEntry = flyout.Items.OfType<MenuItem>().Single(item => Equals(item.Header, Label("common.settings")));
+            settingsEntry.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Check(!flyout.IsOpen && title.Text == Label("common.settings"), "Compact menu failed to select settings.");
+            Check(input.IsFocused && input.Text == "draft" && settingsCreated == 1, "Returning to settings lost focus or input.");
+            Cycle(input);
+            Check(menu.IsFocused, "F6 did not reach compact navigation.");
+            Cycle(menu);
+            Check(input.IsFocused, "F6 did not restore content focus.");
+            shellHost.Width = 900;
+            Dispatcher.UIThread.RunJobs();
+            Navigate("TunnelsButton");
+            Check(!menu.IsVisible && !title.IsVisible && content.Content == definitionsPage, "Resize replaced the tunnel grid.");
+            shellModel.Dispose();
+            Dispatcher.UIThread.RunJobs();
+            Check(!body.IsVisible, "Expired workspace remained available.");
+        }
+        finally { shellHost.Close(); }
+        Console.WriteLine("PASS: Tunnel navigation retains pages, drafts and keyboard focus across resizing.");
         using var overviewModel = new TunnelManagerViewModel(client, true, Label);
         var service = new TunnelManagedFrpsView { DataContext = overviewModel };
         var serviceHost = new Window { Content = service, Width = 320, Height = 550 };

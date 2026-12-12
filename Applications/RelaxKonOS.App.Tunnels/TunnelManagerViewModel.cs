@@ -52,6 +52,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     [ObservableProperty] private long _frpsRevision;
     [ObservableProperty] private long? _frpsAppliedRevision;
     public bool CanManage => canManage;
+    public bool IsConnected => !_lifetime.IsCancellationRequested;
     public bool HasSelectedProfile => SelectedProfile is not null;
     private long _definitionGeneration;
     private bool _profilesCurrent;
@@ -99,7 +100,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     [RelayCommand]
     private async Task RefreshAsync()
     {
-        if (IsBusy) return;
+        if (IsBusy || !IsConnected) return;
         IsBusy = true;
         if (!IsFrpsLoaded) FrpsLoadFailed = false;
         try { await RefreshCoreAsync(); StatusText = FrpsLoadFailed ? FrpsError : Message("tunnels.status.ready"); }
@@ -385,6 +386,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     public void Dispose()
     {
         _lifetime.Cancel();
+        OnPropertyChanged(nameof(IsConnected));
         IsFrpsLoaded = false;
         FrpsError = Message("tunnels.login_required");
         FrpsLoadFailed = true;
