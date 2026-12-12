@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 
 namespace RelaxKonOS.App.Registry;
 
@@ -68,7 +69,7 @@ public partial class RegistryView : UserControl
             case Key.F5:
                 vm.RefreshCommand.Execute(null);
                 break;
-            case Key.F2 when vm.CanRenameValue:
+            case Key.F2 when EntriesGrid.IsKeyboardFocusWithin && vm.CanRenameValue:
                 vm.RenameSelectedCommand.Execute(null);
                 break;
             case Key.Left when e.KeyModifiers == KeyModifiers.Alt:
@@ -79,16 +80,21 @@ public partial class RegistryView : UserControl
                 break;
             default:
             {
-                if (e.Source is not TextBox && e.Key == Key.Enter && vm.CanEditValue) vm.EditSelectedCommand.Execute(null);
-                else if (e.Source is not TextBox && e.Key == Key.Delete && vm.CanDeleteValue) vm.DeleteCommand.Execute(null);
+                if (EntriesGrid.IsKeyboardFocusWithin && e.Key == Key.Enter && vm.CanEditValue) vm.EditSelectedCommand.Execute(null);
+                else if (EntriesGrid.IsKeyboardFocusWithin && e.Key == Key.Delete && vm.CanDeleteValue) vm.DeleteCommand.Execute(null);
                 else return;
                 break;
             }
         }
         e.Handled = true;
     }
-    private void EntriesGrid_DoubleTapped(object? sender, RoutedEventArgs e) =>
-        (DataContext as RegistryViewModel)?.EditSelectedCommand.Execute(null);
+    private void EntriesGrid_DoubleTapped(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is not Avalonia.Visual visual || DataContext is not RegistryViewModel vm) return;
+        var row = visual as DataGridRow ?? visual.FindAncestorOfType<DataGridRow>();
+        if (row?.DataContext is RegistryEntryRow entry && ReferenceEquals(entry, vm.SelectedEntry) && vm.CanEditValue)
+            vm.EditSelectedCommand.Execute(null);
+    }
     private void NewValue_Click(object? sender, RoutedEventArgs e) => (DataContext as RegistryViewModel)?.NewValueCommand.Execute(null);
     private void ModifyValue_Click(object? sender, RoutedEventArgs e) => (DataContext as RegistryViewModel)?.EditSelectedCommand.Execute(null);
     private void RenameValue_Click(object? sender, RoutedEventArgs e) => (DataContext as RegistryViewModel)?.RenameSelectedCommand.Execute(null);

@@ -90,6 +90,7 @@ internal static class RegistryChecks
         await CheckPaneStatesAsync(client, vm, own, other);
         await CheckRenameAsync(client, vm, entry);
         await CheckCreateKeyAsync(client);
+        await CheckRemovalAsync();
         await CheckEditorsAsync(client);
         await CheckJsonEditorAsync(client);
         CheckSurfaces(client, vm, entry);
@@ -126,6 +127,51 @@ internal static class RegistryChecks
         vm.SelectedKey = own;
         await Until(() => vm.PaneState == RegistryPaneState.Ready && !vm.IsLoading);
         Check(!vm.ShowPermissionNotice, "The own hive must not demand administrator authorization.");
+    }
+
+    private static async Task CheckRemovalAsync()
+    {
+        var client = new FakeRegistryClient();
+        var value = client.Value(client.Owner, "sample");
+        client.Values = [value with { Schema = value.Schema with { CanDelete = true } }];
+        var model = new RegistryViewModel(client);
+        await model.RefreshAsync();
+        var root = model.Keys.Single().Children.Single(node => node.Kind == RegistryKeyKind.CurrentUser).Children.Single();
+        model.SelectedKey = root;
+        await Until(() => model.Entries.Count == 1);
+        var row = model.Entries.Single();
+        model.SelectedEntry = row;
+        model.ConfirmDeleteAsync = (_, message, _) =>
+        {
+            Check(message.Contains(client.Owner.ToString()) && message.Contains(value.Path) && message.Contains(value.Name),
+                "Removal identifies the owner, path and value.");
+            return Task.FromResult(false);
+        };
+        await model.DeleteCommand.ExecuteAsync(null);
+        Check(client.Deletes == 0 && model.SelectedEntry == row, "Cancelling keeps the selected value.");
+        model.ConfirmDeleteAsync = (_, _, _) => { model.SelectedEntry = null; return Task.FromResult(true); };
+        await model.DeleteCommand.ExecuteAsync(null);
+        Check(client.Deletes == 0, "A changed selection invalidates confirmation.");
+        model.SelectedEntry = row;
+        model.ConfirmDeleteAsync = (_, _, _) => Task.FromResult(true);
+        await model.DeleteCommand.ExecuteAsync(null);
+        Check(client.Deletes == 1 && model.Entries.Count == 0 && model.PaneState == RegistryPaneState.Empty,
+            "A confirmed deletion removes exactly one value.");
+        var child = new RegistryKeyNode("Example", @"Workspace\Example", RegistryScope.Workspace, root)
+        {
+            Address = new("server", client.Owner, RegistryScope.Workspace, value.Address.ScopeId, @"Workspace\Example"),
+            AllowDelete = true
+        };
+        root.Children.Add(child);
+        model.SelectedKey = child;
+        model.ConfirmDeleteAsync = (_, _, _) => Task.FromResult(false);
+        await model.DeleteKeyCommand.ExecuteAsync(null);
+        Check(client.Deletes == 1 && root.Children.Contains(child), "Cancelling keeps the key.");
+        model.ConfirmDeleteAsync = (_, _, _) => Task.FromResult(true);
+        await model.DeleteKeyCommand.ExecuteAsync(null);
+        model.MoveHistory(-1);
+        Check(client.Deletes == 2 && model.SelectedKey != child && !root.Children.Contains(child),
+            "History must not reopen a deleted key.");
     }
 
     private static async Task CheckCreateKeyAsync(FakeRegistryClient client)
@@ -538,7 +584,16 @@ internal static class RegistryChecks
             Root.CreatedPath = request.Path;
             return Root.KeyWrite ?? throw new NotSupportedException();
         }
-        public Task DeleteKeyAsync(RegistryScope scope, string path, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task DeleteAsync(RegistryScope scope, string path, string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public int Deletes { get; private set; }
+        public Task DeleteKeyAsync(RegistryScope scope, string path, CancellationToken cancellationToken = default)
+        {
+            Root.Deletes++;
+            return Task.CompletedTask;
+        }
+        public Task DeleteAsync(RegistryScope scope, string path, string name, CancellationToken cancellationToken = default)
+        {
+            Root.Deletes++;
+            return Task.CompletedTask;
+        }
     }
 }

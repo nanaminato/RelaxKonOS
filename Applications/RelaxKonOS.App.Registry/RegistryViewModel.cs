@@ -56,6 +56,7 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
     [ObservableProperty] private RegistryEntryRow? _selectedEntry;
     [ObservableProperty] private RegistryPaneState _paneState = RegistryPaneState.Idle;
 
+    public Func<string, string, string, Task<bool>>? ConfirmDeleteAsync { get; set; }
     public Func<RegistryEntryRow, Task>? ShowEditDialogAsync { get; set; }
     public Func<RegistryEntryRow, Task>? ShowRenameDialogAsync { get; set; }
     public Func<RegistryScope, string, Task>? ShowNewValueDialogAsync { get; set; }
@@ -244,6 +245,17 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
         finally { key.IsLoadingChildren = false; }
     }
 
+    private async Task<bool> ConfirmRemovalAsync(RegistryAddress address, string path, string? name)
+    {
+        if (ConfirmDeleteAsync is null || windowClosed.IsCancellationRequested) return false;
+        var target = address.Scope == RegistryScope.Server ? address.ScopeId.ToString("D")
+            : $"{OwnerName(address.OwnerUserId!.Value)} ({address.OwnerUserId:D})";
+        var message = $"{address.ServerId} · {target}\n{path}";
+        if (name is not null) message += $"\n{Text.Get("registry.column.name")} · {name}";
+        return await ConfirmDeleteAsync(Text.Get(name is null ? "registry.delete.key" : "registry.delete.value"),
+            message, Text.Get("registry.menu.delete")) && !windowClosed.IsCancellationRequested;
+    }
+
     [RelayCommand]
     private async Task DeleteAsync()
     {
@@ -252,10 +264,14 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
         try
         {
             if (!await EnsurePermissionAsync(write: true) || !ReferenceEquals(SelectedEntry, selected)) return;
-            await ClientFor(selected.Source.Address).DeleteAsync(selected.Source.Scope, selected.Source.Path, selected.Source.Name);
+            if (key?.Address != selected.Source.Address ||
+                !await ConfirmRemovalAsync(selected.Source.Address, selected.Source.Path, selected.Source.Name) ||
+                !ReferenceEquals(SelectedKey, key) || !ReferenceEquals(SelectedEntry, selected)) return;
+            await ClientFor(selected.Source.Address).DeleteAsync(selected.Source.Scope, selected.Source.Path, selected.Source.Name, windowClosed);
             if (!ReferenceEquals(SelectedKey, key)) return;
-            Entries.Remove(selected);
-            SelectedEntry = null;
+            if (!Entries.Remove(selected)) return;
+            if (ReferenceEquals(SelectedEntry, selected)) SelectedEntry = null;
+            if (Entries.Count == 0) PaneState = RegistryPaneState.Empty;
             OnPropertyChanged(nameof(ValueCountText));
             StatusText = Text.RefWithFallback("registry.status.deleted", "Value deleted.");
         }
@@ -277,7 +293,17 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
         try
         {
             if (!await EnsurePermissionAsync(write: true) || !ReferenceEquals(SelectedKey, key)) return;
-            await ClientFor(key.Address!).DeleteKeyAsync(scope, path);
+            if (key.Address is not { } address || !await ConfirmRemovalAsync(address, path, null)
+                || !ReferenceEquals(SelectedKey, key) || key.Address != address) return;
+            await ClientFor(address).DeleteKeyAsync(scope, path, windowClosed);
+            for (var i = _history.Count - 1; i >= 0; i--)
+            {
+                var node = _history[i];
+                while (node is not null && node.Address != address) node = node.Parent;
+                if (node is null) continue;
+                _history.RemoveAt(i);
+                if (i <= _historyIndex) _historyIndex--;
+            }
             var parent = key.Parent;
             parent?.Children.Remove(key);
             InvalidateOwner(Keys, key.Address!);

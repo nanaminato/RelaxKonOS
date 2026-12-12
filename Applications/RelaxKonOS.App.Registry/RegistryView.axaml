@@ -58,7 +58,7 @@
         </TreeView>
       </Border>
       <GridSplitter DragCompleted="Sidebar_DragCompleted" Grid.Column="1" Width="3" ResizeDirection="Columns"/>
-      <DataGrid Grid.Column="2" ItemsSource="{Binding Entries}" SelectedItem="{Binding SelectedEntry, Mode=TwoWay}" DoubleTapped="EntriesGrid_DoubleTapped" RowHeight="{DynamicResource RegistryValueRowHeight}" ColumnHeaderHeight="30" FontSize="12" IsReadOnly="True" AutoGenerateColumns="False" CanUserResizeColumns="True" CanUserSortColumns="True" Classes="resource-table">
+      <DataGrid x:Name="EntriesGrid" SelectionMode="Single" Grid.Column="2" ItemsSource="{Binding Entries}" SelectedItem="{Binding SelectedEntry, Mode=TwoWay}" DoubleTapped="EntriesGrid_DoubleTapped" RowHeight="{DynamicResource RegistryValueRowHeight}" ColumnHeaderHeight="30" FontSize="12" IsReadOnly="True" AutoGenerateColumns="False" CanUserResizeColumns="True" CanUserSortColumns="True" Classes="resource-table">
         <DataGrid.ContextMenu>
           <ContextMenu>
             <MenuItem Header="{loc:Loc registry.menu.new}" Click="NewValue_Click" IsEnabled="{Binding CanCreateValue}"/>

@@ -1,6 +1,8 @@
 {
     "Culture": "zh-CN",
     "Strings": {
+        "registry.delete.key": "删除此注册表键？",
+        "registry.delete.value": "删除此注册表值？",
         "registry.value.invalid_name": "请输入有效的值名称。",
         "registry.discard": "放弃",
         "registry.discard.message": "关闭后，未保存的更改将丢失。",

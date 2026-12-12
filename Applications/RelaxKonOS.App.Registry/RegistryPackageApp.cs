@@ -28,6 +28,7 @@ public sealed class RegistryPackageApp : IExternalRemoteApplication
         var viewModel = new RegistryViewModel(client, sdk.RegistryAppearance,
             sdk.Permissions, window.Closed, sdk.SystemLanguage);
         view.DataContext = viewModel;
+        viewModel.ConfirmDeleteAsync = window.ConfirmAsync;
         RegistryDialogModel Guard(RelaxKonOS.WindowManager.ModalDialog<bool> dialog, Func<Action<bool>, RegistryDialogModel> create)
         {
             var editor = create(saved =>

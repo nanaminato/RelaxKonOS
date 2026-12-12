@@ -1,6 +1,8 @@
 {
     "Culture": "ja-JP",
     "Strings": {
+        "registry.delete.key": "このレジストリ キーを削除しますか？",
+        "registry.delete.value": "このレジストリ値を削除しますか？",
         "registry.value.invalid_name": "有効な値の名前を入力してください。",
         "registry.discard": "破棄",
         "registry.discard.message": "閉じると、保存していない変更は失われます。",
