@@ -27,6 +27,7 @@ internal static class SshFileBrowserLayoutChecks
     {
         CheckExternalSessionBinding();
         CheckLateResponses();
+        CheckRenameFocus();
         var original = settings.ToPreferences();
         var labels = RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>();
         // Disconnected session and local fixtures keep layout checks independent of an SSH host.
@@ -342,14 +343,73 @@ internal static class SshFileBrowserLayoutChecks
     public class DeferredSession : DispatchProxy
     {
         public ISshFileConnection Endpoint = new ConnectionToken();
+        public int RenameCalls;
+        public TaskCompletionSource<bool>? RenameReply;
+        private Task<bool> RejectRename()
+        {
+            RenameCalls++;
+            return RenameReply?.Task ?? Task.FromResult(false);
+        }
         public TaskCompletionSource<(string, SshDirectoryItem[])> Read = new();
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
         {
             "get_Connection" => Endpoint,
             "get_IsConnected" => true,
             "ReadDirectoryAsync" => Read.Task,
+            "RenamePathAsync" => RejectRename(),
             _ => throw new NotSupportedException(method?.Name)
         };
+    }
+
+    private static void CheckRenameFocus()
+    {
+        var session = DispatchProxy.Create<ISshFileSession, DeferredSession>();
+        var stub = (DeferredSession)session;
+        stub.Read.SetResult(("/demo", [new SshDirectoryItem("report.txt", "/demo/report.txt", false, false, 10, DateTime.Now)]));
+        var browser = CreateView(session);
+        var outside = new Button { Content = "Other window" };
+        DockPanel.SetDock(outside, Dock.Top);
+        var host = new Window { Content = new DockPanel { Children = { outside, browser } }, Width = 960, Height = 640 };
+        host.Show();
+        try
+        {
+            Pump(); host.UpdateLayout();
+            var grid = browser.FindControl<DataGrid>("EntriesGrid")!;
+            var file = grid.ItemsSource.Cast<SshFileEntry>().Single();
+            grid.SelectedItem = file;
+            browser.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F2 });
+            Pump();
+            var editor = browser.GetVisualDescendants().OfType<TextBox>()
+                .Single(box => box.Classes.Contains("inline-rename") && box.IsEffectivelyVisible);
+            Check(editor.IsFocused, "F2 focuses the SSH filename.");
+            editor.Text = "changed.txt";
+            Check(outside.Focus(), "The other window can take focus.");
+            Pump();
+            Check(stub.RenameCalls == 0 && outside.IsFocused && file.IsEditing && file.RenameDraft == "changed.txt",
+                "Leaving the SSH browser must not submit or steal focus.");
+            editor.Focus();
+            editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Pump();
+            Check(stub.RenameCalls == 1 && file.IsEditing && editor.IsFocused, "A rejected rename retains the editor.");
+            stub.RenameReply = new();
+            editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Check(outside.Focus(), "Another window can take focus during a pending rename.");
+            stub.RenameReply.SetResult(false);
+            Pump();
+            Check(stub.RenameCalls == 2 && outside.IsFocused && file.IsEditing,
+                "A late refusal must not steal focus or discard the SSH draft.");
+            editor.Focus();
+            stub.RenameReply = null;
+            Check(browser.FindControl<TextBox>("SearchBox")!.Focus(), "The SSH search box can take focus.");
+            Pump();
+            Check(stub.RenameCalls == 3 && file.IsEditing, "Moving to SSH search commits exactly once.");
+            editor.Focus();
+            stub.Endpoint = new ConnectionToken();
+            editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Pump();
+            Check(stub.RenameCalls == 3 && !file.IsEditing, "An old rename must never reach a replacement connection.");
+        }
+        finally { host.Close(); }
     }
 
     private static void CheckLateResponses()

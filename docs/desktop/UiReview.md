@@ -594,6 +594,8 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 ### Explorer
 
+SSH 文件内联重命名在 Windows Release `--ssh-files-only` 使用 Avalonia headless 和模拟连接验证。960×640、默认主题和缩放下，F2 进入编辑，移出浏览器不提交，Enter 或转到当前浏览器搜索框提交一次。拒绝后保留草稿，迟到拒绝不抢外部焦点。切换连接后旧草稿不能写入新服务器。另验证四种视图下扩展名选区、非法名称和 Esc，以及 `relaxkonos.ssh-files` 的 Release 包生命周期。未执行真实 SSH 写入。
+
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-038 [ConfirmDialogView](../../Client/RelaxKonOS.Client/Apps/Explorer/Dialogs/ConfirmDialogView.axaml) | 确认、取消、消息关闭 | 长消息独立滚动，默认聚焦取消。资源管理器纯提示仅显示关闭。 | 已验三语 320 × 180、长消息、键盘选择、安装向导、记事本与 Docker 草稿。 |

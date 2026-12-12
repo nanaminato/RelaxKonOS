@@ -58,11 +58,14 @@ internal partial class SshFileBrowserView
             EntriesGrid.SelectedItem = createdEntry;
     }
 
+    private ISshFileConnection? _renameConnection;
+
     private Task RenameAsync()
     {
         if (_busy || IsPackagePicker || Selection() is not [var selected]) return Task.CompletedTask;
         CancelRename();
         _editingEntry = selected;
+        _renameConnection = _session.Connection;
         selected.RenameDraft = selected.Name;
         selected.IsEditing = true;
         if (EntriesGrid.IsVisible) EntriesGrid.ScrollIntoView(selected, null);
@@ -73,7 +76,7 @@ internal partial class SshFileBrowserView
             if (editor is null) return;
             editor.Focus();
             var extension = selected.IsDirectory ? -1 : selected.Name.LastIndexOf('.');
-            if (extension > 0) { editor.SelectionStart = 0; editor.SelectionEnd = extension; }
+            if (extension > 0 && extension < selected.Name.Length - 1) { editor.SelectionStart = 0; editor.SelectionEnd = extension; }
             else editor.SelectAll();
         }, DispatcherPriority.Background);
         return Task.CompletedTask;
@@ -87,6 +90,7 @@ internal partial class SshFileBrowserView
     {
         var entry = _editingEntry;
         _editingEntry = null;
+        _renameConnection = null;
         if (entry is not null)
         {
             entry.IsEditing = false;
@@ -109,19 +113,41 @@ internal partial class SshFileBrowserView
 
     private async void RenameBox_LostFocus(object? sender, RoutedEventArgs e)
     {
-        if (!_renameCommitInProgress && sender is TextBox { DataContext: SshFileEntry entry }
-            && ReferenceEquals(entry, _editingEntry)) await CommitRenameAsync();
+        if (_renameCommitInProgress || sender is not TextBox { DataContext: SshFileEntry entry } editor ||
+            !ReferenceEquals(entry, _editingEntry)) return;
+
+        // LostFocus precedes publication of the next focus target. A caption click or
+        // switching applications must not perform a remote write.
+        await Task.Yield();
+        if (editor.IsFocused || !ReferenceEquals(entry, _editingEntry) || !HasBrowserFocus()) return;
+        await CommitRenameAsync();
     }
+
+    private bool HasBrowserFocus() =>
+        TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control target &&
+        (target == this || this.IsVisualAncestorOf(target) ||
+         NavigationToolbar.IsVisualAncestorOf(target) || HeaderTabs.IsVisualAncestorOf(target));
+
+    private void RestoreRenameFocus(SshFileEntry entry) => Dispatcher.UIThread.Post(() =>
+    {
+        if (ReferenceEquals(_editingEntry, entry) && HasBrowserFocus()) FindRenameEditor(entry)?.Focus();
+    });
 
     private async Task CommitRenameAsync()
     {
-        if (_busy || _renameCommitInProgress || _editingEntry is not { } entry || _session.Connection is not { } endpoint) return;
+        if (_busy || _renameCommitInProgress || _editingEntry is not { } entry) return;
+        if (!ReferenceEquals(_renameConnection, _session.Connection))
+        {
+            CancelRename();
+            return;
+        }
+        if (_renameConnection is not { } endpoint) return;
         var name = entry.RenameDraft;
         if (name == entry.Name) { CancelRename(); _presentation.Focus(); return; }
         if (!ValidName(name))
         {
             StatusMessage = SshStatus.Key("explorer.status.file_name_invalid", "Invalid file name");
-            Dispatcher.UIThread.Post(() => FindRenameEditor(entry)?.Focus());
+            RestoreRenameFocus(entry);
             return;
         }
         _renameCommitInProgress = true;
@@ -130,20 +156,34 @@ internal partial class SshFileBrowserView
         var completed = false;
         try
         {
-            if (!await _session.RenamePathAsync(endpoint, entry.Path, target))
+            var renamed = await _session.RenamePathAsync(endpoint, entry.Path, target);
+            if (!ReferenceEquals(_editingEntry, entry) || !ReferenceEquals(endpoint, _session.Connection)) return;
+            if (!renamed)
                 throw new IOException(T("ssh_files.exists", "Destination already exists"));
             CancelRename();
             completed = true;
         }
-        catch (Exception ex) { StatusMessage = ex.Message; }
-        finally { _busy = false; _renameCommitInProgress = false; UpdateControls(); }
+        catch (Exception ex)
+        {
+            if (ReferenceEquals(_editingEntry, entry) && ReferenceEquals(endpoint, _session.Connection))
+                StatusMessage = ex.Message;
+        }
+        finally
+        {
+            if (ReferenceEquals(_editingEntry, entry) && !ReferenceEquals(endpoint, _session.Connection)) CancelRename();
+            _busy = false;
+            _renameCommitInProgress = false;
+            UpdateControls();
+        }
         if (completed)
         {
+            var restoreFocus = HasBrowserFocus();
             await RefreshAsync();
+            if (!ReferenceEquals(endpoint, _session.Connection)) return;
             if (_entries.FirstOrDefault(file => file.Path == target) is { } renamed) EntriesGrid.SelectedItem = renamed;
-            _presentation.Focus();
+            if (restoreFocus && HasBrowserFocus()) _presentation.Focus();
         }
-        else Dispatcher.UIThread.Post(() => FindRenameEditor(entry)?.Focus());
+        else RestoreRenameFocus(entry);
     }
 
     internal static bool ValidName(string? name) => !string.IsNullOrWhiteSpace(name)
