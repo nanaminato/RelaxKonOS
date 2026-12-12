@@ -61,6 +61,7 @@ public partial class MainWindow : Window
         _hideBarTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _hideBarTimer.Tick += (_, _) => HideConnectionBar();
         SizeChanged += (_, _) => ApplyConnectionBarOffset();
+        HostIcon.SizeChanged += (_, _) => ApplyConnectionBarOffset();
         CaptionActions.SizeChanged += (_, _) => ApplyConnectionBarOffset();
         ConnectionBar.SizeChanged += (_, _) => ApplyConnectionBarOffset();
         DataContextChanged += async (_, _) => await AttachShellAsync();
@@ -490,10 +491,12 @@ public partial class MainWindow : Window
         // The bar is centred by layout, so retain only a bounded horizontal translation.
         var left = (Bounds.Width - ConnectionBar.Bounds.Width) / 2;
         if (left <= 0) return;
-        var minimum = 8 - left;
+        // Reserve the icon and its margins only while the native caption is visible.
+        var iconSpace = _isFullScreen ? 0 : HostIcon.Margin.Left + HostIcon.Width + HostIcon.Margin.Right;
+        var minimum = iconSpace + 8 - left;
         var maximum = left - 8 - (_isFullScreen ? 0 : CaptionActions.Bounds.Width);
         _connectionBarOffset = Math.Clamp(_connectionBarOffset, minimum, Math.Max(minimum, maximum));
-        HostTitle.MaxWidth = Math.Max(0, left + _connectionBarOffset - 48);
+        HostTitle.MaxWidth = Math.Max(0, left + _connectionBarOffset - iconSpace - 8);
         ConnectionBar.RenderTransform = new TranslateTransform(_connectionBarOffset, 0);
     }
 

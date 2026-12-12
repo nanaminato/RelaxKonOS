@@ -232,12 +232,27 @@ internal static class HostTitleBarChecks
             window.WindowState = WindowState.Normal;
             window.Width = 800;
             Pump();
-            typeof(MainWindow).GetField("_connectionBarOffset", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, 400d);
-            typeof(MainWindow).GetMethod("ApplyConnectionBarOffset", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
-            Pump();
+            void SetBarOffset(double offset)
+            {
+                typeof(MainWindow).GetField("_connectionBarOffset", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, offset);
+                typeof(MainWindow).GetMethod("ApplyConnectionBarOffset", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+                Pump();
+            }
+            SetBarOffset(400);
             var right = bar.TranslatePoint(new Point(bar.Bounds.Width, 0), window)!.Value.X;
             var captionLeft = minimize.TranslatePoint(default, window)!.Value.X;
             Check(right <= captionLeft, "The connection bar cannot cover the caption controls.");
+            SetBarOffset(-400);
+            var leftEdge = bar.TranslatePoint(default, window)!.Value.X;
+            var titleStart = Control<TextBlock>(window, "HostTitle").TranslatePoint(default, window)!.Value.X;
+            Check(leftEdge >= titleStart, "The connection bar cannot cover the application icon.");
+            window.WindowState = WindowState.FullScreen;
+            Pump();
+            SetBarOffset(-400);
+            Check(bar.TranslatePoint(default, window)!.Value.X == 8, "Full screen releases the icon reservation.");
+            window.WindowState = WindowState.Normal;
+            Pump();
+            Check(bar.TranslatePoint(default, window)!.Value.X >= titleStart, "Restoring the caption protects its icon again.");
             Check(new[] { "PinButton", "InfoButton", "FullScreenButton", "DisconnectButton" }.All(name =>
                 !string.IsNullOrWhiteSpace(AutomationProperties.GetName(Control<Button>(window, name)))),
                 "All connection actions expose accessible names.");

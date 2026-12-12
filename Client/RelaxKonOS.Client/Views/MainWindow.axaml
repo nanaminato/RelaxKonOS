@@ -149,7 +149,7 @@
         <Border x:Name="WindowTitleBar" Classes="window-titlebar" Height="{DynamicResource WindowTitleBarHeight}"
                 VerticalAlignment="Top" ZIndex="10" PointerPressed="TitleBar_OnPointerPressed">
             <Grid ColumnDefinitions="Auto,*,Auto">
-                <Image Width="26" Height="26" Margin="8,0,6,0" VerticalAlignment="Center"
+                <Image x:Name="HostIcon" Width="26" Height="26" Margin="8,0,6,0" VerticalAlignment="Center"
                        Source="/Assets/RelaxKonOS-client-icon.png" />
                 <TextBlock x:Name="HostTitle" HorizontalAlignment="Left" Grid.Column="1" TextTrimming="CharacterEllipsis" Text="{loc:Loc shell.window_title}" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12"
                            VerticalAlignment="Center" />
