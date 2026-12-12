@@ -423,6 +423,24 @@ internal static class SettingsWindowChecks
             var stylePicker = stylePage.GetVisualDescendants().OfType<ComboBox>().Single();
             Check(Equals(stylePicker.SelectedValue, settings.SystemStyleId),
                 "The system style page lost the selected style ID.");
+            var recommended = stylePage.FindControl<Button>("UseRecommended")!;
+            var resetStyle = stylePage.FindControl<Button>("ResetStyle")!;
+            var otherStyle = stylePicker.Items.OfType<RelaxKonOS.Settings.Contracts.PersonalizationOption>()
+                .First(item => !item.HasUnavailableReason && item.Id != originalStyle);
+            Check(!recommended.IsVisible && !resetStyle.IsEffectivelyEnabled, "Default style offered redundant actions.");
+            stylePicker.SelectedItem = otherStyle; Pump();
+            Check(settings.SystemStyleId == otherStyle.Id && settings.SelectedShellId == originalShell
+                && recommended.IsVisible && recommended.IsEffectivelyEnabled && resetStyle.IsEffectivelyEnabled,
+                "Style switch changed the layout or failed to offer the recommendation.");
+            recommended.BringIntoView(); Pump();
+            Click(window, recommended); Pump();
+            Check(Equals(stylePicker.SelectedValue, originalStyle) && !recommended.IsVisible,
+                "Recommended style did not update the picker.");
+            stylePicker.SelectedItem = otherStyle; Pump();
+            resetStyle.BringIntoView(); Pump();
+            Click(window, resetStyle); Pump();
+            Check(settings.SystemStyleId == originalStyle && !resetStyle.IsEffectivelyEnabled,
+                "Reset did not restore the default style.");
             model.OpenPageCommand.Execute("developer"); Pump();
             var developerPage = view.GetVisualDescendants()
                 .OfType<RelaxKonOS.App.Settings.Views.DeveloperPageView>().Single();

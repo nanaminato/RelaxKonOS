@@ -91,12 +91,12 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
                 OnPropertyChanged(nameof(StyleName));
                 OnPropertyChanged(nameof(SystemStyleProblem));
                 OnPropertyChanged(nameof(HasSystemStyleProblem));
-                OnPropertyChanged(nameof(IsUsingRecommendedStyle));
+                RefreshStyleActions();
                 break;
             case nameof(ISettingsPersonalizationSource.SelectedShellId):
                 OnPropertyChanged(nameof(LayoutName));
                 ResetLayoutCommand.NotifyCanExecuteChanged();
-                OnPropertyChanged(nameof(IsUsingRecommendedStyle));
+                RefreshStyleActions();
                 break;
             case nameof(ISettingsPersonalizationSource.Shells):
                 RefreshShellChoices();
@@ -344,6 +344,11 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
             // A ComboBox writes null/empty while rebuilding its containers; that is a UI
             // transition, not a request to fall back to the default style.
             if (string.IsNullOrWhiteSpace(value) || value == _source.SystemStyleId) return;
+            if (!StyleAvailable(value))
+            {
+                OnPropertyChanged(nameof(SelectedSystemStyleId));
+                return;
+            }
             _source.SystemStyleId = value;
             Save();
         }
@@ -372,12 +377,22 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     /// Shell and style stay separate stored choices; this is the explicit, reversible convenience
     /// action the settings page offers instead of coupling them in the data model.
     /// </summary>
-    [RelayCommand]
-    private void ApplyRecommendedStyle()
+    [RelayCommand(CanExecute = nameof(CanApplyRecommendedStyle))]
+    private void ApplyRecommendedStyle() => SelectedSystemStyleId = RecommendedSystemStyleId;
+
+    public string RecommendedStyleName => SystemStyleChoices.FirstOrDefault(x => x.Id == RecommendedSystemStyleId)
+        ?.SelectionDisplayName ?? LocalizeSystemStyleName(RecommendedSystemStyleId, RecommendedSystemStyleId);
+
+    private bool StyleAvailable(string id) => SystemStyleChoices.Any(x => x.Id == id && !x.HasUnavailableReason);
+    private bool CanApplyRecommendedStyle => !IsUsingRecommendedStyle && StyleAvailable(RecommendedSystemStyleId);
+    private bool CanResetStyle => SelectedSystemStyleId != SystemStyleIds.WindowsLike && StyleAvailable(SystemStyleIds.WindowsLike);
+
+    private void RefreshStyleActions()
     {
-        if (IsUsingRecommendedStyle) return;
-        _source.SystemStyleId = RecommendedSystemStyleId;
-        Save();
+        OnPropertyChanged(nameof(RecommendedStyleName));
+        OnPropertyChanged(nameof(IsUsingRecommendedStyle));
+        ApplyRecommendedStyleCommand.NotifyCanExecuteChanged();
+        ResetStyleCommand.NotifyCanExecuteChanged();
     }
 
     private void RefreshSystemStyleChoices()
@@ -394,10 +409,11 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
         if (_systemStyleChoices.SequenceEqual(next)) return;
         _systemStyleChoices = next;
         OnPropertyChanged(nameof(SystemStyleChoices));
+        OnPropertyChanged(nameof(SelectedSystemStyleId));
         OnPropertyChanged(nameof(StyleName));
         OnPropertyChanged(nameof(SystemStyleProblem));
         OnPropertyChanged(nameof(HasSystemStyleProblem));
-        OnPropertyChanged(nameof(IsUsingRecommendedStyle));
+        RefreshStyleActions();
     }
 
     private string LocalizeSystemStyleName(string id, string fallback) => id switch
@@ -479,7 +495,8 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
 
     [RelayCommand]
     private void CancelAccentEdit() => AccentInput = _source.Appearance.AccentOverride ?? "";
-    [RelayCommand] private void ResetStyle() => SelectedSystemStyleId = SystemStyleIds.WindowsLike;
+    [RelayCommand(CanExecute = nameof(CanResetStyle))]
+    private void ResetStyle() => SelectedSystemStyleId = SystemStyleIds.WindowsLike;
     private bool CanResetLayout => SelectedShellId != _source.DefaultShellId
         && ShellChoices.Any(choice => choice.Id == _source.DefaultShellId && !choice.HasUnavailableReason);
     [RelayCommand(CanExecute = nameof(CanResetLayout))]

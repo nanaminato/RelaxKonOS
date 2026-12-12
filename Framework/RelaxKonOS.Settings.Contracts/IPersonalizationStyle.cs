@@ -15,6 +15,7 @@ public interface IPersonalizationStyle : INotifyPropertyChanged
     string SelectedSystemStyleId { get; set; }
     string? SystemStyleProblem { get; }
     bool HasSystemStyleProblem { get; }
+    string RecommendedStyleName { get; }
     bool IsUsingRecommendedStyle { get; }
     ICommand ApplyRecommendedStyleCommand { get; }
     ICommand ResetStyleCommand { get; }
