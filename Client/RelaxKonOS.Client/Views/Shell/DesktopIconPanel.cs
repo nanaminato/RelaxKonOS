@@ -36,6 +36,8 @@ internal sealed class DesktopIconPanel(bool fromRight) : Panel
         var rows = Rows(Bounds.Height);
         var next = key switch
         {
+            Key.Home => 0,
+            Key.End => Children.Count - 1,
             Key.Up when index % rows > 0 => index - 1,
             Key.Down when index % rows < rows - 1 => index + 1,
             Key.Left => index + (fromRight ? rows : -rows),

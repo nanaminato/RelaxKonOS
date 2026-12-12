@@ -764,7 +764,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 else vm.SelectDesktopItemCommand.Execute(item);
                 return;
             }
-            if (args.Key is not (Key.Up or Key.Down or Key.Left or Key.Right) ||
+            if (args.Key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End) ||
                 button.FindAncestorOfType<DesktopIconPanel>() is not { } panel) return;
             args.Handled = true;
             var index = panel.Neighbor(vm.DesktopItems.IndexOf(item), args.Key);

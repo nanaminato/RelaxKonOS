@@ -68,23 +68,32 @@ public partial class DesktopShortcutsView : UserControl
             vm.SelectDesktopEntry(entry);
             return;
         }
-        if (e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return;
+        if (e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End)) return;
         e.Handled = true;
-        // Use arranged positions so column breaks follow the available desktop height.
-        if (source.TranslatePoint(default, this) is not { } origin) return;
-        var vertical = e.Key is Key.Up or Key.Down;
-        var sign = e.Key is Key.Up or Key.Left ? -1 : 1;
-        var nearest = double.PositiveInfinity;
         Button? target = null;
-        foreach (var icon in this.GetVisualDescendants().OfType<Button>())
+        if (e.Key is Key.Home or Key.End)
         {
-            if (icon.DataContext is not ShellDesktopEntry || !icon.IsEffectivelyVisible ||
-                icon.TranslatePoint(default, this) is not { } point) continue;
-            var delta = point - origin;
-            var distance = sign * (vertical ? delta.Y : delta.X);
-            if (distance <= 0 || distance >= nearest || Math.Abs(vertical ? delta.X : delta.Y) > 1) continue;
-            nearest = distance;
-            target = icon;
+            var icons = this.GetVisualDescendants().OfType<Button>()
+                .Where(icon => icon.DataContext is ShellDesktopEntry && icon.IsEffectivelyVisible);
+            target = e.Key == Key.Home ? icons.FirstOrDefault() : icons.LastOrDefault();
+        }
+        else
+        {
+            // Use arranged positions so column breaks follow the available desktop height.
+            if (source.TranslatePoint(default, this) is not { } origin) return;
+            var vertical = e.Key is Key.Up or Key.Down;
+            var sign = e.Key is Key.Up or Key.Left ? -1 : 1;
+            var nearest = double.PositiveInfinity;
+            foreach (var icon in this.GetVisualDescendants().OfType<Button>())
+            {
+                if (icon.DataContext is not ShellDesktopEntry || !icon.IsEffectivelyVisible ||
+                    icon.TranslatePoint(default, this) is not { } point) continue;
+                var delta = point - origin;
+                var distance = sign * (vertical ? delta.Y : delta.X);
+                if (distance <= 0 || distance >= nearest || Math.Abs(vertical ? delta.X : delta.Y) > 1) continue;
+                nearest = distance;
+                target = icon;
+            }
         }
         if (target?.DataContext is ShellDesktopEntry next && target.Focus(NavigationMethod.Directional))
         {

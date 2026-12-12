@@ -198,6 +198,10 @@ internal static class ApplicationReadinessShellChecks
                     left ? PhysicalKey.ArrowLeft : PhysicalKey.ArrowRight);
                 PressIconKey(Key.Down, PhysicalKey.ArrowDown);
                 Check(icons[0].IsFocused, "Down at the column boundary keeps focus on the same desktop icon.");
+                PressIconKey(Key.End, PhysicalKey.End);
+                Check(icons[1].IsFocused && VisibleIcon(1) && !installer.IsDesktopSelected, "End selects and reveals the last icon.");
+                PressIconKey(Key.Home, PhysicalKey.Home);
+                Check(icons[0].IsFocused && VisibleIcon(0) && installer.IsDesktopSelected, "Home returns to the first icon.");
                 Across(mirrored);
                 Check(icons[1].IsFocused && VisibleIcon(1), shell.GetType().Name + " follows desktop column order after reflow.");
                 Across(!mirrored);

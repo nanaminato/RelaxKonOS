@@ -433,6 +433,11 @@ internal static class Windows11DesktopChecks
         });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         buttons = Icons();
+        buttons[0].Focus(NavigationMethod.Tab);
+        Move(Key.End, PhysicalKey.End);
+        Check(buttons[7].IsFocused && InDesktop(7) && vm.DesktopEntries[7].IsSelected, "End selects and reveals the eighth column.");
+        Move(Key.Home, PhysicalKey.Home);
+        Check(buttons[0].IsFocused && InDesktop(0) && vm.DesktopEntries[0].IsSelected, "Home returns to the first column.");
         for (var i = 1; i < buttons.Length; i++) WheelDesktop(-1);
         Check(buttons.Length == 8 && InDesktop(7), "Repeated wheel input reaches the eighth desktop column.");
         for (var i = 1; i < buttons.Length; i++) WheelDesktop(1);
