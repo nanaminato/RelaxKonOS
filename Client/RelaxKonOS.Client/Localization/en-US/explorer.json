@@ -179,6 +179,7 @@
         "explorer.open_with.always_use": "Always use this app for {0} files",
         "explorer.edit_address": "Edit address (Ctrl+L)",
         "explorer.clear_filter": "Clear filter",
+        "explorer.picker_filter": "Filter",
         "explorer.filter_folder": "Filter this folder (Ctrl+F)",
         "explorer.more": "More actions",
         "explorer.compact": "Compact view",

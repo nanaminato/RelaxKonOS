@@ -11,25 +11,54 @@
         <c:EntrySizeToStringConverter x:Key="SizeConverter" />
         <c:EntryDescriptionConverter x:Key="TypeConverter" />
     </UserControl.Resources>
+    <UserControl.Styles>
+        <StyleInclude Source="avares://RelaxKonOS.UI/FileBrowser/FileBrowserToolbarStyles.axaml" />
+        <Style Selector="Path.picker-navigation">
+            <Setter Property="Stroke" Value="{Binding $parent[Button].Foreground}" />
+            <Setter Property="StrokeThickness" Value="1.2" />
+            <Setter Property="StrokeLineCap" Value="Round" />
+            <Setter Property="StrokeJoin" Value="Round" />
+            <Setter Property="Stretch" Value="Uniform" />
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+    </UserControl.Styles>
     <DockPanel Margin="12">
         <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
             <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="4">
-                <Button IsEnabled="{Binding !IsBusy}" Content="←" ToolTip.Tip="{loc:Loc common.back}" AutomationProperties.Name="{loc:Loc common.back}" Command="{Binding GoBackCommand}" />
-                <Button IsEnabled="{Binding !IsBusy}" Grid.Column="1" Content="→" ToolTip.Tip="{loc:Loc common.forward}" AutomationProperties.Name="{loc:Loc common.forward}" Command="{Binding GoForwardCommand}" />
-                <Button IsEnabled="{Binding !IsBusy}" Grid.Column="2" Content="↑" ToolTip.Tip="{loc:Loc explorer.up}" AutomationProperties.Name="{loc:Loc explorer.up}" Command="{Binding GoUpCommand}" />
+                <Button IsEnabled="{Binding !IsBusy}" Classes="header-action" ToolTip.Tip="{loc:Loc common.back}" AutomationProperties.Name="{loc:Loc common.back}" Command="{Binding GoBackCommand}">
+                    <Path Classes="picker-navigation" Data="{StaticResource ChromeBackIcon}" />
+                </Button>
+                <Button IsEnabled="{Binding !IsBusy}" Grid.Column="1" Classes="header-action" ToolTip.Tip="{loc:Loc common.forward}" AutomationProperties.Name="{loc:Loc common.forward}" Command="{Binding GoForwardCommand}">
+                    <Path Classes="picker-navigation" Data="{StaticResource ChromeForwardIcon}" />
+                </Button>
+                <Button IsEnabled="{Binding !IsBusy}" Grid.Column="2" Classes="header-action" ToolTip.Tip="{loc:Loc explorer.up}" AutomationProperties.Name="{loc:Loc explorer.up}" Command="{Binding GoUpCommand}">
+                    <Path Classes="picker-navigation" Data="{StaticResource ChromeUpIcon}" />
+                </Button>
                 <TextBox x:Name="PickerAddress" IsReadOnly="{Binding IsBusy}" Grid.Column="3" Text="{Binding AddressInput, Mode=TwoWay}" KeyDown="Address_KeyDown"
                          AutomationProperties.Name="{loc:Loc explorer.edit_address}" />
                 <Button x:Name="PickerGo" Grid.Column="4" IsVisible="{Binding HasPendingPickerAddress}"
-                        IsEnabled="{Binding !IsBusy}" Content="{loc:Loc common.go}" Click="Go_Click" />
-                <Button IsVisible="{Binding !HasPendingPickerAddress}" IsEnabled="{Binding !IsBusy}" Grid.Column="4" Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" />
+                        IsEnabled="{Binding !IsBusy}" Classes="header-action"
+                        ToolTip.Tip="{loc:Loc common.go}" AutomationProperties.Name="{loc:Loc common.go}" Click="Go_Click">
+                    <Path Classes="picker-navigation" Data="{StaticResource ChromeForwardIcon}" />
+                </Button>
+                <Button IsVisible="{Binding !HasPendingPickerAddress}" IsEnabled="{Binding !IsBusy}" Grid.Column="4" Classes="header-action"
+                        ToolTip.Tip="{loc:Loc common.refresh}" AutomationProperties.Name="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}">
+                    <Path Classes="picker-navigation" Data="{StaticResource ChromeRefreshIcon}" />
+                </Button>
             </Grid>
             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
                     <TextBox x:Name="PickerFilter" Text="{Binding SearchText, Mode=TwoWay}"
-                             AutomationProperties.Name="{loc:Loc explorer.filter_folder}" PlaceholderText="{loc:Loc explorer.filter_folder}" />
-                    <Button x:Name="ClearPickerFilter" Grid.Column="1" Content="×" Width="32" Padding="0" HorizontalContentAlignment="Center"
+                             AutomationProperties.Name="{loc:Loc explorer.filter_folder}" ToolTip.Tip="{loc:Loc explorer.filter_folder}"
+                             PlaceholderText="{loc:Loc explorer.picker_filter}" />
+                    <Button x:Name="ClearPickerFilter" Grid.Column="1" Classes="header-action"
                             AutomationProperties.Name="{loc:Loc explorer.clear_filter}" ToolTip.Tip="{loc:Loc explorer.clear_filter}"
-                            IsVisible="{Binding !!SearchText.Length}" />
+                            IsVisible="{Binding !!SearchText.Length}">
+                        <Path Width="12" Height="12" Stretch="Uniform" IsHitTestVisible="False"
+                              Fill="{Binding $parent[Button].Foreground}" Data="{StaticResource ChromeCloseIcon}" />
+                    </Button>
                 </Grid>
                 <Button Grid.Column="1" Content="{loc:Loc explorer.sort}">
                     <Button.Flyout><Flyout><StackPanel Spacing="8">

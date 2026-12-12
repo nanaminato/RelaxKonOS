@@ -179,6 +179,7 @@
         "explorer.open_with.always_use": "{0} ファイルには常にこのアプリを使用する",
         "explorer.edit_address": "アドレスを編集 (Ctrl+L)",
         "explorer.clear_filter": "絞り込みを解除",
+        "explorer.picker_filter": "絞り込み",
         "explorer.filter_folder": "このフォルダーを絞り込み (Ctrl+F)",
         "explorer.more": "その他の操作",
         "explorer.compact": "コンパクト表示",

@@ -478,6 +478,12 @@ internal static class FusedApplicationChecks
             Pump();
             PickerKey(Key.L, PhysicalKey.L);
             Check(pickerAddress.IsFocused && clear.IsVisible, "Ctrl+L preserves the current filter.");
+            var tools = pickerView.GetVisualDescendants().OfType<Button>()
+                .Where(b => b.Classes.Contains("header-action") && b.IsEffectivelyVisible).ToArray();
+            Check(tools.Length == 5 && tools.All(b => b.Bounds.Width == 32 && b.Bounds.Height == 32
+                && b.Content is Avalonia.Controls.Shapes.Path { Data: not null, IsHitTestVisible: false }
+                && !string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(b))),
+                "Picker navigation, refresh and clear use named vector actions with consistent targets.");
             PickerKey(Key.F, PhysicalKey.F);
             Check(filter.SelectedText == "report", "Ctrl+F selects the current filter for replacement.");
             PickerKey(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
@@ -624,6 +630,7 @@ internal static class FusedApplicationChecks
                 frame.Save(System.IO.Path.Combine(AppContext.BaseDirectory, "preview-qa", "save-narrow.png"),
                     new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
             }
+            var saveFilter = saveView.FindControl<TextBox>("PickerFilter")!;
             var folderTree = saveView.FindControl<TreeView>("PickerFolders")!;
             var table = saveView.FindControl<DataGrid>("EntriesTable")!;
             foreach (var locale in new[] { "en-US", "zh-CN", "ja-JP" })
@@ -633,6 +640,12 @@ internal static class FusedApplicationChecks
                 {
                     Resize(saveWindow, width);
                     Pump(); host.UpdateLayout();
+                    var hint = new TextBlock { Text = saveFilter.PlaceholderText, FontSize = saveFilter.FontSize,
+                        FontFamily = saveFilter.FontFamily };
+                    hint.Measure(Size.Infinity);
+                    Check(!string.IsNullOrWhiteSpace(hint.Text) && hint.DesiredSize.Width + saveFilter.Padding.Left + saveFilter.Padding.Right < saveFilter.Bounds.Width
+                        && ToolTip.GetTip(saveFilter)?.ToString()?.Contains("Ctrl+F") == true,
+                        $"Filter hint or shortcut unavailable at {locale}/{width}.");
                     Check(!Overlap(nameBox, typePicker, saveView) && nameBox.Bounds.Width >= 140 &&
                         typePicker.Bounds.Width >= 170 && nameBox.IsFocused && nameBox.SelectedText == "report.v2",
                         $"Save fields lost space or selection at {locale}/{width}.");
@@ -649,8 +662,13 @@ internal static class FusedApplicationChecks
             var saveAddress = saveView.FindControl<TextBox>("PickerAddress")!;
             var go = saveView.FindControl<Button>("PickerGo")!;
             saveAddress.Focus();
+            var addressWidth = saveAddress.Bounds.Width;
             saveAddress.Text = "/missing-folder";
             Pump();
+            Check(addressWidth > 0 && saveAddress.Bounds.Width == addressWidth && go.Bounds.Width == 32
+                && go.Content is Avalonia.Controls.Shapes.Path { Data: not null }
+                && !string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(go)),
+                "Switching from refresh to go preserves the address input width.");
             Check(go.IsEffectivelyVisible && !confirm.IsEffectivelyEnabled && !save.CanConfirmPicker,
                 "An uncommitted address cannot save to the previous directory.");
             fake.FailPath = "/missing-folder";
