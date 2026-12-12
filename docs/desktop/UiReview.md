@@ -722,7 +722,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-125 [TerminalSettingsView](../../Client/RelaxKonOS.Client/Apps/Terminal/TerminalSettingsView.axaml) | 入口：CloseSettingsCommand | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
+| UI-125 [TerminalSettingsView](../../Applications/RelaxKonOS.App.Terminal/TerminalSettingsView.axaml) | 外观设置、设备 VT 引擎与工作区保存 | 窄窗口、键盘、会话状态 | 三语 320×350 验证设置项和重试可达，模拟连续修改、延迟保存、失败后重试。Managed 与 Native 外观回归通过。 |
 | UI-126 [TerminalView](../../Client/RelaxKonOS.Client/Apps/Terminal/TerminalView.axaml) | Menu；入口：OpenAdministratorTerminalCommand、OpenSettingsCommand、OpenEnvironmentCommand | 活跃会话关闭确认已接入窗口守卫；继续断线门禁、迟到输入与原生验收 | 会话关闭语义已实现，受控回归通过，完整验收待完成 |
 | UI-160 [TerminalWorkspaceView](../../Client/RelaxKonOS.Client/Apps/Terminal/TerminalWorkspaceView.axaml) | ListBox#TabStrip、ScrollViewer#TabScroller、Button#AddTabButton、Button#TabPickerButton | 标签条落位（新建标签跟随最后一个标签）、标签溢出时的滚动与「所有标签页」列表；窄窗口、键盘与屏幕阅读器 | 标签栏行为已实现，TerminalWorkspaceChecks 17 项通过；原生视觉与命中待验收 |
 

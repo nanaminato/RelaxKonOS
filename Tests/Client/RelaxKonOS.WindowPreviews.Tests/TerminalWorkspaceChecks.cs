@@ -1,3 +1,4 @@
+using Avalonia;
 using RelaxKonOS.App.Terminal;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -15,12 +16,12 @@ using RelaxKonOS.Protocol.Workspace;
 
 internal static class TerminalWorkspaceChecks
 {
-    private static TerminalViewModel CreateModel(string? initialSessionId = null, ITerminalDevicePreferences? devicePreferences = null)
+    private static TerminalViewModel CreateModel(string? initialSessionId = null, ITerminalDevicePreferences? devicePreferences = null, ITerminalWorkspacePreferences? preferences = null)
     {
         var services = RelaxKonOS.Client.App.Services;
         var terminal = new ExternalTerminal(null, services.GetRequiredService<RelaxKonOS.Client.Services.ServerCenter.SshDesktopSession>(), null);
         return new TerminalViewModel(services.GetRequiredService<LocalizationService>(), terminal, initialSessionId,
-            devicePreferences: devicePreferences);
+            preferences: preferences, devicePreferences: devicePreferences);
     }
 
     public static void Run(ShellSettings shellSettings)
@@ -198,6 +199,26 @@ internal static class TerminalWorkspaceChecks
         catch (InvalidOperationException error) when (error.Message == "The terminal connection is no longer current.") { }
     }
 
+    private sealed class DelayedAppearance : ITerminalWorkspacePreferences
+    {
+        public TerminalSettingsDto Appearance => TerminalSettingsDto.Default;
+        public RelaxKonOS.Protocol.Registry.TerminalPaddingSettings Padding => RelaxKonOS.Protocol.Registry.TerminalPaddingSettings.Default;
+        public IDisposable Observe(Action changed) => new CancellationTokenSource();
+        public Task LoadAsync() => Task.CompletedTask;
+        public List<TerminalSettingsDto> Writes { get; } = [];
+        public TaskCompletionSource First { get; } = new();
+        public Task SaveAsync(TerminalSettingsDto appearance)
+        {
+            Writes.Add(appearance);
+            return Writes.Count switch
+            {
+                1 => First.Task,
+                2 => Task.FromException(new IOException("offline")),
+                _ => Task.CompletedTask,
+            };
+        }
+    }
+
     private sealed class TerminalSettingsProbe : ITerminalSettingsClient
     {
         public int Writes { get; private set; }
@@ -347,8 +368,18 @@ internal static class TerminalWorkspaceChecks
                 $"The terminal view-model must not expose the retired '{member}' engine member");
         }
 
-        var settings = new TerminalSettingsView { DataContext = CreateModel() };
-        var host = new Window { Width = 460, Height = 420, Content = settings };
+        var store = new DelayedAppearance();
+        var modelWithStore = CreateModel(preferences: store);
+        modelWithStore.FontSize = 18;
+        modelWithStore.FontSize = 20;
+        modelWithStore.FontSize = 24;
+        Check(store.Writes.Count == 1 && modelWithStore.SavingAppearance, "Appearance writes ran concurrently.");
+        store.First.SetResult();
+        Dispatcher.UIThread.RunJobs();
+        Check(store.Writes.Count == 2 && store.Writes.Last().FontSize == 24 && modelWithStore.SaveFailed,
+            "Latest appearance was not retained after a failed write.");
+        var settings = new TerminalSettingsView { DataContext = modelWithStore };
+        var host = new Window { Width = 320, Height = 350, Content = settings };
         host.Show();
         Dispatcher.UIThread.RunJobs();
         Check(!settings.GetVisualDescendants().OfType<RadioButton>().Any(),
@@ -366,11 +397,21 @@ internal static class TerminalWorkspaceChecks
         {
             shellSettings.Language = language;
             Dispatcher.UIThread.RunJobs();
-            Check(settings.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == title),
+            Check(Avalonia.Automation.AutomationProperties.GetName(settings) == title,
                 $"The installed settings view must follow the application language ({language}).");
+            Check(settings.GetVisualDescendants().OfType<ComboBox>().All(picker =>
+                    !string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetName(picker))),
+                "Terminal preferences require accessible labels.");
+            var retry = settings.GetVisualDescendants().OfType<Button>().Single(button => button.Command == modelWithStore.RetrySaveCommand);
+            var point = retry.TranslatePoint(default, host)!.Value;
+            Check(retry.IsEffectivelyVisible && point.X >= 0 && point.Y >= 0 && point.Y + retry.Bounds.Height <= 351,
+                "Retry is unreachable in a compact settings window.");
             Check(Avalonia.Automation.AutomationProperties.GetName(addTab) == addLabel,
                 $"The workspace tab controls must follow the application language ({language}).");
         }
+        modelWithStore.RetrySaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!modelWithStore.SaveFailed && store.Writes.Count == 3 && store.Writes.Last().FontSize == 24,
+            "Retry did not save the retained appearance.");
         shellSettings.Language = originalLanguage;
         host.Close();
         Dispatcher.UIThread.RunJobs();

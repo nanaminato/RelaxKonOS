@@ -85,7 +85,7 @@ public static class TerminalWorkspace
                     {
                         model.CloseSettingsAction = () => dialog.Close(true);
                         return new TerminalSettingsView { DataContext = model };
-                    }, new Size(460, 440));
+                    }, new Size(460, 520));
                 }
                 finally
                 {

@@ -2,31 +2,44 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:terminal="clr-namespace:RelaxKonOS.App.Terminal"
              x:Class="RelaxKonOS.App.Terminal.TerminalSettingsView"
-             x:DataType="terminal:TerminalAppearanceViewModel"
-             Width="460" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Margin="20" RowSpacing="14">
-        <TextBlock Text="{Binding SettingsTitle}" FontSize="18" FontWeight="SemiBold" />
-        <Grid Grid.Row="1" ColumnDefinitions="150,*" ColumnSpacing="12">
-            <TextBlock Text="{Binding FontFamilyLabel}" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="1" ItemsSource="{Binding FontFamilies}" SelectedItem="{Binding FontFamily, Mode=TwoWay}" />
-        </Grid>
-        <Grid Grid.Row="2" ColumnDefinitions="150,*" ColumnSpacing="12">
-            <TextBlock Text="{Binding FontSizeLabel}" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="1" ItemsSource="{Binding FontSizes}" SelectedItem="{Binding FontSize, Mode=TwoWay}" />
-        </Grid>
-        <Grid Grid.Row="3" ColumnDefinitions="150,*" ColumnSpacing="12">
-            <TextBlock Text="{Binding ColorSchemeLabel}" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="1" ItemsSource="{Binding ColorSchemes}" SelectedItem="{Binding ColorScheme, Mode=TwoWay}" />
-        </Grid>
-        <Grid Grid.Row="4" ColumnDefinitions="150,*" ColumnSpacing="12">
-            <TextBlock Text="{Binding VtEngineLabel}" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="1" ItemsSource="{Binding VtEngines}" SelectedItem="{Binding VtEngine, Mode=TwoWay}"
-                      AutomationProperties.Name="{Binding VtEngineLabel}" />
-        </Grid>
-        <TextBlock Grid.Row="5" Text="{Binding VtEngineDescription}"
-                   TextWrapping="Wrap" VerticalAlignment="Top" Opacity="0.7" />
-        <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Classes="primary" Content="{Binding DoneLabel}" Command="{Binding CloseSettingsCommand}" />
+             x:DataType="terminal:TerminalViewModel"
+             AutomationProperties.Name="{Binding SettingsTitle}" Classes="builtin-app">
+    <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="12" Margin="0,0,12,0">
+                <TextBlock Text="{Binding AppearanceScope}" TextWrapping="Wrap" Classes="subtle" />
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding FontFamilyLabel}" TextWrapping="Wrap" />
+                    <ComboBox ItemsSource="{Binding FontFamilies}" SelectedItem="{Binding FontFamily, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding FontFamilyLabel}" />
+                </StackPanel>
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding FontSizeLabel}" TextWrapping="Wrap" />
+                    <ComboBox ItemsSource="{Binding FontSizes}" SelectedItem="{Binding FontSize, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding FontSizeLabel}" />
+                </StackPanel>
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding ColorSchemeLabel}" TextWrapping="Wrap" />
+                    <ComboBox ItemsSource="{Binding ColorSchemes}" SelectedItem="{Binding ColorScheme, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding ColorSchemeLabel}" />
+                </StackPanel>
+                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" />
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding VtEngineLabel}" TextWrapping="Wrap" />
+                    <ComboBox ItemsSource="{Binding VtEngines}" SelectedItem="{Binding VtEngine, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding VtEngineLabel}" />
+                </StackPanel>
+                <TextBlock Text="{Binding VtEngineDescription}" TextWrapping="Wrap" Classes="subtle" />
+            </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="1" Spacing="6">
+            <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding SavingAppearance}" />
+            <TextBlock IsVisible="{Binding SaveFailed}" Text="{Binding SaveFailedLabel}" AutomationProperties.LiveSetting="Polite"
+                       TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" />
+            <WrapPanel HorizontalAlignment="Right">
+                <Button Content="{Binding RetryLabel}" IsVisible="{Binding SaveFailed}" Command="{Binding RetrySaveCommand}" Margin="0,0,8,0" />
+                <Button Classes="primary" Content="{Binding DoneLabel}" Command="{Binding CloseSettingsCommand}" />
+            </WrapPanel>
         </StackPanel>
     </Grid>
 </UserControl>

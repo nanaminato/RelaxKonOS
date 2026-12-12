@@ -1,6 +1,7 @@
 using System.Globalization;
 using RelaxKonOS.AppSDK;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.Protocol.Workspace;
 
 namespace RelaxKonOS.App.Terminal;
@@ -21,7 +22,7 @@ public partial class TerminalViewModel : TerminalTabViewModel
     private void OnPreferencesChanged()
     {
         OnPropertyChanged(nameof(Padding));
-        if (_preferences is null || Appearance == _preferences.Appearance) return;
+        if (_preferences is null || SavingAppearance || SaveFailed || Appearance == _preferences.Appearance) return;
         ApplyAppearance(_preferences.Appearance);
         Surface?.ApplyAppearance(Appearance);
     }
@@ -195,11 +196,37 @@ public partial class TerminalViewModel : TerminalTabViewModel
         _ = SaveAppearanceAsync(settings);
     }
 
+    private TerminalSettingsDto? _pendingAppearance;
+    [ObservableProperty] private bool _savingAppearance;
+    [ObservableProperty] private bool _saveFailed;
+    public string AppearanceScope => Label(_preferences is null ? "terminal.settings.session" : "terminal.settings.description");
+    public string SaveFailedLabel => Label("terminal.settings.save_failed");
+    public string RetryLabel => Label("terminal.settings.retry");
+
+    [RelayCommand]
+    private Task RetrySaveAsync() => SaveFailed ? SaveAppearanceAsync(Appearance) : Task.CompletedTask;
+
     private async Task SaveAppearanceAsync(TerminalSettingsDto settings)
     {
         if (_preferences is null) return;
-        try { await _preferences.SaveAsync(settings); }
-        catch { /* retain the local setting; a later change can retry */ }
+        _pendingAppearance = settings;
+        if (SavingAppearance) return;
+        SavingAppearance = true;
+        SaveFailed = false;
+        try
+        {
+            // Keep only the newest edit while a previous workspace write is in flight.
+            while (_pendingAppearance is { } next)
+            {
+                _pendingAppearance = null;
+                try { await _preferences.SaveAsync(next); }
+                catch
+                {
+                    if (_pendingAppearance is null) SaveFailed = true;
+                }
+            }
+        }
+        finally { SavingAppearance = false; }
     }
 
     private void OnProcessExited(object? sender, int exitCode)
