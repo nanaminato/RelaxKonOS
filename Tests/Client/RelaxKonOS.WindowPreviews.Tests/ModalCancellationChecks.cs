@@ -172,6 +172,7 @@ internal static class ModalCancellationChecks
             foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
             {
                 settings.Language = culture;
+                CheckComposeEditor(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true });
                 CheckResourceTables(canvas, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
                 CheckResourceDialogs(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
             }
@@ -198,9 +199,53 @@ internal static class ModalCancellationChecks
         confirm = (ConfirmDialogViewModel)((Control)manager.Windows.Last().View.Content!).DataContext!;
         confirm.YesCommand.Execute(null);
         SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return manager.Windows.Count == 1; }, 2000);
-        Check(result.IsCompleted && manager.Windows.Count == 1, "Discarding the Docker Compose draft closes both modals.");
+        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted; }, 2000) &&
+            manager.Windows.Count == 1 && !model.HasStackPreview && model.ComposeYaml == "" && model.StackName == "",
+            "Discarding closes both modals and clears the Compose draft.");
         manager.Close(owner.Window);
         Console.WriteLine("Docker Compose modal cancellation checks passed.");
+    }
+
+    private static void CheckComposeEditor(WindowManagerService manager, IExternalAppWindowHandle owner, DockerManagerViewModel vm)
+    {
+        vm.StackName = "existing";
+        vm.ComposeYaml = string.Join(Environment.NewLine, Enumerable.Repeat("# long line " + new string('x', 200), 80));
+        var edit = DockerManagerDialogs.ShowEditStackAsync(owner, vm);
+        var window = manager.Windows.Last();
+        var view = (UserControl)window.View.Content!;
+        var name = view.FindControl<TextBox>("ProjectName")!;
+        var yaml = view.FindControl<TextBox>("Yaml")!;
+        foreach (var (width, height) in new[] { (320, 260), (760, 620) })
+        {
+            window.View.Width = width;
+            window.View.Height = height;
+            Dispatcher.UIThread.RunJobs();
+            Check(name.IsReadOnly && name.Text == "existing" && yaml.Bounds.Height >= 120 && yaml.Bounds.Height <= height,
+                $"Existing project stays fixed and YAML scrolls inside the editor at {width}: {yaml.Bounds}.");
+            foreach (var key in new[] { "Validate", "Deploy", "Cancel" })
+            {
+                var button = view.FindControl<Button>(key)!;
+                var origin = button.TranslatePoint(default, view)!.Value;
+                Check(button.IsEffectivelyEnabled && button.Bounds.Width > 0 && origin.X >= 0 && origin.Y >= 0 &&
+                    origin.X + button.Bounds.Width <= view.Bounds.Width && origin.Y + button.Bounds.Height <= view.Bounds.Height,
+                    $"Compose {key} action fits at {width}.");
+            }
+        }
+        view.FindControl<Button>("Validate")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Check(vm.HasStackPreview, "Validating an existing project exposes feedback.");
+        manager.Close(window);
+        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return edit.IsCompleted; }, 2000)
+            && !vm.HasStackPreview && !vm.HasStackInput, "Unchanged edit closes without leaving a preview.");
+        var deploy = DockerManagerDialogs.ShowDeployStackAsync(owner, vm);
+        window = manager.Windows.Last();
+        view = (UserControl)window.View.Content!;
+        Dispatcher.UIThread.RunJobs();
+        Check(!view.FindControl<TextBox>("ProjectName")!.IsReadOnly && !view.FindControl<Button>("Deploy")!.IsEnabled &&
+            !view.FindControl<Button>("Validate")!.IsEnabled && vm.ComposeYaml == "", "New deployment starts blank.");
+        manager.Close(window);
+        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return deploy.IsCompleted; }, 2000),
+            "Blank deployment closes without a discard prompt.");
     }
 
     private static void CheckResourceTables(Canvas canvas, DockerManagerViewModel vm, DockerSubmissionStub stub)

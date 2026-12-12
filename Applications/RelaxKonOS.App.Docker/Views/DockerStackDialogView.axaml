@@ -4,43 +4,30 @@
              xmlns:dockerApp="clr-namespace:RelaxKonOS.App.Docker"
              x:Class="RelaxKonOS.App.Docker.Views.DockerStackDialogView"
              x:DataType="dockerApp:DockerManagerViewModel" Classes="builtin-app">
-    <!-- Fixed description -> scrolling form -> fixed action row. The managed dialog is clamped to the owner
-         window (WindowManager.ShowDialogAsync), so the form scrolls when the dialog comes out shorter than
-         the form needs instead of squeezing the YAML editor. -->
-    <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="12">
-        <TextBlock Grid.Row="0" Text="{loc:Loc docker.stacks_hint}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-
-        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" MinWidth="0" MinHeight="0">
-            <!-- Fluent scrollbars overlay their content. Reserve a gutter so they never cover the fields. -->
-            <StackPanel Margin="0,0,20,0" MinWidth="0" Spacing="16" IsEnabled="{Binding !IsLoading}">
-                <StackPanel Spacing="4">
-                    <TextBlock Text="{loc:Loc docker.stack.name}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBox Text="{Binding StackName, Mode=TwoWay}" PlaceholderText="{loc:Loc docker.stack.name_placeholder}" />
-                </StackPanel>
-                <!-- The Compose editor is what this dialog is for, so it keeps a fixed, generous height and
-                     scrolls internally; the form as a whole scrolls when the window is shorter than the form.
-                     A star row cannot be used here: a ScrollViewer measures its content with an unbounded
-                     height, so a star row would collapse back to the editor's MinHeight. -->
-                <StackPanel Spacing="4">
-                    <TextBlock Text="{loc:Loc docker.stack.compose}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBox Text="{Binding ComposeYaml, Mode=TwoWay}" PlaceholderText="{loc:Loc docker.stack.compose_placeholder}"
-                             AcceptsReturn="True" TextWrapping="Wrap" Height="300"
-                             FontFamily="Cascadia Mono,Consolas,monospace"
-                             ScrollViewer.VerticalScrollBarVisibility="Auto" />
-                </StackPanel>
-                <!-- What the server's Compose parser resolved for the current draft. Empty until Validate runs. -->
-                <TextBlock Text="{Binding StackPreviewText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-            </StackPanel>
+    <Grid Margin="16" RowDefinitions="*,Auto" RowSpacing="10">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid Margin="0,0,12,0" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="6">
+                <TextBlock Text="{loc:Loc docker.stack.name}" />
+                <TextBox x:Name="ProjectName" Grid.Row="1" Text="{Binding StackName, Mode=TwoWay}"
+                         AutomationProperties.Name="{loc:Loc docker.stack.name}" IsEnabled="{Binding !IsLoading}"
+                         PlaceholderText="{loc:Loc docker.stack.name_placeholder}" />
+                <TextBlock Grid.Row="2" Text="{loc:Loc docker.stack.compose}" Margin="0,4,0,0" />
+                <TextBox x:Name="Yaml" Grid.Row="3" Text="{Binding ComposeYaml, Mode=TwoWay}"
+                         AutomationProperties.Name="{loc:Loc docker.stack.compose}" IsEnabled="{Binding !IsLoading}"
+                         PlaceholderText="{loc:Loc docker.stack.compose_placeholder}" AcceptsReturn="True"
+                         TextWrapping="NoWrap" MinHeight="120" FontFamily="Cascadia Mono,Consolas,monospace"
+                         ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                <SelectableTextBlock x:Name="Preview" Grid.Row="4" Text="{Binding StackPreviewText}"
+                                     IsVisible="{Binding HasStackPreview}" TextWrapping="Wrap" />
+            </Grid>
         </ScrollViewer>
-
-
-        <StackPanel Grid.Row="2" Spacing="8">
-          <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" />
-          <WrapPanel HorizontalAlignment="Right" IsEnabled="{Binding !IsLoading}">
-            <Button Content="{loc:Loc docker.stack.validate}" Command="{Binding ValidateStackCommand}" HorizontalContentAlignment="Center" />
-            <Button Classes="primary" Content="{loc:Loc docker.stack.deploy}" Click="Deploy_Click" HorizontalContentAlignment="Center" />
-            <Button Content="{loc:Loc common.cancel}" Click="Cancel_Click" HorizontalContentAlignment="Center" />
-          </WrapPanel>
+        <StackPanel Grid.Row="1" Spacing="6">
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}" />
+            <WrapPanel HorizontalAlignment="Right" ItemSpacing="6" LineSpacing="4" IsEnabled="{Binding !IsLoading}">
+                <Button x:Name="Validate" Content="{loc:Loc docker.stack.validate}" IsEnabled="{Binding HasStackInput}" Click="Validate_Click" />
+                <Button x:Name="Deploy" Classes="primary" Content="{loc:Loc docker.stack.deploy}" IsEnabled="{Binding HasStackInput}" Click="Deploy_Click" />
+                <Button x:Name="Cancel" Content="{loc:Loc common.cancel}" Click="Cancel_Click" />
+            </WrapPanel>
         </StackPanel>
     </Grid>
 </UserControl>

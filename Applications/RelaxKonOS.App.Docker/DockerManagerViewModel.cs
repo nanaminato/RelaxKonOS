@@ -80,7 +80,28 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     [ObservableProperty] private string _stackName = string.Empty;
     [ObservableProperty] private string _composeYaml = string.Empty;
     /// <summary>What the server's Compose parser resolved for the current draft. Empty until a preview runs.</summary>
-    [ObservableProperty] private string _stackPreviewText = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStackPreview))]
+    private string _stackPreviewText = string.Empty;
+    public bool HasStackPreview => StackPreviewText.Length != 0;
+    public bool HasStackInput => !string.IsNullOrWhiteSpace(StackName) && !string.IsNullOrWhiteSpace(ComposeYaml);
+    private long _draftRevision;
+
+    partial void OnStackNameChanged(string value) => InvalidatePreview();
+    partial void OnComposeYamlChanged(string value) => InvalidatePreview();
+
+    private void InvalidatePreview()
+    {
+        _draftRevision++;
+        StackPreviewText = string.Empty;
+        OnPropertyChanged(nameof(HasStackInput));
+    }
+
+    internal void ClearStackDraft()
+    {
+        StackName = ComposeYaml = StackPreviewText = string.Empty;
+    }
+
     [ObservableProperty] private string _containerName = string.Empty;
     [ObservableProperty] private string _containerImage = string.Empty;
     [ObservableProperty] private string _containerArguments = string.Empty;
@@ -390,23 +411,47 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     /// </summary>
     private async Task PreviewStackAsync()
     {
-        if (IsLoading || !await EnsureDockerAvailableAsync()) return;
-        if (string.IsNullOrWhiteSpace(StackName) || string.IsNullOrWhiteSpace(ComposeYaml)) { StatusText = text.Ref("docker.stack.required"); return; }
-        var name = StackName.Trim();
-        await RunQuietReadAsync(text.Get("docker.stack.validate"), async () =>
+        if (IsLoading || !HasStackInput) return;
+        var revision = _draftRevision;
+        StackPreviewText = string.Empty;
+        if (!await EnsureDockerAvailableAsync())
         {
-            var preview = await resources.PreviewStackAsync(new DockerStackDefinitionDto(name, ComposeYaml));
+            StackPreviewText = StatusText.Resolve();
+            return;
+        }
+        IsLoading = true;
+        try
+        {
+            var preview = await resources.PreviewStackAsync(new DockerStackDefinitionDto(StackName.Trim(), ComposeYaml));
+            if (revision != _draftRevision) return;
             StackPreviewText = FormatPreview(preview);
-            StatusText = text.Ref("docker.stack.preview_succeeded", name, preview.Services.Count, preview.Volumes.Count, preview.Networks.Count);
-            return true;
-        }, text.Get("docker.stack.preview_unavailable"));
+            StatusText = text.Ref("docker.stack.preview_succeeded", preview.ProjectName, preview.Services.Count, preview.Volumes.Count, preview.Networks.Count);
+        }
+        catch (Exception exception)
+        {
+            if (revision != _draftRevision) return;
+            var reason = exception is DockerStackRequestException refusal ? ProblemText(refusal.ProblemCode) : exception.Message;
+            StatusText = text.Ref("docker.action.failed", text.Get("docker.stack.validate"), reason);
+            StackPreviewText = StatusText.Resolve();
+        }
+        finally { IsLoading = false; }
     }
 
     /// <summary>Closes the editor only after the server returns a deployment receipt.</summary>
     public async Task<bool> TryDeployStackAsync()
     {
-        if (IsLoading || !await EnsureDockerAvailableAsync()) return false;
-        if (string.IsNullOrWhiteSpace(StackName) || string.IsNullOrWhiteSpace(ComposeYaml)) { StatusText = text.Ref("docker.stack.required"); return false; }
+        if (IsLoading) return false;
+        if (!HasStackInput)
+        {
+            StackPreviewText = text.Get("docker.stack.required");
+            return false;
+        }
+        if (!await EnsureDockerAvailableAsync())
+        {
+            StackPreviewText = StatusText.Resolve();
+            return false;
+        }
+        StackPreviewText = string.Empty;
         var name = StackName.Trim();
         var title = text.Format("docker.operation.stack", OperationText("deploy"), name);
         IsLoading = true;
@@ -428,6 +473,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         catch (Exception exception)
         {
             await FailStackOperationAsync(exception);
+            StackPreviewText = StatusText.Resolve();
             CompleteOperation(StatusText);
             IsOperationRunning = false;
             IsLoading = false;
@@ -809,8 +855,9 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
 
     private async Task FailStackOperationAsync(Exception exception)
     {
-        StatusText = text.Ref("docker.status.failed", exception.Message);
-        AppendOperationLog([exception.Message]);
+        var reason = exception is DockerStackRequestException error ? ProblemText(error.ProblemCode) : exception.Message;
+        StatusText = text.Ref("docker.status.failed", reason);
+        AppendOperationLog([reason]);
         if (exception is DockerStackRequestException refusal) await ShowUnavailableForProblemAsync(refusal.ProblemCode);
         else await ShowUnavailableForExceptionAsync();
     }

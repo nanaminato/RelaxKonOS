@@ -21,12 +21,22 @@ public static class DockerManagerDialogs
     public static Task ShowErrorDialogAsync(IExternalAppWindowHandle owner, DockerText text, string message) =>
         owner.ShowDialogAsync<bool>(text.Get("docker.read_error.title"), dialog => new DockerErrorDialogView(message, dialog, text), new Size(460, 220));
 
-    // The Compose editor fills the dialog, so the dialog itself decides how much YAML is visible at once.
     public static Task ShowDeployStackAsync(IExternalAppWindowHandle owner, DockerManagerViewModel vm) =>
-        owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.stack.deploy"), dialog => new DockerStackDialogView(vm, dialog, owner), new Size(760, 620));
+        ShowStackEditorAsync(owner, vm, editing: false);
 
     public static Task ShowEditStackAsync(IExternalAppWindowHandle owner, DockerManagerViewModel vm) =>
-        owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.stack.edit"), dialog => new DockerStackDialogView(vm, dialog, owner), new Size(760, 620));
+        ShowStackEditorAsync(owner, vm, editing: true);
+
+    private static async Task ShowStackEditorAsync(IExternalAppWindowHandle owner, DockerManagerViewModel vm, bool editing)
+    {
+        if (!editing) vm.ClearStackDraft();
+        try
+        {
+            var title = vm.Labels.Get(editing ? "docker.stack.edit" : "docker.stack.deploy_title");
+            await owner.ShowDialogAsync<bool>(title, dialog => new DockerStackDialogView(vm, dialog, owner, editing), new Size(760, 620));
+        }
+        finally { vm.ClearStackDraft(); }
+    }
 
     public static Task ShowPullImageAsync(IExternalAppWindowHandle owner, DockerManagerViewModel vm) =>
         owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.image.pull"), dialog => new DockerResourceDialogView(vm, dialog, owner, DockerResourceAction.PullImage), new Size(470, 230));

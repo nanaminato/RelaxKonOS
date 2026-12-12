@@ -11,6 +11,25 @@ internal static class DockerSubmissionChecks
         var client = DispatchProxy.Create<IRemoteDockerClient, DockerSubmissionStub>();
         var stub = (DockerSubmissionStub)(object)client;
         var vm = new DockerManagerViewModel(client, DockerLocalization.ForLanguage(language)) { IsDockerAvailable = true, StackName = "draft", ComposeYaml = "services: {}" };
+        vm.ValidateStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(vm.HasStackPreview, "Successful validation exposes the preview.");
+        vm.StackName = "next";
+        Check(!vm.HasStackPreview, "Changing the project name invalidates validation.");
+        stub.PendingPreview = new();
+        var validating = vm.ValidateStackCommand.ExecuteAsync(null);
+        vm.ComposeYaml = "services: { app: {} }";
+        stub.PendingPreview.SetResult(new("next", new string('b', 64), [], [], []));
+        validating.GetAwaiter().GetResult();
+        Check(!vm.HasStackPreview, "A late preview cannot describe a newer document.");
+        stub.PendingPreview = new();
+        validating = vm.ValidateStackCommand.ExecuteAsync(null);
+        stub.PendingPreview.SetException(new DockerStackRequestException("docker.stack_invalid_compose"));
+        validating.GetAwaiter().GetResult();
+        Check(vm.StackPreviewText.Contains(vm.Labels.Get("docker.problem.stack_invalid_compose")) && !vm.IsLoading,
+            "Invalid Compose syntax shows an inline translated error.");
+        stub.PendingPreview = null;
+        vm.StackName = "draft";
+        vm.ComposeYaml = "services: {}";
         var submitting = vm.TryDeployStackAsync();
         Check(!submitting.IsCompleted && vm.IsLoading, "Editor waits for a durable submission receipt.");
         Check(!vm.TryDeployStackAsync().GetAwaiter().GetResult() && stub.Submissions == 1, "Duplicate submission is blocked.");
@@ -128,6 +147,7 @@ public class DockerSubmissionStub : DispatchProxy
 {
     public TaskCompletionSource<DockerStackOperationDto> Pending = new();
     public DockerStackDeployRequest? Request;
+    public TaskCompletionSource<DockerStackPreviewDto>? PendingPreview;
     public int Submissions;
     public int ActionRequests;
     public TaskCompletionSource<DockerOperationResult> ResourceResult = new();
@@ -196,6 +216,7 @@ public class DockerSubmissionStub : DispatchProxy
         }
         if (method.Name == "PreviewStackAsync")
         {
+            if (PendingPreview is not null) return PendingPreview.Task;
             var definition = (DockerStackDefinitionDto)args![0]!;
             return Task.FromResult(new DockerStackPreviewDto(definition.Name, new string('a', 64), [], [], []));
         }
