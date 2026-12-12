@@ -1,6 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Input.Platform;
+
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.App.Docker.Views;
@@ -19,9 +19,6 @@ internal partial class DockerResourceDetailsDialogView : UserControl
     }
 
     private void Close_Click(object? sender, RoutedEventArgs e) => _dialog.Close(true);
-    private async void Copy_Click(object? sender, RoutedEventArgs e)
-    {
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is not null) await clipboard.SetTextAsync(_viewModel.ResourceDetailsText);
-    }
+    private async void Copy_Click(object? sender, RoutedEventArgs e) =>
+        await DockerDetailsCopy.CopyAsync(CopyAll, CopyStatus, _viewModel.Labels, _viewModel.ResourceDetailsText);
 }

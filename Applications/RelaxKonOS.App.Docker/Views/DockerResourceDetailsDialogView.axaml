@@ -4,13 +4,15 @@
              xmlns:dockerApp="clr-namespace:RelaxKonOS.App.Docker"
              x:Class="RelaxKonOS.App.Docker.Views.DockerResourceDetailsDialogView"
              x:DataType="dockerApp:DockerManagerViewModel" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14" Margin="20">
-        <TextBlock Text="{loc:Loc docker.resource.details_copy_hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-        <TextBox Grid.Row="1" Text="{Binding ResourceDetailsText}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+    <Grid Margin="16" RowDefinitions="*,Auto" RowSpacing="12">
+        <TextBox Grid.Row="0" Text="{Binding ResourceDetailsText}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
                  FontFamily="Cascadia Mono,Consolas,monospace" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" />
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Content="{loc:Loc common.copy}" Click="Copy_Click" />
-            <Button Content="{loc:Loc common.close}" Click="Close_Click" />
-        </StackPanel>
+        <Grid Grid.Row="1" RowDefinitions="Auto,Auto" RowSpacing="4">
+            <TextBlock x:Name="CopyStatus" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" IsVisible="False" />
+            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button x:Name="CopyAll" Content="{loc:Loc docker.details.copy_all}" Click="Copy_Click" />
+                <Button x:Name="CloseDetails" Content="{loc:Loc common.close}" Click="Close_Click" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </UserControl>

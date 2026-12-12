@@ -291,9 +291,11 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         var container = SelectedContainer;
         if (container is null) return;
+        var loaded = false;
         await RunQuietReadAsync(text.Get("docker.resource.details"), async () =>
         {
             var details = await resources.GetContainerAsync(container.Id);
+            if (SelectedContainer?.Id != container.Id) return true;
             ContainerDetails = details;
             if (details is null) return false;
             ContainerDetailsText = FormatContainerDetails(details);
@@ -303,9 +305,10 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             ContainerEnvironmentText = string.Join(Environment.NewLine, details.Environment);
             ContainerLabelsText = string.Join(Environment.NewLine, details.Labels.Select(label => $"{label.Key}={label.Value}"));
             StatusText = text.Ref("docker.container.details_loaded", container.Names);
+            loaded = true;
             return true;
         });
-        if (ContainerDetails is not null && ShowContainerDetailsAsync is not null)
+        if (loaded && ContainerDetails is not null && ShowContainerDetailsAsync is not null)
             await ShowContainerDetailsAsync();
     }
     private async Task ApplyContainerActionAsync(string action, bool confirmed = false)
@@ -578,17 +581,20 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         var network = SelectedNetwork;
         if (network is null) return;
         ResourceDetailsText = string.Empty;
+        var loaded = false;
         await RunQuietReadAsync(text.Get("docker.resource.details"), async () =>
         {
             var details = await resources.GetNetworkAsync(network.Id);
+            if (SelectedNetwork?.Id != network.Id) return true;
             if (details is null) return false;
 
             ResourceDetailsTitle = text.Format("docker.resource.network_details", network.Name);
             ResourceDetailsText = FormatNetworkDetails(details);
             StatusText = text.Ref("docker.resource.details_loaded", network.Name);
+            loaded = true;
             return true;
         }, text.Format("docker.resource.details_unavailable", network.Name));
-        if (!string.IsNullOrWhiteSpace(ResourceDetailsText) && ShowResourceDetailsAsync is not null)
+        if (loaded && !string.IsNullOrWhiteSpace(ResourceDetailsText) && ShowResourceDetailsAsync is not null)
             await ShowResourceDetailsAsync();
     }
     private bool CanLoadNetworkDetails => SelectedNetwork is not null && !IsLoading;
@@ -629,17 +635,20 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         var volume = SelectedVolume;
         if (volume is null) return;
         ResourceDetailsText = string.Empty;
+        var loaded = false;
         await RunQuietReadAsync(text.Get("docker.resource.details"), async () =>
         {
             var details = await resources.GetVolumeAsync(volume.Name);
+            if (SelectedVolume?.Name != volume.Name) return true;
             if (details is null) return false;
 
             ResourceDetailsTitle = text.Format("docker.resource.volume_details", volume.Name);
             ResourceDetailsText = FormatVolumeDetails(details);
             StatusText = text.Ref("docker.resource.details_loaded", volume.Name);
+            loaded = true;
             return true;
         }, text.Format("docker.resource.details_unavailable", volume.Name));
-        if (!string.IsNullOrWhiteSpace(ResourceDetailsText) && ShowResourceDetailsAsync is not null)
+        if (loaded && !string.IsNullOrWhiteSpace(ResourceDetailsText) && ShowResourceDetailsAsync is not null)
             await ShowResourceDetailsAsync();
     }
     private bool CanLoadVolumeDetails => SelectedVolume is not null && !IsLoading;

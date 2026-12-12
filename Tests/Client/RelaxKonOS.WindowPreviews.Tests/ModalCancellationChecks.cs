@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using RelaxKonOS.App.Docker;
 using RelaxKonOS.App.Docker.Views;
@@ -61,6 +62,47 @@ internal static class ModalCancellationChecks
             { DataContext: ComponentDependencySettingsViewModel { HasComponents: true } },
             "Docker can display its host-provided component dependency settings.");
         var model = new DockerManagerViewModel(context.DockerResources, DockerLocalization.ForLanguage(language));
+        model.SelectedContainer = new("1", "one", "image", "running", "ok");
+        model.ContainerDetails = new("1", "one", "image", "", "", "", "", "", "", [], [], [], [], new Dictionary<string, string>());
+        var opened = false;
+        model.ShowContainerDetailsAsync = () => { opened = true; return Task.CompletedTask; };
+        model.IsDockerAvailable = false;
+        model.LoadSelectedContainerDetailsAsync().GetAwaiter().GetResult();
+        Check(!opened, "An unavailable Docker service must not reopen the previous inspection.");
+        try
+        {
+            foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                settings.Language = culture;
+                foreach (var container in new[] { true, false })
+                {
+                    var details = container ? DockerManagerDialogs.ShowContainerDetailsAsync(owner, model)
+                                            : DockerManagerDialogs.ShowResourceDetailsAsync(owner, model);
+                    var view = (UserControl)manager.Windows.Last().View.Content!;
+                    foreach (var width in new[] { 320, 720 })
+                    {
+                        view.Measure(new Avalonia.Size(width, 260));
+                        view.Arrange(new Avalonia.Rect(0, 0, width, 260));
+                        Dispatcher.UIThread.RunJobs();
+                        if (container)
+                        {
+                            var grid = view.FindControl<Grid>("PropertiesGrid")!;
+                            Check(grid.ColumnDefinitions.Count == (width == 320 ? 1 : 2),
+                                "Container properties must stack only at compact widths.");
+                        }
+                    }
+                    var copy = view.FindControl<Button>("CopyAll")!;
+                    copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var feedback = view.FindControl<TextBlock>("CopyStatus")!;
+                    Check(copy.IsEnabled && feedback.IsVisible && feedback.Text == model.Labels.Get("docker.details.copy_failed"),
+                        "A failed copy must report the problem and leave retry available.");
+                    view.FindControl<Button>("CloseDetails")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return details.IsCompleted && manager.Windows.Count == 1; }, 2000), "Read-only details close without a draft prompt.");
+                }
+            }
+        }
+        finally { settings.Language = originalLanguage; }
+        Console.WriteLine("Docker inspection dialog checks passed.");
         var result = DockerManagerDialogs.ShowDeployStackAsync(owner, model);
         var draft = manager.Windows.Last();
         model.ComposeYaml = "services: {}";

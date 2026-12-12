@@ -552,7 +552,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-016 [DockerContainerDetailsDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerContainerDetailsDialogView.axaml) | ScrollViewer；TextBox；入口：Copy_Click、Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-016 [DockerContainerDetailsDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerContainerDetailsDialogView.axaml) | 只读详情、复制全部、关闭 | 小于 520 时属性分行，复制前提示包含环境变量 | 已检查三语、320/720 布局、复制失败与关闭。系统剪贴板写入和远程读取待验收。 |
 | UI-017 [DockerContainerDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerContainerDialogView.axaml) | ScrollViewer；TextBox；入口：Cancel_Click、Create_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-018 [DockerContainerEditDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerContainerEditDialogView.axaml) | TextBox；入口：Save_Click、Cancel_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-019 [DockerContainersView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerContainersView.axaml) | DataGrid；TextBox；入口：RefreshCommand、CreateContainer_Click、StartContainerCommand | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 结构初查完成，待流程深审与运行验收 |
@@ -567,7 +567,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-028 [DockerOverviewView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerOverviewView.axaml) | 入口：StartEngineCommand、StopEngineCommand、RestartEngineCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
 | UI-029 [DockerProxyView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerProxyView.axaml) | TextBox；入口：SaveCommand、ClearCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
 | UI-030 [DockerPullImageDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerPullImageDialogView.axaml) | TextBox；入口：Cancel_Click、Pull_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
-| UI-031 [DockerResourceDetailsDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerResourceDetailsDialogView.axaml) | TextBox；入口：Copy_Click、Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-031 [DockerResourceDetailsDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerResourceDetailsDialogView.axaml) | 只读详情、复制全部、关闭 | 网络与卷详情保留可选文本，选中目标改变后忽略迟到结果 | 已检查三语、320/720 布局、复制失败与关闭。系统剪贴板写入和远程读取待验收。 |
 | UI-032 [DockerStackDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerStackDialogView.axaml) | ScrollViewer；TextBox；入口：ValidateStackCommand、Deploy_Click、Cancel_Click | 草稿保护与提交回执已修复；继续核实未知结果/身份/真实业务 | 首批已实现，受控回归通过，完整验收待完成 |
 | UI-033 [DockerStacksView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerStacksView.axaml) | DataGrid；ScrollViewer；入口：RefreshCommand、DeployStack_Click、StartStackCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
 | UI-034 [DockerUnavailableDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerUnavailableDialogView.axaml) | 入口：Refresh_Click、Confirm_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
