@@ -27,7 +27,7 @@ internal static class SshFileBrowserLayoutChecks
     {
         CheckExternalSessionBinding();
         CheckLateResponses();
-        CheckRenameFocus();
+        for (var mode = 0; mode < 4; mode++) CheckRenameFocus(mode);
         var original = settings.ToPreferences();
         var labels = RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>();
         // Disconnected session and local fixtures keep layout checks independent of an SSH host.
@@ -344,6 +344,12 @@ internal static class SshFileBrowserLayoutChecks
     {
         public ISshFileConnection Endpoint = new ConnectionToken();
         public int RenameCalls;
+        public int DirectoryReads;
+        private Task<(string, SshDirectoryItem[])> ReadDirectory()
+        {
+            DirectoryReads++;
+            return Read.Task;
+        }
         public TaskCompletionSource<bool>? RenameReply;
         private Task<bool> RejectRename()
         {
@@ -355,13 +361,13 @@ internal static class SshFileBrowserLayoutChecks
         {
             "get_Connection" => Endpoint,
             "get_IsConnected" => true,
-            "ReadDirectoryAsync" => Read.Task,
+            "ReadDirectoryAsync" => ReadDirectory(),
             "RenamePathAsync" => RejectRename(),
             _ => throw new NotSupportedException(method?.Name)
         };
     }
 
-    private static void CheckRenameFocus()
+    private static void CheckRenameFocus(int mode)
     {
         var session = DispatchProxy.Create<ISshFileSession, DeferredSession>();
         var stub = (DeferredSession)session;
@@ -373,6 +379,8 @@ internal static class SshFileBrowserLayoutChecks
         host.Show();
         try
         {
+            Pump(); host.UpdateLayout();
+            browser.FindControl<ComboBox>("ViewModeBox")!.SelectedIndex = mode;
             Pump(); host.UpdateLayout();
             var grid = browser.FindControl<DataGrid>("EntriesGrid")!;
             var file = grid.ItemsSource.Cast<SshFileEntry>().Single();
@@ -393,10 +401,19 @@ internal static class SshFileBrowserLayoutChecks
             Check(stub.RenameCalls == 1 && file.IsEditing && editor.IsFocused, "A rejected rename retains the editor.");
             stub.RenameReply = new();
             editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Check(editor.IsReadOnly, $"View {mode} must lock the submitted SSH name.");
+            foreach (var (key, physical) in new[] { (Key.Escape, PhysicalKey.Escape), (Key.Enter, PhysicalKey.Enter) })
+            {
+                host.KeyPress(key, RawInputModifiers.None, physical, null);
+                host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Pump();
+            }
+            Check(stub.RenameCalls == 2 && file.IsEditing && file.RenameDraft == "changed.txt",
+                $"View {mode} must ignore cancel and repeat while the rename is pending.");
             Check(outside.Focus(), "Another window can take focus during a pending rename.");
             stub.RenameReply.SetResult(false);
             Pump();
-            Check(stub.RenameCalls == 2 && outside.IsFocused && file.IsEditing,
+            Check(stub.RenameCalls == 2 && outside.IsFocused && file.IsEditing && !editor.IsReadOnly,
                 "A late refusal must not steal focus or discard the SSH draft.");
             editor.Focus();
             stub.RenameReply = null;
@@ -408,6 +425,22 @@ internal static class SshFileBrowserLayoutChecks
             editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             Pump();
             Check(stub.RenameCalls == 3 && !file.IsEditing, "An old rename must never reach a replacement connection.");
+
+            stub.RenameReply = new();
+            grid.SelectedItem = file;
+            browser.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F2 });
+            Pump();
+            editor = browser.GetVisualDescendants().OfType<TextBox>()
+                .Single(box => box.Classes.Contains("inline-rename") && box.IsEffectivelyVisible);
+            editor.Text = "final.txt";
+            editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Check(editor.IsReadOnly && stub.RenameCalls == 4, "The next SSH rename has its own request.");
+            var reads = stub.DirectoryReads;
+            stub.Endpoint = new ConnectionToken();
+            stub.RenameReply.SetResult(true);
+            Pump();
+            Check(!file.IsEditing && !editor.IsReadOnly && stub.DirectoryReads == reads,
+                "Late SSH success cannot refresh the replacement connection or leave an editor locked.");
         }
         finally { host.Close(); }
     }

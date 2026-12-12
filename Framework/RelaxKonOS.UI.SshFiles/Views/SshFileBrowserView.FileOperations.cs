@@ -100,13 +100,20 @@ internal partial class SshFileBrowserView
 
     private async void RenameBox_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (sender is not TextBox { DataContext: SshFileEntry entry } editor ||
+            !ReferenceEquals(entry, _editingEntry)) return;
+        if (_renameCommitInProgress)
+        {
+            e.Handled = e.Key is Key.Enter or Key.Escape;
+            return;
+        }
         switch (e.Key)
         {
             case Key.Escape:
                 e.Handled = true; CancelRename(); _presentation.Focus();
                 break;
             case Key.Enter when e.KeyModifiers == KeyModifiers.None:
-                e.Handled = true; await CommitRenameAsync();
+                e.Handled = true; await CommitRenameAsync(editor);
                 break;
         }
     }
@@ -120,7 +127,7 @@ internal partial class SshFileBrowserView
         // switching applications must not perform a remote write.
         await Task.Yield();
         if (editor.IsFocused || !ReferenceEquals(entry, _editingEntry) || !HasBrowserFocus()) return;
-        await CommitRenameAsync();
+        await CommitRenameAsync(editor);
     }
 
     private bool HasBrowserFocus() =>
@@ -133,7 +140,7 @@ internal partial class SshFileBrowserView
         if (ReferenceEquals(_editingEntry, entry) && HasBrowserFocus()) FindRenameEditor(entry)?.Focus();
     });
 
-    private async Task CommitRenameAsync()
+    private async Task CommitRenameAsync(TextBox editor)
     {
         if (_busy || _renameCommitInProgress || _editingEntry is not { } entry) return;
         if (!ReferenceEquals(_renameConnection, _session.Connection))
@@ -150,6 +157,7 @@ internal partial class SshFileBrowserView
             RestoreRenameFocus(entry);
             return;
         }
+        editor.IsReadOnly = true;
         _renameCommitInProgress = true;
         _busy = true; UpdateControls();
         var target = Child(ParentPath(entry.Path), name);
@@ -172,6 +180,7 @@ internal partial class SshFileBrowserView
         {
             if (ReferenceEquals(_editingEntry, entry) && !ReferenceEquals(endpoint, _session.Connection)) CancelRename();
             _busy = false;
+            editor.IsReadOnly = false;
             _renameCommitInProgress = false;
             UpdateControls();
         }
