@@ -10,15 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.net.ServerCapabilities
 import app.relaxkonos.mobile.ui.common.appContainer
+import app.relaxkonos.mobile.ui.common.revealSelectedRow
 import app.relaxkonos.mobile.ui.common.ConfirmDangerousDialog
 import app.relaxkonos.mobile.ui.common.IconBadge
 import app.relaxkonos.mobile.ui.common.ListRow
@@ -112,16 +110,11 @@ internal fun SettingsGroups(
 ) {
     val selected = if (selectedRoute == Routes.MORE_SERVER_HTTPS) Routes.MORE_HOST_SETTINGS else selectedRoute
 
-    val currentRow = remember { BringIntoViewRequester() }
-    LaunchedEffect(selected, showProxy) {
-        if (selected != null && selected != Routes.MORE) currentRow.bringIntoView()
-    }
-
     @Composable
     fun SettingsEntry(route: String, @DrawableRes icon: Int, title: Int, subtitle: Int? = null) {
         ListRow(
             title = stringResource(title),
-            modifier = if (selected == route) Modifier.bringIntoViewRequester(currentRow) else Modifier,
+            modifier = Modifier.revealSelectedRow(selected == route, route),
             subtitle = subtitle?.let { stringResource(it) },
             leading = { IconBadge(icon = icon) },
             trailing = { DesktopIcon(icon = DesktopIcons.disclosure, size = 20.dp) },

@@ -80,21 +80,57 @@ class WorkspaceNavigationTest {
         rule.runOnIdle { assertEquals(listOf("overview", "logs", "overview"), events) }
     }
 
+    private val dockerPages = listOf(
+        WorkspaceDestination("overview", R.string.workspace_overview),
+        WorkspaceDestination("containers", R.string.workspace_containers),
+        WorkspaceDestination("compose", R.string.workspace_compose),
+        WorkspaceDestination("images", R.string.workspace_images),
+        WorkspaceDestination("mirrors", R.string.workspace_mirrors),
+        WorkspaceDestination("proxy", R.string.workspace_proxy),
+        WorkspaceDestination("networks", R.string.workspace_networks),
+        WorkspaceDestination("volumes", R.string.workspace_volumes),
+    )
+
+    @Test fun currentCategoryFollowsRouteChangesAndResizingWithoutStealingScroll() {
+        val width = mutableStateOf(320.dp)
+        val selected = mutableStateOf("volumes")
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDensity provides Density(0.9f, 1f)) {
+                    Box(Modifier.requiredSize(width.value, 320.dp)) {
+                        WorkspaceFrame("Docker", pages = dockerPages, selected = selected.value,
+                            onSelect = { selected.value = it }, onBack = {}) { Text("Content") }
+                    }
+                }
+            }
+        }
+        val first = tab(R.string.workspace_overview)
+        val last = tab(R.string.workspace_volumes)
+        val back = rule.onNodeWithContentDescription(context.getString(R.string.common_back))
+        last.assertIsSelected().assertIsDisplayed()
+        back.assertIsDisplayed()
+        rule.runOnIdle { width.value = 1100.dp }
+        last.assertIsSelected().assertIsDisplayed()
+        first.performScrollTo().assertIsDisplayed()
+        last.assertIsNotDisplayed()
+        first.performClick()
+        first.assertIsSelected()
+        rule.runOnIdle { selected.value = "volumes" }
+        last.assertIsSelected().assertIsDisplayed()
+        rule.runOnIdle { selected.value = "overview" }
+        first.assertIsSelected().assertIsDisplayed()
+        rule.runOnIdle { width.value = 320.dp }
+        rule.runOnIdle { selected.value = "volumes" }
+        last.assertIsSelected().assertIsDisplayed()
+        back.assertIsDisplayed()
+    }
+
     @Test fun allEightCategoriesAreReachableOnANarrowScreen() {
         rule.setContent {
             MaterialTheme {
                 var selected by remember { mutableStateOf("overview") }
                 Box(Modifier.requiredSize(360.dp, 640.dp)) {
-                    WorkspaceColumn("Docker", null, listOf(
-                        WorkspaceDestination("overview", R.string.workspace_overview),
-                        WorkspaceDestination("containers", R.string.workspace_containers),
-                        WorkspaceDestination("compose", R.string.workspace_compose),
-                        WorkspaceDestination("images", R.string.workspace_images),
-                        WorkspaceDestination("mirrors", R.string.workspace_mirrors),
-                        WorkspaceDestination("proxy", R.string.workspace_proxy),
-                        WorkspaceDestination("networks", R.string.workspace_networks),
-                        WorkspaceDestination("volumes", R.string.workspace_volumes),
-                    ), selected, { selected = it }) { Text("Selected: $selected") }
+                    WorkspaceColumn("Docker", null, dockerPages, selected, { selected = it }) { Text("Selected: $selected") }
                 }
             }
         }

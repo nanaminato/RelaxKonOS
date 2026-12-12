@@ -2,6 +2,8 @@ package app.relaxkonos.mobile.ui.common
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
@@ -64,6 +66,15 @@ fun WorkspaceNavigation(pages: List<WorkspaceDestination>, selected: String, onS
     }
 }
 
+/** Reveal a newly selected row once, leaving subsequent manual scrolling alone. */
+@Composable
+internal fun Modifier.revealSelectedRow(selected: Boolean, id: String): Modifier {
+    if (!selected) return this
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(id) { requester.bringIntoView() }
+    return bringIntoViewRequester(requester)
+}
+
 /** Use available pane width, not device identity: split windows retain reachable tabs. */
 @Composable
 private fun WorkspaceBody(
@@ -87,7 +98,7 @@ private fun WorkspaceBody(
                                 label = { Text(stringResource(page.title)) },
                                 selected = page.id == selected,
                                 onClick = { focus.clearFocus(); onSelect(page.id) },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().revealSelectedRow(page.id == selected, page.id),
                                 shape = MaterialTheme.shapes.medium,
                             )
                         }
