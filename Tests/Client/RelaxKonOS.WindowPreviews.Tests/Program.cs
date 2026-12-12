@@ -653,6 +653,8 @@ Check(!second.Thumbnail.HasImage, "Closing releases the frame cache.");
 Check(overview.Items.All(item => item.WindowId != second.Info.Id), "Closed windows disappear from task view.");
 manager.Close(first);
 Check(!overview.IsOverviewVisible, "Closing the final window dismisses task view.");
+// Earlier shell-switch checks also activate windows through the same command.
+var thumbnailTraceStart = File.ReadLines(TaskbarPreviewDiagnostics.FilePath).Count();
 RunDesktopShellInteractionRegression(host, settings, localization, services);
 host.Close();
 using (var startup = JsonDocument.Parse(File.ReadLines(TaskbarPreviewDiagnostics.FilePath).First()))
@@ -671,8 +673,9 @@ foreach (var line in traceLines)
     CheckSequence(sequence == ++previousSequence);
     traceEvents.Add(entry.RootElement.GetProperty("event").GetString()!);
 }
-Check(traceEvents.Count(name => name == "vm.activate.begin") == 6
-    && traceEvents.Count(name => name == "vm.activate.end") == 6,
+var thumbnailEvents = traceEvents.Skip(thumbnailTraceStart).ToArray();
+Check(thumbnailEvents.Count(name => name == "vm.activate.begin") == 6
+    && thumbnailEvents.Count(name => name == "vm.activate.end") == 6,
     "Trace records all six real-shell thumbnail activations from start to completion.");
 Check(new[] { "view.created", "icon.enter", "host.pointerMove", "card.press", "card.release", "card.click", "card.captureLost",
         "open.timerOrSwitch", "close.timer", "dismiss.begin", "group.changed.hidden", "manager.activeChanged" }

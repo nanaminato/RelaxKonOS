@@ -47,6 +47,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     private Rect? _lastPanelPosition;
     private Point? _pointerPosition;
     private bool _pointerPositionKnown;
+    private bool _keyboardMode;
 
     public Canvas Host { get; } = new() { ClipToBounds = true };
 
@@ -70,6 +71,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
                 VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             },
         };
+        KeyboardNavigation.SetTabNavigation(_panel, KeyboardNavigationMode.Cycle);
         ThemeResources.BindSurface(_panel, "SurfaceRaisedBrush", borderKey: "BorderDefaultBrush",
             borderThicknessKey: "ControlBorderThickness", cornerRadiusKey: "OverlayCornerRadius");
         ThemeResources.Bind(_panel, Border.BoxShadowProperty, "WindowShadow");
@@ -109,6 +111,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         };
         button.PointerEntered += (_, args) =>
         {
+            if (_keyboardMode && _panel.IsKeyboardFocusWithin) return;
             TracePointer("icon.enter", args, new { app = group.AppId.ToString(), button = Describe(button) });
             _close.Stop();
             _open.Stop();
@@ -237,6 +240,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         if (group is null)
         {
             ResetTimers();
+            _keyboardMode = false;
             _anchor = null;
             _panel.IsVisible = false;
             _hoverBridge.IsVisible = false;
@@ -319,6 +323,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     {
         _close.Stop();
         Trace("close.timer");
+        if (_keyboardMode && _panel.IsKeyboardFocusWithin) return;
         // Native pointer delivery can report a parent as exited while its image is still
         // under the pointer. Use the last host input position, not that stale hover flag.
         if (IsPointerInHoverRegion()) { Trace("close.cancelled.hovered"); return; }
@@ -350,9 +355,58 @@ internal sealed class WindowsTaskbarPreview : IDisposable
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Escape || !_panel.IsVisible) return;
-        Dismiss("key.escape");
+        if (e.KeyModifiers == KeyModifiers.None && e.Source is Button opener
+            && _buttons.TryGetValue(opener, out var group) && group.WindowCount > 0
+            && (e.Key == Key.Up || (group.HasMultipleWindows && e.Key is Key.Enter or Key.Space)))
+        {
+            _vm.ShowTaskbarPreview(group);
+            if (!ReferenceEquals(_vm.OpenTaskbarGroup, group)) return;
+            _panel.UpdateLayout();
+            var selected = group.Windows.FirstOrDefault(window => window.IsActive) ?? group.Windows[0];
+            FocusCard(selected, _vm.ActivateTaskbarWindowCommand);
+            e.Handled = true;
+            return;
+        }
+
+        if (!_panel.IsVisible) return;
+        if (e.Key == Key.Escape)
+        {
+            var openerToRestore = _panel.IsKeyboardFocusWithin ? _anchor : null;
+            Dismiss("key.escape");
+            openerToRestore?.Focus(NavigationMethod.Tab);
+            e.Handled = true;
+            return;
+        }
+
+        if (!_panel.IsKeyboardFocusWithin || _vm.OpenTaskbarGroup is not { } current) return;
+        _keyboardMode = true;
+        if (e.KeyModifiers != KeyModifiers.None || e.Source is not Button { CommandParameter: ManagedWindow window } button)
+            return;
+        var index = current.Windows.IndexOf(window);
+        if (index < 0) return;
+        var last = current.WindowCount - 1;
+        var next = e.Key switch
+        {
+            Key.Left => Math.Max(0, index - 1),
+            Key.Right => Math.Min(last, index + 1),
+            Key.Home => 0,
+            Key.End => last,
+            _ => -1,
+        };
+        if (next < 0) return;
+        FocusCard(current.Windows[next], button.Command);
         e.Handled = true;
+    }
+
+    private void FocusCard(ManagedWindow window, System.Windows.Input.ICommand? command)
+    {
+        var button = _cards.GetVisualDescendants().OfType<Button>().FirstOrDefault(candidate =>
+            ReferenceEquals(candidate.Command, command) && ReferenceEquals(candidate.CommandParameter, window));
+        if (button is null) return;
+        _keyboardMode = true;
+        _close.Stop();
+        button.Focus(NavigationMethod.Tab);
+        _cards.ContainerFromItem(window)?.BringIntoView();
     }
 
     private void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
@@ -408,6 +462,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     {
         RememberPointer(e);
         if (_pending is null && !_panel.IsVisible && _traceClock.ElapsedMilliseconds > _observeUntil) return;
+        if (e is PointerPressedEventArgs) _keyboardMode = false;
         TracePointer(e is PointerPressedEventArgs ? "host.press" : "host.release", e);
     }
 

@@ -104,7 +104,50 @@ internal static class DesktopShellSwitchChecks
                         Dispatcher.UIThread.RunJobs();
                         if (menu.IsOpen || vm.OpenTaskbarGroup != groupButton.CommandParameter)
                             throw new Exception("Windows previews must take priority when enabled.");
-                        vm.CloseTaskbarPreviewCommand.Execute(null);
+                        void Move(Key key, PhysicalKey physical)
+                        {
+                            host.KeyPress(key, RawInputModifiers.None, physical, null);
+                            host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                            Dispatcher.UIThread.RunJobs();
+                        }
+                        void ExpectPreview(ManagedWindow target)
+                        {
+                            if (host.FocusManager?.GetFocusedElement() is not Button focused ||
+                                !ReferenceEquals(focused.CommandParameter, target) ||
+                                !ReferenceEquals(focused.Command, vm.ActivateTaskbarWindowCommand))
+                                throw new Exception($"Preview did not focus {target.Title}.");
+                        }
+                        ExpectPreview(extra);
+                        for (var step = 0; step < 4; step++)
+                        {
+                            Move(Key.Tab, PhysicalKey.Tab);
+                            if (host.FocusManager?.GetFocusedElement() is not Button { CommandParameter: ManagedWindow })
+                                throw new Exception("Tab escaped the window previews.");
+                        }
+                        ExpectPreview(extra);
+                        Move(Key.Left, PhysicalKey.ArrowLeft);
+                        ExpectPreview(first);
+                        Move(Key.End, PhysicalKey.End);
+                        ExpectPreview(extra);
+                        Move(Key.Escape, PhysicalKey.Escape);
+                        if (!groupButton.IsFocused || vm.OpenTaskbarGroup is not null)
+                            throw new Exception("Esc did not return to the taskbar group.");
+                        Move(Key.Up, PhysicalKey.ArrowUp);
+                        ExpectPreview(extra);
+                        Move(Key.Home, PhysicalKey.Home);
+                        ExpectPreview(first);
+                        Move(Key.Enter, PhysicalKey.Enter);
+                        if (!first.IsActive || vm.OpenTaskbarGroup is not null)
+                            throw new Exception("Enter did not activate the selected preview.");
+                        groupButton.Focus();
+                        Move(Key.Up, PhysicalKey.ArrowUp);
+                        ExpectPreview(first);
+                        Move(Key.Right, PhysicalKey.ArrowRight);
+                        ExpectPreview(extra);
+                        Move(Key.Enter, PhysicalKey.Enter);
+                        if (!extra.IsActive || vm.OpenTaskbarGroup is not null)
+                            throw new Exception("Keyboard switching did not return to the second document.");
+                        Console.WriteLine("PASS Windows taskbar preview keyboard navigation and activation");
                     }
                     windows.ForceClose(extra);
                     Console.WriteLine($"PASS {next.Descriptor.Id} grouped window selection");
