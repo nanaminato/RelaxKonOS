@@ -3,6 +3,8 @@ package app.relaxkonos.mobile.ui.files
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.test.assertIsNotEnabled
+import app.relaxkonos.mobile.core.net.RemoteEntry
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performImeAction
@@ -51,6 +53,41 @@ import org.junit.Test
 
 class FilesNavigationTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test fun detailActionsWrapAndOnlyOfferSupportedOperations() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun label(id: Int) = rule.onNodeWithText(context.getString(id))
+        val file = RemoteEntry("/file", "file", false, null, null, null)
+        val entry = mutableStateOf(file)
+        val busy = mutableStateOf(true)
+        val calls = mutableListOf<String>()
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Dark, false) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
+                    Box(Modifier.width(280.dp)) {
+                        FileDetailActions(entry.value, !busy.value, !busy.value,
+                            { calls.add("download") }, { calls.add("rename") },
+                            { calls.add(if (it) "move" else "copy") }, { calls.add("delete") })
+                    }
+                }
+            }
+        }
+        val actions = listOf(R.string.files_action_download, R.string.files_action_rename,
+            R.string.files_action_copy, R.string.files_action_move, R.string.common_delete)
+        actions.forEach { label(it).assertIsNotEnabled() }
+        rule.runOnIdle { busy.value = false }
+        actions.forEach { label(it).assertIsDisplayed().performClick() }
+        rule.runOnIdle {
+            assertEquals(listOf("download", "rename", "copy", "move", "delete"), calls)
+            entry.value = file.copy(isDirectory = true)
+        }
+        label(R.string.files_action_download).assertDoesNotExist()
+        label(R.string.files_action_rename).assertIsDisplayed()
+        for (root in listOf(file.copy(path = "/", isDirectory = true), file.copy(isDrive = true))) {
+            rule.runOnIdle { entry.value = root }
+            actions.forEach { label(it).assertDoesNotExist() }
+        }
+    }
 
     @Test fun propertyFeedbackSeparatesLoadingAuthorizationAndRetry() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

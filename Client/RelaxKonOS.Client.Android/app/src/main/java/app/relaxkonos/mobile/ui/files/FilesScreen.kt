@@ -612,7 +612,6 @@ private fun FileEntryRow(
  * held sideways the two together are taller than the window. The header stays outside the scrolling
  * area so the way back never leaves the screen.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FileDetailScreen(
     viewModel: FilesViewModel,
@@ -701,41 +700,57 @@ fun FileDetailScreen(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                if (!entry.isDirectory) {
-                    Button(
-                        onClick = { viewModel.download(entry) },
-                        enabled = viewModel.transfer == null,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        DesktopIcon(icon = DesktopIcons.download, size = 18.dp)
-                        Spacer(Modifier.width(Spacing.sm))
-                        Text(stringResource(R.string.files_action_download))
-                    }
-                }
-                OutlinedButton(onClick = { viewModel.requestRename(entry) }, enabled = viewModel.canMutate, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.files_action_rename))
-                }
-            }
+            FileDetailActions(
+                entry = entry,
+                canDownload = viewModel.canDownload,
+                canMutate = viewModel.canMutate,
+                onDownload = { viewModel.download(entry) },
+                onRename = { viewModel.requestRename(entry) },
+                onTransfer = { move -> viewModel.requestTransfer(entry, move) },
+                onDelete = { viewModel.requestDelete(entry) },
+            )
+        }
+    }
+}
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                TextButton(onClick = { viewModel.requestTransfer(entry, move = false) }, enabled = viewModel.canMutate) {
-                    Text(stringResource(R.string.files_action_copy))
-                }
-                TextButton(onClick = { viewModel.requestTransfer(entry, move = true) }, enabled = viewModel.canMutate) {
-                    Text(stringResource(R.string.files_action_move))
-                }
-                TextButton(
-                    onClick = { viewModel.requestDelete(entry) },
-                    enabled = viewModel.canMutate,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { ActionLabel(R.string.common_delete) }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FileDetailActions(
+    entry: RemoteEntry,
+    canDownload: Boolean,
+    canMutate: Boolean,
+    onDownload: () -> Unit,
+    onRename: () -> Unit,
+    onTransfer: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+) {
+    if (!FileBrowserPolicy.mutable(entry)) return
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        if (!entry.isDirectory) {
+            Button(onClick = onDownload, enabled = canDownload) {
+                DesktopIcon(icon = DesktopIcons.download, size = 18.dp)
+                Spacer(Modifier.width(Spacing.sm))
+                Text(stringResource(R.string.files_action_download))
             }
         }
+        OutlinedButton(onClick = onRename, enabled = canMutate) {
+            Text(stringResource(R.string.files_action_rename))
+        }
+        TextButton(onClick = { onTransfer(false) }, enabled = canMutate) {
+            Text(stringResource(R.string.files_action_copy))
+        }
+        TextButton(onClick = { onTransfer(true) }, enabled = canMutate) {
+            Text(stringResource(R.string.files_action_move))
+        }
+        TextButton(
+            onClick = onDelete,
+            enabled = canMutate,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        ) { ActionLabel(R.string.common_delete) }
     }
 }
 

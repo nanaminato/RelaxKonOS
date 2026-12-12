@@ -22,6 +22,10 @@
 
 `RecentOperationJournalTest`、`UploadCoordinatorTest`、`HomeViewModelTest` 和 `ManageViewModelTest` 共 29 项单元测试通过。覆盖记录容量、退出清理、旧订阅清空、拒绝迟到写入、续传完成状态归属和指标归属。emulator-5580 的 `HomeFeedbackFlowTest` 和 `ProcessFeedbackFlowTest` 共 14 项通过。首页以英文浅色、360 × 640 dp、1.6 倍字体测试同账号重新登录，验证旧目标消失、新目标可见。使用模拟网关和测试记录，未执行真实跨服务器文件传输或终止进程。
 
+## 文件详情操作
+
+下载与重命名按可用宽度和其他操作一起换行。详情页不为驱动器或根目录展示无效操作，下载按钮与执行入口共用繁忙状态判断。emulator-5580 的 `FilesNavigationTest` 11 项通过。新增深色、280 dp 宽、1.8 倍字体用例检查五个操作的禁用状态和点击回调，以及目录、根目录与驱动器的入口差异。使用模拟回调，未改动服务器文件。
+
 ## 文件属性读取
 
 emulator-5580 上 `FilesNavigationTest` 10 项通过。属性反馈组件在浅色、320 dp 宽、1.8 倍字体下验证加载时隐藏重试、管理员授权与普通重试分别传递正确参数、具体错误只显示一次。测试使用模拟状态，未发起服务器提权。调试版单元测试和两个 APK 构建通过。

@@ -675,10 +675,10 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
      * download needs — the progress card, the result message, the confirmation — has to come from
      * somewhere that outlives both routes (`FileTransferCard`, `FileActionFeedback`).
      */
+    val canDownload get() = transfer == null && !container.fileTransfers.isRunning && !batchRunning && !mutationBusy
+
     fun download(entry: RemoteEntry) {
-        if (transfer != null || container.fileTransfers.isRunning || batchRunning || mutationBusy) {
-            return
-        }
+        if (!canDownload || entry.isDirectory || !FileBrowserPolicy.mutable(entry)) return
         val owner = container.activeSession ?: return
         if (needsNotificationPermission()) uploadNotificationPrompt = true
         container.fileTransfers.start(Transfer(label = entry.name, kind = TransferKind.Download)) { generation ->
