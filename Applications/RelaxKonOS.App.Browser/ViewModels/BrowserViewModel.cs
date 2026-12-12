@@ -189,6 +189,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     public Action? CloseAction { get; set; }
     /// <summary>Host-provided action that switches the owning desktop window in or out of full screen.</summary>
     public Action? ToggleFullScreenAction { get; set; }
+    public Func<string, string, string, Task<bool>>? ConfirmClearAsync { get; set; }
     public Func<Task>? RequestSettingsAsync { get; set; }
 
     /// <summary>由 View code-behind 在 NativeWebView.CanGoBack/CanGoForward 变化时调用。</summary>
@@ -392,6 +393,9 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     {
         try
         {
+            if (!HasBookmarks || ConfirmClearAsync is not { } confirm ||
+                !await confirm(Text.Get("browser.clear_bookmarks"), Text.Get("browser.confirm_clear_bookmarks"), Text.Get("browser.clear")))
+                return;
             await _client.ClearBookmarksAsync();
             ++_bookmarkGeneration;
             Bookmarks.Clear();
@@ -431,6 +435,9 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     {
         try
         {
+            if (!HasHistory || ConfirmClearAsync is not { } confirm ||
+                !await confirm(Text.Get("browser.clear_history"), Text.Get("browser.confirm_clear_history"), Text.Get("browser.clear")))
+                return;
             await _client.ClearHistoryAsync();
             ++_historyGeneration;
             History.Clear();

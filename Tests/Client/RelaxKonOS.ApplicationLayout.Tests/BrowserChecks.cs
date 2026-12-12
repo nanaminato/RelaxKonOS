@@ -25,6 +25,7 @@ internal static class BrowserChecks
     {
         VerifyAddressInput();
         VerifyHistoryGrouping();
+        VerifyClearConfirmation();
         foreach (var count in new[] { 1000, 10000 })
         {
             var capacityModel = new BrowserViewModel(new BrowserFixtureClient(count, count), Language);
@@ -150,6 +151,40 @@ internal static class BrowserChecks
             browser.ClosePlatformBrowser();
         }
         Console.WriteLine("PASS: Browser pagination, tab state and 18 language/theme/width layouts.");
+    }
+
+    private static void VerifyClearConfirmation()
+    {
+        var data = new BrowserFixtureClient();
+        var model = new BrowserViewModel(data, Language);
+        model.LoadAsync().GetAwaiter().GetResult();
+        model.ClearBookmarksCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(data.Bookmarks.Count == 150, "No destructive action without a confirmation host.");
+        foreach (var bookmarks in new[] { true, false })
+        {
+            var key = bookmarks ? "bookmarks" : "history";
+            var command = bookmarks ? model.ClearBookmarksCommand : model.ClearHistoryCommand;
+            var allow = false;
+            var prompts = 0;
+            model.ConfirmClearAsync = (title, message, action) =>
+            {
+                prompts++;
+                Check(title == model.Text.Get("browser.clear_" + key)
+                    && message == model.Text.Get("browser.confirm_clear_" + key) && !message.StartsWith("browser.")
+                    && action == model.Text.Get("browser.clear"), "Confirmation identifies the collection.");
+                return Task.FromResult(allow);
+            };
+            command.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(bookmarks ? data.Bookmarks.Count == 150 && model.HasMoreBookmarks
+                : data.History.Count == 130 && model.HasMoreHistory, "Cancel preserves all pages.");
+            allow = true;
+            command.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(bookmarks ? data.Bookmarks.Count == 0 && !model.HasBookmarks && !model.HasMoreBookmarks && data.History.Count == 130
+                : data.History.Count == 0 && !model.HasHistory && !model.HasMoreHistory, "Clear applies to the confirmed collection.");
+            command.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(prompts == 2, "Empty collections have no clear action.");
+        }
+        Console.WriteLine("PASS: Browser collection clear confirmation, cancellation and pagination.");
     }
 
     private static void VerifySettings(Window host, string output, string culture, ThemeKind theme)

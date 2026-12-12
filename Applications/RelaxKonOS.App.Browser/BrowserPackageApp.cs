@@ -111,6 +111,15 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
             else
                 owner.EnterFullScreen();
         };
+        viewModel.ConfirmClearAsync = async (title, message, action) =>
+        {
+            view.SetWebViewVisible(false);
+            try
+            {
+                return await owner.ConfirmAsync(title, message, action) && !owner.Closed.IsCancellationRequested;
+            }
+            finally { view.SetWebViewVisible(window.IsActive && window.IsOnScreen); }
+        };
         viewModel.RequestSettingsAsync = async () =>
         {
             view.SetWebViewVisible(false);
