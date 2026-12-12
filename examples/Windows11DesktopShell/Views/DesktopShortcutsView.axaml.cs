@@ -27,11 +27,7 @@ public partial class DesktopShortcutsView : UserControl
             || DataContext is not Windows11ShellViewModel viewModel) return;
         if (properties.IsRightButtonPressed && entry.IsSelected) return;
         if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 && properties.IsLeftButtonPressed)
-        {
-            _selectionRange.Reset(entry.IsSelected ? null : entry);
-            var selected = viewModel.DesktopEntries.Where(item => item.IsSelected).Select(item => item.Id);
-            viewModel.SetDesktopSelection(entry.IsSelected ? selected.Except([entry.Id]) : selected.Append(entry.Id));
-        }
+            ToggleSelection(viewModel, entry);
         else if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && properties.IsLeftButtonPressed)
             viewModel.SetDesktopSelection(_selectionRange.ExtendTo(viewModel.DesktopEntries, entry, item => item.IsSelected)
                 .Select(item => item.Id));
@@ -40,6 +36,13 @@ public partial class DesktopShortcutsView : UserControl
             _selectionRange.Reset(entry);
             viewModel.SelectDesktopEntry(entry);
         }
+    }
+
+    private void ToggleSelection(Windows11ShellViewModel vm, ShellDesktopEntry entry)
+    {
+        _selectionRange.Reset(entry.IsSelected ? null : entry);
+        var selected = vm.DesktopEntries.Where(item => item.IsSelected).Select(item => item.Id);
+        vm.SetDesktopSelection(entry.IsSelected ? selected.Except([entry.Id]) : selected.Append(entry.Id));
     }
 
     private void DesktopShortcut_OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
@@ -68,7 +71,14 @@ public partial class DesktopShortcutsView : UserControl
             DataContext is not Windows11ShellViewModel vm) return;
         var extend = e.KeyModifiers == KeyModifiers.Shift;
         if (!extend) _selectionRange.Reset();
-        if (e.KeyModifiers != KeyModifiers.None && (!extend || e.Key is Key.Enter or Key.Space)) return;
+        var focusOnly = e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta;
+        if (focusOnly && e.Key == Key.Space)
+        {
+            e.Handled = true;
+            ToggleSelection(vm, entry);
+            return;
+        }
+        if (e.KeyModifiers != KeyModifiers.None && ((!extend && !focusOnly) || e.Key is Key.Enter or Key.Space)) return;
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
@@ -118,7 +128,7 @@ public partial class DesktopShortcutsView : UserControl
             if (extend)
                 vm.SetDesktopSelection(_selectionRange.Extend(vm.DesktopEntries, entry, next, item => item.IsSelected)
                     .Select(item => item.Id));
-            else vm.SelectDesktopEntry(next);
+            else if (!focusOnly) vm.SelectDesktopEntry(next);
             target.BringIntoView();
         }
     }

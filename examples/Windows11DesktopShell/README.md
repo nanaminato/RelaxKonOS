@@ -2,6 +2,8 @@
 
 Start shares the taskbar pin list. Right-click an application in Start to pin or unpin it. Only applications in the current catalog appear above quick actions.
 
+Hold Ctrl and use the arrow keys, Home or End to move focus without changing the selection. Press Ctrl+Space to add or remove the focused icon.
+
 Click a desktop icon, then Shift-click another icon to select the range between them. Hold Shift and use the arrow keys, Home or End to adjust the same range. Reverse direction to shrink it.
 
 On the taskbar, focus an application with multiple windows and press Up to open its window list. The active window receives focus in the list. Press Enter to activate the selected window.

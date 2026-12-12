@@ -538,6 +538,19 @@ internal static class Windows11DesktopChecks
         Move(Key.Home, PhysicalKey.Home, RawInputModifiers.Shift);
         Check(vm.DesktopEntries.Where(x => x.IsSelected).SequenceEqual(vm.DesktopEntries.Take(2)),
             "Shift+Home keeps the pointer anchor when crossing it.");
+        Move(Key.End, PhysicalKey.End, RawInputModifiers.Control);
+        Check(buttons[7].IsFocused && vm.DesktopEntries.Where(x => x.IsSelected).SequenceEqual(vm.DesktopEntries.Take(2)),
+            "Ctrl+End keeps the selected range while moving focus.");
+        Move(Key.Space, PhysicalKey.Space, RawInputModifiers.Control);
+        Check(vm.DesktopEntries[7].IsSelected && vm.DesktopEntries.Count(x => x.IsSelected) == 3,
+            "Ctrl+Space adds a nonadjacent icon.");
+        Move(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Control);
+        Check(buttons[4].IsFocused && vm.DesktopEntries.Count(x => x.IsSelected) == 3,
+            "Ctrl+Left leaves nonadjacent selection unchanged.");
+        Move(Key.End, PhysicalKey.End, RawInputModifiers.Control);
+        Move(Key.Space, PhysicalKey.Space, RawInputModifiers.Control);
+        Check(!vm.DesktopEntries[7].IsSelected && vm.DesktopEntries.Count(x => x.IsSelected) == 2,
+            "Ctrl+Space removes the focused icon without launching it.");
         state.PublishDesktop(originalDesktop);
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         buttons = Icons();

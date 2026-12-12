@@ -779,15 +779,21 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         button.DoubleTapped += (_, _) => ActivateDesktopItem(vm, item);
         if (item is DesktopFileEntryViewModel entry)
         {
-            button.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Ctrl+C"), Command = vm.CopyDesktopEntryCommand, CommandParameter = entry });
-            button.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Ctrl+X"), Command = vm.CutDesktopEntryCommand, CommandParameter = entry });
             button.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Ctrl+V"), Command = vm.PasteDesktopCommand, CommandParameter = entry });
         }
         button.AddHandler(InputElement.KeyDownEvent, (_, args) =>
         {
             if (button.FindAncestorOfType<DesktopIconPanel>() is not { } panel) return;
             var extend = args.KeyModifiers == KeyModifiers.Shift;
+            var focusOnly = args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta;
             if (!extend) panel.SelectionRange.Reset();
+            if (focusOnly && args.Key == Key.Space)
+            {
+                args.Handled = true;
+                vm.ToggleDesktopSelection(item);
+                panel.SelectionRange.Reset(DesktopShellViewModel.IsDesktopItemSelected(item) ? item : null);
+                return;
+            }
             if (args.KeyModifiers == KeyModifiers.None && args.Key is Key.Enter or Key.Space)
             {
                 args.Handled = true;
@@ -795,7 +801,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 else vm.SelectDesktopItemCommand.Execute(item);
                 return;
             }
-            if ((!extend && args.KeyModifiers != KeyModifiers.None) ||
+            if ((!extend && !focusOnly && args.KeyModifiers != KeyModifiers.None) ||
                 args.Key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End)) return;
             args.Handled = true;
             var index = panel.Neighbor(vm.DesktopItems.IndexOf(item), args.Key);
@@ -805,7 +811,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             if (extend)
                 vm.SetDesktopSelection(panel.SelectionRange.Extend(vm.DesktopItems, item, vm.DesktopItems[index],
                     DesktopShellViewModel.IsDesktopItemSelected));
-            else vm.SelectDesktopItemCommand.Execute(vm.DesktopItems[index]);
+            else if (!focusOnly) vm.SelectDesktopItemCommand.Execute(vm.DesktopItems[index]);
         }, RoutingStrategies.Tunnel);
         var contextMenu = new ContextMenu();
         contextMenu.Opening += (_, _) =>

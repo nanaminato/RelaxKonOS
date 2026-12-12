@@ -102,12 +102,41 @@ internal static class DesktopClipboardChecks
             host.MouseDown(center, MouseButton.Left, RawInputModifiers.Control);
             host.MouseUp(center, MouseButton.Left, RawInputModifiers.Control);
             Check(!icon.IsDesktopSelected && second.IsDesktopSelected, presentation.Descriptor.Id + ": Ctrl-click toggles only the pointed icon.");
+            void Shortcut(Key key, PhysicalKey physical)
+            {
+                host.KeyPress(key, RawInputModifiers.Control, physical, null);
+                host.KeyRelease(key, RawInputModifiers.Control, physical, null);
+                Dispatcher.UIThread.RunJobs();
+            }
+            buttons[0].Focus();
+            published = null;
+            Shortcut(Key.C, PhysicalKey.C);
+            Check(published?.Single() == second.Entry && clipboard.Operation == RemoteFileClipboardOperation.Copy,
+                presentation.Descriptor.Id + ": Ctrl+C copies the selection even when focus is on an unselected file.");
+            published = null;
+            Shortcut(Key.X, PhysicalKey.X);
+            Check(published?.Single() == second.Entry && clipboard.Operation == RemoteFileClipboardOperation.Cut,
+                presentation.Descriptor.Id + ": Ctrl+X cuts the selection without including the focused file.");
+            Shortcut(Key.Space, PhysicalKey.Space);
+            Check(icon.IsDesktopSelected && second.IsDesktopSelected, "Ctrl+Space adds the focused icon.");
+            Shortcut(Key.End, PhysicalKey.End);
+            Check(buttons[1].IsFocused && icon.IsDesktopSelected && second.IsDesktopSelected,
+                "Ctrl+End moves focus without changing the selection.");
+            Shortcut(Key.Space, PhysicalKey.Space);
+            Check(icon.IsDesktopSelected && !second.IsDesktopSelected, "Ctrl+Space removes only the focused icon.");
+            Shortcut(Key.Up, PhysicalKey.ArrowUp);
+            Check(buttons[0].IsFocused && icon.IsDesktopSelected && !second.IsDesktopSelected,
+                "Ctrl+Up moves focus independently of the selection.");
             host.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
             host.KeyRelease(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
             Check(icon.IsDesktopSelected && second.IsDesktopSelected, presentation.Descriptor.Id + ": Ctrl+A selects every desktop entry.");
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Check(!icon.IsDesktopSelected && !second.IsDesktopSelected, presentation.Descriptor.Id + ": Escape clears desktop selection.");
+            published = null;
+            Shortcut(Key.C, PhysicalKey.C);
+            Shortcut(Key.X, PhysicalKey.X);
+            Check(published is null, "An empty selection cannot publish the focused file.");
             host.Close();
             await presentation.DisposeAsync();
             shell.ClearDesktopSelectionCommand.Execute(null);
@@ -133,10 +162,8 @@ internal static class DesktopClipboardChecks
         await shell.PasteDesktopCommand.ExecuteAsync(null);
         Check(remoteCalls == 1, "The active remote file clipboard still routes desktop paste to server-side copy.");
         var button = (Button)typeof(LauncherDesktopShellBase).GetMethod("Icon", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [shell, icon])!;
-        Check(button.KeyBindings.Any(binding => binding.Gesture?.Key == Key.C && ReferenceEquals(binding.Command, shell.CopyDesktopEntryCommand))
-            && button.KeyBindings.Any(binding => binding.Gesture?.Key == Key.X && ReferenceEquals(binding.Command, shell.CutDesktopEntryCommand))
-            && button.KeyBindings.Any(binding => binding.Gesture?.Key == Key.V && ReferenceEquals(binding.Command, shell.PasteDesktopCommand)),
-            "Desktop file icons expose copy, cut and paste keyboard shortcuts.");
+        Check(button.KeyBindings.Any(binding => binding.Gesture?.Key == Key.V && ReferenceEquals(binding.Command, shell.PasteDesktopCommand)),
+            "Desktop file icons expose the paste shortcut for the focused destination.");
     }
 }
 public class DesktopClipboardProxy : DispatchProxy
