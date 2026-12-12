@@ -105,6 +105,50 @@ internal static class TunnelCapabilityChecks
         created.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(closed == 2 && refreshed == 2 && calls.Update is { ExpectedRevision: null, Name: "new", RemotePort: 8080 },
             "New tunnel did not close and refresh after successful creation.");
+        using var session = new CancellationTokenSource();
+        using var diagnostics = new ManagedFrpsDiagnostics(client, Label, session.Token);
+        var diagnosticView = new TunnelManagedFrpsDiagnosticsView { DataContext = diagnostics };
+        var diagnosticHost = new Window { Content = diagnosticView, Width = 320, Height = 360 };
+        diagnosticHost.Show();
+        try
+        {
+            var delayed = new TaskCompletionSource<IReadOnlyList<TunnelAuditEntryDto>>();
+            calls.Audit = delayed.Task;
+            var message = new string('Z', 1200);
+            calls.FrpsLogs = Task.FromResult<IReadOnlyList<TunnelLogEntryDto>>([new(now, "info", message)]);
+            var load = diagnostics.RefreshCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+            var output = diagnosticView.FindControl<TextBox>("LogsOutput")!;
+            Check(output.IsReadOnly && output.Text!.Contains(message) && output.Bounds.Width is > 0 and <= 320 &&
+                !diagnostics.RefreshCommand.CanExecute(null) && !load.IsCompleted, "Logs waited for audit or overflowed.");
+            delayed.SetResult([new(now, "frps.configure", "failed", "tunnel.frps_invalid_bind")]);
+            var tabs = diagnosticView.FindControl<TabControl>("Sections")!;
+            tabs.SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs();
+            var audit = diagnosticView.FindControl<TextBox>("AuditOutput")!;
+            Check(load.IsCompletedSuccessfully && audit.Text!.Contains(Label("tunnels.audit.action.frps.configure")) &&
+                !audit.Text.Contains("tunnels.audit.") && audit.Text.Contains(Label("tunnels.audit.result.failed")),
+                "Missing localized audit entry.");
+            calls.Audit = Task.FromException<IReadOnlyList<TunnelAuditEntryDto>>(new IOException());
+            calls.FrpsLogs = Task.FromResult<IReadOnlyList<TunnelLogEntryDto>>([]);
+            diagnostics.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(diagnostics.LogsStatus.Resolve() == Label("tunnels.logs_empty") && diagnostics.LogsText == "" &&
+                diagnostics.AuditStatus.Resolve() == string.Format(Label("tunnels.frps.previous"), Label("tunnels.status.failed")) &&
+                diagnostics.AuditText.Length > 0, "Partial failure did not preserve stale audit entries.");
+            calls.Audit = Task.FromResult<IReadOnlyList<TunnelAuditEntryDto>>([]);
+            var lateLogs = new TaskCompletionSource<IReadOnlyList<TunnelLogEntryDto>>();
+            calls.FrpsLogs = lateLogs.Task;
+            var last = diagnostics.RefreshCommand.ExecuteAsync(null);
+            Check(diagnostics.AuditStatus.Resolve() == Label("tunnels.frps.audit_empty") && diagnostics.AuditText == "",
+                "Empty audit result failed to clear old entries.");
+            session.Cancel();
+            lateLogs.SetResult([new(now, "info", "obsolete")]);
+            Dispatcher.UIThread.RunJobs();
+            Check(last.IsCompletedSuccessfully && !diagnostics.RefreshCommand.CanExecute(null) &&
+                diagnostics.LogsText == "" && diagnostics.AuditText == "", "Disconnected diagnostics restored old records.");
+        }
+        finally { diagnosticHost.Close(); }
+        Console.WriteLine("PASS: FRPS diagnostics show independent results, stale feedback and reject delayed data.");
         using var connection = new CancellationTokenSource();
         ManagedFrpsConfigurationDto? overview = null;
         bool accept = false;
@@ -299,6 +343,8 @@ public class TunnelCapabilityClient : DispatchProxy
         true, false, "127.0.0.1", null, null, true, default, 4, null, Token: "fixture", DashboardPassword: "fixture");
     public UpdateManagedFrpsConfigurationRequest? FrpsUpdate;
     public Task<ManagedFrpsConfigurationDto>? FrpsResult;
+    public Task<IReadOnlyList<TunnelAuditEntryDto>>? Audit;
+    public Task<IReadOnlyList<TunnelLogEntryDto>>? FrpsLogs;
     public bool FailList;
     public bool UseOverview;
     public Guid? Deleted;
@@ -323,6 +369,10 @@ public class TunnelCapabilityClient : DispatchProxy
                 return Logs;
             case nameof(IServerTunnels.ListAsync):
                 return FailList ? Task.FromException<IReadOnlyList<TunnelDefinitionDto>>(new IOException()) : Task.FromResult(Items);
+            case nameof(IServerTunnels.GetManagedFrpsLogsAsync):
+                return FrpsLogs!;
+            case nameof(IServerTunnels.GetManagedFrpsAuditAsync):
+                return Audit!;
             case nameof(IServerTunnels.GetManagedFrpsForEditingAsync):
                 return Task.FromResult(Config);
             case nameof(IServerTunnels.UpdateManagedFrpsAsync):

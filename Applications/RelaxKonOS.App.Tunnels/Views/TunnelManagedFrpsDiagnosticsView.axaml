@@ -1,11 +1,31 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:loc="clr-namespace:RelaxKonOS.App.Tunnels.Views" xmlns:vm="clr-namespace:RelaxKonOS.App.Tunnels" x:Class="RelaxKonOS.App.Tunnels.Views.TunnelManagedFrpsDiagnosticsView" x:DataType="vm:TunnelManagerViewModel" Classes="builtin-app">
-  <Grid RowDefinitions="*,Auto">
-    <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled"><StackPanel Spacing="12" Margin="22,22,22,14">
-      <TextBlock Text="{loc:Loc tunnels.frps.diagnostics}" FontSize="19" FontWeight="SemiBold"/>
-      <TextBlock Text="{loc:Loc tunnels.frps.diagnostics_hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
-      <TextBlock Text="{loc:Loc tunnels.frps.logs}" FontWeight="SemiBold" Margin="0,8,0,0"/><TextBox Text="{Binding FrpsLogsText}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="190"/>
-      <TextBlock Text="{loc:Loc tunnels.frps.audit}" FontWeight="SemiBold"/><TextBox Text="{Binding FrpsAuditText}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="150"/>
-    </StackPanel></ScrollViewer>
-    <Border Grid.Row="1" Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Padding="18,12"><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="{loc:Loc common.refresh}" Command="{Binding RefreshManagedFrpsDiagnosticsCommand}" Margin="0,0,8,0"/><Button Content="{loc:Loc common.close}" Click="CloseButton_Click"/></StackPanel></Border>
-  </Grid>
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:loc="clr-namespace:RelaxKonOS.App.Tunnels.Views" xmlns:vm="clr-namespace:RelaxKonOS.App.Tunnels" x:Class="RelaxKonOS.App.Tunnels.Views.TunnelManagedFrpsDiagnosticsView" x:DataType="vm:ManagedFrpsDiagnostics" Classes="builtin-app">
+    <UserControl.KeyBindings>
+        <KeyBinding Gesture="F5" Command="{Binding RefreshCommand}" />
+    </UserControl.KeyBindings>
+    <Grid RowDefinitions="*,Auto" Margin="16">
+        <TabControl x:Name="Sections">
+            <TabItem Header="{loc:Loc tunnels.frps.logs}">
+                <Grid RowDefinitions="*,Auto" Margin="0,8,0,0">
+                    <TextBox x:Name="LogsOutput" Text="{Binding LogsText, Mode=OneWay}"
+                             AutomationProperties.Name="{loc:Loc tunnels.frps.logs}" IsReadOnly="True"
+                             AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Cascadia Mono,Consolas,monospace"/>
+                    <TextBlock Grid.Row="1" Text="{Binding LogsStatus}" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </Grid>
+            </TabItem>
+            <TabItem Header="{loc:Loc tunnels.frps.audit}">
+                <Grid RowDefinitions="*,Auto" Margin="0,8,0,0">
+                    <TextBox x:Name="AuditOutput" Text="{Binding AuditText, Mode=OneWay}"
+                             AutomationProperties.Name="{loc:Loc tunnels.frps.audit}" IsReadOnly="True"
+                             AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Cascadia Mono,Consolas,monospace"/>
+                    <TextBlock Grid.Row="1" Text="{Binding AuditStatus}" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </Grid>
+            </TabItem>
+        </TabControl>
+        <WrapPanel Grid.Row="1" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" Margin="0,0,8,0"/>
+            <Button Content="{loc:Loc common.close}" Click="CloseButton_Click"/>
+        </WrapPanel>
+    </Grid>
 </UserControl>

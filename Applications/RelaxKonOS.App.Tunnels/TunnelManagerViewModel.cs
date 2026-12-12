@@ -40,14 +40,12 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     [ObservableProperty] private ManagedFrpsState _frpsState = ManagedFrpsState.NotConfigured;
     [ObservableProperty] private DateTimeOffset? _frpsStartedAt;
     [ObservableProperty] private string _frpsStateText = "—";
-    [ObservableProperty] private string _frpsLogsText = string.Empty;
-    [ObservableProperty] private string _frpsAuditText = string.Empty;
 
     public Func<TunnelServerProfileDto?, Task>? OpenProfileEditorAsync { get; set; }
     public Func<TunnelDefinitionDto?, Task>? OpenTunnelEditorAsync { get; set; }
     public Func<TunnelServerProfileDto, Task>? OpenLogsWindowAsync { get; set; }
     public Func<ManagedFrpsEditor, Task>? ShowManagedFrpsConfigurationAsync { get; set; }
-    public Func<Task>? ShowManagedFrpsDiagnosticsAsync { get; set; }
+    public Func<ManagedFrpsDiagnostics, Task>? ShowManagedFrpsDiagnosticsAsync { get; set; }
     public Func<string, string, Task<bool>>? RequestConfirmationAsync { get; set; }
 
     [ObservableProperty] private long _frpsRevision;
@@ -148,8 +146,10 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     [RelayCommand]
     private async Task OpenManagedFrpsDiagnosticsAsync()
     {
-        await RefreshManagedFrpsDiagnosticsAsync();
-        if (ShowManagedFrpsDiagnosticsAsync is not null) await ShowManagedFrpsDiagnosticsAsync();
+        if (_lifetime.IsCancellationRequested || ShowManagedFrpsDiagnosticsAsync is null) return;
+        using var diagnostics = new ManagedFrpsDiagnostics(client, Localize, _lifetime.Token);
+        _ = diagnostics.RefreshCommand.ExecuteAsync(null);
+        await ShowManagedFrpsDiagnosticsAsync(diagnostics);
     }
     [RelayCommand]
     private async Task RefreshManagedFrpsAsync()
@@ -157,20 +157,6 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         try { ApplyFrps(await client.GetManagedFrpsAsync(_lifetime.Token)); }
         catch (Exception ex) { FrpsLoadFailed = !IsFrpsLoaded; StatusText = Problem(ex); }
     }
-    [RelayCommand]
-    private async Task RefreshManagedFrpsDiagnosticsAsync()
-    {
-        try
-        {
-            var logsTask = client.GetManagedFrpsLogsAsync(_lifetime.Token);
-            var auditTask = client.GetManagedFrpsAuditAsync(_lifetime.Token);
-            await Task.WhenAll(logsTask, auditTask);
-            FrpsLogsText = string.Join(Environment.NewLine, (await logsTask).Select(x => $"{x.Timestamp:HH:mm:ss} {x.Level}: {x.Message}"));
-            FrpsAuditText = string.Join(Environment.NewLine, (await auditTask).Select(FormatAudit));
-        }
-        catch (Exception ex) { StatusText = Problem(ex); }
-    }
-
     private bool CanApplySelected => CanManage && HasSelectedProfile && !IsBusy;
     private bool CanManageFrps => CanManage && !IsBusy && !FrpsIsStarting;
     partial void OnSelectedProfileChanged(TunnelServerProfileDto? value) => NotifyProfileCommands();
@@ -325,13 +311,6 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         runtime.Version,
         string.IsNullOrEmpty(runtime.ProblemCode) ? null : Problem(runtime.ProblemCode).Resolve()
     }.Where(x => !string.IsNullOrWhiteSpace(x)));
-    private string FormatAudit(TunnelAuditEntryDto entry)
-    {
-        var action = Localize($"tunnels.audit.action.{entry.Action}");
-        var result = Localize($"tunnels.audit.result.{entry.Result}");
-        var problem = string.IsNullOrEmpty(entry.ProblemCode) ? null : Problem(entry.ProblemCode).Resolve();
-        return string.Join(" · ", new[] { entry.Timestamp.ToLocalTime().ToString("g"), action, result, problem }.Where(x => !string.IsNullOrWhiteSpace(x)));
-    }
     private async Task RunFrpsOperationAsync(Func<Task<TunnelOperationResultDto>> operation) { if (IsBusy) return; IsBusy = true; try { var result = await operation(); StatusText = result.Succeeded ? Message("tunnels.status.frps_updated") : Problem(result.ProblemCode); } catch (Exception ex) { StatusText = Problem(ex); } finally { IsBusy = false; } await RefreshManagedFrpsAsync(); }
     private void ApplyFrps(ManagedFrpsConfigurationDto value)
     {

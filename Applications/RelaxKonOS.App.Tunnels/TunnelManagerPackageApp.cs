@@ -79,10 +79,11 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
                 return new TunnelManagedFrpsConfigurationView { DataContext = editor, CloseAction = dialog.Cancel };
             }, new Size(720, 690));
         };
-        vm.ShowManagedFrpsDiagnosticsAsync = async () =>
+        vm.ShowManagedFrpsDiagnosticsAsync = async diagnostics =>
         {
+            using var observation = ObserveLanguage(diagnostics, window.Closed);
             await window.ShowDialogAsync<bool?>(Label("tunnels.frps.diagnostics"), dialog =>
-                new TunnelManagedFrpsDiagnosticsView { DataContext = vm, CloseAction = dialog.Cancel }, new Size(720, 600));
+                new TunnelManagedFrpsDiagnosticsView { DataContext = diagnostics, CloseAction = dialog.Cancel }, new Size(720, 600));
         };
         vm.OpenProfileEditorAsync = async profile =>
         {
