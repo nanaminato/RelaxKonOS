@@ -7,7 +7,9 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -43,7 +45,8 @@ internal data class CatalogApplication(
 /** Search is local; capability-filtered applications are the only entries supplied by the caller. */
 @Composable
 internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier: Modifier = Modifier) {
-    var query by rememberSaveable { mutableStateOf("") }
+    var input by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    val query = input.text
     val keyboard = LocalSoftwareKeyboardController.current
     val field = remember { FocusRequester() }
     val results = remember { FocusRequester() }
@@ -73,16 +76,21 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         val scope = rememberCoroutineScope()
         var fieldHeight by remember { mutableIntStateOf(0) }
         fun focusFirstResult() {
-            if (matches.isNotEmpty()) results.requestFocus()
             keyboard?.hide()
+            if (matches.isEmpty()) {
+                if (short) scope.launch { scroll.scrollTo(0) }
+                return
+            }
+            results.requestFocus()
             if (short) scope.launch { scroll.scrollTo(fieldHeight) }
         }
         fun focusSearch() {
             field.requestFocus()
+            input = input.copy(selection = TextRange(0, query.length), composition = null)
             if (short) scope.launch { scroll.scrollTo(0) }
         }
         fun clearSearch() {
-            query = ""
+            input = TextFieldValue()
             field.requestFocus()
             if (short) scope.launch { directory.scrollTo(0) }
         }
@@ -92,7 +100,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             verticalArrangement = Arrangement.spacedBy(if (short) Spacing.sm else Spacing.lg),
         ) {
             OutlinedTextField(
-                value = query, onValueChange = { query = it },
+                value = input, onValueChange = { input = it },
                 modifier = Modifier.fillMaxWidth().onSizeChanged { fieldHeight = it.height }.focusRequester(field).onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
                         event.isAltPressed || event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed

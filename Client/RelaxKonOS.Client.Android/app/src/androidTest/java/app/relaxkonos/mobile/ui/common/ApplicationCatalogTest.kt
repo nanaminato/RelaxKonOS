@@ -174,7 +174,12 @@ class ApplicationCatalogTest {
         last.performSemanticsAction(SemanticsActions.RequestFocus)
         last.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
         val field = rule.onNode(hasSetTextAction())
-        field.assertIsFocused().assertIsDisplayed().performTextInput("18")
+        field.assertIsFocused().assertIsDisplayed().performTextInput("missing")
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        field.assertIsFocused().assertIsDisplayed().performImeAction()
+        field.assertIsFocused().assertIsDisplayed()
+        field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.performTextInput("18")
         field.performImeAction()
         last.assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.Escape) }
         field.assertIsFocused().assertIsDisplayed()
@@ -216,6 +221,11 @@ class ApplicationCatalogTest {
         result.performSemanticsAction(SemanticsActions.RequestFocus)
         result.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
         field.assertIsFocused().assertTextContains("Term")
+        field.performTextInput("Files")
+        rule.onNodeWithText("Terminal").assertDoesNotExist()
+        field.assertTextContains("Files")
+        rule.onNode(hasText("Files") and !hasSetTextAction()).assertIsDisplayed()
+        field.performTextReplacement("Term")
         field.performImeAction()
         result.assertIsFocused()
         result.performKeyInput { pressKey(Key.Escape) }
