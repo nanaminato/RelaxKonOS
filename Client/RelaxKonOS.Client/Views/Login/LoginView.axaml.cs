@@ -19,6 +19,12 @@ public partial class LoginView : UserControl
         InitializeComponent();
         DataContextChanged += LoginView_DataContextChanged;
         SizeChanged += (_, args) => ArrangeForm(args.NewSize.Width < 540);
+        AccountInput.KeyDown += (_, args) =>
+        {
+            if (args.Key != Key.Enter || args.KeyModifiers != KeyModifiers.None ||
+                !PasswordInput.IsEffectivelyVisible || !PasswordInput.IsEffectivelyEnabled) return;
+            args.Handled = PasswordInput.Focus(NavigationMethod.Tab);
+        };
         KeyDown += (_, args) =>
         {
             if (args.Key != Key.Escape || _viewModel?.ConnectCommand.CanBeCanceled != true) return;

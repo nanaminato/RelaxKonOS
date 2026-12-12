@@ -98,6 +98,47 @@ internal static class LoginReviewChecks
                     frame?.Save(Path.Combine(directory, $"{language}-{width}-{ssh}.png"));
                 }
             }
+            foreach (var ssh in new[] { false, true })
+            {
+                vm.UseSshLogin = ssh;
+                vm.ShowOptions = true;
+                vm.Password = "example-value";
+                Dispatcher.UIThread.RunJobs();
+                var password = view.FindControl<TextBox>("PasswordInput")!;
+                view.FindControl<TextBox>("AccountInput")!.Focus();
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+                Check(password.IsFocused && !password.RevealPassword, "Enter moves from account to a masked password.");
+                password.CaretIndex = 3;
+                vm.TogglePasswordVisibilityCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                Check(password.IsFocused && password.RevealPassword && password.CaretIndex == 3,
+                    "Revealing the password preserves the editing position.");
+                vm.ShowOptions = false;
+                vm.ShowOptions = true;
+                Dispatcher.UIThread.RunJobs();
+                Check(!password.RevealPassword && vm.Password == "example-value",
+                    "Reopening credentials masks the existing password.");
+                vm.TogglePasswordVisibilityCommand.Execute(null);
+                vm.IsConnecting = true;
+                Dispatcher.UIThread.RunJobs();
+                Check(!password.RevealPassword, "Starting a connection masks the password.");
+                vm.IsConnecting = false;
+                if (!ssh)
+                {
+                    vm.TogglePasswordVisibilityCommand.Execute(null);
+                    vm.ToggleOwnerDeviceOptionsCommand.Execute(null);
+                    Dispatcher.UIThread.RunJobs();
+                    Check(!password.IsEffectivelyVisible && !password.RevealPassword,
+                        "Device sign-in hides and remasks the password.");
+                    vm.ToggleOwnerDeviceOptionsCommand.Execute(null);
+                    Dispatcher.UIThread.RunJobs();
+                    Check(password.IsEffectivelyVisible && !password.RevealPassword,
+                        "Returning from device sign-in keeps credentials masked.");
+                }
+                vm.Password = "";
+            }
             window.Width = 320;
             window.Height = 400;
             vm.ErrorMessage = new string('X', 800);

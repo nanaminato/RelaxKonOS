@@ -125,12 +125,9 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Classes="login-label" Text="{Binding PasswordLabel}" />
-                        <TextBox AutomationProperties.Name="{Binding PasswordLabel}" Classes="connection-input" Grid.Column="1" IsVisible="{Binding !IsPasswordVisible}"
-                                 Text="{Binding Password}"
-                                 PasswordChar="●"
-                                 PlaceholderText="{Binding PasswordPlaceholder}" />
-                        <TextBox AutomationProperties.Name="{Binding PasswordLabel}" Classes="connection-input" Grid.Column="1" IsVisible="{Binding IsPasswordVisible}"
-                                 Text="{Binding Password}"
+                        <TextBox x:Name="PasswordInput" AutomationProperties.Name="{Binding PasswordLabel}"
+                                 Classes="connection-input" Grid.Column="1" Text="{Binding Password, Mode=TwoWay}"
+                                 PasswordChar="●" RevealPassword="{Binding IsPasswordVisible}"
                                  PlaceholderText="{Binding PasswordPlaceholder}" />
                         <Button Grid.Column="2" Command="{Binding TogglePasswordVisibilityCommand}"
                                 Content="{Binding PasswordVisibilityText}" Margin="8,0,0,0"

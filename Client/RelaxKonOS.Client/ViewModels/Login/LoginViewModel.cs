@@ -686,7 +686,6 @@ public partial class LoginViewModel : ObservableObject
     private void ToggleOptions()
     {
         if (!CanToggleCredentials) return;
-        IsPasswordVisible = false;
         ShowOptions = !ShowOptions;
     }
 
@@ -699,6 +698,21 @@ public partial class LoginViewModel : ObservableObject
             OwnerDevicePassphraseRequired = false;
             OwnerDeviceKeyPassphrase = string.Empty;
         }
+    }
+
+    partial void OnShowOptionsChanged(bool value)
+    {
+        if (!value) IsPasswordVisible = false;
+    }
+
+    partial void OnShowOwnerDeviceOptionsChanged(bool value)
+    {
+        if (value) IsPasswordVisible = false;
+    }
+
+    partial void OnIsConnectingChanged(bool value)
+    {
+        if (value) IsPasswordVisible = false;
     }
 
     [RelayCommand]
