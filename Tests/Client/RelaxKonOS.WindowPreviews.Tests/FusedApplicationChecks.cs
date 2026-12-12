@@ -480,6 +480,42 @@ internal static class FusedApplicationChecks
                 "Escape clears the filter without dismissing the picker.");
             picker.NavigateToAsync("/long-picker").GetAwaiter().GetResult();
             Pump();
+            PickerKey(Key.D, PhysicalKey.D, RawInputModifiers.Alt);
+            Check(pickerAddress.IsFocused && pickerAddress.SelectedText == "/long-picker", "Alt+D selects the picker address.");
+            var pickerFiles = (HeaderFiles)(object)files;
+            var reads = pickerFiles.DirectoryReads;
+            PickerKey(Key.F5, PhysicalKey.F5, RawInputModifiers.None);
+            PickerKey(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+            Check(picker.AddressbarPath == "/long-picker" && pickerFiles.DirectoryReads == reads,
+                "Editing the address must not navigate or refresh.");
+            picker.NavigateToAsync("/long-picker/folder").GetAwaiter().GetResult();
+            Pump();
+            var refreshButton = pickerView.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Command == picker.RefreshCommand);
+            void NavigateKey(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.Alt)
+            {
+                Check(refreshButton.Focus(), "Picker navigation toolbar must accept keyboard focus.");
+                PickerKey(key, physical, modifiers);
+                Check(!pickerResult.IsCompleted, "Navigation cannot confirm the picker.");
+            }
+            filter.Focus();
+            reads = pickerFiles.DirectoryReads;
+            PickerKey(Key.Up, PhysicalKey.ArrowUp, RawInputModifiers.Alt);
+            PickerKey(Key.F5, PhysicalKey.F5, RawInputModifiers.None);
+            Check(filter.IsFocused && pickerFiles.DirectoryReads == reads && picker.AddressbarPath == "/long-picker/folder",
+                "Editing the filter must not navigate or refresh.");
+            PickerKey(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+            Check(pickerView.FindControl<Grid>("FileList")!.IsKeyboardFocusWithin, "Down enters the picker list.");
+            PickerKey(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+            Check(!pickerResult.IsCompleted && picker.AddressbarPath == "/long-picker", "Alt+Left goes back in picker history.");
+            NavigateKey(Key.Right, PhysicalKey.ArrowRight);
+            Check(picker.AddressbarPath == "/long-picker/folder", "Alt+Right goes forward in picker history.");
+            NavigateKey(Key.Up, PhysicalKey.ArrowUp);
+            Check(picker.AddressbarPath == "/long-picker", "Alt+Up opens the parent directory.");
+            reads = pickerFiles.DirectoryReads;
+            NavigateKey(Key.F5, PhysicalKey.F5, RawInputModifiers.None);
+            Check(pickerFiles.DirectoryReads == reads + 1 && picker.AddressbarPath == "/long-picker",
+                "F5 reads the current directory exactly once.");
             var fileList = pickerView.FindControl<Grid>("FileList")!;
             foreach (var mode in Enum.GetValues<RelaxKonOS.UI.FileBrowser.ExplorerViewMode>())
             {
@@ -565,6 +601,11 @@ internal static class FusedApplicationChecks
                         $"Save picker did not restore navigation and columns at {locale}/{width}.");
                 }
             }
+            reads = pickerFiles.DirectoryReads;
+            PickerKey(Key.F5, PhysicalKey.F5, RawInputModifiers.None);
+            PickerKey(Key.Up, PhysicalKey.ArrowUp, RawInputModifiers.Alt);
+            Check(nameBox.IsFocused && save.AddressbarPath == "/a" && pickerFiles.DirectoryReads == reads &&
+                !saveDialog.IsCompleted, "Editing the save name must not navigate, refresh or submit.");
             nameBox.Text = "bad/name";
             PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
             Check(!saveDialog.IsCompleted && !confirm.IsEffectivelyEnabled, "Invalid file names cannot be submitted.");
@@ -632,6 +673,7 @@ internal static class FusedApplicationChecks
 
 public class HeaderFiles : DispatchProxy
 {
+    public int DirectoryReads { get; private set; }
     public string? FailPath { get; set; }
     public TaskCompletionSource<DirectoryDto>? Pending { get; set; }
     public TaskCompletionSource<FileSystemEntryDto?>? PendingInfo { get; set; }
@@ -640,6 +682,7 @@ public class HeaderFiles : DispatchProxy
     {
         if (method!.Name == nameof(IExplorerClient.GetDirectoryAsync))
         {
+            DirectoryReads++;
             var path = (string)args![0]!;
             return path == FailPath ? Task.FromException<DirectoryDto>(new IOException("Test read failure")) : Pending?.Task ?? Task.FromResult(Directory(path));
         }

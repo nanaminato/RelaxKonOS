@@ -75,7 +75,8 @@ public sealed partial class ServerFilePickerView : UserControl
             if (model.ConfirmPickerCommand.CanExecute(null)) model.ConfirmPickerCommand.Execute(null);
             e.Handled = true;
         }
-        else if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.F or Key.L)
+        else if ((e.KeyModifiers == KeyModifiers.Control && e.Key is Key.F or Key.L) ||
+                 (e.KeyModifiers == KeyModifiers.Alt && e.Key == Key.D))
         {
             var target = e.Key == Key.F ? PickerFilter : PickerAddress;
             if (!target.Focus(NavigationMethod.Directional)) return;
@@ -88,6 +89,21 @@ public sealed partial class ServerFilePickerView : UserControl
         {
             ClearFilter();
             e.Handled = true;
+        }
+        else if (_model is { IsBusy: false } browser &&
+                 e.Source is Control source && !source.GetSelfAndVisualAncestors().OfType<TextBox>().Any())
+        {
+            System.Windows.Input.ICommand? command = (e.KeyModifiers, e.Key) switch
+            {
+                (KeyModifiers.Alt, Key.Left) => browser.GoBackCommand,
+                (KeyModifiers.Alt, Key.Right) => browser.GoForwardCommand,
+                (KeyModifiers.Alt, Key.Up) => browser.GoUpCommand,
+                (KeyModifiers.None, Key.F5) => browser.RefreshCommand,
+                _ => null,
+            };
+            if (command?.CanExecute(null) != true) return;
+            e.Handled = true;
+            command.Execute(null);
         }
     }
 
