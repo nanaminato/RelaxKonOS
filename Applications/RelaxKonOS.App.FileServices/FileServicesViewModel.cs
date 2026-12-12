@@ -15,19 +15,25 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     private Func<string> _status = () => ResolveText(localize, "file_services.status.loading", "Loading SMB status…");
 
     public string StatusText => _status();
+    public bool ShowingRuntimeStatus { get; private set; }
     public Func<string, string> Labels => localize;
 
     private Func<string> Status
     {
         set
         {
+            ShowingRuntimeStatus = false;
             _status = value;
             OnPropertyChanged(nameof(StatusText));
         }
     }
 
     public void RefreshLocalization() => OnPropertyChanged(string.Empty);
-    [ObservableProperty] private string _connectionText = "—";
+    [ObservableProperty] private FileServiceConnectionInfoDto? _connection;
+    public string NavigationText => T("navigation");
+    public string RuntimeText => FactsAvailable && RuntimeState is { } state ? T("state." + state) : "—";
+    public bool ShowStart => RuntimeState == FileServiceRuntimeState.Stopped;
+    public bool ShowRunningActions => RuntimeState == FileServiceRuntimeState.Running;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(NewShareCommand), nameof(RefreshCommand), nameof(StartServiceCommand), nameof(StopCommand), nameof(RestartCommand), nameof(EditShareCommand), nameof(DeleteShareCommand), nameof(ToggleUserCommand), nameof(SetSambaPasswordCommand))] private bool _isBusy;
     // A modal confirmation or elevation prompt is local UI, not a submitted host operation.
     // Keep commands serialized while it is open without showing the operation progress bar.
@@ -56,7 +62,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     public void InvalidateWindowSession()
     {
         FactsAvailable = false;
-        Capabilities = null; RuntimeState = null; VersionText = "—"; ConnectionText = "—";
+        Capabilities = null; RuntimeState = null; VersionText = "—"; Connection = null;
         Shares.Clear(); Users.Clear(); SelectedShare = null; SelectedUser = null;
         ShareName = SharePath = ShareDescription = string.Empty;
         ShareReadOnly = ShareGuestAllowed = false; ShareEnabled = true;
@@ -68,8 +74,20 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     }
     public bool CanManage => isWindowSessionCurrent() && FactsAvailable && permissions.IsGranted(AppPermissions.ServerFileServicesManage) && !IsBusy && !IsAwaitingInput && Capabilities is { Supported: true, ManagedSharesSupported: true } && RuntimeState is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped;
     public FileServiceRuntimeState? RuntimeState { get; private set; }
-    public string PlatformText => !isWindowSessionCurrent() ? T("session_ended") : Capabilities is null ? T("status.loading") : Capabilities.WindowsShareSecuritySupported ? T("platform.windows") : SupportsSambaCredentials ? T("platform.linux") : T("state.Unsupported");
-    public string PlatformHelp => !isWindowSessionCurrent() ? T("session_changed") : Capabilities is null ? T("status.loading") : T(Capabilities.WindowsShareSecuritySupported ? "windows_help" : SupportsSambaCredentials ? "linux_help" : "state.Unsupported");
+    public string PlatformText => !isWindowSessionCurrent() ? T("session_ended") : Capabilities switch
+    {
+        null => IsBusy ? T("status.loading") : "SMB",
+        { Supported: false } => T("state.Unsupported"),
+        { WindowsShareSecuritySupported: true } => T("platform.windows"),
+        { SambaCredentialsSupported: true } => T("platform.linux"),
+        _ => "SMB"
+    };
+    public string PlatformHelp => !isWindowSessionCurrent() ? T("session_changed") : Capabilities switch
+    {
+        { WindowsShareSecuritySupported: true } => T("windows_help"),
+        { SambaCredentialsSupported: true } => T("linux_help"),
+        _ => string.Empty
+    };
     // InstallSupported is the authoritative operation capability. Do not suppress the action
     // merely because an older or temporarily unhealthy server reports Supported as false.
     public bool SupportsInstall => Capabilities?.InstallSupported == true;
@@ -111,6 +129,9 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     private void NotifyActions()
     {
         foreach (var command in new IRelayCommand[] { RefreshCommand, StartServiceCommand, StopCommand, RestartCommand, NewShareCommand, EditShareCommand, DeleteShareCommand, ToggleUserCommand, SetSambaPasswordCommand }) command.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(RuntimeText));
+        OnPropertyChanged(nameof(ShowStart));
+        OnPropertyChanged(nameof(ShowRunningActions));
         OnPropertyChanged(nameof(PlatformText)); OnPropertyChanged(nameof(PlatformHelp)); OnPropertyChanged(nameof(SupportsInstall)); OnPropertyChanged(nameof(VersionText));
         OnPropertyChanged(nameof(FactsAvailable)); OnPropertyChanged(nameof(CanManage));
     }
@@ -172,8 +193,11 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         foreach (var user in users) Users.Add(user);
         SelectedShare = Shares.FirstOrDefault(share => share.Id == selectedShareId);
         SelectedUser = Users.FirstOrDefault(user => user.Username == selectedUsername);
-        ConnectionText = connection.WindowsUncPrefix + " · " + connection.SmbUriPrefix;
-        Status = status.HealthProblemCode is { } code ? Problem(code) : Message("file_services.status.ready", null, localize("file_services.state." + status.State));
+        Connection = connection;
+        Status = status.HealthProblemCode is { } code ? Problem(code) :
+            () => string.Format(System.Globalization.CultureInfo.CurrentCulture, T("status.ready"), T("state." + status.State));
+        ShowingRuntimeStatus = status.HealthProblemCode is null;
+        OnPropertyChanged(nameof(ShowingRuntimeStatus));
         FactsAvailable = true;
         NotifyActions();
     }

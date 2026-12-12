@@ -25,9 +25,9 @@ var vm = new FileServicesViewModel(client, new Permissions(), () => true, RelaxK
 Check(!vm.NewShareCommand.CanExecute(null), "No mutations before discovery");
 await vm.StartAsync();
 Check(!vm.SupportsSambaCredentials && client.UserReads == 0, "Windows capabilities");
-Check(vm.StopCommand.CanExecute(null) && !vm.StartServiceCommand.CanExecute(null), "Running lifecycle");
+Check(vm.ShowRunningActions && !vm.ShowStart && vm.StopCommand.CanExecute(null) && !vm.StartServiceCommand.CanExecute(null), "Running lifecycle");
 await vm.StopCommand.ExecuteAsync(null);
-Check(client.StatusReads == 2 && vm.StartServiceCommand.CanExecute(null), "Mutation refresh bypasses busy gate");
+Check(client.StatusReads == 2 && vm.ShowStart && !vm.ShowRunningActions && vm.StartServiceCommand.CanExecute(null), "Mutation refresh bypasses busy gate");
 await vm.StopCommand.ExecuteAsync(null);
 await vm.RestartCommand.ExecuteAsync(null);
 Check(client.Writes == 1, "Direct stopped-service commands cannot bypass runtime gates");

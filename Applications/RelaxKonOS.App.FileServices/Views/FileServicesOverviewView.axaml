@@ -4,18 +4,35 @@
              xmlns:fsApp="clr-namespace:RelaxKonOS.App.FileServices"
              xmlns:views="clr-namespace:RelaxKonOS.App.FileServices.Views"
              x:Class="RelaxKonOS.App.FileServices.Views.FileServicesOverviewView" x:DataType="fsApp:FileServicesViewModel" Classes="builtin-app">
-    <ScrollViewer>
-        <StackPanel Spacing="16">
-            <TextBlock Text="{Binding PlatformHelp}" TextWrapping="Wrap" />
-            <TextBlock Text="{loc:Loc file_services.version}" />
-            <TextBlock Text="{Binding VersionText}" />
-            <WrapPanel>
-                <Button Content="{loc:Loc file_services.start}" Command="{Binding StartServiceCommand}" />
-                <Button Content="{loc:Loc file_services.stop}" Command="{Binding StopCommand}" />
-                <Button Content="{loc:Loc file_services.restart}" Command="{Binding RestartCommand}" />
-            </WrapPanel>
-            <TextBlock Text="{loc:Loc file_services.connection_help}" TextWrapping="Wrap" />
-            <SelectableTextBlock Text="{Binding ConnectionText}" TextWrapping="Wrap" />
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="12" Margin="0,0,12,8">
+            <Border Classes="app-panel" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="{Binding PlatformText}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock x:Name="Runtime" Text="{Binding RuntimeText}" TextWrapping="Wrap" />
+                    <WrapPanel ItemSpacing="8" LineSpacing="4">
+                        <TextBlock Text="{loc:Loc file_services.version}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <SelectableTextBlock Text="{Binding VersionText}" TextWrapping="Wrap" />
+                    </WrapPanel>
+                    <WrapPanel ItemSpacing="8" LineSpacing="6">
+                        <Button Content="{loc:Loc file_services.start}" Command="{Binding StartServiceCommand}"
+                                IsVisible="{Binding ShowStart}" Classes="primary" />
+                        <Button Content="{loc:Loc file_services.restart}" Command="{Binding RestartCommand}"
+                                IsVisible="{Binding ShowRunningActions}" />
+                        <Button Content="{loc:Loc file_services.stop}" Command="{Binding StopCommand}"
+                                IsVisible="{Binding ShowRunningActions}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+            <Border Classes="app-panel" Padding="16" IsVisible="{Binding Connection, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="{loc:Loc file_services.addresses}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <SelectableTextBlock x:Name="WindowsAddress" Text="{Binding Connection.WindowsUncPrefix}" TextWrapping="Wrap" />
+                    <SelectableTextBlock x:Name="SmbAddress" Text="{Binding Connection.SmbUriPrefix}" TextWrapping="Wrap" />
+                    <TextBlock Text="{loc:Loc file_services.connection_help}" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

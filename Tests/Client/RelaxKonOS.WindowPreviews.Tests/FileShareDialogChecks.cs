@@ -71,12 +71,60 @@ internal static class FileShareDialogChecks
         finally { host.Close(); settings.Language = original; }
     }
 
+    private static void CheckNavigation(ShellSettings settings, FileServicesViewModel vm)
+    {
+        var original = settings.Language;
+        var workspace = new FileServicesWorkspace(vm, () => new TextBlock());
+        var host = new Window { Width = 900, Height = 520, Content = workspace };
+        var output = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "file-services");
+        Directory.CreateDirectory(output);
+        try
+        {
+            host.Show();
+            var content = workspace.FindControl<ContentControl>("ContentHost")!;
+            var overview = (UserControl)content.Content!;
+            foreach (var language in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                settings.Language = language;
+                vm.RefreshLocalization();
+                host.Width = 320;
+                Dispatcher.UIThread.RunJobs();
+                var menu = workspace.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CompactWorkspaceMenu");
+                Check(vm.PlatformText == "SMB" && !workspace.FindControl<Border>("StatusBar")!.IsVisible,
+                      "Generic SMB support does not imply an unsupported platform or duplicate the runtime.");
+                Check(menu.IsEffectivelyVisible && content.Bounds.Width >= 285 && overview.FindControl<TextBlock>("Runtime")!.Text ==
+                      vm.Labels("file_services.state.Running"), "Narrow overview keeps the localized runtime visible.");
+                Check(overview.FindControl<SelectableTextBlock>("WindowsAddress")!.Text == "test" &&
+                      overview.FindControl<SelectableTextBlock>("SmbAddress")!.Text == "smb://test",
+                      "Connection addresses can be selected independently.");
+                var flyout = (MenuFlyout)menu.Flyout!;
+                flyout.ShowAt(menu);
+                Dispatcher.UIThread.RunJobs();
+                var pages = flyout.Items.OfType<MenuItem>().Where(i => i.IsVisible).ToArray();
+                Check(pages.Length == 3 && Equals(pages[1].Header, vm.Labels("file_services.shares")),
+                      "Navigation updates labels and hides unavailable Samba users.");
+                pages[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Check(ReferenceEquals(overview, content.Content), "Reselecting the overview preserves the active view.");
+                using var image = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(320, 520));
+                image.Render(host);
+                image.Save(Path.Combine(output, language + ".png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                host.Width = 900;
+                Dispatcher.UIThread.RunJobs();
+                Check(!menu.IsVisible && workspace.FindControl<Button>("SharesButton")!.IsEffectivelyVisible &&
+                      content.Bounds.Width >= 600, "Resizing restores the navigation rail.");
+            }
+        }
+        finally { host.Close(); settings.Language = original; vm.RefreshLocalization(); }
+    }
+
     public static void Run(ShellSettings settings)
     {
         CheckConfirmations(settings);
         CheckCapabilityAsync().GetAwaiter().GetResult();
         var vm = new FileServicesViewModel(DispatchProxy.Create<IServerFileServices, ShareDialogClient>(), new FirewallTestPermissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get);
         vm.StartAsync().GetAwaiter().GetResult();
+        CheckNavigation(settings, vm);
         vm.ShareName = "test-share";
         vm.SharePath = "/test/share";
         vm.AddSharePermission("test-user", FileShareAccess.Read);

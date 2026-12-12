@@ -53,7 +53,7 @@ internal static class ReadRecoveryChecks
         Check(!await cancelledVm.SaveShareAsync(false) && cancelledClient.Writes == 0
             && cancelledVm.StatusText == RelaxKonOS.Client.Localization.LocalizedText.Get("file_services.session_changed"),
             "A cancelled old-login confirmation cannot replace the ended-login feedback");
-        Check(scopeVm.Capabilities is null && scopeVm.RuntimeState is null && scopeVm.ConnectionText == "—"
+        Check(scopeVm.Capabilities is null && scopeVm.RuntimeState is null && scopeVm.Connection is null && scopeVm.RuntimeText == "—"
             && scopeVm.VersionText == "—" && !scopeVm.SupportsInstall && !scopeVm.SupportsSambaCredentials,
             "Ended login removes platform, connection and lifecycle facts from the old window");
         current = true;

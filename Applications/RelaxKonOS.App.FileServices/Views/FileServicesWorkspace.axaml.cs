@@ -1,6 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
+using Avalonia.Data;
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.App.FileServices.Views;
@@ -23,12 +23,15 @@ public partial class FileServicesWorkspace : UserControl
         _viewModel = viewModel;
         _createSettings = createSettings;
         DataContext = viewModel;
+        SettingsButton.IsVisible = createSettings is not null;
+        CompactWorkspaceNavigation.Install(this, WorkspaceGrid, new Binding(nameof(FileServicesViewModel.NavigationText)));
         ShowPage("overview", OverviewButton);
         SizeChanged += (_, _) => ApplyResponsiveLayout();
         AttachedToVisualTree += (_, _) =>
         {
             _viewModel.PropertyChanged += ViewModel_PropertyChanged;
             EnsureAvailablePage();
+            UpdateStatusBar();
             ApplyResponsiveLayout();
         };
         DetachedFromVisualTree += (_, _) => _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
@@ -38,18 +41,15 @@ public partial class FileServicesWorkspace : UserControl
     {
         var compact = Bounds.Width < 720;
         RootGrid.Margin = compact ? new Avalonia.Thickness(12) : new Avalonia.Thickness(20);
-        WorkspaceGrid.ColumnDefinitions = new ColumnDefinitions(compact ? "*" : "190,*");
-        WorkspaceGrid.RowDefinitions = new RowDefinitions(compact ? "Auto,*" : "*");
-        WorkspaceGrid.ColumnSpacing = compact ? 0 : 16;
-        WorkspaceGrid.RowSpacing = compact ? 10 : 0;
-        NavigationPanel.Orientation = compact ? Orientation.Horizontal : Orientation.Vertical;
-        Grid.SetColumn(ContentHost, compact ? 0 : 1);
-        Grid.SetRow(ContentHost, compact ? 1 : 0);
     }
+
+    private void UpdateStatusBar() =>
+        StatusBar.IsVisible = _selectedButton != OverviewButton || !_viewModel.ShowingRuntimeStatus || _viewModel.IsBusy;
 
     private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(FileServicesViewModel.SupportsSambaCredentials)) EnsureAvailablePage();
+        UpdateStatusBar();
     }
 
     private void EnsureAvailablePage()
@@ -64,6 +64,7 @@ public partial class FileServicesWorkspace : UserControl
 
     private void ShowPage(string page, Button button)
     {
+        if (_selectedButton == button) return;
         if (page == "users" && !_viewModel.SupportsSambaCredentials) return;
         _selectedButton?.Classes.Remove("nav-selected");
         _selectedButton = button;
@@ -80,5 +81,6 @@ public partial class FileServicesWorkspace : UserControl
             _ => new FileServicesOverviewView()
         };
         ContentHost.Content = pageContent;
+        UpdateStatusBar();
     }
 }
