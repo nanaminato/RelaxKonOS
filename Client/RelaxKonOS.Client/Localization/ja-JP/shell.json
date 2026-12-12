@@ -66,6 +66,7 @@
         "shell.launcher.open_launchpad": "Launchpad を開く",
         "shell.launcher.power": "電源",
         "shell.launcher.no_matching_apps": "一致するアプリはありません",
+    "shell.launcher.clear_search": "検索をクリア",
     "shell.launcher.search_applications": "アプリケーションを検索",
         "shell.launcher.show_applications": "アプリケーションを表示",
         "shell.launcher.show_desktop": "デスクトップを表示",

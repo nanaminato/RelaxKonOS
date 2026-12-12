@@ -32,8 +32,23 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 {
     protected readonly Grid Root = new();
 
-    protected static Grid LauncherResults(ItemsControl items)
+    protected static Grid LauncherResults(ItemsControl items, TextBox search)
     {
+        Button? FirstResult() => items.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+
+        search.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Down || e.KeyModifiers != KeyModifiers.None || FirstResult() is not { } first) return;
+            first.BringIntoView();
+            e.Handled = first.Focus(NavigationMethod.Directional);
+        };
+        items.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.None && FirstResult()?.IsFocused == true)
+                e.Handled = search.Focus(NavigationMethod.Directional);
+        };
+
         var message = new TextBlock
         {
             Text = LocalizedText.Get("shell.launcher.no_matching_apps", "No matching applications"),
@@ -83,8 +98,46 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         return mark;
     }
 
-    protected static void ConfigureLauncherSearch(TextBox search, Control launcher, DesktopShellViewModel vm)
+    protected static Grid LauncherSearch(TextBox search, Control launcher, DesktopShellViewModel vm)
     {
+        search.Bind(TextBox.TextProperty, new Binding(nameof(vm.StartSearchQuery)) { Mode = BindingMode.TwoWay });
+        AutomationProperties.SetName(search, search.PlaceholderText);
+        var clear = new Button
+        {
+            Name = "ClearLauncherSearch",
+            Content = new VectorPath
+            {
+                Data = Geometry.Parse("M2 2 L14 14 M2 14 L14 2"),
+                StrokeThickness = 1.5,
+                Width = 16,
+                Height = 16,
+            },
+            Padding = new Thickness(0),
+            Width = 34,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
+        ThemeResources.Bind((VectorPath)clear.Content, VectorPath.StrokeProperty, "TextPrimaryBrush");
+        var clearLabel = LocalizedText.Get("shell.launcher.clear_search", "Clear search");
+        AutomationProperties.SetName(clear, clearLabel);
+        ToolTip.SetTip(clear, clearLabel);
+        clear.Bind(Visual.IsVisibleProperty, new Binding(nameof(vm.StartSearchQuery)) { Converter = StringConverters.IsNotNullOrEmpty });
+        clear.Click += (_, _) =>
+        {
+            vm.StartSearchQuery = string.Empty;
+            search.Focus();
+        };
+        Grid.SetColumn(clear, 1);
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 6,
+            Margin = search.Margin,
+            MaxWidth = search.MaxWidth,
+            Children = { search, clear },
+        };
+        search.Margin = default;
         launcher.PropertyChanged += (_, change) =>
         {
             if (change.Property != Visual.IsVisibleProperty || !launcher.IsVisible) return;
@@ -101,7 +154,9 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             vm.LaunchCommand.Execute(result.Id);
             e.Handled = true;
         };
+        return row;
     }
+
     private readonly Canvas _windowHost = new() { ClipToBounds = true };
     private readonly Canvas _fullScreenHost = new() { ClipToBounds = true, IsHitTestVisible = false };
     private readonly Panel _overlayHost = new() { IsHitTestVisible = false };

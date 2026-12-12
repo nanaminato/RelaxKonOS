@@ -87,11 +87,10 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             Margin = new Thickness(12, 12, 12, 0),
             PlaceholderText = LocalizedText.Get("shell.launcher.search_applications", "Search applications"),
         };
-        search.Bind(TextBox.TextProperty, new Binding(nameof(vm.StartSearchQuery)) { Mode = BindingMode.TwoWay });
-        ConfigureLauncherSearch(search, overlay, vm);
+        var searchRow = LauncherSearch(search, overlay, vm);
         overlay.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Escape"), Command = vm.CloseStartCommand });
-        Grid.SetColumn(search, 1);
-        layout.Children.Add(search);
+        Grid.SetColumn(searchRow, 1);
+        layout.Children.Add(searchRow);
 
         var appList = new ItemsControl
         {
@@ -99,7 +98,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) => WindowsStartAppButton(vm, app)),
         };
         appList.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        var scroller = LauncherResults(appList);
+        var scroller = LauncherResults(appList, search);
         Grid.SetColumn(scroller, 1);
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);

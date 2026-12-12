@@ -1,6 +1,8 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -152,6 +154,20 @@ internal static class ApplicationReadinessShellChecks
                 var point = empty.TranslatePoint(default, host);
                 Check(point is { } position && position.X >= 0 && position.X + empty.Bounds.Width <= host.ClientSize.Width,
                     kind + " keeps localized empty results inside the narrow window.");
+                var clear = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ClearLauncherSearch");
+                var click = clear.TranslatePoint(new Point(clear.Bounds.Width / 2, clear.Bounds.Height / 2), host)!.Value;
+                host.MouseDown(click, MouseButton.Left);
+                host.MouseUp(click, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                Check(vm.IsStartOpen && search.IsFocused && !clear.IsVisible && vm.StartSearchResults.Count > 0,
+                    kind + " clears search and returns focus without dismissing the launcher.");
+                host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                Check(host.FocusManager?.GetFocusedElement() is Button, kind + " moves from search into results.");
+                host.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
+                host.KeyRelease(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
+                Check(search.IsFocused, kind + " returns from the first result to search.");
+                search.Text = "missing";
                 vm.IsStartOpen = false;
                 Check(string.IsNullOrEmpty(vm.StartSearchQuery), kind + " clears the query on dismissal.");
                 if (kind == "ubuntu")

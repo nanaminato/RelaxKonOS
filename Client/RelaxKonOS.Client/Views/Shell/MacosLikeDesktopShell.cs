@@ -154,10 +154,9 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         ThemeResources.Bind(search, TextBox.CornerRadiusProperty, "OverlayCornerRadius");
-        search.Bind(TextBox.TextProperty, new Binding(nameof(vm.StartSearchQuery)) { Mode = BindingMode.TwoWay });
-        ConfigureLauncherSearch(search, overlay, vm);
+        var searchRow = LauncherSearch(search, overlay, vm);
         search.PointerPressed += (_, eventArgs) => eventArgs.Handled = true;
-        layout.Children.Add(search);
+        layout.Children.Add(searchRow);
         var apps = new ItemsControl
         {
             ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { Orientation = Orientation.Horizontal }),
@@ -165,7 +164,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        var scroller = LauncherResults(apps);
+        var scroller = LauncherResults(apps, search);
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
         overlay.Child = layout;

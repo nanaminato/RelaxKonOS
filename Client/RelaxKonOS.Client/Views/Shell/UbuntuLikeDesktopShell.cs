@@ -85,10 +85,9 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             FontSize = 14,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        search.Bind(TextBox.TextProperty, new Binding(nameof(vm.StartSearchQuery)) { Mode = BindingMode.TwoWay });
-        ConfigureLauncherSearch(search, panel, vm);
+        var searchRow = LauncherSearch(search, panel, vm);
         panel.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Escape"), Command = vm.CloseStartCommand });
-        layout.Children.Add(search);
+        layout.Children.Add(searchRow);
         var apps = new ItemsControl
         {
             ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { Orientation = Orientation.Horizontal }),
@@ -96,7 +95,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        var scroller = LauncherResults(apps);
+        var scroller = LauncherResults(apps, search);
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
         panel.Child = layout;
