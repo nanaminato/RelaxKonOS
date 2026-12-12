@@ -1,5 +1,8 @@
 package app.relaxkonos.mobile.ui.common
 
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -231,6 +234,50 @@ class ApplicationCatalogTest {
         result.performKeyInput { pressKey(Key.Escape) }
         field.assertIsFocused()
         rule.onNodeWithText("Files").assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun backExitsSearchWithoutReopeningKeyboardThenDelegatesToNavigation() {
+        lateinit var mode: InputModeManager
+        lateinit var back: OnBackPressedDispatcher
+        var exits = 0
+        val files = CatalogApplication("files", "Files", "", DesktopIcons.navFiles) { error("Unexpected launch") }
+        var apps by mutableStateOf(listOf(files))
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            BackHandler { exits++ }
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(apps, Modifier.requiredSize(260.dp, 240.dp))
+            }
+        }
+        val input = rule.onNode(hasSetTextAction())
+        // Compose synthetic touches alone do not switch the Android window out of keyboard mode.
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        input.performTouchInput { click() }.performTextInput("missing")
+        rule.runOnIdle { assertEquals(InputMode.Touch, mode.inputMode) }
+        rule.onNodeWithText("Files").assertDoesNotExist()
+        rule.runOnIdle { back.onBackPressed() }
+        input.assertTextContains("").assertIsNotFocused()
+        rule.onNodeWithText("Files").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(0, exits); back.onBackPressed() }
+        rule.runOnIdle { assertEquals(1, exits) }
+
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        input.performTextInput("Fil")
+        input.performImeAction()
+        rule.onNodeWithText("Files").assertIsFocused()
+        rule.runOnIdle { back.onBackPressed() }
+        input.assertTextContains("")
+        rule.onNodeWithText("Files").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(1, exits) }
+
+        input.performTextInput("keep")
+        rule.runOnIdle { apps = emptyList() }
+        input.assertDoesNotExist()
+        rule.runOnIdle { back.onBackPressed() }
+        rule.runOnIdle { assertEquals(2, exits); apps = listOf(files) }
+        input.assertTextContains("keep")
     }
 
     @OptIn(ExperimentalTestApi::class)

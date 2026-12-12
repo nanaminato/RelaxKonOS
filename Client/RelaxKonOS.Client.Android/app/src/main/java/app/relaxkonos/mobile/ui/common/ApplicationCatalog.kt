@@ -1,11 +1,13 @@
 package app.relaxkonos.mobile.ui.common
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -70,6 +72,12 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             icon = DesktopIcons.navManage,
         )
         return
+    }
+    val focus = LocalFocusManager.current
+    BackHandler(enabled = query.isNotEmpty()) {
+        keyboard?.hide()
+        focus.clearFocus()
+        input = TextFieldValue()
     }
     BoxWithConstraints(modifier) {
         val short = maxHeight < 160.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
