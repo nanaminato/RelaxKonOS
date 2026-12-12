@@ -18,7 +18,19 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     private readonly LibVlcPlaybackService _playback;
     private readonly VideoPlayerLocalizer _localizer;
     private PlaybackStatus _playbackStatus = PlaybackStatus.Preparing;
-    private string? _statusDetail;
+    private IExternalServerConnection? _connection;
+    private CancellationToken _closed;
+    public string RetryText => _localizer.Get("command.retry", "Retry");
+    public bool CanRetry => !_disposed && _connection is { IsCurrent: true } && !_closed.IsCancellationRequested
+        && _playbackStatus is PlaybackStatus.PermissionDenied or PlaybackStatus.Unavailable;
+
+    [RelayCommand(CanExecute = nameof(CanRetry))]
+    private Task RetryAsync()
+    {
+        if (!CanRetry || _opening is not null) return Task.CompletedTask;
+        Picker?.ClearPlaybackFeedback();
+        return RequestLeaseAsync(_connection!, _closed);
+    }
     private bool _disposed;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private double _position;
@@ -100,14 +112,22 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         CanSeek = active && _playback.CanSeek;
     }
 
-    public async Task OpenAsync(IExternalServerConnection connection, CancellationToken closed)
+    public Task OpenAsync(IExternalServerConnection connection, CancellationToken closed)
+    {
+        if (_disposed || _connection is not null || closed.IsCancellationRequested) return Task.CompletedTask;
+        _connection = connection;
+        _closed = closed;
+        _observation = connection.ObserveInvalidation(ExpireConnection);
+        return RequestLeaseAsync(connection, closed);
+    }
+
+    private async Task RequestLeaseAsync(IExternalServerConnection connection, CancellationToken closed)
     {
         if (_disposed || closed.IsCancellationRequested) return;
         using var opening = CancellationTokenSource.CreateLinkedTokenSource(closed);
         _opening = opening;
         var cancellationToken = opening.Token;
-        _observation = connection.ObserveInvalidation(ExpireConnection);
-        if (!connection.IsCurrent) ExpireConnection();
+        if (!connection.IsCurrent) { ExpireConnection(); _opening = null; return; }
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -126,7 +146,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             }
             if (result.Status != AppCapabilityResult.Succeeded || result.Lease is null)
             {
-                SetStatus(PlaybackStatus.Unavailable, result.Detail);
+                SetStatus(PlaybackStatus.Unavailable);
                 return;
             }
 
@@ -136,7 +156,8 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception)
         {
-            if (!_disposed && !cancellationToken.IsCancellationRequested) SetStatus(PlaybackStatus.Failed);
+            if (!_disposed && !cancellationToken.IsCancellationRequested)
+                SetStatus(_playbackStatus == PlaybackStatus.CreatingLease ? PlaybackStatus.Unavailable : PlaybackStatus.Failed);
         }
         finally { _opening = null; }
     }
@@ -191,6 +212,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        NotifyRetry();
         _observation?.Dispose();
         _opening?.Cancel();
         _clock.Stop();
@@ -209,15 +231,22 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
 
     private void OnLanguageChanged(object? sender, EventArgs args) => RefreshLocalizedText();
 
-    private void SetStatus(PlaybackStatus status, string? detail = null)
+    private void NotifyRetry()
+    {
+        OnPropertyChanged(nameof(CanRetry));
+        RetryCommand.NotifyCanExecuteChanged();
+    }
+
+    private void SetStatus(PlaybackStatus status)
     {
         _playbackStatus = status;
-        _statusDetail = detail;
+        NotifyRetry();
         RefreshLocalizedText();
     }
 
     private void RefreshLocalizedText()
     {
+        OnPropertyChanged(nameof(RetryText));
         PlayPauseText = _playbackStatus == PlaybackStatus.Playing
             ? _localizer.Get("command.pause", "Pause")
             : _localizer.Get("command.play", "Play");
@@ -231,8 +260,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             PlaybackStatus.CreatingLease => _localizer.Get("status.creating_lease", "Creating a protected playback connection…"),
             PlaybackStatus.PermissionDenied when Picker != null => string.Empty,
             PlaybackStatus.PermissionDenied => _localizer.Get("status.permission_denied", "Permission to read server files is not granted. Grant it in Settings > Applications > Video Player."),
-            PlaybackStatus.Unavailable when string.IsNullOrWhiteSpace(_statusDetail) => _localizer.Get("status.unavailable", "The video is currently unavailable."),
-            PlaybackStatus.Unavailable => _localizer.Format("status.unavailable_detail", "The video is currently unavailable: {0}", _statusDetail),
+            PlaybackStatus.Unavailable => _localizer.Get("status.unavailable", "The video is currently unavailable."),
             PlaybackStatus.Starting => _localizer.Get("status.starting", "Starting VLC playback…"),
             PlaybackStatus.Playing => _localizer.Get("status.playing", "Playing"),
             PlaybackStatus.Paused => _localizer.Get("status.paused", "Paused"),

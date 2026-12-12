@@ -15,7 +15,7 @@
     "status.creating_lease": "保護された再生接続を作成しています…",
     "status.permission_denied": "サーバー ファイルの読み取り権限がありません。[設定] > [アプリケーション] > [ビデオ プレーヤー] で許可してください。",
     "status.unavailable": "現在この動画は利用できません。",
-    "status.unavailable_detail": "現在この動画は利用できません: {0}",
+    "command.retry": "再試行",
     "status.starting": "VLC 再生を開始しています…",
     "status.playing": "再生中",
     "status.paused": "一時停止中",

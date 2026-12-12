@@ -15,7 +15,7 @@
     "status.creating_lease": "正在创建受保护的播放连接…",
     "status.permission_denied": "未授予读取服务器文件的权限。请在“设置 > 应用程序 > 视频播放器”中授予权限。",
     "status.unavailable": "当前无法使用该视频。",
-    "status.unavailable_detail": "当前无法使用该视频：{0}",
+    "command.retry": "重试",
     "status.starting": "正在启动 VLC 播放器…",
     "status.playing": "正在播放",
     "status.paused": "已暂停",

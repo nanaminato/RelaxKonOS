@@ -71,6 +71,13 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
         OnPropertyChanged(nameof(ShowPickerFeedback));
     }
 
+    internal void ClearPlaybackFeedback()
+    {
+        NeedsPermission = false;
+        _failure = Failure.None;
+        RefreshFeedback();
+    }
+
     internal void ReportPermissionDenied()
     {
         if (!Available) return;

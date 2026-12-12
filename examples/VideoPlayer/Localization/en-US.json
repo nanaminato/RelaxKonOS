@@ -15,7 +15,7 @@
     "status.creating_lease": "Creating a protected playback connection…",
     "status.permission_denied": "Permission to read server files is not granted. Grant it in Settings > Applications > Video Player.",
     "status.unavailable": "The video is currently unavailable.",
-    "status.unavailable_detail": "The video is currently unavailable: {0}",
+    "command.retry": "Retry",
     "status.starting": "Starting VLC playback…",
     "status.playing": "Playing",
     "status.paused": "Paused",

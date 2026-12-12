@@ -124,6 +124,17 @@ try
         Dispatcher.UIThread.RunJobs();
         if (selected != null || model.FileName != "old.mp4" || !picker.NeedsPermission)
             throw new Exception("Cancelling the playback picker changed the selection");
+        var retry = view.FindControl<Button>("RetryVideo")!;
+        if (!retry.IsEffectivelyVisible || !retry.IsEffectivelyEnabled || retry.TranslatePoint(default, window)!.Value.X < 0)
+            throw new Exception("Retry is not reachable after permission denial");
+        var pendingRetry = new TaskCompletionSource<ExternalMediaLeaseResult>();
+        denied.Response = pendingRetry.Task;
+        var attempt = model.RetryCommand.ExecuteAsync(null);
+        if (picker.NeedsPermission || model.CanRetry || model.RetryCommand.CanExecute(null) || denied.Requests != 2 ||
+            denied.LastPath != "/videos/old.mp4" || selected != null) throw new Exception("Retry did not isolate the current file");
+        pendingRetry.SetResult(new ExternalMediaLeaseResult(AppCapabilityResult.Unavailable, null, "private diagnostic"));
+        await attempt;
+        if (!model.CanRetry || model.StatusText.Contains("private diagnostic")) throw new Exception("Retry did not recover safely");
         nextFile = new(AppCapabilityResult.Succeeded, "/videos/next.mp4");
         window.UpdateLayout();
         var point = open.TranslatePoint(new Point(open.Bounds.Width / 2, open.Bounds.Height / 2), window)!.Value;
@@ -131,6 +142,9 @@ try
         window.MouseUp(point, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
         if (selected != nextFile.Path) throw new Exception("Open another video did not use the new path");
+        playbackConnection.Expire();
+        await model.RetryCommand.ExecuteAsync(null);
+        if (model.CanRetry || denied.Requests != 2) throw new Exception("Expired connection retried the original file");
         window.Close();
         Console.WriteLine("PASS narrow playback picker, permission recovery, Ctrl+O cancellation and replacement");
     }
@@ -168,7 +182,16 @@ try
                 Dispatcher.UIThread.RunJobs();
             }
             if (model.TogglePlayPauseCommand.CanExecute(null)) throw new Exception("Enabled before opening");
+            if (uri == path) source.Response = Task.FromResult(new ExternalMediaLeaseResult(AppCapabilityResult.PermissionDenied, null));
             await model.OpenAsync(connection, default);
+            if (uri == path)
+            {
+                if (!model.CanRetry || !picker.NeedsPermission) throw new Exception("Missing recovery action");
+                source.Response = null;
+                await model.RetryCommand.ExecuteAsync(null);
+                if (model.CanRetry || picker.ShowPickerFeedback || source.LastPath != path || source.Requests != 2)
+                    throw new Exception("Permission recovery did not reopen the same file");
+            }
             Expect("Playing", "Pause");
             await picker.OpenCommand.ExecuteAsync(null);
             if (source.Releases != 0 || !model.CanControlPlayback || model.StatusText != "Playing" || picker.ShowPickerFeedback)
@@ -309,7 +332,14 @@ sealed class LocalMedia(string path, Task<ExternalMediaLeaseResult>? response = 
     public int Releases { get; private set; }
     public ValueTask DisposeAsync() { Releases++; return ValueTask.CompletedTask; }
     public Task<ExternalMediaLeaseResult> OpenPlaybackAsync(string file, CancellationToken cancellationToken = default)
-        => response ?? Task.FromResult(new ExternalMediaLeaseResult(AppCapabilityResult.Succeeded, this));
+    {
+        Requests++;
+        LastPath = file;
+        return Response ?? Task.FromResult(new ExternalMediaLeaseResult(AppCapabilityResult.Succeeded, this));
+    }
+    public int Requests { get; private set; }
+    public string? LastPath { get; private set; }
+    public Task<ExternalMediaLeaseResult>? Response { get; set; } = response;
 }
 
 sealed class Language : ISystemLanguage

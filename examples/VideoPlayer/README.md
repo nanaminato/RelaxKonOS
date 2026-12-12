@@ -2,6 +2,8 @@
 
 This is a Windows `win-x64` development package that uses `LibVLCSharp.Avalonia` 3.10.1 and the official `VideoLAN.LibVLC.Windows` 3.0.24 runtime. The native runtime makes the resulting `.roapp` large (roughly 100 MB), but allows broad codec support without requiring VLC to be installed separately.
 
+If access is denied, open App permissions, grant server file access and choose Retry. Retry requests a fresh playback lease for the same file without reopening the picker. It is also available when the lease service is unavailable.
+
 Playback is tied to the server connection that opened the video. Switching servers or signing out stops playback, hides the native surface and clears the file name and timeline. Reopen the file on the current connection to play it. A lease that cannot be revoked on its original server expires there without renewal.
 
 Build and package it:

@@ -18,8 +18,11 @@
           <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FileName}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
           <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
         </StackPanel>
-        <Button Grid.Column="1" x:Name="OpenAnotherVideo" Content="{Binding Picker.OpenText}"
+        <WrapPanel Grid.Column="1" VerticalAlignment="Center" ItemSpacing="6">
+          <Button x:Name="RetryVideo" Content="{Binding RetryText}" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
+          <Button x:Name="OpenAnotherVideo" Content="{Binding Picker.OpenText}"
                 Command="{Binding Picker.OpenCommand}" VerticalAlignment="Center" />
+        </WrapPanel>
         <StackPanel Grid.Row="1" Grid.ColumnSpan="2" DataContext="{Binding Picker}" Spacing="4"
                     IsVisible="{Binding ShowPickerFeedback}">
           <TextBlock Text="{Binding HintText}" TextWrapping="Wrap" />
