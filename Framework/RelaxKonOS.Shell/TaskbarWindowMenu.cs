@@ -12,16 +12,20 @@ public sealed class TaskbarWindowMenu : ContextMenu
 {
     private readonly Func<IReadOnlyList<ShellTaskbarWindow>> _windows;
     private readonly Action<WindowId> _activate;
+    private readonly Action<WindowId> _close;
+    private readonly Func<string> _closeLabel;
     private readonly Func<MenuItem> _pin;
 
     protected override Type StyleKeyOverride => typeof(ContextMenu);
 
     public TaskbarWindowMenu(Func<IReadOnlyList<ShellTaskbarWindow>> windows,
-        Action<WindowId> activate, Func<MenuItem> pin)
+        Action<WindowId> activate, Action<WindowId> close, Func<string> closeLabel, Func<MenuItem> pin)
     {
         Placement = PlacementMode.Top;
         _windows = windows;
         _activate = activate;
+        _close = close;
+        _closeLabel = closeLabel;
         _pin = pin;
         Opening += (_, _) => Populate(_windows());
     }
@@ -42,26 +46,42 @@ public sealed class TaskbarWindowMenu : ContextMenu
         var items = new List<Control>();
         if (current.Count > 1)
         {
-            foreach (var window in current)
-            {
-                var label = new TextBlock
-                {
-                    Text = window.Title, MaxWidth = 280, TextTrimming = TextTrimming.CharacterEllipsis,
-                    FontWeight = window.IsActive ? FontWeight.SemiBold : FontWeight.Normal,
-                };
-                var item = new MenuItem { Header = label, Tag = window.Id };
-                AutomationProperties.SetName(item, window.Title);
-                ToolTip.SetTip(item, window.Title);
-                item.Click += (_, _) =>
-                {
-                    Close();
-                    _activate(window.Id);
-                };
-                items.Add(item);
-            }
+            items.AddRange(current.Select(window => WindowItem(window, _activate)));
             items.Add(new Separator());
         }
         items.Add(_pin());
+        if (current.Count > 0)
+        {
+            var close = new MenuItem { Header = _closeLabel() };
+            if (current.Count == 1)
+            {
+                var id = current[0].Id;
+                close.Click += (_, _) => InvokeWindow(id, _close);
+            }
+            else
+                close.ItemsSource = current.Select(window => WindowItem(window, _close)).ToArray();
+            items.Add(close);
+        }
         ItemsSource = items;
+    }
+
+    private MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action)
+    {
+        var label = new TextBlock
+        {
+            Text = window.Title, MaxWidth = 280, TextTrimming = TextTrimming.CharacterEllipsis,
+            FontWeight = window.IsActive ? FontWeight.SemiBold : FontWeight.Normal,
+        };
+        var item = new MenuItem { Header = label, Tag = window.Id };
+        AutomationProperties.SetName(item, window.Title);
+        ToolTip.SetTip(item, window.Title);
+        item.Click += (_, _) => InvokeWindow(window.Id, action);
+        return item;
+    }
+
+    private void InvokeWindow(WindowId id, Action<WindowId> action)
+    {
+        Close();
+        if (_windows().Any(window => window.Id == id)) action(id);
     }
 }

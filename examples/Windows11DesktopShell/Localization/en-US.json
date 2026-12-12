@@ -1,6 +1,7 @@
 {
   "culture": "en-US",
   "strings": {
+    "taskbar.close": "Close window",
     "taskbar.pin": "Pin to taskbar",
     "taskbar.unpin": "Unpin from taskbar",
     "taskbar.start": "Start",

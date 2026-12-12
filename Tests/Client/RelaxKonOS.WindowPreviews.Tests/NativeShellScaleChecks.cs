@@ -64,16 +64,16 @@ internal static class NativeShellScaleChecks
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool PostMessageW(nint hwnd, uint message, nuint keyState, nint coordinates);
 
-    private static async Task ClickAsync(Window host, Control control)
+    private static async Task ClickAsync(TopLevel host, Control control, bool right = false)
     {
         var hwnd = host.TryGetPlatformHandle()!.Handle;
         var center = control.PointToScreen(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2));
         var origin = host.PointToScreen(default);
         var packed = ((center.Y - origin.Y) << 16) | ((center.X - origin.X) & 0xffff);
         // Target the test HWND only, without moving the system cursor.
-        foreach (uint message in new uint[] { 0x0200, 0x0201, 0x0202 })
+        foreach (uint message in right ? new uint[] { 0x0200, 0x0204, 0x0205 } : new uint[] { 0x0200, 0x0201, 0x0202 })
         {
-            if (!PostMessageW(hwnd, message, message == 0x0201 ? 1u : 0u, packed))
+            if (!PostMessageW(hwnd, message, message == 0x0201 ? 1u : message == 0x0204 ? 2u : 0u, packed))
                 throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
             await Task.Delay(60);
         }
@@ -109,10 +109,10 @@ internal static class NativeShellScaleChecks
         }
     }
 
-    private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows, SystemUiCoordinator coordinator)
+    private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows, SystemUiCoordinator coordinator, DesktopShellViewModel vm)
     {
         var draft = new TextBox { Text = "unfinished" };
-        var owner = windows.Create(new WindowCreateOptions(new AppId("test.close"), "Draft",
+        var owner = windows.Create(new WindowCreateOptions(new AppId("test.app0"), "Draft",
             draft, new Rect(20, 20, 520, 320)));
         DraftWindowCloseGuard.Attach(windows, owner, () => false, () => true);
         await Task.Delay(200);
@@ -178,6 +178,26 @@ internal static class NativeShellScaleChecks
                 throw new InvalidOperationException("Task view cancellation did not resume editing.");
         }
 
+        windows.Minimize(owner);
+        vm.TaskbarGroups.Single(g => g.AppId == owner.Info.OwnerAppId).Update([owner]);
+        await Task.Delay(180);
+        var taskbar = host.GetVisualDescendants().OfType<Button>().Single(b =>
+            b.CommandParameter is TaskbarGroupViewModel group && group.AppId == owner.Info.OwnerAppId ||
+            b.CommandParameter is ShellTaskbarEntry entry && entry.Id == owner.Info.OwnerAppId);
+        await ClickAsync(host, taskbar, right: true);
+        await Task.Delay(180);
+        if (taskbar.ContextMenu is not TaskbarWindowMenu { IsOpen: true } menu || menu.Items.Count != 2)
+            throw new InvalidOperationException($"Missing taskbar close command: {taskbar.ContextMenu?.Items.Count}");
+        var closeItem = (MenuItem)menu.Items[1]!;
+        await ClickAsync(TopLevel.GetTopLevel(closeItem)!, closeItem);
+        await Task.Delay(180);
+        if (menu.IsOpen || windows.Windows.Last().View.Content is not ConfirmDialogView taskbarPrompt)
+            throw new InvalidOperationException("Taskbar close did not expose the prompt.");
+        await ClickAsync(host, taskbarPrompt.FindControl<Button>("Cancel")!);
+        await Task.Delay(180);
+        if (!draft.IsFocused || windows.Windows.Single() != owner)
+            throw new InvalidOperationException("Taskbar cancellation did not resume editing.");
+
         foreach (var choice in new[] { "Cancel", "Confirm" })
         {
             await ClickAsync(host, close);
@@ -214,7 +234,7 @@ internal static class NativeShellScaleChecks
             language, DispatchProxy.Create<IAuthSession, UnusedPreviewServices>(), ssh, () => { },
             null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null);
         vm.StartSearchResults.Add(new AppEntryViewModel(new(new("test.native"), "Native", "N"), apps));
-        var groups = Enumerable.Range(0, 18).Select(index => new ShellTaskbarEntry(
+        var groups = Enumerable.Range(0, closeChecks ? 1 : 18).Select(index => new ShellTaskbarEntry(
             new($"test.app{index}"), $"Application {index}", "A", null, true, 0, false, false)).ToArray();
         foreach (var group in groups)
         {
@@ -223,6 +243,16 @@ internal static class NativeShellScaleChecks
             vm.TaskbarGroups.Add(entry);
         }
         var actions = DispatchProxy.Create<IShellActions, DesktopClipboardProxy>();
+        if (closeChecks)
+            ((DesktopClipboardProxy)(object)actions).Handler = (method, args) =>
+            {
+                if (method.Name == nameof(IShellActions.GetTaskbarWindows))
+                    return windows.Windows.Where(w => !w.IsModalDialog && Equals(w.Info.OwnerAppId, args![0]))
+                        .Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive)).ToArray();
+                if (method.Name == nameof(IShellActions.CloseWindow))
+                    windows.Close(windows.Windows.Single(w => Equals(w.Info.Id, args![0])));
+                return null;
+            };
         var overlays = DispatchProxy.Create<IShellOverlayService, DesktopClipboardProxy>();
         var state = new ShellStateStore();
         state.Publish(vm);
@@ -256,8 +286,8 @@ internal static class NativeShellScaleChecks
                 await shell.ActivateAsync(default);
                 if (closeChecks)
                 {
-                    await VerifyCloseAsync(host, windows, coordinator);
-                    Console.WriteLine($"PASS: {shell.Descriptor.Id} Alt+F4 repeat isolation, overview, caption, resume editing and discard.");
+                    await VerifyCloseAsync(host, windows, coordinator, vm);
+                    Console.WriteLine($"PASS: {shell.Descriptor.Id} Alt+F4 repeat isolation, overview, taskbar, caption, resume editing and discard.");
                     await shell.DeactivateAsync(default);
                     windows.Detach();
                     surface.Content = null;

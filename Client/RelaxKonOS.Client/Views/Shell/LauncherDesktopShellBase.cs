@@ -864,6 +864,12 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 if (group.Windows.FirstOrDefault(w => w.Info.Id == id) is { } window)
                     vm.ActivateTaskbarWindowCommand.Execute(window);
             },
+            id =>
+            {
+                if (group.Windows.FirstOrDefault(w => w.Info.Id == id) is { } window)
+                    vm.CloseTaskbarWindowCommand.Execute(window);
+            },
+            () => LocalizedText.Get("shell.overview.close", "Close window"),
             () => new MenuItem
             {
                 Header = LocalizedText.Get(group.IsPinned ? "shell.taskbar.unpin" : "shell.taskbar.pin"),

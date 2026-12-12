@@ -1,6 +1,7 @@
 {
   "culture": "ja-JP",
   "strings": {
+    "taskbar.close": "ウィンドウを閉じる",
     "taskbar.pin": "タスクバーにピン留め",
     "taskbar.unpin": "タスクバーからピン留めを外す",
     "taskbar.start": "スタート",

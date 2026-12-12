@@ -38,7 +38,7 @@ Windows 11 示例的开始菜单按任务栏顺序显示已固定且仍在应用
 
 应用对话框不单独计入窗口数。对话框获得焦点时，所属应用保持激活标记。切到其他应用后，仍有对话框等待处理的后台应用显示中等长度的警示色标记（`ShellTaskbarEntry.NeedsAttention`）。切回应用或关闭最后一个对话框会清除提示。
 
-同一应用有多个窗口时，macOS、Ubuntu、Windows 11 示例及关闭缩略图的 Windows 布局在点击或按 Enter 时显示窗口列表。启用缩略图的内置 Windows 布局保留预览条。右键菜单同时提供窗口列表和固定操作。外置 Shell 通过 `IShellActions.GetTaskbarWindows(appId)` 在打开菜单时读取非模态窗口的 ID、标题与活动状态，选择后调用 `ActivateWindow`。宿主恢复最小化窗口并忽略已经关闭的目标。
+同一应用有多个窗口时，macOS、Ubuntu、Windows 11 示例及关闭缩略图的 Windows 布局在点击或按 Enter 时显示窗口列表。启用缩略图的内置 Windows 布局保留预览条。右键菜单同时提供窗口列表和固定操作。有一个窗口时可直接选择“关闭窗口”，有多个窗口时从该子菜单按标题选择目标。没有运行窗口时隐藏关闭操作。外置 Shell 通过 `IShellActions.GetTaskbarWindows(appId)` 在打开菜单时读取非模态窗口的 ID、标题与活动状态，选择后调用 `ActivateWindow`，关闭时调用 `CloseWindow`，保留应用的未保存确认流程。宿主恢复最小化窗口并忽略已经关闭的目标。
 
 内置 Windows 开启缩略图后，聚焦正在运行的应用并按 ↑ 打开预览条。多窗口分组也可按 Enter 或空格打开。优先聚焦活动窗口，左右方向键和 Home、End 在窗口之间切换，Tab 在预览和关闭按钮间循环。按 Enter 激活选中的缩略图，按 Esc 返回任务栏。键盘浏览期间，鼠标移出预览区域不会触发延时关闭。
 
