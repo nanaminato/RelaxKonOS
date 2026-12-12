@@ -65,11 +65,26 @@ public sealed class HelpCenterView : UserControl
         var left = new DockPanel { Margin = new Thickness(16), LastChildFill = true };
         DockPanel.SetDock(languagePicker, Dock.Top);
         left.Children.Add(languagePicker);
-        var search = new TextBox { Margin = new Thickness(0, 10, 0, 0) };
+        var search = new TextBox();
+        var clear = new Button
+        {
+            Name = "ClearGuideSearch", Content = "×", Width = 32, Padding = default,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Stretch
+        };
+        var searchRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 10, 0, 0) };
+        Grid.SetColumn(clear, 1);
+        searchRow.Children.Add(search);
+        searchRow.Children.Add(clear);
+        void ClearSearch()
+        {
+            search.Focus();
+            search.Clear();
+        }
+        clear.Click += (_, _) => ClearSearch();
         var empty = new TextBlock { Margin = new Thickness(0, 12), TextWrapping = TextWrapping.Wrap };
-        DockPanel.SetDock(search, Dock.Top);
+        DockPanel.SetDock(searchRow, Dock.Top);
         DockPanel.SetDock(empty, Dock.Top);
-        left.Children.Add(search);
+        left.Children.Add(searchRow);
         left.Children.Add(empty);
         left.Children.Add(_tree);
 
@@ -110,12 +125,15 @@ public sealed class HelpCenterView : UserControl
             var labels = viewModel.Labels;
             search.PlaceholderText = labels.Search;
             AutomationProperties.SetName(search, labels.Search);
+            AutomationProperties.SetName(clear, labels.ClearSearch);
+            ToolTip.SetTip(clear, labels.ClearSearch);
             AutomationProperties.SetName(languagePicker, labels.Language);
             empty.Text = labels.NoMatches;
             ShowContents(browsing);
         }
         void Filter()
         {
+            clear.IsVisible = !string.IsNullOrEmpty(search.Text);
             var nodes = viewModel.Search(search.Text);
             _tree.ItemsSource = nodes;
             _tree.SelectedItem = FindDocument(nodes, viewModel.CurrentDocument);
@@ -146,8 +164,7 @@ public sealed class HelpCenterView : UserControl
             else if (e.Key == Key.Escape && (search.IsFocused || _tree.IsKeyboardFocusWithin)
                      && !string.IsNullOrEmpty(search.Text))
             {
-                search.Focus();
-                search.Clear();
+                ClearSearch();
             }
             else if (e.Key == Key.Escape && compact && browsing)
             {
@@ -186,6 +203,8 @@ public sealed class HelpCenterView : UserControl
         Translate();
         Filter();
 
+        var readingPositions = new Dictionary<HelpDocument, Vector>();
+        var displayed = viewModel.CurrentDocument;
         viewModel.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(HelpCenterViewModel.SelectedLanguage))
@@ -209,8 +228,14 @@ public sealed class HelpCenterView : UserControl
                     Filter();
                 }
                 else _tree.SelectedItem = current;
-                _document.SetDocument(viewModel.CurrentDocument);
-                reader.ScrollToHome();
+                if (displayed != viewModel.CurrentDocument)
+                {
+                    if (displayed is not null) readingPositions[displayed] = reader.Offset;
+                    displayed = viewModel.CurrentDocument;
+                    _document.SetDocument(displayed);
+                    reader.UpdateLayout();
+                    reader.Offset = displayed is null ? default : readingPositions.GetValueOrDefault(displayed);
+                }
             }
             if (change.PropertyName == nameof(HelpCenterViewModel.Status))
                 UpdateStatus();

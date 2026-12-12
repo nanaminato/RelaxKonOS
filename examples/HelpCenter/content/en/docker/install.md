@@ -1,6 +1,6 @@
 # Install Docker
 
-This guide installs Docker on a Windows or Linux host running RelaxKonOS RelaxKonOS.Server. Prefer Docker's official installer or package repository, and follow your organization's image-registry and proxy policies.
+Install Docker on the Windows or Linux host running RelaxKonOS.Server. Prefer Docker's official installer or package repository, and follow your organization's image-registry and proxy policies.
 
 ## Before you begin
 

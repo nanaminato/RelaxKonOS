@@ -23,6 +23,11 @@ internal static class HelpCenterChecks
             var search = view.GetVisualDescendants().OfType<TextBox>().Single(box => box.PlaceholderText == model.Labels.Search);
             var reader = view.GetVisualDescendants().OfType<MarkdownDocumentView>().Single();
             Check(reader.IsEffectivelyVisible && !tree.IsEffectivelyVisible, "compact reader");
+            var scroll = reader.GetVisualAncestors().OfType<ScrollViewer>().First();
+            scroll.Offset = new Vector(0, 140);
+            Dispatcher.UIThread.RunJobs();
+            var saved = scroll.Offset;
+            Check(saved.Y > 0, "the initial guide scrolls");
             host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
             Dispatcher.UIThread.RunJobs();
             Check(search.IsFocused && tree.IsEffectivelyVisible, "Ctrl+F opens contents");
@@ -41,6 +46,19 @@ internal static class HelpCenterChecks
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Dispatcher.UIThread.RunJobs();
             Check(search.Text == " UNINSTALL ", "reading does not clear a hidden filter");
+            Check(scroll.Offset.Y == 0, "new guide starts at the top");
+            scroll.Offset = new Vector(0, 80);
+            Dispatcher.UIThread.RunJobs();
+            var secondPosition = scroll.Offset;
+            Check(secondPosition.Y > 0, "second guide scrolls independently");
+            model.Navigate(new Uri("help://guide/docker/install"));
+            Dispatcher.UIThread.RunJobs();
+            Check(scroll.Offset == saved, "opening another guide preserves the first reading position");
+            model.Navigate(new Uri("help://guide/docker/uninstall"));
+            Dispatcher.UIThread.RunJobs();
+            Check(scroll.Offset == secondPosition, "returning restores the second guide's reading position");
+            search.Text = " UNINSTALL ";
+            Dispatcher.UIThread.RunJobs();
             host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
             Dispatcher.UIThread.RunJobs();
             host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
@@ -49,6 +67,15 @@ internal static class HelpCenterChecks
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Dispatcher.UIThread.RunJobs();
             Check(search.IsFocused && string.IsNullOrEmpty(search.Text), "clearing results restores typing focus");
+            search.Text = "missing";
+            Dispatcher.UIThread.RunJobs();
+            var clear = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ClearGuideSearch");
+            var clearPoint = clear.TranslatePoint(new Point(12, 12), host)!.Value;
+            host.MouseDown(clearPoint, MouseButton.Left);
+            host.MouseUp(clearPoint, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Check(!clear.IsVisible && search.IsFocused && string.IsNullOrEmpty(search.Text) && tree.ItemCount > 0,
+                "clear restores the directory and typing focus");
             search.Text = "docker";
             Dispatcher.UIThread.RunJobs();
             for (var step = 0; step < 2; step++)
@@ -63,7 +90,10 @@ internal static class HelpCenterChecks
             Check(reader.IsEffectivelyVisible && model.CurrentDocument == ((HelpTreeNode)tree.Items[1]!).Document,
                 "Enter reads the chosen result");
             model.Navigate(new Uri("help://guide/docker/uninstall"));
+            Check(scroll.Offset == secondPosition, "reopening the same guide retains its position");
             model.SelectLanguage("zh-CN");
+            Dispatcher.UIThread.RunJobs();
+            Check(scroll.Offset.Y == 0, "a translation starts at its own reading position");
             Check(model.CurrentDocument?.Title == "卸载 Docker" && model.Labels.Title == "帮助中心", "translated route");
             host.Width = 920;
             Dispatcher.UIThread.RunJobs();

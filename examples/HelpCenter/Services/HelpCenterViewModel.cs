@@ -24,9 +24,9 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
     public string Status => _status;
     public HelpLabels Labels => _content.Code switch
     {
-        "zh-CN" => new("帮助中心", "目录", "返回正文", "搜索指南", "没有匹配的指南", "指南语言", "找不到此指南"),
-        "ja-JP" => new("ヘルプセンター", "目次", "本文に戻る", "ガイドを検索", "該当するガイドはありません", "ガイドの言語", "ガイドが見つかりません"),
-        _ => new("Help Center", "Contents", "Back to guide", "Search guides", "No matching guides", "Guide language", "Guide not found"),
+        "zh-CN" => new("帮助中心", "目录", "返回正文", "搜索指南", "清除搜索", "没有匹配的指南", "指南语言", "找不到此指南"),
+        "ja-JP" => new("ヘルプセンター", "目次", "本文に戻る", "ガイドを検索", "検索をクリア", "該当するガイドはありません", "ガイドの言語", "ガイドが見つかりません"),
+        _ => new("Help Center", "Contents", "Back to guide", "Search guides", "Clear search", "No matching guides", "Guide language", "Guide not found"),
     };
 
     public IReadOnlyList<HelpTreeNode> Search(string? query)
@@ -95,5 +95,5 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
 }
 
 
-public sealed record HelpLabels(string Title, string Contents, string Read, string Search, string NoMatches,
+public sealed record HelpLabels(string Title, string Contents, string Read, string Search, string ClearSearch, string NoMatches,
     string Language, string Unavailable);
