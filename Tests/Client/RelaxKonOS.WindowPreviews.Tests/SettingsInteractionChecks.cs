@@ -716,6 +716,46 @@ internal static class SettingsInteractionChecks
         finally { window.Close(); settings.WallpaperIndex = original; }
     }
 
+    private static void CheckHttpsDialog(LocalizationService labels, string culture)
+    {
+        var vm = new ServerHttpsViewModel(null!, new FirewallTestPermissions(), key => labels.Get(key, key));
+        var now = DateTimeOffset.UtcNow;
+        var domain = "server.example.test";
+        vm.Certificates.Add(new(Guid.NewGuid(), domain, [domain, "second.example.test"], "test", "1", "1",
+            now.AddDays(-1), now.AddDays(10), RelaxKonOS.Protocol.Certificates.CertificateStatus.Active,
+            RelaxKonOS.Protocol.Certificates.CertificateChallengeType.Dns01,
+            RelaxKonOS.Protocol.Certificates.CertificateKeyAlgorithm.EcdsaP256, null, null, null, null, now, now,
+            FingerprintSha256: string.Join(':', Enumerable.Repeat("AB", 32))));
+        var view = new ServerHttpsDialogView { DataContext = vm, Language = labels };
+        var window = new Window { Content = view, Width = 320, Height = 410 };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var picker = view.GetVisualDescendants().OfType<ComboBox>().Single();
+            picker.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            var confirm = view.GetVisualDescendants().OfType<CheckBox>().Single();
+            var deploy = view.GetVisualDescendants().OfType<Button>().Single(b => b.Command == vm.DeployCommand);
+            Check(!view.GetVisualDescendants().OfType<TextBlock>().Any(block =>
+                block.Text?.Contains("settings.server_https.", StringComparison.Ordinal) == true ||
+                block.Text?.Contains("[missing:", StringComparison.Ordinal) == true), $"Missing HTTPS labels in {culture}.");
+            Check(confirm.IsEffectivelyEnabled && !deploy.IsEffectivelyEnabled, "Deployment did not wait for review.");
+            confirm.BringIntoView();
+            confirm.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            var point = deploy.TranslatePoint(default, window)!.Value;
+            Check(deploy.IsEffectivelyEnabled && point.X >= 0 && point.Y >= 0
+                && point.X + deploy.Bounds.Width <= 321 && point.Y + deploy.Bounds.Height <= 411, "HTTPS action clipped.");
+            using var image = new RenderTargetBitmap(new PixelSize(320, 410));
+            image.Render(view);
+            image.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"https-{culture}.png"), PngBitmapEncoderOptions.Default);
+            picker.SelectedIndex = -1;
+            Check(!vm.Confirmed && !vm.CanConfirm, "Picker retained a stale confirmation.");
+        }
+        finally { window.Close(); }
+    }
+
     private static void CheckPerformanceOptions(LocalizationService labels, string culture)
     {
         var saved = new WindowEffects(true, true, true);
@@ -904,6 +944,7 @@ internal static class SettingsInteractionChecks
             CheckAccessibility(settings, culture);
             CheckDaily(settings, culture);
             CheckWallpaper(settings, localization, culture);
+            CheckHttpsDialog(localization, culture);
             CheckPerformanceOptions(localization, culture);
             CheckColors(settings, localization, culture);
             CheckDeveloper(settings, localization, culture);

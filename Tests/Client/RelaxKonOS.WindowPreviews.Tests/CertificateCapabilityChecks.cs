@@ -120,7 +120,26 @@ internal static class CertificateCapabilityChecks
         https.SelectedCertificate = new(certificateId, "server.example.test", ["server.example.test"], "CN=server.example.test",
             "123", "123", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1), CertificateStatus.Active,
             CertificateChallengeType.Dns01, CertificateKeyAlgorithm.EcdsaP256, null, null, null, null,
-            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, FingerprintSha256: new string('A', 64));
+        var valid = https.SelectedCertificate;
+        calls.Items = [valid];
+        https.Confirmed = true;
+        calls.Offline = true;
+        await https.RefreshCommand.ExecuteAsync(null);
+        if (https.SelectedCertificate != valid || !https.RefreshFailed || https.Confirmed || https.CanConfirm)
+            throw new InvalidOperationException("Failed refresh must preserve details and prevent stale deployment.");
+        calls.Offline = false;
+        await https.RefreshCommand.ExecuteAsync(null);
+        if (!https.CanConfirm || https.SelectedCertificate != valid || https.Confirmed)
+            throw new InvalidOperationException("Fresh details require a new confirmation.");
+        if (https.DeployCommand.CanExecute(null)) throw new InvalidOperationException("HTTPS change skipped confirmation.");
+        https.Confirmed = true;
+        https.SelectedCertificate = valid with { Status = CertificateStatus.Revoked };
+        if (https.Confirmed || https.CanConfirm) throw new InvalidOperationException("Invalid certificate retained approval.");
+        https.SelectedCertificate = valid with { NotAfter = DateTimeOffset.UtcNow.AddDays(-1) };
+        if (https.CanConfirm) throw new InvalidOperationException("Expired certificate allowed deployment.");
+        https.SelectedCertificate = valid;
+        https.Confirmed = true;
         permissions.Granted.Remove(AppPermissions.ServerCertificatesManage);
         if (https.DeployCommand.CanExecute(null))
             throw new InvalidOperationException("Settings must require certificate management permission before replacing HTTPS.");
@@ -189,6 +208,8 @@ public class CertificateCapabilityClient : DispatchProxy
     public Action? BeforeResponse { get; set; }
     public CertificateOperationDto? Deployment { get; set; }
     public Guid? DeployedCertificate { get; private set; }
+    public bool Offline;
+    public IReadOnlyList<CertificateDto> Items = [];
 
     protected override object Invoke(MethodInfo? method, object?[]? args)
     {
@@ -201,7 +222,9 @@ public class CertificateCapabilityClient : DispatchProxy
         }
         return method?.Name switch
         {
-            nameof(IServerCertificates.ListAsync) => Task.FromResult<IReadOnlyList<CertificateDto>>([]),
+            nameof(IServerCertificates.ListAsync) => Offline
+                ? Task.FromException<IReadOnlyList<CertificateDto>>(new HttpRequestException())
+                : Task.FromResult(Items),
             nameof(IServerCertificates.RenewAsync) => Task.FromResult<CertificateOperationDto>(null!),
             _ => throw new NotSupportedException(method?.Name),
         };

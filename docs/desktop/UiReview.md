@@ -708,7 +708,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-118 [TimeLanguagePageView](../../Applications/RelaxKonOS.App.Settings/Views/TimeLanguagePageView.axaml) | 工作区时间格式、语言区域和远程时区 | 窄窗口、键盘操作、状态反馈 | 中英日搜索、格式重置、语言连续切换，模拟时区草稿刷新保护、放弃和提交。Release 包窗口复测通过，未修改真实主机。 |
 | UI-119 [WorkspaceEnvironmentEditorView](../../Applications/RelaxKonOS.App.Settings/Views/WorkspaceEnvironmentEditorView.axaml) | 工作区变量编辑、删除、草稿保护与提交 | 窄窗口、键盘操作、状态反馈 | 三语 360×480 验证布局，模拟空值、删除、冲突保留、未知结果禁止重试。已安装 Release 包验证窗口关闭拦截和确认放弃，Esc 复用取消回调。 |
 | UI-120 [PerformanceOptionsDialogView](../../Applications/RelaxKonOS.App.Settings/Views/PerformanceOptionsDialogView.axaml) | 预设、单项效果、应用与取消 | 窄窗口、键盘操作、状态反馈 | 中英日 320×340 验证直接勾选、恢复自定义组合、应用后取消及无改动确定。安装包验证关闭重开不写入草稿。 |
-| UI-121 [ServerHttpsDialogView](../../Client/RelaxKonOS.Client/Apps/Settings/Views/ServerHttpsDialogView.axaml) | TextBox；入口：RefreshCommand、DeployCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-121 [ServerHttpsDialogView](../../Applications/RelaxKonOS.App.Settings/Views/ServerHttpsDialogView.axaml) | 证书选择、刷新、核对与部署 | 窄窗口、键盘操作、状态反馈 | 中英日 320×410 验证指纹与操作区，模拟刷新失败保留选择、过期和吊销阻断、变更选择后重新确认及权限校验。Release 包验证打开和关闭，未替换真实服务器证书。 |
 | UI-122 设置顶栏（[SettingsHeaderView](../../Client/RelaxKonOS.Client/Apps/Settings/Views/SettingsHeaderView.axaml) / [SettingsSearchBarView](../../Client/RelaxKonOS.Client/Apps/Settings/Views/SettingsSearchBarView.axaml)） | TextBox；入口：BackCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换；三套窗口 chrome recipe 下的槽位排布 | 结构初查完成，待流程深审与运行验收 |
 | UI-123 [SettingsView](../../Client/RelaxKonOS.Client/Apps/Settings/Views/SettingsView.axaml) | ScrollViewer；ContentControl；入口：OnQuickLinkClick、OpenPageCommand | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
 

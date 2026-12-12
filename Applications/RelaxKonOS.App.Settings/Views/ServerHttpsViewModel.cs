@@ -15,15 +15,35 @@ public sealed partial class ServerHttpsViewModel(IServerCertificates client, IAp
     public ObservableCollection<CertificateDto> Certificates { get; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SelectedCertificateDomains))]
+    [NotifyPropertyChangedFor(nameof(SelectedCertificateDomains), nameof(HasSelection), nameof(CanConfirm), nameof(SelectionProblem))]
     [NotifyCanExecuteChangedFor(nameof(DeployCommand))]
     private CertificateDto? _selectedCertificate;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(DeployCommand))]
+    [NotifyPropertyChangedFor(nameof(CanConfirm), nameof(SelectionProblem))]
     private bool _isOperationRunning;
 
-    [ObservableProperty] private string _operationLog = "";
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DeployCommand))]
+    private bool _confirmed;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanConfirm), nameof(SelectionProblem))]
+    [NotifyCanExecuteChangedFor(nameof(DeployCommand))]
+    private bool _refreshFailed;
+
+    partial void OnSelectedCertificateChanged(CertificateDto? value) => Confirmed = false;
+    public bool HasSelection => SelectedCertificate is not null;
+    public bool HasLog => OperationLog.Length > 0;
+    public string SelectionProblem => !HasSelection || RefreshFailed || IsOperationRunning ? ""
+        : !permissions.IsGranted(AppPermissions.ServerCertificatesManage) ? label("certificates.permission.manage_required")
+        : !Usable ? label("settings.server_https.unavailable") : "";
+    private bool Usable => SelectedCertificate is { Status: CertificateStatus.Active or CertificateStatus.Issued } item
+        && item.NotBefore <= DateTimeOffset.UtcNow && item.NotAfter > DateTimeOffset.UtcNow
+        && !string.IsNullOrWhiteSpace(item.FingerprintSha256);
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasLog))] private string _operationLog = "";
     [ObservableProperty] private string _statusText = "";
 
     public string SelectedCertificateDomains => SelectedCertificate is { } certificate
@@ -31,8 +51,9 @@ public sealed partial class ServerHttpsViewModel(IServerCertificates client, IAp
         : "";
 
     private bool CanRead => permissions.IsGranted(AppPermissions.ServerCertificatesRead);
-    private bool CanRefresh => CanRead && !IsOperationRunning;
-    private bool CanDeploy => CanRefresh && SelectedCertificate is not null
+    private bool CanRefresh => CanRead && !IsOperationRunning && !lifetime.IsCancellationRequested;
+    private bool CanDeploy => Confirmed && CanConfirm;
+    public bool CanConfirm => CanRefresh && !RefreshFailed && Usable
         && permissions.IsGranted(AppPermissions.ServerCertificatesManage);
 
     public async Task StartAsync()
@@ -46,6 +67,7 @@ public sealed partial class ServerHttpsViewModel(IServerCertificates client, IAp
     {
         if (!CanRefresh) return;
         IsOperationRunning = true;
+        Confirmed = false;
         try { await LoadCertificatesAsync(SelectedCertificate?.Id); }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         finally { IsOperationRunning = false; }
@@ -56,15 +78,16 @@ public sealed partial class ServerHttpsViewModel(IServerCertificates client, IAp
         try
         {
             var certificates = await client.ListAsync(lifetime) ?? [];
+            lifetime.ThrowIfCancellationRequested();
+            RefreshFailed = false;
             Certificates.Clear();
             foreach (var certificate in certificates) Certificates.Add(certificate);
             SelectedCertificate = Certificates.FirstOrDefault(certificate => certificate.Id == selection);
-            StatusText = Format("certificates.status.ready", Certificates.Count);
+            StatusText = Certificates.Count == 0 ? label("settings.server_https.empty") : "";
         }
         catch (Exception) when (!lifetime.IsCancellationRequested)
         {
-            Certificates.Clear();
-            SelectedCertificate = null;
+            RefreshFailed = true;
             StatusText = Format("certificates.status.failed", label("certificates.error.request_failed"));
         }
     }
@@ -74,6 +97,7 @@ public sealed partial class ServerHttpsViewModel(IServerCertificates client, IAp
     {
         if (!CanDeploy || SelectedCertificate is not { } certificate) return;
         IsOperationRunning = true;
+        Confirmed = false;
         OperationLog = "";
         var operationLabel = label("certificates.operation.deploy");
         Guid? operationId = null;
@@ -119,6 +143,7 @@ public sealed partial class ServerHttpsViewModel(IServerCertificates client, IAp
                 case CertificateOperationState.Succeeded:
                     await LoadCertificatesAsync(operation.CertificateId ?? certificate.Id);
                     Report(Format("certificates.operation.succeeded", operationLabel));
+                    if (RefreshFailed) Report(label("settings.server_https.refresh_failed"));
                     break;
                 case CertificateOperationState.Cancelled:
                     Report(label("certificates.operation.cancelled"));
@@ -161,7 +186,13 @@ public sealed partial class ServerHttpsViewModel(IServerCertificates client, IAp
         }
     }
 
-    internal void RefreshLabels() => OnPropertyChanged(nameof(Labels));
+    internal void RefreshLabels()
+    {
+        OnPropertyChanged(nameof(Labels));
+        OnPropertyChanged(nameof(SelectionProblem));
+        if (Certificates.Count == 0 && CanRead && !RefreshFailed && !HasLog && !IsOperationRunning)
+            StatusText = label("settings.server_https.empty");
+    }
 
     private string Format(string key, params object?[] arguments) =>
         string.Format(CultureInfo.CurrentCulture, label(key), arguments);
