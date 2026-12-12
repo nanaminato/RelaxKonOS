@@ -2,11 +2,10 @@
   <UserControl.Styles>
     <StyleInclude Source="avares://RelaxKonOS.App.ProxyManager/ProxyStyles.axaml" />
   </UserControl.Styles>
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+  <ScrollViewer x:Name="FormScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <StackPanel Spacing="14">
       <StackPanel Spacing="4">
         <TextBlock Text="{loc:Loc proxy.settings}" Classes="page-title" />
-        <TextBlock Text="{loc:Loc proxy.network_settings_hint}" Classes="page-hint" />
       </StackPanel>
 
       <!-- Runtime facts first: every other panel on this page depends on the runtime being there. -->
@@ -18,10 +17,10 @@
             </Border>
             <TextBlock Grid.Column="1" Text="{loc:Loc proxy.runtime_settings}" Classes="section-title" VerticalAlignment="Center" />
           </Grid>
-          <Border Classes="row first"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.runtime_state}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding RuntimeState}" Classes="fact-value" /></Grid></Border>
-          <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.health}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding HealthState}" Classes="fact-value" /></Grid></Border>
-          <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.runtime_core_version}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding RuntimeInstalledVersion}" Classes="fact-value" /></Grid></Border>
-          <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.runtime_mode}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding RuntimeServiceMode}" Classes="fact-value" /></Grid></Border>
+          <Border Classes="row first"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.runtime_state}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding RuntimeState}" Classes="fact-value" /></Grid></Border>
+          <Border Classes="row"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.health}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding HealthState}" Classes="fact-value" /></Grid></Border>
+          <Border Classes="row"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.runtime_core_version}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding RuntimeInstalledVersion}" Classes="fact-value" /></Grid></Border>
+          <Border Classes="row"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.runtime_mode}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding RuntimeServiceMode}" Classes="fact-value" /></Grid></Border>
         </StackPanel>
       </Border>
 
@@ -36,7 +35,7 @@
             <TextBlock Grid.Column="1" Text="{loc:Loc proxy.geodata}" Classes="section-title" VerticalAlignment="Center" />
           </Grid>
           <TextBlock Text="{loc:Loc proxy.geodata.hint}" Classes="section-hint" />
-          <Border Classes="row first"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.geodata.state}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding ResourceState}" Classes="fact-value" /></Grid></Border>
+          <Border Classes="row first"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.geodata.state}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding ResourceState}" Classes="fact-value" /></Grid></Border>
           <TextBlock Text="{Binding ResourceDetails}" Classes="section-hint mono" />
           <Button Classes="ghost-action" Content="{loc:Loc proxy.geodata.prepare}" Command="{Binding PrepareResourcesCommand}" HorizontalAlignment="Left" />
         </StackPanel>
@@ -82,20 +81,20 @@
       </Border>
 
       <Border Classes="panel">
-        <StackPanel Spacing="0">
+        <StackPanel Spacing="0" IsEnabled="{Binding CanEditSettings}">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,0,0,8">
             <Border Classes="icon-chip">
               <Path Classes="glyph" Stroke="{DynamicResource AccentBrush}" Data="M4 7 H20 M4 12 H20 M4 17 H13 M17 14 V20 M14 17 H20" />
             </Border>
             <TextBlock Grid.Column="1" Text="{loc:Loc proxy.clash_settings}" Classes="section-title" VerticalAlignment="Center" />
           </Grid>
-          <Border Classes="row first"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.proxy_host}" Classes="field-label" /><ComboBox Grid.Column="1" Width="180" ItemsSource="{Binding SystemProxyHostOptions}" SelectedItem="{Binding SystemProxyHost, Mode=TwoWay}" /></Grid></Border>
+          <Border Classes="row first"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.proxy_host}" Classes="field-label" /><ComboBox Grid.Column="1" Width="180" ItemsSource="{Binding SystemProxyHostOptions}" SelectedItem="{Binding SystemProxyHost, Mode=TwoWay}" /></Grid></Border>
           <Border Classes="row"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.allow_lan}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding AllowLan, Mode=TwoWay}" /></Grid></Border>
           <Border Classes="row"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.dns_override}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding DnsEnabled, Mode=TwoWay}" /></Grid></Border>
           <Border Classes="row"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.ipv6}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding Ipv6Enabled, Mode=TwoWay}" /></Grid></Border>
           <Border Classes="row"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.unified_delay}" Classes="field-label" /><ToggleSwitch Grid.Column="1" IsChecked="{Binding UnifiedDelay, Mode=TwoWay}" /></Grid></Border>
-          <Border Classes="row"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.log_level}" Classes="field-label" /><ComboBox Grid.Column="1" Width="180" ItemsSource="{Binding LogLevels}" SelectedItem="{Binding LogLevel, Mode=TwoWay}" /></Grid></Border>
-          <Border Classes="row"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.port}" Classes="field-label" /><NumericUpDown Grid.Column="1" Width="180" Minimum="1" Maximum="65535" Value="{Binding MixedPort, Mode=TwoWay}" /></Grid></Border>
+          <Border Classes="row"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.log_level}" Classes="field-label" /><ComboBox Grid.Column="1" Width="180" ItemsSource="{Binding LogLevels}" SelectedItem="{Binding LogLevel, Mode=TwoWay}" /></Grid></Border>
+          <Border Classes="row"><Grid Classes="adaptive-field" ColumnDefinitions="*,Auto" ColumnSpacing="16"><TextBlock Text="{loc:Loc proxy.port}" Classes="field-label" /><NumericUpDown Grid.Column="1" HorizontalAlignment="Left" Width="180" Minimum="1" Maximum="65535" Value="{Binding MixedPort, Mode=TwoWay}" /></Grid></Border>
           <Border Classes="row">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
               <StackPanel Spacing="2">
@@ -106,10 +105,7 @@
             </Grid>
           </Border>
           <Border Classes="rule" Margin="0,14,0,12" />
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-            <TextBlock Text="{loc:Loc proxy.safety_hint}" Classes="section-hint" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="primary" Content="{loc:Loc common.save}" Command="{Binding SaveSettingsCommand}" VerticalAlignment="Center" />
-          </Grid>
+          <Button Classes="primary" HorizontalAlignment="Right" Content="{loc:Loc common.save}" Command="{Binding SaveSettingsCommand}" />
         </StackPanel>
       </Border>
     </StackPanel>

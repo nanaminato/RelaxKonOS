@@ -17,7 +17,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     private readonly Func<string, string, string> _localize;
     private int _refreshingTraffic;
     private bool _updatingOverviewProxySelection;
-    private int? _persistedMixedPort;
+    private ProxySettingsDto? _persistedSettings;
     [ObservableProperty] private bool _hasManagePermission;
     [ObservableProperty] private bool _hasTunManagePermission;
 
@@ -104,12 +104,43 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         NotifyCommands();
     }
 
-    /// <summary>Dialog forms edit an in-memory record. Keep a cheap immutable snapshot so Cancel really means cancel.</summary>
-    public ProxySettingsDto? CapturePendingSettings() => Settings;
+    public bool CanEditSettings => CanManage && _persistedSettings is not null;
+    private bool CanSaveSettings => CanEditSettings && Settings != _persistedSettings;
 
-    public void RestorePendingSettings(ProxySettingsDto? settings)
+    // The network dialog and the settings page edit separate parts of one server record.
+    private ProxySettingsDto? NetworkDraft => _persistedSettings is { } saved && Settings is { } current
+        ? IsTunSettingsSelected ? saved with { Tun = current.Tun }
+            : saved with { SystemProxyEnabled = current.SystemProxyEnabled, SystemProxy = current.SystemProxy }
+        : null;
+
+    internal bool HasNetworkChanges => NetworkDraft != _persistedSettings;
+
+    internal void DiscardNetworkChanges()
     {
-        if (!_lifetime.IsCancellationRequested) Settings = settings;
+        if (_persistedSettings is not { } saved || Settings is not { } current) return;
+        Settings = IsTunSettingsSelected ? current with { Tun = saved.Tun }
+            : current with { SystemProxyEnabled = saved.SystemProxyEnabled, SystemProxy = saved.SystemProxy };
+    }
+
+    private void RefreshSettings(ProxySettingsDto fresh)
+    {
+        var baseline = _persistedSettings;
+        fresh = fresh with { Tun = fresh.Tun ?? ProxyTunSettingsDto.Default, SystemProxy = fresh.SystemProxy ?? ProxySystemProxyOptionsDto.Default };
+        _persistedSettings = fresh;
+        Settings = baseline is null || Settings is not { } draft ? fresh : fresh with
+        {
+            SystemProxyEnabled = draft.SystemProxyEnabled != baseline.SystemProxyEnabled ? draft.SystemProxyEnabled : fresh.SystemProxyEnabled,
+            AllowLan = draft.AllowLan != baseline.AllowLan ? draft.AllowLan : fresh.AllowLan,
+            DnsEnabled = draft.DnsEnabled != baseline.DnsEnabled ? draft.DnsEnabled : fresh.DnsEnabled,
+            Ipv6Enabled = draft.Ipv6Enabled != baseline.Ipv6Enabled ? draft.Ipv6Enabled : fresh.Ipv6Enabled,
+            UnifiedDelay = draft.UnifiedDelay != baseline.UnifiedDelay ? draft.UnifiedDelay : fresh.UnifiedDelay,
+            LogLevel = draft.LogLevel != baseline.LogLevel ? draft.LogLevel : fresh.LogLevel,
+            MixedPort = draft.MixedPort != baseline.MixedPort ? draft.MixedPort : fresh.MixedPort,
+            AllowInsecureSubscriptionSources = draft.AllowInsecureSubscriptionSources != baseline.AllowInsecureSubscriptionSources ? draft.AllowInsecureSubscriptionSources : fresh.AllowInsecureSubscriptionSources,
+            SystemProxyHost = draft.SystemProxyHost != baseline.SystemProxyHost ? draft.SystemProxyHost : fresh.SystemProxyHost,
+            Tun = draft.Tun != baseline.Tun ? draft.Tun : fresh.Tun,
+            SystemProxy = draft.SystemProxy != baseline.SystemProxy ? draft.SystemProxy : fresh.SystemProxy,
+        };
     }
 
     public int RunningConnectionCount => Connections.Count;
@@ -139,7 +170,9 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     public string ActiveSubscriptionUpdatedAt => ActiveSubscription?.LastUpdatedAt is { } updated
         ? updated.LocalDateTime.ToString("yyyy-MM-dd HH:mm")
         : "—";
-    public string SystemProxyEndpoint => SystemProxyEnabled ? $"http://{SystemProxyHost}:{MixedPort}" : "—";
+    public string SavedPort => _persistedSettings?.MixedPort.ToString() ?? "—";
+    public string SystemProxyEndpoint => _persistedSettings is { SystemProxyEnabled: true } saved
+        ? $"http://{saved.SystemProxyHost}:{saved.MixedPort}" : "—";
     public string ServerOperatingSystem => Overview?.OperatingSystem ?? "—";
     public string RuntimeServiceMode => Runtime?.Mode switch
     {
@@ -253,6 +286,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         Runtime = null;
         DnsStatus = null;
         Traffic = null;
+        _persistedSettings = null;
         Settings = null;
         RuntimeResources = null;
         Replace(SystemProxyHostOptions, ["127.0.0.1"]);
@@ -281,9 +315,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
             Runtime = Overview.Runtime;
             Replace(Profiles, await profilesTask);
             Replace(Subscriptions, await subscriptionsTask);
-            var settings = await settingsTask;
-            Settings = settings;
-            _persistedMixedPort = settings.MixedPort;
+            RefreshSettings(await settingsTask);
             // A stopped/not-yet-installed runtime cannot answer controller requests. The shell
             // must still show its install and profile pages rather than fail the entire refresh.
             await Task.WhenAll(
@@ -364,25 +396,28 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanTun))] private Task EmergencyDisableAsync() => QueueAsync(() => _repository.EmergencyDisableTunAsync(_lifetime.Token));
     [RelayCommand(CanExecute = nameof(CanToggleTun))]
     private Task ToggleTunAsync() => IsTunEnabled ? DisableTunAsync() : EnableTunAsync();
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task SaveSettingsAsync() => await TrySaveSettingsAsync();
+    [RelayCommand(CanExecute = nameof(CanSaveSettings))]
+    private async Task SaveSettingsAsync() => await TrySaveSettingsAsync(Settings);
 
-    internal async Task<bool> TrySaveSettingsAsync()
+    internal Task<bool> SaveNetworkSettingsAsync() => TrySaveSettingsAsync(NetworkDraft);
+
+    private async Task<bool> TrySaveSettingsAsync(ProxySettingsDto? draft)
     {
-        if (!CanManage || Settings is not { } draft || _lifetime.IsCancellationRequested) return false;
-        var requiresRestart = _persistedMixedPort is { } persistedPort && persistedPort != draft.MixedPort;
+        if (!CanEditSettings || draft is null || draft == _persistedSettings || _lifetime.IsCancellationRequested) return false;
+        var requiresRestart = _persistedSettings?.MixedPort != draft.MixedPort;
         var applied = false;
         try
         {
             IsBusy = true;
-            var proxyOptions = SystemProxyOptions with { UsePac = SystemProxyOptions.UsePac && IsSystemProxyPacAvailable };
+            var options = draft.SystemProxy ?? ProxySystemProxyOptionsDto.Default;
+            var proxyOptions = options with { UsePac = options.UsePac && IsSystemProxyPacAvailable };
             await _repository.UpdateSettingsAsync(new UpdateProxySettingsRequest(draft.SystemProxyEnabled, draft.AllowLan,
                 draft.DnsEnabled, draft.Ipv6Enabled, draft.UnifiedDelay, draft.LogLevel, draft.MixedPort,
                 draft.AllowInsecureSubscriptionSources, draft.SystemProxyHost, draft.Tun ?? ProxyTunSettingsDto.Default,
                 proxyOptions), _lifetime.Token);
             if (_lifetime.IsCancellationRequested) return false;
             applied = true;
-            _persistedMixedPort = draft.MixedPort;
+            _persistedSettings = draft;
             if (requiresRestart)
             {
                 if (RequestPortChangeRestartAsync is not null && await RequestPortChangeRestartAsync())
@@ -617,11 +652,12 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanManageSystemProxy))]
     private async Task ToggleSystemProxyAsync()
     {
-        if (!CanManageSystemProxy) return;
-        var before = Settings;
+        if (!CanManageSystemProxy || _persistedSettings is not { } saved) return;
+        var before = SystemProxyEnabled;
         SystemProxyEnabled = !SystemProxyEnabled;
-        var submitted = Settings;
-        if (!await TrySaveSettingsAsync() && Settings == submitted) RestorePendingSettings(before);
+        var submitted = saved with { SystemProxyEnabled = SystemProxyEnabled };
+        if (!await TrySaveSettingsAsync(submitted) && !_lifetime.IsCancellationRequested)
+            SystemProxyEnabled = before;
     }
 
     [RelayCommand(CanExecute = nameof(CanManageSystemProxy))]
@@ -761,7 +797,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         bool? unifiedDelay = null, string? logLevel = null, int? mixedPort = null, bool? allowInsecureSubscriptionSources = null,
         string? systemProxyHost = null, ProxyTunSettingsDto? tun = null, ProxySystemProxyOptionsDto? systemProxy = null)
     {
-        var current = Settings ?? new ProxySettingsDto(false, false, true, true, false, "warning", 7890);
+        if (Settings is not { } current || _lifetime.IsCancellationRequested) return;
         Settings = current with
         {
             SystemProxyEnabled = systemProxyEnabled ?? current.SystemProxyEnabled,
@@ -773,8 +809,8 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
             MixedPort = mixedPort ?? current.MixedPort,
             AllowInsecureSubscriptionSources = allowInsecureSubscriptionSources ?? current.AllowInsecureSubscriptionSources,
             SystemProxyHost = string.IsNullOrWhiteSpace(systemProxyHost) ? current.SystemProxyHost : systemProxyHost.Trim(),
-            Tun = tun ?? current.Tun ?? ProxyTunSettingsDto.Default,
-            SystemProxy = systemProxy ?? current.SystemProxy ?? ProxySystemProxyOptionsDto.Default,
+            Tun = tun ?? current.Tun,
+            SystemProxy = systemProxy ?? current.SystemProxy,
         };
     }
 
@@ -871,6 +907,9 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSystemProxyAvailable)); OnPropertyChanged(nameof(IsSystemProxyPacAvailable));
         OnPropertyChanged(nameof(IsSystemProxyOptionsEditable)); OnPropertyChanged(nameof(SystemProxyScopeHint)); OnPropertyChanged(nameof(SystemProxyBypassHint));
         CreateProfileCommand.NotifyCanExecuteChanged(); ActivateProfileCommand.NotifyCanExecuteChanged(); DeleteProfileCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(SavedPort));
+        OnPropertyChanged(nameof(SystemProxyEndpoint));
+        OnPropertyChanged(nameof(CanEditSettings));
         OnPropertyChanged(nameof(ShowEmptySubscriptions));
         UpdateAllSubscriptionsCommand.NotifyCanExecuteChanged();
         ImportSubscriptionCommand.NotifyCanExecuteChanged(); ViewRuntimeSubscriptionsCommand.NotifyCanExecuteChanged(); ActivateSubscriptionCommand.NotifyCanExecuteChanged();

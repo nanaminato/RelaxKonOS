@@ -68,7 +68,7 @@
               <WrapPanel ItemSpacing="28" LineSpacing="10">
                 <StackPanel Spacing="2">
                   <TextBlock Text="{loc:Loc proxy.mixed_proxy_port}" Classes="metric-label" />
-                  <TextBlock Text="{Binding MixedPort}" Classes="fact-value" />
+                  <TextBlock Text="{Binding SavedPort}" Classes="fact-value" />
                 </StackPanel>
                 <StackPanel Spacing="2">
                   <TextBlock Text="{loc:Loc proxy.system_proxy}" Classes="metric-label" />
@@ -290,7 +290,7 @@
               </Grid>
               <Border Classes="row first"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.runtime_core_version}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding RuntimeVersion}" Classes="fact-value" /></Grid></Border>
               <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.system_proxy_address}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding SystemProxyEndpoint}" Classes="fact-value" /></Grid></Border>
-              <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.mixed_proxy_port}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding MixedPort}" Classes="fact-value" /></Grid></Border>
+              <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.mixed_proxy_port}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding SavedPort}" Classes="fact-value" /></Grid></Border>
             </StackPanel>
           </Border>
           <Border x:Name="SystemFactsCard" Grid.Column="1" Classes="panel">

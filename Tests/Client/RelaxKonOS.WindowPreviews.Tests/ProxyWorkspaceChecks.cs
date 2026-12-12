@@ -34,6 +34,7 @@ internal static class ProxyWorkspaceChecks
             CheckLogReads(localization);
             CheckGroupSelection(localization);
             CheckSettingsDialog(localization);
+            CheckSettingsRefresh(localization);
             CheckSubscriptionTarget(localization);
             CheckContentSearch(localization);
             var directory = Path.Combine(AppContext.BaseDirectory, "preview-qa", "proxy-manager");
@@ -109,6 +110,12 @@ internal static class ProxyWorkspaceChecks
                 Pump();
                 Check(hero.ColumnDefinitions.Count == 1, "The runtime control stacks again on a small window.");
                 Capture(directory, $"proxy-overview-small-{suffix}", window);
+                Select(workspace, "settings");
+                Pump();
+                var form = workspace.GetVisualDescendants().OfType<ProxySettingsView>().Single();
+                form.FindControl<ScrollViewer>("FormScroll")!.ScrollToEnd();
+                Pump();
+                Capture(directory, $"proxy-settings-small-{suffix}", window);
                 Select(workspace, "profiles");
                 Pump();
                 CheckLocalized(workspace, $"subscriptions-small/{suffix}");
@@ -320,6 +327,31 @@ internal static class ProxyWorkspaceChecks
             && model.Subscriptions.Count == 3, "Import uses its original URL, keeps a newer draft and reconciles repeated IDs.");
         model.Subscriptions.Remove(active);
         Check(!model.ViewRuntimeSubscriptionsCommand.CanExecute(null), "The viewer never substitutes an inactive subscription.");
+    }
+
+    private static void CheckSettingsRefresh(LocalizationService localization)
+    {
+        var repository = new ProxyRepositoryFixture();
+        var model = new ProxyManagerViewModel(repository, (key, fallback) => ProxyManagerLocalization.Resolve(localization, key, fallback),
+            canManage: true, canManageTun: true);
+        model.StartAsync().GetAwaiter().GetResult();
+        Check(!model.SaveSettingsCommand.CanExecute(null), "An unchanged form cannot be submitted.");
+        model.MixedPort = 8989;
+        repository.ServerLogLevel = "debug";
+        model.StartAsync().GetAwaiter().GetResult();
+        Check(model.MixedPort == 8989 && model.LogLevel == "debug" && model.SavedPort == "7890" && model.SystemProxyEndpoint == "http://127.0.0.1:7890", "Refresh preserves local changes and picks up untouched server fields.");
+        repository.Write = Task.FromException(new HttpRequestException("offline"));
+        model.ToggleSystemProxyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(repository.LastWrite is { MixedPort: 7890, SystemProxyEnabled: false } && model.SystemProxyEnabled && model.MixedPort == 8989,
+            "A failed immediate switch rolls back without submitting pending edits.");
+        repository.Write = Task.CompletedTask;
+        repository.FailSettingsRead = true;
+        model.SelectNetworkSettingsPageForDialog(true);
+        model.TunMtu = 1400;
+        Check(model.SaveNetworkSettingsAsync().GetAwaiter().GetResult() && repository.LastWrite is { MixedPort: 7890, Tun.Mtu: 1400 }
+            && model.MixedPort == 8989 && model.SaveSettingsCommand.CanExecute(null), "A dialog write saves only its own fields and preserves the form across a failed refresh.");
+        model.MixedPort = 7890;
+        Check(!model.SaveSettingsCommand.CanExecute(null), "Reverting the last form edit clears the dirty state.");
     }
 
     private static void CheckSettingsDialog(LocalizationService localization)
@@ -710,16 +742,19 @@ internal static class ProxyWorkspaceChecks
                 new(Now.AddSeconds(-30), "info", "Subscription refresh completed"),
             ]);
 
+        public string ServerLogLevel { get; set; } = "warning";
+        public UpdateProxySettingsRequest? LastWrite { get; private set; }
         public bool FailSettingsRead { get; set; }
         public Task<ProxySettingsDto> GetSettingsAsync(CancellationToken cancellationToken = default) =>
             FailSettingsRead ? Task.FromException<ProxySettingsDto>(new HttpRequestException("offline")) :
-            Task.FromResult(new ProxySettingsDto(true, false, true, false, true, "warning", 7890, false, "127.0.0.1",
+            Task.FromResult(new ProxySettingsDto(true, false, true, false, true, ServerLogLevel, 7890, false, "127.0.0.1",
                 ProxyTunSettingsDto.Default, ProxySystemProxyOptionsDto.Default));
 
         public int Writes { get; private set; }
         public Task Write { get; set; } = Task.CompletedTask;
         public Task UpdateSettingsAsync(UpdateProxySettingsRequest request, CancellationToken cancellationToken = default)
         {
+            LastWrite = request;
             Writes++;
             return Write;
         }

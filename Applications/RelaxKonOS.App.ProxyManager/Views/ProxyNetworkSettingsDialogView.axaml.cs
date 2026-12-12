@@ -1,7 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.LogicalTree;
-using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.App.ProxyManager.Views;
@@ -10,34 +8,15 @@ public partial class ProxyNetworkSettingsDialogView : UserControl
 {
     private readonly ModalDialog<bool>? _dialog;
     private readonly ProxyManagerViewModel _model;
-    private readonly ProxySettingsDto? _initial;
     private bool _saving;
 
     public ProxyNetworkSettingsDialogView(ProxyManagerViewModel model, ModalDialog<bool>? dialog, Func<Task<bool>> confirmDiscard)
     {
         _dialog = dialog;
         _model = model;
-        _initial = model.CapturePendingSettings();
         InitializeComponent();
         DataContext = model;
-        var fields = this.GetLogicalDescendants().OfType<Grid>().Where(grid => grid.Classes.Contains("adaptive-field")).ToArray();
-        var compact = false;
-        FormScroll.SizeChanged += (_, e) =>
-        {
-            var stack = e.NewSize.Width < 440;
-            if (stack == compact) return;
-            compact = stack;
-            foreach (var grid in fields)
-            {
-                var value = grid.Children[1];
-                if (value is ToggleSwitch) continue;
-                grid.ColumnDefinitions = new ColumnDefinitions(stack ? "*" : "*,Auto");
-                grid.RowDefinitions = new RowDefinitions(stack ? "Auto,Auto" : "Auto");
-                grid.RowSpacing = 6;
-                Grid.SetColumn(value, stack ? 0 : 1);
-                Grid.SetRow(value, stack ? 1 : 0);
-            }
-        };
+        ProxySettingsLayout.Attach(FormScroll);
         if (dialog is not null)
         {
             dialog.CanCancelAsync = async () =>
@@ -45,7 +24,7 @@ public partial class ProxyNetworkSettingsDialogView : UserControl
                 if (_saving || model.IsBusy) return false;
                 if (!HasChanges || model.Settings is null) return true;
                 if (!await confirmDiscard() || _saving || model.IsBusy) return false;
-                model.RestorePendingSettings(_initial);
+                model.DiscardNetworkChanges();
                 return true;
             };
         }
@@ -58,7 +37,7 @@ public partial class ProxyNetworkSettingsDialogView : UserControl
         UpdateButtons();
     }
 
-    private bool HasChanges => _model.Settings != _initial;
+    private bool HasChanges => _model.HasNetworkChanges;
 
     private void OnModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
@@ -83,7 +62,7 @@ public partial class ProxyNetworkSettingsDialogView : UserControl
         UpdateButtons();
         try
         {
-            if (await _model.TrySaveSettingsAsync()) _dialog.Close(true);
+            if (await _model.SaveNetworkSettingsAsync()) _dialog.Close(true);
             else SaveError.IsVisible = true;
         }
         finally
