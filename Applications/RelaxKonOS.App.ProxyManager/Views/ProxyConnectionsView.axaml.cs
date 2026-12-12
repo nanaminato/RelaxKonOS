@@ -8,7 +8,11 @@ internal partial class ProxyConnectionsView : UserControl
     public ProxyConnectionsView()
     {
         InitializeComponent();
-        _timer.Tick += async (_, _) => await RefreshAsync();
+        _timer.Tick += async (_, _) =>
+        {
+            if (DataContext is ProxyManagerViewModel { AutoRefreshConnections: true, IsBusy: false } model)
+                await model.RefreshConnectionsAsync();
+        };
         AttachedToVisualTree += async (_, _) => { _timer.Start(); await RefreshAsync(); };
         DetachedFromVisualTree += (_, _) => _timer.Stop();
     }

@@ -2,35 +2,33 @@
   <UserControl.Styles>
     <StyleInclude Source="avares://RelaxKonOS.App.ProxyManager/ProxyStyles.axaml" />
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,*" RowSpacing="14">
-    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-      <StackPanel Spacing="4">
-        <TextBlock Text="{loc:Loc proxy.connections}" Classes="page-title" />
-        <TextBlock Text="{loc:Loc proxy.connections_hint}" Classes="page-hint" />
-      </StackPanel>
-      <Button Grid.Column="1" Classes="ghost-action" Content="{loc:Loc common.refresh}" Command="{Binding RefreshConnectionsCommand}" VerticalAlignment="Center" />
+  <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBlock Text="{loc:Loc proxy.connections}" Classes="page-title" TextTrimming="CharacterEllipsis" />
+      <Button Grid.Column="1" Classes="ghost-action" Content="{loc:Loc common.refresh}"
+              Command="{Binding RefreshConnectionsCommand}" IsEnabled="{Binding !IsBusy}" />
     </Grid>
-
-    <Border Grid.Row="1" Classes="panel" Padding="14">
-      <Grid RowDefinitions="Auto,*" RowSpacing="10">
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-          <Button Classes="ghost-action destructive" Content="{loc:Loc proxy.close_connection}" Command="{Binding CloseConnectionCommand}" VerticalAlignment="Center" />
-          <!-- One line states either the measured count or why the controller read failed, so the
-               table never has to stand in for a status message. -->
-          <TextBlock Grid.Column="1" Text="{Binding ConnectionStatus}" Classes="section-hint" HorizontalAlignment="Right" VerticalAlignment="Center"
-                     TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ConnectionStatus}" />
-        </Grid>
-        <DataGrid Grid.Row="1" ItemsSource="{Binding Connections}" SelectedItem="{Binding SelectedConnection, Mode=TwoWay}" AutoGenerateColumns="False" IsReadOnly="True"
-                  CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" MinHeight="160"
-                  BorderThickness="0" Classes="resource-table">
-          <DataGrid.Columns>
-            <DataGridTextColumn Header="{loc:Loc proxy.source}" Binding="{ReflectionBinding Source}" Width="190" CanUserResize="True" />
-            <DataGridTextColumn Header="{loc:Loc proxy.destination}" Binding="{ReflectionBinding Destination}" Width="*" CanUserResize="True" />
-            <DataGridTextColumn Header="{loc:Loc proxy.rule}" Binding="{ReflectionBinding Rule}" Width="180" CanUserResize="True" />
-            <DataGridTextColumn Header="{loc:Loc proxy.chain}" Binding="{ReflectionBinding Chains}" Width="180" CanUserResize="True" />
-          </DataGrid.Columns>
-        </DataGrid>
-      </Grid>
-    </Border>
+    <WrapPanel Grid.Row="1" ItemSpacing="14" LineSpacing="4">
+      <CheckBox x:Name="AutoRefresh" Content="{loc:Loc proxy.connections_auto}" IsChecked="{Binding AutoRefreshConnections, Mode=TwoWay}" />
+      <TextBlock Text="{Binding ConnectionStatus}" Classes="section-hint" VerticalAlignment="Center" TextWrapping="Wrap" />
+    </WrapPanel>
+    <DataGrid Grid.Row="2" x:Name="ConnectionGrid" SelectionMode="Single" ClipboardCopyMode="IncludeHeader" IsEnabled="{Binding !IsBusy}" ItemsSource="{Binding Connections}" SelectedItem="{Binding SelectedConnection, Mode=TwoWay}" AutoGenerateColumns="False" IsReadOnly="True"
+              CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{loc:Loc proxy.connections}"
+              BorderThickness="0" Classes="resource-table">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="{loc:Loc proxy.destination}" Binding="{ReflectionBinding Destination}" Width="260" CanUserResize="True" />
+        <DataGridTextColumn Header="{loc:Loc proxy.source}" Binding="{ReflectionBinding Source}" Width="190" CanUserResize="True" />
+        <DataGridTextColumn Header="{loc:Loc proxy.rule}" Binding="{ReflectionBinding Rule}" Width="180" CanUserResize="True" />
+        <DataGridTextColumn Header="{loc:Loc proxy.chain}" Binding="{ReflectionBinding Chains}" Width="180" CanUserResize="True" />
+      </DataGrid.Columns>
+    </DataGrid>
+    <StackPanel Grid.Row="3" Spacing="6" IsVisible="{Binding HasSelectedConnection}">
+      <SelectableTextBlock Text="{Binding SelectedConnection.Source}" TextWrapping="Wrap" MaxLines="2"
+                           AutomationProperties.Name="{loc:Loc proxy.source}" Foreground="{DynamicResource TextSecondaryBrush}" />
+      <SelectableTextBlock AutomationProperties.Name="{loc:Loc proxy.destination}" Text="{Binding SelectedConnection.Destination}" TextWrapping="Wrap" MaxLines="2"
+                           ToolTip.Tip="{Binding SelectedConnection.Destination}" />
+      <Button x:Name="CloseConnection" Classes="ghost-action destructive" Content="{loc:Loc proxy.close_connection}"
+              Command="{Binding CloseConnectionCommand}" IsVisible="{Binding HasManagePermission}" HorizontalAlignment="Right" />
+    </StackPanel>
   </Grid>
 </UserControl>

@@ -62,8 +62,13 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     [ObservableProperty] private ProxyProfileDto? _selectedProfile;
     [ObservableProperty] private ProxySubscriptionDto? _selectedSubscription;
     [ObservableProperty] private ProxyGroupItem? _selectedGroup;
-    [ObservableProperty] private ProxyConnectionDto? _selectedConnection;
-    [ObservableProperty] private bool _isRefreshingConnections;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasSelectedConnection))]
+    private ProxyConnectionDto? _selectedConnection;
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(CloseConnectionCommand))]
+    private bool _isRefreshingConnections;
+    [ObservableProperty] private bool _autoRefreshConnections = true;
+    private bool _closingConnection;
+    public bool HasSelectedConnection => SelectedConnection is not null;
     [ObservableProperty] private ApplicationMessage _connectionStatus;
     [ObservableProperty] private string _profileName = string.Empty;
     [ObservableProperty] private string _selectedProxy = string.Empty;
@@ -307,21 +312,16 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     [RelayCommand]
     public async Task RefreshConnectionsAsync()
     {
-        if (_lifetime.IsCancellationRequested || IsRefreshingConnections) return;
+        if (_lifetime.IsCancellationRequested || IsRefreshingConnections || _closingConnection) return;
         IsRefreshingConnections = true;
         try
         {
             var connections = await _repository.ListConnectionsAsync(_lifetime.Token);
             if (_lifetime.IsCancellationRequested) return;
-            var selectedId = SelectedConnection?.Id;
-            Replace(Connections, connections);
-            SelectedConnection = Connections.FirstOrDefault(item => item.Id == selectedId);
-            ConnectionStatus = Connections.Count == 0 ? Message("proxy.connections_empty")
-                : Message("proxy.connections_count", Connections.Count);
-            OnPropertyChanged(nameof(RunningConnectionCount));
+            ApplyConnections(connections);
         }
         catch (Exception exception) when (exception is ProxyRequestException or HttpRequestException or OperationCanceledException
-            or InvalidOperationException or System.Text.Json.JsonException)
+            or InvalidOperationException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             Connections.Clear(); SelectedConnection = null;
             OnPropertyChanged(nameof(RunningConnectionCount));
@@ -614,23 +614,48 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         ? Task.CompletedTask
         : TestLatencyAsync(group.Nodes.ToArray());
 
+    private static bool SameConnection(ProxyConnectionDto row, ProxyConnectionDto selected) =>
+        row.Id == selected.Id && row.StartedAt == selected.StartedAt && row.Network == selected.Network &&
+        row.Source == selected.Source && row.Destination == selected.Destination;
+
+    private void ApplyConnections(IReadOnlyList<ProxyConnectionDto> rows)
+    {
+        if (!Connections.SequenceEqual(rows))
+        {
+            var selection = SelectedConnection;
+            Replace(Connections, rows);
+            SelectedConnection = selection is null ? null : Connections.FirstOrDefault(row => SameConnection(row, selection));
+            OnPropertyChanged(nameof(RunningConnectionCount));
+        }
+        ConnectionStatus = Connections.Count == 0 ? Message("proxy.connections_empty")
+            : Message("proxy.connections_count", Connections.Count);
+    }
+
     [RelayCommand(CanExecute = nameof(CanManageConnection))]
     private async Task CloseConnectionAsync()
     {
-        var connection = SelectedConnection!;
+        if (!CanManageConnection || SelectedConnection is not { } connection) return;
         try
         {
+            _closingConnection = true;
             IsBusy = true;
+            // A paused snapshot may outlive the original connection.
+            var current = await _repository.ListConnectionsAsync(_lifetime.Token);
+            if (_lifetime.IsCancellationRequested || !HasManagePermission) return;
+            if (SelectedConnection is not { } selected || !SameConnection(selected, connection) ||
+                !current.Any(row => SameConnection(row, connection)))
+            {
+                ApplyConnections(current);
+                StatusText = Message("proxy.connection_changed");
+                return;
+            }
             await _repository.CloseConnectionAsync(connection.Id, _lifetime.Token);
-            Connections.Remove(connection);
-            SelectedConnection = null;
-            OnPropertyChanged(nameof(RunningConnectionCount));
+            if (_lifetime.IsCancellationRequested) return;
+            ApplyConnections(current.Where(row => !SameConnection(row, connection)).ToArray());
             StatusText = Message("proxy.status.connection_closed");
-            ConnectionStatus = Connections.Count == 0 ? Message("proxy.connections_empty")
-                : Message("proxy.connections_count", Connections.Count);
         }
         catch (Exception exception) { SetFailureStatus(exception); }
-        finally { IsBusy = false; }
+        finally { _closingConnection = false; IsBusy = false; }
     }
 
     private async Task LifecycleAsync(ProxyLifecycleAction action) => await QueueAsync(() => _repository.LifecycleAsync(action, _lifetime.Token));
@@ -694,7 +719,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     private bool CanSelectProxyNode(ProxyNodeItem? node) => CanManage && !IsBusy && node is { IsSelected: false };
     private bool CanTestGroupSelectedProxyLatency(ProxyGroupItem? group) => CanManage && !IsLatencyTesting && group?.Selected is not null && IsValidLatencyTestTarget;
     private bool CanTestGroupProxyLatencies(ProxyGroupItem? group) => CanManage && !IsLatencyTesting && group?.Nodes.Count > 0 && IsValidLatencyTestTarget;
-    private bool CanManageConnection => CanManage && !IsBusy && SelectedConnection is not null;
+    private bool CanManageConnection => CanManage && !IsRefreshingConnections && SelectedConnection is not null;
     private bool IsValidLatencyTestTarget => Uri.TryCreate(LatencyTestTarget, UriKind.Absolute, out var target)
         && (target.Scheme == Uri.UriSchemeHttp || target.Scheme == Uri.UriSchemeHttps) && !target.IsLoopback;
 

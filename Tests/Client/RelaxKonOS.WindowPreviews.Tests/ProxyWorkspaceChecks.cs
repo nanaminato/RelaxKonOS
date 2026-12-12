@@ -28,6 +28,7 @@ internal static class ProxyWorkspaceChecks
         try
         {
             VerifyTextRoleContrast();
+            CheckConnectionIdentity(localization);
             var directory = Path.Combine(AppContext.BaseDirectory, "preview-qa", "proxy-manager");
             Directory.CreateDirectory(directory);
 
@@ -94,6 +95,19 @@ internal static class ProxyWorkspaceChecks
 
                 Select(workspace, "connections");
                 Pump();
+                var connectionPage = workspace.GetVisualDescendants().OfType<ProxyConnectionsView>().Single();
+                var table = connectionPage.FindControl<DataGrid>("ConnectionGrid")!;
+                connectionPage.FindControl<CheckBox>("AutoRefresh")!.IsChecked = false;
+                table.SelectedIndex = 1;
+                Pump();
+                Check(!model.AutoRefreshConnections && model.SelectedConnection?.Id == "2",
+                    "Pausing refresh preserves access to the selected connection.");
+                var changes = 0;
+                model.Connections.CollectionChanged += (_, _) => changes++;
+                model.RefreshConnectionsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                Pump();
+                Check(changes == 0 && table.SelectedIndex == 1 && connectionPage.FindControl<Button>("CloseConnection")!.IsEffectivelyVisible,
+                    "Manual refresh keeps identical rows and their selection intact.");
                 Capture(directory, $"proxy-connections-compact-{suffix}", window);
                 Select(workspace, "settings");
                 Pump();
@@ -135,6 +149,49 @@ internal static class ProxyWorkspaceChecks
             settings.Apply(original);
             Pump();
         }
+    }
+
+    private static void CheckConnectionIdentity(LocalizationService localization)
+    {
+        var repository = new ProxyRepositoryFixture();
+        var model = new ProxyManagerViewModel(repository, (key, fallback) => ProxyManagerLocalization.Resolve(localization, key, fallback),
+            canManage: true, canManageTun: false);
+        model.RefreshConnectionsAsync().GetAwaiter().GetResult();
+        var original = model.Connections[0];
+        var other = model.Connections[1];
+        model.SelectedConnection = original;
+        var reused = original with { StartedAt = original.StartedAt.AddMinutes(2) };
+        repository.ConnectionRead = Task.FromResult<IReadOnlyList<ProxyConnectionDto>>([reused, other]);
+        model.CloseConnectionCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(repository.Closed.Count == 0 && model.SelectedConnection is null && model.Connections[0] == reused,
+            "A reused ID is never closed as the previous connection.");
+        model.SelectedConnection = reused;
+        var pending = new TaskCompletionSource<IReadOnlyList<ProxyConnectionDto>>();
+        repository.ConnectionRead = pending.Task;
+        var close = model.CloseConnectionCommand.ExecuteAsync(null);
+        model.SelectedConnection = other;
+        pending.SetResult([other, reused]);
+        Pump();
+        Check(close.IsCompletedSuccessfully && repository.Closed.Count == 0 && model.SelectedConnection == other,
+            "A change of selection while verifying the target cancels the close.");
+        model.CloseConnectionCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(repository.Closed.SequenceEqual([other.Id]) && model.Connections.SequenceEqual([reused]) && model.SelectedConnection is null,
+            "A verified close removes only the requested connection.");
+        model.SelectedConnection = reused;
+        repository.ConnectionRead = Task.FromException<IReadOnlyList<ProxyConnectionDto>>(new UnauthorizedAccessException());
+        model.RefreshConnectionsAsync().GetAwaiter().GetResult();
+        Check(model.Connections.Count == 0 && model.SelectedConnection is null, "Access denial clears the table.");
+        repository.ConnectionRead = Task.FromResult<IReadOnlyList<ProxyConnectionDto>>([reused]);
+        model.RefreshConnectionsAsync().GetAwaiter().GetResult();
+        model.SelectedConnection = reused;
+        var late = new TaskCompletionSource<IReadOnlyList<ProxyConnectionDto>>();
+        repository.ConnectionRead = late.Task;
+        close = model.CloseConnectionCommand.ExecuteAsync(null);
+        model.InvalidateSession();
+        late.SetResult([reused]);
+        Pump();
+        Check(close.IsCompletedSuccessfully && repository.Closed.Count == 1 && model.Connections.Count == 0,
+            "A late read cannot close a connection or restore rows after session invalidation.");
     }
 
     private static IEnumerable<(string Section, Type Page, string Name)> Pages() =>
@@ -301,8 +358,10 @@ internal static class ProxyWorkspaceChecks
         public Task<ProxyDelayDto> TestProxyDelayAsync(string groupName, string proxyName, TestProxyDelayRequest request, CancellationToken cancellationToken = default) =>
             Task.FromResult(new ProxyDelayDto(proxyName, 42, false));
 
+        public Task<IReadOnlyList<ProxyConnectionDto>>? ConnectionRead { get; set; }
+        public List<string> Closed { get; } = [];
         public Task<IReadOnlyList<ProxyConnectionDto>> ListConnectionsAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<ProxyConnectionDto>>(
+            ConnectionRead ?? Task.FromResult<IReadOnlyList<ProxyConnectionDto>>(
             [
                 new("1", "tcp", "127.0.0.1:51322", "api.github.com:443", "Match", "节点选择 → 香港 01", Now.AddMinutes(-1)),
                 new("2", "tcp", "127.0.0.1:51401", "cdn.jsdelivr.net:443", "Match", "节点选择 → 香港 01", Now.AddMinutes(-2)),
@@ -366,6 +425,10 @@ internal static class ProxyWorkspaceChecks
 
         public Task SelectGroupAsync(string groupName, string proxy, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-        public Task CloseConnectionAsync(string connectionId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task CloseConnectionAsync(string connectionId, CancellationToken cancellationToken = default)
+        {
+            Closed.Add(connectionId);
+            return Task.CompletedTask;
+        }
     }
 }
