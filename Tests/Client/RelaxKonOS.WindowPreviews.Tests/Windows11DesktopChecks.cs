@@ -485,6 +485,12 @@ internal static class Windows11DesktopChecks
         Move(Key.Right, PhysicalKey.ArrowRight);
         Check(buttons[7].IsFocused && InDesktop(7) && vm.DesktopEntries[7].IsSelected,
             "The last short column selects its closest row.");
+        iconSurface.Height = 110;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(buttons[7].IsFocused && InDesktop(7) && vm.DesktopEntries[7].IsSelected, "Shortening the desktop keeps the focused icon visible and selected.");
+        iconSurface.Height = 320;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Move(Key.Right, PhysicalKey.ArrowRight);
         Check(buttons[7].IsFocused, "Right stops at the last column.");
         Move(Key.Left, PhysicalKey.ArrowLeft);

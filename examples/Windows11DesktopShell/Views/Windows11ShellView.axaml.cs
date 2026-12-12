@@ -60,6 +60,7 @@ public partial class Windows11ShellView : UserControl
             e.Handled = true;
         };
         LauncherInteraction.EnableHorizontalWheel(TaskbarApplicationScroller, 48);
+        LauncherInteraction.KeepFocusVisible(DesktopShortcuts, DesktopScroller);
         LauncherInteraction.EnableHorizontalWheel(DesktopScroller, 102);
         LauncherInteraction.AttachTaskbarNavigation(TaskbarApplications, TaskbarApplicationScroller);
         LauncherInteraction.AttachTaskbarNavigation(StyleChoices, StyleScroller, vertical: true);

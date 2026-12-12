@@ -58,7 +58,8 @@ public static class LauncherInteraction
         }, RoutingStrategies.Tunnel);
     }
 
-    private static void KeepFocusVisible(Control items, ScrollViewer scroller)
+    /// <summary>Keep a focused button in view when its scrollable layout changes.</summary>
+    public static void KeepFocusVisible(Control items, ScrollViewer scroller)
     {
         scroller.ScrollChanged += (_, args) =>
         {

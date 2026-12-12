@@ -217,6 +217,12 @@ internal static class ApplicationReadinessShellChecks
                 Check(icons[0].IsFocused, "Down at the column boundary keeps focus on the same desktop icon.");
                 PressIconKey(Key.End, PhysicalKey.End);
                 Check(icons[1].IsFocused && VisibleIcon(1) && !installer.IsDesktopSelected, "End selects and reveals the last icon.");
+                grid.Height = 215;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                grid.Height = 110;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(icons[1].IsFocused && VisibleIcon(1) && !installer.IsDesktopSelected, "Shortening the desktop keeps the focused icon visible and selected.");
                 PressIconKey(Key.Home, PhysicalKey.Home);
                 Check(icons[0].IsFocused && VisibleIcon(0) && installer.IsDesktopSelected, "Home returns to the first icon.");
                 Across(mirrored);

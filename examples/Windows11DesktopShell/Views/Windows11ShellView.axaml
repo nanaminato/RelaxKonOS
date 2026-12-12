@@ -77,7 +77,7 @@
                                 </ContextMenu>
                             </Border.ContextMenu>
                         </Border>
-                        <views:DesktopShortcutsView Margin="14" />
+                        <views:DesktopShortcutsView x:Name="DesktopShortcuts" Margin="14" />
                     </Grid>
                 </ScrollViewer>
                 <Border Grid.Column="1" Margin="0,12,12,12" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding HasDesktopStyles}"
