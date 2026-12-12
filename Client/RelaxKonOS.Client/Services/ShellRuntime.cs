@@ -327,13 +327,23 @@ internal sealed class DesktopShellActions(ShellStateStore state, IWindowManager 
     public void SetDesktopSelection(IReadOnlyList<string> entryIds) => Vm.SetDesktopSelection(entryIds.Select(Find).OfType<object>());
     public void SetDesktopIconsVisible(bool visible) => Vm.AreDesktopIconsVisible = visible;
     public void ShowDesktop() => Vm.ShowDesktopCommand.Execute(null);
+    public IReadOnlyList<ShellTaskbarWindow> GetTaskbarWindows(AppId appId) =>
+        windows.Windows.Where(w => !w.IsModalDialog && w.Info.OwnerAppId == appId)
+            .Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive)).ToArray();
+
     public void ToggleWindowGroup(AppId appId) { var group = Vm.TaskbarGroups.FirstOrDefault(x => x.AppId == appId); if (group is not null) Vm.ToggleTaskbarGroupCommand.Execute(group); }
     public Task SetTaskbarPinnedAsync(AppId appId, bool pinned, CancellationToken cancellationToken = default)
     {
         TaskbarPreviewDiagnostics.Record("pin.shell.request", new { app = appId.Value, requested = pinned, current = Vm.IsTaskbarPinned(appId), canExecute = Vm.ToggleTaskbarPinCommand.CanExecute(appId) });
         return Vm.IsTaskbarPinned(appId) == pinned ? Task.CompletedTask : Vm.ToggleTaskbarPinCommand.ExecuteAsync(appId);
     }
-    public void ActivateWindow(WindowId windowId) { var w = windows.Windows.FirstOrDefault(x => x.Info.Id == windowId); if (w is not null) windows.Focus(w); }
+    public void ActivateWindow(WindowId windowId)
+    {
+        var window = windows.Windows.FirstOrDefault(w => w.Info.Id == windowId);
+        if (window is null) return;
+        if (!window.IsOnScreen) windows.Restore(window);
+        else windows.Focus(window);
+    }
     public void MinimizeWindow(WindowId windowId) { var w = windows.Windows.FirstOrDefault(x => x.Info.Id == windowId); if (w is not null) windows.Minimize(w); }
     public void CloseWindow(WindowId windowId) { var w = windows.Windows.FirstOrDefault(x => x.Info.Id == windowId); if (w is not null) windows.Close(w); }
     public void OpenSettings(SettingsRoute route) => (route == SettingsRoute.Personalization ? Vm.OpenPersonalizationCommand : Vm.OpenSettingsCommand).Execute(null);

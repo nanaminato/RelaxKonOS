@@ -182,10 +182,16 @@ public partial class Windows11ShellView : UserControl
     private void TaskbarApplication_OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         if (sender is not Control { DataContext: ShellTaskbarEntry entry } control || DataContext is not Windows11ShellViewModel vm) return;
-        control.ContextMenu = new ContextMenu { ItemsSource = new object[]
-        {
-            new MenuItem { Header = entry.IsPinned ? vm.UnpinFromTaskbar : vm.PinToTaskbar, Command = vm.ToggleTaskbarPinCommand, CommandParameter = entry },
-        } };
+        control.ContextMenu = new TaskbarWindowMenu(() => vm.GetWindows(entry), vm.ActivateWindow,
+            () => new MenuItem { Header = entry.IsPinned ? vm.UnpinFromTaskbar : vm.PinToTaskbar, Command = vm.ToggleTaskbarPinCommand, CommandParameter = entry });
+    }
+
+    private void TaskbarApplication_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: ShellTaskbarEntry { IsRunning: true } entry } button
+            || DataContext is not Windows11ShellViewModel vm || button.ContextMenu is not TaskbarWindowMenu menu) return;
+        vm.CloseFlyoutsCommand.Execute(null);
+        e.Handled = menu.TryOpenGroup(button);
     }
 
     private bool IsWindowInput(object? source) => source is Visual visual &&

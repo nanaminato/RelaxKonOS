@@ -277,8 +277,9 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         ThemeResources.Bind(button, Control.WidthProperty, "TaskbarIconSize");
         ThemeResources.Bind(button, Control.HeightProperty, "TaskbarIconSize");
         AutomationProperties.SetName(button, group.DisplayName);
-        button.ContextMenu = TaskbarContextMenu(vm, group);
-        if (group.WindowCount > 0) _previews?.Register(button, group);
+        AttachTaskbarMenu(button, vm, group, supportsPreviews: true);
+        // Pinned buttons can outlive their last window and become active again.
+        _previews?.Register(button, group);
         return button;
     }
 

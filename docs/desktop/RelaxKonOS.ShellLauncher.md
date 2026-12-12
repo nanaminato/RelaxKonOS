@@ -22,6 +22,8 @@ Shell 渲染桌面、启动器、任务栏/Dock、菜单栏及布局相关弹层
 
 创建结果列表时调用一次 `LauncherInteraction.Attach`，传入搜索框、结果控件、滚动区和应用按钮的样式类。搜索框按 ↓ 进入首项，方向键按当前布局移动，首行按 ↑ 返回搜索框。Home 和 End 定位到首尾，焦点移动时滚动到目标。输入新查询后滚动区回到顶部。搜索框有查询时按 Enter 启动首项。
 
+同一应用有多个窗口时，macOS、Ubuntu、Windows 11 示例及关闭缩略图的 Windows 布局在点击或按 Enter 时显示窗口列表。启用缩略图的内置 Windows 布局保留预览条。右键菜单同时提供窗口列表和固定操作。外置 Shell 通过 `IShellActions.GetTaskbarWindows(appId)` 在打开菜单时读取非模态窗口的 ID、标题与活动状态，选择后调用 `ActivateWindow`。宿主恢复最小化窗口并忽略已经关闭的目标。
+
 横向任务栏与 Dock 通过 `LauncherInteraction.EnableHorizontalWheel` 处理普通鼠标的纵向滚轮，保留触控板的横向手势。应用过多时保持启动器入口可见，Ubuntu 将固定快捷方式和窗口分组放在同一个纵向滚动区。
 
 ## 2. 窗口承载与切换

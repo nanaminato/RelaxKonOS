@@ -109,6 +109,8 @@ public sealed record ShellDesktopState(
     IBrush? DesktopItemLabelForeground = null,
     IReadOnlyList<ShellTaskbarEntry>? TaskbarEntries = null);
 
+public sealed record ShellTaskbarWindow(WindowId Id, string Title, bool IsActive);
+
 public sealed record ShellTaskbarEntry(AppId Id, string DisplayName, string? IconGlyph, IImage? IconImage, bool IsPinned, bool IsRunning, bool IsActive)
 {
     public bool HasIconImage => IconImage is not null;
@@ -193,6 +195,7 @@ public interface IShellActions
     /// re-route window switching.
     /// </summary>
     bool ShowWindowOverview();
+    IReadOnlyList<ShellTaskbarWindow> GetTaskbarWindows(AppId appId);
     void ToggleWindowGroup(AppId appId);
     Task SetTaskbarPinnedAsync(AppId appId, bool pinned, CancellationToken cancellationToken = default);
     void ActivateWindow(WindowId windowId);

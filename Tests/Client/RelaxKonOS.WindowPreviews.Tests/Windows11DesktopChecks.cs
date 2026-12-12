@@ -305,9 +305,17 @@ internal static class Windows11DesktopChecks
         var taskbarButton = view.GetVisualDescendants().OfType<Button>().Single(button => button.DataContext is ShellTaskbarEntry);
         Check(taskbarButton.IsEffectivelyVisible, "a pinned closed application is rendered in the taskbar.");
         var forwarded = 0;
+        var activated = 0;
         var beforeTaskbarHandler = ((DesktopClipboardProxy)(object)actions).Handler;
         ((DesktopClipboardProxy)(object)actions).Handler = (method, values) =>
         {
+            if (method.Name == nameof(IShellActions.GetTaskbarWindows))
+                return new ShellTaskbarWindow[] { new(new(10), "First", true), new(new(20), "Second", false) };
+            if (method.Name == nameof(IShellActions.ActivateWindow))
+            {
+                activated = ((RelaxKonOS.Core.Windows.WindowId)values![0]!).Value;
+                return null;
+            }
             if (method.Name == nameof(IShellActions.ToggleWindowGroup)) { forwarded++; return null; }
             if (method.Name == nameof(IShellActions.SetTaskbarPinnedAsync))
             {
@@ -321,6 +329,19 @@ internal static class Windows11DesktopChecks
         Check(forwarded == 1, "clicking a pinned application forwards activation to the host.");
         vm.ToggleTaskbarPinCommand.Execute(vm.TaskbarEntries.Single());
         Check(vm.TaskbarEntries.Count == 0, "unpinning a closed application removes the external taskbar entry.");
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [new ShellTaskbarEntry(taskbarId, "Documents", "D", null, true, true, true)] });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var groupButton = view.GetVisualDescendants().OfType<Button>().Single(b => b.DataContext is ShellTaskbarEntry);
+        using var groupFrame = host.CaptureRenderedFrame();
+        var groupPoint = groupButton.TranslatePoint(new Point(20, 20), host)!.Value;
+        host.MouseDown(groupPoint, MouseButton.Left); host.MouseUp(groupPoint, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Check(groupButton.ContextMenu!.IsOpen && forwarded == 1, "grouped taskbar click opens a window list without toggling the group.");
+        var secondWindow = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item =>
+            Equals(item.Tag, new RelaxKonOS.Core.Windows.WindowId(20)));
+        secondWindow.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(!groupButton.ContextMenu.IsOpen, "the list closes before returning focus to the window.");
+        Check(activated == 20, "window selection activates the requested host window.");
         var manager = new RelaxKonOS.WindowManager.WindowManager();
         manager.Attach(view.WindowHostSurface);
         manager.AttachFullScreenHost(view.FullScreenHostSurface);

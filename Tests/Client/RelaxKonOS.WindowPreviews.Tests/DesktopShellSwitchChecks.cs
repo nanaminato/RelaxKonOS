@@ -61,6 +61,55 @@ internal static class DesktopShellSwitchChecks
                     Dispatcher.UIThread.RunJobs();
                 }
                 if (windows.Windows.Count != 2) throw new Exception("Shell switching lost a running window.");
+                var previews = settings.ShowTaskbarWindowPreviews;
+                try
+                {
+                    settings.ShowTaskbarWindowPreviews = false;
+                    var extra = windows.Create(new WindowCreateOptions(first.Info.OwnerAppId, "Second document", new Border()));
+                    windows.Minimize(extra);
+                    var groupButton = next.View.GetVisualDescendants().OfType<Button>()
+                        .Single(b => b.CommandParameter is TaskbarGroupViewModel g && g.AppId == first.Info.OwnerAppId);
+                    host.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    var point = groupButton.TranslatePoint(new Point(15, 15), host)!.Value;
+                    using var frame = host.CaptureRenderedFrame();
+                    if (round == 0)
+                    {
+                        host.MouseDown(point, MouseButton.Left);
+                        host.MouseUp(point, MouseButton.Left);
+                    }
+                    else
+                    {
+                        groupButton.Focus();
+                        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                        host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    }
+                    Dispatcher.UIThread.RunJobs();
+                    var menu = groupButton.ContextMenu!;
+                    if (!menu.IsOpen || vm.OpenTaskbarGroup is not null)
+                        throw new Exception($"{next.Descriptor.Id}: grouped click did not open the window list.");
+                    var choice = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, extra.Info.Id));
+                    if (Avalonia.Automation.AutomationProperties.GetName(choice) != extra.Title)
+                        throw new Exception("The window menu must announce the current title.");
+                    choice.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+                    if (menu.IsOpen) throw new Exception("Window list stayed open after activation.");
+                    Dispatcher.UIThread.RunJobs();
+                    if (!extra.IsOnScreen || !extra.IsActive) throw new Exception("The chosen window was not restored.");
+                    if (next is WindowsLikeDesktopShell)
+                    {
+                        settings.ShowTaskbarWindowPreviews = true;
+                        groupButton.Focus();
+                        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                        host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                        Dispatcher.UIThread.RunJobs();
+                        if (menu.IsOpen || vm.OpenTaskbarGroup != groupButton.CommandParameter)
+                            throw new Exception("Windows previews must take priority when enabled.");
+                        vm.CloseTaskbarPreviewCommand.Execute(null);
+                    }
+                    windows.ForceClose(extra);
+                    Console.WriteLine($"PASS {next.Descriptor.Id} grouped window selection");
+                }
+                finally { settings.ShowTaskbarWindowPreviews = previews; }
                 // Right-click ownership is the same in every built-in shell: the title bar answers with
                 // the host window menu, the application body answers with nothing of its own, and only
                 // the empty wallpaper answers with the desktop menu.

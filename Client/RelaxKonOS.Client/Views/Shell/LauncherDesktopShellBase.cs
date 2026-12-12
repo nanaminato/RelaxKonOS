@@ -791,14 +791,29 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         return menu;
     }
 
-    protected static ContextMenu TaskbarContextMenu(DesktopShellViewModel vm, TaskbarGroupViewModel group)
+    protected static void AttachTaskbarMenu(Button button, DesktopShellViewModel vm, TaskbarGroupViewModel group,
+        bool supportsPreviews = false, bool vertical = false)
     {
-        var menu = new ContextMenu();
-        menu.Opening += (_, _) => menu.ItemsSource = new object[]
+        var menu = new TaskbarWindowMenu(
+            () => group.Windows.Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive)).ToArray(),
+            id =>
+            {
+                if (group.Windows.FirstOrDefault(w => w.Info.Id == id) is { } window)
+                    vm.ActivateTaskbarWindowCommand.Execute(window);
+            },
+            () => new MenuItem
+            {
+                Header = LocalizedText.Get(group.IsPinned ? "shell.taskbar.unpin" : "shell.taskbar.pin"),
+                Command = vm.ToggleTaskbarPinCommand, CommandParameter = group.AppId,
+            });
+        if (vertical) menu.Placement = PlacementMode.Right;
+        button.ContextMenu = menu;
+        button.Click += (_, e) =>
         {
-            new MenuItem { Header = LocalizedText.Get(group.IsPinned ? "shell.taskbar.unpin" : "shell.taskbar.pin"), Command = vm.ToggleTaskbarPinCommand, CommandParameter = group.AppId },
+            if (!group.HasMultipleWindows || (supportsPreviews && vm.Settings.ShowTaskbarWindowPreviews)) return;
+            vm.CloseStartCommand.Execute(null);
+            e.Handled = menu.TryOpenGroup(button);
         };
-        return menu;
     }
 
     private static Button TaskbarButton(DesktopShellViewModel vm, TaskbarGroupViewModel group)
@@ -810,7 +825,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             Width = 38, Height = 34, Padding = new Thickness(2),
         };
         ThemeResources.Bind(button, Avalonia.Controls.Documents.TextElement.ForegroundProperty, "TextPrimaryBrush");
-        button.ContextMenu = TaskbarContextMenu(vm, group);
+        AttachTaskbarMenu(button, vm, group);
         ToolTip.SetTip(button, group.DisplayName);
         button.Content = group.IconImage is { } image
             ? new Image { Source = image, Width = 22, Height = 22 }

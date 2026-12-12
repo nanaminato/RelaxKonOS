@@ -128,7 +128,7 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Button Classes="taskbar" ToolTip.Tip="{Binding DisplayName}" AutomationProperties.Name="{Binding DisplayName}" Command="{Binding $parent[UserControl].DataContext.ToggleTaskbarApplicationCommand}" CommandParameter="{Binding}"
-                                            AttachedToVisualTree="TaskbarApplication_OnAttachedToVisualTree">
+                                            Click="TaskbarApplication_OnClick" AttachedToVisualTree="TaskbarApplication_OnAttachedToVisualTree">
                                         <Grid RowDefinitions="*,3" Width="32" Height="34">
                                             <Image Source="{Binding IconImage}" IsVisible="{Binding HasIconImage}" Width="24" Height="24" />
                                             <TextBlock Text="{Binding IconGlyph}" IsVisible="{Binding !HasIconImage}" FontSize="23" HorizontalAlignment="Center" />
