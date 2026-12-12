@@ -21,6 +21,8 @@ public interface IHostNetworkEditor : INotifyPropertyChanged
     string Gateway { get; set; }
     string PrefixLength { get; set; }
     bool CanEdit { get; }
+    bool CanBrowse { get; }
+    string? InvalidField { get; }
     bool HasDetails { get; }
     bool HasPendingConfirmation { get; }
     bool HasProblem { get; }

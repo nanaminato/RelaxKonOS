@@ -6,36 +6,24 @@
              x:DataType="contracts:IHostNetworkEditor" Classes="builtin-app">
     <StackPanel Spacing="16">
         <StackPanel Spacing="16" IsVisible="{Binding !IsAdapterDetailPage, ElementName=NetworkView}">
-        <Border CornerRadius="16" Padding="24">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                    <GradientStop Color="{DynamicResource AccentColor}" Offset="0" />
-                    <GradientStop Color="{DynamicResource AccentHoverColor}" Offset="1" />
-                </LinearGradientBrush>
-            </Border.Background>
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="20">
-                <Path Data="M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 M2,12 L22,12 M12,2 C5,7 5,17 12,22 M12,2 C19,7 19,17 12,22"
-                      Stroke="{DynamicResource TextOnAccentBrush}" StrokeThickness="1.6" Width="42" Height="42" Stretch="Uniform" VerticalAlignment="Center" />
-                <StackPanel Grid.Column="1" Spacing="6">
-                    <TextBlock Text="{loc:Loc settings.network.remote_title}" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentBrush}" TextWrapping="Wrap" />
-                    <SelectableTextBlock Text="{Binding Target}" Foreground="{DynamicResource TextOnAccentBrush}" TextWrapping="Wrap" />
-                </StackPanel>
-            </Grid>
-        </Border>
+        <StackPanel Spacing="4">
+            <TextBlock Text="{loc:Loc settings.network.remote_title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <SelectableTextBlock IsVisible="{Binding !!Target}" Text="{Binding Target}" TextWrapping="Wrap" Classes="subtle" />
+        </StackPanel>
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <TextBlock Text="{loc:Loc settings.network.adapters}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Content="{loc:Loc common.refresh}" Command="{Binding ReloadCommand}" IsEnabled="{Binding !IsBusy}" />
+            <TextBlock Text="{loc:Loc settings.network.adapters}" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Content="{loc:Loc common.refresh}" Command="{Binding ReloadCommand}" />
         </Grid>
         <TextBlock Text="{loc:Loc settings.network.remote_scope}" TextWrapping="Wrap" Classes="subtle" />
-        <ItemsControl ItemsSource="{Binding Adapters}" IsEnabled="{Binding !HasPendingConfirmation}"
+        <ItemsControl ItemsSource="{Binding Adapters}" IsEnabled="{Binding CanBrowse}"
                  loc:SettingsSearchTarget.Id="host.network.adapters" AutomationProperties.Name="{loc:Loc settings.network.adapters}"
                  >
 
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="contracts:INetworkAdapterItem">
-                    <Button Click="OnAdapterClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4" Padding="16"
+                    <Button Click="OnAdapterClick" AutomationProperties.Name="{Binding Name}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4" Padding="16"
                             Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8">
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                             <Border Width="44" Height="44" CornerRadius="12" Background="{DynamicResource SurfaceHoverBrush}" VerticalAlignment="Center">
                                 <Grid>
                                     <Path IsVisible="{Binding !IsWifi}" Data="M4,3 L20,3 L20,15 L4,15 Z M9,15 L9,21 M15,15 L15,21 M9,21 L15,21 M8,7 L8,11 M12,7 L12,11 M16,7 L16,11"
@@ -46,10 +34,10 @@
                             </Border>
                             <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding Kind}" Classes="subtle" />
-                                <TextBlock Text="{Binding Status}" FontSize="12" />
+                                <TextBlock TextWrapping="Wrap" Text="{Binding Kind}" Classes="subtle" />
+                                <TextBlock TextWrapping="Wrap" Text="{Binding Status}" FontSize="12" />
                             </StackPanel>
-                            <TextBlock Grid.Column="2" Text="›" FontSize="22" VerticalAlignment="Center" />
+                            <TextBlock TextWrapping="Wrap" Grid.Column="2" Text="›" FontSize="22" VerticalAlignment="Center" />
                         </Grid>
                     </Button>
                 </DataTemplate>
@@ -57,49 +45,53 @@
         </ItemsControl>
         </StackPanel>
         <StackPanel IsVisible="{Binding IsAdapterDetailPage, ElementName=NetworkView}">
-        <Border Classes="card" IsVisible="{Binding HasDetails}" Padding="20">
+        <Border Classes="card" IsVisible="{Binding HasDetails}" Padding="14">
             <StackPanel Spacing="16">
                 <TextBlock Text="{Binding SelectedAdapter.Name}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding SelectedAdapter.Description}" TextWrapping="Wrap" Classes="subtle" />
-                <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="16">
-                    <TextBlock Text="{loc:Loc settings.network.link_speed}" Classes="subtle" />
-                    <TextBlock Grid.Column="1" Text="{Binding SelectedAdapter.Speed}" />
-                    <TextBlock Grid.Row="1" Text="{loc:Loc settings.network.mac}" Classes="subtle" />
+                <Grid ColumnDefinitions="2*,3*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="10">
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.network.link_speed}" Classes="subtle" />
+                    <TextBlock TextWrapping="Wrap" Grid.Column="1" Text="{Binding SelectedAdapter.Speed}" />
+                    <TextBlock TextWrapping="Wrap" Grid.Row="1" Text="{loc:Loc settings.network.mac}" Classes="subtle" />
                     <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedAdapter.Mac}" TextWrapping="Wrap" />
-                    <TextBlock Grid.Row="2" Text="{loc:Loc settings.network.addresses}" Classes="subtle" />
+                    <TextBlock TextWrapping="Wrap" Grid.Row="2" Text="{loc:Loc settings.network.addresses}" Classes="subtle" />
                     <SelectableTextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedAdapter.IpAddresses}" TextWrapping="Wrap" />
-                    <TextBlock Grid.Row="3" Text="{loc:Loc settings.network.gateway}" Classes="subtle" />
+                    <TextBlock TextWrapping="Wrap" Grid.Row="3" Text="{loc:Loc settings.network.gateway}" Classes="subtle" />
                     <SelectableTextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SelectedAdapter.Gateways}" TextWrapping="Wrap" />
-                    <TextBlock Grid.Row="4" Text="DNS" Classes="subtle" />
+                    <TextBlock TextWrapping="Wrap" Grid.Row="4" Text="DNS" Classes="subtle" />
                     <SelectableTextBlock Grid.Row="4" Grid.Column="1" Text="{Binding SelectedAdapter.Dns}" TextWrapping="Wrap" />
                 </Grid>
                 <TextBlock Text="{Binding UnavailableReason}" IsVisible="{Binding HasUnavailableReason}" TextWrapping="Wrap" Classes="subtle" />
                 <StackPanel Spacing="12" IsEnabled="{Binding CanEdit}" IsVisible="{Binding !HasUnavailableReason}">
-                    <TextBlock Text="{loc:Loc settings.network.ip_assignment}" FontWeight="SemiBold" />
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.network.ip_assignment}" FontWeight="SemiBold" />
                     <CheckBox Content="{loc:Loc settings.network.dhcp}" IsChecked="{Binding Dhcp}" />
                     <StackPanel Spacing="8" IsVisible="{Binding !Dhcp}">
-                        <TextBlock Text="{loc:Loc settings.network.ipv4}" />
-                        <TextBox Text="{Binding Address}" PlaceholderText="192.168.1.100" />
-                        <TextBlock Text="{loc:Loc settings.network.prefix}" />
-                        <TextBox Text="{Binding PrefixLength}" PlaceholderText="24" />
-                        <TextBlock Text="{loc:Loc settings.network.gateway}" />
-                        <TextBox Text="{Binding Gateway}" PlaceholderText="192.168.1.1" />
+                        <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.network.ipv4}" />
+                        <TextBox x:Name="AddressInput" AutomationProperties.Name="{loc:Loc settings.network.ipv4}" Text="{Binding Address, Mode=TwoWay}" PlaceholderText="192.168.1.100" />
+                        <TextBlock x:Name="AddressError" IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource DangerBrush}" />
+                        <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.network.prefix}" />
+                        <TextBox x:Name="PrefixLengthInput" AutomationProperties.Name="{loc:Loc settings.network.prefix}" Text="{Binding PrefixLength, Mode=TwoWay}" PlaceholderText="24" />
+                        <TextBlock x:Name="PrefixLengthError" IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource DangerBrush}" />
+                        <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.network.gateway}" />
+                        <TextBox x:Name="GatewayInput" AutomationProperties.Name="{loc:Loc settings.network.gateway}" Text="{Binding Gateway, Mode=TwoWay}" PlaceholderText="192.168.1.1" />
+                        <TextBlock x:Name="GatewayError" IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource DangerBrush}" />
                     </StackPanel>
-                    <TextBlock Text="{loc:Loc settings.network.dns_assignment}" FontWeight="SemiBold" />
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.network.dns_assignment}" FontWeight="SemiBold" />
                     <CheckBox Content="{loc:Loc settings.network.automatic_dns}" IsChecked="{Binding AutomaticDns}" />
-                    <TextBox IsVisible="{Binding !AutomaticDns}" Text="{Binding DnsServers}" PlaceholderText="1.1.1.1, 8.8.8.8" />
+                    <TextBox IsVisible="{Binding !AutomaticDns}" x:Name="DnsServersInput" AutomationProperties.Name="{loc:Loc settings.network.dns_assignment}" Text="{Binding DnsServers, Mode=TwoWay}" PlaceholderText="1.1.1.1, 8.8.8.8" />
+                    <TextBlock x:Name="DnsServersError" IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource DangerBrush}" />
                     <TextBlock Text="{loc:Loc settings.network.connection_impact}" TextWrapping="Wrap" Classes="subtle" />
                     <Button Content="{loc:Loc common.apply}" Command="{Binding ApplyCommand}" HorizontalAlignment="Left" Classes="primary" />
                 </StackPanel>
             </StackPanel>
         </Border>
         </StackPanel>
-        <Border Classes="card" IsVisible="{Binding HasPendingConfirmation}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Padding="16">
+        <Border x:Name="Confirmation" Classes="card" IsVisible="{Binding HasPendingConfirmation}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Padding="16">
             <StackPanel Spacing="12">
                 <TextBlock Text="{Binding ConfirmationText}" TextWrapping="Wrap" />
                 <Button Content="{loc:Loc settings.network.keep_changes}" Command="{Binding ConfirmCommand}" HorizontalAlignment="Left" Classes="primary" />
             </StackPanel>
         </Border>
-        <TextBlock Text="{Binding Problem}" IsVisible="{Binding HasProblem}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" />
+        <TextBlock x:Name="ErrorText" AutomationProperties.LiveSetting="Polite" Text="{Binding Problem}" IsVisible="False" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" />
     </StackPanel>
 </UserControl>

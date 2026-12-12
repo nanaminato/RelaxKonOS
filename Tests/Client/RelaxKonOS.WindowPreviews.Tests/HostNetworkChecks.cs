@@ -33,6 +33,10 @@ internal static class HostNetworkChecks
         vm.RequestAuthorizationAsync = _ => Task.FromResult(true);
         vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(service.Writes == 1 && vm.HasPendingConfirmation && !vm.CanEdit, "Applied change awaits connectivity confirmation");
+        var pendingAdapter = vm.SelectedAdapter;
+        vm.ReloadAsync().GetAwaiter().GetResult();
+        Check(!vm.ReloadCommand.CanExecute(null) && !vm.SelectAdapterForNavigation(vm.Adapters[1]) &&
+            vm.SelectedAdapter == pendingAdapter && service.Writes == 1, "Pending change allowed adapter switching or refresh.");
         vm.ConfirmCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(service.ConfirmId == service.Request!.OperationId && !vm.HasPendingConfirmation && vm.CanEdit, "Confirm uses the submitted operation");
         service.FailWrite = true;
@@ -69,9 +73,42 @@ internal static class HostNetworkChecks
                     Check(scroll.Extent.Width <= scroll.Viewport.Width + 1, "Adapter detail requires horizontal scrolling");
                     using var detailFrame = window.CaptureRenderedFrame() ?? throw new Exception("Network details did not render");
                     detailFrame.Save(Path.Combine(output, $"remote-network-detail-{culture}-{size.Width}.png"), PngBitmapEncoderOptions.Default);
+                    vm.Dhcp = false;
+                    void Invalid(string field)
+                    {
+                        var writes = service.Writes;
+                        vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                        Dispatcher.UIThread.RunJobs();
+                        var message = view.FindControl<TextBlock>(field + "Error")!;
+                        Check(service.Writes == writes && vm.InvalidField == field &&
+                            view.FindControl<TextBox>(field + "Input")!.IsFocused && message.IsEffectivelyVisible &&
+                            message.Text == vm.Problem && !vm.Problem.StartsWith("settings."), $"Invalid {field} lacked localized focus.");
+                    }
+                    vm.Address = "bad"; Invalid("Address");
+                    vm.Address = "192.168.20.25"; vm.PrefixLength = "33"; Invalid("PrefixLength");
+                    vm.PrefixLength = "24"; vm.Gateway = "bad"; Invalid("Gateway");
+                    vm.Gateway = ""; vm.AutomaticDns = false; vm.DnsServers = ""; Invalid("DnsServers");
+                    vm.DnsServers = "192.168.20.1";
+                    Check(!vm.HasProblem, "Correcting input retained the validation warning.");
+                    vm.Dhcp = vm.AutomaticDns = true;
                     view.IsAdapterDetailPage = false;
                 }
             }
+            view.IsAdapterDetailPage = true;
+            vm.Dhcp = false;
+            vm.Address = "192.168.20.26";
+            scroll.Offset = default;
+            Dispatcher.UIThread.RunJobs();
+            service.FailWrite = false;
+            vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            var panel = view.FindControl<Border>("Confirmation")!;
+            var y = panel.TranslatePoint(default, window)!.Value.Y;
+            Check(panel.IsEffectivelyVisible && y >= 0 && y + panel.Bounds.Height <= window.Bounds.Height + 1,
+                $"Confirmation was outside the viewport at {y}, height {panel.Bounds.Height}.");
+            vm.ConfirmCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         }
         finally { window.Close(); settings.Language = originalLanguage; }
         Console.WriteLine("PASS: Remote adapters, invalid input, authorization cancellation, confirmation, uncertain-write no replay and three-language network previews.");

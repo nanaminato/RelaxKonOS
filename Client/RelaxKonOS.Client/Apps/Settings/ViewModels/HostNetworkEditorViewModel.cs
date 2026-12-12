@@ -42,7 +42,7 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
     }
     public bool SelectAdapterForNavigation(NetworkAdapterItem adapter)
     {
-        if (!Adapters.Contains(adapter) || _pendingOperation is not null && adapter != SelectedAdapter) return false;
+        if (_disposed || !Adapters.Contains(adapter) || !CanBrowse && adapter != SelectedAdapter) return false;
         SelectedAdapter = adapter;
         return true;
     }
@@ -68,10 +68,21 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
     [ObservableProperty] private string _prefixLength = "24";
     [ObservableProperty] private string _gateway = "";
     [ObservableProperty] private string _dnsServers = "";
-    [ObservableProperty] private string _problem = "";
+    private string? _problemKey;
+    public string? InvalidField { get; private set; }
+    public string Problem => _problemKey is null ? "" : LocalizedText.Get(_problemKey);
+    private void SetProblem(string? key = null, string? field = null)
+    {
+        _problemKey = key;
+        InvalidField = field;
+        OnPropertyChanged(nameof(Problem));
+        OnPropertyChanged(nameof(HasProblem));
+        OnPropertyChanged(nameof(InvalidField));
+    }
     public bool HasDetails => SelectedAdapter is not null;
     public bool HasProblem => Problem.Length > 0;
-    public bool CanEdit => !IsBusy && _pendingOperation is null && SelectedAdapter?.Value.CanConfigure == true;
+    public bool CanBrowse => !_disposed && !IsBusy && _pendingOperation is null;
+    public bool CanEdit => CanBrowse && SelectedAdapter?.Value.CanConfigure == true;
     public bool HasPendingConfirmation => _pendingOperation is not null;
     public bool CanApply => CanEdit && HasChanges;
     private bool HasChanges => SelectedAdapter is { } adapter && (Dhcp != adapter.Value.Dhcp
@@ -88,13 +99,17 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
     public bool HasUnavailableReason => UnavailableReason.Length > 0;
     public string Target => _session.EffectiveBaseUrl ?? "";
 
-    partial void OnProblemChanged(string value) => OnPropertyChanged(nameof(HasProblem));
-    partial void OnDhcpChanged(bool value) => UpdateCommands();
-    partial void OnAutomaticDnsChanged(bool value) => UpdateCommands();
-    partial void OnAddressChanged(string value) => UpdateCommands();
-    partial void OnPrefixLengthChanged(string value) => UpdateCommands();
-    partial void OnGatewayChanged(string value) => UpdateCommands();
-    partial void OnDnsServersChanged(string value) => UpdateCommands();
+    private void Edited()
+    {
+        if (InvalidField is not null) SetProblem();
+        UpdateCommands();
+    }
+    partial void OnDhcpChanged(bool value) => Edited();
+    partial void OnAutomaticDnsChanged(bool value) => Edited();
+    partial void OnAddressChanged(string value) => Edited();
+    partial void OnPrefixLengthChanged(string value) => Edited();
+    partial void OnGatewayChanged(string value) => Edited();
+    partial void OnDnsServersChanged(string value) => Edited();
     partial void OnIsBusyChanged(bool value) => UpdateCommands();
     partial void OnSelectedAdapterChanged(NetworkAdapterItem? value)
     {
@@ -106,17 +121,17 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
             Gateway = value.Value.Gateways.FirstOrDefault(g => g.Contains('.')) ?? "";
             DnsServers = string.Join(", ", value.Value.DnsServers.Where(d => d.Contains('.')));
         }
-        Problem = "";
+        SetProblem();
         OnPropertyChanged(nameof(HasDetails)); OnPropertyChanged(nameof(UnavailableReason)); OnPropertyChanged(nameof(HasUnavailableReason));
         UpdateCommands();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanBrowse))]
     public async Task ReloadAsync()
     {
-        if (IsBusy || _disposed) return;
+        if (!CanBrowse) return;
         var generation = _generation;
-        IsBusy = true; Problem = "";
+        IsBusy = true; SetProblem();
         try
         {
             var connection = _service.CaptureConnection();
@@ -141,12 +156,25 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
         var dns = AutomaticDns ? [] : DnsServers.Split([',', ';', ' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         var change = new HostNetworkChange(adapter.Value.Id, Dhcp, Dhcp ? null : Address.Trim(),
             int.TryParse(PrefixLength, out var prefix) ? prefix : 0, Dhcp || string.IsNullOrWhiteSpace(Gateway) ? null : Gateway.Trim(), AutomaticDns, dns);
-        if (!HostNetworkValidation.IsValid(change)) { Problem = LocalizedText.Get("settings.network.invalid_configuration"); return; }
-        IsBusy = true; Problem = "";
+        if (!HostNetworkValidation.IsValid(change))
+        {
+            if (!Dhcp && !HostNetworkValidation.IsIpv4(change.Address))
+                SetProblem("settings.network.invalid_address", nameof(Address));
+            else if (!Dhcp && prefix is < 1 or > 32)
+                SetProblem("settings.network.invalid_prefix", nameof(PrefixLength));
+            else if (change.Gateway is not null && !HostNetworkValidation.IsIpv4(change.Gateway))
+                SetProblem("settings.network.invalid_gateway", nameof(Gateway));
+            else if (!AutomaticDns && (dns.Length is 0 or > 4 || !dns.All(HostNetworkValidation.IsIpv4)))
+                SetProblem("settings.network.invalid_dns", nameof(DnsServers));
+            else SetProblem("settings.network.invalid_configuration");
+            return;
+        }
+        IsBusy = true; SetProblem();
         try
         {
             if (RequestAuthorizationAsync is null || !await RequestAuthorizationAsync(connection)) return;
             if (_disposed || generation != _generation || !_service.IsCurrent(connection)) return;
+            if (SelectedAdapter != adapter) return;
             var operationId = Guid.NewGuid();
             // Retain the ID even if changing the address interrupts the HTTP response. Never replay the write.
             _pendingOperation = operationId; _confirmBefore = DateTimeOffset.UtcNow.AddSeconds(90);
@@ -162,7 +190,7 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
     [RelayCommand(CanExecute = nameof(CanConfirm))]
     private async Task ConfirmAsync()
     {
-        if (_pendingOperation is not { } id || _connection is not { } connection) return;
+        if (!CanConfirm || _disposed || _pendingOperation is not { } id || _connection is not { } connection || !_service.IsCurrent(connection)) return;
         var generation = _generation;
         IsBusy = true;
         var reload = false;
@@ -171,7 +199,7 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
             var result = await _service.ConfirmAsync(connection, id);
             if (_disposed || generation != _generation) return;
             if (!result.Confirmed) throw new InvalidOperationException();
-            _pendingOperation = null; _confirmationTimer.Stop(); Problem = ""; reload = true;
+            _pendingOperation = null; _confirmationTimer.Stop(); SetProblem(); reload = true;
         }
         catch (Exception error) { if (generation == _generation) Failure(error, "settings.network.confirm_expired"); }
         finally { IsBusy = false; }
@@ -180,7 +208,7 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
 
     private void Failure(Exception error, string key)
     {
-        Problem = LocalizedText.Get(key);
+        SetProblem(key);
         LanguageSwitchDiagnostics.Record("network.failed", new { operationId = _pendingOperation, exceptionType = error.GetType().Name });
     }
     private void OnConfirmationTick(object? sender, EventArgs args)
@@ -189,18 +217,21 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
         if (DateTimeOffset.UtcNow >= _confirmBefore)
         {
             _confirmationTimer.Stop(); _pendingOperation = null;
-            Problem = LocalizedText.Get("settings.network.confirm_expired");
+            SetProblem("settings.network.confirm_expired");
         }
         UpdateCommands();
     }
     private void UpdateCommands()
     {
+        ReloadCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanBrowse));
         OnPropertyChanged(nameof(CanEdit)); OnPropertyChanged(nameof(HasPendingConfirmation)); OnPropertyChanged(nameof(ConfirmationText));
         ApplyCommand.NotifyCanExecuteChanged(); ConfirmCommand.NotifyCanExecuteChanged();
     }
     private void OnLanguageChanged(object? sender, EventArgs args)
     {
         OnPropertyChanged(nameof(Labels));
+        OnPropertyChanged(nameof(Problem));
         foreach (var item in Adapters) item.Relocalize();
         OnPropertyChanged(nameof(UnavailableReason)); OnPropertyChanged(nameof(ConfirmationText));
     }

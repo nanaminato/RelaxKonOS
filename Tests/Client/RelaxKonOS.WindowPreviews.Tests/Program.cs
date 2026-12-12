@@ -119,6 +119,7 @@ if (args.Contains("--websites-only"))
 if (args.Contains("--settings-only")) { SettingsInteractionChecks.Run(settings, localization); return; }
 if (args.Contains("--language-switch-only")) { LanguageSwitchChecks.Run(settings, localization); return; }
 if (args.Contains("--settings-window-only")) { SettingsWindowChecks.Run(settings, localization); return; }
+if (args.Contains("--host-network-only")) { HostNetworkChecks.Run(settings, localization); return; }
 if (args.Contains("--workspace-environment-only")) { WorkspaceEnvironmentEditorChecks.Run(settings, localization); return; }
 if (args is ["--settings-package-only", var settingsSource]) { SettingsWindowChecks.Run(settings, localization, settingsSource); return; }
 if (args is ["--explorer-package-only", var explorerSource]) { SettingsWindowChecks.Run(settings, localization, explorerSource, explorerPackage: true); return; }
