@@ -186,6 +186,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             Margin = new Thickness(0, 8),
         };
         running.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.TaskbarGroups)));
+        LauncherInteraction.AttachTaskbarNavigation(running, vertical: true);
         shortcuts.Children.Add(running);
         actions.Children.Add(new ScrollViewer
         {

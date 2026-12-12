@@ -33,6 +33,7 @@ public partial class Windows11ShellView : UserControl
             e.Handled = true;
         };
         LauncherInteraction.EnableHorizontalWheel(TaskbarApplicationScroller);
+        LauncherInteraction.AttachTaskbarNavigation(TaskbarApplications);
         void AlignTaskbar()
         {
             var reserve = SystemTray.Bounds.Width + SystemTray.Margin.Right;

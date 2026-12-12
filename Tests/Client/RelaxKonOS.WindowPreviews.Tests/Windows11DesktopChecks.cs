@@ -337,6 +337,14 @@ internal static class Windows11DesktopChecks
         host.MouseWheel(wheelPoint, new Vector(0, 1), RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
         Check(strip.Offset.X == 0, "Reverse scrolling returns to the first application.");
+        var tasks = strip.GetVisualDescendants().OfType<Button>().Where(b => b.DataContext is ShellTaskbarEntry).ToArray();
+        tasks[0].Focus();
+        Move(Key.End, PhysicalKey.End);
+        Check(tasks[^1].IsFocused && strip.Offset.X > 0, "End reveals the last taskbar application.");
+        Move(Key.Left, PhysicalKey.ArrowLeft);
+        Check(tasks[^2].IsFocused, "Left moves focus to the previous application.");
+        Move(Key.Home, PhysicalKey.Home);
+        Check(tasks[0].IsFocused && strip.Offset.X == 0, "Home reveals the first application.");
         var showDesktop = view.FindControl<Button>("TrayShowDesktop")!;
         var beforeDesktop = actionCalls;
         foreach (var width in new[] { 320, 400, 448, 459, 460, 560, 1000 })

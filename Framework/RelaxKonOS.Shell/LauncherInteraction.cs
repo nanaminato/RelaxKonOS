@@ -31,6 +31,32 @@ public static class LauncherInteraction
             .OrderBy(item => item.Rank).Select(item => item.App);
     }
 
+    /// <summary>Move focus along the taskbar without activating a window.</summary>
+    public static void AttachTaskbarNavigation(ItemsControl items, bool vertical = false)
+    {
+        items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || e.Source is not Button current) return;
+            var previous = vertical ? Key.Up : Key.Left;
+            var next = vertical ? Key.Down : Key.Right;
+            if (e.Key != previous && e.Key != next && e.Key is not (Key.Home or Key.End)) return;
+
+            var buttons = items.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.Focusable && button.IsEffectivelyVisible && button.IsEffectivelyEnabled)
+                .ToArray();
+            var index = Array.IndexOf(buttons, current);
+            if (index < 0) return;
+            var target = e.Key switch
+            {
+                Key.Home => buttons[0],
+                Key.End => buttons[^1],
+                _ => buttons[Math.Clamp(index + (e.Key == next ? 1 : -1), 0, buttons.Length - 1)]
+            };
+            e.Handled = target.Focus(NavigationMethod.Directional);
+            if (e.Handled) target.BringIntoView();
+        }, RoutingStrategies.Tunnel);
+    }
+
     /// <summary>Scroll a horizontal taskbar with an ordinary mouse wheel while preserving trackpad gestures.</summary>
     public static void EnableHorizontalWheel(ScrollViewer strip)
     {
