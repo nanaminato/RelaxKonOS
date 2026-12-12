@@ -148,7 +148,8 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
                 {
                     model.CloseSiteEditorAsync = () => { dialog.Close(true); return Task.CompletedTask; };
                     model.ShowSiteSaveErrorAsync = message => dialog.ShowDialogAsync<bool>(
-                        Text("webservers.site.save_error.title"), error => CreateErrorContent(message, error));
+                        Text("webservers.site.save_error.title"), error => new WebServerSiteSaveErrorDialogView(context.SystemLanguage, message, () => error.Close(true)),
+                        new Size(480, 260));
                     return new WebServerSiteDialogView(model, dialog, AttachDraftGuard);
                 }, new Size(640, 670));
             }
@@ -172,16 +173,6 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
             };
         }
 
-        Control CreateErrorContent(string message, ModalDialog<bool> dialog)
-        {
-            var close = new Button { Content = Text("webservers.site.save_error.acknowledge"), Classes = { "primary" } };
-            close.Click += (_, _) => dialog.Close(true);
-            return new StackPanel
-            {
-                Margin = new Avalonia.Thickness(20), Spacing = 12,
-                Children = { new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap }, close },
-            };
-        }
     }
 
     // The scoped SDK client performs the host elevation at dispatch time.

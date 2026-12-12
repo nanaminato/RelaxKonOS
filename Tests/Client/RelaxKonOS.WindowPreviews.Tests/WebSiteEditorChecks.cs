@@ -25,7 +25,7 @@ internal static class WebSiteEditorChecks
         var session = DispatchProxy.Create<IAuthSession, SiteEditorSession>();
         var vm = new WebServerManagerViewModel(client, null!, new WebServerWindowConnection(session), session.CurrentServer?.Platform, new FirewallTestPermissions(),
             new WebServerAuthorization(DispatchProxy.Create<IHostElevationBroker, SiteEditorElevation>()), CurrentNginxChecks.Language);
-        vm.SelectedServer = new("test-instance", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated,
+        vm.SelectedServer = new("first", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated,
             "/nginx", "/nginx.conf", "test", DateTimeOffset.UtcNow, new(true, true, true));
         vm.SiteName = "draft";
         vm.SiteRootPath = "/var/www";
@@ -102,6 +102,17 @@ internal static class WebSiteEditorChecks
         Check(result.IsCompleted, "Confirmed site discard closes the editor.");
         manager.Close(owner);
         host.Close();
+        var back = false;
+        var error = new WebServerSiteSaveErrorDialogView(CurrentNginxChecks.Language, new string('x', 3000), () => back = true);
+        var alert = new Window { Content = error, Width = 280, Height = 190 };
+        alert.Show();
+        Dispatcher.UIThread.RunJobs();
+        var button = error.FindControl<Button>("Back")!;
+        Check(button.IsFocused && button.Bounds.Bottom <= 190 && error.FindControl<SelectableTextBlock>("Message")!.Bounds.Height > 190,
+            "Long save errors scroll independently of the focused return action.");
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Check(back, "Save error returns to the editor.");
+        alert.Close();
         Console.WriteLine("Website editor checks passed.");
     }
     private static ConfirmDialogViewModel Confirmation(WindowManagerService manager)
@@ -123,9 +134,11 @@ public class SiteEditorClient : DispatchProxy
     public TaskCompletionSource<WebServerSiteDto?> Pending = new();
     public UpsertWebServerSiteRequest? Request;
     public int Calls;
+    public string CurrentServerId = "first";
     public Func<string, Task<IReadOnlyList<WebServerSiteDto>?>> ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([]);
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
+        "GetCurrentNginxAsync" => Task.FromResult(new CurrentNginxDto(CurrentServerId)),
         "GetStatusAsync" => Task.FromResult<WebServerStatusDto?>(null),
         "ListSitesAsync" => ReadSites((string)args![0]!),
         "UpsertSiteAsync" => Save(args),

@@ -1,0 +1,12 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:RelaxKonOS.App.WebServers"
+             x:Class="RelaxKonOS.App.WebServers.Views.WebServerSiteSaveErrorDialogView" Classes="builtin-app">
+    <Grid RowDefinitions="*,Auto" RowSpacing="12" Margin="16">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <SelectableTextBlock x:Name="Message" TextWrapping="Wrap" Margin="0,0,16,0"/>
+        </ScrollViewer>
+        <Button x:Name="Back" Grid.Row="1" Classes="primary" HorizontalAlignment="Right"
+                Content="{loc:Loc webservers.site.save_error.acknowledge}"/>
+    </Grid>
+</UserControl>

@@ -66,8 +66,67 @@ internal static class WebSiteReadRecoveryChecks
         PumpUntil(() => reading.IsCompleted);
         Check(vm.Sites.SequenceEqual([second]) && vm.SiteFactsAvailable,
             "A late read from the old instance cannot overwrite the new instance's facts.");
+        VerifyUncertainSave();
         Console.WriteLine("Website read recovery checks passed.");
     }
+    private static void VerifyUncertainSave()
+    {
+        var client = DispatchProxy.Create<IServerWebServers, SiteEditorClient>();
+        var stub = (SiteEditorClient)(object)client;
+        var auth = DispatchProxy.Create<IAuthSession, SiteEditorSession>();
+        using var vm = new WebServerManagerViewModel(client, null!, new WebServerWindowConnection(auth), auth.CurrentServer?.Platform,
+            new FirewallTestPermissions(), new WebServerAuthorization(DispatchProxy.Create<IHostElevationBroker, SiteEditorElevation>()),
+            CurrentNginxChecks.Language);
+        vm.SelectedServer = new("first", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated,
+            "/nginx", "/nginx.conf", "test", DateTimeOffset.UtcNow, new(true, true, true));
+        vm.SiteName = "draft";
+        vm.SiteRootPath = "/srv/draft";
+        vm.SiteBindings.Add(new("draft.test", 80));
+        vm.BeginSiteEditing();
+        stub.Pending.SetException(new IOException());
+        void Save() => vm.SaveSiteCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        void Refresh() => vm.RefreshSitesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Save();
+        Save();
+        Check(stub.Calls == 1 && !vm.SaveSiteCommand.CanExecute(null) && vm.HasSaveNotice &&
+            vm.SiteName == "draft" && vm.SiteRootPath == "/srv/draft", "Lost response blocks duplicate writes and retains the draft.");
+        stub.ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>(null);
+        Refresh();
+        Check(!vm.SaveSiteCommand.CanExecute(null), "Failed reconciliation leaves save disabled.");
+        stub.ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([Site("created", "first") with { Name = "draft" }]);
+        Refresh();
+        Save();
+        Check(stub.Calls == 1 && !vm.SaveSiteCommand.CanExecute(null) && vm.SiteName == "draft",
+            "A matching remote site prevents a duplicate creation.");
+        stub.ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([]);
+        Refresh();
+        Check(stub.Calls == 1 && vm.SaveSiteCommand.CanExecute(null), "A clean read permits only an explicit retry.");
+        stub.Pending = new();
+        stub.Pending.SetResult(Site("wrong", "second"));
+        Save();
+        Check(stub.Calls == 2 && !vm.SaveSiteCommand.CanExecute(null) && vm.Sites.Count == 0,
+            "A receipt for another server cannot confirm a save.");
+        Refresh();
+        vm.EndSiteEditing();
+        var prior = Site("prior", "first");
+        vm.SelectedSite = prior;
+        vm.BeginSiteEditing();
+        vm.SiteName = "draft";
+        stub.Pending = new();
+        stub.Pending.SetResult(null);
+        Save();
+        stub.ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([prior with { UpdatedAt = prior.UpdatedAt.AddSeconds(1) }]);
+        Refresh();
+        Check(!vm.SaveSiteCommand.CanExecute(null) && vm.SiteName == "draft" && vm.SelectedSite?.Id == "prior",
+            "A new remote revision cannot be overwritten after an empty save receipt.");
+        stub.ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([prior]);
+        Refresh();
+        stub.CurrentServerId = "second";
+        Save();
+        Check(stub.Calls == 3 && vm.SiteEditorTargetChanged && vm.SiteName == "draft",
+            "A changed current Nginx prevents dispatch and leaves the draft readable.");
+    }
+
     private static WebServerSiteDto Site(string id, string server)
         => new(id, server, id, [new("example.test", 80)], "/var/www", true, [], null, false, true, false, DateTimeOffset.UtcNow);
     private static void PumpUntil(Func<bool> condition)

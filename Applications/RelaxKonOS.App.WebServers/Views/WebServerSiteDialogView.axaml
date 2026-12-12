@@ -115,6 +115,7 @@
         </ScrollViewer>
 
         <StackPanel Grid.Row="2" Spacing="8">
+          <TextBlock Text="{Binding SaveNotice}" IsVisible="{Binding HasSaveNotice}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
           <ProgressBar IsVisible="{Binding IsSavingSite}" IsIndeterminate="True" Height="3" AutomationProperties.Name="{loc:Loc webservers.operation_running}" />
           <WrapPanel HorizontalAlignment="Right" IsEnabled="{Binding !IsSavingSite}">
             <Button Content="{loc:Loc webservers.refresh}" Command="{Binding RefreshSitesCommand}" IsEnabled="{Binding !SiteEditorTargetChanged}" Margin="0,0,8,8" />

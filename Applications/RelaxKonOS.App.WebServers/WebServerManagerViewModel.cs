@@ -64,6 +64,11 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     private string? _siteEditorSiteId;
     private WebServerSiteDto? _siteEditorSnapshot;
     private CancellationTokenSource? _siteSaveCancellation;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(SaveSiteCommand))]
+    private string? _unverifiedSiteName;
+    [ObservableProperty] private WebServerStatusText _saveNotice;
+    public bool HasSaveNotice => !string.IsNullOrWhiteSpace(SaveNotice.Resolve());
+    partial void OnSaveNoticeChanged(WebServerStatusText value) => OnPropertyChanged(nameof(HasSaveNotice));
     public bool SiteEditorTargetChanged => _siteEditorOpen && (_siteEditorTargetVersion != _siteTargetVersion
         || SelectedSite?.Id != _siteEditorSiteId || !_windowConnection.IsCurrent);
     public string SiteEditorTargetChangeText => Text(_windowConnection.IsCurrent
@@ -71,6 +76,8 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
 
     public void BeginSiteEditing()
     {
+        UnverifiedSiteName = null;
+        SaveNotice = string.Empty;
         _siteEditorOpen = true;
         _siteEditorTargetVersion = _siteTargetVersion;
         _siteEditorSiteId = SelectedSite?.Id;
@@ -84,6 +91,8 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     {
         _siteSaveCancellation?.Cancel();
         _siteEditorOpen = false;
+        UnverifiedSiteName = null;
+        SaveNotice = string.Empty;
         _siteEditorSnapshot = null;
         OnPropertyChanged(nameof(SiteEditorTargetChanged));
         OnPropertyChanged(nameof(SiteEditorTargetChangeText));
@@ -437,7 +446,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         var site = _siteEditorSnapshot;
         var siteId = site?.Id;
         var targetVersion = _siteTargetVersion;
-        bool IsCurrentConnection() => _windowConnection.IsCurrent
+        bool IsCurrentConnection() => IsConnected && _siteEditorOpen
             && targetVersion == _siteTargetVersion && SelectedServer?.Id == server?.Id;
         bool IsCurrent() => IsCurrentConnection() && SelectedSite?.Id == siteId;
         if (server is null || !HasManagePermission) return;
@@ -462,6 +471,15 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
             await ReportSiteSaveErrorAsync(Status("webservers.site.validation_required"));
             return;
         }
+        var dispatched = false;
+        var submittedName = SiteName.Trim();
+        async Task UnverifiedAsync()
+        {
+            UnverifiedSiteName = submittedName;
+            SiteFactsAvailable = false;
+            SaveNotice = Status("webservers.site.unverified", submittedName);
+            await ReportSiteSaveErrorAsync(SaveNotice);
+        }
         try
         {
             var request = new UpsertWebServerSiteRequest(site?.Id, SiteName.Trim(), bindings,
@@ -470,12 +488,30 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
                 SelectedSiteCertificateSource?.Value == SiteCertificateSource.ServerFiles && !string.IsNullOrWhiteSpace(SiteCertificatePath) ? SiteCertificatePath : null,
                 SelectedSiteCertificateSource?.Value == SiteCertificateSource.ServerFiles && !string.IsNullOrWhiteSpace(SitePrivateKeyPath) ? SitePrivateKeyPath : null, site?.UpdatedAt);
             var saved = await _authorization.ExecuteAsync(HostElevationCapability.NginxConfigurationWrite, server.Id,
-                () => !cancellationToken.IsCancellationRequested && IsCurrent() && HasManagePermission
-                    ? _client.UpsertSiteAsync(server.Id, request, cancellationToken)
-                    : Task.FromException<WebServerSiteDto?>(new OperationCanceledException("The site editor target changed.")),
-                cancellationToken);
+                async () =>
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!IsCurrent() || !HasManagePermission) throw new OperationCanceledException();
+                    var current = await _client.GetCurrentNginxAsync(cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!IsCurrent() || !HasManagePermission) throw new OperationCanceledException();
+                    if (current?.ServerId != server.Id)
+                    {
+                        SelectedServer = null;
+                        StatusText = Status("webservers.current.changed");
+                        throw new OperationCanceledException();
+                    }
+                    dispatched = true;
+                    return await _client.UpsertSiteAsync(server.Id, request, cancellationToken);
+                }, cancellationToken);
             if (cancellationToken.IsCancellationRequested || !IsCurrent()) return;
-            if (saved is null) { await ReportSiteSaveErrorAsync(Status("webservers.site.save_failed")); return; }
+            if (saved is null || saved.ServerId != server.Id || string.IsNullOrWhiteSpace(saved.Id) ||
+                (siteId is not null && saved.Id != siteId))
+            {
+                await UnverifiedAsync();
+                return;
+            }
+            dispatched = false;
             var refreshed = await LoadSitesAsync();
             if (!IsCurrentConnection()) return;
             if (!refreshed)
@@ -491,6 +527,11 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         catch (WebServerApiException exception)
         {
             if (!IsCurrent()) return;
+            if (dispatched && ((int?)exception.StatusCode >= 500 || exception.StatusCode == System.Net.HttpStatusCode.RequestTimeout))
+            {
+                await UnverifiedAsync();
+                return;
+            }
             var message = IsConfigurationElevationRequired(exception)
                 ? Text("webservers.problem.site_elevation_required")
                 : SiteSaveProblemText(exception.ProblemCode);
@@ -499,7 +540,9 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception)
         {
-            if (IsCurrent()) await ReportSiteSaveErrorAsync(Status("webservers.site.save_failed"));
+            if (!IsCurrent()) return;
+            if (dispatched) await UnverifiedAsync();
+            else await ReportSiteSaveErrorAsync(Status("webservers.site.save_failed"));
         }
     }
 
@@ -689,7 +732,20 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     {
         if (!CanRefreshSites) return;
         IsLoading = true;
-        try { await LoadSitesAsync(); }
+        try
+        {
+            if (!await LoadSitesAsync() || UnverifiedSiteName is not { } name || SiteEditorTargetChanged) return;
+            var changed = _siteEditorSnapshot is { } original
+                ? Sites.FirstOrDefault(item => item.Id == original.Id)?.UpdatedAt != original.UpdatedAt
+                : Sites.Any(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (changed)
+                SaveNotice = Status("webservers.site.review_remote", name);
+            else
+            {
+                UnverifiedSiteName = null;
+                SaveNotice = Status("webservers.site.retry_save");
+            }
+        }
         finally { IsLoading = false; }
     }
 
@@ -703,13 +759,15 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         {
             var sites = await _client.ListSitesAsync(server.Id);
             if (!HasReadPermission || version != _siteReadVersion || SelectedServer?.Id != server.Id) return false;
-            if (sites is null)
+            if (sites is null || sites.Any(site => site.ServerId != server.Id))
             {
                 SiteStatusText = Status("webservers.site.list_failed");
                 return false;
             }
+            var selectedId = SelectedSite?.Id;
             Sites.Clear();
             foreach (var site in sites) Sites.Add(site);
+            if (selectedId is not null) SelectedSite = Sites.FirstOrDefault(site => site.Id == selectedId);
             SiteFactsAvailable = true;
             SiteStatusText = Sites.Count == 0
                 ? Status("webservers.site.list_empty")
@@ -888,7 +946,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     private bool CanRestart => IsManagedServerRunning && HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanRestart == true;
     private bool CanReload => SelectedRuntimeState == WebServerRuntimeState.Running && HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanReload == true;
     private bool CanManageSites => HasManagePermission && SiteFactsAvailable && !IsSavingSite && !IsLoading && !IsOperationRunning && SelectedServer?.ManagementMode is WebServerManagementMode.Integrated or WebServerManagementMode.Managed;
-    private bool CanSaveSite => CanManageSites && _siteEditorOpen && _siteEditorTargetVersion == _siteTargetVersion && SelectedSite?.Id == _siteEditorSiteId;
+    private bool CanSaveSite => UnverifiedSiteName is null && CanManageSites && _siteEditorOpen && _siteEditorTargetVersion == _siteTargetVersion && SelectedSite?.Id == _siteEditorSiteId;
     private bool CanOpenSiteEditor => CanManageSites;
     private bool CanEditSite => CanManageSites && SelectedSite is not null;
     private bool CanDeleteSite => CanManageSites && SelectedSite is not null;
@@ -981,6 +1039,8 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
             Sites.Clear();
             Certificates.Clear();
             ResetSiteEditor();
+            UnverifiedSiteName = null;
+            SaveNotice = string.Empty;
             SiteStatusText = string.Empty;
             OnPropertyChanged(nameof(SiteEditorTargetChanged));
             OnPropertyChanged(nameof(SiteEditorTargetChangeText));
