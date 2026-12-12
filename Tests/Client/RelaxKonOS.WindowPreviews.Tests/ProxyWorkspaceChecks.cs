@@ -151,6 +151,25 @@ internal static class ProxyWorkspaceChecks
                 Check(model.VisibleLogs.Count == 1 && logs.FindControl<SelectableTextBlock>("LogMessage")!.Text == model.Logs[1].Message,
                     "The level filter exposes the selected message in full.");
                 Capture(directory, $"proxy-logs-compact-{suffix}", window);
+                search.Focus();
+                search.CaretIndex = 2;
+                model.NavigateCommand.Execute("connections");
+                Pump();
+                Check(workspace.FindControl<Button>("ConnectionsButton")!.Classes.Contains("nav-selected")
+                    && !workspace.FindControl<Button>("OverviewButton")!.Classes.Contains("nav-selected"),
+                    "Programmatic navigation selects the actual connections page.");
+                model.NavigateCommand.Execute("connections");
+                Pump();
+                window.KeyPress(Key.Left, RawInputModifiers.Alt, PhysicalKey.ArrowLeft, null);
+                window.KeyRelease(Key.Left, RawInputModifiers.Alt, PhysicalKey.ArrowLeft, null);
+                Pump();
+                Check(workspace.FindControl<Button>("LogsButton")!.Classes.Contains("nav-selected")
+                    && search.IsFocused && search.CaretIndex == 2 && model.LogFilter == "WARN" && model.HasSelectedLog,
+                    "Back restores the log filter, caret, selection and focus after repeated navigation.");
+                model.NavigateCommand.Execute("unknown");
+                Pump();
+                Check(workspace.FindControl<ContentControl>("ContentHost")!.Content == logs,
+                    "Unknown destinations do not reset the current page.");
                 search.Text = "unmatched-entry";
                 Pump();
                 Check(model.LogStatus.Resolve() == model.Labels("proxy.logs_no_match") && !model.HasSelectedLog,

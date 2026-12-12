@@ -32,7 +32,6 @@
       <Border Classes="app-sidebar">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="2" Margin="12,18,12,16">
-            <TextBlock Text="{loc:Loc proxy.workspace}" Classes="rail-label" Margin="10,0,0,8" />
             <Button x:Name="OverviewButton" Classes="workspace-nav" Tag="overview" Click="NavigationButton_Click" ToolTip.Tip="{loc:Loc proxy.overview}">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <Path Classes="glyph" Stroke="{Binding $parent[Button].Foreground}" Data="M4 4 H10.5 V11 H4 Z M13.5 4 H20 V8 H13.5 Z M13.5 11 H20 V20 H13.5 Z M4 14 H10.5 V20 H4 Z" />
@@ -51,13 +50,13 @@
                 <TextBlock Text="{loc:Loc proxy.proxies}" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button Classes="workspace-nav" Tag="connections" Click="NavigationButton_Click" ToolTip.Tip="{loc:Loc proxy.connections}">
+            <Button x:Name="ConnectionsButton" Classes="workspace-nav" Tag="connections" Click="NavigationButton_Click" ToolTip.Tip="{loc:Loc proxy.connections}">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <Path Classes="glyph" Stroke="{Binding $parent[Button].Foreground}" Data="M3 12 H6.5 L9.5 5 L14.5 19 L17.5 12 H21" />
                 <TextBlock Text="{loc:Loc proxy.connections}" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button Classes="workspace-nav" Tag="logs" Click="NavigationButton_Click" ToolTip.Tip="{loc:Loc proxy.logs}">
+            <Button x:Name="LogsButton" Classes="workspace-nav" Tag="logs" Click="NavigationButton_Click" ToolTip.Tip="{loc:Loc proxy.logs}">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <Path Classes="glyph" Stroke="{Binding $parent[Button].Foreground}" Data="M5 5 H19 M5 12 H19 M5 19 H13" />
                 <TextBlock Text="{loc:Loc proxy.logs}" VerticalAlignment="Center" />
