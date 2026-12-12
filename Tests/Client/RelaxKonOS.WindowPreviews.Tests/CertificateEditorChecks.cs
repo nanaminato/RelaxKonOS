@@ -16,6 +16,7 @@ internal static class CertificateEditorChecks
 {
     public static void Run(ISystemLanguage language)
     {
+        ConfirmSelection(language);
         foreach (var selfSigned in new[] { false, true })
         {
             var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
@@ -122,6 +123,46 @@ internal static class CertificateEditorChecks
             && disconnectedVm.OperationText.Resolve() != LocalizedText.Get("certificates.operation.cancelled"),
             "A cancelled observation retains the original operation identity and never claims that the server cancelled it.");
     }
+    private static void ConfirmSelection(ISystemLanguage language)
+    {
+        var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
+        var stub = (CertificateEditorClient)(object)client;
+        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language);
+        var target = new CertificateDto(Guid.NewGuid(), "api.example.test", ["api.example.test"], null,
+            null, null, null, null, CertificateStatus.Active, CertificateChallengeType.Dns01,
+            CertificateKeyAlgorithm.EcdsaP256, null, null, null, null, DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow, FingerprintSha256: "AB:CD:EF");
+        vm.SelectedCertificate = target;
+        vm.DeleteCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.Calls == 0, "Deletion requires a confirmation surface.");
+        foreach (var command in new[] { vm.DeleteCommand, vm.RevokeCommand })
+        {
+            vm.SelectedCertificate = target;
+            var decision = new TaskCompletionSource<bool>();
+            vm.ConfirmCertificateActionAsync = (title, message, action) =>
+            {
+                Check(title.Contains(target.PrimaryDomain) && message.Contains("AB:CD:EF") && action.Length > 0,
+                    "Confirmation identifies the domain, certificate and action.");
+                return decision.Task;
+            };
+            var attempt = command.ExecuteAsync(null);
+            vm.SelectedCertificate = target with { Id = Guid.NewGuid() };
+            decision.SetResult(true);
+            PumpUntil(() => attempt.IsCompleted);
+            attempt.GetAwaiter().GetResult();
+            Check(stub.Calls == 0, "A changed selection invalidates the confirmation.");
+            vm.SelectedCertificate = target;
+            vm.ConfirmCertificateActionAsync = (_, _, _) => Task.FromResult(false);
+            command.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(stub.Calls == 0, "Cancelling the confirmation sends no certificate operation.");
+        }
+        vm.ConfirmCertificateActionAsync = (_, _, _) => Task.FromResult(true);
+        stub.Pending.SetResult(new(Guid.NewGuid(), target.Id, "delete", CertificateOperationState.Failed,
+            "failed", null, null, null));
+        vm.DeleteCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.Calls == 1 && Equals(stub.Request, target.Id), "Confirmation submits exactly the selected certificate.");
+    }
+
     private static void PumpCancellationUntil(Func<bool> condition)
     {
         if (!SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return condition(); }, 7000))
@@ -148,7 +189,7 @@ public class CertificateEditorClient : DispatchProxy
     public int Calls;
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        if (method!.Name is not ("RequestAsync" or "CreateSelfSignedAsync")) throw new NotSupportedException(method.Name);
+        if (method!.Name is not ("RequestAsync" or "CreateSelfSignedAsync" or "DeleteAsync" or "RevokeAsync")) throw new NotSupportedException(method.Name);
         Request = args![0];
         Calls++;
         return Pending.Task;

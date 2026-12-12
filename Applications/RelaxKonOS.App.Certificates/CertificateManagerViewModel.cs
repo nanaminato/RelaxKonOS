@@ -16,6 +16,7 @@ namespace RelaxKonOS.App.Certificates;
 public sealed partial class CertificateManagerViewModel : ObservableObject
 {
     private readonly IServerCertificates _client;
+    public Func<string, string, string, Task<bool>>? ConfirmCertificateActionAsync { get; set; }
     private readonly ISystemLanguage _language;
     private readonly IAppPermissionScope _permissions;
     [ObservableProperty] private bool _isOperationLogExpanded;
@@ -133,9 +134,9 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     public bool HasEditorStatus => !string.IsNullOrWhiteSpace(EditorStatus.Resolve());
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasOperationActivity))]
     private CertificateStatusText _operationText;
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(PreflightCommand), nameof(RequestCommand))]
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(PreflightCommand), nameof(RequestCommand), nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand))]
     private bool _isLoading;
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(PreflightCommand), nameof(RequestCommand), nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand), nameof(CancelOperationCommand))]
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(PreflightCommand), nameof(RequestCommand), nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand), nameof(CancelOperationCommand))]
     private bool _isOperationRunning;
     public bool CanEditCertificateDraft => !IsLoading && !IsOperationRunning;
     partial void OnIsLoadingChanged(bool value) => OnPropertyChanged(nameof(CanEditCertificateDraft));
@@ -335,10 +336,20 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
 
     private async Task RunOperationForSelectedAsync(string kindKey, Func<Guid, CancellationToken, Task<CertificateOperationDto>> start)
     {
-        if (SelectedCertificate is null) return;
+        bool Allowed() => kindKey is "renew" or "revoke" ? CanRenewOrRevokeSelected : CanActOnSelected;
+        if (!Allowed() || SelectedCertificate is not { } target) return;
+        var action = Text($"certificates.operation.{kindKey}");
+        if (kindKey is "delete" or "revoke")
+        {
+            if (ConfirmCertificateActionAsync is not { } confirm) return;
+            var identity = target.FingerprintSha256 ?? target.Thumbprint ?? target.Id.ToString();
+            if (!await confirm(Format($"certificates.confirm.{kindKey}", target.PrimaryDomain),
+                    Format($"certificates.confirm.{kindKey}_message", identity), action)) return;
+            if (!ReferenceEquals(target, SelectedCertificate) || !Allowed()) return;
+        }
         await RunOperationAsync(
-            Text($"certificates.operation.{kindKey}"),
-            ct => start(SelectedCertificate.Id, ct),
+            action,
+            ct => start(target.Id, ct),
             onSuccess: async op => { if (op.CertificateId is { } id) await SelectCertificateAsync(id, ct: default); },
             ct: default);
     }

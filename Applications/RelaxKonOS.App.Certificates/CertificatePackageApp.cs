@@ -40,6 +40,7 @@ public sealed class CertificatePackageApp : IExternalRemoteApplication
                         new CertificateRenewalHistoryView(model, certificate.Id), new Rect(180, 140, 760, 540), Manifest.IconGlyph);
             });
         window = context.Windows.ShowWindow(title, workspace, new Rect(60, 50, 1180, 780), Manifest.IconGlyph);
+        model.ConfirmCertificateActionAsync = (caption, message, action) => window.ConfirmAsync(caption, message, action);
         workspace.AttachWindowHeader(window.Window);
         await model.StartAsync();
 
