@@ -145,7 +145,6 @@ fun FilesScreen(
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         ScreenHeader(title = stringResource(R.string.nav_files))
-        TextButton(onClick = { cloudOpen = true }) { Text(stringResource(R.string.cloud_authorization)) }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -162,7 +161,7 @@ fun FilesScreen(
                 enabled = !viewModel.batchRunning && !viewModel.mutationBusy) {
                 LocationBar(path = viewModel.path.ifBlank { stringResource(R.string.files_root) }, modifier = Modifier.fillMaxWidth())
             }
-            IconButton(onClick = { viewModel.refresh() }) {
+            IconButton(onClick = { viewModel.refresh() }, enabled = !viewModel.loading && !viewModel.mutationBusy && !viewModel.batchRunning) {
                 DesktopIcon(
                     icon = DesktopIcons.refresh,
                     size = 24.dp,
@@ -171,7 +170,7 @@ fun FilesScreen(
             }
         }
 
-        FileBrowserControls(viewModel, onLocation = { locationOpen = true },
+        FileBrowserControls(viewModel, onCloudAuthorization = { cloudOpen = true },
             onUpload = { pickUpload.launch(arrayOf("*/*")) }, uploadRunning = uploadRunning)
 
         // Above the list, not below it: an unfinished upload is a thing the user came here to act on,
@@ -189,7 +188,7 @@ fun FilesScreen(
                 text = stringResource(when {
                     viewModel.loading -> R.string.common_loading
                     viewModel.directoryReadFailed || listing == null -> R.string.files_read_failed
-                                viewModel.query.isNotBlank() -> R.string.files_search_empty
+                    viewModel.query.isNotBlank() -> R.string.files_search_empty
                     else -> R.string.files_empty
                 }),
                 icon = DesktopIcons.notice,

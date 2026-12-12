@@ -26,17 +26,19 @@ import app.relaxkonos.mobile.ui.theme.Spacing
 @Composable
 fun FileBrowserControls(
     vm: FilesViewModel,
-    onLocation: () -> Unit,
+    onCloudAuthorization: () -> Unit,
     onUpload: () -> Unit,
     uploadRunning: Boolean,
 ) {
     var options by remember { mutableStateOf(false) }
-    var searching by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        TextButton(onClick = { searching = !searching }) {
-            Text(stringResource(R.string.files_search) + if (vm.query.isNotEmpty()) " •" else "")
-        }
-        Spacer(Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        OutlinedTextField(vm.query, { vm.query = it }, label = { Text(stringResource(R.string.files_search)) },
+            singleLine = true, modifier = Modifier.weight(1f), trailingIcon = {
+                if (vm.query.isNotEmpty()) {
+                    TextButton(onClick = { vm.query = "" }) { Text(stringResource(R.string.catalog_clear_search)) }
+                }
+            })
         Box {
             TextButton(onClick = { options = true }) { Text(stringResource(R.string.files_actions)) }
             DropdownMenu(options, onDismissRequest = { options = false }) {
@@ -51,8 +53,8 @@ fun FileBrowserControls(
                     onClick = { options = false; vm.goBack() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.files_forward)) }, enabled = vm.canGoForward && !vm.batchRunning && !vm.mutationBusy,
                     onClick = { options = false; vm.goForward() })
-                DropdownMenuItem(text = { Text(stringResource(R.string.files_go_directory)) }, enabled = !vm.batchRunning && !vm.mutationBusy,
-                    onClick = { options = false; onLocation() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.cloud_authorization)) },
+                    onClick = { options = false; onCloudAuthorization() })
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text(stringResource(if (vm.showHidden) R.string.files_hide_hidden else R.string.files_show_hidden)) },
                     onClick = { vm.showHidden = !vm.showHidden; options = false })
@@ -72,12 +74,6 @@ fun FileBrowserControls(
                     onClick = { vm.toggleSelection(); options = false }, enabled = !vm.batchRunning)
             }
         }
-    }
-    if (searching || vm.query.isNotEmpty()) {
-        OutlinedTextField(vm.query, { vm.query = it }, label = { Text(stringResource(R.string.files_search)) },
-            singleLine = true, modifier = Modifier.fillMaxWidth(), trailingIcon = {
-                TextButton(onClick = { vm.query = ""; searching = false }) { Text(stringResource(R.string.common_close)) }
-            })
     }
     if (vm.selectionMode) {
         Text(stringResource(R.string.files_selection_count, vm.checkedPaths.size, FileBrowserPolicy.MAX_BATCH))
