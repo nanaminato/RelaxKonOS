@@ -109,7 +109,7 @@ internal static class NativeShellScaleChecks
         }
     }
 
-    private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows, SystemUiCoordinator coordinator, DesktopShellViewModel vm)
+    private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows, SystemUiCoordinator coordinator, DesktopShellViewModel vm, bool previews)
     {
         var draft = new TextBox { Text = "unfinished" };
         var owner = windows.Create(new WindowCreateOptions(new AppId("test.app0"), "Draft",
@@ -179,7 +179,6 @@ internal static class NativeShellScaleChecks
         }
 
         windows.Minimize(owner);
-        vm.TaskbarGroups.Single(g => g.AppId == owner.Info.OwnerAppId).Update([owner]);
         await Task.Delay(180);
         var taskbar = host.GetVisualDescendants().OfType<Button>().Single(b =>
             b.CommandParameter is TaskbarGroupViewModel group && group.AppId == owner.Info.OwnerAppId ||
@@ -197,6 +196,34 @@ internal static class NativeShellScaleChecks
         await Task.Delay(180);
         if (!draft.IsFocused || windows.Windows.Single() != owner)
             throw new InvalidOperationException("Taskbar cancellation did not resume editing.");
+
+        if (previews)
+        {
+            var sibling = windows.Create(new WindowCreateOptions(owner.Info.OwnerAppId, "Second draft",
+                new TextBlock(), new Rect(100, 100, 360, 240)));
+            windows.Minimize(owner);
+            var group = vm.TaskbarGroups.Single(g => g.AppId == owner.Info.OwnerAppId);
+            if (group.WindowCount != 2) throw new InvalidOperationException("Missing taskbar sibling.");
+            await Task.Delay(180);
+            var opener = host.GetVisualDescendants().OfType<Button>().Single(b => b.CommandParameter == group);
+            await ClickAsync(host, opener);
+            await Task.Delay(180);
+            if (vm.OpenTaskbarGroup != group) throw new InvalidOperationException("Missing grouped preview.");
+            var previewClose = host.GetVisualDescendants().OfType<Button>().Single(b =>
+                b.CommandParameter == owner && b.Command == vm.CloseTaskbarWindowCommand);
+            await ClickAsync(host, previewClose);
+            await Task.Delay(180);
+            if (vm.OpenTaskbarGroup != null || windows.Windows.Count != 3 ||
+                windows.ActiveWindow?.View.Content is not ConfirmDialogView previewPrompt)
+                throw new InvalidOperationException($"Preview failed to yield to confirmation: open={vm.IsTaskbarPreviewOpen}, count={windows.Windows.Count}");
+            await ClickAsync(host, previewPrompt.FindControl<Button>("Cancel")!);
+            await Task.Delay(180);
+            if (!draft.IsFocused || windows.ActiveWindow != owner || !windows.Windows.Contains(sibling))
+                throw new InvalidOperationException("Preview close did not resume the selected draft.");
+            windows.Close(sibling);
+            if (group.WindowCount != 1) throw new InvalidOperationException("Stale taskbar sibling.");
+            Console.WriteLine("PASS: grouped preview closes the selected minimized draft and yields to confirmation.");
+        }
 
         foreach (var choice in new[] { "Cancel", "Confirm" })
         {
@@ -216,6 +243,7 @@ internal static class NativeShellScaleChecks
     {
         using var appearance = new AppearanceService(Application.Current!, new SystemStyleRegistry());
         var settings = new ShellSettings(appearance);
+        if (closeChecks) settings.ShowTaskbarWindowPreviews = true;
         var ssh = new SshDesktopSession(null!, settings);
         var language = new LocalizationService(settings, ssh);
         var preferences = new DesktopDevicePreferences(Path.Combine(Path.GetTempPath(),
@@ -286,7 +314,7 @@ internal static class NativeShellScaleChecks
                 await shell.ActivateAsync(default);
                 if (closeChecks)
                 {
-                    await VerifyCloseAsync(host, windows, coordinator, vm);
+                    await VerifyCloseAsync(host, windows, coordinator, vm, shell is WindowsLikeDesktopShell);
                     Console.WriteLine($"PASS: {shell.Descriptor.Id} Alt+F4 repeat isolation, overview, taskbar, caption, resume editing and discard.");
                     await shell.DeactivateAsync(default);
                     windows.Detach();

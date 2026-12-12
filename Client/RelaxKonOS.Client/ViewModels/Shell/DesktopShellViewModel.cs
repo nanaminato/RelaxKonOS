@@ -113,7 +113,13 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
         _availability = availability;
         if (_availability is not null) _availability.Changed += (_, _) => Dispatcher.UIThread.Post(PopulateDesktop);
 
-        _windowManager.WindowOpened += (_, _) => { TraceTaskbar("manager.windowOpened"); RefreshTaskbarGroups(); };
+        _windowManager.WindowOpened += (_, window) =>
+        {
+            TraceTaskbar("manager.windowOpened");
+            // A close guard can open a dialog while the pointer is still over its thumbnail.
+            if (window.IsModalDialog) OpenTaskbarGroup = null;
+            RefreshTaskbarGroups();
+        };
         _windowManager.WindowClosed += (_, _) => { TraceTaskbar("manager.windowClosed"); RefreshTaskbarGroups(); };
         _windowManager.ActiveWindowChanged += (_, _) => { TraceTaskbar("manager.activeChanged"); RefreshTaskbarGroups(); };
         _applications.RegistryChanged += (_, _) => Dispatcher.UIThread.Post(PopulateDesktop);
