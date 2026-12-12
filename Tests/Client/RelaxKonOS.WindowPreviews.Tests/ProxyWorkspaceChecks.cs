@@ -34,6 +34,7 @@ internal static class ProxyWorkspaceChecks
             CheckLogReads(localization);
             CheckGroupSelection(localization);
             CheckSettingsDialog(localization);
+            CheckSubscriptionTarget(localization);
             var directory = Path.Combine(AppContext.BaseDirectory, "preview-qa", "proxy-manager");
             Directory.CreateDirectory(directory);
 
@@ -107,6 +108,10 @@ internal static class ProxyWorkspaceChecks
                 Pump();
                 Check(hero.ColumnDefinitions.Count == 1, "The runtime control stacks again on a small window.");
                 Capture(directory, $"proxy-overview-small-{suffix}", window);
+                Select(workspace, "profiles");
+                Pump();
+                CheckLocalized(workspace, $"subscriptions-small/{suffix}");
+                Capture(directory, $"proxy-subscriptions-small-{suffix}", window);
                 Select(workspace, "proxies");
                 model.IsLatencyTestTargetVisible = true;
                 model.Groups[0].Nodes[1].SetDelay(null, true);
@@ -237,6 +242,28 @@ internal static class ProxyWorkspaceChecks
             settings.Apply(original);
             Pump();
         }
+    }
+
+    private static void CheckSubscriptionTarget(LocalizationService localization)
+    {
+        var repository = new ProxyRepositoryFixture();
+        var model = new ProxyManagerViewModel(repository, (key, fallback) => ProxyManagerLocalization.Resolve(localization, key, fallback), canManage: true, canManageTun: true);
+        model.StartAsync().GetAwaiter().GetResult();
+        var active = model.ActiveSubscription!;
+        model.ActivateSubscriptionCommand.ExecuteAsync(model.Subscriptions[1]).GetAwaiter().GetResult();
+        model.ViewRuntimeSubscriptionsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(repository.ContentRequested == active.Id, "An unconfirmed switch cannot redirect the active subscription viewer.");
+        model.SubscriptionLink = "https://example.test/feed";
+        model.RequestSystemProxySubscriptionDownloadAsync = () =>
+        {
+            model.SubscriptionLink = "https://example.test/next";
+            return Task.FromResult(false);
+        };
+        model.ImportSubscriptionCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(repository.ImportedUrl == "https://example.test/feed" && model.SubscriptionLink.EndsWith("/next", StringComparison.Ordinal)
+            && model.Subscriptions.Count == 3, "Import uses its original URL, keeps a newer draft and reconciles repeated IDs.");
+        model.Subscriptions.Remove(active);
+        Check(!model.ViewRuntimeSubscriptionsCommand.CanExecute(null), "The viewer never substitutes an inactive subscription.");
     }
 
     private static void CheckSettingsDialog(LocalizationService localization)
@@ -564,10 +591,21 @@ internal static class ProxyWorkspaceChecks
             Task.FromResult(new ProxySubscriptionDownloadOptionsDto(true));
 
         public Task<ProxySubscriptionDto> ImportSubscriptionAsync(ImportProxySubscriptionRequest request, CancellationToken cancellationToken = default) =>
-            Task.FromResult(SubscriptionList[0]);
+            Task.FromResult(RecordImport(request));
 
-        public Task<ProxySubscriptionContentDto> GetSubscriptionContentAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new ProxySubscriptionContentDto(subscriptionId, "mixed-port: 7890\nmode: rule", Now));
+        public string? ImportedUrl { get; private set; }
+        public Guid? ContentRequested { get; private set; }
+        private ProxySubscriptionDto RecordImport(ImportProxySubscriptionRequest request)
+        {
+            ImportedUrl = request.Url;
+            return SubscriptionList[0];
+        }
+
+        public Task<ProxySubscriptionContentDto> GetSubscriptionContentAsync(Guid subscriptionId, CancellationToken cancellationToken = default)
+        {
+            ContentRequested = subscriptionId;
+            return Task.FromResult(new ProxySubscriptionContentDto(subscriptionId, "mixed-port: 7890\nmode: rule", Now));
+        }
 
         public Task<ProxyOperationAcceptedDto> RefreshAllSubscriptionsAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new ProxyOperationAcceptedDto(Guid.NewGuid()));

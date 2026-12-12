@@ -53,7 +53,6 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     public ObservableCollection<ProxyConnectionDto> Connections { get; } = [];
     public ObservableCollection<ProxyLogEntryDto> Logs { get; } = [];
     public ObservableCollection<string> SystemProxyHostOptions { get; } = ["127.0.0.1"];
-    public IEnumerable<ProxySubscriptionDto> VisibleSubscriptions => Subscriptions;
 
     [ObservableProperty] private ApplicationMessage _statusText;
     [ObservableProperty] private bool _isBusy;
@@ -64,7 +63,6 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     [ObservableProperty] private ProxySettingsDto? _settings;
     [ObservableProperty] private RuntimeResourceSnapshot? _runtimeResources;
     [ObservableProperty] private ProxyProfileDto? _selectedProfile;
-    [ObservableProperty] private ProxySubscriptionDto? _selectedSubscription;
     [ObservableProperty] private ProxyGroupItem? _selectedGroup;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasSelectedConnection))]
     private ProxyConnectionDto? _selectedConnection;
@@ -80,7 +78,6 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     [ObservableProperty] private ProxyNodeSortMode _proxyNodeSortMode = ProxyNodeSortMode.Default;
     [ObservableProperty] private bool _isLatencyTestTargetVisible;
     [ObservableProperty] private bool _isLatencyTesting;
-    [ObservableProperty] private bool _isSubscriptionRefreshActive;
     [ObservableProperty] private string _latencyTestTarget = "https://www.gstatic.com/generate_204";
     [ObservableProperty] private string _subscriptionLink = string.Empty;
     [ObservableProperty] private string _runtimeSubscriptionText = string.Empty;
@@ -240,7 +237,6 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         RuntimeSubscriptionText = "";
         SubscriptionLink = "";
         SelectedProfile = null;
-        SelectedSubscription = null;
         SelectedConnection = null;
         SelectedGroup = null;
         SelectedOverviewProxyNode = null;
@@ -285,7 +281,6 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
             Runtime = Overview.Runtime;
             Replace(Profiles, await profilesTask);
             Replace(Subscriptions, await subscriptionsTask);
-            OnPropertyChanged(nameof(VisibleSubscriptions));
             var settings = await settingsTask;
             Settings = settings;
             _persistedMixedPort = settings.MixedPort;
@@ -437,26 +432,21 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         finally { IsBusy = false; }
     }
 
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task UpdateAllSubscriptionsAsync()
-    {
-        try
-        {
-            IsSubscriptionRefreshActive = true;
-            await QueueAsync(() => _repository.RefreshAllSubscriptionsAsync(_lifetime.Token));
-        }
-        finally { IsSubscriptionRefreshActive = false; }
-    }
+    public bool ShowEmptySubscriptions => Overview is not null && Subscriptions.Count == 0 && !IsBusy;
+    private bool CanUpdateSubscriptions => CanManage && Subscriptions.Count > 0;
+
+    [RelayCommand(CanExecute = nameof(CanUpdateSubscriptions))]
+    private Task UpdateAllSubscriptionsAsync() => QueueAsync(() => _repository.RefreshAllSubscriptionsAsync(_lifetime.Token));
 
     [RelayCommand(CanExecute = nameof(CanViewRuntimeSubscription))]
     private async Task ViewRuntimeSubscriptionsAsync()
     {
-        SelectedSubscription ??= Subscriptions.FirstOrDefault(subscription => subscription.IsActive) ?? Subscriptions.FirstOrDefault();
-        if (SelectedSubscription is null) { StatusText = Message("proxy.status.subscription_none"); return; }
+        var active = ActiveSubscription;
+        if (active is null) { StatusText = Message("proxy.status.subscription_none"); return; }
         try
         {
             IsBusy = true;
-            var content = await _repository.GetSubscriptionContentAsync(SelectedSubscription.Id, _lifetime.Token);
+            var content = await _repository.GetSubscriptionContentAsync(active.Id, _lifetime.Token);
             if (_lifetime.IsCancellationRequested) return;
             RuntimeSubscriptionText = content.Content;
             StatusText = Message("proxy.status.runtime_subscriptions_shown");
@@ -469,27 +459,33 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanActivateSubscription))]
     private async Task ActivateSubscriptionAsync(ProxySubscriptionDto? subscription)
     {
-        if (subscription is null || subscription.IsActive) return;
-        SelectedSubscription = subscription;
+        if (subscription is null || !CanActivateSubscription(subscription)) return;
         await QueueAsync(() => _repository.ActivateSubscriptionAsync(subscription.Id, _lifetime.Token));
     }
 
     [RelayCommand(CanExecute = nameof(CanImportSubscription))]
     private async Task ImportSubscriptionAsync()
     {
+        if (!CanImportSubscription) return;
+        var draft = SubscriptionLink;
         try
         {
             IsBusy = true;
             var downloadRoute = ProxySubscriptionDownloadRoute.Direct;
             var options = await _repository.GetSubscriptionDownloadOptionsAsync(_lifetime.Token);
+            if (_lifetime.IsCancellationRequested) return;
             if (options.SystemProxyAvailable && RequestSystemProxySubscriptionDownloadAsync is not null &&
                 await RequestSystemProxySubscriptionDownloadAsync())
                 downloadRoute = ProxySubscriptionDownloadRoute.SystemProxy;
-            var subscription = await _repository.ImportSubscriptionAsync(new ImportProxySubscriptionRequest(SubscriptionLink.Trim(), DownloadRoute: downloadRoute), _lifetime.Token);
-            Subscriptions.Add(subscription);
-            SubscriptionLink = string.Empty;
+            if (_lifetime.IsCancellationRequested) return;
+            var subscription = await _repository.ImportSubscriptionAsync(new ImportProxySubscriptionRequest(draft.Trim(), DownloadRoute: downloadRoute), _lifetime.Token);
+            if (_lifetime.IsCancellationRequested) return;
+            var index = Subscriptions.ToList().FindIndex(item => item.Id == subscription.Id);
+            if (index >= 0) Subscriptions[index] = subscription;
+            else Subscriptions.Add(subscription);
+            if (SubscriptionLink == draft) SubscriptionLink = string.Empty;
+            RaiseSummaryProperties();
             StatusText = Message("proxy.status.subscription_imported");
-            OnPropertyChanged(nameof(VisibleSubscriptions));
         }
         catch (Exception exception) { SetFailureStatus(exception); }
         finally { IsBusy = false; }
@@ -750,9 +746,9 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         && (IsTunEnabled || (SelectedProfile ?? Overview?.ActiveProfile) is not null);
     private bool CanCreateProfile => CanManage && !IsBusy && !string.IsNullOrWhiteSpace(ProfileName);
     private bool CanManageProfile => CanManage && SelectedProfile is not null;
-    private bool CanViewRuntimeSubscription => !IsBusy && Subscriptions.Count > 0;
-    private bool CanActivateSubscription(ProxySubscriptionDto? subscription) => CanManage && !IsBusy && subscription is { IsActive: false };
-    private bool CanImportSubscription => CanManage && !IsBusy && !string.IsNullOrWhiteSpace(SubscriptionLink);
+    private bool CanViewRuntimeSubscription => !IsBusy && ActiveSubscription is not null;
+    private bool CanActivateSubscription(ProxySubscriptionDto? subscription) => CanManage && subscription is { IsActive: false } && Subscriptions.Contains(subscription);
+    private bool CanImportSubscription => CanManage && RuntimeIsInstalled && !string.IsNullOrWhiteSpace(SubscriptionLink);
     private bool CanSelectGroup => CanManage && !IsBusy && SelectedGroup is not null && !string.IsNullOrWhiteSpace(SelectedProxy);
     private bool CanSelectProxyNode(ProxyNodeItem? node) => CanManage && !IsBusy && node is { IsSelected: false };
     private bool CanTestGroupSelectedProxyLatency(ProxyGroupItem? group) => CanManage && !IsLatencyTesting && group?.Selected is not null && IsValidLatencyTestTarget;
@@ -794,7 +790,6 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     partial void OnHasManagePermissionChanged(bool value) => NotifyCommands();
     partial void OnHasTunManagePermissionChanged(bool value) => NotifyCommands();
     partial void OnSelectedProfileChanged(ProxyProfileDto? value) { EnableTunCommand.NotifyCanExecuteChanged(); ActivateProfileCommand.NotifyCanExecuteChanged(); DeleteProfileCommand.NotifyCanExecuteChanged(); }
-    partial void OnSelectedSubscriptionChanged(ProxySubscriptionDto? value) => ViewRuntimeSubscriptionsCommand.NotifyCanExecuteChanged();
     partial void OnSubscriptionLinkChanged(string value) => ImportSubscriptionCommand.NotifyCanExecuteChanged();
     partial void OnRuntimeChanged(ProxyRuntimeDto? value)
     {
@@ -876,6 +871,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSystemProxyAvailable)); OnPropertyChanged(nameof(IsSystemProxyPacAvailable));
         OnPropertyChanged(nameof(IsSystemProxyOptionsEditable)); OnPropertyChanged(nameof(SystemProxyScopeHint)); OnPropertyChanged(nameof(SystemProxyBypassHint));
         CreateProfileCommand.NotifyCanExecuteChanged(); ActivateProfileCommand.NotifyCanExecuteChanged(); DeleteProfileCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(ShowEmptySubscriptions));
         UpdateAllSubscriptionsCommand.NotifyCanExecuteChanged();
         ImportSubscriptionCommand.NotifyCanExecuteChanged(); ViewRuntimeSubscriptionsCommand.NotifyCanExecuteChanged(); ActivateSubscriptionCommand.NotifyCanExecuteChanged();
         ApplyGroupSelectionCommand.NotifyCanExecuteChanged(); SelectProxyNodeCommand.NotifyCanExecuteChanged(); SetRoutingModeCommand.NotifyCanExecuteChanged();
