@@ -97,7 +97,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) => WindowsStartAppButton(vm, app)),
         };
         appList.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        var scroller = LauncherResults(appList, search);
+        var scroller = LauncherResults(appList, search, overlay);
         Grid.SetColumn(scroller, 1);
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);

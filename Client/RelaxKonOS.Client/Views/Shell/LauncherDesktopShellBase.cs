@@ -38,7 +38,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         button.Bind(ToolTip.TipProperty, LocExtension.CreateBinding(key));
     }
 
-    protected static Grid LauncherResults(ItemsControl items, TextBox search)
+    protected static Grid LauncherResults(ItemsControl items, TextBox search, Control launcher)
     {
         var scroller = new ScrollViewer
         {
@@ -47,6 +47,11 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
         LauncherInteraction.Attach(search, items, scroller, "launcher-app");
+        launcher.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == Visual.IsVisibleProperty && launcher.IsVisible)
+                scroller.Offset = default;
+        };
 
         var message = new TextBlock
         {

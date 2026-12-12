@@ -545,6 +545,15 @@ internal static class ApplicationReadinessShellChecks
                 Move(Key.Up, PhysicalKey.ArrowUp);
                 Check(search.IsFocused, kind + " Up from the top row returns to search.");
                 CheckCycle(results);
+                var listScroll = results[^1].GetVisualAncestors().OfType<ScrollViewer>().First();
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                Move(Key.End, PhysicalKey.End);
+                Check(listScroll.Offset.Y > 0, kind + " End scrolls the catalog.");
+                Move(Key.Escape, PhysicalKey.Escape);
+                opener.Command!.Execute(null);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(search.IsFocused && listScroll.Offset.Y == 0,
+                    kind + " reopening an unfiltered launcher starts at the top.");
                 settings.OnlyReadyApplications = true;
                 Dispatcher.UIThread.RunJobs();
                 search.Text = "relaxkonos.proxy-server";

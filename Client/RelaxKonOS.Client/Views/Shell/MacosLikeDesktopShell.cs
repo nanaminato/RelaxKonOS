@@ -258,7 +258,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        var scroller = LauncherResults(apps, search);
+        var scroller = LauncherResults(apps, search, overlay);
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
         overlay.Child = layout;
