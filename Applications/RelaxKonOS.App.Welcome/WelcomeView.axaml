@@ -2,33 +2,19 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="RelaxKonOS.App.Welcome.WelcomeView"
              Background="{DynamicResource SurfaceBrush}" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,*,Auto" Margin="28">
-        <StackPanel Grid.Row="0" Spacing="6">
-            <TextBlock Tag="welcome.title" FontSize="28" FontWeight="Bold" />
-            <TextBlock Tag="welcome.tagline" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="13" TextWrapping="Wrap" />
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24" Spacing="16">
+            <TextBlock Tag="welcome.title" Classes="app-title" />
+            <Border Classes="app-panel" Padding="16">
+                <StackPanel Spacing="12">
+                    <TextBlock Tag="welcome.files" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Button x:Name="OpenExplorerButton" Tag="welcome.open_files" HorizontalAlignment="Left" />
+                </StackPanel>
+            </Border>
+            <WrapPanel ItemSpacing="8" LineSpacing="8">
+                <Button x:Name="OpenNotebookButton" Tag="welcome.open_notepad" />
+                <Button x:Name="OpenSettingsButton" Tag="welcome.open_settings" />
+            </WrapPanel>
         </StackPanel>
-
-        <Border Grid.Row="1" Classes="card" Margin="0,18,0,0">
-            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="12">
-                <TextBlock Tag="welcome.overview" Classes="title" />
-                <TextBlock TextWrapping="Wrap" Opacity="0.9"
-                           Tag="welcome.feature.window_manager" />
-                <TextBlock TextWrapping="Wrap" Opacity="0.9"
-                           Tag="welcome.feature.desktop" />
-                <TextBlock TextWrapping="Wrap" Opacity="0.9"
-                           Tag="welcome.feature.local_apps" />
-                <TextBlock TextWrapping="Wrap" Opacity="0.9"
-                           Tag="welcome.feature.built_in_apps" />
-                <TextBlock TextWrapping="Wrap" Opacity="0.9"
-                           Tag="welcome.feature.server" />
-            </StackPanel>
-            </ScrollViewer>
-        </Border>
-
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button x:Name="OpenNotebookButton" Classes="primary" Tag="welcome.open_notepad" />
-        </StackPanel>
-    </Grid>
+    </ScrollViewer>
 </UserControl>
-

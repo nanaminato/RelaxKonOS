@@ -21,12 +21,15 @@ public sealed class WelcomeApp : IExternalRemoteApplication
         var window = context.Windows.ShowWindow(view.Localize(language.CurrentLanguage), view,
             bounds: new Rect(120, 80, 720, 480), iconGlyph: Manifest.IconGlyph);
         var closed = window.Closed;
-        view.NotebookButton.Click += (_, _) =>
+        void Open(string applicationId)
         {
-            var opened = context.Activations.Activate(RelaxKonOsActivationUris.LaunchApplication(new AppId("relaxkonos.notepad")));
+            var opened = context.Activations.Activate(RelaxKonOsActivationUris.LaunchApplication(new AppId(applicationId)));
             if (!opened.IsAccepted)
                 context.Activations.Activate(RelaxKonOsActivationUris.LaunchApplication(new AppId("relaxkonos.appinstaller")));
-        };
+        }
+        view.FindControl<Button>("OpenNotebookButton")!.Click += (_, _) => Open("relaxkonos.notepad");
+        view.FindControl<Button>("OpenExplorerButton")!.Click += (_, _) => Open("relaxkonos.explorer");
+        view.FindControl<Button>("OpenSettingsButton")!.Click += (_, _) => Open("relaxkonos.settings");
 
         void LanguageChanged(object? sender, SystemLanguageChangedEventArgs args)
         {
@@ -51,8 +54,6 @@ public sealed partial class WelcomeView : UserControl
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public WelcomeView() => InitializeComponent();
-
-    internal Button NotebookButton => this.FindControl<Button>("OpenNotebookButton")!;
 
     internal string Localize(string culture)
     {

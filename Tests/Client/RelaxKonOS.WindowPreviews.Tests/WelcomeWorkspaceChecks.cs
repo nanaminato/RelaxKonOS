@@ -46,6 +46,13 @@ internal static class WelcomeWorkspaceChecks
         manager.Register(notebook);
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(notebook.Launches == 1 && installer.Launches == 1, "Welcome should open the registered Notebook.");
+        var explorer = new LaunchProbe("relaxkonos.explorer");
+        var preferences = new LaunchProbe("relaxkonos.settings");
+        manager.Register(explorer);
+        manager.Register(preferences);
+        view.FindControl<Button>("OpenExplorerButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        view.FindControl<Button>("OpenSettingsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(explorer.Launches == 1 && preferences.Launches == 1, "Welcome launches the requested files or settings workspace.");
         var invalid = manager.Activate(new(new Uri("relaxkonos://applications/relaxkonos.notepad?other=1")));
         Check(invalid.Status == AppActivationStatus.InvalidUri && notebook.Launches == 1, "A launch route cannot carry query parameters.");
 
