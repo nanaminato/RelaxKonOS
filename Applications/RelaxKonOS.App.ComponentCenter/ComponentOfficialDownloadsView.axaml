@@ -10,13 +10,13 @@
    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
     <StackPanel Spacing="3">
      <TextBlock Classes="section-title" Text="{local:Loc component_center.download.title}" />
-     <TextBlock Classes="section-hint" Text="{local:Loc component_center.download.intro}" />
+     <TextBlock TextWrapping="Wrap" Classes="section-hint" Text="{local:Loc component_center.download.intro}" />
     </StackPanel>
     <Button Grid.Column="1" Classes="ghost-action" Content="{local:Loc common.refresh}"
             Command="{Binding RefreshOfficialReleasesCommand}" IsEnabled="{Binding CanRefreshOfficial}" VerticalAlignment="Center" />
    </Grid>
    <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoadingOfficialReleases}" />
-   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+   <Grid x:Name="SourceFields" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
     <StackPanel Spacing="6">
      <TextBlock Classes="field-label" Text="{local:Loc component_center.download.method}" />
      <ComboBox ItemsSource="{Binding DownloadMethods}" SelectedItem="{Binding SelectedDownloadMethod, Mode=TwoWay}"
@@ -24,14 +24,14 @@
       <ComboBox.ItemTemplate><DataTemplate x:DataType="sdk:IComponentDownloadMethodChoice"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate>
      </ComboBox>
     </StackPanel>
-    <StackPanel Grid.Column="1" Spacing="6" IsVisible="{Binding ShowOnlineVersions}">
+    <StackPanel x:Name="OnlineVersion" Grid.Column="1" Spacing="6" IsVisible="{Binding ShowOnlineVersions}">
      <TextBlock Classes="field-label" Text="{local:Loc component_center.download.version}" />
-     <ComboBox MinWidth="180" ItemsSource="{Binding OfficialReleases}" SelectedItem="{Binding SelectedOfficialRelease, Mode=TwoWay}"
+     <ComboBox HorizontalAlignment="Stretch" MinWidth="180" ItemsSource="{Binding OfficialReleases}" SelectedItem="{Binding SelectedOfficialRelease, Mode=TwoWay}"
                IsEnabled="{Binding !IsInstallingOfficial}">
       <ComboBox.ItemTemplate><DataTemplate x:DataType="mr:ComponentDownloadRelease"><TextBlock Text="{Binding Version}" /></DataTemplate></ComboBox.ItemTemplate>
      </ComboBox>
     </StackPanel>
-    <StackPanel Grid.Column="1" Spacing="6" IsVisible="{Binding ShowManualVersion}">
+    <StackPanel x:Name="ManualVersion" Grid.Column="1" Spacing="6" IsVisible="{Binding ShowManualVersion}">
      <TextBlock Classes="field-label" Text="{local:Loc component_center.download.version}" />
      <TextBox MinWidth="180" Text="{Binding OfficialVersion, Mode=TwoWay}"
               PlaceholderText="{local:Loc component_center.download.version}" IsEnabled="{Binding !IsInstallingOfficial}" />
@@ -44,7 +44,7 @@
      <Button Classes="ghost-action" Content="{local:Loc component_center.download.choose_file}"
              Command="{Binding SelectPackageFileCommand}" HorizontalAlignment="Left" />
      <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsSelectingPackageFile}" />
-     <TextBlock Classes="section-hint" Text="{local:Loc component_center.download.file_hint}" />
+     <TextBlock TextWrapping="Wrap" Classes="section-hint" Text="{local:Loc component_center.download.file_hint}" />
     </StackPanel>
    </Border>
    <TextBlock Text="{Binding OfficialDownloadNotice}" IsVisible="{Binding OfficialDownloadNotice, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"
@@ -52,9 +52,10 @@
    <Expander>
     <Expander.Header><TextBlock Classes="section-title" FontSize="13" Text="{local:Loc component_center.download.manual}" /></Expander.Header>
     <StackPanel Spacing="8">
-     <TextBlock Classes="section-hint" Text="{local:Loc component_center.download.manual_hint}" />
-     <TextBlock Text="{Binding OfficialDownloadUrl}" TextWrapping="Wrap" FontSize="11" FontFamily="Consolas"
-                Foreground="{DynamicResource TextTertiaryBrush}" />
+     <TextBlock TextWrapping="Wrap" Classes="section-hint" Text="{local:Loc component_center.download.manual_hint}" />
+     <TextBox x:Name="DownloadAddress" Text="{Binding OfficialDownloadUrl, Mode=OneWay}"
+              IsReadOnly="True" TextWrapping="Wrap" MaxHeight="112" ScrollViewer.VerticalScrollBarVisibility="Auto"
+              AutomationProperties.Name="{local:Loc component_center.download.address}" />
      <Button Classes="ghost-action" Content="{local:Loc component_center.download.open}"
              Command="{Binding OpenOfficialDownloadCommand}" HorizontalAlignment="Left" />
     </StackPanel>

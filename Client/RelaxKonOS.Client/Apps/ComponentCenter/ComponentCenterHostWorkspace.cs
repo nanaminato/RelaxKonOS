@@ -189,8 +189,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
         };
         model.OpenComponentDownloadAsync = url =>
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
-            catch (System.ComponentModel.Win32Exception) { }
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
             return Task.CompletedTask;
         };
         model.ShowTasksDialogAsync = async () =>

@@ -45,9 +45,36 @@ internal static class ComponentDownloadChecks
             model.SelectedOfficialRelease = model.OfficialReleases[1];
             var selected = model.OfficialVersion;
             Check(!model.OpenOfficialDownloadCommand.CanExecute(null), id + " disables download without a browser handler");
+            var panel = new ComponentOfficialDownloadsView { DataContext = model };
+            var host = new Window { Width = 320, Height = 640, Content = new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled } };
+            try
+            {
+                host.Show();
+                var box = panel.FindControl<TextBox>("DownloadAddress")!;
+                var section = Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(box).OfType<Expander>().First();
+                section.IsExpanded = true;
+                foreach (var release in model.OfficialReleases.Take(2))
+                {
+                    model.SelectedOfficialRelease = release;
+                    Dispatcher.UIThread.RunJobs();
+                    host.UpdateLayout();
+                    box.SelectAll();
+                    Check(box.IsReadOnly && box.Bounds.Width is > 0 and <= 320 && box.SelectedText == release.DownloadUrl,
+                        id + " manual address can be selected at 320px and follows the release");
+                }
+            }
+            finally { host.Close(); }
+            var downloads = (IComponentOfficialDownloads)model;
+            var notice = downloads.OfficialDownloadNotice;
+            var address = model.OfficialDownloadUrl;
+            model.OpenComponentDownloadAsync = _ => Task.FromException(new System.ComponentModel.Win32Exception());
+            Complete(model.OpenOfficialDownloadCommand.ExecuteAsync(null));
+            Check(downloads.OfficialDownloadNotice != notice && address == model.OfficialDownloadUrl,
+                id + " keeps the address available when browser launch fails");
             string? openedUrl = null;
             model.OpenComponentDownloadAsync = url => { openedUrl = url; return Task.CompletedTask; };
             Complete(model.OpenOfficialDownloadCommand.ExecuteAsync(null));
+            Check(downloads.OfficialDownloadNotice == notice, id + " successful browser retry restores the release notice");
             Check(openedUrl == model.SelectedOfficialRelease!.DownloadUrl, id + " opens the selected archive when resolved");
             model.SelectLocalComponentPackageAsync = _ => Task.FromResult<ComponentPackageSelection?>(new("uploaded-package", "local.zip"));
             model.SelectServerComponentPackageAsync = _ => Task.FromResult<ComponentPackageSelection?>(new("server-package", "/server/runtime.zip"));
@@ -199,7 +226,7 @@ internal sealed class OfficialEntryLifecycle : IComponentLifecycleClient, ICompo
         return Task.FromResult(new[] { Release(id, id == "nginx" ? "1.30.6" : id == "mihomo" ? "v1.19.30" : "v0.71.0"),
             Release(id, id == "nginx" ? "1.28.3" : id == "mihomo" ? "v1.19.29" : "v0.70.0") });
     }
-    private static ComponentDownloadRelease Release(string id, string version) => new(version, "win-x64", "https://nginx.org/download/nginx-" + version + ".zip", id + ".zip", "zip");
+    private static ComponentDownloadRelease Release(string id, string version) => new(version, "win-x64", "https://nginx.org/download/nginx-" + version + ".zip?test=" + new string('x', 180), id + ".zip", "zip");
     public Task<ComponentStateView> StateAsync(string id, CancellationToken ct) => Task.FromResult(new ComponentStateView(id,
         new(id, "host", 1, RuntimeOwnership.Absent, ComponentSourceMode.ManagedArchive,
             new("windows", "x64", null, null, RuntimeInstallMode.Archive, "scm"), null, false), [], []));

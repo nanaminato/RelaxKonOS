@@ -96,6 +96,7 @@ public partial class ComponentCenterViewModel
         && !string.IsNullOrEmpty(OfficialDownloadUrl);
     public Func<InstallationTaskViewModel, Task<ComponentPackageSelection?>>? SelectLocalComponentPackageAsync { get; set; }
     public Func<InstallationTaskViewModel, Task<ComponentPackageSelection?>>? SelectServerComponentPackageAsync { get; set; }
+    private string? _failedBrowserUrl;
     private Func<string, Task>? _openComponentDownloadAsync;
     public Func<string, Task>? OpenComponentDownloadAsync
     {
@@ -114,6 +115,11 @@ public partial class ComponentCenterViewModel
     partial void OnIsInstallingOfficialChanged(bool value) => NotifyOfficialDownloads();
     private void NotifyOfficialDownloads()
     {
+        if (_failedBrowserUrl is not null && _failedBrowserUrl != OfficialDownloadUrl)
+        {
+            _failedBrowserUrl = null;
+            OnPropertyChanged(nameof(OfficialDownloadNotice));
+        }
         foreach (var name in new[] { nameof(ShowOfficialDownloads), nameof(OfficialReleases), nameof(CanRefreshOfficial), nameof(CanInstallOfficial), nameof(ShowManualVersion), nameof(OfficialDownloadUrl), nameof(CanOpenOfficialDownload), nameof(IsFileSource), nameof(ShowOnlineVersions), nameof(CanSelectPackageFile), nameof(SelectedPackageFileText), nameof(IsSelectingPackageFile) })
             OnPropertyChanged(name);
         OnPropertyChanged(nameof(CanReviewServiceStop));
@@ -157,8 +163,23 @@ public partial class ComponentCenterViewModel
     }
     [RelayCommand] private Task RefreshOfficialReleasesAsync() => LoadOfficialReleasesAsync(true);
     [RelayCommand(CanExecute = nameof(CanOpenOfficialDownload))]
-    private Task OpenOfficialDownloadAsync() => CanOpenOfficialDownload
-        ? OpenComponentDownloadAsync!(OfficialDownloadUrl) : Task.CompletedTask;
+    private async Task OpenOfficialDownloadAsync()
+    {
+        if (!CanOpenOfficialDownload) return;
+        var url = OfficialDownloadUrl;
+        try
+        {
+            await OpenComponentDownloadAsync!(url);
+            if (url != OfficialDownloadUrl) return;
+            _failedBrowserUrl = null;
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+        {
+            if (url != OfficialDownloadUrl) return;
+            _failedBrowserUrl = url;
+        }
+        OnPropertyChanged(nameof(OfficialDownloadNotice));
+    }
     public Func<InstallationTaskViewModel, Task>? ReviewServiceStopAsync { get; set; }
     public bool CanReviewServiceStop => (HostPlatform is "windows" or "linux")
         && SelectedDefinition?.ComponentId == "nginx" && Runtime.CanManage && !Runtime.IsInvalidated

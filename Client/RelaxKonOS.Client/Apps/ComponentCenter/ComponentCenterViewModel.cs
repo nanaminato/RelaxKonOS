@@ -119,7 +119,8 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
                 SelectedDownloadMethod = choice;
         }
     }
-    string IComponentOfficialDownloads.OfficialDownloadNotice => OfficialDownloadNotice.Resolve();
+    string IComponentOfficialDownloads.OfficialDownloadNotice => _failedBrowserUrl == OfficialDownloadUrl
+        ? LocalizedStatus.Key("component_center.download.open_failed").Resolve() : OfficialDownloadNotice.Resolve();
     string IComponentOfficialDownloads.SelectedPackageFileText => SelectedPackageFileText.Resolve();
     ICommand IComponentOfficialDownloads.RefreshOfficialReleasesCommand => RefreshOfficialReleasesCommand;
     ICommand IComponentOfficialDownloads.SelectPackageFileCommand => SelectPackageFileCommand;
