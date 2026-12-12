@@ -1085,7 +1085,28 @@ internal static class OfficialRoappChecks
                             }
                             for (var attempt = 0; attempt < 150 && !ReachedDestination(); attempt++) await Task.Delay(100);
                             Check(ReachedDestination(), "The native WebView executes the local page's script, follows its redirect and completes navigation.");
-                            Console.WriteLine("The installed Browser completed native WebView navigation.");
+                            var webHost = view.FindControl<ContentControl>("WebViewHost")!;
+                            var surface = ((Grid)webHost.Content!).Children.Single();
+                            var collection = view.FindControl<Border>("SidebarPanel")!;
+                            void ExecuteBrowserCommand(string command) =>
+                                ((System.Windows.Input.ICommand)model.GetType().GetProperty(command)!.GetValue(model)!).Execute(null);
+                            host.Width = 420;
+                            ExecuteBrowserCommand("SwitchToHistoryCommand");
+                            for (var attempt = 0; attempt < 50 && (surface.IsVisible || collection.Bounds.Width < 350); attempt++)
+                                await Task.Delay(20);
+                            Check(collection.IsEffectivelyVisible && collection.Bounds.Width >= 350 && !surface.IsVisible,
+                                "Compact history hides the platform child instead of drawing behind it.");
+                            ExecuteBrowserCommand("ToggleSidebarCommand");
+                            await Task.Delay(100);
+                            Check(surface.IsEffectivelyVisible && !collection.IsVisible && ReachedDestination(),
+                                "Closing history restores the same native page.");
+                            host.Width = 1000;
+                            ExecuteBrowserCommand("SwitchToBookmarksCommand");
+                            for (var attempt = 0; attempt < 50 && (!surface.IsEffectivelyVisible || collection.Bounds.Width > 350); attempt++)
+                                await Task.Delay(20);
+                            Check(collection.IsEffectivelyVisible && surface.IsEffectivelyVisible && ReachedDestination(),
+                                "Wide bookmarks and the native page share the workspace.");
+                            Console.WriteLine("The installed Browser completed native WebView navigation and collection resizing.");
                         }
                         finally { host.Close(); }
                     }

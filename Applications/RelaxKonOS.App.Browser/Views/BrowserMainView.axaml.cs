@@ -96,7 +96,15 @@ public partial class BrowserMainView : UserControl
         if (!_useExternalBrowser) WebViewHost.Content = _surfaces;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
-        SizeChanged += (_, _) =>
+        SidebarPanel.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || e.Handled) return;
+            if (ViewModel is { } model) model.IsSidebarVisible = false;
+            if (SidebarButton.IsVisible) SidebarButton.Focus();
+            else BrowserMenuButton.Focus();
+            e.Handled = true;
+        };
+        BrowserContentGrid.SizeChanged += (_, _) =>
         {
             if (ViewModel is { } model) UpdateSidebarLayout(model.IsSidebarVisible);
         };
@@ -213,7 +221,7 @@ public partial class BrowserMainView : UserControl
     private void UpdateNativeVisibility()
     {
         foreach (var surface in _tabViews.Values)
-            surface.IsVisible = _nativeVisible && _openMenus == 0 && ReferenceEquals(surface, _webView);
+            surface.IsVisible = _nativeVisible && PageContent.IsVisible && _openMenus == 0 && ReferenceEquals(surface, _webView);
     }
 
     private static void ConfigureWebViewEnvironment(string browserRoot, WebViewEnvironmentRequestedEventArgs e)
@@ -326,23 +334,29 @@ public partial class BrowserMainView : UserControl
     {
         if (e.PropertyName == nameof(BrowserViewModel.IsSidebarVisible) && sender is BrowserViewModel viewModel)
             UpdateSidebarLayout(viewModel.IsSidebarVisible);
+        else if (e.PropertyName == nameof(BrowserViewModel.SelectedTab))
+            DismissCompactCollection();
+    }
+
+    private void DismissCompactCollection()
+    {
+        if (!PageContent.IsVisible && ViewModel is { } model) model.IsSidebarVisible = false;
     }
 
     private void UpdateSidebarLayout(bool isVisible)
     {
-        if (isVisible)
-        {
-            var available = BrowserContentGrid.Bounds.Width;
-            SidebarColumn.Width = new GridLength(available > 0 ? Math.Min(_sidebarWidth, available * 0.45) : _sidebarWidth, GridUnitType.Pixel);
-            SidebarSplitterColumn.Width = new GridLength(SidebarSplitterWidth, GridUnitType.Pixel);
-            return;
-        }
-
-        if (SidebarColumn.ActualWidth > 0)
+        var available = BrowserContentGrid.Bounds.Width;
+        var compact = isVisible && available is > 0 and < 480;
+        if (!isVisible && SidebarSplitter.IsVisible && SidebarColumn.ActualWidth > 0)
             _sidebarWidth = SidebarColumn.ActualWidth;
 
-        SidebarColumn.Width = new GridLength(0, GridUnitType.Pixel);
-        SidebarSplitterColumn.Width = new GridLength(0, GridUnitType.Pixel);
+        PageContent.IsVisible = !compact;
+        SidebarSplitter.IsVisible = isVisible && !compact;
+        SidebarSplitterColumn.Width = new GridLength(SidebarSplitter.IsVisible ? SidebarSplitterWidth : 0);
+        BrowserContentGrid.ColumnDefinitions[0].Width = compact ? new GridLength(0) : GridLength.Star;
+        var preferredWidth = available > 0 ? Math.Min(_sidebarWidth, available * 0.45) : _sidebarWidth;
+        SidebarColumn.Width = compact ? GridLength.Star : new GridLength(isVisible ? preferredWidth : 0);
+        UpdateNativeVisibility();
     }
 
     private void WireWebViewCommands()
@@ -352,8 +366,8 @@ public partial class BrowserMainView : UserControl
         ViewModel.ViewTabSelectedRequested = SelectTab;
         ViewModel.ViewTabClosedRequested = CloseTabSurface;
         if (ViewModel.SelectedTab is { } tab) SelectTab(tab);
-        ViewModel.ViewGoBackRequested = () => _webView?.GoBack();
-        ViewModel.ViewGoForwardRequested = () => _webView?.GoForward();
+        ViewModel.ViewGoBackRequested = () => { DismissCompactCollection(); _webView?.GoBack(); };
+        ViewModel.ViewGoForwardRequested = () => { DismissCompactCollection(); _webView?.GoForward(); };
         ViewModel.ViewRefreshRequested = () =>
         {
             if (_webView is not null)
@@ -362,7 +376,11 @@ public partial class BrowserMainView : UserControl
                 OpenWithSystemBrowser(source);
         };
         ViewModel.ViewStopRequested = () => _webView?.Stop();
-        ViewModel.OpenWithHostRequested = source => OpenWithSystemBrowser(source, reportNavigation: false);
+        ViewModel.OpenWithHostRequested = source =>
+        {
+            DismissCompactCollection();
+            OpenWithSystemBrowser(source, reportNavigation: false);
+        };
         ViewModel.UpdateNavigationState(_webView?.CanGoBack ?? false, _webView?.CanGoForward ?? false);
     }
 
@@ -379,8 +397,14 @@ public partial class BrowserMainView : UserControl
 
     private void AddressBox_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && sender is TextBox tb)
+        if (e.Key == Key.Escape && ViewModel?.RestoreAddress() == true)
         {
+            AddressBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter && sender is TextBox tb)
+        {
+            DismissCompactCollection();
             ViewModel?.NavigateCommand.Execute(tb.Text);
             e.Handled = true;
         }
@@ -406,7 +430,9 @@ public partial class BrowserMainView : UserControl
             BrowserHistoryRow history => history.Item.Url,
             _ => null
         };
-        if (url is not null) ViewModel?.NavigateCommand.Execute(url);
+        if (url is null) return;
+        DismissCompactCollection();
+        ViewModel?.NavigateCommand.Execute(url);
     }
 
     private async void EntryMenu_Click(object? sender, RoutedEventArgs e)
@@ -420,7 +446,10 @@ public partial class BrowserMainView : UserControl
         {
             switch (menu.Tag as string)
             {
-                case "open": await model.NavigateCommand.ExecuteAsync(url); break;
+                case "open":
+                    DismissCompactCollection();
+                    await model.NavigateCommand.ExecuteAsync(url);
+                    break;
                 case "new-tab":
                     model.AddTabCommand.Execute(null);
                     await model.NavigateCommand.ExecuteAsync(url);
@@ -442,6 +471,7 @@ public partial class BrowserMainView : UserControl
 
     private void NavigatePlatformWebView(Uri source)
     {
+        DismissCompactCollection();
         if (!_useExternalBrowser && _webView is null && ViewModel?.SelectedTab is { } tab)
             CreateEmbeddedWebView(tab);
         if (_webView is not null)

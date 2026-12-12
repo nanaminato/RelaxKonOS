@@ -167,8 +167,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     }
 
     [ObservableProperty] private string _addressText = string.Empty;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(LoadingStatusText))] private bool _isLoading;
-    public string LoadingStatusText => Text.Get(IsLoading ? "browser.status.loading" : "browser.status.ready");
+    [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private BrowserLabel _statusText;
     [ObservableProperty] private bool _canGoBack;
     [ObservableProperty] private bool _canGoForward;
@@ -250,6 +249,14 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
         _currentUri = url;
         AddressText = url.IsAbsoluteUri ? url.ToString() : url.OriginalString;
         _ = RefreshBookmarkStarAsync(url);
+    }
+
+    public bool RestoreAddress()
+    {
+        var current = _currentUri?.ToString() ?? string.Empty;
+        if (AddressText == current) return false;
+        AddressText = current;
+        return true;
     }
 
     // ---- 导航命令 ----

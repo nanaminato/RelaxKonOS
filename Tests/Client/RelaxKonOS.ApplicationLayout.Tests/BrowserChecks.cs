@@ -73,7 +73,7 @@ internal static class BrowserChecks
 
         foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
         foreach (var theme in new[] { ThemeKind.Light, ThemeKind.Dark })
-        foreach (var width in new[] { 1100, 640, 480 })
+        foreach (var width in new[] { 1100, 640, 480, 320 })
         {
             settings.Language = culture;
             appearance.Apply(theme, AppearancePreferencesDto.Default, SystemStyleIds.WindowsLike);
@@ -120,11 +120,39 @@ internal static class BrowserChecks
             flyout.Hide();
             browser.FocusAddressBox();
             Check(address.IsFocused, "Address shortcut focuses the omnibox");
+            var currentAddress = model.AddressText;
+            address.SetCurrentValue(TextBox.TextProperty, "unfinished query");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(address.Text == currentAddress && address.IsFocused, "Escape restores the current address without navigation.");
             Check(!browser.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("[missing:") == true), "Browser labels resolve");
             model.SwitchToBookmarksCommand.Execute(null);
             Dispatcher.UIThread.RunJobs();
+            browser.FindControl<Button>("SidebarSelector")!.Focus();
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(!model.IsSidebarVisible && (width < 520 ? menu : browser.FindControl<Button>("SidebarButton")!).IsFocused,
+                "Escape closes collections and restores focus to the visible toolbar entry.");
+            model.SwitchToBookmarksCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
             var content = browser.FindControl<Grid>("BrowserContentGrid")!;
-            Check(content.ColumnDefinitions[0].ActualWidth >= width * .5, "Sidebar leaves a usable content area");
+            if (width < 480)
+            {
+                Check(content.ColumnDefinitions[2].ActualWidth >= width - 1 && !browser.FindControl<Grid>("PageContent")!.IsVisible,
+                    "Compact collections use the full content area.");
+                host.Width = 640;
+                Dispatcher.UIThread.RunJobs();
+                Check(content.ColumnDefinitions[0].ActualWidth >= 320 && model.IsSidebarVisible,
+                    "Resizing restores the split without losing the collection.");
+                host.Width = width;
+                Dispatcher.UIThread.RunJobs();
+            }
+            else Check(content.ColumnDefinitions[0].ActualWidth >= width * .5, "Sidebar leaves a usable content area");
+            var search = browser.FindControl<Button>("FocusAddressButton")!;
+            Check(width < 480 || search.Bounds.Width <= content.ColumnDefinitions[0].ActualWidth && search.Bounds.Width > 80,
+                "New tab search must fit next to the collection panel.");
             if (culture == "zh-CN" && width != 480)
             {
                 Capture(browser, width, output, $"Browser-Bookmarks-{theme}-{width}.png");
@@ -139,7 +167,19 @@ internal static class BrowserChecks
                 Dispatcher.UIThread.RunJobs();
                 VerifyEntryActions(browser, model, client);
             }
-            model.ToggleSidebarCommand.Execute(null);
+            if (width < 480)
+            {
+                var link = browser.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("browser-entry") && b.IsEffectivelyVisible);
+                Uri? requested = null;
+                model.ViewNavigateRequested = uri => requested = uri;
+                link.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Check(requested is not null && !model.IsSidebarVisible && browser.FindControl<Grid>("PageContent")!.IsVisible,
+                    "Opening a compact collection entry returns to the page.");
+                model.AddTabCommand.Execute(null);
+                model.ViewNavigateRequested = null;
+            }
+            else model.ToggleSidebarCommand.Execute(null);
             Dispatcher.UIThread.RunJobs();
             Check(content.ColumnDefinitions[2].ActualWidth == 0, "Closing the sidebar returns its width");
             if (culture == "zh-CN" && width != 480)
@@ -150,7 +190,7 @@ internal static class BrowserChecks
             }
             browser.ClosePlatformBrowser();
         }
-        Console.WriteLine("PASS: Browser pagination, tab state and 18 language/theme/width layouts.");
+        Console.WriteLine("PASS: Browser pagination, tab state and 24 language/theme/width layouts.");
     }
 
     private static void VerifyClearConfirmation()

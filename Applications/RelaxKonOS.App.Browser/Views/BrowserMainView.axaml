@@ -104,7 +104,9 @@
                 </StackPanel>
                 <Border x:Name="AddressBar" Grid.Column="1" Background="{DynamicResource SurfaceSunkenBrush}" BorderThickness="1" BorderBrush="Transparent" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="4,0" Height="36">
                     <Grid ColumnDefinitions="Auto,*,Auto">
-                        <Button Classes="browser-action" Content="{Binding ConnectionSymbol}" ToolTip.Tip="{Binding ConnectionDescription}" AutomationProperties.Name="{Binding ConnectionDescription}" IsEnabled="False" />
+                        <TextBlock Text="{Binding ConnectionSymbol}" Width="30" TextAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" ToolTip.Tip="{Binding ConnectionDescription}"
+                                   AutomationProperties.Name="{Binding ConnectionDescription}" />
                         <TextBox x:Name="AddressBox" Grid.Column="1" Text="{Binding AddressText, Mode=TwoWay}"
                                  PlaceholderText="{loc:Loc browser.address_placeholder}" AutomationProperties.Name="{loc:Loc browser.address_placeholder}"
                                  Background="Transparent" BorderThickness="0" MinWidth="0" MinHeight="0" Padding="4,7"
@@ -150,13 +152,8 @@
 
         <!-- 状态栏 -->
         <Border DockPanel.Dock="Bottom" Classes="app-statusbar">
-            <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Grid.Column="0" Text="{Binding StatusText}" FontSize="12" Opacity="0.7" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                    <ProgressBar IsIndeterminate="True" Width="120" Height="3" IsVisible="{Binding IsLoading}" />
-                    <TextBlock Text="{Binding LoadingStatusText}" FontSize="12" Opacity="0.6" IsVisible="{Binding IsLoading}" />
-                </StackPanel>
-            </Grid>
+            <TextBlock x:Name="PageStatus" Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}"
+                       FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
         </Border>
 
         <!-- The collection side panel uses the right edge and leaves the web surface independent. -->
@@ -172,14 +169,14 @@
                     <Grid ColumnDefinitions="*,Auto" Margin="12,10,8,4">
                         <Button x:Name="SidebarSelector" Background="Transparent" BorderThickness="0" Padding="8,4" CornerRadius="8"
                                 HorizontalAlignment="Left" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
-                            <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
                                 <Grid Width="18" Height="18" VerticalAlignment="Center">
                                     <Path Width="12" Height="16" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" Data="M1,1 H13 V17 L7,13 L1,17 Z" IsVisible="{Binding !IsHistorySidebar}" />
                                     <PathIcon Width="16" Height="16" Data="{StaticResource BrowserHistoryIcon}" IsVisible="{Binding IsHistorySidebar}" />
                                 </Grid>
-                                <TextBlock Text="{Binding SidebarTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                <PathIcon Width="12" Height="12" Data="{StaticResource BrowserChevronIcon}" VerticalAlignment="Center" />
-                            </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{Binding SidebarTitle}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SidebarTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <PathIcon Grid.Column="2" Width="12" Height="12" Data="{StaticResource BrowserChevronIcon}" VerticalAlignment="Center" />
+                            </Grid>
                             <Button.Flyout>
                                 <MenuFlyout Opened="MenuOpened" Closed="MenuClosed">
                                     <MenuItem Header="{loc:Loc browser.bookmarks}" Command="{Binding SwitchToBookmarksCommand}">
@@ -196,7 +193,7 @@
                         </Button>
                     </Grid>
                     <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="20,0,8,8">
-                        <TextBlock Text="{Binding CollectionCountText}" Opacity="0.6" FontSize="12" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding CollectionCountText}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CollectionCountText}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center" />
                         <Button Grid.Column="1" Classes="browser-action" ToolTip.Tip="{loc:Loc browser.collection_options}" AutomationProperties.Name="{loc:Loc browser.collection_options}">
                             <PathIcon Width="16" Height="16" Data="{StaticResource BrowserMoreIcon}" />
                             <Button.Flyout>
@@ -285,16 +282,26 @@
                     </StackPanel>
                 </Grid>
             </Border>
-            <GridSplitter Grid.Column="1" Width="4" Background="{DynamicResource BorderDefaultBrush}" ResizeDirection="Columns" IsVisible="{Binding IsSidebarVisible}" />
+            <GridSplitter x:Name="SidebarSplitter" Grid.Column="1" Width="4" Background="{DynamicResource BorderDefaultBrush}" ResizeDirection="Columns" IsVisible="False" />
 
             <!-- Linux delegates pages to the system browser process; other platforms use
                  an embedded NativeWebView. This avoids an unsupported WebKitGTK host. -->
-            <Grid Grid.Column="0" Background="{DynamicResource SurfaceBrush}">
+            <Grid x:Name="PageContent" Grid.Column="0" Background="{DynamicResource SurfaceBrush}">
                 <Border x:Name="NewTabPage" IsVisible="{Binding !HasCurrentPage}" Background="{DynamicResource SurfaceBrush}">
-                    <StackPanel MaxWidth="440" Margin="32" VerticalAlignment="Center" Spacing="16">
-                        <TextBlock Text="RelaxKonOS" FontSize="40" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                        <TextBlock Text="{loc:Loc browser.new_tab_hint}" TextWrapping="Wrap" TextAlignment="Center" Opacity="0.65" />
-                        <Button Content="{loc:Loc browser.focus_address}" Click="FocusAddress_Click" HorizontalAlignment="Center" CornerRadius="20" Padding="24,10" />
+                    <StackPanel MaxWidth="420" Margin="12" VerticalAlignment="Center" Spacing="20">
+                        <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center">
+                            <TextBlock Text="RelaxKonOS" FontSize="32" FontWeight="SemiBold" />
+                        </Viewbox>
+                        <Button x:Name="FocusAddressButton" Click="FocusAddress_Click" HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch" Padding="12,10" AutomationProperties.Name="{loc:Loc browser.focus_address}"
+                                BorderThickness="1" BorderBrush="{DynamicResource BorderDefaultBrush}">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                <Path Width="16" Height="16" VerticalAlignment="Center" Stretch="Uniform"
+                                      Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5"
+                                      Data="M7,1 A6,6 0 1 0 7,13 A6,6 0 1 0 7,1 M11,11 L16,16" />
+                                <TextBlock Grid.Column="1" Text="{loc:Loc browser.focus_address}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
                     </StackPanel>
                 </Border>
                 <ContentControl x:Name="WebViewHost" IsVisible="{Binding HasCurrentPage}">
