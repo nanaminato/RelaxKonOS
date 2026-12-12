@@ -158,7 +158,6 @@ public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternal
         }, new Size(480, 240));
         if (preferences is not null)
         {
-            model.RequestEncodingActionAsync = () => preferences.PickEncodingActionAsync(owner);
             model.RequestEncodingAsync = () => preferences.PickEncodingAsync(owner, model.EncodingName);
         }
 

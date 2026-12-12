@@ -730,8 +730,8 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-127 [EncodingActionDialogView](../../Client/RelaxKonOS.Client/Apps/TextEditor/EncodingActionDialogView.axaml) | 入口：ReopenCommand、SaveCommand、CancelCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
-| UI-128 [EncodingDialogView](../../Client/RelaxKonOS.Client/Apps/TextEditor/EncodingDialogView.axaml) | 入口：CancelCommand、SelectCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-127 [EncodingDialogView](../../Client/RelaxKonOS.Client/Apps/TextEditor/EncodingDialogView.axaml) | 同一窗口选择编码和重新打开或保存 | 记事本和代码编辑器 | 已合并操作和选择窗口，取消与拒绝放弃均保留草稿。两款编辑器 Release 包生命周期通过。 |
+| UI-128 [EncodingDialogView](../../Client/RelaxKonOS.Client/Apps/TextEditor/EncodingDialogView.axaml) | 当前编码、列表焦点和操作可达性 | 记事本和代码编辑器 | 三语 320×260 验证列表末项预选、焦点与按钮布局。模拟读写失败保留原编码，迟到选择不写入其他标签。 |
 
 ### Tunnels
 

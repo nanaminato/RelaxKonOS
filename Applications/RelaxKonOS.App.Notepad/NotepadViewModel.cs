@@ -55,8 +55,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
     public Func<string, Task<string?>>? RequestSavePathAsync { get; set; }
     public Func<Task<bool>>? RequestDiscardChangesAsync { get; set; }
     public Func<Task>? RequestSettingsAsync { get; set; }
-    public Func<Task<EncodingDialogAction?>>? RequestEncodingActionAsync { get; set; }
-    public Func<Task<string?>>? RequestEncodingAsync { get; set; }
+    public Func<Task<EncodingChoice?>>? RequestEncodingAsync { get; set; }
     public Action? CloseSettingsAction { get; set; }
     public Func<string, Task>? SaveDefaultEncodingAsync { get; set; }
 
@@ -130,13 +129,12 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task ChooseEncodingAsync()
     {
-        if (IsSaving || CurrentPath is not { } path || RequestEncodingActionAsync is null || RequestEncodingAsync is null) return;
+        if (IsSaving || CurrentPath is not { } path || RequestEncodingAsync is null) return;
         var revision = _documentRevision;
-        var action = await RequestEncodingActionAsync();
-        if (action is null || revision != _documentRevision || IsSaving) return;
-        var encoding = await RequestEncodingAsync();
-        if (encoding is null || !TextFileEncodings.IsSupported(encoding) || revision != _documentRevision || IsSaving) return;
-        if (action == EncodingDialogAction.Reopen)
+        var choice = await RequestEncodingAsync();
+        if (choice is null || !TextFileEncodings.IsSupported(choice.Encoding) || revision != _documentRevision || IsSaving) return;
+        var encoding = choice.Encoding;
+        if (choice.Action == EncodingDialogAction.Reopen)
             await OpenPathAsync(path, encoding);
         else
             await SaveToPathAsync(path, encoding);

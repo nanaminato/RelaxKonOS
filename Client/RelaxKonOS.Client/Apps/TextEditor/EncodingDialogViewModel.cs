@@ -1,30 +1,32 @@
-using RelaxKonOS.UI.TextEditing;
-using RelaxKonOS.Client.Localization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using RelaxKonOS.AppSDK;
+using RelaxKonOS.UI.TextEditing;
 
 namespace RelaxKonOS.Client.Apps.TextEditor;
 
-/// <summary>显示可用编码并返回用户确认的选择。</summary>
-public sealed partial class EncodingDialogViewModel : ObservableObject
+public sealed partial class EncodingDialogViewModel(string currentEncoding, Action<EncodingChoice?> complete) : ObservableObject
 {
-    private readonly Action<string?> _complete;
+    public IReadOnlyList<string> AvailableEncodings => TextFileEncodings.Available;
+    public string CurrentEncoding => currentEncoding;
 
-    public EncodingDialogViewModel(string currentEncoding, Action<string?> complete)
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ReopenCommand), nameof(SaveCommand))]
+    private string? _selectedEncoding = TextFileEncodings.IsSupported(currentEncoding) ? currentEncoding : null;
+
+    private bool CanChoose => TextFileEncodings.IsSupported(SelectedEncoding);
+
+    [RelayCommand(CanExecute = nameof(CanChoose))]
+    private void Reopen() => Choose(EncodingDialogAction.Reopen);
+
+    [RelayCommand(CanExecute = nameof(CanChoose))]
+    private void Save() => Choose(EncodingDialogAction.Save);
+
+    private void Choose(EncodingDialogAction action)
     {
-        _complete = complete;
-        SelectedEncoding = TextFileEncodings.IsSupported(currentEncoding)
-            ? currentEncoding
-            : TextFileEncodings.Available[0];
+        if (CanChoose) complete(new EncodingChoice(action, SelectedEncoding!));
     }
 
-    public IReadOnlyList<string> AvailableEncodings => TextFileEncodings.Available;
-
-    [ObservableProperty] private string _selectedEncoding = "UTF-8";
-
     [RelayCommand]
-    private void Select() => _complete(SelectedEncoding);
-
-    [RelayCommand]
-    private void Cancel() => _complete(null);
+    private void Cancel() => complete(null);
 }

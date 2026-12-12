@@ -224,11 +224,11 @@ public interface IExternalTextEditorPreferences
 {
     string DefaultEncoding { get; }
     Task SetDefaultEncodingAsync(string encoding);
-    Task<EncodingDialogAction?> PickEncodingActionAsync(IExternalAppWindowHandle owner);
-    Task<string?> PickEncodingAsync(IExternalAppWindowHandle owner, string currentEncoding);
+    Task<EncodingChoice?> PickEncodingAsync(IExternalAppWindowHandle owner, string currentEncoding);
 }
 
 public enum EncodingDialogAction { Reopen, Save }
+public sealed record EncodingChoice(EncodingDialogAction Action, string Encoding);
 
 /// <summary>Result returned by a host-mediated capability call.</summary>
 public enum AppCapabilityResult

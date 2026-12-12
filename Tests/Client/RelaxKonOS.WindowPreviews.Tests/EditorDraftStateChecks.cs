@@ -1,3 +1,5 @@
+using EncodingChoice = RelaxKonOS.AppSDK.EncodingChoice;
+using EncodingDialogAction = RelaxKonOS.AppSDK.EncodingDialogAction;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.App.CodeEditor;
 using RelaxKonOS.UI.Imaging;
@@ -156,6 +158,31 @@ internal static class EditorDraftStateChecks
         Pump(() => !saver.IsSaving);
         Check(!saver.HasUnsavedDocuments && saver.CurrentPath == "/remote/app.cs",
             "A completed write clears the dirty tab and records the fixed target.");
+        files.PendingWrite = null;
+        files.WriteFailure = new IOException("offline");
+        saver.Text = "preserve this";
+        saver.RequestEncodingAsync = () => Task.FromResult<EncodingChoice?>(new(EncodingDialogAction.Save, "UTF-16 LE"));
+        saver.ChooseEncodingCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(saver.EncodingName == "UTF-8" && saver.ActiveDocument!.EncodingName == "UTF-8" && saver.IsDirty,
+            "Failed encoding writes preserve the active encoding.");
+        files.ReadFailure = new IOException("offline");
+        saver.RequestEncodingAsync = () => Task.FromResult<EncodingChoice?>(new(EncodingDialogAction.Reopen, "UTF-16 LE"));
+        saver.RequestDiscardChangesAsync = _ => Task.FromResult(true);
+        saver.ChooseEncodingCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(saver.EncodingName == "UTF-8" && saver.IsDirty && saver.Text == "preserve this",
+            "A failed reopen preserves the draft and encoding.");
+        files.WriteFailure = null;
+        saver.RequestEncodingAsync = () => Task.FromResult<EncodingChoice?>(new(EncodingDialogAction.Save, "UTF-16 LE"));
+        saver.ChooseEncodingCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(saver.EncodingName == "UTF-16 LE" && !saver.IsDirty, "Confirmed save updates the encoding.");
+        var pendingChoice = new TaskCompletionSource<EncodingChoice?>();
+        saver.RequestEncodingAsync = () => pendingChoice.Task;
+        var choosing = saver.ChooseEncodingCommand.ExecuteAsync(null);
+        var writes = files.WriteCount;
+        saver.NewDocumentCommand.Execute(null);
+        pendingChoice.SetResult(new(EncodingDialogAction.Save, "ASCII"));
+        Pump(() => choosing.IsCompleted);
+        Check(files.WriteCount == writes && saver.CurrentPath is null, "A late encoding selection cannot write to a different tab.");
     }
 
     private static void CodeEditorPreviews()

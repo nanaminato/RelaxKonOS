@@ -553,23 +553,16 @@ public sealed class ExternalAppContextFactory
             ? (codeEditor ? settings.SetCodeEditorDefaultEncodingAsync(encoding) : settings.SetNotepadDefaultEncodingAsync(encoding))
             : Task.CompletedTask;
 
-        public Task<EncodingDialogAction?> PickEncodingActionAsync(IExternalAppWindowHandle owner) =>
-            owner.ShowDialogAsync<EncodingDialogAction?>(LocalizedText.Get("common.file_encoding"),
-                dialog => new EncodingActionDialogView
-                {
-                    DataContext = new EncodingActionDialogViewModel(choice => dialog.Close(choice)),
-                }, new Size(420, 220));
-
-        public Task<string?> PickEncodingAsync(IExternalAppWindowHandle owner, string currentEncoding) =>
-            owner.ShowDialogAsync<string>(LocalizedText.Get("common.file_encoding"),
+        public Task<EncodingChoice?> PickEncodingAsync(IExternalAppWindowHandle owner, string currentEncoding) =>
+            owner.ShowDialogAsync<EncodingChoice>(LocalizedText.Get("common.file_encoding"),
                 dialog => new EncodingDialogView
                 {
-                    DataContext = new EncodingDialogViewModel(currentEncoding, encoding =>
+                    DataContext = new EncodingDialogViewModel(currentEncoding, choice =>
                     {
-                        if (encoding is null) dialog.Cancel();
-                        else dialog.Close(encoding);
+                        if (choice is not null && session.IsCurrent) dialog.Close(choice);
+                        else dialog.Cancel();
                     }),
-                }, new Size(420, 330));
+                }, new Size(440, 400));
     }
 
     private sealed class ExternalAppActivation(AppId appId, IAppActivationService activations) : IAppActivation

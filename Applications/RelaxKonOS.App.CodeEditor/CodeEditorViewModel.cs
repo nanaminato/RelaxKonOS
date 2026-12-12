@@ -138,8 +138,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     public Func<CodeEditorDocument, Task<bool>>? RequestDiscardChangesAsync { get; set; }
     public Func<CodeEditorDocument, Task<bool>>? RequestCloseDocumentAsync { get; set; }
     public Func<Task>? RequestSettingsAsync { get; set; }
-    public Func<Task<EncodingDialogAction?>>? RequestEncodingActionAsync { get; set; }
-    public Func<Task<string?>>? RequestEncodingAsync { get; set; }
+    public Func<Task<EncodingChoice?>>? RequestEncodingAsync { get; set; }
     public Action? CloseSettingsAction { get; set; }
     public Func<string, Task>? SaveDefaultEncodingAsync { get; set; }
 
@@ -381,34 +380,20 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanSaveDocument))]
     private async Task ChooseEncodingAsync()
     {
-        if (!CanSaveDocument || string.IsNullOrWhiteSpace(CurrentPath)) return;
-        var action = await (RequestEncodingActionAsync?.Invoke() ?? Task.FromResult<EncodingDialogAction?>(null));
-        if (action is null) return;
-        var encoding = await (RequestEncodingAsync?.Invoke() ?? Task.FromResult<string?>(null));
-        if (string.IsNullOrWhiteSpace(encoding)) return;
-        if (action == EncodingDialogAction.Reopen)
-            await ReopenWithEncodingAsync(encoding);
-        else
-            await SaveWithEncodingAsync(encoding);
-    }
+        if (!CanSaveDocument || ActiveDocument is not { Path: { } path } document || RequestEncodingAsync is null) return;
+        var revision = document.Revision;
+        bool IsCurrent() => !_disposed && CanSaveDocument && ReferenceEquals(ActiveDocument, document)
+            && document.Path == path && document.Revision == revision;
 
-    private async Task ReopenWithEncodingAsync(string encodingName)
-    {
-        if (IsSaving) return;
-        if (string.IsNullOrWhiteSpace(CurrentPath) || !TextFileEncodings.IsSupported(encodingName)) return;
-        if (IsDirty && ActiveDocument is not null && !(await (RequestDiscardChangesAsync?.Invoke(ActiveDocument) ?? Task.FromResult(false)))) return;
-        EncodingName = encodingName;
-        await OpenPathAsync(CurrentPath, forceReload: true, allowDiscardDirty: true);
-    }
-
-    private async Task SaveWithEncodingAsync(string encodingName)
-    {
-        if (IsSaving) return;
-        var document = ActiveDocument;
-        if (document is null || string.IsNullOrWhiteSpace(document.Path) || !TextFileEncodings.IsSupported(encodingName)) return;
-        // Assigning the view-model encoding propagates to the active document.
-        EncodingName = encodingName;
-        await SaveToPathAsync(document, document.Path!);
+        var choice = await RequestEncodingAsync();
+        if (choice is null || !TextFileEncodings.IsSupported(choice.Encoding) || !IsCurrent()) return;
+        if (choice.Action == EncodingDialogAction.Reopen)
+        {
+            if (document.IsDirty && (RequestDiscardChangesAsync is null || !await RequestDiscardChangesAsync(document))) return;
+            if (IsCurrent()) await OpenPathAsync(path, forceReload: true, allowDiscardDirty: true, requestedEncoding: choice.Encoding);
+        }
+        else if (choice.Action == EncodingDialogAction.Save)
+            await SaveToPathAsync(document, path, choice.Encoding);
     }
 
     [RelayCommand]
@@ -432,7 +417,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         SelectedFolderNode = root;
     }
 
-    public async Task OpenPathAsync(string path, bool forceReload = false, bool allowDiscardDirty = false)
+    public async Task OpenPathAsync(string path, bool forceReload = false, bool allowDiscardDirty = false, string? requestedEncoding = null)
     {
         if (_files is null) { SetStatus("code_editor.status.connect_before_open"); return; }
         var existing = OpenDocuments.FirstOrDefault(document => !string.IsNullOrWhiteSpace(document.Path) && PathEquals(document.Path, path));
@@ -461,7 +446,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             }
             // A missing file leaves every open tab untouched instead of clearing the editor.
             if (bytes is null) { SetStatus("code_editor.status.file_missing"); return; }
-            var encoding = existing?.EncodingName ?? EditorFileContent.DetectEncoding(bytes, DefaultEncodingName);
+            var encoding = requestedEncoding ?? existing?.EncodingName ?? EditorFileContent.DetectEncoding(bytes, DefaultEncodingName);
             IImage? image = null;
             var text = string.Empty;
             var contentKind = CodeEditorContentKind.Text;
@@ -551,7 +536,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         return node;
     }
 
-    private async Task SaveToPathAsync(CodeEditorDocument document, string path)
+    private async Task SaveToPathAsync(CodeEditorDocument document, string path, string? requestedEncoding = null)
     {
         if (_files is null) { SetStatus("code_editor.status.connect_before_save"); return; }
         if (!CanEditDocument || document.IsReadOnly || (document.ContentKind != CodeEditorContentKind.Text
@@ -559,8 +544,8 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         // Snapshot the revision, bytes and encoding so the write describes exactly the tab the
         // user asked to save.
         var revision = document.Revision;
-        var content = TextFileEncodings.Encode(document.Text, document.EncodingName);
-        var encoding = document.EncodingName;
+        var encoding = requestedEncoding ?? document.EncodingName;
+        var content = TextFileEncodings.Encode(document.Text, encoding);
         var saved = false;
         IsSaving = true;
         try
@@ -590,6 +575,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             if (ReferenceEquals(ActiveDocument, document))
             {
                 CurrentPath = document.Path;
+                EncodingName = document.EncodingName;
                 IsDirty = document.IsDirty;
                 NotifyContentChanged();
             }

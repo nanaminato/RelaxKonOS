@@ -1,3 +1,6 @@
+using Avalonia.VisualTree;
+using Avalonia;
+using Rect = RelaxKonOS.Core.Primitives.Rect;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.App.CodeEditor;
 using System.Net;
@@ -32,6 +35,7 @@ internal static class NotepadWorkspaceChecks
 {
     public static void Run(ShellSettings settings, ISystemLanguage language)
     {
+        CheckEncodingLayout(settings);
         var savedEncoding = settings.NotepadDefaultEncoding;
         var savedLanguage = settings.Language;
         var manager = new WindowManager();
@@ -227,23 +231,38 @@ internal static class NotepadWorkspaceChecks
             Check(preferences.LastSaved?.NotepadDefaultEncoding == "UTF-8 BOM", "Preferences save the default encoding to the existing workspace field.");
 
             var changeEncoding = model.ChooseEncodingCommand.ExecuteAsync(null);
-            Dialog<EncodingActionDialogViewModel>().SaveCommand.Execute(null);
             var encodingPicker = Dialog<EncodingDialogViewModel>();
             encodingPicker.SelectedEncoding = "UTF-8 BOM";
-            encodingPicker.SelectCommand.Execute(null);
+            encodingPicker.SaveCommand.Execute(null);
             Wait(changeEncoding);
             Check(model.EncodingName == "UTF-8 BOM" && transport.Writes.Last().Encoding == "UTF-8 BOM", "Save with Encoding uses the shared encoding dialogs and writes the requested BOM.");
 
             var reopen = model.ChooseEncodingCommand.ExecuteAsync(null);
-            Dialog<EncodingActionDialogViewModel>().ReopenCommand.Execute(null);
             encodingPicker = Dialog<EncodingDialogViewModel>();
             encodingPicker.SelectedEncoding = "UTF-16 LE";
-            encodingPicker.SelectCommand.Execute(null);
+            encodingPicker.ReopenCommand.Execute(null);
             Wait(reopen);
             Check(model.EncodingName == "UTF-16 LE" && model.Text == FileTransport.Original,
                 "Reopen with Encoding decodes the server bytes using the selected encoding.");
 
             model.Text = "do not discard";
+            var cancelEncoding = model.ChooseEncodingCommand.ExecuteAsync(null);
+            encodingPicker = Dialog<EncodingDialogViewModel>();
+            Check(encodingPicker.CurrentEncoding == "UTF-16 LE" && encodingPicker.SelectedEncoding == "UTF-16 LE",
+                "Current encoding is not preselected.");
+            encodingPicker.SelectedEncoding = null;
+            Check(!encodingPicker.ReopenCommand.CanExecute(null) && !encodingPicker.SaveCommand.CanExecute(null),
+                "Missing encoding permitted a file operation.");
+            encodingPicker.CancelCommand.Execute(null);
+            Wait(cancelEncoding);
+            var cancelReopen = model.ChooseEncodingCommand.ExecuteAsync(null);
+            encodingPicker = Dialog<EncodingDialogViewModel>();
+            encodingPicker.SelectedEncoding = "ASCII";
+            encodingPicker.ReopenCommand.Execute(null);
+            Dialog<ConfirmDialogViewModel>().NoCommand.Execute(null);
+            Wait(cancelReopen);
+            Check(model.Text == "do not discard" && model.IsDirty && model.EncodingName == "UTF-16 LE",
+                "Cancelled reopen changed the text or encoding.");
             manager.Close(window);
             Dialog<ConfirmDialogViewModel>().NoCommand.Execute(null);
             Pump(() => manager.Windows.Count == 1);
@@ -270,6 +289,38 @@ internal static class NotepadWorkspaceChecks
                 (window.View.Content as Control)?.DataContext).OfType<T>().FirstOrDefault()) is not null);
             return result!;
         }
+    }
+
+    private static void CheckEncodingLayout(ShellSettings settings)
+    {
+        var originalLanguage = settings.Language;
+        try
+        {
+            foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                settings.Language = culture;
+                var vm = new EncodingDialogViewModel("EUC-KR", _ => throw new Exception("Opening the dialog must not submit it."));
+                var view = new EncodingDialogView { DataContext = vm };
+                var window = new Window { Width = 320, Height = 260, Content = view };
+                window.Show();
+                try
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    var list = view.FindControl<ListBox>("Encodings")!;
+                    Check(list.IsKeyboardFocusWithin && Equals(list.SelectedItem, "EUC-KR"),
+                        $"Current encoding was not focused in {culture}.");
+                    var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b.Command != null).ToArray();
+                    Check(buttons.Length == 3 && buttons.All(button =>
+                    {
+                        var point = button.TranslatePoint(default, window)!.Value;
+                        return point.X >= 0 && point.Y >= 0 && point.X + button.Bounds.Width <= 321
+                            && point.Y + button.Bounds.Height <= 261;
+                    }), $"Encoding actions clipped in {culture}.");
+                }
+                finally { window.Close(); }
+            }
+        }
+        finally { settings.Language = originalLanguage; }
     }
 
     private static void Wait(Task task)

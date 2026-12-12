@@ -64,7 +64,6 @@ public sealed class NotepadApp : IExternalRemoteApplication, IExternalFileOpenAp
         if (preferences is not null)
         {
             model.SaveDefaultEncodingAsync = preferences.SetDefaultEncodingAsync;
-            model.RequestEncodingActionAsync = () => preferences.PickEncodingActionAsync(owner);
             model.RequestEncodingAsync = () => preferences.PickEncodingAsync(owner, model.EncodingName);
         }
         model.RequestSettingsAsync = async () =>
