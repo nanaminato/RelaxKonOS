@@ -1,6 +1,12 @@
 {
   "Culture": "zh-CN",
   "Strings": {
+    "proxy.logs_search": "筛选消息或级别",
+    "proxy.logs_empty": "暂无日志。",
+    "proxy.logs_no_match": "没有匹配的日志。",
+    "proxy.logs_failed": "无法读取日志，请刷新重试。",
+    "proxy.logs_loading": "正在读取日志…",
+    "proxy.logs_count": "显示 {0} 条，共 {1} 条",
     "proxy.problem.session_changed": "服务器连接已变更，请重新打开代理管理器。",
     "application.relaxkonos.proxy.display_name": "代理管理器",
     "common.cancel": "取消",
@@ -135,7 +141,6 @@
     "proxy.rule": "规则",
     "proxy.chain": "链路",
     "proxy.close_connection": "关闭连接",
-    "proxy.logs_hint": "这里只显示经过脱敏处理的限量日志。",
     "proxy.time": "时间",
     "proxy.level": "级别",
     "proxy.message": "消息",

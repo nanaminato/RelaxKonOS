@@ -1,6 +1,12 @@
 {
   "Culture": "en-US",
   "Strings": {
+    "proxy.logs_search": "Filter by message or level",
+    "proxy.logs_empty": "No log entries.",
+    "proxy.logs_no_match": "No matching entries.",
+    "proxy.logs_failed": "Could not load logs. Refresh to try again.",
+    "proxy.logs_loading": "Loading logs…",
+    "proxy.logs_count": "Showing {0} of {1} entries",
     "proxy.problem.session_changed": "The server connection changed. Reopen Proxy Manager.",
     "application.relaxkonos.proxy.display_name": "Proxy Manager",
     "common.cancel": "Cancel",
@@ -135,7 +141,6 @@
     "proxy.rule": "Rule",
     "proxy.chain": "Chain",
     "proxy.close_connection": "Close connection",
-    "proxy.logs_hint": "Only sanitized, bounded logs are available here.",
     "proxy.time": "Time",
     "proxy.level": "Level",
     "proxy.message": "Message",

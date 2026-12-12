@@ -3,6 +3,8 @@ using IServerProxy = RelaxKonOS.AppSDK.IServerProxy;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -29,6 +31,7 @@ internal static class ProxyWorkspaceChecks
         {
             VerifyTextRoleContrast();
             CheckConnectionIdentity(localization);
+            CheckLogReads(localization);
             var directory = Path.Combine(AppContext.BaseDirectory, "preview-qa", "proxy-manager");
             Directory.CreateDirectory(directory);
 
@@ -109,6 +112,33 @@ internal static class ProxyWorkspaceChecks
                 Check(changes == 0 && table.SelectedIndex == 1 && connectionPage.FindControl<Button>("CloseConnection")!.IsEffectivelyVisible,
                     "Manual refresh keeps identical rows and their selection intact.");
                 Capture(directory, $"proxy-connections-compact-{suffix}", window);
+                Select(workspace, "logs");
+                Pump();
+                var logs = workspace.GetVisualDescendants().OfType<ProxyLogsView>().Single();
+                var search = logs.FindControl<TextBox>("FilterInput")!;
+                var entries = logs.FindControl<DataGrid>("LogGrid")!;
+                Check(!entries.Columns[2].IsVisible, "The compact log detail carries the full timestamp.");
+                entries.Focus();
+                window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+                window.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+                Pump();
+                Check(search.IsFocused, "Ctrl+F focuses the log filter.");
+                search.Text = "WARN";
+                Pump();
+                entries.SelectedIndex = 0;
+                Pump();
+                Check(model.VisibleLogs.Count == 1 && logs.FindControl<SelectableTextBlock>("LogMessage")!.Text == model.Logs[1].Message,
+                    "The level filter exposes the selected message in full.");
+                Capture(directory, $"proxy-logs-compact-{suffix}", window);
+                search.Text = "unmatched-entry";
+                Pump();
+                Check(model.LogStatus.Resolve() == model.Labels("proxy.logs_no_match") && !model.HasSelectedLog,
+                    "A hidden message is removed from the detail panel.");
+                search.Focus();
+                window.KeyPress(Key.Escape, default, PhysicalKey.Escape, null);
+                window.KeyRelease(Key.Escape, default, PhysicalKey.Escape, null);
+                Pump();
+                Check(model.VisibleLogs.Count == 5, "Escape clears the filter without reloading.");
                 Select(workspace, "settings");
                 Pump();
                 Capture(directory, $"proxy-settings-compact-{suffix}", window);
@@ -149,6 +179,35 @@ internal static class ProxyWorkspaceChecks
             settings.Apply(original);
             Pump();
         }
+    }
+
+    private static void CheckLogReads(LocalizationService localization)
+    {
+        var repository = new ProxyRepositoryFixture();
+        var model = new ProxyManagerViewModel(repository, (key, fallback) => ProxyManagerLocalization.Resolve(localization, key, fallback),
+            canManage: false, canManageTun: false);
+        void Read() => model.LoadLogsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Read();
+        model.LogFilter = "DNS";
+        model.SelectedLog = model.VisibleLogs.Single();
+        Read();
+        Check(model.SelectedLog == model.Logs[1] && model.Overview is null && model.Settings is null,
+            "Refreshing logs preserves the filter and does not load profiles or settings.");
+        repository.LogRead = Task.FromException<IReadOnlyList<ProxyLogEntryDto>>(new HttpRequestException("offline"));
+        Read();
+        Check(model.VisibleLogs.Count == 0 && !model.HasSelectedLog && model.LogStatus.Resolve() == model.Labels("proxy.logs_failed"),
+            "Log failure is visible and removes old details.");
+        repository.LogRead = Task.FromResult<IReadOnlyList<ProxyLogEntryDto>>([]);
+        Read();
+        Check(model.LogStatus.Resolve() == model.Labels("proxy.logs_empty"), "Empty logs differ from unavailable logs.");
+        var late = new TaskCompletionSource<IReadOnlyList<ProxyLogEntryDto>>();
+        repository.LogRead = late.Task;
+        var read = model.LoadLogsCommand.ExecuteAsync(null);
+        model.InvalidateSession();
+        late.SetResult([new(DateTimeOffset.UtcNow, "info", "late")]);
+        Pump();
+        Check(read.IsCompletedSuccessfully && model.Logs.Count == 0 && model.LogFilter.Length == 0 &&
+            !model.LoadLogsCommand.CanExecute(null), "Expired sessions cannot restore filtered logs.");
     }
 
     private static void CheckConnectionIdentity(LocalizationService localization)
@@ -372,8 +431,9 @@ internal static class ProxyWorkspaceChecks
         public Task<ProxyTrafficDto> GetTrafficAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new ProxyTrafficDto(1_240_000, 8_460_000, 3_180_000_000, 41_600_000_000, 96_400_000));
 
+        public Task<IReadOnlyList<ProxyLogEntryDto>>? LogRead { get; set; }
         public Task<IReadOnlyList<ProxyLogEntryDto>> ListLogsAsync(int limit = 200, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<ProxyLogEntryDto>>(
+            LogRead ?? Task.FromResult<IReadOnlyList<ProxyLogEntryDto>>(
             [
                 new(Now.AddSeconds(-4), "info", "Rule matched: Match → 节点选择[香港 01]"),
                 new(Now.AddSeconds(-9), "warning", "DNS query exceeded 2000ms for example.org, falling back to DIRECT"),

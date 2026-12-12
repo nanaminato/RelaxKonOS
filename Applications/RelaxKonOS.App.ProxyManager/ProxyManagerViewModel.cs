@@ -235,6 +235,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     {
         if (_lifetime.IsCancellationRequested) return;
         _lifetime.Cancel();
+        LoadLogsCommand.NotifyCanExecuteChanged();
         SetPermissions(false, false);
         RuntimeSubscriptionText = "";
         SubscriptionLink = "";
@@ -249,6 +250,9 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         Groups.Clear();
         Connections.Clear();
         Logs.Clear();
+        SelectedLog = null;
+        LogFilter = string.Empty;
+        RefreshLogRows();
         Overview = null;
         Runtime = null;
         DnsStatus = null;
@@ -295,7 +299,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
                     DnsStatus = value.Dns;
                 }),
                 RefreshConnectionsAsync(),
-                LoadOptionalAsync(() => _repository.ListLogsAsync(cancellationToken: _lifetime.Token), values => Replace(Logs, values)));
+                LoadLogsAsync());
             await LoadSystemProxyHostOptionsAsync();
             _lifetime.Token.ThrowIfCancellationRequested();
             StatusText = Overview.Recovery.RecoveryRequired
@@ -863,12 +867,66 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         catch (ProxyRequestException) { }
         catch (HttpRequestException) { }
     }
+    [ObservableProperty] private string _logFilter = string.Empty;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasSelectedLog))]
+    private ProxyLogEntryDto? _selectedLog;
+    [ObservableProperty] private IReadOnlyList<ProxyLogEntryDto> _visibleLogs = [];
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(LogStatus))]
+    [NotifyCanExecuteChangedFor(nameof(LoadLogsCommand))]
+    private bool _isLoadingLogs;
+    private bool _logReadFailed;
+
+    public bool HasSelectedLog => SelectedLog is not null;
+    public ApplicationMessage LogStatus =>
+        _lifetime.IsCancellationRequested ? Message("proxy.problem.session_changed") :
+        IsLoadingLogs ? Message("proxy.logs_loading") :
+        _logReadFailed ? Message("proxy.logs_failed") :
+        Logs.Count == 0 ? Message("proxy.logs_empty") :
+        VisibleLogs.Count == 0 ? Message("proxy.logs_no_match") :
+        Message("proxy.logs_count", VisibleLogs.Count, Logs.Count);
+
+    partial void OnLogFilterChanged(string value) => RefreshLogRows();
+
+    private void RefreshLogRows()
+    {
+        var selected = SelectedLog;
+        var filter = LogFilter.Trim();
+        var rows = Logs.Where(entry => entry.Message.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+            entry.Level.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (!VisibleLogs.SequenceEqual(rows))
+        {
+            VisibleLogs = rows;
+            SelectedLog = selected is null ? null : rows.FirstOrDefault(entry => entry == selected);
+        }
+        OnPropertyChanged(nameof(LogStatus));
+    }
+
+    private bool CanLoadLogs => !_lifetime.IsCancellationRequested && !IsLoadingLogs;
+
+    [RelayCommand(CanExecute = nameof(CanLoadLogs))]
     private async Task LoadLogsAsync()
     {
-        try { Replace(Logs, await _repository.ListLogsAsync(cancellationToken: _lifetime.Token)); }
-        catch (ProxyRequestException) { }
-        catch (HttpRequestException) { }
+        if (!CanLoadLogs) return;
+        IsLoadingLogs = true;
+        try
+        {
+            var entries = await _repository.ListLogsAsync(cancellationToken: _lifetime.Token);
+            if (_lifetime.IsCancellationRequested) return;
+            _logReadFailed = false;
+            Replace(Logs, entries);
+            RefreshLogRows();
+        }
+        catch (Exception exception) when (exception is ProxyRequestException or HttpRequestException or OperationCanceledException
+            or InvalidOperationException or UnauthorizedAccessException or System.Text.Json.JsonException or IOException)
+        {
+            if (_lifetime.IsCancellationRequested) return;
+            _logReadFailed = true;
+            Logs.Clear();
+            RefreshLogRows();
+        }
+        finally { IsLoadingLogs = false; }
     }
+
     public async Task LoadSystemProxyHostOptionsAsync()
     {
         if (_lifetime.IsCancellationRequested || ReadNetworkAddressesAsync is not { } read) return;
