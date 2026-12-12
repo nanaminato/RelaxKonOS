@@ -16,7 +16,8 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     private readonly MonitorSettingsStore _settingsStore;
     private MonitorSettings _settings;
     private CancellationTokenSource? _shutdown;
-    private int _isRefreshing;
+    private readonly object _refreshGate = new();
+    private Task _refresh = Task.CompletedTask;
     private readonly Func<Task> _openPermissions;
     private bool _showPermissionPath;
     private int _permissionVersion;
@@ -204,13 +205,22 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         UpdateChartState();
     }
 
-    private async Task RefreshCoreAsync(CancellationToken cancellationToken)
+    private Task RefreshCoreAsync(CancellationToken cancellationToken)
     {
-        if (cancellationToken.IsCancellationRequested || !CanRefresh() || Interlocked.CompareExchange(ref _isRefreshing, 1, 0) != 0)
-            return;
+        if (cancellationToken.IsCancellationRequested || !CanRefresh()) return Task.CompletedTask;
+        // Polling and F5 share one read and one update of the chart history.
+        lock (_refreshGate)
+        {
+            if (_refresh.IsCompleted) _refresh = ReadSnapshotAsync(cancellationToken);
+            return _refresh;
+        }
+    }
+
+    private async Task ReadSnapshotAsync(CancellationToken cancellationToken)
+    {
         try
         {
-            var result = await _monitor.GetSnapshotAsync(cancellationToken);
+            var result = await _monitor.GetSnapshotAsync(cancellationToken).WaitAsync(cancellationToken);
             await Dispatcher.UIThread.InvokeAsync(() => { if (!cancellationToken.IsCancellationRequested && CanRefresh()) ApplyResult(result); });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
@@ -224,10 +234,6 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
                     ClearReadings(text => text.Offline);
                 }
             });
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _isRefreshing, 0);
         }
     }
 

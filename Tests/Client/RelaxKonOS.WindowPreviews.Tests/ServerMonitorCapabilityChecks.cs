@@ -162,6 +162,26 @@ internal static class ServerMonitorCapabilityChecks
             }
 
             var fixture = (MonitorSampleFixture)(object)monitor;
+            var joined = new ServerMonitorViewModel(monitor, connection, new MonitorSettings(10000, 60),
+                new MonitorSettingsStore(), "en-US", OpenPermissions);
+            using (var lifetime = new CancellationTokenSource())
+            {
+                fixture.Pending = new();
+                var initialReads = fixture.Reads;
+                var loop = joined.StartAsync(lifetime.Token);
+                var manual = joined.RefreshCommand.ExecuteAsync(null);
+                Check(!manual.IsCompleted && joined.RefreshCommand.IsRunning && fixture.Reads == initialReads + 1,
+                    "Manual refresh waits for the active poll without a second read.");
+                fixture.Pending.SetResult(new ServerMetricsResult(AppCapabilityResult.Succeeded,
+                    new ServerMetricsSnapshot(DateTimeOffset.Now, 60, 1, [60], 100, 60, 40, 60, [], [], [], 42)));
+                Dispatcher.UIThread.RunJobs();
+                Check(manual.IsCompletedSuccessfully && !joined.RefreshCommand.IsRunning &&
+                    joined.CpuHistory.Count == 1 && joined.CpuHistory.Single() == 60 && joined.LastUpdatedText.Length > 0,
+                    "A shared sample updates the dashboard exactly once and releases the manual action.");
+                lifetime.Cancel();
+                Dispatcher.UIThread.RunJobs();
+                Check(loop.IsCompletedSuccessfully, "The joined polling loop stops on close.");
+            }
             var button = view.FindControl<Button>("RefreshMetrics")!;
             var busy = view.FindControl<TextBlock>("ManualRefreshStatus")!;
             var before = fixture.Reads;
@@ -196,10 +216,17 @@ internal static class ServerMonitorCapabilityChecks
             using var closed = new CancellationTokenSource();
             var polling = model.StartAsync(closed.Token);
             Check(!polling.IsCompleted && model.CpuHistory.Count == 1, "A refresh is pending while the latest sample remains visible.");
+            var pollingReads = fixture.Reads;
+            Check(!busy.IsEffectivelyVisible && activeTab.Focus(), "Automatic refresh does not flash a manual progress label.");
+            RefreshFromKeyboard();
+            RefreshFromKeyboard();
+            Check(fixture.Reads == pollingReads && busy.IsEffectivelyVisible && !button.IsEffectivelyEnabled &&
+                activeTab.IsFocused && model.CpuHistory.Count == 1,
+                "F5 joins automatic sampling and preserves the last reading until it completes.");
             session.ServiceId = "https://next.invalid";
             Task.Run(session.NotifyStateChanged).GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();
-            Check(model.Networks.Count == 0 && model.CpuHistory.Count == 0 && model.CpuPercentText == "—"
+            Check(!busy.IsEffectivelyVisible && model.Networks.Count == 0 && model.CpuHistory.Count == 0 && model.CpuPercentText == "—"
                 && model.StatusText == model.Labels.Reopen && !model.RefreshCommand.CanExecute(null),
                 "Replacing the server clears the old dashboard and disables refresh immediately.");
             fixture.Pending.SetResult(new ServerMetricsResult(AppCapabilityResult.Succeeded,
