@@ -41,6 +41,7 @@
     "desktop.context.open_terminal": "打开终端",
     "desktop.context.open_with": "打开方式...",
     "desktop.context.show_in_explorer": "在文件资源管理器中显示",
+    "desktop.context.rename": "重命名",
     "desktop.context.properties": "属性",
     "desktop.context.app_details": "应用详情"
   }

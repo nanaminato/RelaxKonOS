@@ -29,6 +29,7 @@ internal static class Windows11DesktopChecks
         var activatedStyles = new List<string>();
         var openedDesktopIds = new List<string>();
         var pasteCalls = 0;
+        var renamed = new List<string>();
         var folderPastes = new List<string>();
         ((DesktopClipboardProxy)(object)actions).Handler = (method, args) =>
         {
@@ -37,6 +38,8 @@ internal static class Windows11DesktopChecks
             if (method.Name == nameof(IShellActions.PasteDesktopAsync)) pasteCalls++;
             if (method.Name == nameof(IShellActions.ExecuteDesktopEntryActionAsync) && args![1] is DesktopEntryAction.Paste)
                 folderPastes.Add((string)args[0]!);
+            if (method.Name == nameof(IShellActions.ExecuteDesktopEntryActionAsync) && args![1] is DesktopEntryAction.Rename)
+                renamed.Add((string)args[0]!);
             if (method.Name == nameof(IShellActions.ShowWindowOverview))
             {
                 overviewCalls++;
@@ -665,6 +668,9 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var pasteIcons = Icons();
         pasteIcons[0].Focus();
+        Move(Key.F2, PhysicalKey.F2, RawInputModifiers.Control);
+        Move(Key.F2, PhysicalKey.F2);
+        Check(renamed.SequenceEqual([pasteFolder.Id]), "Only plain F2 renames the single selected folder even when focus moved.");
         var beforePaste = pasteCalls;
         Move(Key.V, PhysicalKey.V, RawInputModifiers.Control);
         Check(folderPastes.SequenceEqual([pasteFolder.Id]) && pasteCalls == beforePaste,
@@ -672,6 +678,8 @@ internal static class Windows11DesktopChecks
         pasteIcons[1].Focus();
         vm.SetDesktopSelection([entries[1].Id, pasteFolder.Id]);
         Move(Key.V, PhysicalKey.V, RawInputModifiers.Control);
+        Move(Key.F2, PhysicalKey.F2);
+        Check(renamed.Count == 1, "F2 does not rename one item out of a multi-selection.");
         Check(folderPastes.Count == 1 && pasteCalls == beforePaste + 1,
             "A multi-selection pastes to the desktop once.");
         state.PublishDesktop(state.Desktop! with { DesktopEntries = previousEntries });

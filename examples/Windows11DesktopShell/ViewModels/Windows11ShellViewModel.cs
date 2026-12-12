@@ -62,6 +62,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         CopyDesktopEntryCommand = new DelegateCommand<ShellDesktopEntry>(entry => ExecuteDesktopEntryActionAsync(entry, DesktopEntryAction.Copy));
         CutDesktopEntryCommand = new DelegateCommand<ShellDesktopEntry>(entry => ExecuteDesktopEntryActionAsync(entry, DesktopEntryAction.Cut));
         PasteDesktopEntryCommand = new DelegateCommand<ShellDesktopEntry>(entry => ExecuteDesktopEntryActionAsync(entry, DesktopEntryAction.Paste));
+        RenameDesktopEntryCommand = new DelegateCommand<ShellDesktopEntry>(entry => ExecuteDesktopEntryActionAsync(entry, DesktopEntryAction.Rename));
         DeleteDesktopEntryCommand = new DelegateCommand<ShellDesktopEntry>(entry => ExecuteDesktopEntryActionAsync(entry, DesktopEntryAction.Delete));
         ShowDesktopEntryInExplorerCommand = new DelegateCommand<ShellDesktopEntry>(entry => ExecuteDesktopEntryActionAsync(entry, DesktopEntryAction.ShowInExplorer));
         ShowDesktopEntryPropertiesCommand = new DelegateCommand<ShellDesktopEntry>(entry => ExecuteDesktopEntryActionAsync(entry, DesktopEntryAction.Properties));
@@ -118,6 +119,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public ICommand CopyDesktopEntryCommand { get; }
     public ICommand CutDesktopEntryCommand { get; }
     public ICommand PasteDesktopEntryCommand { get; }
+    public ICommand RenameDesktopEntryCommand { get; }
     public ICommand DeleteDesktopEntryCommand { get; }
     public ICommand ShowDesktopEntryInExplorerCommand { get; }
     public ICommand ShowDesktopEntryPropertiesCommand { get; }
@@ -191,6 +193,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string Cut => T("common.cut", "Cut");
     public string Delete => T("common.delete", "Delete");
     public string ShowInExplorer => T("desktop.context.show_in_explorer", "Show in File Explorer");
+    public string Rename => T("desktop.context.rename", "Rename");
     public string Properties => T("desktop.context.properties", "Properties");
     public string AppDetails => T("desktop.context.app_details", "App details");
     public string ThisPc => T("desktop.this_pc", "This PC");

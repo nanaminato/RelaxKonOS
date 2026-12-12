@@ -41,6 +41,7 @@
     "desktop.context.open_terminal": "Open Terminal",
     "desktop.context.open_with": "Open with...",
     "desktop.context.show_in_explorer": "Show in File Explorer",
+    "desktop.context.rename": "Rename",
     "desktop.context.properties": "Properties",
     "desktop.context.app_details": "App details"
   }

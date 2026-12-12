@@ -41,6 +41,7 @@
     "desktop.context.open_terminal": "ターミナルを開く",
     "desktop.context.open_with": "プログラムから開く...",
     "desktop.context.show_in_explorer": "ファイル エクスプローラーに表示",
+    "desktop.context.rename": "名前の変更",
     "desktop.context.properties": "プロパティ",
     "desktop.context.app_details": "アプリの詳細"
   }

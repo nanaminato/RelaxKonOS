@@ -390,6 +390,8 @@ internal sealed class DesktopShellActions(ShellStateStore state, IWindowManager 
         if (entry is null) return Task.CompletedTask;
         switch (action)
         {
+            case DesktopEntryAction.Rename when entry is DesktopFileEntryViewModel target:
+                return Vm.RenameDesktopEntryCommand.ExecuteAsync(target);
             case DesktopEntryAction.Delete:
                 return Vm.DeleteDesktopItemsCommand.ExecuteAsync(entry);
             case DesktopEntryAction.PinToTaskbar or DesktopEntryAction.UnpinFromTaskbar:

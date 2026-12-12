@@ -162,6 +162,8 @@ public partial class DesktopShortcutsView : UserControl
             if (entry.Kind == ShellDesktopEntryKind.Folder)
                 items.Add(new MenuItem { Header = viewModel.Paste, Command = viewModel.PasteDesktopEntryCommand, CommandParameter = entry });
             items.Add(new Separator());
+            if (viewModel.IsWorkspaceDesktop)
+                items.Add(new MenuItem { Header = viewModel.Rename, Command = viewModel.RenameDesktopEntryCommand, CommandParameter = entry, InputGesture = new KeyGesture(Key.F2) });
             items.Add(new MenuItem { Header = viewModel.ShowInExplorer, Command = viewModel.ShowDesktopEntryInExplorerCommand, CommandParameter = entry });
             items.Add(new MenuItem { Header = viewModel.Properties, Command = viewModel.ShowDesktopEntryPropertiesCommand, CommandParameter = entry });
             items.Add(new Separator());

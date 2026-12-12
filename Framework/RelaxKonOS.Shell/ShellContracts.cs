@@ -182,7 +182,7 @@ public sealed record ShellDesktopEntry(
 public sealed record ShellDesktopStyleEntry(string Id, string DisplayName, string Version);
 
 public enum SettingsRoute { Root, Personalization }
-public enum DesktopEntryAction { Open, OpenWith, Copy, Cut, Paste, Delete, ShowInExplorer, Properties, PinToTaskbar, UnpinFromTaskbar }
+public enum DesktopEntryAction { Open, OpenWith, Copy, Cut, Paste, Delete, ShowInExplorer, Properties, PinToTaskbar, UnpinFromTaskbar, Rename }
 
 public interface IShellActions
 {

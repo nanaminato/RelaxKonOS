@@ -161,6 +161,13 @@ public partial class Windows11ShellView : UserControl
                 if (entry is not null) (e.Key == Key.C ? vm.CopyDesktopEntryCommand : vm.CutDesktopEntryCommand).Execute(entry);
                 e.Handled = true;
             }
+            else if (vm.IsWorkspaceDesktop && e.Key == Key.F2 && e.KeyModifiers == KeyModifiers.None)
+            {
+                var selection = vm.DesktopEntries.Where(item => item.IsSelected).Take(2).ToArray();
+                if (selection is [{ Kind: ShellDesktopEntryKind.File or ShellDesktopEntryKind.Folder } entry])
+                    vm.RenameDesktopEntryCommand.Execute(entry);
+                e.Handled = true;
+            }
             else if (e.Key == Key.Delete)
             {
                 var entry = vm.DesktopEntries.FirstOrDefault(item => item.IsSelected);
