@@ -133,6 +133,7 @@ internal static class TaskManagerSortingChecks
         Check(parent.IsExpanded && vm.FilteredProcesses.Count == 5, "Search collapse does not change the original expanded group.");
         Console.WriteLine("PASS: Process group mouse toggles, PID filtering, sort and clear.");
         CheckMetricGaps(host, language);
+        CheckPerformanceRecovery(language);
         CheckInvalidation(host, language);
         Console.WriteLine("PASS: Actual mouse clicks sort all six process columns in both directions; column resize does not trigger sorting.");
     }
@@ -210,6 +211,91 @@ internal static class TaskManagerSortingChecks
         }
         Console.WriteLine("PASS: Task Manager leaves gaps in the rendered trend and preserves valid zero readings.");
         host.Content = null;
+    }
+
+    private static void CheckPerformanceRecovery(ISystemLanguage language)
+    {
+        Action? disconnected = null, reconnected = null;
+        Action<PerformanceRealtimeSnapshotDto>? receive = null;
+        var stream = TaskManagerProbe.CreateFor<IServerPerformanceStream>((name, args) =>
+        {
+            if (name == "add_Disconnected") disconnected = (Action)args![0]!;
+            if (name == "add_Reconnected") reconnected = (Action)args![0]!;
+            if (name == "add_SnapshotReceived") receive = (Action<PerformanceRealtimeSnapshotDto>)args![0]!;
+            if (name == "StartAsync") return Task.FromResult(AppCapabilityResult.Succeeded);
+            if (name == "DisposeAsync") return ValueTask.CompletedTask;
+            return null;
+        });
+        var connection = TaskManagerProbe.CreateFor<IExternalServerConnection>((name, _) =>
+            name == "get_IsCurrent" ? true : new CancellationTokenSource());
+        var info = new PerformanceInfoDto(new("CPU", 1, 1, null, null), new(100, null), [], [], [],
+            new(false, false, false, false, false, false, false, false));
+        var sample = new PerformanceRealtimeSnapshotDto(1, DateTimeOffset.UtcNow,
+            new(40, null, null, null, null, [], null), new(100, 0, 0, null, null, null, null),
+            [], [], [], 10, new(false, null, null));
+        var history = new ServerPerformanceResult<IReadOnlyList<PerformanceRealtimeSnapshotDto>>(AppCapabilityResult.Succeeded, [sample]);
+        var infoResponse = Task.FromResult(new ServerPerformanceResult<PerformanceInfoDto>(AppCapabilityResult.Succeeded, info));
+        var pending = new TaskCompletionSource<ServerPerformanceResult<PerformanceRealtimeSnapshotDto>>();
+        var monitor = TaskManagerProbe.CreateFor<IServerMonitor>((name, _) => name switch
+        {
+            "CreatePerformanceStream" => stream,
+            "GetPerformanceInfoAsync" => infoResponse,
+            "GetPerformanceHistoryAsync" => Task.FromResult(history),
+            "GetPerformanceSnapshotAsync" => pending.Task,
+            _ => throw new NotSupportedException(name)
+        });
+        var vm = new TaskManagerViewModel(null!, monitor, connection, language);
+        bool Status(string suffix) => vm.ConnectionStatus.ToString() ==
+            TaskManagerLocalization.Resolve(language, "task_manager.connection." + suffix);
+        vm.StartAsync(new LayoutCertificatePermissions()).GetAwaiter().GetResult();
+        Check(Status("live") && vm.Snapshot == sample, "Initial performance history is available.");
+        var cpu = vm.SelectedPerformanceItem!;
+        history = history with { Data = [] };
+        disconnected!();
+        reconnected!();
+        Pump();
+        Check(Status("backfilling") && vm.SelectedPerformanceItem == cpu && cpu.History.Count == 1,
+            "A pending snapshot lookup cleared the retained trend.");
+        pending.SetException(new IOException("private detail"));
+        Pump();
+        Check(Status("unavailable") && vm.SelectedPerformanceItem == cpu && !vm.StatusText.ToString().Contains("private detail"),
+            "Failed backfill must not report live data or leak diagnostics.");
+        pending = new();
+        reconnected();
+        Pump();
+        disconnected();
+        Pump();
+        pending.SetResult(new(AppCapabilityResult.Succeeded, sample with { Sequence = 2 }));
+        Pump();
+        Check(Status("disconnected") && vm.Snapshot == sample, "Late backfill replaced a disconnect.");
+        pending = new();
+        reconnected();
+        Pump();
+        receive!(sample with { Sequence = 3 });
+        Pump();
+        pending.SetResult(new(AppCapabilityResult.Succeeded, sample with { Sequence = 2 }));
+        Pump();
+        Check(Status("live") && vm.Snapshot?.Sequence == 3, "Backfill replaced a newer live sample.");
+        pending = new();
+        var refresh = vm.RefreshCommand.ExecuteAsync(null);
+        pending.SetResult(new(AppCapabilityResult.PermissionDenied, null));
+        Pump();
+        Check(refresh.IsCompletedSuccessfully && Status("permission_denied") && vm.PerformanceItems.Count == 0 &&
+            vm.Snapshot is null && cpu.History.Count == 0 && vm.AxisEnd.Length == 0,
+            "Denied fallback retained performance data.");
+        receive(sample with { Sequence = 4 });
+        Pump();
+        Check(Status("permission_denied") && vm.Snapshot is null, "A late event restored denied data.");
+        history = history with { Data = [sample] };
+        vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(vm.Snapshot == sample && vm.PerformanceItems.Count > 0, "Authorized retry did not restore metrics.");
+        infoResponse = Task.FromException<ServerPerformanceResult<PerformanceInfoDto>>(new IOException("offline"));
+        history = new(AppCapabilityResult.PermissionDenied, null);
+        vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(Status("permission_denied") && vm.Snapshot is null && vm.PerformanceItems.Count == 0,
+            "An information request failure masked history permission denial.");
+        vm.Stop();
+        Console.WriteLine("PASS: Performance reconnect, delayed snapshots, permission loss and live recovery.");
     }
 
     private static void CheckInvalidation(Window host, ISystemLanguage language)

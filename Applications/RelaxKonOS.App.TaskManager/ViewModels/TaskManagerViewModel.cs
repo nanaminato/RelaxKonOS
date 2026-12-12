@@ -27,6 +27,9 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     private int _refreshingProcesses;
     private bool _rebuildingProcessRows;
     private long _lastSequence;
+    private int _performanceRequest;
+    private bool _streamLive;
+    private bool _readingsExpired;
     internal const int HistoryCapacity = 60;
     private readonly Queue<DateTimeOffset> _sampleTimes = new();
     [ObservableProperty] private string _axisStart = string.Empty;
@@ -140,21 +143,20 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
             await RefreshPerformanceAsync();
             if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
+            var request = _performanceRequest;
             var status = await stream.StartAsync(cancellationToken);
-            if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
-            ConnectionStatus = _text.Ref(status switch
-            {
-                AppCapabilityResult.Succeeded => "task_manager.connection.live",
-                AppCapabilityResult.PermissionDenied => "task_manager.connection.permission_denied",
-                _ => "task_manager.connection.snapshot",
-            });
+            if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent || request != _performanceRequest) return;
+            _streamLive = status == AppCapabilityResult.Succeeded;
+            if (status == AppCapabilityResult.PermissionDenied) RejectMetrics();
+            else if (Snapshot is not null && !_readingsExpired)
+                ConnectionStatus = _text.Ref(_streamLive ? "task_manager.connection.live" : "task_manager.connection.snapshot");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        catch (Exception ex)
+        catch (Exception)
         {
             if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
-            ConnectionStatus = _text.Ref("task_manager.connection.snapshot");
-            StatusText = _text.Ref("task_manager.status.collect_failed", ex.Message);
+            if (Snapshot is not null && !_readingsExpired) ConnectionStatus = _text.Ref("task_manager.connection.snapshot");
+            else if (ConnectionStatus.Key == "task_manager.connection.initializing") MarkUnavailable();
         }
     }
 
@@ -259,47 +261,89 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
     partial void OnProcessFilterChanged(string value) => RebuildFilteredProcesses(SelectedProcess);
 
+    private void RejectMetrics()
+    {
+        ResetTrend();
+        Info = null;
+        Snapshot = null;
+        SelectedPerformanceItem = null;
+        PerformanceItems.Clear();
+        _readingsExpired = false;
+        StatusText = string.Empty;
+        ConnectionStatus = _text.Ref("task_manager.connection.permission_denied");
+    }
+
+    private void MarkUnavailable(string key = "task_manager.connection.unavailable")
+    {
+        _readingsExpired = Snapshot is not null;
+        ConnectionStatus = _text.Ref(key);
+        StatusText = _readingsExpired ? _text.Ref("task_manager.status.stale", ProcessTotalCount) : default(TaskManagerLabel);
+    }
+
     private async Task RefreshPerformanceAsync()
     {
         if (!CanInteract || !_connection.IsCurrent) return;
+        var request = ++_performanceRequest;
         var cancellationToken = _lifetime.Token;
+        var previous = Snapshot;
+        bool Current() => request == _performanceRequest && !cancellationToken.IsCancellationRequested && _connection.IsCurrent;
         try
         {
             var infoTask = _monitor.GetPerformanceInfoAsync(cancellationToken);
             var historyTask = _monitor.GetPerformanceHistoryAsync(cancellationToken: cancellationToken);
-            await Task.WhenAll(infoTask, historyTask);
-            if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
-            var info = await infoTask;
-            var history = await historyTask;
-            if (info.Data is null || history.Data is null)
+            try { await Task.WhenAll(infoTask, historyTask); }
+            catch (Exception) when (
+                (infoTask.IsCompletedSuccessfully && infoTask.Result.Status == AppCapabilityResult.PermissionDenied) ||
+                (historyTask.IsCompletedSuccessfully && historyTask.Result.Status == AppCapabilityResult.PermissionDenied))
             {
-                ConnectionStatus = _text.Ref(info.Status == AppCapabilityResult.PermissionDenied
-                    || history.Status == AppCapabilityResult.PermissionDenied
-                    ? "task_manager.connection.permission_denied" : "task_manager.connection.unavailable");
+                // A transport error on one endpoint must not conceal revocation on the other.
+                if (Current()) RejectMetrics();
                 return;
             }
-            Info = info.Data;
-            BuildPerformanceItems();
-            if (history.Data.Count == 0)
+            if (!Current()) return;
+            var info = await infoTask;
+            var history = await historyTask;
+            if (info.Status == AppCapabilityResult.PermissionDenied || history.Status == AppCapabilityResult.PermissionDenied)
+            {
+                RejectMetrics();
+                return;
+            }
+            if (info.Data is null || history.Data is null)
+            {
+                if (ReferenceEquals(previous, Snapshot)) MarkUnavailable();
+                return;
+            }
+            var samples = history.Data;
+            if (samples.Count == 0)
             {
                 var sample = await _monitor.GetPerformanceSnapshotAsync(cancellationToken);
-                if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
+                if (!Current()) return;
+                if (sample.Status == AppCapabilityResult.PermissionDenied) { RejectMetrics(); return; }
                 if (sample.Data is null)
                 {
-                    ConnectionStatus = _text.Ref("task_manager.connection.awaiting_sample");
+                    if (!ReferenceEquals(previous, Snapshot)) return;
+                    if (Snapshot is null)
+                    {
+                        Info = info.Data;
+                        BuildPerformanceItems();
+                        MarkUnavailable("task_manager.connection.awaiting_sample");
+                    }
+                    else MarkUnavailable();
                     return;
                 }
-                ApplySnapshot(sample.Data, true);
+                samples = [sample.Data];
             }
-            else ReplaceHistory(history.Data);
-            if (ConnectionStatus.Key != "task_manager.connection.live") ConnectionStatus = _text.Ref("task_manager.connection.snapshot_updated");
+            // A stream update may have arrived while either request was pending.
+            if (!ReferenceEquals(previous, Snapshot) && samples.Max(sample => sample.Sequence) < _lastSequence) return;
+            Info = info.Data;
+            BuildPerformanceItems();
+            ReplaceHistory(samples);
+            ConnectionStatus = _text.Ref(_streamLive ? "task_manager.connection.live" : "task_manager.connection.snapshot_updated");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        catch (Exception ex)
+        catch (Exception)
         {
-            if (cancellationToken.IsCancellationRequested || !_connection.IsCurrent) return;
-            ConnectionStatus = _text.Ref("task_manager.connection.unavailable");
-            StatusText = _text.Ref("task_manager.status.collect_failed", ex.Message);
+            if (Current() && ReferenceEquals(previous, Snapshot)) MarkUnavailable();
         }
     }
 
@@ -381,19 +425,25 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
     private void OnSnapshotReceived(PerformanceRealtimeSnapshotDto snapshot) => Dispatcher.UIThread.Post(() =>
     {
-        if (!_lifetime.IsCancellationRequested && _connection.IsCurrent) ApplySnapshot(snapshot, false);
+        if (!CanInteract || !_connection.IsCurrent || Info is null || snapshot.Sequence <= _lastSequence) return;
+        ApplySnapshot(snapshot, false);
+        _streamLive = true;
+        ConnectionStatus = _text.Ref("task_manager.connection.live");
     });
     private void OnStreamReconnected() => Dispatcher.UIThread.Post(async () =>
     {
         if (_lifetime.IsCancellationRequested || !_connection.IsCurrent) return;
+        _streamLive = true;
         ConnectionStatus = _text.Ref("task_manager.connection.backfilling");
         await RefreshPerformanceAsync();
-        if (CanInteract && _connection.IsCurrent) ConnectionStatus = _text.Ref("task_manager.connection.live");
     });
     private void OnStreamDisconnected() => Dispatcher.UIThread.Post(() =>
     {
-        if (!_lifetime.IsCancellationRequested)
-            ConnectionStatus = _text.Ref("task_manager.connection.disconnected");
+        if (!CanInteract || !_connection.IsCurrent) return;
+        _streamLive = false;
+        _performanceRequest++;
+        if (ConnectionStatus.Key != "task_manager.connection.permission_denied")
+            MarkUnavailable(Snapshot is null ? "task_manager.connection.unavailable" : "task_manager.connection.disconnected");
     });
 
     private void BuildPerformanceItems()
@@ -435,6 +485,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         if (_sampleTimes.Count > HistoryCapacity) _sampleTimes.Dequeue();
         AxisStart = _sampleTimes.Count > 1 ? _sampleTimes.Peek().LocalDateTime.ToString("HH:mm:ss") : string.Empty;
         AxisEnd = snapshot.Timestamp.LocalDateTime.ToString("HH:mm:ss");
+        _readingsExpired = false;
         Snapshot = snapshot;
         foreach (var item in PerformanceItems) UpdateItem(item, snapshot);
         StatusText = UpdatedStatus(snapshot.Timestamp, snapshot);
@@ -699,7 +750,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     private static double? ValidPercent(double? percent) => percent is >= 0 and <= 100 ? percent : null;
     private static string FormatPercent(double? percent) => ValidPercent(percent) is { } value ? $"{value:0}%" : "—";
     private TaskManagerLabel UpdatedStatus(DateTimeOffset time, PerformanceRealtimeSnapshotDto? sample) =>
-        sample?.Health.IsStale == true
+        _readingsExpired || sample?.Health.IsStale == true
             ? _text.Ref("task_manager.status.stale", ProcessTotalCount)
             : _text.Ref("task_manager.status.updated", time.LocalDateTime,
                 ValidPercent(sample?.Cpu.TotalPercent) is { } value ? $"{value:0.0}%" : "—", ProcessTotalCount);
