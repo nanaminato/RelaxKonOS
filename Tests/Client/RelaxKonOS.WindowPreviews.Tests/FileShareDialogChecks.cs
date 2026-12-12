@@ -471,6 +471,21 @@ internal static class FileShareDialogChecks
             "The external File Services entry loads SMB facts into its application workspace.");
         windows.ForceClose(window);
 
+        var stale = factory.Create(entry.Manifest);
+        session.State = AuthSessionState.Unauthenticated;
+        foreach (var expired in new[] { false, true })
+        {
+            await entry.ActivateAsync(expired ? stale : factory.Create(entry.Manifest));
+            var notice = windows.Windows.Single();
+            var panel = (Grid)notice.View.Content!;
+            var message = (TextBlock)panel.Children.OfType<ScrollViewer>().Single().Content!;
+            var reason = expired ? "file_services.session_changed" : "file_services.login_required";
+            Check(message.Text == RelaxKonOS.Client.Localization.LocalizedText.Get(reason),
+                "The entry distinguishes an expired connection from a missing sign-in.");
+            panel.Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpUntil(() => windows.Windows.Count == 0);
+        }
+        session.State = AuthSessionState.Authenticated;
         var context = factory.Create(entry.Manifest);
         var owner = context.Windows.ShowWindow("Fixture", new TextBlock());
         Check(await context.FileServicesAdministratorPrompt!.RequestAsync(owner, null) is null && windows.Windows.Count == 1,

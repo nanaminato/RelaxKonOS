@@ -1,6 +1,7 @@
 {
   "Culture": "en-US",
   "Strings": {
+    "common.close": "Close",
     "common.cancel": "Cancel",
     "common.refresh": "Refresh",
     "common.save": "Save",

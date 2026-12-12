@@ -29,9 +29,36 @@ public sealed class FileServicesPackageApp : IExternalRemoteApplication
         var connection = context.ServerConnection;
         if (!context.HasAuthenticatedServer || !connection.IsCurrent || context.ServerFiles.IsSshSession)
         {
-            context.Windows.ShowWindow(Label("file_services.title"),
-                new TextBlock { Text = Label("file_services.login_required"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(20) },
-                new Rect(180, 160, 440, 160), Manifest.IconGlyph, false, false, false);
+            var reason = context.ServerFiles.IsSshSession ? "file_services.ssh_unavailable"
+                : !context.HasAuthenticatedServer ? "file_services.login_required" : "file_services.session_changed";
+            var message = new TextBlock { Text = Label(reason), TextWrapping = TextWrapping.Wrap };
+            var close = new Button { Content = Label("common.close"), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
+            var body = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                Content = message
+            };
+            Grid.SetRow(close, 1);
+            var panel = new Grid
+            {
+                Margin = new Thickness(16), RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8,
+                Children = { body, close }
+            };
+            panel.Classes.Add("builtin-app");
+            var notice = context.Windows.ShowWindow(Label("file_services.title"), panel,
+                new Rect(180, 160, 440, 200), Manifest.IconGlyph, false, false, false);
+            close.Click += (_, _) => notice.Window.CloseCommand.Execute(null);
+            close.Loaded += (_, _) => close.Focus();
+            void UpdateNotice(object? sender, SystemLanguageChangedEventArgs args) =>
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (notice.Closed.IsCancellationRequested) return;
+                    notice.Window.Title = Label("file_services.title");
+                    message.Text = Label(reason);
+                    close.Content = Label("common.close");
+                });
+            language.LanguageChanged += UpdateNotice;
+            notice.Closed.Register(() => language.LanguageChanged -= UpdateNotice);
             return;
         }
 

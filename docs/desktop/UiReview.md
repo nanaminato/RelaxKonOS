@@ -592,7 +592,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-044 [删除共享](../../Applications/RelaxKonOS.App.FileServices/Views/FileServicesConfirmationView.axaml) | 确认、取消 | 显示可选取的共享名，明确目录和文件保留。 | 三语 320 × 180 长目标滚动、按钮可达、Enter 默认取消与显式确认已验。 |
-| UI-045 [File Services 登录提示](../../Applications/RelaxKonOS.App.FileServices/FileServicesPackageApp.cs) | 展示/容器，随父入口联审 | 认证入口、能力/权限区别；重登录返回原任务 | 结构初查完成，待流程深审与运行验收 |
+| UI-045 [File Services 登录提示](../../Applications/RelaxKonOS.App.FileServices/FileServicesPackageApp.cs) | 未登录、连接失效、SSH 会话 | 区分连接原因，提示重新连接后重开应用。 | 已验未登录、失效提示和关闭，已登录工作区、只读授权限制。SSH 实际入口待验。 |
 | UI-046 [FileServicesOverviewView](../../Applications/RelaxKonOS.App.FileServices/Views/FileServicesOverviewView.axaml) | ScrollViewer；入口：StartServiceCommand、StopCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 按状态显示启停操作，连接地址分别可选。三语 320 宽渲染、通用 SMB 能力、状态切换与会话清理已验。 |
 | UI-047 [FileServicesPasswordDialogView](../../Framework/RelaxKonOS.WindowManager/FileServicesPasswordDialogView.axaml) | TextBox；入口：Cancel_Click、Confirm_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 | | Samba 新密码、组件中心管理员密码 | 新密码规则随输入显示，管理员密码只拒绝空值。长提示独立滚动。 | 已验 320 × 180 焦点、Enter、关闭清空、12 和 1024 边界、控制字符与取消。真实主机认证待验收。 |
 | UI-048 [共享路径警告](../../Applications/RelaxKonOS.App.FileServices/Views/FileServicesConfirmationView.axaml) | 确认、取消 | 分行显示路径与网络访问风险，保留敏感目录和权限提示。 | 三语 320 × 180 长目标滚动、按钮可达、Enter 默认取消与显式确认已验。 |

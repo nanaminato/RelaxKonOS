@@ -1,6 +1,7 @@
 {
   "Culture": "zh-CN",
   "Strings": {
+    "common.close": "关闭",
     "common.cancel": "取消",
     "common.refresh": "刷新",
     "common.save": "保存",
