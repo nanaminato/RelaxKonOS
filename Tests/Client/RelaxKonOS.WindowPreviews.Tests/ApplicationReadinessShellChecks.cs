@@ -658,6 +658,12 @@ internal static class ApplicationReadinessShellChecks
                 Check(results[^1].IsFocused, kind + " End focuses the last result.");
                 Move(Key.Home, PhysicalKey.Home);
                 Check(results[0].IsFocused, kind + " Home returns to the first result.");
+                Move(Key.PageUp, PhysicalKey.PageUp);
+                Check(results[0].IsFocused, kind + " Page Up stays in the first row.");
+                Move(Key.PageDown, PhysicalKey.PageDown);
+                Check(results.Skip(1).Any(button => button.IsFocused), kind + " Page Down advances through the catalog.");
+                Move(Key.PageUp, PhysicalKey.PageUp);
+                Check(results[0].IsFocused, kind + " Page Up returns to the first result.");
                 if (kind == "windows")
                 {
                     Move(Key.Down, PhysicalKey.ArrowDown);

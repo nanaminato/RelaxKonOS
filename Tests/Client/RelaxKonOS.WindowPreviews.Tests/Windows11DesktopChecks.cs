@@ -228,6 +228,12 @@ internal static class Windows11DesktopChecks
         Check(tiles[0].IsFocused, "Down from search focuses the best match.");
         Move(Key.Right, PhysicalKey.ArrowRight);
         Check(tiles[1].IsFocused, "Right moves to the next tile.");
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        var pageIndex = Array.FindIndex(tiles, tile => tile.IsFocused);
+        Check(pageIndex > 4 && pageIndex % 3 == 1 && catalogScroll.Offset.Y > 0,
+            "Page Down scrolls multiple rows while preserving the column.");
+        Move(Key.PageUp, PhysicalKey.PageUp);
+        Check(tiles[1].IsFocused && vm.SearchQuery == "tool", "Page Up returns to the original column and query.");
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(tiles[4].IsFocused, "Down keeps the same column in the next row.");
         Move(Key.End, PhysicalKey.End);

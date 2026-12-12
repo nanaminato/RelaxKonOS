@@ -123,7 +123,7 @@ public static class LauncherInteraction
 
         void NavigateTiles(object? sender, KeyEventArgs e)
         {
-            if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End))
+            if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown))
                 return;
             var buttons = ResultButtons().ToArray();
             if (buttons.FirstOrDefault(button => button.IsFocused) is not { } current) return;
@@ -135,14 +135,16 @@ public static class LauncherInteraction
 
             // Use arranged tile positions so wrapping, zoom and a partial final row are respected.
             if (current.TranslatePoint(default, items) is not { } origin) return;
-            var vertical = e.Key is Key.Up or Key.Down;
-            var direction = e.Key is Key.Up or Key.Left ? -1 : 1;
+            var page = e.Key is Key.PageUp or Key.PageDown;
+            var vertical = page || e.Key is Key.Up or Key.Down;
+            var direction = e.Key is Key.Up or Key.Left or Key.PageUp ? -1 : 1;
+            var targetY = page ? direction * scroller.Viewport.Height : 0;
             var next = buttons.Select(button => (Button: button, Point: button.TranslatePoint(default, items)))
                 .Where(item => item.Point.HasValue)
                 .Select(item => (item.Button, Delta: item.Point!.Value - origin))
                 .Where(item => vertical ? item.Delta.Y * direction > 1
                     : Math.Abs(item.Delta.Y) < 1 && item.Delta.X * direction > 1)
-                .OrderBy(item => Math.Abs(item.Delta.Y)).ThenBy(item => Math.Abs(item.Delta.X))
+                .OrderBy(item => Math.Abs(item.Delta.Y - targetY)).ThenBy(item => Math.Abs(item.Delta.X))
                 .FirstOrDefault().Button;
             if (next is not null) FocusResult(next);
             else if (e.Key == Key.Up) search.Focus(NavigationMethod.Directional);
