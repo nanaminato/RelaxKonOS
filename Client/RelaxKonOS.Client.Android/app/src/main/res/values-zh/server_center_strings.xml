@@ -166,12 +166,12 @@
     <string name="server_https_title">服务器 HTTPS</string>
     <string name="server_information_features">支持的功能</string>
     <string name="server_information_features_empty">服务器未上报支持的功能。</string>
-    <string name="server_information_features_note">以下功能由服务器上报；手机端的可用入口与账户权限请以各功能页面为准。</string>
-    <string name="server_information_hide_details">收起</string>
+    <string name="server_information_features_note">实际可用功能取决于应用支持和账户权限。</string>
+    <string name="server_information_hide_details">隐藏技术详情</string>
     <string name="server_information_identity">基本信息</string>
-    <string name="server_information_other_features">另有 %1$d 项功能，可在技术详情中查看。</string>
-    <string name="server_information_show_details">展开</string>
-    <string name="server_information_technical_details">技术详情</string>
+    <string name="server_information_other_features">其他功能 %1$d 项</string>
+    <string name="server_information_show_details">显示技术详情</string>
+    <string name="server_information_not_reported">未上报</string>
     <string name="server_information_unavailable">未登录。</string>
     <string name="server_install_administrator_access">管理员文件访问范围</string>
     <string name="server_install_advanced">高级安装选项</string>

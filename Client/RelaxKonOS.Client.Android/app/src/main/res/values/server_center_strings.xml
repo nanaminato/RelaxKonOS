@@ -166,12 +166,12 @@
     <string name="server_https_title">Server HTTPS</string>
     <string name="server_information_features">Supported features</string>
     <string name="server_information_features_empty">The server reported no supported features.</string>
-    <string name="server_information_features_note">Features reported by this server. Mobile app availability and account permissions are shown in the relevant sections.</string>
-    <string name="server_information_hide_details">Hide</string>
+    <string name="server_information_features_note">Availability depends on the app and your permissions.</string>
+    <string name="server_information_hide_details">Hide technical details</string>
     <string name="server_information_identity">Server identity</string>
-    <string name="server_information_other_features">%1$d additional feature(s). See technical details.</string>
-    <string name="server_information_show_details">Show</string>
-    <string name="server_information_technical_details">Technical details</string>
+    <string name="server_information_other_features">Additional features: %1$d</string>
+    <string name="server_information_show_details">Show technical details</string>
+    <string name="server_information_not_reported">Not reported</string>
     <string name="server_information_unavailable">Not signed in.</string>
     <string name="server_install_administrator_access">Administrator file access</string>
     <string name="server_install_advanced">Advanced installation options</string>

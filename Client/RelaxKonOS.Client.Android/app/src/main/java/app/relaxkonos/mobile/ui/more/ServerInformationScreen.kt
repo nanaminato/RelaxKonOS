@@ -1,8 +1,10 @@
 package app.relaxkonos.mobile.ui.more
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -12,19 +14,24 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.ServerCapabilities
 import app.relaxkonos.mobile.ui.common.EmptyHint
 import app.relaxkonos.mobile.ui.common.KeyValueRow
 import app.relaxkonos.mobile.ui.common.ScreenHeader
 import app.relaxkonos.mobile.ui.common.SectionCard
 import app.relaxkonos.mobile.ui.common.appContainer
+import app.relaxkonos.mobile.ui.common.collectAsStateValue
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import app.relaxkonos.mobile.ui.theme.Spacing
 
@@ -34,8 +41,19 @@ fun ServerInformationScreen(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val session = appContainer().activeSession
-    var showTechnicalDetails by rememberSaveable(session?.serviceId) { mutableStateOf(false) }
+    val session = appContainer().session.state.collectAsStateValue() as? SessionState.Active
+    ServerInformationContent(session, onBack, modifier)
+}
+
+@Composable
+internal fun ServerInformationContent(session: SessionState.Active?, onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
+    key(session?.sessionInstanceId) {
+        ServerInformationPage(session, onBack, modifier)
+    }
+}
+
+@Composable
+private fun ServerInformationPage(session: SessionState.Active?, onBack: (() -> Unit)?, modifier: Modifier) {
     val capabilities = session?.capabilities.orEmpty()
     val supportedFeatures = serverFeatureLabels.filter { (capability, _) -> capability in capabilities }
     val otherFeatureCount = capabilities.size - supportedFeatures.size
@@ -50,16 +68,16 @@ fun ServerInformationScreen(
             if (session == null) {
                 EmptyHint(stringResource(R.string.server_information_unavailable))
             } else {
-                KeyValueRow(stringResource(R.string.home_label_server), session.serviceId)
-                KeyValueRow(stringResource(R.string.home_label_platform), session.serverPlatform)
-                KeyValueRow(stringResource(R.string.home_label_workspace), session.workspaceName)
+                IdentityRow(stringResource(R.string.home_label_server), session.serviceId)
+                IdentityRow(stringResource(R.string.home_label_platform), session.serverPlatform)
+                IdentityRow(stringResource(R.string.home_label_workspace), session.workspaceName)
             }
         }
 
         if (session != null) {
             SectionCard(
                 title = stringResource(R.string.server_information_features),
-                subtitle = stringResource(R.string.server_information_features_note),
+                subtitle = if (capabilities.isEmpty()) null else stringResource(R.string.server_information_features_note),
                 leading = DesktopIcons.capabilities,
             ) {
                 if (capabilities.isEmpty()) {
@@ -75,24 +93,14 @@ fun ServerInformationScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-            }
-
-            SectionCard(
-                title = stringResource(R.string.server_information_technical_details),
-                trailing = {
-                    TextButton(onClick = { showTechnicalDetails = !showTechnicalDetails }) {
+                    var expanded by rememberSaveable { mutableStateOf(false) }
+                    TextButton(onClick = { expanded = !expanded }) {
                         Text(stringResource(
-                            if (showTechnicalDetails) R.string.server_information_hide_details
+                            if (expanded) R.string.server_information_hide_details
                             else R.string.server_information_show_details,
                         ))
                     }
-                },
-            ) {
-                if (showTechnicalDetails) {
-                    if (capabilities.isEmpty()) {
-                        EmptyHint(stringResource(R.string.server_information_features_empty))
-                    } else {
+                    if (expanded) {
                         SelectionContainer {
                             Text(
                                 capabilities.sorted().joinToString("\n"),
@@ -103,6 +111,21 @@ fun ServerInformationScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun IdentityRow(label: String, value: String) {
+    val display = value.ifBlank { stringResource(R.string.server_information_not_reported) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 360.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(display, style = MaterialTheme.typography.bodyMedium)
+            }
+        } else {
+            KeyValueRow(label, display)
         }
     }
 }
