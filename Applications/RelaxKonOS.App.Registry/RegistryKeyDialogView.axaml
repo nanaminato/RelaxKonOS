@@ -5,15 +5,25 @@
              x:Class="RelaxKonOS.App.Registry.RegistryKeyDialogView"
              x:DataType="registry:RegistryKeyDialogViewModel"
              Classes="builtin-app">
-  <Grid RowDefinitions="*,Auto" MinWidth="420">
-    <StackPanel Margin="20" Spacing="12">
-      <TextBlock Text="{Binding ParentPath}" Opacity="0.7" TextWrapping="Wrap"/>
-      <TextBox PlaceholderText="{loc:Loc registry.key.placeholder}" Text="{Binding Name, Mode=TwoWay}"/>
-      <TextBlock Text="{Binding Error}" Foreground="IndianRed" TextWrapping="Wrap"/>
-    </StackPanel>
-    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="20">
-      <Button Content="{loc:Loc registry.cancel}" Command="{Binding CancelCommand}"/>
-      <Button Classes="primary" Content="{loc:Loc registry.key.create}" Command="{Binding SaveCommand}"/>
-    </StackPanel>
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="20,16" Spacing="8">
+        <SelectableTextBlock Text="{Binding ParentPath}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+        <TextBlock Text="{loc:Loc registry.key.placeholder}" FontWeight="SemiBold"/>
+        <TextBox x:Name="NameInput" Text="{Binding Name, Mode=TwoWay}" IsEnabled="{Binding CanEdit}"
+                 AutomationProperties.Name="{loc:Loc registry.key.placeholder}">
+          <TextBox.KeyBindings>
+            <KeyBinding Gesture="Enter" Command="{Binding SaveCommand}"/>
+          </TextBox.KeyBindings>
+        </TextBox>
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap"/>
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="1" Background="{DynamicResource SurfaceSunkenBrush}" Padding="16,12">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Classes="primary" Content="{loc:Loc registry.key.create}" Command="{Binding SaveCommand}"/>
+        <Button Content="{loc:Loc registry.cancel}" Command="{Binding CancelCommand}"/>
+      </StackPanel>
+    </Border>
   </Grid>
 </UserControl>

@@ -28,6 +28,12 @@ public sealed class RegistryPackageApp : IExternalRemoteApplication
         var viewModel = new RegistryViewModel(client, sdk.RegistryAppearance,
             sdk.Permissions, window.Closed, sdk.SystemLanguage);
         view.DataContext = viewModel;
+        T Guard<T>(RelaxKonOS.WindowManager.ModalDialog<bool> dialog, T editor) where T : RegistryDialogModel
+        {
+            dialog.CanCancelAsync = () => editor.CanCancelAsync(() => window.ConfirmNestedAsync(dialog,
+                text.Get("registry.discard.title"), text.Get("registry.discard.message"), text.Get("registry.discard")));
+            return editor;
+        }
         viewModel.ShowEditDialogAsync = async row =>
         {
             if (!await viewModel.EnsurePermissionAsync(write: true) || !sdk.ServerConnection.IsCurrent) return;
@@ -42,7 +48,7 @@ public sealed class RegistryPackageApp : IExternalRemoteApplication
             if (!await viewModel.EnsurePermissionAsync(write: true) || !sdk.ServerConnection.IsCurrent) return;
             await window.ShowDialogAsync<bool>(text.Get("registry.dialog.rename", "Rename Registry Value"), dialog => new RegistryRenameDialogView
             {
-                DataContext = new RegistryRenameDialogViewModel(row, row.Source.Scope == RelaxKonOS.Protocol.Registry.RegistryScope.Server ? client.ForServer(row.Source.Address.ScopeId) : client.ForUser(row.Source.Address.OwnerUserId!.Value), dialog.Close, viewModel.ApplyRenamed),
+                DataContext = Guard(dialog, new RegistryRenameDialogViewModel(row, row.Source.Scope == RelaxKonOS.Protocol.Registry.RegistryScope.Server ? client.ForServer(row.Source.Address.ScopeId) : client.ForUser(row.Source.Address.OwnerUserId!.Value), result => { if (result) dialog.Close(true); else dialog.Cancel(); }, viewModel.ApplyRenamed)),
             }, new Size(560, 320));
         };
         viewModel.ShowNewValueDialogAsync = async (scope, path) =>
@@ -63,7 +69,7 @@ public sealed class RegistryPackageApp : IExternalRemoteApplication
             var ownedClient = client.ForUser(owner);
             await window.ShowDialogAsync<bool>(text.Get("registry.menu.new_key"), dialog => new RegistryKeyDialogView
             {
-                DataContext = new RegistryKeyDialogViewModel(scope, parentPath, ownedClient, dialog.Close, viewModel.ApplyCreatedKey, sdk.SystemLanguage),
+                DataContext = Guard(dialog, new RegistryKeyDialogViewModel(scope, parentPath, ownedClient, result => { if (result) dialog.Close(true); else dialog.Cancel(); }, viewModel.ApplyCreatedKey, sdk.SystemLanguage)),
             }, new Size(460, 300));
         };
         _ = viewModel.RefreshAsync();

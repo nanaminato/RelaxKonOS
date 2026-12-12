@@ -69,6 +69,7 @@ internal static class RegistryChecks
 
         await CheckPaneStatesAsync(client, vm, own, other);
         await CheckRenameAsync(client, vm, entry);
+        await CheckCreateKeyAsync(client);
         await CheckEditorsAsync(client);
         await CheckJsonEditorAsync(client);
         CheckSurfaces(client, vm, entry);
@@ -107,6 +108,31 @@ internal static class RegistryChecks
         Check(!vm.ShowPermissionNotice, "The own hive must not demand administrator authorization.");
     }
 
+    private static async Task CheckCreateKeyAsync(FakeRegistryClient client)
+    {
+        bool? closed = null;
+        RegistryKeyDto? created = null;
+        var editor = new RegistryKeyDialogViewModel(RegistryScope.Workspace, "Workspace", client.ForUser(client.Other),
+            result => closed = result, key => created = key);
+        Check(!editor.SaveCommand.CanExecute(null) && await editor.CanCancelAsync(() => throw new InvalidOperationException()),
+            "An untouched editor needs no discard prompt.");
+        editor.Name = "My key";
+        var pending = new TaskCompletionSource<RegistryKeyDto>();
+        client.KeyWrite = pending.Task;
+        var save = editor.SaveCommand.ExecuteAsync(null);
+        editor.CancelCommand.Execute(null);
+        Check(!editor.CanEdit && !editor.SaveCommand.CanExecute(null) && closed is null &&
+            !await editor.CanCancelAsync(() => Task.FromResult(true)), "An in-flight create cannot be cancelled or repeated.");
+        pending.SetException(new InvalidOperationException("offline"));
+        await save;
+        Check(editor.Name == "My key" && editor.CanEdit && editor.Error == "offline" && closed is null,
+            "A failed write keeps the original target and draft.");
+        client.KeyWrite = Task.FromResult(new RegistryKeyDto(RegistryScope.Workspace, @"Workspace\My key"));
+        await editor.SaveCommand.ExecuteAsync(null);
+        Check(created?.Path == @"Workspace\My key" && client.CreatedPath == created.Path && closed == true,
+            "A successful retry creates the key under the original parent.");
+    }
+
     private static async Task CheckRenameAsync(FakeRegistryClient client, RegistryViewModel vm, RegistryEntryDto otherEntry)
     {
         var custom = otherEntry with
@@ -124,7 +150,12 @@ internal static class RegistryChecks
 
         var rename = new RegistryRenameDialogViewModel(requested!, client.ForUser(client.Other), _ => { }, _ => { });
         Check(rename.TargetLabel.Contains("alice"), "The rename dialog must name the fixed target owner.");
+        Check(!rename.SaveCommand.CanExecute(null), "Unchanged names cannot be submitted.");
+        rename.NewName = "wrong/path";
+        await rename.SaveCommand.ExecuteAsync(null);
+        Check(rename.Error is not null && client.RenameRequest is null, "An invalid name cannot reach the server.");
         rename.NewName = "Beta";
+        Check(rename.Error is null && !await rename.CanCancelAsync(() => Task.FromResult(false)), "A corrected name clears the error and keeps its draft.");
         await rename.SaveCommand.ExecuteAsync(null);
         Check(client.RenameRequest is { Name: "Alpha", NewName: "Beta" } && client.RenameOwner == client.Other,
             "The rename dialog did not send the fixed address with the new name.");
@@ -385,6 +416,20 @@ internal static class RegistryChecks
             var numeric = surface.DataContext is RegistryValueDialogViewModel { ValueType: RegistryValueType.Number };
             var window = new Window { Width = numeric ? 600 : 900, Height = numeric ? 320 : 620, Content = surface };
             window.Show();
+            if (surface is RegistryKeyDialogView or RegistryRenameDialogView)
+            {
+                window.Width = 320;
+                window.Height = 240;
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var input = surface.FindControl<TextBox>("NameInput")!;
+                Check(input.Bounds.Width is > 150 and < 320, "The name field must fit a compact modal.");
+                var directory = System.IO.Path.Combine(AppContext.BaseDirectory, "layout-qa");
+                System.IO.Directory.CreateDirectory(directory);
+                using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(320, 240));
+                frame.Render(window);
+                frame.Save(System.IO.Path.Combine(directory, $"registry-{surface.GetType().Name}.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+            }
             if (numeric || surface is RegistryView || surface.DataContext is RegistryValueDialogViewModel { IsStructuredJson: true })
             {
                 Avalonia.Threading.Dispatcher.UIThread.RunJobs();
@@ -458,7 +503,13 @@ internal static class RegistryChecks
                 Address = new("server", _target, request.Scope, _target == Root.Owner ? Root.Workspace : Root.OtherWorkspace, request.Path),
             });
         }
-        public Task<RegistryKeyDto> CreateKeyAsync(CreateRegistryKeyRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public string? CreatedPath { get; private set; }
+        public Task<RegistryKeyDto>? KeyWrite { get; set; }
+        public Task<RegistryKeyDto> CreateKeyAsync(CreateRegistryKeyRequest request, CancellationToken cancellationToken = default)
+        {
+            Root.CreatedPath = request.Path;
+            return Root.KeyWrite ?? throw new NotSupportedException();
+        }
         public Task DeleteKeyAsync(RegistryScope scope, string path, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task DeleteAsync(RegistryScope scope, string path, string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
