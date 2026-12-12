@@ -27,29 +27,79 @@ public sealed class ApplicationDeploymentsPackageApp : IExternalRemoteApplicatio
     public async Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var language = context.SystemLanguage;
-        string Label(string key) => ApplicationDeploymentsLocalization.Resolve(language, key, key);
         var connection = context.ServerConnection;
-        if (!context.HasAuthenticatedServer || !connection.IsCurrent)
+        if (!context.HasAuthenticatedServer || !connection.IsCurrent || context.ServerFiles.IsSshSession)
         {
-            context.Windows.ShowWindow(Label(TitleKey), new ApplicationDeploymentsLoginRequiredView(language),
-                new Rect(180, 160, 470, 180), Manifest.IconGlyph, false, false, false);
+            ShowNotice(context, context.ServerFiles.IsSshSession ? "ssh" :
+                context.HasAuthenticatedServer ? "session_changed" : "login_required");
+            return;
+        }
+        if (!connection.Capabilities.Contains(ServerCapabilities.ApplicationDeployments))
+        {
+            ShowNotice(context, "status.endpoint_unavailable");
             return;
         }
 
         var permissions = context.Permissions;
         if (permissions.GetStatus(AppPermissions.ServerApplicationDeploymentsRead) == AppPermissionStatus.Undecided)
             await permissions.RequestAsync(AppPermissions.ServerApplicationDeploymentsRead, cancellationToken);
-        if (permissions.IsGranted(AppPermissions.ServerApplicationDeploymentsRead)
-            && permissions.GetStatus(AppPermissions.ServerApplicationDeploymentsManage) == AppPermissionStatus.Undecided)
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!connection.IsCurrent) { ShowNotice(context, "session_changed"); return; }
+        if (!permissions.IsGranted(AppPermissions.ServerApplicationDeploymentsRead))
+        {
+            ShowNotice(context, "access.read", permissions: true);
+            return;
+        }
+        await OpenWorkspaceAsync(context, null, cancellationToken);
+    }
+
+    private void ShowNotice(IExternalAppContext context, string reason, bool permissions = false)
+    {
+        var language = context.SystemLanguage;
+        string Title() => ApplicationDeploymentsLocalization.Resolve(language, TitleKey, TitleKey);
+        var notice = new ApplicationDeploymentsLoginRequiredView();
+        var owner = context.Windows.ShowWindow(Title(), notice, permissions
+            ? new Rect(60, 50, 1220, 780) : new Rect(180, 160, 480, 230), Manifest.IconGlyph);
+        var closed = owner.Closed;
+        void Refresh(object? sender, SystemLanguageChangedEventArgs args) => Dispatch(closed, () =>
+        {
+            owner.Window.Title = Title();
+            notice.RefreshLanguage();
+        });
+        language.LanguageChanged += Refresh;
+        var cleanup = closed.Register(() => language.LanguageChanged -= Refresh);
+        notice.Configure(context, owner, reason, permissions, async () =>
+        {
+            await OpenWorkspaceAsync(context, owner, closed);
+            if (owner.Window.View.Content != notice)
+            {
+                language.LanguageChanged -= Refresh;
+                cleanup.Dispose();
+            }
+        });
+    }
+
+    private async Task OpenWorkspaceAsync(IExternalAppContext context, IExternalAppWindowHandle? existing,
+        CancellationToken cancellationToken)
+    {
+        var language = context.SystemLanguage;
+        string Label(string key) => ApplicationDeploymentsLocalization.Resolve(language, key, key);
+        var connection = context.ServerConnection;
+        var permissions = context.Permissions;
+        if (permissions.GetStatus(AppPermissions.ServerApplicationDeploymentsManage) == AppPermissionStatus.Undecided)
             await permissions.RequestAsync(AppPermissions.ServerApplicationDeploymentsManage, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!connection.IsCurrent) return;
+        if (!connection.IsCurrent || !permissions.IsGranted(AppPermissions.ServerApplicationDeploymentsRead))
+        {
+            if (existing is null) ShowNotice(context, connection.IsCurrent ? "access.read" : "session_changed", connection.IsCurrent);
+            return;
+        }
 
         var client = context.ApplicationDeployments;
         var model = new ApplicationDeploymentsViewModel(client, permissions, Label) { TimelineActivation = context.Activations };
         var view = ApplicationDeploymentsWorkspace.Create(model);
-        var window = context.Windows.ShowWindow(Label(TitleKey), view, new Rect(60, 50, 1220, 780), Manifest.IconGlyph);
+        var window = existing ?? context.Windows.ShowWindow(Label(TitleKey), view, new Rect(60, 50, 1220, 780), Manifest.IconGlyph);
+        if (existing is not null) window.Window.View.Content = view;
         view.AttachWindowHeader(window.Window);
 
         model.ConfirmAsync = message => window.ConfirmAsync(Label("common.confirm"), message.Resolve(), Label("common.confirm"));

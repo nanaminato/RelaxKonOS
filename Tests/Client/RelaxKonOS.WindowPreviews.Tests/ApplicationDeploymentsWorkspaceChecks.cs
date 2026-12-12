@@ -3,6 +3,7 @@ using Avalonia.LogicalTree;
 using RelaxKonOS.App.ApplicationDeployments.ViewModels;
 using RelaxKonOS.App.ApplicationDeployments;
 using RelaxKonOS.Client.Services.Auth;
+using RelaxKonOS.Client.Services.ServerCenter;
 using RelaxKonOS.Client.Services.AppPermissions;
 using System.Reflection;
 using Avalonia;
@@ -61,6 +62,74 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         }
     }
 
+    private static void CheckAccess(ShellSettings settings, string language)
+    {
+        var entry = new ApplicationDeploymentsPackageApp();
+        var permissions = new CertificateCapabilityChecks.Permission(entry.Manifest.Id.Value);
+        var navigation = new PackageNavigationProbe(permissions) { Accept = true };
+        var auth = DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>();
+        var session = (DesktopDistributionAuth)(object)auth;
+        var memory = new UsageMemoryStore(Path.Combine(AppContext.BaseDirectory, "preview-qa", "deployment-access.json"));
+        var windows = new RelaxKonOS.WindowManager.WindowManager();
+        var canvas = new Canvas { Width = 320, Height = 220 };
+        windows.Attach(canvas);
+        var host = new Window { Width = 320, Height = 220, Content = canvas };
+        var client = DispatchProxy.Create<IServerApplicationDeployments, DeploymentHostStub>();
+        ((DeploymentHostStub)(object)client).Seed();
+        var factory = new ExternalAppContextFactory(permissions, navigation,
+            RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>(), settings, null!, auth, null!,
+            windows, null!, null!, new SshDesktopSession(null!, settings), null!, null!, null!, null!, navigation,
+            memory, null!, null!, null!, null!, applicationDeployments: client);
+        ApplicationDeploymentsLoginRequiredView Open(string reason, IExternalAppContext? context = null)
+        {
+            entry.ActivateAsync(context ?? factory.Create(entry.Manifest)).GetAwaiter().GetResult();
+            Pump(host);
+            var view = (ApplicationDeploymentsLoginRequiredView)windows.Windows.Single().View.Content!;
+            Check(view.FindControl<TextBlock>("Notice")!.Text == DeploymentLabel("application_deployments." + reason),
+                language + " deployment access: " + reason);
+            CheckNoLeakedKeys(view, language + " access");
+            return view;
+        }
+        void Click(Control view, string name)
+        {
+            view.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(host);
+        }
+        try
+        {
+            host.Show();
+            session.State = AuthSessionState.Unauthenticated;
+            var login = Open("login_required");
+            Check(!login.FindControl<Button>("SettingsButton")!.IsVisible, "Sign-in does not request app permissions.");
+            Click(login, "RetryButton");
+            Check(windows.Windows.Count == 0 && navigation.Request?.Uri == RelaxKonOsActivationUris.LaunchApplication(entry.Manifest.Id),
+                "Retry releases the single-window instance and requests a fresh deployment context.");
+            session.State = AuthSessionState.Authenticated;
+            var stale = factory.Create(entry.Manifest);
+            session.ServiceId = "http://replacement.invalid";
+            Click(Open("session_changed", stale), "CloseButton");
+            session.Server = new ServerDescriptorDto(HostPlatformKind.Linux, []);
+            Click(Open("status.endpoint_unavailable"), "CloseButton");
+            session.Server = new ServerDescriptorDto(HostPlatformKind.Linux, [ServerCapabilities.ApplicationDeployments]);
+            var denied = Open("access.read");
+            var owner = windows.Windows.Single();
+            Click(denied, "SettingsButton");
+            Click(denied, "RetryButton");
+            Check(navigation.SettingsApp == entry.Manifest.Id && owner.View.Content == denied,
+                "Denied retry keeps the notice and opens only the deployment permission settings.");
+            permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsRead);
+            Click(denied, "RetryButton");
+            Check(windows.Windows.Single() == owner && owner.View.Content is ApplicationDeploymentsWorkspace
+                { DataContext: ApplicationDeploymentsViewModel { CanManage: false, CanRead: true, HasApplications: true } },
+                "Read permission resumes in the same window without granting write access.");
+        }
+        finally
+        {
+            foreach (var window in windows.Windows.ToArray()) windows.ForceClose(window);
+            host.Close();
+        }
+    }
+
     public static void Run(ShellSettings settings)
     {
         var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "application-deployments");
@@ -73,6 +142,7 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             {
                 settings.Language = language;
                 Dispatcher.UIThread.RunJobs();
+                CheckAccess(settings, language);
                 Wide(language, output);
             }
             Narrow(settings, output);

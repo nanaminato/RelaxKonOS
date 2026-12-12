@@ -2,11 +2,16 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="RelaxKonOS.App.ApplicationDeployments.Views.ApplicationDeploymentsLoginRequiredView"
              Background="{DynamicResource AppBackgroundBrush}" Classes="builtin-app">
-    <StackPanel Margin="24" Spacing="10" VerticalAlignment="Center">
-        <TextBlock Text="&#x1F4E6;" FontSize="34" HorizontalAlignment="Center" />
-        <TextBlock x:Name="Notice"
-                   TextWrapping="Wrap"
-                   TextAlignment="Center"
-                   Foreground="{DynamicResource TextSecondaryBrush}" />
-    </StackPanel>
+    <Border Classes="app-panel" Padding="16" Margin="12" MaxWidth="480" VerticalAlignment="Center">
+        <Grid RowDefinitions="*,Auto" RowSpacing="14">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                <TextBlock x:Name="Notice" TextWrapping="Wrap" />
+            </ScrollViewer>
+            <WrapPanel Grid.Row="1" ItemSpacing="6" LineSpacing="6" HorizontalAlignment="Right">
+                <Button x:Name="SettingsButton" Click="Settings_Click" Classes="primary" />
+                <Button x:Name="RetryButton" Click="Retry_Click" />
+                <Button x:Name="CloseButton" Click="Close_Click" />
+            </WrapPanel>
+        </Grid>
+    </Border>
 </UserControl>

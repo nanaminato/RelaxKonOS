@@ -29,7 +29,7 @@ internal static class GitCapabilityChecks
         using var http = new HttpClient(transport);
         var windows = new RelaxKonOS.WindowManager.WindowManager();
         windows.Attach(new Canvas { Width = 1280, Height = 900 });
-        var navigation = new Navigation(permissions);
+        var navigation = new PackageNavigationProbe(permissions);
         var factory = new ExternalAppContextFactory(permissions, navigation, language, settings, null!, auth, null!,
             windows, null!, new ExplorerClient(http, auth, memory),
             new SshDesktopSession(null!, settings), null!, null!, null!, null!, navigation, memory, null!,
@@ -135,23 +135,6 @@ internal static class GitCapabilityChecks
             throw new InvalidOperationException("The Git SDK entry did not open its workspace and load repositories.");
         windows.ForceClose(window);
         Console.WriteLine("Git external activation opened the workspace, probed Git and loaded repositories through the SDK.");
-    }
-
-    private sealed class Navigation(IAppPermissionRequestService permissions) : IAppActivationService, IAppPermissionRequestService
-    {
-        public AppActivationRequest? Request;
-        public AppId? SettingsApp;
-        public bool Accept;
-        public AppActivationResult Activate(AppActivationRequest request)
-        {
-            Request = request;
-            return new(Accept ? AppActivationStatus.Activated : AppActivationStatus.Unavailable);
-        }
-        public Task OpenSettingsAsync(AppId appId) { SettingsApp = appId; return Task.CompletedTask; }
-        public AppPermissionStatus GetStatus(AppId appId, string permissionId) => permissions.GetStatus(appId, permissionId);
-        public Task<AppPermissionStatus> RequestAsync(AppId appId, string permissionId, CancellationToken token) =>
-            permissions.RequestAsync(appId, permissionId, token);
-        public Task RequestUndecidedAsync(AppId appId, CancellationToken token) => permissions.RequestUndecidedAsync(appId, token);
     }
 
     private static async Task RejectAsync<T>(Func<Task> operation) where T : Exception
