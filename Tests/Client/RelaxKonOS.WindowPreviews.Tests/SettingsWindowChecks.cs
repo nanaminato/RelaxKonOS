@@ -230,7 +230,28 @@ internal static class SettingsWindowChecks
             var region = model.SearchResults.Single(entry => entry.SettingId == "workspace.region");
             var searchResults = view.GetVisualDescendants().OfType<SettingsSearchResultsView>().Single();
             var resultList = searchResults.GetVisualDescendants().OfType<ListBox>().Single();
-            resultList.SelectedItem = region;
+            view.SearchBar.FocusSearch(); Pump();
+            window.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null); Pump();
+            Check(resultList.SelectedIndex == 0 && resultList.IsKeyboardFocusWithin, "Down did not enter search results.");
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
+            Check(!model.HasSearch && view.SearchBar.SearchBox.IsFocused, "Escape did not restore search focus.");
+            foreach (var character in "region")
+            {
+                view.SearchBar.SearchBox.RaiseEvent(new TextInputEventArgs
+                    { RoutedEvent = InputElement.TextInputEvent, Text = character.ToString() });
+                Pump();
+            }
+            Check(model.SearchQuery == "region", $"Typing replaced part of the query: {model.SearchQuery}");
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Pump();
+            Check(!model.HasSearch, "Enter in the search box did not open the first result.");
+            model.BackCommand.Execute(null); Pump();
+            Check(model.SearchQuery == "region", "Back did not restore a keyboard search.");
+            var regionRow = resultList.GetVisualDescendants().OfType<ListBoxItem>()
+                .First(row => row.DataContext is RelaxKonOS.Settings.Contracts.SettingsSearchEntry item && item.SettingId == region.SettingId);
+            Click(window, regionRow);
+            Check(!model.HasSearch && model.SearchLocationStatus.Length > 0, "Single click did not reveal the selected result.");
+            model.BackCommand.Execute(null); Pump();
+            resultList.SelectedItem = model.SearchResults.Single(item => item.SettingId == region.SettingId);
             resultList.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             Pump();
             Check(model.SearchLocationStatus.Length > 0 && scroll.Offset.Y > rememberedOffset,
@@ -485,6 +506,13 @@ internal static class SettingsWindowChecks
                     $"{styleId}: the leading block starts before the leading caption cluster ends.");
                 Check(view.SearchBar.SearchBox.Bounds.Width >= 80 && view.SearchBar.IsEffectivelyVisible,
                     $"{styleId}: the title-bar search field collapsed.");
+                view.SearchBar.SearchBox.Text = "no-match-zz99"; Pump();
+                var clearQuery = view.SearchBar.FindControl<Button>("ClearQuery")!;
+                Check(clearQuery.IsEffectivelyVisible && model.HasNoResults && !Overlaps(clearQuery, cluster, managed.View),
+                    $"{styleId}: clear search action unavailable.");
+                Click(window, clearQuery);
+                Check(!model.HasSearch && !clearQuery.IsEffectivelyVisible && view.SearchBar.SearchBox.IsFocused,
+                    $"{styleId}: clearing search lost focus or left results open.");
                 Capture(window, new PixelSize(1100, 800), Path.Combine(output, $"window-embedded-header-{recipe}.png"));
             }
             settings.SystemStyleId = SystemStyleIds.WindowsLike; Pump();

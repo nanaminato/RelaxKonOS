@@ -5,19 +5,19 @@
              x:Name="ResultsView">
     <Grid RowDefinitions="Auto,Auto,*">
         <TextBlock Text="{Binding #ResultsView.CatalogProblem}" TextWrapping="Wrap" />
-        <TextBlock Grid.Row="1" Text="{Binding #ResultsView.NoResultsLabel}"
+        <TextBlock Grid.Row="1" AutomationProperties.LiveSetting="Polite" Text="{Binding #ResultsView.NoResultsLabel}"
                    IsVisible="{Binding #ResultsView.HasNoResults}" TextWrapping="Wrap" />
-        <ListBox Grid.Row="2" ItemsSource="{Binding #ResultsView.Results}"
-                 DoubleTapped="OnDoubleTapped" KeyDown="OnKeyDown"
+        <ListBox x:Name="Matches" Grid.Row="2" ItemsSource="{Binding #ResultsView.Results}"
+                 Tapped="OnTapped" KeyDown="OnKeyDown"
                  AutomationProperties.Name="{Binding #ResultsView.ResultsLabel}"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="contracts:SettingsSearchEntry">
-                    <StackPanel Spacing="3" Margin="8,10">
+                    <StackPanel Spacing="3" Margin="8,6">
                         <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding Category}" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding Scope}" Opacity="0.7" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding Reason}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Scope}" Classes="subtle" IsVisible="{Binding Scope, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Reason}" IsVisible="{Binding Reason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" />
                     </StackPanel>
                 </DataTemplate>
             </ListBox.ItemTemplate>

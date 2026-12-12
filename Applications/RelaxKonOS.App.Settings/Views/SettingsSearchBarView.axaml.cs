@@ -17,7 +17,19 @@ public partial class SettingsSearchBarView : UserControl
     public string? Query { get => GetValue(QueryProperty); set => SetValue(QueryProperty, value); }
     public string? Prompt { get => GetValue(PromptProperty); set => SetValue(PromptProperty, value); }
 
-    public SettingsSearchBarView() => InitializeComponent();
+    public static readonly StyledProperty<string?> ClearLabelProperty =
+        AvaloniaProperty.Register<SettingsSearchBarView, string?>(nameof(ClearLabel));
+    public string? ClearLabel { get => GetValue(ClearLabelProperty); set => SetValue(ClearLabelProperty, value); }
+
+    public SettingsSearchBarView()
+    {
+        InitializeComponent();
+        ClearQuery.Click += (_, _) =>
+        {
+            HeaderSearchBox.SetCurrentValue(TextBox.TextProperty, "");
+            FocusSearch();
+        };
+    }
 
     /// <summary>Raised by the host view right before the field is focused, so an open overlay can close first.</summary>
     public Action? BeforeFocusSearch { get; set; }

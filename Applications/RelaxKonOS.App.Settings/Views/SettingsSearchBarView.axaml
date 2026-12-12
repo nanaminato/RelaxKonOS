@@ -8,9 +8,16 @@
     <Grid MaxWidth="520" HorizontalAlignment="Stretch" VerticalAlignment="Center">
         <TextBox x:Name="HeaderSearchBox" Text="{Binding #SearchBar.Query, Mode=TwoWay}" MaxLength="256"
                  PlaceholderText="{Binding #SearchBar.Prompt}" AutomationProperties.Name="{Binding #SearchBar.Prompt}"
-                 CornerRadius="18" Padding="34,6,12,6" MinWidth="80" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                 CornerRadius="6" Padding="30,6,32,6" MinWidth="80" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
         <Path Data="M10,2 A8,8 0 1 0 10,18 A8,8 0 1 0 10,2 M16,16 L23,23"
               Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource TextSecondaryBrush}"
               StrokeThickness="1.6" Margin="12,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False" />
+        <Button x:Name="ClearQuery" IsVisible="{Binding #HeaderSearchBox.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,3,0"
+                Width="28" Height="28" MinWidth="0" MinHeight="0" Padding="7" Background="Transparent" BorderThickness="0"
+                AutomationProperties.Name="{Binding #SearchBar.ClearLabel}" ToolTip.Tip="{Binding #SearchBar.ClearLabel}">
+            <Path Data="M2,2 L12,12 M2,12 L12,2" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5"
+                  Width="11" Height="11" Stretch="Uniform" />
+        </Button>
     </Grid>
 </UserControl>

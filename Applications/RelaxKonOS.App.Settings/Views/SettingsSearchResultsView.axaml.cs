@@ -2,6 +2,7 @@ using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.App.Settings.Views;
@@ -30,20 +31,35 @@ public partial class SettingsSearchResultsView : UserControl
 
     public SettingsSearchResultsView() => InitializeComponent();
 
-    private void OnDoubleTapped(object? sender, TappedEventArgs args) => OpenSelectedResult(sender);
+    internal bool ActivateFirst(bool open)
+    {
+        if (!IsEffectivelyVisible || Matches.Items.Count == 0) return false;
+        Matches.SelectedIndex = 0;
+        if (open) return OpenSelectedResult();
+        Matches.ScrollIntoView(0);
+        Matches.UpdateLayout();
+        return Matches.ContainerFromIndex(0)?.Focus(NavigationMethod.Directional) == true;
+    }
+
+    private void OnTapped(object? sender, TappedEventArgs args)
+    {
+        if (args.Source is not Visual source ||
+            source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not { DataContext: SettingsSearchEntry entry }) return;
+        Matches.SelectedItem = entry;
+        args.Handled = OpenSelectedResult();
+    }
 
     private void OnKeyDown(object? sender, KeyEventArgs args)
     {
-        if (args.Key != Key.Enter) return;
-        OpenSelectedResult(sender);
-        args.Handled = true;
+        if (args.Key == Key.Enter) args.Handled = OpenSelectedResult();
     }
 
-    private void OpenSelectedResult(object? sender)
+    private bool OpenSelectedResult()
     {
-        if (sender is not ListBox { SelectedItem: SettingsSearchEntry entry } list
-            || OpenResultCommand is not { } command || !command.CanExecute(entry)) return;
-        list.SelectedItem = null;
+        if (Matches.SelectedItem is not SettingsSearchEntry entry
+            || OpenResultCommand is not { } command || !command.CanExecute(entry)) return false;
+        Matches.SelectedItem = null;
         command.Execute(entry);
+        return true;
     }
 }

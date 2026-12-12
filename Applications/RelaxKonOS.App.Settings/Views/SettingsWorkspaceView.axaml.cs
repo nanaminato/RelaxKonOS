@@ -17,7 +17,16 @@ public partial class SettingsWorkspaceView : UserControl
         // attached to both blocks instead of being handled by the content view alone.
         SettingsHeader.KeyDown += OnTitleBarKeyDown;
         SettingsSearchBar.KeyDown += OnTitleBarKeyDown;
-        _navigation = new SettingsNavigationPresentation(SettingsPageScroll, PageContent, () => SettingsSearchBar.FocusSearch(),
+        SettingsSearchBar.SearchBox.AddHandler(KeyDownEvent, (_, args) =>
+        {
+            if (args.KeyModifiers == KeyModifiers.None && args.Key is Key.Down or Key.Enter)
+                args.Handled = SearchMatches.ActivateFirst(args.Key == Key.Enter);
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        _navigation = new SettingsNavigationPresentation(SettingsPageScroll, PageContent, () =>
+            {
+                // Showing results for the first keystroke must not select that character.
+                if (!SettingsSearchBar.SearchBox.IsFocused) SettingsSearchBar.FocusSearch();
+            },
             () => CloseNavigationDrawer(restoreFocus: false), key => (DataContext as ISettingsNavigationPresentation)?.Labels(key) ?? key);
         DataContextChanged += (_, _) => _navigation.Observe(DataContext as ISettingsNavigationPresentation);
         AttachedToVisualTree += (_, _) => _navigation.Observe(DataContext as ISettingsNavigationPresentation);
@@ -43,7 +52,7 @@ public partial class SettingsWorkspaceView : UserControl
                     SettingsSearchBar.FocusSearch(); args.Handled = true;
                     break;
                 case Key.Escape when DataContext is ISettingsNavigationPresentation { HasSearch: true } model:
-                    model.SearchQuery = ""; args.Handled = true;
+                    model.SearchQuery = ""; SettingsSearchBar.FocusSearch(); args.Handled = true;
                     break;
             }
         };

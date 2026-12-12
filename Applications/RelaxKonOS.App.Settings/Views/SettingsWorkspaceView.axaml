@@ -87,6 +87,7 @@
                                             Title="{settingsApp:Loc settings.title}" />
             <settingsApp:SettingsSearchBarView x:Name="SettingsSearchBar" Grid.Column="1"
                                                Query="{Binding SearchQuery, Mode=TwoWay}"
+                                               ClearLabel="{settingsApp:Loc settings.apps.clear_filter}"
                                                Prompt="{settingsApp:Loc settings.search.placeholder}" />
         </Grid>
     <Grid Grid.Row="1" x:Name="NavigationLayout" ColumnDefinitions="250,*">
@@ -155,7 +156,7 @@
                     <ContentControl x:Name="PageContent" Content="{Binding SelectedPage.Presentation}" />
                 </StackPanel>
             </ScrollViewer>
-            <settingsApp:SettingsSearchResultsView Grid.Row="1" IsVisible="{Binding HasSearch}"
+            <settingsApp:SettingsSearchResultsView x:Name="SearchMatches" Grid.Row="1" IsVisible="{Binding HasSearch}"
                                                    Results="{Binding SearchResults}"
                                                    OpenResultCommand="{Binding OpenSearchResultCommand}"
                                                    CatalogProblem="{Binding CatalogProblem}"
