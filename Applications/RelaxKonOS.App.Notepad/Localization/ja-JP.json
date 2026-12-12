@@ -31,10 +31,10 @@
         "common.ok": "OK",
         "common.line_count_format": "行 {0}",
         "common.character_count_format": "{0} 文字",
-        "common.discard_title": "変更を破棄しますか？",
+        "notepad.save_changes": "変更を保存しますか？",
         "common.discard": "破棄",
         "notepad.title": "メモ帳",
         "notepad.permission_denied": "設定でメモ帳に要求されたサーバーファイルへのアクセスを許可してください。",
-        "notepad.discard_message": "このドキュメントの未保存の変更を破棄しますか？"
+        "common.cancel": "キャンセル"
     }
 }

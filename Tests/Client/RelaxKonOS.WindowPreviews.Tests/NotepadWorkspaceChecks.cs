@@ -1,3 +1,5 @@
+using Avalonia.LogicalTree;
+using RelaxKonOS.UI.TextEditing;
 using Avalonia.VisualTree;
 using Avalonia;
 using Rect = RelaxKonOS.Core.Primitives.Rect;
@@ -271,16 +273,29 @@ internal static class NotepadWorkspaceChecks
             encodingPicker = Dialog<EncodingDialogViewModel>();
             encodingPicker.SelectedEncoding = "ASCII";
             encodingPicker.ReopenCommand.Execute(null);
-            Dialog<ConfirmDialogViewModel>().NoCommand.Execute(null);
+            ChooseDraft(model, "common.cancel");
             Wait(cancelReopen);
             Check(model.Text == "do not discard" && model.IsDirty && model.EncodingName == "UTF-16 LE",
                 "Cancelled reopen changed the text or encoding.");
             manager.Close(window);
-            Dialog<ConfirmDialogViewModel>().NoCommand.Execute(null);
+            ChooseDraft(model, "common.cancel");
             Pump(() => manager.Windows.Count == 1);
             Check(manager.Windows.Contains(window) && model.IsDirty && model.Text == "do not discard", "Cancelling close preserves the open draft.");
+            var beforeSave = transport.Writes.Count;
+            var saveBeforeNew = model.NewDocumentCommand.ExecuteAsync(null);
+            ChooseDraft(model, "common.save");
+            Wait(saveBeforeNew);
+            Check(transport.Writes.Count == beforeSave + 1 && !model.IsDirty && model.CurrentPath is null,
+                "Save before New writes the current file exactly once.");
+            model.Text = "untitled draft";
+            var cancelledSave = model.NewDocumentCommand.ExecuteAsync(null);
+            ChooseDraft(model, "common.save");
+            Dialog<ExplorerViewModel>().CancelAction!();
+            Wait(cancelledSave);
+            Check(model.IsDirty && model.Text == "untitled draft" && transport.Writes.Count == beforeSave + 1,
+                "Cancelling the save picker must keep the untitled draft.");
             var replacement = model.NewDocumentCommand.ExecuteAsync(null);
-            Dialog<ConfirmDialogViewModel>().YesCommand.Execute(null);
+            ChooseDraft(model, "common.discard");
             Wait(replacement);
             Check(!model.IsDirty && model.Text.Length == 0, "New replaces a dirty draft only after the discard confirmation.");
             manager.Close(window);
@@ -293,6 +308,15 @@ internal static class NotepadWorkspaceChecks
             settings.NotepadDefaultEncoding = savedEncoding;
         }
         Console.WriteLine("Notepad package workspace, Explorer pickers, authenticated file requests, encoding settings and unsaved protection passed.");
+
+        void ChooseDraft(NotepadViewModel editor, string key)
+        {
+            DocumentClosePrompt? prompt = null;
+            Pump(() => (prompt = manager.Windows.Where(w => w.IsModalDialog)
+                .Select(w => w.View.Content).OfType<DocumentClosePrompt>().FirstOrDefault()) is not null);
+            var button = prompt!.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, editor.Labels[key]));
+            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        }
 
         T Dialog<T>() where T : class
         {

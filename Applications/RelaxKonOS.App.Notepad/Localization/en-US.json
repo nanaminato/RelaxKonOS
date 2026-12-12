@@ -31,10 +31,10 @@
         "common.ok": "OK",
         "common.line_count_format": "Ln {0}",
         "common.character_count_format": "{0} characters",
-        "common.discard_title": "Discard changes?",
+        "notepad.save_changes": "Save changes?",
         "common.discard": "Discard",
         "notepad.title": "Notebook",
         "notepad.permission_denied": "Allow Notebook to access the requested server files in Settings.",
-        "notepad.discard_message": "Discard the unsaved changes to this document?"
+        "common.cancel": "Cancel"
     }
 }

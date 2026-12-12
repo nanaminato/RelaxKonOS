@@ -1,3 +1,4 @@
+using RelaxKonOS.UI.TextEditing;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -104,7 +105,8 @@ public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternal
             var revision = document.Revision;
             var path = document.Path;
             var choice = await owner.ShowDialogAsync<DocumentCloseChoice>(Label("code_editor.save_before_close"), dialog =>
-                new DocumentClosePrompt(path ?? document.DisplayName, Label, dialog.Close), new Size(460, 210));
+                new DocumentClosePrompt(path ?? document.DisplayName, Label("code_editor.context.save"),
+                    Label("code_editor.discard_changes"), Label("common.cancel"), dialog.Close), new Size(460, 210));
             if (closed.IsCancellationRequested || document.Revision != revision || document.Path != path
                 || !model.OpenDocuments.Contains(document)) return false;
             return choice == DocumentCloseChoice.Discard

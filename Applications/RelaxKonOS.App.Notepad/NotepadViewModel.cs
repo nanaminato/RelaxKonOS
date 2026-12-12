@@ -53,7 +53,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
 
     public Func<Task<string?>>? RequestFileAsync { get; set; }
     public Func<string, Task<string?>>? RequestSavePathAsync { get; set; }
-    public Func<Task<bool>>? RequestDiscardChangesAsync { get; set; }
+    public Func<Task<DocumentCloseChoice>>? RequestDocumentChoiceAsync { get; set; }
     public Func<Task>? RequestSettingsAsync { get; set; }
     public Func<Task<EncodingChoice?>>? RequestEncodingAsync { get; set; }
     public Action? CloseSettingsAction { get; set; }
@@ -109,10 +109,10 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private Task SaveAsAsync() => SaveDocumentAsync(saveAs: true);
 
-    private async Task SaveDocumentAsync(bool saveAs)
+    private async Task<bool> SaveDocumentAsync(bool saveAs)
     {
-        if (IsSaving) return;
-        if (_write is null) { SetStatus("notepad.status.connect_before_save"); return; }
+        if (IsSaving) return false;
+        if (_write is null) { SetStatus("notepad.status.connect_before_save"); return false; }
         var revision = _documentRevision;
         var path = CurrentPath;
         try
@@ -120,10 +120,11 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
             if (saveAs || path is null)
                 path = RequestSavePathAsync is null ? null : await RequestSavePathAsync(path is null ? "untitled.txt" : FileName(path));
             if (path is not null && revision == _documentRevision)
-                await SaveToPathAsync(path, EncodingName);
+                return await SaveToPathAsync(path, EncodingName);
         }
         catch (UnauthorizedAccessException) { SetStatus("notepad.permission_denied"); }
         catch (Exception error) { SetStatus("notepad.status.save_failed", error.Message); }
+        return false;
     }
 
     [RelayCommand]
@@ -171,10 +172,10 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task SaveToPathAsync(string path, string encoding)
+    private async Task<bool> SaveToPathAsync(string path, string encoding)
     {
-        if (_write is null) { SetStatus("notepad.status.connect_before_save"); return; }
-        if (IsSaving || _closed.IsCancellationRequested) return;
+        if (_write is null) { SetStatus("notepad.status.connect_before_save"); return false; }
+        if (IsSaving || _closed.IsCancellationRequested) return false;
         var revision = ++_documentRevision;
         IsSaving = true;
         try
@@ -192,7 +193,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
                 {
                     if (revision == _documentRevision && !_closed.IsCancellationRequested)
                         SetStatus("notepad.status.save_unconfirmed", path);
-                    return;
+                    return false;
                 }
             }
             if (revision == _documentRevision && !_closed.IsCancellationRequested)
@@ -201,6 +202,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
                 EncodingName = encoding;
                 IsDirty = false;
                 SetStatus(verified ? "notepad.status.save_verified" : "notepad.status.saved", FileName(path), encoding);
+                return true;
             }
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested) { }
@@ -208,6 +210,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
         catch (UnauthorizedAccessException) { SetStatus("notepad.permission_denied"); }
         catch (Exception error) { SetStatus("notepad.status.save_failed", error.Message); }
         finally { IsSaving = false; }
+        return false;
     }
 
     public async Task<bool> CanReplaceAsync()
@@ -215,8 +218,12 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
         if (IsSaving || _closed.IsCancellationRequested) return false;
         if (!IsDirty) return true;
         var revision = _documentRevision;
-        return RequestDiscardChangesAsync is not null && await RequestDiscardChangesAsync()
-            && revision == _documentRevision && !IsSaving && !_closed.IsCancellationRequested;
+        if (RequestDocumentChoiceAsync is null) return false;
+        var choice = await RequestDocumentChoiceAsync();
+        if (revision != _documentRevision || IsSaving || _closed.IsCancellationRequested) return false;
+        if (choice == DocumentCloseChoice.Discard) return true;
+        if (choice != DocumentCloseChoice.Save) return false;
+        return await SaveDocumentAsync(saveAs: false) && !IsDirty && !_closed.IsCancellationRequested;
     }
 
     private void ApplyDocument(string? path, string text, string encoding)

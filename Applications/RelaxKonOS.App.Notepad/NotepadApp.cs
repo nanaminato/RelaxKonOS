@@ -1,3 +1,4 @@
+using RelaxKonOS.UI.TextEditing;
 using System.Text.Json;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
@@ -57,8 +58,9 @@ public sealed class NotepadApp : IExternalRemoteApplication, IExternalFileOpenAp
                 || WindowShortcut.TryExecute(e, RemoteKey.Letter('S'), RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift, model.SaveAsCommand);
         };
 
-        model.RequestDiscardChangesAsync = () => owner.ConfirmAsync(labels["common.discard_title"],
-            labels["notepad.discard_message"], labels["common.discard"]);
+        model.RequestDocumentChoiceAsync = () => owner.ShowDialogAsync<DocumentCloseChoice>(
+            labels["notepad.save_changes"], dialog => new DocumentClosePrompt(model.CurrentPath ?? model.DocumentName,
+                labels["common.save"], labels["common.discard"], labels["common.cancel"], dialog.Close), new Size(460, 210));
         model.RequestFileAsync = () => ChooseFileAsync(null);
         model.RequestSavePathAsync = ChooseFileAsync;
         if (preferences is not null)

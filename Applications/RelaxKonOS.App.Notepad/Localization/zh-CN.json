@@ -31,10 +31,10 @@
         "common.ok": "确定",
         "common.line_count_format": "第 {0} 行",
         "common.character_count_format": "{0} 个字符",
-        "common.discard_title": "放弃修改？",
+        "notepad.save_changes": "保存更改？",
         "common.discard": "放弃修改",
         "notepad.title": "记事本",
         "notepad.permission_denied": "请在设置中允许记事本访问所请求的服务器文件。",
-        "notepad.discard_message": "要放弃此文档中未保存的更改吗？"
+        "common.cancel": "取消"
     }
 }

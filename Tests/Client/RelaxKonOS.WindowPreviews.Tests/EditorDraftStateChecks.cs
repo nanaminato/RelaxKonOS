@@ -1,3 +1,4 @@
+using RelaxKonOS.UI.TextEditing;
 using Avalonia;
 using EncodingChoice = RelaxKonOS.AppSDK.EncodingChoice;
 using EncodingDialogAction = RelaxKonOS.AppSDK.EncodingDialogAction;
@@ -140,7 +141,9 @@ internal static class EditorDraftStateChecks
             var language = new PromptLanguage(locale);
             var choice = DocumentCloseChoice.Save;
             var prompt = new DocumentClosePrompt(new string('x', 500),
-                key => CodeEditorLocalization.Resolve(language, key), value => choice = value);
+                CodeEditorLocalization.Resolve(language, "code_editor.context.save"),
+                CodeEditorLocalization.Resolve(language, "code_editor.discard_changes"),
+                CodeEditorLocalization.Resolve(language, "common.cancel"), value => choice = value);
             var host = new Window { Width = 320, Height = 180, Content = prompt };
             host.Show(); Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             var buttons = prompt.GetVisualDescendants().OfType<Button>().Where(b => b.Content is string).ToArray();
@@ -172,7 +175,7 @@ internal static class EditorDraftStateChecks
         using var notepad = new NotepadViewModel(new NotepadText(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()),
             files.ReadFileAsync, async (path, bytes, ct) => { await files.WriteFileAsync(path, bytes, ct); })
         {
-            RequestDiscardChangesAsync = () => Task.FromResult(true),
+            RequestDocumentChoiceAsync = () => Task.FromResult(DocumentCloseChoice.Discard),
         };
         var view = new NotepadView { DataContext = notepad };
         var host = new Window { Width = 900, Height = 600, Content = view };
@@ -226,6 +229,20 @@ internal static class EditorDraftStateChecks
         Check(notepad.IsDirty && !notepad.IsSaving,
             "An unconfirmed write leaves the document dirty.");
 
+        var pendingDecision = new TaskCompletionSource<DocumentCloseChoice>();
+        notepad.RequestDocumentChoiceAsync = () => pendingDecision.Task;
+        var replacing = notepad.CanReplaceAsync();
+        notepad.Text = "newer draft";
+        var beforeDecision = files.WriteCount;
+        pendingDecision.SetResult(DocumentCloseChoice.Save);
+        Pump(() => replacing.IsCompleted);
+        Check(!replacing.Result && files.WriteCount == beforeDecision && notepad.IsDirty,
+            "A delayed Save decision cannot replace a newer Notepad draft.");
+        notepad.RequestDocumentChoiceAsync = () => Task.FromResult(DocumentCloseChoice.Save);
+        Check(!notepad.CanReplaceAsync().GetAwaiter().GetResult() && notepad.IsDirty && notepad.Text == "newer draft",
+            "An unconfirmed save blocks Notepad replacement.");
+        notepad.RequestDocumentChoiceAsync = () => Task.FromResult(DocumentCloseChoice.Discard);
+        notepad.Text = "changed again";
         notepad.RequestSavePathAsync = _ => Task.FromResult<string?>("/remote/copy.txt");
         var reads = files.ReadCount;
         files.WriteFailure = new UnauthorizedAccessException();
