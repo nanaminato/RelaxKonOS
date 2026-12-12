@@ -117,11 +117,14 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
             }
         }
         if (searchDialog) EditorToolDialog(stringResource(R.string.editor_search_replace), { searchDialog = false }) {
+            val hasMatch = remember(query, editor.value.text) { query.isNotEmpty() && editor.value.text.contains(query) }
             OutlinedTextField(query, { query = it }, label = { Text(stringResource(R.string.editor_find)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            if (query.isNotEmpty() && !hasMatch) Text(stringResource(R.string.editor_no_matches),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(replacement, { replacement = it }, label = { Text(stringResource(R.string.editor_replace)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                TextButton(onClick = { editor.find(query); searchDialog = false }, enabled = !editor.busy && query.isNotEmpty()) { Text(stringResource(R.string.editor_find_next)) }
-                TextButton(onClick = { editor.replace(query, replacement) }, enabled = !editor.busy && query.isNotEmpty()) { Text(stringResource(R.string.editor_replace_all)) }
+                TextButton(onClick = { editor.find(query); searchDialog = false }, enabled = !editor.busy && hasMatch) { Text(stringResource(R.string.editor_find_next)) }
+                TextButton(onClick = { editor.replace(query, replacement) }, enabled = !editor.busy && hasMatch && query != replacement) { Text(stringResource(R.string.editor_replace_all)) }
             }
         }
         if (diff) EditorToolDialog(stringResource(R.string.editor_preview_diff), { diff = false }) {

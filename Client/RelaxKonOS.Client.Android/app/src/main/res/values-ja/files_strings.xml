@@ -173,4 +173,5 @@
     <string name="remote_path_no_matches">一致するファイルまたはフォルダーはありません。</string>
     <string name="remote_path_roots">サーバーの場所</string>
     <string name="remote_path_select_directory">このフォルダーを使用</string>
+    <string name="editor_no_matches">一致するテキストはありません</string>
 </resources>
