@@ -363,9 +363,45 @@ internal static class FusedApplicationChecks
                 $"Completing navigation did not restore file-view focus: {host.FocusManager?.GetFocusedElement()?.GetType().Name}, active={explorerWindow.IsActive}.");
             using var picker = new ExplorerViewModel(files, new ExplorerPickerOptions(ExplorerPickerMode.OpenFile), _ => { });
             var pickerView = new ServerFilePickerView { DataContext = picker };
-            var pickerWindow = manager.Create(new WindowCreateOptions(new AppId("test.picker"), "Choose file", pickerView, new CoreRect(0, 0, 640, 480)));
+            var pickerResult = manager.ShowDialogAsync<string[]>(explorerWindow, "Choose file", dialog =>
+            {
+                picker.CancelAction = dialog.Cancel;
+                return pickerView;
+            }, new CoreRect(0, 0, 640, 480));
+            var pickerWindow = manager.Windows.Single(w => w.View.Content == pickerView);
             Pump();
             Check(!pickerWindow.View.HasTitleBarContent && picker.Tabs.Count == 0, "File picker acquired application tabs/chrome.");
+            var filter = pickerView.FindControl<TextBox>("PickerFilter")!;
+            var pickerAddress = pickerView.FindControl<TextBox>("PickerAddress")!;
+            var clear = pickerView.FindControl<Button>("ClearPickerFilter")!;
+            void PickerKey(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.Control)
+            {
+                host.KeyPress(key, modifiers, physical, null);
+                host.KeyRelease(key, modifiers, physical, null);
+                Pump();
+            }
+            pickerAddress.Focus();
+            PickerKey(Key.F, PhysicalKey.F);
+            Check(filter.IsFocused && !clear.IsVisible, "Ctrl+F enters an empty picker filter.");
+            filter.Text = "report";
+            Pump();
+            PickerKey(Key.L, PhysicalKey.L);
+            Check(pickerAddress.IsFocused && clear.IsVisible, "Ctrl+L preserves the current filter.");
+            PickerKey(Key.F, PhysicalKey.F);
+            Check(filter.SelectedText == "report", "Ctrl+F selects the current filter for replacement.");
+            PickerKey(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
+            Check(filter.IsFocused && picker.SearchText == "" && !clear.IsVisible && !pickerResult.IsCompleted && manager.Windows.Contains(pickerWindow),
+                "Escape clears the filter without dismissing the picker.");
+            filter.Text = "again";
+            Pump();
+            clear.Focus();
+            PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+            Check(filter.IsFocused && picker.SearchText == "" && !clear.IsVisible, "Clear restores picker filter focus.");
+            PickerKey(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
+            // Modal cleanup is posted by a continuation after the result completes.
+            SpinWait.SpinUntil(() => { Pump(); return !manager.Windows.Contains(pickerWindow); }, 2000);
+            Check(pickerResult.IsCompletedSuccessfully && pickerResult.Result is null && !manager.Windows.Contains(pickerWindow),
+                $"Escape with no filter dismisses the modal picker: {pickerResult.Status}, open={manager.Windows.Contains(pickerWindow)}.");
             Console.WriteLine("PASS: Fused editor/explorer across 2 styles, 2 themes, 3 languages, 3 widths; independent tab history, failed/pending reads, close bindings, dirty guards and picker isolation.");
         }
         finally { host.Close(); settings.Apply(original); Pump(); }

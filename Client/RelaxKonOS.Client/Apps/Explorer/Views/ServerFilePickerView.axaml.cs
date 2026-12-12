@@ -19,6 +19,8 @@ public sealed partial class ServerFilePickerView : UserControl
     public ServerFilePickerView()
     {
         InitializeComponent();
+        ClearPickerFilter.Click += (_, _) => ClearFilter();
+        AddHandler(KeyDownEvent, PickerKeyDown, RoutingStrategies.Tunnel);
         _presentation = new FileBrowserPresentation(FileList, EntriesTable, () => _model is { IsBusy: false },
             entry => entry is FileSystemEntryDto { Type: FileSystemEntryType.Drive } drive
                 ? EntrySizeToStringConverter.FormatDriveCapacity(drive) : null);
@@ -30,6 +32,29 @@ public sealed partial class ServerFilePickerView : UserControl
         {
             if (this.IsAttachedToVisualTree()) AttachModel(DataContext as ExplorerViewModel);
         };
+    }
+
+    private void ClearFilter()
+    {
+        PickerFilter.Clear();
+        PickerFilter.Focus();
+    }
+
+    private void PickerKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.F or Key.L)
+        {
+            var target = e.Key == Key.F ? PickerFilter : PickerAddress;
+            if (!target.Focus(NavigationMethod.Directional)) return;
+            target.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.KeyModifiers == KeyModifiers.None && e.Key == Key.Escape &&
+                 (PickerFilter.IsFocused || ClearPickerFilter.IsFocused) && !string.IsNullOrEmpty(PickerFilter.Text))
+        {
+            ClearFilter();
+            e.Handled = true;
+        }
     }
 
     private void AttachModel(ExplorerViewModel? model)
