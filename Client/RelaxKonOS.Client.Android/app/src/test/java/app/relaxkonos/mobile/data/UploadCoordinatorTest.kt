@@ -521,6 +521,60 @@ class UploadCoordinatorTest {
     }
 
     @Test
+    fun `a chunk returned after relogin cannot continue or commit before the session observer runs`() = runTest {
+        signIn()
+        reopenable = document()
+        val remembered = entry(confirmedOffset = 0L)
+        journal.record(remembered)
+        var chunks = 0
+        var commits = 0
+        gateway.onUploadSession = { _, _, _ -> ApiResult.Success(remoteSession(offset = 0L)) }
+        gateway.onSendUploadChunk = { _, _, _, offset, length, source, _ ->
+            chunks++
+            drain(source, length)
+            if (chunks == 1) signIn()
+            UploadChunkResult.Confirmed(offset + length)
+        }
+        gateway.onCommitUpload = { _, _, _, _ -> commits++; ApiResult.Success(Unit) }
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        uploads.resume(remembered)
+        advanceUntilIdle()
+        assertEquals(1, chunks)
+        assertEquals(0, commits)
+        assertNull(uploads.state.value)
+        assertTrue(gateway.abortedUploadIds.isEmpty())
+        assertEquals(listOf(SESSION), journal.entries(SERVER_KEY).map { it.uploadId })
+    }
+
+    @Test
+    fun `same account relogin hides the active upload and ignores its old cancel action`() = runTest {
+        signIn()
+        reopenable = document()
+        val remembered = entry(confirmedOffset = 0L)
+        journal.record(remembered)
+        val parked = CompletableDeferred<Unit>()
+        gateway.onUploadSession = { _, _, _ -> ApiResult.Success(remoteSession(offset = 0L)) }
+        gateway.onSendUploadChunk = { _, _, _, _, length, source, _ ->
+            drain(source, length)
+            parked.await()
+            UploadChunkResult.Confirmed(0L)
+        }
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        uploads.resume(remembered)
+        advanceUntilIdle()
+        assertTrue(uploads.state.value!!.isRunning)
+        signIn()
+        uploads.cancel()
+        uploads.sessionChanged()
+        assertNull(uploads.state.value)
+        advanceUntilIdle()
+        assertFalse(uploads.isRunning)
+        assertNull(uploads.state.value)
+        assertTrue(gateway.abortedUploadIds.isEmpty())
+        assertEquals(listOf(SESSION), journal.entries(SERVER_KEY).map { it.uploadId })
+    }
+
+    @Test
     fun `service interruption retains the resumable session entry and cache copy`() = runTest {
         signIn()
         val target = document()

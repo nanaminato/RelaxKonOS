@@ -56,6 +56,7 @@ import app.relaxkonos.mobile.core.net.ServerCapabilities
 import app.relaxkonos.mobile.data.FileBrowserPolicy
 import app.relaxkonos.mobile.data.TransferKind
 import app.relaxkonos.mobile.data.UploadFailure
+import app.relaxkonos.mobile.data.UploadResumeEntry
 import app.relaxkonos.mobile.data.UploadStage
 import app.relaxkonos.mobile.data.UploadState
 import app.relaxkonos.mobile.ui.common.ConfirmDangerousDialog
@@ -299,10 +300,34 @@ fun FileTransferCard(viewModel: FilesViewModel, modifier: Modifier = Modifier) {
  */
 @Composable
 fun FileUploadCard(viewModel: FilesViewModel, modifier: Modifier = Modifier) {
+    val owner = appContainer().session.state.collectAsStateValue() as? SessionState.Active ?: return
     val state = viewModel.uploadState.collectAsStateValue() ?: return
-    // A finished upload is reported through the process-wide notice, which outlives this page.
-    if (state.isFinished) return
-    val resumable = viewModel.resumableUploads.collectAsStateValue()
+    FileUploadProgress(
+        owner.sessionInstanceId, state, viewModel.resumableUploads.collectAsStateValue(),
+        collapsed = viewModel.uploadCollapsed,
+        onCollapsedChange = viewModel::setUploadCollapsedState,
+        onResume = { viewModel.resumeUpload(owner, it) },
+        onDiscard = { viewModel.discardUpload(owner, it) },
+        onDismiss = { viewModel.dismissUpload(owner) },
+        onCancel = { viewModel.cancelUpload(owner) },
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun FileUploadProgress(
+    loginId: String,
+    state: UploadState,
+    resumable: List<UploadResumeEntry>,
+    collapsed: Boolean,
+    onCollapsedChange: (Boolean) -> Unit,
+    onResume: (UploadResumeEntry) -> Unit,
+    onDiscard: (UploadResumeEntry) -> Unit,
+    onDismiss: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (state.loginId != loginId || state.isFinished) return
     val stopped = state.failure != null
     // The entry is looked up by session id rather than by file name: two uploads of the same name are
     // two different sessions, and "continue" has to resume the one the failure belongs to.
@@ -314,13 +339,13 @@ fun FileUploadCard(viewModel: FilesViewModel, modifier: Modifier = Modifier) {
             {
                 if (entry != null) {
                     Button(
-                        onClick = { viewModel.resumeUpload(entry) },
+                        onClick = { onResume(entry) },
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(stringResource(R.string.files_upload_resume))
                     }
                     OutlinedButton(
-                        onClick = { viewModel.discardUpload(entry) },
+                        onClick = { onDiscard(entry) },
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(stringResource(R.string.files_upload_discard))
@@ -329,7 +354,7 @@ fun FileUploadCard(viewModel: FilesViewModel, modifier: Modifier = Modifier) {
                     // Nothing is left to continue — a session the server refused outright, or a document
                     // that could not even be staged. Dismissing is the only honest action.
                     OutlinedButton(
-                        onClick = viewModel::dismissUpload,
+                        onClick = onDismiss,
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(stringResource(R.string.common_dismiss))
@@ -337,34 +362,30 @@ fun FileUploadCard(viewModel: FilesViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
-    val content: @Composable () -> Unit = {
-        ProgressSheet(
-            title = stringResource(uploadTitle(state)),
-            detail = state.fileName,
-            progress = when {
-                stopped -> state.progress ?: 0f
-                state.stage == UploadStage.Preparing -> null
-                else -> state.progress ?: 0f
-            },
-            collapsed = viewModel.uploadCollapsed,
-            onCollapsedChange = viewModel::setUploadCollapsedState,
-            onCancel = if (stopped) null else viewModel::cancelUpload,
-            modifier = modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-            footnote = when {
-                stopped -> stringResource(uploadFailureText(state.failure!!))
-                state.resynchronising -> stringResource(R.string.files_upload_reconciling)
-                state.totalBytes != null -> stringResource(
-                    R.string.files_upload_progress,
-                    formatSize(state.displayedBytes) ?: "",
-                    formatSize(state.totalBytes) ?: "",
-                ) + (state.progress?.let { " · ${(it * 100).toInt()}%" } ?: "")
-
-                else -> null
-            },
-            actions = actions,
-        )
-    }
-    content()
+    ProgressSheet(
+        title = stringResource(uploadTitle(state)),
+        detail = state.fileName,
+        progress = when {
+            stopped -> state.progress ?: 0f
+            state.stage == UploadStage.Preparing -> null
+            else -> state.progress ?: 0f
+        },
+        collapsed = collapsed,
+        onCollapsedChange = onCollapsedChange,
+        onCancel = if (stopped) null else onCancel,
+        modifier = modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        footnote = when {
+            stopped -> stringResource(uploadFailureText(state.failure!!))
+            state.resynchronising -> stringResource(R.string.files_upload_reconciling)
+            state.totalBytes != null -> stringResource(
+                R.string.files_upload_progress,
+                formatSize(state.displayedBytes) ?: "",
+                formatSize(state.totalBytes) ?: "",
+            ) + (state.progress?.let { " · ${(it * 100).toInt()}%" } ?: "")
+            else -> null
+        },
+        actions = actions,
+    )
 }
 
 /**
@@ -377,7 +398,8 @@ fun FileUploadCard(viewModel: FilesViewModel, modifier: Modifier = Modifier) {
  */
 @Composable
 fun FileResumableUploadsCard(viewModel: FilesViewModel, modifier: Modifier = Modifier) {
-    val entries = viewModel.resumableUploads.collectAsStateValue()
+    val owner = appContainer().session.state.collectAsStateValue() as? SessionState.Active ?: return
+    val entries = viewModel.resumableUploads.collectAsStateValue().filter(viewModel::ownsUpload)
     val active = viewModel.uploadState.collectAsStateValue()?.uploadId
     val pending = entries.filterNot { it.uploadId == active }
     if (pending.isEmpty()) return
@@ -397,10 +419,10 @@ fun FileResumableUploadsCard(viewModel: FilesViewModel, modifier: Modifier = Mod
                 leading = { IconBadge(DesktopIcons.fileFor(entry.fileName, false)) },
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        OutlinedButton(onClick = { viewModel.discardUpload(entry) }) {
+                        OutlinedButton(onClick = { viewModel.discardUpload(owner, entry) }) {
                             Text(stringResource(R.string.files_upload_discard))
                         }
-                        Button(onClick = { viewModel.resumeUpload(entry) }) {
+                        Button(onClick = { viewModel.resumeUpload(owner, entry) }) {
                             Text(stringResource(R.string.files_upload_resume))
                         }
                     }

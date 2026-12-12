@@ -839,8 +839,8 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
             UiMessage(R.string.files_mutation_unknown) else result.failureMessage()
 
     /** Continues an unfinished upload the coordinator remembers. */
-    fun resumeUpload(entry: UploadResumeEntry) {
-        if (isUploadBusy()) return
+    fun resumeUpload(owner: SessionState.Active, entry: UploadResumeEntry) {
+        if (container.activeSession !== owner || !ownsUpload(entry) || isUploadBusy()) return
         uploadCollapsed = false
         container.uploads.resume(entry)
         try { UploadForegroundService.start(getApplication()) }
@@ -852,13 +852,21 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Abandons an unfinished upload: session, resume entry and cache copy all go. */
-    fun discardUpload(entry: UploadResumeEntry) = container.uploads.discard(entry)
+    fun discardUpload(owner: SessionState.Active, entry: UploadResumeEntry) {
+        if (container.activeSession === owner) container.uploads.discard(entry)
+    }
+
+    fun ownsUpload(entry: UploadResumeEntry) = container.uploads.owns(entry)
 
     /** Stops the resumable upload in flight and abandons it. */
-    fun cancelUpload() = container.uploads.cancel()
+    fun cancelUpload(owner: SessionState.Active) {
+        if (container.activeSession === owner) container.uploads.cancel()
+    }
 
     /** Clears a stopped upload card that has no session left to continue. */
-    fun dismissUpload() = container.uploads.dismiss()
+    fun dismissUpload(owner: SessionState.Active) {
+        if (container.activeSession === owner) container.uploads.dismiss()
+    }
 
     fun cancelActiveTransfer() {
         container.fileTransfers.cancel()

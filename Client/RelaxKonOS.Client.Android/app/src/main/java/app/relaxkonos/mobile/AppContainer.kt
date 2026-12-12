@@ -578,6 +578,7 @@ class AppContainer(context: Context) {
     init {
         appScope.launch {
             session.state.collect { state ->
+                uploads.sessionChanged()
                 if (state is SessionState.Active) uploads.forgetOtherServers() else uploads.restore()
             }
         }
