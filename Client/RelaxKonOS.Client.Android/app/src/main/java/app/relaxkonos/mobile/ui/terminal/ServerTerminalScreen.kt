@@ -117,7 +117,7 @@ fun ServerTerminalScreen(owner: SessionState.Active, modifier: Modifier = Modifi
         onStopOrDispose { model.detach() }
     }
         ServerTerminalContent(owner, state, { model.connect(owner) }, model::attach, { model.send(inputSessionId, inputGeneration, it) },
-            model::resize, model::close, model::closeSessions, modifier,
+            model::resize, { model.close(it, inputGeneration) }, { model.closeSessions(it, inputGeneration) }, modifier,
             presentation = model.presentation, onClearOutput = model::clearOutput,
             onReadSettings = { model.readSettings(owner) }, onSaveSettings = { model.saveSettings(owner, it) },
             terminalType = appContainer().appearance.terminalType,
@@ -190,7 +190,7 @@ internal fun ServerTerminalContent(
     } }
     fun fontChange(delta: Int) { presentation.localFontSize = (fontSize + delta).coerceIn(8.0, 40.0) }
     var menuOpen by remember(owner) { mutableStateOf(false) }
-    var closeReview by remember(owner) { mutableStateOf<Pair<List<String>, String>?>(null) }
+    var closeReview by remember(owner, state.connected, state.connectionGeneration) { mutableStateOf<Pair<List<String>, String>?>(null) }
     val scroll = rememberScrollState()
     val outputHorizontal = rememberScrollState()
     val uiScope = rememberCoroutineScope()
@@ -306,19 +306,21 @@ internal fun ServerTerminalContent(
                     enabled = state.connected && !state.busy)
                 state.sessions.forEach { session ->
                     val stamp = terminalSessionLabel(session.createdAt, sessionNames[session.sessionId].orEmpty(), System.currentTimeMillis())
-                    DropdownMenuItem(text = { Text(stamp) }, onClick = {
+                    DropdownMenuItem(text = { Text(stamp) }, enabled = state.connected && !state.busy, onClick = {
                         menuOpen = false
                         if (session.sessionId != state.sessionId) onAttach(session.sessionId)
                     })
                 }
-                if (state.sessions.size > 1) {
+                if (state.sessions.size > 1 && state.sessions.any { it.sessionId == state.sessionId }) {
                     val targets = state.sessions.filter { it.sessionId != state.sessionId }
-                    DropdownMenuItem(text = { Text(stringResource(R.string.terminal_close_others)) }, onClick = {
-                        menuOpen = false
-                        closeReview = targets.map { it.sessionId } to targets.joinToString("\n") {
-                            terminalSessionLabel(it.createdAt, sessionNames[it.sessionId].orEmpty(), System.currentTimeMillis())
-                        }
-                    })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.terminal_close_others)) },
+                        enabled = state.connected && !state.busy,
+                        onClick = {
+                            menuOpen = false
+                            closeReview = targets.map { it.sessionId } to targets.joinToString("\n") {
+                                terminalSessionLabel(it.createdAt, sessionNames[it.sessionId].orEmpty(), System.currentTimeMillis())
+                            }
+                        })
                 }
                 if (mode == TerminalChrome.Compact) DropdownMenuItem(
                     text = { Text(expandChromeLabel) },

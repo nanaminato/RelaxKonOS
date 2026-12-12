@@ -38,8 +38,8 @@ class ServerTerminalViewModel(application: Application) : AndroidViewModel(appli
     fun attach(id: String?) = controller.attach(id)
     fun send(sessionId: String?, generation: Int, text: String) = controller.send(sessionId, generation, text)
     fun resize(columns: Int, rows: Int) = controller.resize(columns, rows)
-    fun close(sessionId: String) = controller.close(sessionId)
-    fun closeSessions(ids: List<String>) = controller.closeSessions(ids)
+    fun close(sessionId: String, generation: Int) = controller.close(sessionId, generation)
+    fun closeSessions(ids: List<String>, generation: Int) = controller.closeSessions(ids, generation)
     fun clearOutput() = controller.clearOutput()
     fun detach() = controller.detach()
     override fun onCleared() { detach(); super.onCleared() }

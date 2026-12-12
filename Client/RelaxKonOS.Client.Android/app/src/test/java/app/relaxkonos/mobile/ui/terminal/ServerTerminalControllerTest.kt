@@ -362,7 +362,7 @@ class ServerTerminalControllerTest {
     @Test fun `closing current session selects remaining first session`() = runTest {
         val h = harness()
         h.controller.connect(h.owner); runCurrent()
-        h.controller.close("first"); runCurrent()
+        h.controller.close("first", h.controller.state.value.connectionGeneration); runCurrent()
         assertEquals("second", h.controller.state.value.sessionId)
         assertEquals(listOf("first", "second"), h.connections.single().attached)
     }
@@ -454,10 +454,25 @@ class ServerTerminalControllerTest {
         h.controller.detach(); runCurrent()
     }
 
+    @Test fun `stale close decisions cannot remove sessions after reconnect`() = runTest {
+        val h = harness()
+        h.controller.connect(h.owner); runCurrent()
+        val generation = h.controller.state.value.connectionGeneration
+        h.connections.single().closed(); runCurrent()
+        assertTrue(h.controller.state.value.connected)
+        assertNotEquals(generation, h.controller.state.value.connectionGeneration)
+        h.controller.close("first", generation)
+        assertFalse(h.controller.state.value.busy)
+        runCurrent()
+        h.controller.closeSessions(listOf("first", "second"), generation); runCurrent()
+        assertEquals(listOf("first", "second"), h.connections.last().listed.map { it.sessionId })
+        h.controller.detach(); runCurrent()
+    }
+
     @Test fun `bulk close only targets confirmed ids despite newly discovered sessions`() = runTest {
         val h = harness(); h.controller.connect(h.owner); runCurrent()
         val connection = h.connections.single(); connection.listed += summary("unconfirmed")
-        h.controller.closeSessions(listOf("second")); runCurrent()
+        h.controller.closeSessions(listOf("second"), h.controller.state.value.connectionGeneration); runCurrent()
         assertEquals(listOf("first", "unconfirmed"), connection.listed.map { it.sessionId })
         assertEquals("first", h.controller.state.value.sessionId); h.controller.detach(); runCurrent()
     }

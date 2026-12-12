@@ -71,6 +71,28 @@ class TerminalSessionFlowTest {
         rule.onNodeWithText("unsent command").assertDoesNotExist()
     }
 
+    @Test fun disconnectAndFastReconnectRevokeCloseReviewAndMissingSelectionPreventsCloseAll() {
+        val state = mutableStateOf(initial)
+        rule.setContent {
+            MaterialTheme { Box(Modifier.size(960.dp, 600.dp)) {
+                ServerTerminalContent(owner, state.value, {}, {}, { true }, { _, _ -> },
+                    { error("Stale close") }, { error("Stale close") }, imeInsets = WindowInsets(0))
+            } }
+        }
+        val others = rule.onNodeWithText(label(R.string.terminal_close_others))
+        val confirm = rule.onNode(hasText(label(R.string.terminal_close)) and hasClickAction())
+        fun menu() = rule.onNodeWithContentDescription(label(R.string.terminal_session_actions)).performClick()
+        menu(); others.performClick(); confirm.assertIsEnabled()
+        rule.runOnIdle { state.value = initial.copy(connectionGeneration = 1) }
+        confirm.assertDoesNotExist()
+        menu(); others.performClick(); confirm.assertIsEnabled()
+        rule.runOnIdle { state.value = state.value.copy(connected = false) }
+        confirm.assertDoesNotExist()
+        menu(); others.assertIsNotEnabled()
+        rule.runOnIdle { state.value = initial.copy(sessionId = null) }
+        others.assertDoesNotExist()
+    }
+
     @Test fun closeOthersKeepsReviewedTargetsAcrossSelectionChangeAndBackCancels() {
         val state = mutableStateOf(initial)
         val closed = mutableListOf<String>()

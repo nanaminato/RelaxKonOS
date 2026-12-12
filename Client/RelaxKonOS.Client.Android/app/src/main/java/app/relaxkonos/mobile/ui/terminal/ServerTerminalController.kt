@@ -188,9 +188,9 @@ internal class ServerTerminalController(
         mutable.update { it.copy(sessionId = result.sessionId) }
     }
 
-    private fun operate(action: suspend (TerminalConnection, Int) -> Unit) {
+    private fun operate(expectedGeneration: Int, action: suspend (TerminalConnection, Int) -> Unit) {
         val connection = transport ?: return
-        if (!mutable.value.connected || mutable.value.busy) return
+        if (generation != expectedGeneration || !mutable.value.connected || mutable.value.busy) return
         val current = generation
         mutable.update { it.copy(busy = true, error = false) }
         operationJob = scope.launch {
@@ -204,7 +204,7 @@ internal class ServerTerminalController(
         }
     }
 
-    fun attach(id: String?) = operate { connection, current ->
+    fun attach(id: String?) = operate(generation) { connection, current ->
         val sessions = connection.sessions().filterNot { it.hasExited }
         if (current != generation) return@operate
         if (id != null && sessions.none { it.sessionId == id }) {
@@ -282,7 +282,8 @@ internal class ServerTerminalController(
         }
     }
 
-    fun close(sessionId: String) = operate { connection, current ->
+    fun close(sessionId: String, expectedGeneration: Int) = operate(expectedGeneration) { connection, current ->
+        if (mutable.value.sessions.none { it.sessionId == sessionId }) return@operate
         connection.closeSession(sessionId)
         val sessions = connection.sessions().filterNot { it.hasExited }
         if (current != generation) return@operate
@@ -294,7 +295,7 @@ internal class ServerTerminalController(
         }
     }
 
-    fun closeSessions(ids: List<String>) = operate { connection, current ->
+    fun closeSessions(ids: List<String>, expectedGeneration: Int) = operate(expectedGeneration) { connection, current ->
         val targets = ids.distinct().filter { id -> mutable.value.sessions.any { it.sessionId == id } }
         var failure = false
         targets.forEach { id ->
