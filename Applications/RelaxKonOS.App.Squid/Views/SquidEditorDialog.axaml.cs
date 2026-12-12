@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using Avalonia.Interactivity;
 using RelaxKonOS.WindowManager;
 
@@ -17,6 +19,16 @@ public partial class SquidEditorDialog : UserControl
         if (DataContext is SquidViewModel model) model.PropertyChanged += OnEditorChanged;
         DraftHint.IsVisible = editor.Name != "AccountEditor";
         EditorHost.Content = editor;
+        if (editor.Name == "AccountEditor") Loaded += FocusAccountField;
+    }
+
+    private void FocusAccountField(object? sender, RoutedEventArgs args)
+    {
+        Loaded -= FocusAccountField;
+        if (_dialog?.Window?.View.IsFocused != true) return;
+        EditorHost.GetVisualDescendants().OfType<TextBox>()
+            .FirstOrDefault(field => field.IsEffectivelyVisible && field.IsEffectivelyEnabled)
+            ?.Focus(NavigationMethod.Tab);
     }
 
     private void Close_Click(object? sender, RoutedEventArgs e) => _dialog?.Cancel();

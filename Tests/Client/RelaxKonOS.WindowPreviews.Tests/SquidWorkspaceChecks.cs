@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.App.Squid.Views;
 using RelaxKonOS.App.Squid;
 using RelaxKonOS.Client.Services;
@@ -62,6 +63,97 @@ internal static class SquidWorkspaceChecks
             catch (T) { return; }
             throw new InvalidOperationException($"Expected {typeof(T).Name}.");
         }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint SendMessageW(nint hwnd, uint message, nuint key, nint flags);
+
+    internal static async Task VerifyNativeAsync()
+    {
+        using var appearance = new RelaxKonOS.Client.Services.Theming.AppearanceService(Avalonia.Application.Current!,
+            new RelaxKonOS.Client.Services.Theming.SystemStyleRegistry());
+        var settings = new ShellSettings(appearance);
+        var language = new LocalizationService(settings, new RelaxKonOS.Client.Services.ServerCenter.SshDesktopSession(null!, settings));
+        using var services = new ServiceCollection().AddSingleton(language).BuildServiceProvider();
+        typeof(RelaxKonOS.Client.App).GetProperty("Services")!.SetValue(null, services);
+        var fake = new SquidClientStub();
+        fake.Accounts.Add(new(new string('W', 64), true));
+        using var vm = new SquidViewModel(fake, (key, fallback) => SquidLocalization.Resolve(language, key, fallback))
+            { CanRead = true, CanManage = true };
+        await vm.RefreshCommand.ExecuteAsync(null);
+        var view = new SquidWorkspace(vm);
+        var canvas = new Canvas { Width = 960, Height = 720 };
+        var host = new Window { Content = canvas, Width = 960, Height = 720, Title = "Squid keyboard acceptance" };
+        host.Show();
+        try
+        {
+            var hwnd = host.TryGetPlatformHandle()!.Handle;
+            static async Task WaitForAsync(Func<bool> ready)
+            {
+                var deadline = Environment.TickCount64 + 3000;
+                while (!ready() && Environment.TickCount64 < deadline) await Task.Delay(20);
+            }
+            void Press(nuint key)
+            {
+                SendMessageW(hwnd, 0x100, key, 1);
+                SendMessageW(hwnd, 0x101, key, unchecked((int)0xc0000001));
+            }
+            var manager = new RelaxKonOS.WindowManager.WindowManager();
+            manager.Attach(canvas);
+            var owner = manager.Create(new RelaxKonOS.WindowManager.WindowCreateOptions(new("test.squid"), "Squid", view,
+                new RelaxKonOS.Core.Primitives.Rect(0, 0, 960, 720)));
+            view.ShowEditorAsync = async (title, editor) =>
+            {
+                SquidEditorDialog? panel = null;
+                try
+                {
+                    await manager.ShowDialogAsync<bool>(owner, title, modal => panel = new SquidEditorDialog(editor, modal),
+                        new RelaxKonOS.Core.Primitives.Rect(240, 120, 440, 400));
+                }
+                finally { panel?.DetachEditor(); }
+            };
+            view.FindControl<Button>("PageButton5")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            foreach (var (culture, dark) in new[] { ("zh-CN", false), ("en-US", true), ("ja-JP", false) })
+            {
+                settings.Language = culture;
+                settings.Appearance = settings.Appearance with { Mode = dark ? RelaxKonOS.Protocol.Desktop.ThemeKind.Dark : RelaxKonOS.Protocol.Desktop.ThemeKind.Light };
+                vm.RefreshLanguage();
+                foreach (var create in new[] { true, false })
+                {
+                    if (!create) vm.SelectedAccount = vm.Accounts.Single();
+                    await Task.Delay(100);
+                    var trigger = view.GetLogicalDescendants().OfType<Button>().Single(button =>
+                        Equals(button.Tag, create ? "AccountEditor:new" : "AccountEditor"));
+                    Check(trigger.Focus(), "The account trigger must receive focus.");
+                    Press(13);
+                    var field = view.FindControl<TextBox>(create ? "AccountNameBox" : "AccountPasswordBox")!;
+                    await WaitForAsync(() => field.IsFocused);
+                    Check(field.IsFocused, $"Expected {field.Name}, found {host.FocusManager?.GetFocusedElement()}.");
+                    if (create)
+                    {
+                        Press(9);
+                        await WaitForAsync(() => view.FindControl<TextBox>("AccountPasswordBox")!.IsFocused);
+                        Check(view.FindControl<TextBox>("AccountPasswordBox")!.IsFocused, "Tab reaches password.");
+                    }
+                    var modalView = manager.Windows.Single(w => w != owner).View;
+                    host.UpdateLayout();
+                    var output = Path.Combine(AppContext.BaseDirectory, "preview-qa");
+                    Directory.CreateDirectory(output);
+                    using (var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(
+                        new Avalonia.PixelSize((int)modalView.Bounds.Width, (int)modalView.Bounds.Height)))
+                    {
+                        frame.Render(modalView);
+                        frame.Save(Path.Combine(output, $"squid-account-native-{(create ? "create" : "edit")}-{culture}.png"),
+                            Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+                    }
+                    Press(27);
+                    await WaitForAsync(() => trigger.IsFocused && manager.Windows.Count == 1);
+                    Check(trigger.IsFocused && manager.Windows.Count == 1, "Escape closes the editor and restores the opener.");
+                    Console.WriteLine($"PASS native Squid {culture} create={create} scale={host.RenderScaling}");
+                }
+            }
+        }
+        finally { host.Close(); }
     }
 
     public static void Run(ShellSettings settings, LocalizationService language)

@@ -731,9 +731,11 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 ### Squid
 
+Windows 原生窗口使用 `dotnet run --project Tests/Client/RelaxKonOS.WindowPreviews.Tests -c Release -- --native-squid`，模拟网关，宿主 960×720、弹窗 440×400、系统倍率 1、默认应用缩放。中文浅色、英文深色、日文浅色分别从创建和编辑按钮发送 Enter，新建聚焦用户名，Tab 到密码，编辑直接聚焦密码，Esc 关闭并返回原按钮。窗口内容渲染图见测试输出 `preview-qa/squid-account-native-{create,edit}-{zh-CN,en-US,ja-JP}.png`。未覆盖跨屏缩放或真实账号写入。
+
 账号弹窗在 Windows Release `--squid-only` 下使用 Avalonia headless 和窗口管理器渲染。默认缩放，中文浅色、英文深色各 360×400，日文浅色 440×400。检查 64 位账号换行、重名提示、密码遮罩及操作区。新弹窗不显示工作区上次操作结果，本次操作反馈在弹窗内更新，关闭后解除监听。截图位于测试输出目录 `preview-qa/squid-account-{create,edit}-{zh-CN,en-US,ja-JP}.png`。
 
-Windows Release `--squid-only` 使用模拟网关验证运行中的 Squid 停止、重启和账号删除。停止或重启需一次确认，取消、缺少确认窗口或确认期间管理权限失效时不提交。确认后按请求动作提交一次并读取宿主状态。账号创建与编辑分别从工作区按钮打开，检查字段可见性、重名、输入清理和密码模式草稿保护。另通过 `--official-roapp-only` 验证应用包生命周期。未在真实服务器中断代理，未验收原生弹窗的主题与缩放。
+Windows Release `--squid-only` 使用模拟网关验证运行中的 Squid 停止、重启和账号删除。停止或重启需一次确认，取消、缺少确认窗口或确认期间管理权限失效时不提交。确认后按请求动作提交一次并读取宿主状态。账号创建与编辑分别从工作区按钮打开，检查字段可见性、重名、输入清理和密码模式草稿保护。另通过 `--official-roapp-only` 验证应用包生命周期。未在真实服务器中断代理。
 
 ### TaskManager
 

@@ -30,7 +30,10 @@ using RelaxKonOS.WindowManager;
 
 internal static class NativeShellScaleChecks
 {
-    public static void Run(bool closeChecks, bool dark)
+    public static void Run(bool closeChecks, bool dark) =>
+        RunNative(() => VerifyAsync(closeChecks, dark ? ThemeKind.Dark : ThemeKind.Light));
+
+    internal static void RunNative(Func<Task> verify)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var result = new TaskCompletionSource();
@@ -42,7 +45,7 @@ internal static class NativeShellScaleChecks
                 using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(45));
                 Dispatcher.UIThread.Post(async () =>
                 {
-                    try { await VerifyAsync(closeChecks, dark ? ThemeKind.Dark : ThemeKind.Light); result.TrySetResult(); }
+                    try { await verify(); result.TrySetResult(); }
                     catch (Exception error) { result.TrySetException(error); }
                     finally { stop.Cancel(); }
                 });
