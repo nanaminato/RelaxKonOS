@@ -34,6 +34,7 @@ internal sealed partial class TimeLanguageEditor : ObservableObject, ISettingsTi
     private void OnSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (!string.IsNullOrEmpty(e.PropertyName)) OnPropertyChanged(e.PropertyName);
+        if (e.PropertyName is nameof(TimeFormat) or nameof(DateFormat)) ResetTimeFormatsCommand.NotifyCanExecuteChanged();
         if (e.PropertyName is nameof(TimeFormat) or nameof(Language)) OnPropertyChanged(nameof(TimeSample));
         if (e.PropertyName is nameof(DateFormat) or nameof(Language)) OnPropertyChanged(nameof(DateSample));
         if (e.PropertyName == nameof(Language)) OnPropertyChanged(nameof(SelectedLanguage));
@@ -84,13 +85,23 @@ internal sealed partial class TimeLanguageEditor : ObservableObject, ISettingsTi
     public string TimeFormat
     {
         get => _source.TimeFormat;
-        set { _source.TimeFormat = value; _save(); }
+        set
+        {
+            if (value == _source.TimeFormat || !TimeFormats.Contains(value)) return;
+            _source.TimeFormat = value;
+            _save();
+        }
     }
 
     public string DateFormat
     {
         get => _source.DateFormat;
-        set { _source.DateFormat = value; _save(); }
+        set
+        {
+            if (value == _source.DateFormat || !DateFormats.Contains(value)) return;
+            _source.DateFormat = value;
+            _save();
+        }
     }
 
     public string Language
@@ -124,7 +135,12 @@ internal sealed partial class TimeLanguageEditor : ObservableObject, ISettingsTi
     public string Region
     {
         get => _source.Region;
-        set { _source.Region = value; _save(); }
+        set
+        {
+            if (value == _source.Region || !Regions.Contains(value)) return;
+            _source.Region = value;
+            _save();
+        }
     }
 
     public IHostTimeEditor HostTime { get; }
@@ -156,9 +172,13 @@ internal sealed partial class TimeLanguageEditor : ObservableObject, ISettingsTi
         .. _source.AvailableLanguages,
     ];
 
-    [RelayCommand]
+    private bool CanResetTimeFormats => TimeFormat != WorkspacePreferencesDto.Default.TimeFormat
+        || DateFormat != WorkspacePreferencesDto.Default.DateFormat;
+
+    [RelayCommand(CanExecute = nameof(CanResetTimeFormats))]
     private void ResetTimeFormats()
     {
+        if (!CanResetTimeFormats) return;
         _source.TimeFormat = WorkspacePreferencesDto.Default.TimeFormat;
         _source.DateFormat = WorkspacePreferencesDto.Default.DateFormat;
         _save();

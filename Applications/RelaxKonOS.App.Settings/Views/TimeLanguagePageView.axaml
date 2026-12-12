@@ -14,20 +14,42 @@
                 <StackPanel Spacing="6">
                     <TextBlock Text="{loc:Loc settings.time.format}" Opacity="0.7" VerticalAlignment="Center" />
                     <ComboBox loc:SettingsSearchTarget.Id="workspace.timeFormat" AutomationProperties.Name="{loc:Loc settings.time.format}" ItemsSource="{Binding TimeFormats}"
-                              SelectedItem="{Binding TimeFormat, Mode=TwoWay}" MinWidth="160" />
-                    <TextBlock Text="{Binding TimeSample}" VerticalAlignment="Center"
+                              SelectedItem="{Binding TimeFormat, Mode=TwoWay}" HorizontalAlignment="Stretch" />
+                    <TextBlock Text="{Binding TimeSample}" TextWrapping="Wrap" VerticalAlignment="Center"
                                Margin="0" Opacity="0.8" />
                 </StackPanel>
                 <StackPanel Spacing="6">
                     <TextBlock Text="{loc:Loc settings.date.format}" Opacity="0.7" VerticalAlignment="Center" />
                     <ComboBox loc:SettingsSearchTarget.Id="workspace.dateFormat" AutomationProperties.Name="{loc:Loc settings.date.format}" ItemsSource="{Binding DateFormats}"
-                              SelectedItem="{Binding DateFormat, Mode=TwoWay}" MinWidth="160" />
-                    <TextBlock Text="{Binding DateSample}" VerticalAlignment="Center"
+                              SelectedItem="{Binding DateFormat, Mode=TwoWay}" HorizontalAlignment="Stretch" />
+                    <TextBlock Text="{Binding DateSample}" TextWrapping="Wrap" VerticalAlignment="Center"
                                Margin="0" Opacity="0.8" />
                 </StackPanel>
             </StackPanel>
         </Border>
         <Button Content="{loc:Loc settings.reset.time}" Command="{Binding ResetTimeFormatsCommand}" />
+
+        <Border Classes="card">
+            <StackPanel Spacing="10">
+                <TextBlock Text="{loc:Loc settings.language_region.section}" Classes="title" />
+                <TextBlock Text="{loc:Loc settings.scope.workspace}" Classes="subtle" TextWrapping="Wrap" />
+                <StackPanel Spacing="6">
+                    <TextBlock Text="{loc:Loc settings.display_language}" Opacity="0.7" VerticalAlignment="Center" />
+                    <ComboBox loc:SettingsSearchTarget.Id="workspace.language" AutomationProperties.Name="{loc:Loc settings.display_language}" ItemsSource="{Binding LanguageOptions}"
+                              SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="sdk:SystemLanguageOption"><TextBlock Text="{Binding DisplayName}" /></DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </StackPanel>
+                <StackPanel Spacing="6">
+                    <TextBlock Text="{loc:Loc settings.region_format}" Opacity="0.7" VerticalAlignment="Center" />
+                    <ComboBox loc:SettingsSearchTarget.Id="workspace.region" AutomationProperties.Name="{loc:Loc settings.region_format}" ItemsSource="{Binding Regions}"
+                              SelectedItem="{Binding Region, Mode=TwoWay}" HorizontalAlignment="Stretch" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
         <Border Classes="card">
             <StackPanel Spacing="10">
@@ -44,7 +66,7 @@
                                  PlaceholderText="{loc:Loc settings.host_time.search}"
                                  IsEnabled="{Binding HostTime.CanEdit}" HorizontalAlignment="Stretch"
                                  AutomationProperties.Name="{loc:Loc settings.time_zone}" />
-                <TextBlock Text="{loc:Loc settings.host_time.search_hint}" Opacity="0.65" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock IsVisible="{Binding HostTime.CanEdit}" Text="{loc:Loc settings.host_time.search_hint}" Opacity="0.65" FontSize="12" TextWrapping="Wrap" />
                 <TextBlock IsVisible="{Binding HostTime.HasDraft}" Text="{loc:Loc settings.host.draft_hint}"
                            Opacity="0.7" TextWrapping="Wrap" />
                 <WrapPanel Orientation="Horizontal">
@@ -55,30 +77,6 @@
                 </WrapPanel>
                 <TextBlock IsVisible="{Binding !HostTime.IsCompleted}" Text="{Binding HostTime.StatusText}" TextWrapping="Wrap" />
                 <TextBlock IsVisible="{Binding HostTime.HasProblem}" Text="{Binding HostTime.ProblemCode}" TextWrapping="Wrap" />
-            </StackPanel>
-        </Border>
-
-        <Border Classes="card">
-            <StackPanel Spacing="10">
-                <TextBlock Text="{loc:Loc settings.language_region.section}" Classes="title" />
-                <TextBlock Text="{loc:Loc settings.scope.workspace}" Classes="subtle" TextWrapping="Wrap" />
-                <StackPanel Spacing="6">
-                    <TextBlock Text="{loc:Loc settings.display_language}" Opacity="0.7" VerticalAlignment="Center" />
-                    <ComboBox loc:SettingsSearchTarget.Id="workspace.language" AutomationProperties.Name="{loc:Loc settings.display_language}" ItemsSource="{Binding LanguageOptions}"
-                              SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
-                              MinWidth="160">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="sdk:SystemLanguageOption"><TextBlock Text="{Binding DisplayName}" /></DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                </StackPanel>
-                <StackPanel Spacing="6">
-                    <TextBlock Text="{loc:Loc settings.region_format}" Opacity="0.7" VerticalAlignment="Center" />
-                    <ComboBox loc:SettingsSearchTarget.Id="workspace.region" AutomationProperties.Name="{loc:Loc settings.region_format}" ItemsSource="{Binding Regions}"
-                              SelectedItem="{Binding Region, Mode=TwoWay}" MinWidth="160" />
-                </StackPanel>
-                <TextBlock Opacity="0.55" FontSize="12" TextWrapping="Wrap"
-                           Text="{loc:Loc settings.language_region.description}" />
             </StackPanel>
         </Border>
     </StackPanel>

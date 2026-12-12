@@ -91,7 +91,7 @@ public sealed partial class HostTimeEditorViewModel : ObservableObject, IDisposa
     partial void OnCurrentZoneChanged(string value) => OnPropertyChanged(nameof(CurrentZoneLabel));
     partial void OnProblemCodeChanged(string value) => OnPropertyChanged(nameof(HasProblem));
     public string StatusText => _localization.Get(_statusKey, _statusKey);
-    public bool CanReload => !IsBusy && !_submitted;
+    public bool CanReload => !IsBusy && !_submitted && !HasDraft;
     public bool CanApply => !IsBusy && !_submitted && _snapshot is not null
         && SelectedZone is not null && AvailableZones.Contains(SelectedZone, StringComparer.Ordinal) && SelectedZone != CurrentZone;
     public bool CanQuery => !IsBusy && _plan is not null;
@@ -106,11 +106,12 @@ public sealed partial class HostTimeEditorViewModel : ObservableObject, IDisposa
     }
 
     [RelayCommand(CanExecute = nameof(CanReload))]
-    private Task ReloadAsync() => RunAsync(async ct =>
+    private Task ReloadAsync() => !CanReload ? Task.CompletedTask : RunAsync(async ct =>
     {
         var connection = _service.CaptureConnection();
         _connection = connection;
-        TargetText = connection.ServiceId + " · " + _session.CurrentUser?.Username;
+        var user = _session.CurrentUser?.Username;
+        TargetText = string.IsNullOrWhiteSpace(user) ? connection.ServiceId : $"{connection.ServiceId} · {user}";
         var snapshot = await _service.ReadAsync(connection, ct);
         if (_disposed) return;
         _connection = connection;

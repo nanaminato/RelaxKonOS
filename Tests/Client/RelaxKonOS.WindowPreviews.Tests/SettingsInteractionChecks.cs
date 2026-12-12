@@ -809,6 +809,23 @@ internal static class SettingsInteractionChecks
         foreach (var id in new[] { "workspace.timeFormat", "workspace.dateFormat", "workspace.language", "workspace.region", "host.time.zone" })
             Check(SettingsSearchTarget.Find(view, id) is not null, $"No real control target for {id}.");
         Check(SettingsSearchTarget.Find(view, "remote.arbitrary-control") is null, "Remote metadata selected an unregistered control.");
+        var timePicker = (ComboBox)SettingsSearchTarget.Find(view, "workspace.timeFormat")!;
+        var datePicker = (ComboBox)SettingsSearchTarget.Find(view, "workspace.dateFormat")!;
+        var resetFormats = model.Editor.ResetTimeFormatsCommand;
+        var savedTime = timePicker.SelectedItem;
+        var savedDate = datePicker.SelectedItem;
+        resetFormats.Execute(null);
+        var defaultTime = timePicker.SelectedItem;
+        var defaultDate = datePicker.SelectedItem;
+        Check(!resetFormats.CanExecute(null), "Default formats offered a redundant reset.");
+        timePicker.SelectedItem = timePicker.Items.First(item => !Equals(item, defaultTime));
+        datePicker.SelectedItem = datePicker.Items.First(item => !Equals(item, defaultDate));
+        Check(resetFormats.CanExecute(null), "New formats did not enable reset.");
+        resetFormats.Execute(null);
+        Check(Equals(timePicker.SelectedItem, defaultTime) && Equals(datePicker.SelectedItem, defaultDate)
+            && !resetFormats.CanExecute(null), "Format reset did not restore both controls.");
+        timePicker.SelectedItem = savedTime;
+        datePicker.SelectedItem = savedDate;
         var region = SettingsSearchTarget.Find(view, "workspace.region")!;
         var highlight = SettingsSearchTarget.HighlightAndFocus(region);
         Dispatcher.UIThread.RunJobs();
@@ -898,6 +915,12 @@ internal static class SettingsInteractionChecks
         using var model = new TimeLanguagePageViewModel(settings, localization, new SettingsPackagePresentation(), null, hostTime);
         hostTime.RequestAuthorizationAsync = _ => Task.FromResult(true);
         hostTime.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        hostTime.SelectedZone = "UTC";
+        Check(!hostTime.ReloadCommand.CanExecute(null), "Refresh could discard the zone draft.");
+        hostTime.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(hostTime.SelectedZone == "UTC", "Programmatic refresh discarded the selected zone.");
+        hostTime.ResetDraftCommand.Execute(null);
+        Check(!hostTime.HasDraft && hostTime.CanReload, "Discard did not restore zone refresh.");
         hostTime.SelectedZone = "UTC";
         var applying = hostTime.ApplyCommand.ExecuteAsync(null);
         stub.Pending.SetResult(stub.Result(SettingsOperationState.Applied, "r2"));
