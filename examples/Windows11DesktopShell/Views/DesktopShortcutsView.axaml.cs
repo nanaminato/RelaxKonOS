@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using RelaxKonOS.Example.Windows11DesktopShell.ViewModels;
 using RelaxKonOS.Shell;
 
@@ -9,7 +10,12 @@ namespace RelaxKonOS.Example.Windows11DesktopShell.Views;
 
 public partial class DesktopShortcutsView : UserControl
 {
-    public DesktopShortcutsView() => InitializeComponent();
+    public DesktopShortcutsView()
+    {
+        InitializeComponent();
+        // Button consumes Enter before a bubbling handler can open the desktop item.
+        AddHandler(KeyDownEvent, DesktopShortcut_OnKeyDown, RoutingStrategies.Tunnel);
+    }
 
     private void DesktopShortcut_OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -48,10 +54,43 @@ public partial class DesktopShortcutsView : UserControl
 
     private async void DesktopShortcut_OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || sender is not Control { DataContext: ShellDesktopEntry entry }
-            || DataContext is not Windows11ShellViewModel vm) return;
+        if (e.Source is not Button { DataContext: ShellDesktopEntry entry } source ||
+            DataContext is not Windows11ShellViewModel vm || e.KeyModifiers != KeyModifiers.None) return;
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            await vm.OpenDesktopEntryAsync(entry);
+            return;
+        }
+        if (e.Key == Key.Space)
+        {
+            e.Handled = true;
+            vm.SelectDesktopEntry(entry);
+            return;
+        }
+        if (e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return;
         e.Handled = true;
-        await vm.OpenDesktopEntryAsync(entry);
+        // Use arranged positions so column breaks follow the available desktop height.
+        if (source.TranslatePoint(default, this) is not { } origin) return;
+        var vertical = e.Key is Key.Up or Key.Down;
+        var sign = e.Key is Key.Up or Key.Left ? -1 : 1;
+        var nearest = double.PositiveInfinity;
+        Button? target = null;
+        foreach (var icon in this.GetVisualDescendants().OfType<Button>())
+        {
+            if (icon.DataContext is not ShellDesktopEntry || !icon.IsEffectivelyVisible ||
+                icon.TranslatePoint(default, this) is not { } point) continue;
+            var delta = point - origin;
+            var distance = sign * (vertical ? delta.Y : delta.X);
+            if (distance <= 0 || distance >= nearest || Math.Abs(vertical ? delta.X : delta.Y) > 1) continue;
+            nearest = distance;
+            target = icon;
+        }
+        if (target?.DataContext is ShellDesktopEntry next && target.Focus(NavigationMethod.Directional))
+        {
+            vm.SelectDesktopEntry(next);
+            target.BringIntoView();
+        }
     }
 
     private static ContextMenu CreateContextMenu(Windows11ShellViewModel viewModel, ShellDesktopEntry entry)

@@ -49,7 +49,6 @@
                 <Button Classes="desktop-shortcut" Classes.selected="{Binding IsSelected}"
                         AttachedToVisualTree="DesktopShortcut_OnAttachedToVisualTree"
                         DoubleTapped="DesktopShortcut_OnDoubleTapped"
-                        KeyDown="DesktopShortcut_OnKeyDown"
                         AutomationProperties.Name="{Binding DisplayName}" ToolTip.Tip="{Binding DisplayName}">
                     <StackPanel Spacing="4">
                         <Grid Width="48" Height="48">

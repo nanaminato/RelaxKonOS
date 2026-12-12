@@ -26,9 +26,11 @@ internal static class Windows11DesktopChecks
         state.PublishDesktop(new ShellDesktopState([], entries, true, IsWorkspaceDesktop: true, Wallpaper: Avalonia.Media.Brushes.Black));
         var actions = DispatchProxy.Create<IShellActions, DesktopClipboardProxy>();
         var overviewCalls = 0;
+        var openedDesktopIds = new List<string>();
         var pasteCalls = 0;
         ((DesktopClipboardProxy)(object)actions).Handler = (method, args) =>
         {
+            if (method.Name == nameof(IShellActions.OpenDesktopEntryAsync)) openedDesktopIds.Add((string)args![0]!);
             if (method.Name == nameof(IShellActions.PasteDesktopAsync)) pasteCalls++;
             if (method.Name == nameof(IShellActions.ShowWindowOverview))
             {
@@ -254,6 +256,26 @@ internal static class Windows11DesktopChecks
         Button[] Icons() => view.GetVisualDescendants().OfType<Button>().Where(button => button.DataContext is ShellDesktopEntry).ToArray();
         var buttons = Icons();
         Check(buttons.Length == 2, "application shortcut and file render together.");
+        Check(buttons[0].Focus(NavigationMethod.Tab), "desktop shortcut receives keyboard focus.");
+        Move(Key.Enter, PhysicalKey.Enter);
+        Check(openedDesktopIds.SequenceEqual(["app"]), "Enter opens the focused desktop shortcut exactly once.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(buttons[1].IsFocused && vm.DesktopEntries[1].IsSelected, "Down selects and focuses the next desktop file.");
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(buttons[0].IsFocused && vm.DesktopEntries[0].IsSelected, "Up returns to the shortcut.");
+        var iconSurface = view.GetVisualDescendants().OfType<DesktopShortcutsView>().Single();
+        iconSurface.Height = 110;
+        host.UpdateLayout();
+        Move(Key.Right, PhysicalKey.ArrowRight);
+        Check(buttons[1].IsFocused && vm.DesktopEntries[1].IsSelected, "Right follows the new column after reflow.");
+        Move(Key.Left, PhysicalKey.ArrowLeft);
+        Check(buttons[0].IsFocused && vm.DesktopEntries[0].IsSelected, "Left returns across desktop columns.");
+        iconSurface.ClearValue(Control.HeightProperty);
+        host.UpdateLayout();
+        actions.ClearDesktopSelection();
+        Move(Key.Space, PhysicalKey.Space);
+        Check(vm.DesktopEntries[0].IsSelected && openedDesktopIds.Count == 1, "Space selects without launching.");
+        actions.ClearDesktopSelection();
         var start = buttons[0].TranslatePoint(new Point(-5, -5), host)!.Value;
         var end = buttons[1].TranslatePoint(new Point(103, 105), host)!.Value;
         host.MouseDown(start, MouseButton.Left); host.MouseMove(end); host.MouseUp(end, MouseButton.Left);
