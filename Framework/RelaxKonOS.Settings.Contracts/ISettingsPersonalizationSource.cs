@@ -8,6 +8,7 @@ namespace RelaxKonOS.Settings.Contracts;
 public interface ISettingsPersonalizationSource : INotifyPropertyChanged
 {
     AppearancePreferencesDto Appearance { get; set; }
+    IBrush CurrentWallpaper { get; }
     int WallpaperIndex { get; set; }
     IReadOnlyList<PersonalizationWallpaperSource> Wallpapers { get; }
     string SystemStyleId { get; set; }

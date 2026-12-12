@@ -5,13 +5,22 @@
              x:Class="RelaxKonOS.App.Settings.Views.PersonalizationBackgroundView"
              x:DataType="contracts:IPersonalizationBackground" Classes="builtin-app">
     <StackPanel Spacing="16">
-<Border Classes="card" loc:SettingsSearchTarget.Id="workspace.wallpaper">
+        <Border Classes="card" loc:SettingsSearchTarget.Id="workspace.wallpaper">
             <StackPanel Spacing="10">
-                <TextBlock Text="{loc:Loc settings.wallpaper}" Classes="title" />
-                <Button Content="{loc:Loc settings.wallpaper.choose_image}"
-                        Command="{Binding ChooseImageCommand}"
-                        HorizontalAlignment="Left" />
-                <ListBox ItemsSource="{Binding Wallpapers}"
+                <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                    <Border x:Name="CurrentPreview" Width="448" Height="252" CornerRadius="8"
+                            Background="{Binding CurrentWallpaper}" AutomationProperties.Name="{Binding WallpaperName}" />
+                </Viewbox>
+                <TextBlock x:Name="CurrentName" Text="{Binding WallpaperName}" FontWeight="SemiBold"
+                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <ProgressBar IsVisible="{Binding ChoosingImage}" IsIndeterminate="True" Height="3" />
+                <WrapPanel>
+                    <Button Content="{loc:Loc settings.wallpaper.choose_image}" Command="{Binding ChooseImageCommand}"
+                            Classes="primary" Margin="0,0,8,6" />
+                    <Button Content="{loc:Loc settings.reset.background}" Command="{Binding ResetBackgroundCommand}" />
+                </WrapPanel>
+                <ListBox IsEnabled="{Binding !ChoosingImage}" AutomationProperties.Name="{loc:Loc settings.wallpaper}"
+                         ItemsSource="{Binding Wallpapers}"
                          SelectedIndex="{Binding WallpaperIndex, Mode=TwoWay}"
                          Background="Transparent" BorderThickness="0" Padding="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -37,12 +46,11 @@
                     </ListBox.ItemsPanel>
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="contracts:WallpaperPreview">
-                            <Border Width="128" Height="72" CornerRadius="4" Background="{Binding Brush}" />
+                            <Border Width="104" Height="59" CornerRadius="4" Background="{Binding Brush}" />
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
             </StackPanel>
         </Border>
-        <Button Content="{loc:Loc settings.reset.background}" Command="{Binding ResetBackgroundCommand}" />
     </StackPanel>
 </UserControl>

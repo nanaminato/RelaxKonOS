@@ -313,6 +313,7 @@
         "settings.wallpaper.alpine_lake": "山間の湖（既定）",
         "settings.wallpaper.ocean_waves": "海岸の波",
         "settings.wallpaper.desert_dunes": "砂丘の光と影",
+        "settings.wallpaper.custom": "カスタム画像",
         "settings.wallpaper.choose_image": "画像を選択",
         "settings.wallpaper.size_limit": "1 バイトから {0} MB までの画像を選択してください。",
         "settings.wallpaper.upload_failed": "壁紙をアップロードできませんでした: {0}",

@@ -50,6 +50,10 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
         if (!string.IsNullOrEmpty(args.PropertyName)) OnPropertyChanged(args.PropertyName);
         switch (args.PropertyName)
         {
+            case nameof(ISettingsPersonalizationSource.WallpaperIndex):
+                OnPropertyChanged(nameof(WallpaperName));
+                ResetBackgroundCommand.NotifyCanExecuteChanged();
+                break;
             case nameof(ISettingsPersonalizationSource.Appearance):
                 OnPropertyChanged(nameof(Theme));
                 OnPropertyChanged(nameof(IsLightTheme));
@@ -149,6 +153,12 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     public Func<ThemePaletteDto, Task>? RequestThemeExportAsync { get; set; }
     public Func<ThemePaletteDto, Task<bool>>? RequestThemeDeletionConfirmationAsync { get; set; }
 
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ResetBackgroundCommand))]
+    private bool _choosingImage;
+    public IBrush CurrentWallpaper => _source.CurrentWallpaper;
+    public string WallpaperName => WallpaperIndex >= 0 && WallpaperIndex < Wallpapers.Count
+        ? Wallpapers[WallpaperIndex].Name : T("settings.wallpaper.custom", "Custom image");
+
     public int WallpaperIndex
     {
         get => _source.WallpaperIndex;
@@ -156,7 +166,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
         {
             // ListBox can emit -1 while rebuilding localized choices or showing a custom
             // image. That is not a user request to change the workspace wallpaper.
-            if (value < 0 || value >= _source.Wallpapers.Count || value == _source.WallpaperIndex) return;
+            if (ChoosingImage || value < 0 || value >= _source.Wallpapers.Count || value == _source.WallpaperIndex) return;
             _source.WallpaperIndex = value;
             Save();
         }
@@ -416,7 +426,9 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     }
     [RelayCommand] private void ResetStyle() => SelectedSystemStyleId = SystemStyleIds.WindowsLike;
     [RelayCommand] private void ResetLayout() => SelectedShellId = _source.DefaultShellId;
-    [RelayCommand] private void ResetBackground() { _source.WallpaperIndex = 0; Save(); }
+    private bool CanResetBackground => !ChoosingImage && WallpaperIndex != 0;
+    [RelayCommand(CanExecute = nameof(CanResetBackground))]
+    private void ResetBackground() => WallpaperIndex = 0;
 
     [RelayCommand]
     private void ResetAccent() => AccentInput = string.Empty;
@@ -445,8 +457,10 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     [RelayCommand]
     private async Task ChooseImageAsync()
     {
-        if (RequestCustomWallpaperAsync is not null)
-            await RequestCustomWallpaperAsync();
+        if (ChoosingImage || RequestCustomWallpaperAsync is not { } choose) return;
+        ChoosingImage = true;
+        try { await choose(); }
+        finally { ChoosingImage = false; }
     }
 
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));

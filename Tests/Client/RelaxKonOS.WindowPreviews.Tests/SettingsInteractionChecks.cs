@@ -668,6 +668,54 @@ internal static class SettingsInteractionChecks
         }
     }
 
+    private static void CheckWallpaper(ShellSettings settings, LocalizationService labels, string culture)
+    {
+        var original = settings.WallpaperIndex;
+        using var source = new RelaxKonOS.Client.Apps.Settings.DesktopPersonalizationSource(settings,
+            new SettingsWindowShellCatalog(), new RelaxKonOS.Client.Services.Theming.SystemStyleRegistry());
+        int saves = 0;
+        using var editor = new SettingsPackagePresentation().CreatePersonalization(source, labels, labels.Get, () => saves++);
+        var view = new PersonalizationBackgroundView { DataContext = editor };
+        var window = new Window { Content = new ScrollViewer { Content = view,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled }, Width = 320, Height = 530 };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var list = view.GetVisualDescendants().OfType<ListBox>().Single();
+            list.SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs();
+            Check(ReferenceEquals(view.FindControl<Border>("CurrentPreview")!.Background, settings.CurrentWallpaper) &&
+                view.FindControl<TextBlock>("CurrentName")!.Text == labels.Get("settings.wallpaper.ocean_waves", "") &&
+                saves == 1, "Wallpaper choice did not update the preview once.");
+            var picker = new TaskCompletionSource();
+            editor.RequestCustomWallpaperAsync = () => picker.Task;
+            editor.ChooseImageCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Check(!list.IsEnabled && !editor.ResetBackgroundCommand.CanExecute(null), "Image selection did not lock background edits.");
+            picker.SetResult();
+            Dispatcher.UIThread.RunJobs();
+            Check(list.IsEnabled && saves == 1 && editor.WallpaperIndex == 1, "Cancelled image selection changed the background.");
+            settings.SetCustomWallpaper(RelaxKonOS.Protocol.Workspace.WorkspacePreferencesDto.CustomWallpaperPrefix + "demo",
+                new RenderTargetBitmap(new PixelSize(32, 32)));
+            Dispatcher.UIThread.RunJobs();
+            Check(list.SelectedIndex == -1 && editor.WallpaperName == labels.Get("settings.wallpaper.custom", "") &&
+                ReferenceEquals(view.FindControl<Border>("CurrentPreview")!.Background, settings.CurrentWallpaper),
+                "Custom image was replaced by a preset.");
+            editor.ResetBackgroundCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Check(saves == 2 && !editor.ResetBackgroundCommand.CanExecute(null) && editor.WallpaperIndex == 0,
+                "Reset did not return to the default image.");
+            Check(view.GetVisualDescendants().OfType<Button>().Where(b => b.Command == editor.ChooseImageCommand ||
+                b.Command == editor.ResetBackgroundCommand).All(b => b.TranslatePoint(default, window)!.Value.Y + b.Bounds.Height <= 530),
+                "Wallpaper actions fell below the first viewport.");
+            using var image = new RenderTargetBitmap(new PixelSize(320, 530));
+            image.Render(window);
+            image.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"wallpaper-{culture}.png"), PngBitmapEncoderOptions.Default);
+        }
+        finally { window.Close(); settings.WallpaperIndex = original; }
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -731,6 +779,7 @@ internal static class SettingsInteractionChecks
             CheckAbout(culture, localization);
             CheckAccessibility(settings, culture);
             CheckDaily(settings, culture);
+            CheckWallpaper(settings, localization, culture);
             CheckDeveloper(settings, localization, culture);
             CheckEnvironment(settings, culture);
             CheckDefaultApps(localization, culture);
