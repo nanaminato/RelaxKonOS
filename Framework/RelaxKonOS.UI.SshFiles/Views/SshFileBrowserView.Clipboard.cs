@@ -63,7 +63,7 @@ internal partial class SshFileBrowserView
         _sessionClipboard.Notify();
         UpdateCutAppearance();
         StatusMessage = SshStatus.Key(cut ? "ssh_files.cut_ready" : "ssh_files.copy_ready",
-            cut ? "{0} items ready to move" : "{0} items ready to copy", selected.Length);
+            cut ? "Ready to move: {0}" : "Ready to copy: {0}", selected.Length);
         UpdateControls();
     }
 

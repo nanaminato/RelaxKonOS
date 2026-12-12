@@ -117,7 +117,11 @@ internal partial class SshFileBrowserView : UserControl
         {
             FileContentGrid.ColumnDefinitions[0].Width = new GridLength(e.NewSize.Width < 620 ? 0 : 210);
             FileContentGrid.ColumnDefinitions[1].Width = new GridLength(e.NewSize.Width < 620 ? 0 : 4);
-            StatusText.MaxWidth = e.NewSize.Width * 0.55;
+            var stackStatus = e.NewSize.Width < 480;
+            Grid.SetRow(StatusText, stackStatus ? 1 : 0);
+            Grid.SetColumn(StatusText, stackStatus ? 0 : 1);
+            StatusText.Margin = stackStatus ? new Thickness(0, 2, 0, 0) : new Thickness(10, 0, 0, 0);
+            StatusText.MaxWidth = stackStatus ? double.PositiveInfinity : e.NewSize.Width * 0.55;
         };
         PickerPanel.IsVisible = IsPackagePicker;
         PickerFilterText.Text = IsPackagePicker
@@ -338,8 +342,8 @@ internal partial class SshFileBrowserView : UserControl
         var count = (EntriesGrid.ItemsSource as SshFileEntry[])?.Length ?? 0;
         NoFilterMatches.IsVisible = !_busy && count == 0 && _entries.Length > 0 && !string.IsNullOrWhiteSpace(SearchText);
         SummaryText.Text = selected.Length == 0
-            ? string.Format(T("ssh_files.count", "{0} items"), count)
-            : string.Format(T("ssh_files.selected_count", "{0} selected · {1} items"), selected.Length, count);
+            ? string.Format(T("ssh_files.count", "Items: {0}"), count)
+            : string.Format(T("ssh_files.selected_count", "Selected: {0} of {1}"), selected.Length, count);
         BackButton.IsEnabled = !_busy && _historyIndex > 0;
         ForwardButton.IsEnabled = !_busy && _historyIndex < _history.Count - 1;
         UpButton.IsEnabled = !_busy && _path != "/";

@@ -56,8 +56,15 @@ internal static class SshFileBrowserLayoutChecks
                 window.Info.Bounds = new CoreRect(10, 10, width, 640);
                 Pump(); host.UpdateLayout(); Pump();
                 Check(view.FindControl<TextBlock>("StatusText")!.Text == string.Format(
-                    RelaxKonOS.Client.Localization.LocalizedText.Get("ssh_files.cut_ready", "{0} items ready to move"), 1),
+                    RelaxKonOS.Client.Localization.LocalizedText.Get("ssh_files.cut_ready", "Ready to move: {0}"), 1),
                     "SSH dynamic status retained the previous language.");
+                var status = view.FindControl<TextBlock>("StatusText")!;
+                var summary = view.FindControl<TextBlock>("SummaryText")!;
+                Check(Grid.GetRow(status) == (view.Bounds.Width < 480 ? 1 : 0)
+                    && Equals(ToolTip.GetTip(status), status.Text) && Equals(ToolTip.GetTip(summary), summary.Text),
+                    "SSH status and counts must remain available when the width or language changes.");
+                Check(status.Bounds.Top >= summary.Bounds.Bottom || status.Bounds.Left >= summary.Bounds.Right,
+                    "SSH command feedback overlaps the item count.");
                 var rows = view.FindControl<DataGrid>("EntriesGrid")!;
                 var displayedText = rows.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text).ToArray();
                 Check(displayedText.Contains(RelaxKonOS.Client.Localization.LocalizedText.Get("ssh_files.folder", "Folder"))

@@ -230,7 +230,7 @@ internal partial class SshFileBrowserView
             await _session.DownloadPathsAsync(endpoint, folder,
                 selected.Select(entry => (entry.Path, entry.Name, entry.IsDirectory)).ToArray(),
                 progress.Report, progress.Cancellation);
-            StatusMessage = SshStatus.Key("ssh_files.downloaded", "Downloaded {0} items", selected.Length);
+            StatusMessage = SshStatus.Key("ssh_files.downloaded", "Downloaded: {0}", selected.Length);
         }
         catch (Exception ex) { StatusMessage = SshStatus.Join(": ", [SshStatus.Key("ssh_files.download_failed", "Download failed"), SshStatus.Literal(ex.Message)]); }
         finally { _busy = false; UpdateControls(); }
@@ -246,7 +246,7 @@ internal partial class SshFileBrowserView
             await using var output = await file.OpenWriteAsync();
             await _session.DownloadFileAsync(endpoint, entry.Path, output,
                 downloaded => progress.Report(entry.Name, (long)downloaded, entry.Size));
-            StatusMessage = SshStatus.Key("ssh_files.downloaded", "Downloaded {0} items", 1);
+            StatusMessage = SshStatus.Key("ssh_files.downloaded", "Downloaded: {0}", 1);
         }
         catch (Exception ex) { StatusMessage = SshStatus.Join(": ", [SshStatus.Key("ssh_files.download_failed", "Download failed"), SshStatus.Literal(ex.Message)]); }
         finally { _busy = false; UpdateControls(); }
