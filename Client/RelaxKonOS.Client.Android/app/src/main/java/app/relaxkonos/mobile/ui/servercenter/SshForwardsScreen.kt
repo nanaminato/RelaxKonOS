@@ -141,7 +141,9 @@ internal fun SshForwardEditor(initial: SshLocalForwardRequest, editing: Boolean,
         scheme != initial.scheme || path != initial.pathAndQuery
     val remoteValid = remote.toIntOrNull()?.let { it in 1..65535 } == true
     val localValid = local.isBlank() || local.toIntOrNull()?.let { it in 1024..65535 } == true
-    DraftCloseGuard(enabled = ready(), dirty = dirty, onClose = { if (canInteract()) onDismiss() }) { requestClose ->
+    DraftCloseGuard(enabled = ready(), dirty = dirty, onClose = { if (canInteract()) onDismiss() },
+        draftKey = initial, target = if (editing) stringResource(R.string.ssh_forward_edit) + " · " + initial.remotePort
+            else stringResource(R.string.ssh_forward_add)) { requestClose ->
     val close = { if (canInteract()) requestClose() }
     androidx.activity.compose.BackHandler { close() }
     AlertDialog(modifier = Modifier.imePadding(), onDismissRequest = close, title = { Text(stringResource(if (editing) R.string.ssh_forward_edit else R.string.ssh_forward_add)) }, text = {

@@ -40,7 +40,7 @@ internal fun DeploymentDefinitionContent(editor: DeploymentDefinitionEditor, onD
     val baseline = editor.draft.baseline
     with(editor) {
         val request = editor.request
-        DraftCloseGuard(!busy, !saved && dirty, onDismiss) { requestClose ->
+        DraftCloseGuard(!busy, !saved && dirty, onDismiss, editor, draft.baseline.name) { requestClose ->
         Dialog(onDismissRequest = requestClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.fillMaxSize().imePadding()) {
@@ -59,7 +59,7 @@ internal fun DeploymentDefinitionContent(editor: DeploymentDefinitionEditor, onD
                             null -> Unit
                             else -> OperationMessageDialog(outcome.deploymentFailure().text() + if (unknown) "\n\n${stringResource(R.string.deployments_definition_unknown)}" else "", eventKey = feedbackVersion)
                         }
-                        if (result != null && !saved || pending) DraftCloseGuard(!busy, dirty, ::loadCurrent) { requestReload ->
+                        if (result != null && !saved || pending) DraftCloseGuard(!busy, dirty, ::loadCurrent, editor, draft.baseline.name, reload = true) { requestReload ->
                             TextButton(onClick = requestReload, enabled = !busy) { Text(stringResource(R.string.deployments_definition_load_current)) }
                         }
                         if (!preview) {

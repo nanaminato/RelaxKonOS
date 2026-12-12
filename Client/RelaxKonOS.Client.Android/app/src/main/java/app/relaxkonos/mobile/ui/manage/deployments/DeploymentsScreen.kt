@@ -318,7 +318,8 @@ private fun DeploymentCreateDialog(
     val problem = if (attemptedNext) form.problemAt(form.step) else null
     val accepted = form.step == 6 &&
         (if (form.deployNow) submission is ApiResult.Success else definitionSubmission is ApiResult.Success)
-    DraftCloseGuard(!submitting && !archiveStaging, !accepted && form.dirty, onDismiss) { requestClose ->
+    DraftCloseGuard(!submitting && !archiveStaging, !accepted && form.dirty, onDismiss, form,
+        form.name.trim().ifEmpty { stringResource(R.string.deployments_create_title) }) { requestClose ->
     Dialog(
         onDismissRequest = requestClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),

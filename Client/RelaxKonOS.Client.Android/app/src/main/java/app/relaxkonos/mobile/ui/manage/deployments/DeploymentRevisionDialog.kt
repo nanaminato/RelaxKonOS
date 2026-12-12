@@ -64,7 +64,7 @@ internal fun DeploymentRevisionContent(
 
         val dirty = image.isNotEmpty() || baseImage.isNotEmpty() || runtime.isNotEmpty() || entry.isNotEmpty() ||
             selfContained || arguments.isNotEmpty() || stagedArchive != null
-        DraftCloseGuard(!busy && !archiveStaging, result !is ApiResult.Success && dirty, onDismiss) { requestClose ->
+        DraftCloseGuard(!busy && !archiveStaging, result !is ApiResult.Success && dirty, onDismiss, editor, baseline.name) { requestClose ->
         Dialog(onDismissRequest = requestClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.fillMaxSize().imePadding()) {
@@ -84,7 +84,7 @@ internal fun DeploymentRevisionContent(
                             else -> OperationMessageDialog(outcome.deploymentFailure().text() + if (unknown) "\n\n${stringResource(R.string.deployments_revision_unknown)}" else "", eventKey = feedbackVersion)
                         }
                         if (unknown || result != null && result !is ApiResult.Success || snapshot.activeOperation != null)
-                            DraftCloseGuard(!busy && !archiveStaging, dirty, { reload(onClearArchive) }) { requestReload ->
+                            DraftCloseGuard(!busy && !archiveStaging, dirty, { reload(onClearArchive) }, editor, baseline.name, reload = true) { requestReload ->
                                 TextButton(onClick = requestReload, enabled = !busy && !archiveStaging) { Text(stringResource(R.string.deployments_revision_read_current)) }
                             }
                         if (!preview) {
