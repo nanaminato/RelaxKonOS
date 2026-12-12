@@ -1,0 +1,99 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using RelaxKonOS.AppSDK;
+using RelaxKonOS.WindowManager;
+
+namespace RelaxKonOS.App.Docker.Views;
+
+internal enum DockerResourceAction { PullImage, Network, Volume }
+
+internal partial class DockerResourceDialogView : UserControl
+{
+    private readonly DockerManagerViewModel _vm;
+    private readonly ModalDialog<bool> _dialog;
+    private readonly DockerResourceAction _action;
+    private bool _pending;
+
+    public DockerResourceDialogView(DockerManagerViewModel vm, ModalDialog<bool> dialog,
+        IExternalAppWindowHandle owner, DockerResourceAction action)
+    {
+        _vm = vm;
+        _dialog = dialog;
+        _action = action;
+        InitializeComponent();
+        DataContext = vm;
+        var labels = vm.Labels;
+        if (action == DockerResourceAction.PullImage)
+        {
+            FieldLabel.Text = labels.Get("docker.image.reference");
+            ValueField.PlaceholderText = labels.Get("docker.image.placeholder");
+            Submit.Content = labels.Get("docker.image.pull");
+            DriverGroup.IsVisible = false;
+        }
+        else
+        {
+            var network = action == DockerResourceAction.Network;
+            var drivers = network ? vm.NetworkDrivers : vm.VolumeDrivers;
+            if (!network) DriverLabel.Text = labels.Get("docker.volume.driver");
+            Driver.ItemsSource = drivers;
+            Driver.SelectedIndex = 0;
+            Driver.IsVisible = drivers.Count > 1;
+            FixedDriver.IsVisible = !Driver.IsVisible;
+            FixedDriver.Text = drivers[0];
+        }
+        dialog.CanCancelAsync = async () =>
+        {
+            if (_pending) return false;
+            if (Value.Length == 0 && Driver.SelectedIndex <= 0) return true;
+            return await owner.ConfirmNestedAsync(dialog, labels.Get("common.discard_title"),
+                labels.Get("common.discard_message"), labels.Get("common.discard")) && !_pending;
+        };
+        Loaded += (_, _) => ValueField.Focus();
+        ValueField.TextChanged += (_, _) => UpdateActions();
+        ValueField.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || !Submit.IsEnabled) return;
+            e.Handled = true;
+            Submit_Click(this, e);
+        };
+        UpdateActions();
+    }
+
+    private string Value => ValueField.Text?.Trim() ?? string.Empty;
+
+    private void UpdateActions()
+    {
+        ValueField.IsEnabled = Driver.IsEnabled = Cancel.IsEnabled = !_pending;
+        Submit.IsEnabled = !_pending && Value.Length > 0;
+    }
+
+    private void Cancel_Click(object? sender, RoutedEventArgs e) => _dialog.Cancel();
+
+    private async void Submit_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_pending || _vm.IsLoading || !Submit.IsEnabled || Value.Length == 0) return;
+        _pending = true;
+        UpdateActions();
+        Feedback.Text = _vm.Labels.Get("docker.operation.running_label");
+        Feedback.IsVisible = true;
+        Feedback.BringIntoView();
+        var success = _action switch
+        {
+            DockerResourceAction.Network => await _vm.TryCreateNetworkAsync(Value, (string)Driver.SelectedItem!),
+            DockerResourceAction.Volume => await _vm.TryCreateVolumeAsync(Value, (string)Driver.SelectedItem!),
+            DockerResourceAction.PullImage => await _vm.TryPullImageAsync(Value),
+            _ => throw new InvalidOperationException()
+        };
+        if (success)
+        {
+            _dialog.Close(true);
+            return;
+        }
+        _pending = false;
+        UpdateActions();
+        Feedback.Text = _vm.StatusText.Resolve();
+        ValueField.Focus();
+        Feedback.BringIntoView();
+    }
+}

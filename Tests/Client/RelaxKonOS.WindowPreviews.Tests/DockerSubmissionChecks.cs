@@ -87,6 +87,8 @@ public class DockerSubmissionStub : DispatchProxy
     public DockerStackDeployRequest? Request;
     public int Submissions;
     public int ActionRequests;
+    public TaskCompletionSource<DockerOperationResult> ResourceResult = new();
+    public List<object> ResourceRequests = [];
     public List<string> Inspected = [];
     public IReadOnlyList<DockerContainerDto> Inventory = [];
     public bool FailInventory;
@@ -113,6 +115,11 @@ public class DockerSubmissionStub : DispatchProxy
         }
         if (method.Name == "GetContainerLogsAsync") return Logs.Task;
         if (method.Name == "GetContainerStatsAsync") return Stats.Task;
+        if (method.Name is "PullImageAsync" or "CreateNetworkAsync" or "CreateVolumeAsync")
+        {
+            ResourceRequests.Add(args![0]!);
+            return ResourceResult.Task;
+        }
         if (method.Name == "CreateContainerAsync")
         {
             Created.Add((DockerContainerCreateRequest)args![0]!);

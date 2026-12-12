@@ -1,7 +1,9 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using RelaxKonOS.App.Docker;
+using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Client.Apps.Docker;
 using RelaxKonOS.App.Docker.Views;
 using RelaxKonOS.AppSDK;
@@ -23,7 +25,8 @@ internal static class ModalCancellationChecks
     public static void RunDocker(ShellSettings settings, ISystemLanguage language)
     {
         var manager = new WindowManagerService();
-        manager.Attach(new Canvas { Width = 1100, Height = 800 });
+        var canvas = new Canvas { Width = 1100, Height = 800 };
+        manager.Attach(canvas);
         var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
         using var http = new HttpClient();
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "docker-dialog-memory.json"));
@@ -161,6 +164,18 @@ internal static class ModalCancellationChecks
             && renameModel.ContainerName == "create-draft" && stub.Renames.Count == 2,
             "Successful retry closes the dialog without changing the create draft.");
         Console.WriteLine("Docker rename dialog checks passed.");
+        var host = new Window { Width = 1100, Height = 800, Content = canvas };
+        try
+        {
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                settings.Language = culture;
+                CheckResourceDialogs(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
+            }
+        }
+        finally { settings.Language = originalLanguage; host.Close(); }
         CheckContainerCreation(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
         var result = DockerManagerDialogs.ShowDeployStackAsync(owner, model);
         var draft = manager.Windows.Last();
@@ -185,6 +200,76 @@ internal static class ModalCancellationChecks
         Check(result.IsCompleted && manager.Windows.Count == 1, "Discarding the Docker Compose draft closes both modals.");
         manager.Close(owner.Window);
         Console.WriteLine("Docker Compose modal cancellation checks passed.");
+    }
+
+    private static void CheckResourceDialogs(WindowManagerService manager, IExternalAppWindowHandle owner,
+        DockerManagerViewModel vm, DockerSubmissionStub stub)
+    {
+        foreach (var kind in new[] { "network", "volume", "image" })
+        {
+            stub.ResourceRequests.Clear();
+            stub.ResourceResult = new();
+            var result = kind switch
+            {
+                "network" => DockerManagerDialogs.ShowCreateNetworkAsync(owner, vm),
+                "volume" => DockerManagerDialogs.ShowCreateVolumeAsync(owner, vm),
+                _ => DockerManagerDialogs.ShowPullImageAsync(owner, vm)
+            };
+            var window = manager.Windows.Last();
+            var view = (UserControl)window.View.Content!;
+            window.View.Width = 320;
+            window.View.Height = 220;
+            Dispatcher.UIThread.RunJobs();
+            var input = view.FindControl<TextBox>("ValueField")!;
+            var submit = view.FindControl<Button>("Submit")!;
+            var driver = view.FindControl<ComboBox>("Driver")!;
+            var feedback = view.FindControl<TextBlock>("Feedback")!;
+            Check(!submit.IsEnabled, "Empty resource names cannot be submitted.");
+            foreach (var action in new[] { submit, view.FindControl<Button>("Cancel")! })
+            {
+                var origin = action.TranslatePoint(default, view)!.Value;
+                Check(view.Bounds.Width is > 0 and <= 320 && action.Bounds.Width > 0 && action.Bounds.Height > 0 &&
+                    origin.X >= 0 && origin.Y >= 0 && origin.X + action.Bounds.Width <= view.Bounds.Width &&
+                    origin.Y + action.Bounds.Height <= view.Bounds.Height,
+                    $"Compact {kind} action {action.Content} must fit inside {view.Bounds} at {origin}, {action.Bounds}.");
+            }
+            if (kind == "network")
+            {
+                driver.SelectedItem = "overlay";
+                manager.Close(window);
+                var discard = (ConfirmDialogViewModel)((Control)manager.Windows.Last().View.Content!).DataContext!;
+                discard.NoCommand.Execute(null);
+                SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return manager.Windows.Count == 2; }, 2000);
+                Check(!result.IsCompleted && (string?)driver.SelectedItem == "overlay", "Changing only the driver creates a draft.");
+            }
+            if (kind == "image") Check(!view.FindControl<StackPanel>("DriverGroup")!.IsVisible, "Image pull has no driver.");
+            if (kind == "volume") Check(!driver.IsVisible && view.FindControl<TextBlock>("FixedDriver")!.Text == "local",
+                "A single available driver is shown as text.");
+            input.Text = "  demo  ";
+            Dispatcher.UIThread.RunJobs();
+            submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            manager.Close(window);
+            Check(!input.IsEnabled && !result.IsCompleted && feedback.IsVisible && stub.ResourceRequests.Count == 1,
+                "Pending request remains visible and ignores duplicate submission and close.");
+            Check(kind switch
+            {
+                "network" => stub.ResourceRequests[0] is DockerNetworkCreateRequest { Name: "demo", Driver: "overlay" },
+                "volume" => stub.ResourceRequests[0] is DockerVolumeCreateRequest { Name: "demo", Driver: "local" },
+                _ => stub.ResourceRequests[0] is DockerImageOperationRequest { ImageReference: "demo" }
+            }, "Submit trims the input and includes the selected driver.");
+            stub.ResourceResult.SetResult(new(false, "docker.test_refused"));
+            Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return submit.IsEnabled; }, 2000)
+                && !result.IsCompleted && input.Text == "  demo  " && feedback.Text == vm.StatusText.Resolve(),
+                "Failure preserves the input and exposes the reason.");
+            stub.ResourceResult = new();
+            submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            stub.ResourceResult.SetResult(new(true, ""));
+            Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted; }, 2000)
+                && stub.ResourceRequests.Count == 2 && stub.ResourceRequests[0].Equals(stub.ResourceRequests[1]),
+                "Retry uses the same inputs and closes on success.");
+        }
+        Console.WriteLine("Docker network, volume and image dialog checks passed.");
     }
 
     private static void CheckContainerCreation(WindowManagerService manager, IExternalAppWindowHandle owner,

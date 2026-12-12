@@ -1,0 +1,27 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:RelaxKonOS.App.Docker"
+             xmlns:dockerApp="clr-namespace:RelaxKonOS.App.Docker"
+             x:Class="RelaxKonOS.App.Docker.Views.DockerResourceDialogView"
+             x:DataType="dockerApp:DockerManagerViewModel" Classes="builtin-app">
+    <Grid Margin="16" RowDefinitions="*,Auto" RowSpacing="12">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,12,0" Spacing="6">
+                <TextBlock x:Name="FieldLabel" Text="{loc:Loc common.name}" />
+                <TextBox x:Name="ValueField" AutomationProperties.Name="{Binding #FieldLabel.Text}" />
+                <StackPanel x:Name="DriverGroup" Spacing="4" Margin="0,6,0,0">
+                    <TextBlock x:Name="DriverLabel" Text="{loc:Loc docker.network.driver}" />
+                    <ComboBox x:Name="Driver" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding #DriverLabel.Text}" />
+                    <TextBlock x:Name="FixedDriver" IsVisible="False" />
+                </StackPanel>
+                <TextBlock x:Name="Feedback" TextWrapping="Wrap" IsVisible="False" />
+            </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <StackPanel IsEnabled="{Binding !IsLoading}">
+                <Button x:Name="Submit" Classes="primary" Content="{loc:Loc common.create}" Click="Submit_Click" />
+            </StackPanel>
+            <Button x:Name="Cancel" Content="{loc:Loc common.cancel}" Click="Cancel_Click" />
+        </StackPanel>
+    </Grid>
+</UserControl>

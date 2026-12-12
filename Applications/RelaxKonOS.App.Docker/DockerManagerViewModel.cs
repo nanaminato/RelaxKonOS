@@ -76,7 +76,6 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     [ObservableProperty] private string _composeYaml = string.Empty;
     /// <summary>What the server's Compose parser resolved for the current draft. Empty until a preview runs.</summary>
     [ObservableProperty] private string _stackPreviewText = string.Empty;
-    [ObservableProperty] private string _imageReference = string.Empty;
     [ObservableProperty] private string _containerName = string.Empty;
     [ObservableProperty] private string _containerImage = string.Empty;
     [ObservableProperty] private string _containerArguments = string.Empty;
@@ -86,11 +85,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     [ObservableProperty] private string _containerNetwork = "bridge";
     [ObservableProperty] private string _containerRestartPolicy = "unless-stopped";
     [ObservableProperty] private DockerImageDto? _selectedImage;
-    [ObservableProperty] private string _networkName = string.Empty;
-    [ObservableProperty] private string _selectedNetworkDriver = "bridge";
     [ObservableProperty] private DockerNetworkDto? _selectedNetwork;
-    [ObservableProperty] private string _volumeName = string.Empty;
-    [ObservableProperty] private string _selectedVolumeDriver = "local";
     [ObservableProperty] private DockerVolumeDto? _selectedVolume;
     [ObservableProperty] private string _resourceDetailsText = string.Empty;
     [ObservableProperty] private string _resourceDetailsTitle = string.Empty;
@@ -525,20 +520,20 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         }
     }
 
-    [RelayCommand] private Task PullImageAsync() => TryPullImageAsync();
-
-    /// <summary>Queues an image pull and reports whether the dialog can close immediately.</summary>
-    public async Task<bool> TryPullImageAsync()
+    private async Task<bool> SubmitResourceAsync(string title, Func<Task<DockerOperationResult>> operation,
+        Func<DockerOperationResult, DockerLabel> status)
     {
-        if (IsLoading) return false;
-        if (string.IsNullOrWhiteSpace(ImageReference)) { StatusText = text.Ref("docker.image.required"); return false; }
-        var imageReference = ImageReference.Trim();
-        return await RunOperationAsync(
-            () => resources.PullImageAsync(new DockerImageOperationRequest(imageReference)),
-            result => result.Success ? text.Ref("docker.image.pull_succeeded", imageReference) : text.Ref("docker.image.pull_failed", ProblemText(result.ProblemCode)),
-            onSuccess: () => ImageReference = string.Empty,
-            operationName: text.Format("docker.operation.pull", imageReference));
+        if (IsLoading || !await EnsureDockerAvailableAsync()) return false;
+        IsLoading = true;
+        BeginOperation(title);
+        return await CompleteOperationAsync(operation, status, null, refreshOnFailure: false);
     }
+
+    internal Task<bool> TryPullImageAsync(string name) =>
+        SubmitResourceAsync(text.Format("docker.operation.pull", name),
+            () => resources.PullImageAsync(new DockerImageOperationRequest(name)),
+            result => result.Success ? text.Ref("docker.image.pull_succeeded", name)
+                : text.Ref("docker.image.pull_failed", ProblemText(result.ProblemCode)));
 
     internal async Task<bool> TryCreateContainerAsync()
     {
@@ -578,20 +573,11 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     private bool CanDeleteImage => SelectedImage is not null && !IsLoading;
     partial void OnSelectedImageChanged(DockerImageDto? value) => DeleteImageCommand.NotifyCanExecuteChanged();
 
-    [RelayCommand] private Task CreateNetworkAsync() => TryCreateNetworkAsync();
-
-    /// <summary>Queues network creation and reports whether the dialog can close immediately.</summary>
-    public async Task<bool> TryCreateNetworkAsync()
-    {
-        if (IsLoading) return false;
-        if (string.IsNullOrWhiteSpace(NetworkName)) { StatusText = text.Ref("docker.network.required"); return false; }
-        var name = NetworkName.Trim();
-        return await RunOperationAsync(
-            () => resources.CreateNetworkAsync(new DockerNetworkCreateRequest(name, SelectedNetworkDriver)),
-            result => result.Success ? text.Ref("docker.network.created", name) : text.Ref("docker.network.create_failed", ProblemText(result.ProblemCode)),
-            onSuccess: () => NetworkName = string.Empty,
-            operationName: text.Format("docker.operation.create_network", name));
-    }
+    internal Task<bool> TryCreateNetworkAsync(string name, string driver) =>
+        SubmitResourceAsync(text.Format("docker.operation.create_network", name),
+            () => resources.CreateNetworkAsync(new DockerNetworkCreateRequest(name, driver)),
+            result => result.Success ? text.Ref("docker.network.created", name)
+                : text.Ref("docker.network.create_failed", ProblemText(result.ProblemCode)));
     [RelayCommand(CanExecute = nameof(CanDeleteNetwork))] private async Task DeleteNetworkAsync()
     {
         var network = SelectedNetwork; if (network is null) return;
@@ -632,20 +618,11 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         LoadNetworkDetailsCommand.NotifyCanExecuteChanged();
     }
 
-    [RelayCommand] private Task CreateVolumeAsync() => TryCreateVolumeAsync();
-
-    /// <summary>Queues volume creation and reports whether the dialog can close immediately.</summary>
-    public async Task<bool> TryCreateVolumeAsync()
-    {
-        if (IsLoading) return false;
-        if (string.IsNullOrWhiteSpace(VolumeName)) { StatusText = text.Ref("docker.volume.required"); return false; }
-        var name = VolumeName.Trim();
-        return await RunOperationAsync(
-            () => resources.CreateVolumeAsync(new DockerVolumeCreateRequest(name, SelectedVolumeDriver)),
-            result => result.Success ? text.Ref("docker.volume.created", name) : text.Ref("docker.volume.create_failed", ProblemText(result.ProblemCode)),
-            onSuccess: () => VolumeName = string.Empty,
-            operationName: text.Format("docker.operation.create_volume", name));
-    }
+    internal Task<bool> TryCreateVolumeAsync(string name, string driver) =>
+        SubmitResourceAsync(text.Format("docker.operation.create_volume", name),
+            () => resources.CreateVolumeAsync(new DockerVolumeCreateRequest(name, driver)),
+            result => result.Success ? text.Ref("docker.volume.created", name)
+                : text.Ref("docker.volume.create_failed", ProblemText(result.ProblemCode)));
     [RelayCommand(CanExecute = nameof(CanDeleteVolume))] private async Task DeleteVolumeAsync()
     {
         var volume = SelectedVolume; if (volume is null) return;

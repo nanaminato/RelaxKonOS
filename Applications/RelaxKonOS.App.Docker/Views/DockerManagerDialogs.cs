@@ -29,13 +29,13 @@ public static class DockerManagerDialogs
         owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.stack.edit"), dialog => new DockerStackDialogView(vm, dialog, owner), new Size(760, 620));
 
     public static Task ShowPullImageAsync(IExternalAppWindowHandle owner, DockerManagerViewModel vm) =>
-        owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.image.pull"), dialog => new DockerPullImageDialogView(vm, dialog), new Size(470, 230));
+        owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.image.pull"), dialog => new DockerResourceDialogView(vm, dialog, owner, DockerResourceAction.PullImage), new Size(470, 230));
 
     public static Task ShowCreateNetworkAsync(IExternalAppWindowHandle owner, DockerManagerViewModel vm) =>
-        owner.ShowDialogAsync<bool>(vm.Labels.Get("common.create"), dialog => new DockerNetworkDialogView(vm, dialog), new Size(470, 280));
+        owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.network.create"), dialog => new DockerResourceDialogView(vm, dialog, owner, DockerResourceAction.Network), new Size(470, 280));
 
     public static Task ShowCreateVolumeAsync(IExternalAppWindowHandle owner, DockerManagerViewModel vm) =>
-        owner.ShowDialogAsync<bool>(vm.Labels.Get("common.create"), dialog => new DockerVolumeDialogView(vm, dialog), new Size(470, 280));
+        owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.volume.create"), dialog => new DockerResourceDialogView(vm, dialog, owner, DockerResourceAction.Volume), new Size(470, 280));
 
     public static Task ShowDockerUnavailableAsync(IExternalAppWindowHandle owner, DockerManagerViewModel vm) =>
         owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.unavailable_dialog.title"), dialog => new DockerUnavailableDialogView(vm, dialog), new Size(460, 220));
