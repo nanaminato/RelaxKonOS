@@ -19,6 +19,7 @@ internal data class PerformanceState(
     val history: List<PerformanceSnapshot> = emptyList(),
     val addresses: List<NetworkAddress> = emptyList(),
     val problem: ApiResult<Nothing>? = null,
+    val accessDenied: Boolean = false,
 )
 internal fun interface PerformanceConnectionFactory {
     fun create(url: String, token: String, snapshot: (PerformanceSnapshot) -> Unit, closed: () -> Unit): PerformanceConnection
@@ -56,7 +57,7 @@ internal class PerformanceObserver(private val auth: AuthSession, private val re
                 try {
                     val token = auth.connectionToken(); guard()
                     if (token !is ApiResult.Success) {
-                        if (failure(token) is ApiResult.Problem) { mutable.update { it.copy(phase = PerformancePhase.Failed, problem = failure(token)) }; return@launch }
+                        if (token is ApiResult.Problem) { stopWithProblem(token); return@launch }
                         error("Performance authentication unavailable")
                     }
                     val subscribed = auth.authenticated { url, accessToken ->
@@ -80,12 +81,12 @@ internal class PerformanceObserver(private val auth: AuthSession, private val re
                     }
                     guard()
                     if (subscribed is ApiResult.Problem && subscribed.status < 500) {
-                        mutable.update { it.copy(phase = PerformancePhase.Failed, problem = failure(subscribed)) }; return@launch
+                        stopWithProblem(subscribed); return@launch
                     }
                     if (subscribed !is ApiResult.Success) error("Performance stream unavailable")
                     // The new subscription may be a new Server process. Never compare its sequence to the old connection.
                     mutable.value = PerformanceState(PerformancePhase.Connecting)
-                    readFacts(active, ::guard, reset = true)
+                    if (!readFacts(active, ::guard, reset = true)) return@launch
                     var receivedSinceCheck = false
                     while (current()) {
                         val event = select<StreamEvent> {
@@ -113,12 +114,12 @@ internal class PerformanceObserver(private val auth: AuthSession, private val re
                 }
                 guard()
                 mutable.update { it.copy(phase = PerformancePhase.Connecting) }
-                readFacts(active, ::guard, reset = false, fallback = true)
+                if (!readFacts(active, ::guard, reset = false, fallback = true)) return@launch
             }
             // A failed stream remains useful as explicitly labelled, foreground-only REST snapshots.
             while (current()) {
                 delay(5_000); guard()
-                readFacts(active, ::guard, reset = false, fallback = true, full = mutable.value.info == null)
+                if (!readFacts(active, ::guard, reset = false, fallback = true, full = mutable.value.info == null)) return@launch
             }
         }
     }
@@ -129,17 +130,40 @@ internal class PerformanceObserver(private val auth: AuthSession, private val re
         generation++; job?.cancel(); job = null; owner = null; transport = null
         mutable.value = PerformanceState()
     }
+    private fun stopWithProblem(problem: ApiResult.Problem) {
+        mutable.value = if (problem.status == 401 || problem.status == 403)
+            PerformanceState(PerformancePhase.Failed, problem = problem, accessDenied = true)
+        else mutable.value.copy(phase = PerformancePhase.Failed, problem = problem)
+    }
+
+    private fun denied(result: ApiResult<*>): Boolean {
+        if (result !is ApiResult.Problem || (result.status != 401 && result.status != 403)) return false
+        stopWithProblem(result)
+        return true
+    }
+
     private suspend fun readFacts(active: SessionState.Active, guard: () -> Unit, reset: Boolean,
-        fallback: Boolean = false, full: Boolean = true) {
+        fallback: Boolean = false, full: Boolean = true): Boolean {
         var problem: ApiResult<Nothing>? = null
         if (full) {
             val info = repository.performanceInfo(active); guard()
+            if (denied(info)) return false
             if (info is ApiResult.Success) mutable.update { it.copy(info = info.value) } else problem = failure(info)
             val addresses = repository.networkAddresses(active); guard()
-            if (addresses is ApiResult.Success) mutable.update { it.copy(addresses = addresses.value) } else if (problem == null) problem = failure(addresses)
+            if (addresses is ApiResult.Success) mutable.update { it.copy(addresses = addresses.value) }
+            else {
+                if (addresses is ApiResult.Problem && addresses.status == 401) {
+                    stopWithProblem(addresses)
+                    return false
+                }
+                if (addresses is ApiResult.Problem && addresses.status == 403) mutable.update { it.copy(addresses = emptyList()) }
+                if (problem == null) problem = failure(addresses)
+            }
         }
         val snapshot = repository.performance(active); guard()
+        if (denied(snapshot)) return false
         val history = repository.performanceHistory(active); guard()
+        if (denied(history)) return false
         if (snapshot !is ApiResult.Success) problem = failure(snapshot)
         else if (history !is ApiResult.Success && problem == null) problem = failure(history)
         val previous = mutable.value.snapshot
@@ -155,6 +179,7 @@ internal class PerformanceObserver(private val auth: AuthSession, private val re
             history = samples,
             problem = problem,
         ) }
+        return true
     }
     private suspend fun dispose(connection: PerformanceConnection?) {
         withContext(NonCancellable) { try { connection?.disconnect() } catch (_: Exception) { } }

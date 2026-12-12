@@ -141,6 +141,7 @@
     <string name="monitor_trend">直近 60 秒</string>
     <string name="monitor_trend_description">サーバーのデータ %1$d 件。欠けた区間は補完しません。</string>
     <string name="monitor_trend_empty">有効な履歴データはまだありません。</string>
+    <string name="monitor_access_denied">ログイン状態と監視権限を確認してから更新してください。</string>
     <string name="monitor_unavailable">性能データを取得できません</string>
     <string name="monitor_unknown">—</string>
     <string name="monitor_used">使用中</string>

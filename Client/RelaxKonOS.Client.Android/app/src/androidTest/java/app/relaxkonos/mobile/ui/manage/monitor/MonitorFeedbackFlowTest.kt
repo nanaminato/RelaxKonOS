@@ -34,6 +34,7 @@ class MonitorFeedbackFlowTest {
     private lateinit var model: MonitorViewModel
     private lateinit var session: AuthSession
     private var failed = true
+    private var denied = false
     private var reads = 0
     private var connections = 0
     private val info = PerformanceInfo(CpuInfo("review-cpu", 1, 2, null, null, null, null, null, null),
@@ -59,6 +60,7 @@ class MonitorFeedbackFlowTest {
             override suspend fun performanceHistory(serverUrl: String, accessToken: String) = ApiResult.Success(emptyList<PerformanceSnapshot>())
             override suspend fun performanceSnapshot(serverUrl: String, accessToken: String): ApiResult<PerformanceSnapshot> {
                 reads++
+                if (denied) return ApiResult.Problem(403, "forbidden", null)
                 if (failed) error("private metrics provider detail")
                 return ApiResult.Success(sample)
             }
@@ -122,6 +124,26 @@ class MonitorFeedbackFlowTest {
         rule.runOnIdle { assertNull(model.selected) }
         rule.onNodeWithText(text(R.string.home_label_memory)).assertIsDisplayed()
     }
+    @Test fun revokedMonitoringClearsDetailsAndKeepsRecoveryVisibleAfterDismissal() {
+        failed = false
+        show()
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        rule.onNodeWithText(text(R.string.home_label_cpu)).performClick()
+        rule.runOnIdle { denied = true }
+        rule.waitUntil(8_000) { model.state.value.accessDenied && model.selected == null }
+        rule.runOnIdle {
+            assertNull(model.state.value.info)
+            assertNull(model.state.value.snapshot)
+            assertTrue(model.state.value.history.isEmpty())
+            model.dismissProblem()
+        }
+        rule.onNodeWithText(text(R.string.monitor_access_denied)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.home_label_cpu)).assertDoesNotExist()
+        rule.runOnIdle { denied = false; model.retry() }
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        rule.onNodeWithText(text(R.string.home_label_cpu)).assertIsDisplayed()
+    }
+
     @Test fun newLoginClearsSelectionAndLeavingClearsFactsAndRejectsRetry() {
         failed = false; show()
         rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }

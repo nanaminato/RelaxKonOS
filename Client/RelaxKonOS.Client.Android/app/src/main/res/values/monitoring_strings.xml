@@ -141,6 +141,7 @@
     <string name="monitor_trend">Last 60 seconds</string>
     <string name="monitor_trend_description">%1$d server samples; gaps are not filled.</string>
     <string name="monitor_trend_empty">No valid trend samples yet.</string>
+    <string name="monitor_access_denied">Check your sign-in and permissions, then refresh.</string>
     <string name="monitor_unavailable">Performance data unavailable</string>
     <string name="monitor_unknown">—</string>
     <string name="monitor_used">Used</string>

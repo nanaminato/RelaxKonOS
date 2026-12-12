@@ -87,6 +87,53 @@ class PerformanceObserverTest {
         assertEquals(PerformancePhase.Failed, observer.state.value.phase)
         observer.stop(); runCurrent(); assertEquals(1, connections.single().stops)
     }
+    @Test fun revokedMetricsClearHistoryAndStopPollingUntilExplicitRetry() = runTest {
+        val owner = login()
+        val connections = mutableListOf<Connection>()
+        val observer = observer(this, connections)
+        observer.observe(owner)
+        runCurrent()
+        assertEquals(PerformancePhase.Live, observer.state.value.phase)
+        val denied = ApiResult.Problem(403, "forbidden", null)
+        gateway.onPerformanceHistory = { _, _ -> denied }
+        connections.single().closed()
+        runCurrent()
+        val expected = PerformanceState(PerformancePhase.Failed, problem = denied, accessDenied = true)
+        assertEquals(expected, observer.state.value)
+        val before = reads
+        connections.single().snapshot(sample(99))
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(before, reads)
+        assertEquals(expected, observer.state.value)
+        assertEquals(1, connections.single().stops)
+        gateway.onPerformanceHistory = { _, _ -> ApiResult.Success(emptyList()) }
+        observer.retry(owner)
+        runCurrent()
+        assertEquals(PerformancePhase.Live, observer.state.value.phase)
+        assertFalse(observer.state.value.accessDenied)
+        observer.stop()
+    }
+
+    @Test fun forbiddenResubscriptionClearsFallbackSnapshot() = runTest {
+        val owner = login()
+        val connections = mutableListOf<Connection>()
+        val observer = observer(this, connections) { connection, index ->
+            if (index > 0) connection.failure = HttpRequestException("forbidden", 403)
+        }
+        observer.observe(owner)
+        runCurrent()
+        connections.single().closed()
+        runCurrent()
+        assertNotNull(observer.state.value.snapshot)
+        advanceTimeBy(1_001)
+        runCurrent()
+        assertTrue(observer.state.value.accessDenied)
+        assertNull(observer.state.value.snapshot)
+        assertTrue(observer.state.value.history.isEmpty())
+        observer.stop()
+    }
+
     @Test fun `bounded stream retries degrade to labelled foreground snapshots and stop all reads when leaving`() = runTest {
         val owner = login(); val connections = mutableListOf<Connection>()
         val observer = observer(this, connections) { value, _ -> value.failure = Exception("offline") }

@@ -55,6 +55,7 @@ fun MonitorScreen(onBack: (() -> Unit)?, modifier: Modifier = Modifier, active: 
 @Composable
 internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modifier: Modifier = Modifier, active: Boolean = true) {
     val state by model.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.accessDenied) { if (state.accessDenied) model.select(null) }
     val resources = remember(state.info, state.snapshot) { performanceResources(state.info, state.snapshot) }
     Column(modifier.fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(title = stringResource(R.string.manage_monitor_title),
@@ -79,6 +80,10 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
         }
         state.problem?.failureMessage()?.let { problem -> ActionFeedback(problem, onRetry = model::retry, onDismiss = model::dismissProblem) }
         if (!model.available) { EmptyHint(stringResource(R.string.error_capability_missing)); return@Column }
+        if (state.accessDenied) {
+            EmptyHint(stringResource(R.string.monitor_access_denied))
+            return@Column
+        }
         if (resources.isEmpty()) { EmptyHint(stringResource(if (state.phase == PerformancePhase.Connecting) R.string.common_loading else R.string.manage_monitor_empty)); return@Column }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val split = monitorUsesTwoPanes(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
