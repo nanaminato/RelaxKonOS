@@ -27,11 +27,14 @@ public sealed class GitPackageApp : IExternalRemoteApplication
         cancellationToken.ThrowIfCancellationRequested();
         var language = context.SystemLanguage;
         string Label(string key) => GitLocalization.Resolve(language, key);
-        if (!context.HasAuthenticatedServer || context.ServerFiles.IsSshSession)
+        if (!context.HasAuthenticatedServer || context.ServerFiles.IsSshSession || !context.ServerConnection.IsCurrent)
         {
-            context.Windows.ShowWindow(Label("git.title"),
-                new TextBlock { Text = Label("git.login_required.message"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24) },
-                new Rect(180, 160, 470, 180), Manifest.IconGlyph, false, false, false);
+            ShowAccessNotice(context, context.ServerFiles.IsSshSession ? "git.access.ssh" : "git.login_required.message");
+            return;
+        }
+        if (!context.ServerConnection.Capabilities.Contains(ServerCapabilities.Git))
+        {
+            ShowAccessNotice(context, "git.access.unavailable");
             return;
         }
 
@@ -39,14 +42,18 @@ public sealed class GitPackageApp : IExternalRemoteApplication
             await context.Permissions.RequestAsync(AppPermissions.ServerGitRead, cancellationToken);
         if (!context.Permissions.IsGranted(AppPermissions.ServerGitRead))
         {
-            context.Windows.ShowWindow(Label("git.title"),
-                new TextBlock { Text = Label("code_editor.permission_denied"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24) },
-                new Rect(180, 160, 470, 180), Manifest.IconGlyph, false, false, false);
+            ShowAccessNotice(context, "git.access.read", permissions: true);
             return;
         }
         if (context.Permissions.GetStatus(AppPermissions.ServerGitManage) == AppPermissionStatus.Undecided)
             await context.Permissions.RequestAsync(AppPermissions.ServerGitManage, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (!context.ServerConnection.IsCurrent)
+        {
+            ShowAccessNotice(context, "git.login_required.message");
+            return;
+        }
 
         var files = new SdkEditorWorkspaceFiles(context.ServerFiles, Label, context.Permissions);
         var vm = new GitClientViewModel(context.Git, Label);
@@ -119,6 +126,83 @@ public sealed class GitPackageApp : IExternalRemoteApplication
             project.Dispose();
         });
         await vm.StartAsync();
+    }
+
+    private void ShowAccessNotice(IExternalAppContext context, string messageKey, bool permissions = false)
+    {
+        var language = context.SystemLanguage;
+        string Label(string key) => GitLocalization.Resolve(language, key);
+        var message = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var settings = new Button { IsVisible = permissions };
+        var retry = new Button();
+        var close = new Button();
+        (permissions ? settings : retry).Classes.Add("primary");
+        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { settings, retry, close } };
+        var content = new StackPanel { Margin = new Thickness(20), Spacing = 16, Children = { message, actions } };
+        var notice = new ScrollViewer
+        {
+            Content = content,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+        };
+        notice.Classes.Add("builtin-app");
+        var owner = context.Windows.ShowWindow(Label("git.title"), notice,
+            new Rect(180, 160, 480, 230), Manifest.IconGlyph, canMaximize: false);
+        var closed = owner.Closed;
+
+        void Refresh()
+        {
+            if (closed.IsCancellationRequested) return;
+            owner.Window.Title = Label("git.title");
+            message.Text = Label(messageKey);
+            settings.Content = Label("git.access.permissions");
+            retry.Content = Label("git.log.retry");
+            close.Content = Label("common.close");
+        }
+        void LanguageChanged(object? sender, SystemLanguageChangedEventArgs args)
+        {
+            if (Dispatcher.UIThread.CheckAccess()) Refresh();
+            else Dispatcher.UIThread.Post(Refresh);
+        }
+        language.LanguageChanged += LanguageChanged;
+        closed.Register(() => language.LanguageChanged -= LanguageChanged);
+        Refresh();
+
+        settings.Click += async (_, _) =>
+        {
+            settings.IsEnabled = false;
+            try { await context.Permissions.OpenSettingsAsync(); }
+            catch (OperationCanceledException) when (closed.IsCancellationRequested) { }
+            catch (Exception) { messageKey = "git.access.settings_failed"; Refresh(); }
+            finally { settings.IsEnabled = true; }
+        };
+        close.Click += (_, _) => owner.Window.CloseCommand.Execute(null);
+        retry.Click += (_, _) =>
+        {
+            if (closed.IsCancellationRequested) return;
+            if (permissions && context.ServerConnection.IsCurrent &&
+                !context.Permissions.IsGranted(AppPermissions.ServerGitRead))
+            {
+                messageKey = "git.access.read";
+                Refresh();
+                settings.Focus();
+                return;
+            }
+
+            // A package context belongs to one server session. Re-enter through the Shell after sign-in.
+            if (context.Activations.Activate(RelaxKonOsActivationUris.LaunchApplication(Manifest.Id)).IsAccepted)
+                owner.Window.CloseCommand.Execute(null);
+            else
+            {
+                messageKey = "git.access.retry_failed";
+                Refresh();
+            }
+        };
+        notice.KeyDown += (_, e) =>
+        {
+            if (e.Key != Avalonia.Input.Key.Escape) return;
+            e.Handled = true;
+            owner.Window.CloseCommand.Execute(null);
+        };
     }
 
     private sealed class PackageDialogPresenter(IExternalAppWindowHandle window) : IGitDialogPresenter

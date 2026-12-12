@@ -1,6 +1,8 @@
 using System.Net;
 using System.Reflection;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using RelaxKonOS.Client.Localization;
 using RelaxKonOS.App.Git;
 using RelaxKonOS.App.Git.Views;
 using RelaxKonOS.AppSDK;
@@ -11,6 +13,7 @@ using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.ServerCenter;
 using RelaxKonOS.Core.Applications;
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Git;
 using RelaxKonOS.Protocol.Files;
 
@@ -18,17 +21,18 @@ internal static class GitCapabilityChecks
 {
     public static async Task RunAsync(ShellSettings settings, ISystemLanguage language)
     {
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
-        var session = (EventAlertsAuthFixture)(object)auth;
+        var auth = DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>();
+        var session = (DesktopDistributionAuth)(object)auth;
         var permissions = new CertificateCapabilityChecks.Permission("relaxkonos.git");
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "git-memory.json"));
         var transport = new GitTransport();
         using var http = new HttpClient(transport);
         var windows = new RelaxKonOS.WindowManager.WindowManager();
         windows.Attach(new Canvas { Width = 1280, Height = 900 });
-        var factory = new ExternalAppContextFactory(permissions, permissions, language, settings, null!, auth, null!,
+        var navigation = new Navigation(permissions);
+        var factory = new ExternalAppContextFactory(permissions, navigation, language, settings, null!, auth, null!,
             windows, null!, new ExplorerClient(http, auth, memory),
-            new SshDesktopSession(null!, settings), null!, null!, null!, null!, null!, memory, null!,
+            new SshDesktopSession(null!, settings), null!, null!, null!, null!, navigation, memory, null!,
             null!, null!, null!, git: new RemoteGitClient(http, auth));
         using var lifetime = new CancellationTokenSource();
         var manifest = new ApplicationManifest(new AppId("relaxkonos.git"), "Git");
@@ -62,6 +66,68 @@ internal static class GitCapabilityChecks
         transport.BeforeResponse = null;
         session.ServiceId = "http://fixture.invalid";
         var entry = new GitPackageApp();
+        var original = settings.Language;
+        try
+        {
+            foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                settings.Language = culture;
+                navigation.Request = null;
+                navigation.SettingsApp = null;
+                navigation.Accept = false;
+                session.State = AuthSessionState.Unauthenticated;
+                await entry.ActivateAsync(factory.Create(entry.Manifest));
+                var notice = (ScrollViewer)windows.Windows.Single().View.Content!;
+                void CheckNotice(string key)
+                {
+                    notice.Measure(new Avalonia.Size(320, 180));
+                    notice.Arrange(new Avalonia.Rect(0, 0, 320, 180));
+                    var content = (StackPanel)notice.Content!;
+                    var actions = (WrapPanel)content.Children[1];
+                    if (actions.Children.Any(b => b.IsVisible && b.Bounds.Right > actions.Bounds.Width + 1))
+                        throw new InvalidOperationException("Git activation actions overflow the narrow window.");
+                    if (((TextBlock)content.Children[0]).Text != LocalizedText.Get(key) || transport.Calls != 5)
+                        throw new InvalidOperationException($"Unexpected Git access notice or transport call for {key}.");
+                }
+                void Click(string key)
+                {
+                    var content = (StackPanel)notice.Content!;
+                    var actions = (WrapPanel)content.Children[1];
+                    var button = actions.Children.OfType<Button>().Single(b => b.IsVisible && Equals(b.Content, LocalizedText.Get(key)));
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                CheckNotice("git.login_required.message");
+                Click("git.log.retry");
+                CheckNotice("git.access.retry_failed");
+                if (navigation.Request?.Uri != RelaxKonOsActivationUris.LaunchApplication(entry.Manifest.Id)
+                    || navigation.Request.SourceAppId != entry.Manifest.Id)
+                    throw new InvalidOperationException("Retry must ask the Shell to create a new session-bound Git context.");
+                Click("common.close");
+                session.State = AuthSessionState.Authenticated;
+                session.Server = new ServerDescriptorDto(HostPlatformKind.Linux, []);
+                await entry.ActivateAsync(factory.Create(entry.Manifest));
+                notice = (ScrollViewer)windows.Windows.Single().View.Content!;
+                CheckNotice("git.access.unavailable");
+                Click("common.close");
+                session.Server = new ServerDescriptorDto(HostPlatformKind.Linux, [ServerCapabilities.Git]);
+                navigation.Request = null;
+                permissions.Granted.Remove(AppPermissions.ServerGitRead);
+                await entry.ActivateAsync(factory.Create(entry.Manifest));
+                notice = (ScrollViewer)windows.Windows.Single().View.Content!;
+                CheckNotice("git.access.read");
+                Click("git.access.permissions");
+                Click("git.log.retry");
+                if (navigation.SettingsApp != entry.Manifest.Id || navigation.Request != null)
+                    throw new InvalidOperationException("Git must open its own permission settings and wait for a grant.");
+                permissions.Granted.Add(AppPermissions.ServerGitRead);
+                navigation.Accept = true;
+                Click("git.log.retry");
+                if (windows.Windows.Count != 0 || navigation.Request?.Uri != RelaxKonOsActivationUris.LaunchApplication(entry.Manifest.Id))
+                    throw new InvalidOperationException("Retry did not dismiss the notice after the Shell accepted activation.");
+            }
+        }
+        finally { settings.Language = original; }
+        Console.WriteLine("Git sign-in, permission navigation and session-bound retry passed in three languages.");
         await entry.ActivateAsync(factory.Create(entry.Manifest));
         var window = windows.Windows.Single();
         if (window.View.Content is not GitClientWorkspace { DataContext: GitClientViewModel { HasLoadedRepositories: true } }
@@ -69,6 +135,23 @@ internal static class GitCapabilityChecks
             throw new InvalidOperationException("The Git SDK entry did not open its workspace and load repositories.");
         windows.ForceClose(window);
         Console.WriteLine("Git external activation opened the workspace, probed Git and loaded repositories through the SDK.");
+    }
+
+    private sealed class Navigation(IAppPermissionRequestService permissions) : IAppActivationService, IAppPermissionRequestService
+    {
+        public AppActivationRequest? Request;
+        public AppId? SettingsApp;
+        public bool Accept;
+        public AppActivationResult Activate(AppActivationRequest request)
+        {
+            Request = request;
+            return new(Accept ? AppActivationStatus.Activated : AppActivationStatus.Unavailable);
+        }
+        public Task OpenSettingsAsync(AppId appId) { SettingsApp = appId; return Task.CompletedTask; }
+        public AppPermissionStatus GetStatus(AppId appId, string permissionId) => permissions.GetStatus(appId, permissionId);
+        public Task<AppPermissionStatus> RequestAsync(AppId appId, string permissionId, CancellationToken token) =>
+            permissions.RequestAsync(appId, permissionId, token);
+        public Task RequestUndecidedAsync(AppId appId, CancellationToken token) => permissions.RequestUndecidedAsync(appId, token);
     }
 
     private static async Task RejectAsync<T>(Func<Task> operation) where T : Exception

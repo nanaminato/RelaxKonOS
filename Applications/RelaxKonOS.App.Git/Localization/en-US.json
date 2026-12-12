@@ -368,7 +368,13 @@
         "git.log.menu.show_changes_to_parent": "Show changes to parent",
 
 
-        "git.login_required.message": "Sign in to RelaxKonOS Server to use the project editor.",
+        "git.login_required.message": "Sign in to RelaxKonOS Server, then retry.",
+        "git.access.ssh": "Project Editor requires a RelaxKonOS Server session. Switch from SSH to continue.",
+        "git.access.unavailable": "Git is unavailable on this server. Check the server modules or switch servers.",
+        "git.access.read": "Allow Project Editor to read Git repositories in app permissions, then retry.",
+        "git.access.permissions": "App permissions",
+        "git.access.settings_failed": "Couldn’t open Settings. Check Git read access under Apps in Settings.",
+        "git.access.retry_failed": "Couldn’t open Project Editor. Check the server connection and retry.",
 
         "git.dialog.commit.title": "Commit",
         "git.dialog.new_branch.title": "New Branch",

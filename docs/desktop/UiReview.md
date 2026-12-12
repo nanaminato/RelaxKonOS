@@ -612,14 +612,14 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-057 [GitConflictResolutionView](../../Applications/RelaxKonOS.App.Git/Views/GitConflictResolutionView.axaml) | TextBox；入口：ContinueConflictCommand、AbortConflictCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验按仓库和路径保留草稿、过期响应丢弃、重载失败重试、标记检查、暂存失败及继续操作。三语 320/1100 宽度、版本切换、二进制只读与保存可见性已验。真实仓库待验。 |
 | UI-058 [GitDiffDialog](../../Applications/RelaxKonOS.App.Git/Views/GitDiffDialog.axaml) | 统一差异、改名、二进制、统计与关闭 | 窄窗统计换行，路径可选择。超大差异按服务器统计摘要展示。 | 三语 320 × 210 长路径与四种状态通过，另验 70 项解析及 47 项渲染检查。 |
 | UI-059 [Git 提交历史](../../Applications/RelaxKonOS.App.Git/Views/GitLogView.axaml) | 选择、复制详情、重试与还原 | 工作区历史入口统一使用日志页，移除无调用方的 GitHistoryView。 | 已验三语详情失败与空结果、延迟响应、跨仓库确认失效、取消草稿准备和还原目标。真实仓库写入待验。 |
-| UI-060 [Git 登录提示](../../Applications/RelaxKonOS.App.Git/GitPackageApp.cs) | 展示/容器，随父入口联审 | 认证入口、能力/权限区别；重登录返回原任务 | 结构初查完成，待流程深审与运行验收 |
+| UI-060 [Git 启动提示](../../Applications/RelaxKonOS.App.Git/GitPackageApp.cs) | 登录、SSH、服务器 Git 能力、读取权限 | 直达应用权限，授权后通过 Shell 重新启动以绑定当前会话 | 三语 SDK 测试覆盖未登录、缺少能力、权限被拒、重试路由及成功打开工作区。真实重登录和 SSH 切换待验。 |
 | UI-061 [GitLogView](../../Applications/RelaxKonOS.App.Git/Views/GitLogView.axaml) | TreeView；ScrollViewer；TextBox；ContextMenu；入口：CreateBranchCommand、FetchCommand、RefreshCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 已验 320 宽单栏切换、搜索与筛选、分支返回、保留提交和文件选择、打开与关闭差异、宽窗还原及三语明暗渲染。 |
 | UI-062 [GitOverviewView](../../Applications/RelaxKonOS.App.Git/Views/GitOverviewView.axaml) | ScrollViewer；入口：PullCommand、PushCommand、FetchCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已调整操作栏、可复制路径及冲突入口。三语 320 DIP 无头测试覆盖长分支名、无上游和未加载状态 |
 | UI-063 [GitProjectPickerView](../../Applications/RelaxKonOS.App.Git/Views/GitProjectPickerView.axaml) | ScrollViewer；入口：RefreshRepositoriesCommand、OpenProjectCommand、OpenFolderCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证三语 320 DIP 布局、名称与路径筛选、回车打开唯一结果、Esc 清空、失败重试与空列表（无头测试） |
 | UI-064 [GitPushDialog](../../Applications/RelaxKonOS.App.Git/Views/GitPushDialog.axaml) | TreeView；入口：AllCommits_Click、Push_Click、Cancel_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 三语无头测试覆盖 320 / 850 DIP 切换、预览截断提示、迟到响应、目标不符、失败重试、取消与重复提交保护。使用模拟接口，未执行真实推送 |
 | UI-065 [GitRemoteBranchPickerDialog](../../Applications/RelaxKonOS.App.Git/Views/GitRemoteBranchPickerDialog.axaml) | 入口：Confirm_Click、Cancel_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 三语 320 × 240 DIP 无头测试已验证按远程筛选、草稿隔离、名称校验、失败重试、延迟响应、回车确认与 Esc 取消。未实际推送 |
 | UI-066 [GitRemotesView](../../Applications/RelaxKonOS.App.Git/Views/GitRemotesView.axaml) | DataGrid / ListBox；入口：AddRemoteCommand、RefreshRemotesCommand、EditRemoteCommand | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 三语无头测试已验证 320 / 1000 DIP 切换、刷新与改名保留选择、加载失败、取消与确认删除、切换项目后丢弃旧请求。未连接真实远程仓库 |
-| UI-067 [GitWorkspaceView](../../Client/RelaxKonOS.Client/Apps/Git/Views/GitWorkspaceView.axaml) | ScrollViewer；TextBox；入口：SelectAll_Click、RefreshChangesCommand、Commit_Click | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
+| UI-067 [GitCommitToolView](../../Applications/RelaxKonOS.App.Git/Views/GitCommitToolView.axaml) | 项目编辑器的提交面板。原宿主 GitWorkspaceView 已移除 | 刷新保留选择与草稿、文件差异、提交和推送、窄窗口与键盘 | 待流程深审与运行验收 |
 
 ### ImageViewer
 

@@ -368,7 +368,13 @@
         "git.log.menu.show_changes_to_parent": "親に対する変更を表示",
 
 
-        "git.login_required.message": "プロジェクトエディターを使用するには RelaxKonOS Server にサインインしてください。",
+        "git.login_required.message": "RelaxKonOS Server にサインインしてから再試行してください。",
+        "git.access.ssh": "SSH 接続では使用できません。RelaxKonOS Server に切り替えてください。",
+        "git.access.unavailable": "このサーバーでは Git を使用できません。サーバーモジュールを確認するか、サーバーを切り替えてください。",
+        "git.access.read": "アプリの権限でプロジェクトエディターに Git リポジトリの読み取りを許可してから再試行してください。",
+        "git.access.permissions": "アプリの権限",
+        "git.access.settings_failed": "設定を開けません。「設定」の「アプリ」で Git の読み取り権限を確認してください。",
+        "git.access.retry_failed": "プロジェクトエディターを開けません。サーバー接続を確認して再試行してください。",
 
         "git.dialog.commit.title": "コミット",
         "git.dialog.new_branch.title": "新しいブランチ",
