@@ -606,7 +606,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-054 [GitBranchesView](../../Applications/RelaxKonOS.App.Git/Views/GitBranchesView.axaml) | DataGrid；入口：CreateBranchCommand、Checkout_Click、Delete_Click | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 结构初查完成，待流程深审与运行验收 |
+| UI-054 [GitBranchesView](../../Applications/RelaxKonOS.App.Git/Views/GitBranchesView.axaml) | 创建、签出、删除本地分支 | 刷新保留选择，提交前复核仓库与分支，删除必须确认。 | 已验 320 宽工具栏、当前/远程/本地分支、切换仓库、分支提交变化中止、正常删除一次。真实仓库写入待验。 |
 | UI-055 [GitClientWorkspace](../../Applications/RelaxKonOS.App.Git/Views/GitClientWorkspace.axaml) | ContentControl；入口：RefreshCommand、NavigationButton_Click | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
 | UI-056 [GitConflictResolutionDialog](../../Applications/RelaxKonOS.App.Git/Views/GitConflictResolutionDialog.axaml) | 入口：Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-057 [GitConflictResolutionView](../../Applications/RelaxKonOS.App.Git/Views/GitConflictResolutionView.axaml) | TextBox；入口：ContinueConflictCommand、AbortConflictCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |

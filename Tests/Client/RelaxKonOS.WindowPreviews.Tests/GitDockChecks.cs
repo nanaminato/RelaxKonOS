@@ -2,7 +2,6 @@ using RelaxKonOS.WindowPreviews.Tests;
 using RelaxKonOS.App.Git;
 using RelaxKonOS.App.Git.Views;
 using RelaxKonOS.AppSDK;
-using Avalonia.Headless;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
@@ -29,10 +28,57 @@ internal static class GitDockChecks
         if (!task.IsCompleted) throw new TimeoutException("Git dock checks timed out.");
         task.GetAwaiter().GetResult();
     }
+    private static async Task CheckBranchTargetsAsync()
+    {
+        var api = DispatchProxy.Create<IServerGit, DockGitClient>();
+        var remote = (DockGitClient)(object)api;
+        var repo = new GitRepositoryDto("one", "First", "/one");
+        var other = new GitRepositoryDto("two", "Second", "/two");
+        var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = repo };
+        var branch = new GitBranchDto("feature", "abc");
+        vm.Branches.Add(branch);
+        await vm.DeleteBranchCommand.ExecuteAsync(branch);
+        Check(remote.BranchWrites == 0, "Deletion requires a confirmation handler.");
+        var confirmation = new TaskCompletionSource<bool>();
+        vm.ShowConfirmAsync = _ => confirmation.Task;
+        var deleting = vm.DeleteBranchCommand.ExecuteAsync(branch);
+        vm.Branches[0] = branch with { Sha = "changed" };
+        confirmation.SetResult(true);
+        await deleting;
+        Check(remote.BranchWrites == 0, "A changed tip cancels the pending branch deletion.");
+        vm.Branches[0] = branch;
+        confirmation = new();
+        deleting = vm.DeleteBranchCommand.ExecuteAsync(branch);
+        vm.SelectedRepository = other;
+        vm.Branches.Add(branch);
+        confirmation.SetResult(true);
+        await deleting;
+        Check(remote.BranchWrites == 0, "A matching branch in another repository cannot inherit confirmation.");
+        var preparation = new TaskCompletionSource<bool>();
+        vm.PrepareEditorOperationAsync = () => preparation.Task;
+        var switching = vm.CheckoutCommand.ExecuteAsync(branch);
+        vm.SelectedRepository = repo;
+        vm.Branches.Add(branch);
+        preparation.SetResult(true);
+        await switching;
+        Check(remote.BranchWrites == 0, "Checkout rechecks its repository after the draft prompt.");
+        var creation = new TaskCompletionSource<GitBranchCreateRequest?>();
+        vm.ShowCreateBranchDialogAsync = _ => creation.Task;
+        var creating = vm.CreateBranchCommand.ExecuteAsync(null);
+        vm.SelectedRepository = other;
+        vm.Branches.Add(branch);
+        creation.SetResult(new("new"));
+        await creating;
+        Check(remote.BranchWrites == 0, "A new branch cannot be created in a replacement repository.");
+        await vm.DeleteBranchCommand.ExecuteAsync(branch);
+        Check(remote.BranchWrites == 1, "An explicitly confirmed local branch deletion submits once.");
+    }
+
     public static async Task RunAsync(ShellSettings settings)
     {
         var api = DispatchProxy.Create<IServerGit, DockGitClient>();
         var remote = (DockGitClient)(object)api;
+        await CheckBranchTargetsAsync();
         var files = DispatchProxy.Create<IExplorerClient, ProjectFiles>();
         ((ProjectFiles)(object)files).Directories.Add("/dock");
         var vm = new GitClientViewModel(api, LocalizedText.Get) { IsStarting = false, HasLoadedRepositories = true };
@@ -65,11 +111,29 @@ internal static class GitDockChecks
         Check(view.SelectedGitTab?.View is GitOverviewView, "Management tabs use their distinct view instead of reusing the log content.");
         var branches = new GitBranchesView(vm);
         var branchGrid = branches.FindControl<DataGrid>("BranchGrid")!;
-        var branchHost = new Window { Content = branches };
+        var branchHost = new Window { Content = branches, Width = 320, Height = 300 };
         branchHost.Show();
         Dispatcher.UIThread.RunJobs();
         Check(Equals(branchGrid.Columns[0].Header, LocalizedText.Get("git.branches.col_name")),
             "The application-owned branch page localizes its grid headers.");
+        var checkoutButton = branches.FindControl<Button>("Checkout")!;
+        var deleteButton = branches.FindControl<Button>("Delete")!;
+        branchGrid.SelectedItem = vm.Branches.Single(branch => branch.IsCurrent);
+        Dispatcher.UIThread.RunJobs();
+        Check(!checkoutButton.IsEffectivelyEnabled && !deleteButton.IsEffectivelyEnabled, "A current branch cannot be checked out or deleted.");
+        branchGrid.SelectedItem = vm.Branches.Single(branch => branch.IsRemote);
+        Dispatcher.UIThread.RunJobs();
+        Check(checkoutButton.IsEffectivelyEnabled && !deleteButton.IsEffectivelyEnabled, "Remote branches allow checkout but not local deletion.");
+        branchGrid.SelectedItem = vm.Branches.Single(branch => branch.Name == "feature/ui");
+        Dispatcher.UIThread.RunJobs();
+        Check(checkoutButton.IsEffectivelyEnabled && deleteButton.IsEffectivelyEnabled, "Local non-current branches enable both actions.");
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(branchGrid.SelectedItem is GitBranchDto { Name: "feature/ui" } && vm.SelectedBranch?.Name == "feature/ui",
+            "Refreshing a bound grid preserves the selected branch.");
+        foreach (var button in branches.GetVisualDescendants().OfType<Button>().Where(button => button.Command is not null))
+            Check(button.TranslatePoint(default, branches) is { } point && point.X >= 0 &&
+                  point.X + button.Bounds.Width <= branches.Bounds.Width + 1, "Branch commands wrap inside a narrow host.");
         var branchLanguage = settings.Language;
         var originalHeader = branchGrid.Columns[0].Header;
         try
@@ -307,6 +371,7 @@ public class DockGitClient : DispatchProxy
     private static string ExtraSha(int index) => (index + 100).ToString("x40");
     public static readonly GitCommitDto[] Commits = InitialCommits.Concat(Enumerable.Range(0, 20).Select(index => new GitCommitDto(ExtraSha(index), ExtraSha(index)[..7], index % 3 == 0 ? "nanami" : "nanaminato", "dev@example.invalid", $"2026-10-{23 - index / 8:00}T{23 - index % 8:00}:15:00+09:00", new[] { "Refine the project file tree and context actions", "Add localization for editor commands", "Keep unsaved document buffers during checkout", "Render Git history with parent connections", "Update workspace documentation" }[index % 5]))).ToArray();
     public TaskCompletionSource<IReadOnlyList<GitCommitDto>>? PendingLog;
+    public int BranchWrites;
     public TaskCompletionSource<GitOperationResult>? PendingCheckout;
     public TaskCompletionSource<IReadOnlyList<GitConsoleEntryDto>>? PendingConsole;
     public List<GitConsoleEntryDto> ConsoleEntries { get; } = [];
@@ -330,7 +395,11 @@ public class DockGitClient : DispatchProxy
                 return Task.FromResult(new GitCommitDetailDto(commit.Sha, commit.Author, commit.AuthorDate, commit.Subject, [B, C], [new("Client/Views/Workspace.axaml"), new("Client/Views/Workspace.axaml.cs"), new("Client/ViewModels/GitLog.cs"), new("docs/Git.md")], commit.Body));
             case nameof(IServerGit.GetDiffAsync): return Task.FromResult(new GitDiffDto((string)args![1]!, "v", Patch: "diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new\n"));
             case nameof(IServerGit.GetPushPreviewAsync): return Task.FromResult(new GitPushPreviewDto("main", "origin", "main", true, 1, [Commits[0]]));
-            case nameof(IServerGit.CheckoutAsync): return PendingCheckout?.Task ?? Task.FromResult(new GitOperationResult(true));
+            case nameof(IServerGit.DeleteBranchAsync):
+            case nameof(IServerGit.CreateBranchAsync):
+            case nameof(IServerGit.CheckoutAsync):
+                BranchWrites++;
+                return PendingCheckout?.Task ?? Task.FromResult(new GitOperationResult(true));
             default: throw new NotSupportedException(method.Name);
         }
     }

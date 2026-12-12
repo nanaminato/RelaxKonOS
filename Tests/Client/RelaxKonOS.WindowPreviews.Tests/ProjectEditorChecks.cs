@@ -582,7 +582,7 @@ public class ProjectGit : DispatchProxy
                     ? new GitCloneResult(new(false, "clone", RequiresCredentials: true))
                     : new GitCloneResult(new(true, "clone"), new("cloned", "Cloned", request.Path)));
             case nameof(IServerGit.GetStatusAsync): return PendingStatuses.TryGetValue((string)args![0]!, out var pendingStatus) ? pendingStatus.Task : Task.FromResult(new GitStatusDto("main", [new("app.cs", Staged: true)], [new("app.cs")], [], [], "v"));
-            case nameof(IServerGit.ListBranchesAsync): return Task.FromResult<IReadOnlyList<GitBranchDto>>([new("main", "abc", IsCurrent: true)]);
+            case nameof(IServerGit.ListBranchesAsync): return Task.FromResult<IReadOnlyList<GitBranchDto>>([new("main", "abc", IsCurrent: true), new("feature", "abc"), new("other", "def")]);
             case nameof(IServerGit.GetGraphAsync): return Task.FromResult<IReadOnlyList<GitGraphCommitDto>>([]);
             case nameof(IServerGit.GetConsoleAsync): return Task.FromResult<IReadOnlyList<GitConsoleEntryDto>>([]);
             case nameof(IServerGit.GetLogAsync): return Task.FromResult<IReadOnlyList<GitCommitDto>>([]);

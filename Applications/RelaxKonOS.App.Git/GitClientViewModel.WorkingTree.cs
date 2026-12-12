@@ -13,16 +13,17 @@ namespace RelaxKonOS.App.Git;
 
 public sealed partial class GitClientViewModel
 {
-    [RelayCommand(CanExecute = nameof(CanManage))]
+    [RelayCommand(CanExecute = nameof(CanCheckout))]
     private async Task CheckoutAsync(GitBranchDto branch)
     {
-        if (SelectedRepository is null || branch is null) return;
-        if (!await PrepareEditorAsync()) return;
+        if (SelectedRepository is not { } repository || !CanCheckout(branch)) return;
+        if (!await PrepareEditorAsync() || !ReferenceEquals(repository, SelectedRepository) || !CanCheckout(branch)) return;
         IsBusy = true;
         SetStatus("git.vm.checkout_progress_format", branch.Name);
         try
         {
-            var result = await client.CheckoutAsync(SelectedRepository.Id, new GitCheckoutRequest(branch.Name));
+            var result = await client.CheckoutAsync(repository.Id, new GitCheckoutRequest(branch.Name));
+            if (!ReferenceEquals(repository, SelectedRepository)) return;
             if (result.Success)
             {
                 SetStatus("git.vm.switched_to_format", branch.Name);
@@ -43,36 +44,19 @@ public sealed partial class GitClientViewModel
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task CreateBranchAsync()
-    {
-        if (ShowCreateBranchDialogAsync is null || SelectedRepository is null) return;
-        var request = await ShowCreateBranchDialogAsync(null);
-        if (request is null) return;
-        if (!await PrepareEditorAsync()) return;
-        IsBusy = true;
-        try
-        {
-            var result = await client.CreateBranchAsync(SelectedRepository.Id, request);
-            if (result.Success)
-                SetStatus("git.vm.branch_created_format", request.Name);
-            else
-                await NotifyAsync(FormatLabel("git.vm.failed_format", result.Message));
-            await RefreshAllAsync();
-        }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.status.error_format", ex.Message)); }
-        finally { IsBusy = false; }
-    }
+    private Task CreateBranchAsync() => CreateBranchFromHereAsync(null);
 
-    [RelayCommand(CanExecute = nameof(CanManage))]
+    [RelayCommand(CanExecute = nameof(CanDeleteBranch))]
     private async Task DeleteBranchAsync(GitBranchDto branch)
     {
-        if (SelectedRepository is null || branch is null || branch.IsCurrent) return;
-        if (ShowConfirmAsync is not null && !await ShowConfirmAsync(FormatLabel("git.vm.delete_confirm_format", branch.Name)))
-            return;
+        if (SelectedRepository is not { } repository || !CanDeleteBranch(branch) || ShowConfirmAsync is null) return;
+        if (!await ShowConfirmAsync(FormatLabel("git.vm.delete_confirm_format", branch.Name)) ||
+            !ReferenceEquals(repository, SelectedRepository) || !CanDeleteBranch(branch)) return;
         IsBusy = true;
         try
         {
-            var result = await client.DeleteBranchAsync(SelectedRepository.Id, branch.Name);
+            var result = await client.DeleteBranchAsync(repository.Id, branch.Name);
+            if (!ReferenceEquals(repository, SelectedRepository)) return;
             if (result.Success)
                 SetStatus("git.vm.branch_deleted_format", branch.Name);
             else

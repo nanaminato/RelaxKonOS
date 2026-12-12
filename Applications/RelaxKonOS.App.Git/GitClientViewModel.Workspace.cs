@@ -65,10 +65,7 @@ public sealed partial class GitClientViewModel
             var tags = client.ListTagsAsync(repo.Id);
             await Task.WhenAll(branches, tags);
             if (!ReferenceEquals(SelectedRepository, repo)) return;
-            var selected = SelectedBranch;
-            Branches.Clear(); foreach (var branch in await branches) Branches.Add(branch);
-            SelectedBranch = Branches.FirstOrDefault(branch => branch.Name == selected?.Name && branch.IsRemote == selected.IsRemote)
-                ?? Branches.FirstOrDefault(branch => branch.IsCurrent);
+            ReplaceBranches(await branches);
             Tags.Clear(); foreach (var tag in await tags) Tags.Add(tag);
         }
         catch (Exception ex)

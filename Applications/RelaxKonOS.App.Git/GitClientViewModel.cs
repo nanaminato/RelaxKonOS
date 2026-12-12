@@ -361,10 +361,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
             var commits = await logTask;
             Log($"收到数据: Status.Branch={Status?.Branch ?? "(null)"} Branches={branches.Count} Commits={commits.Count}");
 
-            Branches.Clear();
-            foreach (var b in branches) Branches.Add(b);
-            SelectedBranch = branches.FirstOrDefault(branch => branch.Name == SelectedBranch?.Name && branch.IsRemote == SelectedBranch.IsRemote)
-                ?? branches.FirstOrDefault(branch => branch.IsCurrent);
+            ReplaceBranches(branches);
 
             ReplaceCommits(commits);
             RebuildLogBranchOptions();

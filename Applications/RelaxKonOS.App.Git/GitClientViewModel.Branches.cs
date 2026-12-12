@@ -13,6 +13,19 @@ namespace RelaxKonOS.App.Git;
 
 public sealed partial class GitClientViewModel
 {
+    private void ReplaceBranches(IReadOnlyList<GitBranchDto> branches)
+    {
+        // A bound DataGrid clears SelectedBranch synchronously on collection reset.
+        var selected = SelectedBranch;
+        Branches.Clear();
+        foreach (var branch in branches) Branches.Add(branch);
+        SelectedBranch = branches.FirstOrDefault(branch => branch.Name == selected?.Name && branch.IsRemote == selected.IsRemote)
+            ?? branches.FirstOrDefault(branch => branch.IsCurrent);
+    }
+
+    private bool CanCheckout(GitBranchDto? branch) => CanManage && branch is { IsCurrent: false } && Branches.Contains(branch);
+    private bool CanDeleteBranch(GitBranchDto? branch) => CanCheckout(branch) && branch is { IsRemote: false };
+
     // ── 分支右键菜单命令 ──
 
     [RelayCommand(CanExecute = nameof(CanManage))]
@@ -27,21 +40,24 @@ public sealed partial class GitClientViewModel
     private async Task CheckoutAndUpdateBranchAsync(GitBranchDto? branch)
     {
         branch ??= SelectedBranch;
-        if (branch is null || branch.IsRemote) return;
-        await CheckoutAsync(branch);
+        if (branch is null || branch.IsRemote || !CanManage || !Branches.Contains(branch)) return;
+        var repository = SelectedRepository;
+        if (!branch.IsCurrent) await CheckoutAsync(branch);
         // CheckoutAsync refreshes Status only after a successful checkout. Avoid
         // pulling the old branch when checkout was rejected by local changes.
-        if (string.Equals(Status?.Branch, branch.Name, StringComparison.Ordinal))
+        if (ReferenceEquals(repository, SelectedRepository) && CanManage && string.Equals(Status?.Branch, branch.Name, StringComparison.Ordinal))
             await PullAsync();
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task CreateBranchFromHereAsync(GitBranchDto? baseBranch)
     {
-        if (ShowCreateBranchDialogAsync is null || SelectedRepository is null) return;
+        if (ShowCreateBranchDialogAsync is null || SelectedRepository is not { } repository) return;
+        bool Current() => CanManage && ReferenceEquals(SelectedRepository, repository) &&
+            (baseBranch is null || Branches.Contains(baseBranch));
+        if (!Current()) return;
         var request = await ShowCreateBranchDialogAsync(baseBranch);
-        if (request is null) return;
-        if (!await PrepareEditorAsync()) return;
+        if (request is null || !Current() || !await PrepareEditorAsync() || !Current()) return;
         // 若用户对话框未指定起点，则以右键选中的分支作为起点
         var startPoint = string.IsNullOrWhiteSpace(request.StartPoint) && baseBranch is not null
             ? baseBranch.Name
@@ -49,8 +65,9 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var result = await client.CreateBranchAsync(SelectedRepository.Id,
+            var result = await client.CreateBranchAsync(repository.Id,
                 request with { StartPoint = startPoint });
+            if (!ReferenceEquals(repository, SelectedRepository)) return;
             if (result.Success)
                 SetStatus("git.vm.branch_created_format", request.Name);
             else
