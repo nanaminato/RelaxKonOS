@@ -222,7 +222,10 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     public Func<string, Task<bool>>? RequestEngineConfirmationAsync { get; set; }
 
     [ObservableProperty] private bool _isEngineActionRunning;
-    [ObservableProperty] private DockerLabel _engineActionText;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasEngineFeedback))]
+    private DockerLabel _engineActionText;
+    public bool HasEngineFeedback => !string.IsNullOrWhiteSpace(EngineActionText.Resolve());
 
     /// <summary>A stopped engine can be started; only a reachable one can be stopped or restarted.</summary>
     private bool CanStartEngine => !IsEngineActionRunning;

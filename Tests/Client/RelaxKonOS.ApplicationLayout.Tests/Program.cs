@@ -38,6 +38,7 @@ var dockerText = DockerLocalization.ForLanguage(localization);
 var vm = new DockerManagerViewModel(null!, dockerText)
 {
     StatusText = dockerText.Ref("docker.status.available", "27.0", "Linux"),
+    InventoryLoaded = true, IsDockerAvailable = true, EngineVersion = "27.0", EnginePlatform = "Linux / amd64",
     ContainerLogs = "web-service: started successfully\nweb-service: listening on port 8080",
     ContainerStats = "CPU 0.4%   Memory 64 MB / 512 MB"
 };
@@ -153,13 +154,46 @@ foreach (var page in new[] { "Containers", "Images", "Networks", "Volumes" })
     host.Width = 800;
     host.Height = 520;
     Dispatcher.UIThread.RunJobs();
+    var overview = view.GetVisualDescendants().OfType<DockerOverviewView>().Single();
+    if (page == "Containers")
+    {
+        foreach (var width in new[] { 320, 640, 800 })
+        {
+            host.Width = width;
+            Dispatcher.UIThread.RunJobs();
+            var links = overview.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("resource-link")).ToList();
+            Check(links.Count == 6 && links.All(b => b.Bounds.Width > 0 && b.TranslatePoint(default, overview) is { } origin &&
+                origin.X >= 0 && origin.X + b.Bounds.Width <= overview.Bounds.Width + 1),
+                $"Docker overview links fit at {width} in {culture}.");
+            Check(overview.FindControl<WrapPanel>("EngineActions")!.Children.All(b =>
+                b.TranslatePoint(default, overview) is { } point && point.X + b.Bounds.Width <= overview.Bounds.Width + 1),
+                $"Engine actions fit at {width} in {culture}.");
+            if (width == 320 && mode == ThemeKind.Light && style == SystemStyleIds.WindowsLike)
+            {
+                using var image = new RenderTargetBitmap(new PixelSize(width, 520));
+                image.Render(view);
+                image.Save(Path.Combine(output, $"Overview-{culture}.png"), PngBitmapEncoderOptions.Default);
+            }
+        }
+    }
     var navigation = view.GetVisualDescendants().OfType<Button>().Single(b => b.Tag as string == page.ToLowerInvariant());
-    navigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    overview.FindControl<Button>(page.ToLowerInvariant() + "Link")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     Dispatcher.UIThread.RunJobs();
     Check(navigation.Classes.Contains("nav-selected"), "The selected resource page retains its navigation state.");
     var table = view.GetVisualDescendants().OfType<DataGrid>().Single();
     Check(table.Columns.All(column => column.Header is string text && !string.IsNullOrWhiteSpace(text)
         && !text.Contains("[missing:")), $"{page}: table headers resolve in {culture}.");
+    navigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    Dispatcher.UIThread.RunJobs();
+    Check(view.GetVisualDescendants().OfType<DataGrid>().Single() == table, "Selecting the current page preserves the table.");
+    if (page == "Containers")
+    {
+        table.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        vm.ContainerLogs = "web-service: started successfully\nweb-service: listening on port 8080";
+        vm.ContainerStats = "CPU 0.4%   Memory 64 MB / 512 MB";
+        Dispatcher.UIThread.RunJobs();
+    }
     var compactHeight = table.Bounds.Height;
     Check(compactHeight > 40, $"{page}: compact resource list remains usable ({compactHeight}).");
     Check(table.Bounds.Width <= view.Bounds.Width, $"{page}: the table fits its viewport.");
@@ -168,7 +202,7 @@ foreach (var page in new[] { "Containers", "Images", "Networks", "Volumes" })
         vm.ContainerLogs = string.Empty;
         vm.ContainerStats = string.Empty;
         Dispatcher.UIThread.RunJobs();
-        Check(table.Bounds.Height > compactHeight + 60, "Empty logs and stats return their space to the resource list.");
+        Check(table.Bounds.Height > compactHeight + 60, $"Empty logs and stats return space: {compactHeight} to {table.Bounds.Height}, {culture}, {style}.");
         vm.ContainerLogs = "web-service: started successfully\nweb-service: listening on port 8080";
         vm.ContainerStats = "CPU 0.4%   Memory 64 MB / 512 MB";
         Dispatcher.UIThread.RunJobs();

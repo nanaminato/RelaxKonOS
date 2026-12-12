@@ -4,54 +4,77 @@
              xmlns:dockerApp="clr-namespace:RelaxKonOS.App.Docker"
              x:Class="RelaxKonOS.App.Docker.Views.DockerOverviewView"
              x:DataType="dockerApp:DockerManagerViewModel" Classes="builtin-app">
-    <StackPanel Spacing="18">
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="18">
-            <Border Padding="20" Classes="app-panel">
-                <StackPanel Spacing="6">
-                    <TextBlock Text="{loc:Loc docker.engine}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" />
-                    <TextBlock Text="{Binding EngineVersion}" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <TextBlock Text="{Binding EnginePlatform}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
-            <Border Grid.Column="1" Padding="20" Classes="app-panel">
-                <StackPanel Spacing="6">
-                    <TextBlock Text="{loc:Loc docker.running_containers}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" />
-                    <TextBlock Text="{Binding RunningContainerCount}" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <TextBlock Text="{loc:Loc docker.running_hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
-        </Grid>
-        <Border Padding="20" Classes="app-panel">
-            <StackPanel Spacing="12">
-                <StackPanel Spacing="4">
-                    <TextBlock Text="{loc:Loc docker.engine.control}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <TextBlock Text="{loc:Loc docker.engine.control.hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="10">
+    <UserControl.Styles>
+        <Style Selector="Button.resource-link">
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="12,10" />
+            <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{DynamicResource OverlayCornerRadius}" />
+        </Style>
+    </UserControl.Styles>
+    <StackPanel Spacing="12" Margin="0,0,16,0">
+        <Border Classes="app-panel" Padding="16">
+            <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock Text="{loc:Loc docker.engine}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="{loc:Loc common.refresh}" IsEnabled="{Binding !IsLoading}" Command="{Binding RefreshCommand}" />
+                </Grid>
+                <TextBlock IsVisible="{Binding !IsDockerAvailable}" Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <WrapPanel IsVisible="{Binding IsDockerAvailable}" ItemSpacing="10">
+                    <TextBlock Text="{Binding EngineVersion}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding EnginePlatform}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                </WrapPanel>
+                <WrapPanel x:Name="EngineActions" ItemSpacing="8" LineSpacing="6">
                     <Button Content="{loc:Loc docker.engine.start}" Command="{Binding StartEngineCommand}" />
                     <Button Content="{loc:Loc docker.engine.stop}" Command="{Binding StopEngineCommand}" />
                     <Button Content="{loc:Loc docker.engine.restart}" Command="{Binding RestartEngineCommand}" />
+                </WrapPanel>
+                <TextBlock Text="{loc:Loc docker.engine.control.warning}" Foreground="{DynamicResource WarningBrush}" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock IsVisible="{Binding HasEngineFeedback}" Text="{Binding EngineActionText}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+        <TextBlock Text="{loc:Loc docker.inventory.refresh_failed}" IsVisible="{Binding InventoryRefreshFailed}" TextWrapping="Wrap" />
+        <UniformGrid x:Name="Resources" ColumnSpacing="8" RowSpacing="8" Columns="3">
+            <Button Classes="resource-link" x:Name="runningcontainersLink" CommandParameter="containers" Click="OpenResource_Click">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{loc:Loc docker.running_containers}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock Text="{Binding RunningContainerCount}" IsVisible="{Binding InventoryLoaded}" FontSize="20" FontWeight="SemiBold" />
                 </StackPanel>
-                <TextBlock Text="{loc:Loc docker.engine.control.warning}" Foreground="{DynamicResource WarningBrush}" FontSize="11" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding EngineActionText}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-            </StackPanel>
-        </Border>
-        <Border Padding="20" Classes="app-panel">
-            <StackPanel Spacing="12">
-                <TextBlock Text="{loc:Loc docker.overview}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                <TextBlock Text="{loc:Loc docker.overview_hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-                <Grid ColumnDefinitions="*,*,*,*,*" ColumnSpacing="10">
-                    <StackPanel Spacing="3"><TextBlock Text="{loc:Loc docker.containers}" Foreground="{DynamicResource TextSecondaryBrush}" /><TextBlock Text="{Binding Containers.Count}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" /></StackPanel>
-                    <StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="{loc:Loc docker.stacks}" Foreground="{DynamicResource TextSecondaryBrush}" /><TextBlock Text="{Binding Stacks.Count}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" /></StackPanel>
-                    <StackPanel Grid.Column="2" Spacing="3"><TextBlock Text="{loc:Loc docker.images}" Foreground="{DynamicResource TextSecondaryBrush}" /><TextBlock Text="{Binding Images.Count}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" /></StackPanel>
-                    <StackPanel Grid.Column="3" Spacing="3"><TextBlock Text="{loc:Loc docker.networks}" Foreground="{DynamicResource TextSecondaryBrush}" /><TextBlock Text="{Binding Networks.Count}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" /></StackPanel>
-                    <StackPanel Grid.Column="4" Spacing="3"><TextBlock Text="{loc:Loc docker.volumes}" Foreground="{DynamicResource TextSecondaryBrush}" /><TextBlock Text="{Binding Volumes.Count}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" /></StackPanel>
-                </Grid>
-                <Button Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
-            </StackPanel>
-        </Border>
-        <Border Background="{DynamicResource AccentMutedBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
-            <TextBlock Text="{loc:Loc docker.safety_hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-        </Border>
+            </Button>
+            <Button Classes="resource-link" x:Name="containersLink" CommandParameter="containers" Click="OpenResource_Click">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{loc:Loc docker.containers}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock Text="{Binding Containers.Count}" IsVisible="{Binding InventoryLoaded}" FontSize="20" FontWeight="SemiBold" />
+                </StackPanel>
+            </Button>
+            <Button Classes="resource-link" x:Name="stacksLink" CommandParameter="stacks" Click="OpenResource_Click">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{loc:Loc docker.stack.projects}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock Text="{Binding Stacks.Count}" IsVisible="{Binding InventoryLoaded}" FontSize="20" FontWeight="SemiBold" />
+                </StackPanel>
+            </Button>
+            <Button Classes="resource-link" x:Name="imagesLink" CommandParameter="images" Click="OpenResource_Click">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{loc:Loc docker.images}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock Text="{Binding Images.Count}" IsVisible="{Binding InventoryLoaded}" FontSize="20" FontWeight="SemiBold" />
+                </StackPanel>
+            </Button>
+            <Button Classes="resource-link" x:Name="networksLink" CommandParameter="networks" Click="OpenResource_Click">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{loc:Loc docker.networks}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock Text="{Binding Networks.Count}" IsVisible="{Binding InventoryLoaded}" FontSize="20" FontWeight="SemiBold" />
+                </StackPanel>
+            </Button>
+            <Button Classes="resource-link" x:Name="volumesLink" CommandParameter="volumes" Click="OpenResource_Click">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{loc:Loc docker.volumes}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock Text="{Binding Volumes.Count}" IsVisible="{Binding InventoryLoaded}" FontSize="20" FontWeight="SemiBold" />
+                </StackPanel>
+            </Button>
+        </UniformGrid>
     </StackPanel>
 </UserControl>

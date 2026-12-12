@@ -1,6 +1,9 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using Avalonia.Threading;
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.App.Docker.Views;
@@ -37,7 +40,11 @@ public partial class DockerManagerWorkspace : UserControl
         InitializeComponent();
         SettingsButton.IsVisible = createSettingsPage is not null;
         CompactWorkspaceNavigation.Install(this, WorkspaceBody, (Binding)new LocExtension("common.view").ProvideValue(null!));
-        SizeChanged += (_, e) => { HeaderStatusLabel.IsVisible = e.NewSize.Width >= 600; HeaderActions.Width = HeaderStatusLabel.IsVisible ? double.NaN : 32; };
+        SizeChanged += (_, e) =>
+        {
+            HeaderStatusLabel.IsVisible = e.NewSize.Width >= 600;
+            ContentHost.Margin = e.NewSize.Width < 700 ? new Thickness(8) : new Thickness(20, 16);
+        };
         DataContext = viewModel;
         ShowPage("overview", OverviewButton);
     }
@@ -48,8 +55,21 @@ public partial class DockerManagerWorkspace : UserControl
             ShowPage(section, button);
     }
 
+    private void Navigate(string section)
+    {
+        var button = Navigation.Children.OfType<Button>().Single(item => Equals(item.Tag, section));
+        ShowPage(section, button);
+        var target = ContentHost.Content;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ContentHost.Content == target)
+                ContentHost.GetVisualDescendants().OfType<Button>().FirstOrDefault(action => action.IsEffectivelyEnabled && action.IsEffectivelyVisible)?.Focus();
+        }, DispatcherPriority.Loaded);
+    }
+
     private void ShowPage(string section, Button button)
     {
+        if (_selectedButton == button) return;
         if (_selectedButton is not null)
         {
             _selectedButton.Classes.Remove("nav-selected");
@@ -76,8 +96,8 @@ public partial class DockerManagerWorkspace : UserControl
             "proxy" => new DockerProxyView(_proxyViewModel),
             "networks" => new DockerNetworksView(_showCreateNetwork),
             "volumes" => new DockerVolumesView(_showCreateVolume),
-            "settings" => _createSettingsPage?.Invoke() ?? new DockerOverviewView(),
-            _ => new DockerOverviewView()
+            "settings" => _createSettingsPage?.Invoke() ?? new DockerOverviewView(Navigate),
+            _ => new DockerOverviewView(Navigate)
         };
         // Resource lists fill the available workspace; overview, settings and the multi-table
         // orchestration page keep their own scrollable document presentation.

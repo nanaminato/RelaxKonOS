@@ -8,10 +8,17 @@
              Background="{DynamicResource AppBackgroundBrush}" Classes="builtin-app">
     <Grid RowDefinitions="Auto,*,Auto">
         <Grid x:Name="HeaderHost" Grid.Row="0" ColumnDefinitions="*,Auto">
-            <wm:WorkspaceWindowHeader x:Name="Header" Title="{loc:Loc application.relaxkonos.docker.display_name}" Subtitle="{loc:Loc docker.subtitle}" IconAsset="avares://RelaxKonOS.App.Docker/Assets/docker.png" />
+            <wm:WorkspaceWindowHeader x:Name="Header" Title="{loc:Loc application.relaxkonos.docker.display_name}" IconAsset="avares://RelaxKonOS.App.Docker/Assets/docker.png" />
             <StackPanel x:Name="HeaderActions" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,8,0">
-                <PathIcon Width="16" Height="16" Data="M12 2 A10 10 0 1 0 12 22 A10 10 0 1 0 12 2 M11 6 H13 V13 H11 Z M11 16 H13 V18 H11 Z" />
-                <TextBlock x:Name="HeaderStatusLabel" Text="{Binding StatusText}" MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <Button x:Name="StatusButton" Classes="header-action" AutomationProperties.Name="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}">
+                    <Button.Flyout>
+                        <Flyout>
+                            <SelectableTextBlock Text="{Binding StatusText}" MaxWidth="260" TextWrapping="Wrap" />
+                        </Flyout>
+                    </Button.Flyout>
+                    <PathIcon Width="16" Height="16" Data="M12 2 A10 10 0 1 0 12 22 A10 10 0 1 0 12 2 M11 6 H13 V13 H11 Z M11 16 H13 V18 H11 Z" />
+                </Button>
+                <TextBlock ToolTip.Tip="{Binding StatusText}" x:Name="HeaderStatusLabel" Text="{Binding StatusText}" MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
             </StackPanel>
         </Grid>
 
@@ -20,8 +27,7 @@
         <Grid x:Name="WorkspaceBody" Grid.Row="1" ClipToBounds="True" ColumnDefinitions="190,*">
             <Border Grid.Column="0" Classes="app-sidebar">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="4" Margin="14,22">
-                    <TextBlock Text="{loc:Loc docker.workspace}" Foreground="{DynamicResource TextTertiaryBrush}" FontSize="11" FontWeight="SemiBold" Margin="10,0,0,6" />
+                <StackPanel x:Name="Navigation" Spacing="4" Margin="10,12">
                     <Button x:Name="OverviewButton" Classes="workspace-nav" Tag="overview" Click="NavigationButton_Click" Content="{loc:Loc docker.overview}" HorizontalContentAlignment="Left" Padding="10,8" />
                     <Button Classes="workspace-nav" Tag="containers" Click="NavigationButton_Click" Content="{loc:Loc docker.containers}" HorizontalContentAlignment="Left" Padding="10,8" />
                     <Button Classes="workspace-nav" Tag="stacks" Click="NavigationButton_Click" Content="{loc:Loc docker.orchestration}" HorizontalContentAlignment="Left" Padding="10,8" />
