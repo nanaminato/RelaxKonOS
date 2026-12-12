@@ -23,6 +23,15 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
 {
     public string InstancesPageTitle => Text("webservers.current.server_management");
     public string CurrentLanguage => _language.CurrentLanguage;
+    public bool IsConnected => !_disposed && _windowConnection.IsCurrent;
+    public Action? Reopen { get; set; }
+
+    [RelayCommand]
+    private void RetryConnection()
+    {
+        if (!_disposed && !IsConnected) Reopen?.Invoke();
+    }
+
     public async Task SynchronizeCurrentNginxAsync()
     {
         if (!CanRefresh) return;
@@ -539,20 +548,28 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         SitePrivateKeyPath = string.Empty;
     }
 
+    private bool _cancelRequested;
+    private bool _cancelFailed;
+
     [RelayCommand(CanExecute = nameof(CanCancelOperation))]
     private async Task CancelOperationAsync()
     {
-        if (_operationCts is null) return;
+        if (!CanCancelOperation || _currentOperationId is not { } id || _operationCts is null) return;
+        var token = _operationCts.Token;
         try
         {
-            if (_currentOperationId is { } operationId)
-            {
-                await _client.CancelOperationAsync(operationId);
-                return;
-            }
-            await _operationCts.CancelAsync();
+            var result = await _client.CancelOperationAsync(id, token);
+            if (!IsConnected || _currentOperationId != id) return;
+            _cancelRequested = result?.OperationId == id;
         }
-        catch (Exception) { /* cancellation is best-effort; the poll loop observes the token */ }
+        catch (Exception)
+        {
+            if (!IsConnected || _currentOperationId != id) return;
+            _cancelRequested = false;
+        }
+        _cancelFailed = !_cancelRequested;
+        OperationText = Status(_cancelRequested ? "webservers.operation.cancelling" : "webservers.operation.cancel_failed");
+        CancelOperationCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnSelectedServerChanged(WebServerDto? value)
@@ -793,6 +810,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
                 return;
             }
             _currentOperationId = operation.OperationId;
+            CancelOperationCommand.NotifyCanExecuteChanged();
             operation = await PollOperationAsync(operation, token);
             if (!HasReadPermission || target != _siteTargetVersion) return;
             switch (operation.State)
@@ -813,20 +831,25 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         }
         catch (OperationCanceledException)
         {
-            OperationText = Status("webservers.operation.cancelled");
+            if (IsConnected) OperationText = Status(_currentOperationId.HasValue
+                ? "webservers.operation.unverified" : "webservers.operation.cancelled");
         }
         catch (WebServerApiException exception)
         {
+            if (!IsConnected) return;
             OperationText = Status("webservers.operation.failed", OperationName(kindKey), ProblemText(exception.ProblemCode));
             await ShowPrivilegedHelperUnavailableAsyncIfNeeded(exception.ProblemCode);
         }
         catch (Exception)
         {
-            OperationText = Status("webservers.operation.exception", OperationName(kindKey), Text("webservers.error.request_failed"));
+            if (IsConnected) OperationText = _currentOperationId.HasValue
+                ? Status("webservers.operation.unverified")
+                : Status("webservers.operation.exception", OperationName(kindKey), Text("webservers.error.request_failed"));
         }
         finally
         {
             _currentOperationId = null;
+            _cancelRequested = _cancelFailed = false;
             IsOperationRunning = false;
             _operationCts?.Dispose();
             _operationCts = null;
@@ -838,11 +861,13 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     {
         while (operation.State is WebServerOperationState.Queued or WebServerOperationState.Running)
         {
-            OperationText = Status("webservers.operation.progress", OperationName(operation.Kind), OperationStage(operation.Kind, operation.Stage));
-            try { await Task.Delay(PollInterval, cancellationToken); }
-            catch (OperationCanceledException) { return operation; }
+            if (!_cancelRequested && !_cancelFailed)
+                OperationText = Status("webservers.operation.progress", OperationName(operation.Kind), OperationStage(operation.Kind, operation.Stage));
+            await Task.Delay(PollInterval, cancellationToken);
             var updated = await _client.GetOperationAsync(operation.OperationId, cancellationToken);
-            if (updated is null) break;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (updated is null || updated.OperationId != operation.OperationId || updated.InstanceId != operation.InstanceId)
+                throw new InvalidOperationException("Cannot verify the web server operation.");
             operation = updated;
         }
         return operation;
@@ -867,7 +892,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     private bool CanOpenSiteEditor => CanManageSites;
     private bool CanEditSite => CanManageSites && SelectedSite is not null;
     private bool CanDeleteSite => CanManageSites && SelectedSite is not null;
-    private bool CanCancelOperation => IsOperationRunning;
+    private bool CanCancelOperation => HasManagePermission && IsOperationRunning && _currentOperationId.HasValue && !_cancelRequested;
 
     private string OperationName(string kind) => kind switch
     {
@@ -943,6 +968,11 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         void Invalidate()
         {
             if (_windowConnection.IsCurrent) return;
+            OnPropertyChanged(nameof(IsConnected));
+            OperationText = string.Empty;
+            OperationLog = string.Empty;
+            IsOperationLogExpanded = false;
+            CancelOperationCommand.NotifyCanExecuteChanged();
             _siteSaveCancellation?.Cancel();
             _siteReadVersion++;
             SiteFactsAvailable = false;

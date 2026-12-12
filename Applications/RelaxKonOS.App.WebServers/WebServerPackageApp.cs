@@ -60,10 +60,7 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
         {
             if (ConnectionProblem() is not null)
             {
-                var activation = context.Activations;
-                var uri = RelaxKonOsActivationUris.LaunchApplication(context.AppId);
-                window.Window.CloseCommand.Execute(null);
-                if (closed.IsCancellationRequested) activation.Activate(uri);
+                Relaunch(context, window);
                 return;
             }
             if (await CheckAccessAsync(closed) is { } next)
@@ -75,6 +72,15 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
         });
     }
 
+    private static void Relaunch(IExternalAppContext context, IExternalAppWindowHandle owner)
+    {
+        var activation = context.Activations;
+        var uri = RelaxKonOsActivationUris.LaunchApplication(context.AppId);
+        var closed = owner.Closed;
+        owner.Window.CloseCommand.Execute(null);
+        if (closed.IsCancellationRequested) activation.Activate(uri);
+    }
+
     private async Task OpenWorkspaceAsync(IExternalAppContext context, IExternalAppWindowHandle? existing)
     {
         var title = Text("webservers.title");
@@ -83,11 +89,12 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
             connection.Platform, context.Permissions, new CapabilityAuthorization(), context.SystemLanguage)
         { TimelineActivation = context.Activations };
         IExternalAppWindowHandle owner = null!;
-        var workspace = WebServerManagerWorkspace.Create(model,
-            () => context.ComponentDependencies?.CreateSettingsView(owner) ?? new ContentControl());
+        var workspace = WebServerManagerWorkspace.Create(model, context.ComponentDependencies is { } dependencies
+            ? () => dependencies.CreateSettingsView(owner) : null);
         owner = existing ?? context.Windows.ShowWindow(title, workspace, new Rect(70, 55, 1080, 680), Manifest.IconGlyph);
         if (existing is not null) owner.Window.View.Content = workspace;
         workspace.AttachWindowHeader(owner.Window);
+        model.Reopen = () => Relaunch(context, owner);
         model.ConfirmServiceActionAsync = (action, message) => owner.ConfirmAsync(action, message, action);
         model.OpenFileBrowserAtPathAsync = path =>
         {

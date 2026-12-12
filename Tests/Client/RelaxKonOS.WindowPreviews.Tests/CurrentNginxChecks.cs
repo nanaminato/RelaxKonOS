@@ -33,6 +33,7 @@ internal static class CurrentNginxChecks
         RunPlatform(HostPlatformKind.Windows);
         VerifyPackagedCapability();
         VerifyPackageEntry();
+        VerifyWorkspace();
         VerifyManagedUninstall();
     }
 
@@ -102,6 +103,105 @@ internal static class CurrentNginxChecks
             { DataContext: WebServerManagerViewModel { SelectedServer.Id: "first" } },
             "The Web Server package entry opens its SDK workspace and reads the current Nginx.");
         windows.ForceClose(window);
+    }
+
+    private static void VerifyWorkspace()
+    {
+        var client = DispatchProxy.Create<IServerWebServers, CurrentNginxClient>();
+        var host = (CurrentNginxClient)(object)client;
+        var session = DispatchProxy.Create<IAuthSession, SiteEditorSession>();
+        var auth = (SiteEditorSession)(object)session;
+        var authorization = new WebServerAuthorization(DispatchProxy.Create<IHostElevationBroker, SiteEditorElevation>());
+        using var model = new WebServerManagerViewModel(client, null!, new WebServerWindowConnection(session),
+            auth.Platform, new FirewallTestPermissions(), authorization, Language);
+        var input = new TextBox();
+        var created = 0;
+        var workspace = WebServerManagerWorkspace.Create(model, () => { created++; return input; });
+        var window = new Window { Width = 920, Height = 540, Content = workspace };
+        window.Show();
+        try
+        {
+            void Flush() { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
+            void Navigate(string name)
+            {
+                workspace.FindControl<Button>(name)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Flush();
+            }
+            void Cycle(Control source)
+            {
+                source.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+                    Key = Avalonia.Input.Key.F6 });
+                Flush();
+            }
+            model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Navigate("SettingsPageButton");
+            input.Text = "draft";
+            input.Focus();
+            Cycle(input);
+            Check(workspace.FindControl<Button>("SettingsPageButton")!.IsFocused, "F6 returns to the selected Web Server page.");
+            Navigate("SitesPageButton");
+            var content = workspace.FindControl<ContentControl>("ContentHost")!;
+            var sites = content.Content;
+            Navigate("SitesPageButton");
+            Check(sites is WebServerSitesPageView && content.Content == sites, "Reselecting sites preserves its grid.");
+            window.Width = 320;
+            window.Height = 400;
+            Flush();
+            var body = workspace.FindControl<Grid>("WorkspaceBody")!;
+            var menu = body.Children.OfType<Button>().Single(b => b.Name == "CompactWorkspaceMenu");
+            var flyout = (MenuFlyout)menu.Flyout!;
+            flyout.ShowAt(menu);
+            Flush();
+            flyout.Items.OfType<MenuItem>().Single(item => Equals(item.Header, WebServerLocalization.Resolve(Language, "webservers.settings")))
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Flush();
+            Check(created == 1 && input.Text == "draft" && input.IsFocused &&
+                workspace.FindControl<TextBlock>("CompactTitle")!.Text == WebServerLocalization.Resolve(Language, "webservers.settings"),
+                "Compact navigation restores settings input and focus.");
+            Cycle(input);
+            Check(menu.IsFocused, "F6 reaches the compact Web Server menu.");
+            Cycle(menu);
+            Check(input.IsFocused, "F6 restores content focus.");
+            var pending = new TaskCompletionSource<WebServerOperationDto?>();
+            host.PendingOperation = pending.Task;
+            var reload = model.ReloadCommand.ExecuteAsync(null);
+            Check(model.IsOperationRunning && !model.CancelOperationCommand.CanExecute(null), "No local cancellation before server acceptance.");
+            host.Running = new(Guid.NewGuid(), "first", "reload", WebServerOperationState.Running, "running", "", null, null, null);
+            pending.SetResult(host.Running);
+            model.IsOperationLogExpanded = true;
+            Flush();
+            Check(model.CancelOperationCommand.CanExecute(null) && content.Bounds.Height > 60 &&
+                Grid.GetRow(workspace.FindControl<WrapPanel>("OperationActions")!) == 1, "Compact progress leaves room for content.");
+            host.RefuseCancel = true;
+            model.CancelOperationCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(model.OperationText.Resolve() == WebServerLocalization.Resolve(Language, "webservers.operation.cancel_failed") &&
+                model.CancelOperationCommand.CanExecute(null), "Failed cancellation is visible and retryable.");
+            host.RefuseCancel = false;
+            model.CancelOperationCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(model.OperationText.Resolve() == WebServerLocalization.Resolve(Language, "webservers.operation.cancelling") &&
+                !model.CancelOperationCommand.CanExecute(null), "Cancellation request waits for a terminal result.");
+            Check(SpinWait.SpinUntil(() => { Flush(); return reload.IsCompleted; }, 4000) && reload.IsCompletedSuccessfully &&
+                model.OperationText.Resolve() == WebServerLocalization.Resolve(Language, "webservers.operation.cancelled"),
+                "Server-confirmed cancellation is reported.");
+            host.PendingOperation = Task.FromResult(host.Running);
+            host.Running = null;
+            var lost = model.ReloadCommand.ExecuteAsync(null);
+            Check(SpinWait.SpinUntil(() => { Flush(); return lost.IsCompleted; }, 4000) && lost.IsCompletedSuccessfully &&
+                model.OperationText.Resolve() == WebServerLocalization.Resolve(Language, "webservers.operation.unverified"),
+                "Loss of a server operation is not reported as cancellation.");
+            window.Width = 920;
+            Flush();
+            Navigate("SitesPageButton");
+            Check(content.Content == sites && !menu.IsVisible, "Widening restores the cached sites grid.");
+            var reopened = false;
+            model.Reopen = () => reopened = true;
+            auth.ReplaceIdentity();
+            Flush();
+            model.RetryConnectionCommand.Execute(null);
+            Check(!body.IsVisible && !model.HasOperationActivity && model.OperationLog.Length == 0 && reopened,
+                "A replacement login hides the previous workspace and clears operation history.");
+        }
+        finally { window.Close(); }
     }
 
     private static void VerifyManagedUninstall()
@@ -301,6 +401,9 @@ public class CurrentNginxClient : SiteEditorClient
     public WebServerRuntimeState State = WebServerRuntimeState.Running;
     public List<WebServerLifecycleAction> Actions = [];
     public bool FailAfterStop;
+    public Task<WebServerOperationDto?>? PendingOperation;
+    public WebServerOperationDto? Running;
+    public bool RefuseCancel;
     public WebServerDto[] Servers = [
         new("first", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated, "/usr/sbin/nginx", "/etc/nginx/nginx.conf", "1.26", DateTimeOffset.UtcNow, new(true, true, true)),
         new("second", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated, "/opt/nginx", "/opt/nginx.conf", "1.28", DateTimeOffset.UtcNow, new(true, true, true))];
@@ -310,7 +413,12 @@ public class CurrentNginxClient : SiteEditorClient
         "ListAsync" => Task.FromResult<IReadOnlyList<WebServerDto>>(Servers),
         "ListIntegrationCandidatesAsync" => Candidates(),
         "GetStatusAsync" => ReadStatus((string)args![0]!),
-        "ApplyLifecycleAsync" => Apply((string)args![0]!, (WebServerLifecycleAction)args[1]!),
+        "CancelOperationAsync" when Running?.OperationId == (Guid)args![0]! =>
+            Task.FromResult(RefuseCancel ? null : Running),
+        "GetOperationAsync" when Running?.OperationId == (Guid)args![0]! =>
+            Task.FromResult<WebServerOperationDto?>(Running with { State = WebServerOperationState.Cancelled }),
+        "GetOperationAsync" => Task.FromResult<WebServerOperationDto?>(null),
+        "ApplyLifecycleAsync" => PendingOperation ?? Apply((string)args![0]!, (WebServerLifecycleAction)args[1]!),
         "GetCurrentNginxAsync" => Fail ? Task.FromException<CurrentNginxDto>(new IOException("Unavailable")) : Task.FromResult(new CurrentNginxDto(Current)),
         "SelectCurrentNginxAsync" => Select((CurrentNginxDto)args![0]!),
         _ => base.Invoke(method, args)

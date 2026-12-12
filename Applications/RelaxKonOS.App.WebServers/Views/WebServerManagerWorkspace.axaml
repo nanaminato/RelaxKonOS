@@ -9,43 +9,53 @@
              MinHeight="0" Classes="builtin-app">
     <Grid RowDefinitions="Auto,*,Auto" MinWidth="0" MinHeight="0">
         <Grid x:Name="HeaderHost" Grid.Row="0" ColumnDefinitions="*,Auto">
-            <wm:WorkspaceWindowHeader x:Name="Header" Title="{loc:Loc webservers.title}" Subtitle="{loc:Loc webservers.subtitle}" IconAsset="avares://RelaxKonOS.App.WebServers/Assets/webservers.png" />
+            <wm:WorkspaceWindowHeader x:Name="Header" Title="{loc:Loc webservers.title}" IconAsset="avares://RelaxKonOS.App.WebServers/Assets/webservers.png" />
 
         </Grid>
 
         <Border Grid.Row="2" IsVisible="{Binding HasOperationActivity}" Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,1,0,0">
-            <Grid RowDefinitions="Auto,38">
-                <TextBox Grid.Row="0" Text="{Binding OperationLog, Mode=OneWay}" IsVisible="{Binding IsOperationLogExpanded}"
+            <Grid RowDefinitions="Auto,Auto">
+                <TextBox x:Name="History" AutomationProperties.Name="{loc:Loc webservers.operation_log}" Grid.Row="0" Text="{Binding OperationLog, Mode=OneWay}" IsVisible="{Binding IsOperationLogExpanded}"
                          IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Height="180"
                          Margin="12,8,12,4" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12"
                          ScrollViewer.VerticalScrollBarVisibility="Auto" />
-                <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="10" Margin="12,0">
-                    <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsOperationRunning}" Width="36" MinWidth="0" Height="3" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="{Binding OperationText}" TextTrimming="CharacterEllipsis"
-                               ToolTip.Tip="{Binding OperationText}" VerticalAlignment="Center" FontSize="12" />
-
-                    <ToggleButton Grid.Column="3" x:Name="OperationLogToggle" Content="{loc:Loc webservers.operation_log}"
-                                  IsChecked="{Binding IsOperationLogExpanded, Mode=TwoWay}" Padding="8,2" Height="28" />
-                <Button Grid.Column="4" Content="{loc:Loc webservers.stop}" Command="{Binding CancelOperationCommand}"
-                        IsVisible="{Binding IsOperationRunning}" Padding="8,2" Height="28" />
+                <Grid x:Name="Feedback" Grid.Row="1" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" Margin="12,4">
+                    <Grid ColumnDefinitions="Auto,*" x:Name="Summary">
+                        <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsOperationRunning}" Width="28" MinWidth="0"
+                                     Height="3" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Grid.Column="1" Text="{Binding OperationText}" TextTrimming="CharacterEllipsis"
+                                   ToolTip.Tip="{Binding OperationText}" VerticalAlignment="Center" FontSize="12"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                    </Grid>
+                    <WrapPanel Grid.Column="1" x:Name="OperationActions" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="4">
+                        <ToggleButton x:Name="OperationLogToggle" Content="{loc:Loc webservers.operation_log}"
+                                      IsChecked="{Binding IsOperationLogExpanded, Mode=TwoWay}" Padding="8,2" Height="28"/>
+                        <Button Content="{loc:Loc webservers.operation.cancel}" Command="{Binding CancelOperationCommand}"
+                                IsVisible="{Binding IsOperationRunning}" Padding="8,2" Height="28"/>
+                    </WrapPanel>
                 </Grid>
             </Grid>
         </Border>
 
-        <Grid x:Name="WorkspaceBody" Grid.Row="1" ClipToBounds="True" ColumnDefinitions="190,*" MinWidth="0" MinHeight="0">
+        <StackPanel Grid.Row="1" IsVisible="{Binding !IsConnected}" VerticalAlignment="Center" Margin="20" Spacing="12">
+            <TextBlock Text="{loc:Loc webservers.access.changed}" TextWrapping="Wrap"/>
+            <Button Classes="primary" Content="{loc:Loc webservers.access.retry}" Command="{Binding RetryConnectionCommand}"/>
+        </StackPanel>
+        <Grid x:Name="WorkspaceBody" IsVisible="{Binding IsConnected}" Grid.Row="1" ClipToBounds="True" ColumnDefinitions="190,*" MinWidth="0" MinHeight="0">
             <Border Grid.Column="0" Classes="app-sidebar">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="4" Margin="14,22">
-                    <TextBlock Text="{loc:Loc webservers.workspace}" Foreground="{DynamicResource TextTertiaryBrush}" FontSize="11" FontWeight="SemiBold" Margin="10,0,0,6" />
                     <Button x:Name="InstancesPageButton" Classes="workspace-nav" Tag="instances" Click="NavigationButton_Click" Content="{Binding InstancesPageTitle}" HorizontalContentAlignment="Left" Padding="10,8" />
-                    <Button Classes="workspace-nav" Tag="sites" Click="NavigationButton_Click" Content="{loc:Loc webservers.sites}" HorizontalContentAlignment="Left" Padding="10,8" />
-                    <Button Classes="workspace-nav" Tag="settings" Click="NavigationButton_Click" Content="{loc:Loc webservers.settings}" HorizontalContentAlignment="Left" Padding="10,8" />
+                    <Button x:Name="SitesPageButton" Classes="workspace-nav" Tag="sites" Click="NavigationButton_Click" Content="{loc:Loc webservers.sites}" HorizontalContentAlignment="Left" Padding="10,8" />
+                    <Button x:Name="SettingsPageButton" Classes="workspace-nav" Tag="settings" Click="NavigationButton_Click" Content="{loc:Loc webservers.settings}" HorizontalContentAlignment="Left" Padding="10,8" />
                 </StackPanel>
                 </ScrollViewer>
             </Border>
 
-            <ContentControl x:Name="ContentHost" Grid.Column="1" HorizontalAlignment="Stretch" MinWidth="0" MinHeight="0" />
+            <ContentControl x:Name="ContentHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Grid.Column="1" HorizontalAlignment="Stretch" MinWidth="0" MinHeight="0" />
+            <TextBlock x:Name="CompactTitle" IsVisible="False" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                       Margin="56,0,12,0" VerticalAlignment="Center"/>
         </Grid>
     </Grid>
 </UserControl>
