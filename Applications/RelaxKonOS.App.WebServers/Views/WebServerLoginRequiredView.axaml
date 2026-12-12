@@ -1,0 +1,15 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:RelaxKonOS.App.WebServers"
+             x:Class="RelaxKonOS.App.WebServers.Views.WebServerLoginRequiredView" Classes="builtin-app">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel MaxWidth="460" Margin="20" Spacing="16" VerticalAlignment="Center">
+            <TextBlock x:Name="Notice" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
+                <Button x:Name="SettingsButton" Content="{loc:Loc webservers.access.settings}"/>
+                <Button x:Name="RetryButton" Classes="primary" Content="{loc:Loc webservers.access.retry}"/>
+                <Button x:Name="CloseButton" Content="{loc:Loc webservers.access.close}"/>
+            </WrapPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

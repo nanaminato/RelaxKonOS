@@ -39,7 +39,9 @@ internal static class CurrentNginxChecks
     private static void VerifyPackageEntry()
     {
         var entry = new WebServerPackageApp();
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+        var auth = DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>();
+        var session = (DesktopDistributionAuth)(object)auth;
+        session.Server = new ServerDescriptorDto(HostPlatformKind.Linux, [ServerCapabilities.WebServer]);
         var permissions = new CertificateCapabilityChecks.Permission(entry.Manifest.Id.Value);
         permissions.Granted.Add(AppPermissions.ServerWebServersRead);
         var windows = new RelaxKonOS.WindowManager.WindowManager();
@@ -47,12 +49,55 @@ internal static class CurrentNginxChecks
         var settings = new ShellSettings(null!);
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "web-entry-memory.json"));
         using var http = new HttpClient();
-        var factory = new ExternalAppContextFactory(permissions, permissions, Language, settings, null!, auth,
+        var client = DispatchProxy.Create<IServerWebServers, CurrentNginxClient>();
+        var calls = (CurrentNginxClient)(object)client;
+        var navigation = new PackageNavigationProbe(permissions) { Accept = true };
+        var factory = new ExternalAppContextFactory(permissions, navigation, Language, settings, null!, auth,
             null!, windows, null!, new ExplorerClient(http, auth, memory), new SshDesktopSession(null!, settings),
-            null!, null!, null!, null!, null!, memory, null!, null!, null!, null!,
-            webServers: DispatchProxy.Create<IServerWebServers, CurrentNginxClient>());
-        entry.ActivateAsync(factory.Create(entry.Manifest)).GetAwaiter().GetResult();
+            null!, null!, null!, null!, navigation, memory, null!, null!, null!, null!,
+            webServers: client);
+        WebServerLoginRequiredView Notice(string reason, bool canConfigure = false)
+        {
+            entry.ActivateAsync(factory.Create(entry.Manifest)).GetAwaiter().GetResult();
+            var notice = (WebServerLoginRequiredView)windows.Windows.Single().View.Content!;
+            notice.Measure(new Size(280, 180));
+            Dispatcher.UIThread.RunJobs();
+            var text = notice.FindControl<TextBlock>("Notice")!;
+            Check(text.Text == WebServerLocalization.Resolve(Language, reason) && text.Text != reason &&
+                notice.FindControl<Button>("SettingsButton")!.IsVisible == canConfigure && calls.StatusReads == 0,
+                $"Web Server access notice {reason} blocks workspace reads.");
+            return notice;
+        }
+        session.State = AuthSessionState.Unauthenticated;
+        var login = Notice("webservers.login_required");
+        login.FindControl<Button>("RetryButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Check(windows.Windows.Count == 0 && navigation.Request?.Uri == RelaxKonOsActivationUris.LaunchApplication(entry.Manifest.Id),
+            "Login retry requests a fresh application connection.");
+        session.State = AuthSessionState.Authenticated;
+        session.Server = new ServerDescriptorDto(HostPlatformKind.Linux, []);
+        Notice("webservers.access.unsupported");
+        windows.ForceClose(windows.Windows.Single());
+        session.Server = new ServerDescriptorDto(HostPlatformKind.Linux, [ServerCapabilities.WebServer]);
+        permissions.Granted.Clear();
+        var denied = Notice("webservers.permission.read_required", true);
         var window = windows.Windows.Single();
+        void Click(string name)
+        {
+            denied.FindControl<Button>(name)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+        }
+        Click("SettingsButton");
+        Check(navigation.SettingsApp == entry.Manifest.Id, "Permission settings target the Web Server application.");
+        navigation.FailSettings = true;
+        Click("SettingsButton");
+        Check(denied.FindControl<TextBlock>("Notice")!.Text == WebServerLocalization.Resolve(Language, "webservers.access.settings_failed"),
+            "Settings launch failure offers recovery.");
+        Click("RetryButton");
+        Check(window.View.Content == denied && calls.StatusReads == 0, "Retry respects a continuing denial.");
+        permissions.Granted.Add(AppPermissions.ServerWebServersRead);
+        Click("RetryButton");
+        Check(windows.Windows.Single() == window, "Granting read access resumes in the same window.");
         Check(window.View.Content is WebServerManagerWorkspace
             { DataContext: WebServerManagerViewModel { SelectedServer.Id: "first" } },
             "The Web Server package entry opens its SDK workspace and reads the current Nginx.");

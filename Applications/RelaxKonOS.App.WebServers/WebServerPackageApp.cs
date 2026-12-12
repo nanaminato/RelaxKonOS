@@ -23,17 +23,61 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
     {
         cancellationToken.ThrowIfCancellationRequested();
         var title = Text("webservers.title");
-        if (!context.HasAuthenticatedServer)
+        var connection = context.ServerConnection;
+        var permissions = context.Permissions;
+        string Text(string key) => WebServerLocalization.Resolve(context.SystemLanguage, key);
+
+        string? ConnectionProblem() =>
+            !context.HasAuthenticatedServer ? "webservers.login_required" :
+            !connection.IsCurrent ? "webservers.access.changed" :
+            !connection.Capabilities.Contains(ServerCapabilities.WebServer) ? "webservers.access.unsupported" : null;
+
+        async Task<string?> CheckAccessAsync(CancellationToken token)
         {
-            context.Windows.ShowWindow(title, new TextBlock
+            if (ConnectionProblem() is { } problem) return problem;
+            foreach (var permission in new[] { AppPermissions.ServerWebServersRead, AppPermissions.ServerWebServersManage })
             {
-                Text = Text("webservers.login_required"),
-                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-                Margin = new Avalonia.Thickness(24),
-            }, new Rect(180, 160, 470, 180), Manifest.IconGlyph, false, false, false);
+                if (permissions.GetStatus(permission) == AppPermissionStatus.Undecided)
+                    await permissions.RequestAsync(permission, token);
+                token.ThrowIfCancellationRequested();
+                if (ConnectionProblem() is { } changed) return changed;
+                if (!permissions.IsGranted(AppPermissions.ServerWebServersRead)) return "webservers.permission.read_required";
+            }
+            return null;
+        }
+
+        if (await CheckAccessAsync(cancellationToken) is not { } reason)
+        {
+            await OpenWorkspaceAsync(context, null);
             return;
         }
 
+        var notice = new WebServerLoginRequiredView(context.SystemLanguage, reason);
+        var window = context.Windows.ShowWindow(title, notice, reason == "webservers.permission.read_required"
+            ? new Rect(70, 55, 1080, 680) : new Rect(180, 160, 500, 230), Manifest.IconGlyph);
+        var closed = window.Closed;
+        notice.Configure(context.Permissions, window, async () =>
+        {
+            if (ConnectionProblem() is not null)
+            {
+                var activation = context.Activations;
+                var uri = RelaxKonOsActivationUris.LaunchApplication(context.AppId);
+                window.Window.CloseCommand.Execute(null);
+                if (closed.IsCancellationRequested) activation.Activate(uri);
+                return;
+            }
+            if (await CheckAccessAsync(closed) is { } next)
+            {
+                notice.ShowReason(next);
+                return;
+            }
+            if (!closed.IsCancellationRequested) await OpenWorkspaceAsync(context, window);
+        });
+    }
+
+    private async Task OpenWorkspaceAsync(IExternalAppContext context, IExternalAppWindowHandle? existing)
+    {
+        var title = Text("webservers.title");
         var connection = context.ServerConnection;
         var model = new WebServerManagerViewModel(context.WebServers, context.Certificates, connection,
             connection.Platform, context.Permissions, new CapabilityAuthorization(), context.SystemLanguage)
@@ -41,7 +85,8 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
         IExternalAppWindowHandle owner = null!;
         var workspace = WebServerManagerWorkspace.Create(model,
             () => context.ComponentDependencies?.CreateSettingsView(owner) ?? new ContentControl());
-        owner = context.Windows.ShowWindow(title, workspace, new Rect(70, 55, 1080, 680), Manifest.IconGlyph);
+        owner = existing ?? context.Windows.ShowWindow(title, workspace, new Rect(70, 55, 1080, 680), Manifest.IconGlyph);
+        if (existing is not null) owner.Window.View.Content = workspace;
         workspace.AttachWindowHeader(owner.Window);
         model.ConfirmServiceActionAsync = (action, message) => owner.ConfirmAsync(action, message, action);
         model.OpenFileBrowserAtPathAsync = path =>

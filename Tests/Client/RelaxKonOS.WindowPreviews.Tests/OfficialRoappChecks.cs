@@ -1278,14 +1278,14 @@ internal static class OfficialRoappChecks
             var windows = new WindowManager();
             var apps = new ApplicationManager(windows, services);
             var permissions = new RoappCatalogChecks.Permissions();
-            var auth = isApplicationDeployments || isTunnels || isGit || isCertificates ? DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>()
+            var auth = isApplicationDeployments || isWebServers || isTunnels || isGit || isCertificates ? DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>()
                 : isDatabase ? DispatchProxy.Create<IAuthSession, DatabasePackageAuthFixture>()
                 : isTailscale ? DispatchProxy.Create<IAuthSession, TailscaleScopeAuthFixture>() : isProxyServer || isProxyManager
                 ? DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>()
                 : DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
             if (auth is DesktopDistributionAuth serverAuth)
                 serverAuth.Server = new ServerDescriptorDto(HostPlatformKind.Linux,
-                    [isTunnels ? ServerCapabilities.Tunnels : isGit ? ServerCapabilities.Git : isCertificates ? ServerCapabilities.Certificates : ServerCapabilities.ApplicationDeployments]);
+                    [isWebServers ? ServerCapabilities.WebServer : isTunnels ? ServerCapabilities.Tunnels : isGit ? ServerCapabilities.Git : isCertificates ? ServerCapabilities.Certificates : ServerCapabilities.ApplicationDeployments]);
             if (isDatabase)
             {
                 databaseAuth = (DatabasePackageAuthFixture)(object)auth;
