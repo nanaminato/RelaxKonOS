@@ -3,6 +3,8 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
@@ -755,16 +757,49 @@ internal static class OfficialRoappChecks
                         await Task.Delay(50);
                     Check(sample.GetValue(model) is RelaxKonOS.Protocol.SystemMonitor.PerformanceRealtimeSnapshotDto { Memory.TotalBytes: > 0 },
                         "The installed Task Manager displays native host memory data through the SDK.");
-                    var switchToProcesses = (System.Windows.Input.ICommand)model.GetType().GetProperty("SwitchToProcessesCommand")!.GetValue(model)!;
-                    model.GetType().GetProperty("ProcessFilter")!.SetValue(model, Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    switchToProcesses.Execute(null);
-                    var rows = (System.Collections.IEnumerable)model.GetType().GetProperty("FilteredProcesses")!.GetValue(model)!;
-                    bool HasDesktopProcess() => rows.Cast<object>().Any(row => row.GetType().GetProperty("Process")!.GetValue(row)
-                        is RelaxKonOS.Protocol.SystemMonitor.ProcessInfoDto process && process.Id == Environment.ProcessId);
-                    for (var attempt = 0; attempt < 200 && !HasDesktopProcess(); attempt++)
-                        await Task.Delay(50);
-                    Check(HasDesktopProcess(), "The installed Task Manager lists the running desktop test process through the ordinary process query.");
-                    Console.WriteLine("The installed Task Manager received native performance and process data over loopback HTTP.");
+                    var host = new Window { Width = 1100, Height = 800, Content = workspace.View.Parent };
+                    try
+                    {
+                        host.Show();
+                        host.UpdateLayout();
+                        var view = (Control)workspace.View.Content!;
+                        var filter = view.FindControl<TextBox>("FilterBox")!;
+                        var grid = view.FindControl<DataGrid>("ProcessesGrid")!;
+                        void Find()
+                        {
+                            host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+                            host.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+                        }
+
+                        Check(!filter.IsEffectivelyVisible && workspace.View.Focus(), "Task Manager starts on performance.");
+                        Find();
+                        Check(filter.IsFocused && filter.IsEffectivelyVisible, "Ctrl+F opens the installed process filter.");
+                        var pid = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        host.KeyTextInput(pid);
+                        Check(filter.Text == pid && Equals(model.GetType().GetProperty("ProcessFilter")!.GetValue(model), pid),
+                            "Typing a PID updates the installed process filter.");
+                        var rows = (System.Collections.IEnumerable)model.GetType().GetProperty("FilteredProcesses")!.GetValue(model)!;
+                        bool HasDesktopProcess() => rows.Cast<object>().Any(row => row.GetType().GetProperty("Process")!.GetValue(row)
+                            is RelaxKonOS.Protocol.SystemMonitor.ProcessInfoDto process && process.Id == Environment.ProcessId);
+                        for (var attempt = 0; attempt < 200 && !HasDesktopProcess(); attempt++)
+                            await Task.Delay(50);
+                        Check(HasDesktopProcess(), "The installed Task Manager lists the running desktop test process through the ordinary process query.");
+                        host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                        host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                        Check(grid.IsKeyboardFocusWithin && grid.SelectedItem is { } selected
+                            && selected.GetType().GetProperty("Process")!.GetValue(selected)
+                                is RelaxKonOS.Protocol.SystemMonitor.ProcessInfoDto match
+                            && (match.Id.ToString(System.Globalization.CultureInfo.InvariantCulture).Contains(pid)
+                                || match.Name.Contains(pid) || match.UserName?.Contains(pid) == true),
+                            "Down selects a matching process, not an ancestor included for context.");
+                        Find();
+                        Check(filter.IsFocused && filter.SelectedText == pid, "Ctrl+F selects the previous PID from the grid.");
+                        host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                        host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                        Check(filter.IsFocused && string.IsNullOrEmpty(filter.Text), "Escape clears the PID without leaving search.");
+                        Console.WriteLine("Installed Task Manager received host samples and handled process search over loopback HTTP.");
+                    }
+                    finally { host.Close(); }
                 }
                 var workspaceType = applicationId switch
                 {

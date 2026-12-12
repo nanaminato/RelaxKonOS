@@ -793,11 +793,13 @@ Windows Release `--squid-only` 使用模拟网关验证运行中的 Squid 停止
 
 ### TaskManager
 
-Windows Release 无头测试 `--task-manager-only` 使用模拟进程树，验证从性能页调用查找入口后选中原筛选词、向下键聚焦匹配的子进程、480 宽度无匹配时保留输入焦点。已核验 Release 包内程序集。未覆盖原生窗口快捷键派发及真实进程读取。
+Windows Release 无头测试 `--task-manager-only` 使用模拟进程树，验证从性能页调用查找入口后选中原筛选词、向下键聚焦匹配的子进程、480 宽度无匹配时保留输入焦点。已核验 Release 包内程序集。
+
+Windows 本机 `--task-manager-package-http` 使用临时回环服务和普通权限，读取真实主机内存及进程列表。Release 安装包在 Avalonia 无头窗口内从性能页接收 Ctrl+F，输入测试进程 PID 后验证筛选绑定和进程返回，按 ↓ 选中匹配行，再按 Ctrl+F 全选原查询，Esc 清空并保持焦点。未测试实体键盘、异地主机或特权进程操作。
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-124 [TaskManagerMainView](../../Applications/RelaxKonOS.App.TaskManager/Views/TaskManagerMainView.axaml) | ScrollViewer；TextBox；入口：SwitchToPerformanceCommand、SwitchToProcessesCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证 480/1300 宽度切换、无匹配提示、清除后焦点与列表恢复、六列排序和列宽拖动。性能图按保留样本的本地时间标注首尾，验证乱序丢弃、60 项截断和重置。带内边距的渲染测试覆盖单个 0%、50%、100% 读数及缺失样本断线。模拟重连验证回填失败保留旧曲线并提示过期、再次断线和更新样本阻止旧响应覆盖、权限撤销清空读数与重新授权后手动刷新。真实服务器采样待验收。模拟进程操作响应丢失后只刷新列表，刷新失败时保留筛选和选择并禁用结束进程。查询期间授权撤销会清空旧行，重新授权刷新后保留筛选。模拟身份失效验证清空进程与筛选、阻止旧分页和监控异常回写、禁用操作及流只释放一次。Release 包生命周期通过。 |
+| UI-124 [TaskManagerMainView](../../Applications/RelaxKonOS.App.TaskManager/Views/TaskManagerMainView.axaml) | ScrollViewer；TextBox；入口：SwitchToPerformanceCommand、SwitchToProcessesCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证 480/1300 宽度切换、无匹配提示、清除后焦点与列表恢复、六列排序和列宽拖动。性能图按保留样本的本地时间标注首尾，验证乱序丢弃、60 项截断和重置。带内边距的渲染测试覆盖单个 0%、50%、100% 读数及缺失样本断线。模拟重连验证回填失败保留旧曲线并提示过期、再次断线和更新样本阻止旧响应覆盖、权限撤销清空读数与重新授权后手动刷新。本机回环采样通过，异地主机待验收。模拟进程操作响应丢失后只刷新列表，刷新失败时保留筛选和选择并禁用结束进程。查询期间授权撤销会清空旧行，重新授权刷新后保留筛选。模拟身份失效验证清空进程与筛选、阻止旧分页和监控异常回写、禁用操作及流只释放一次。Release 包生命周期通过。 |
 
 ### Terminal
 
