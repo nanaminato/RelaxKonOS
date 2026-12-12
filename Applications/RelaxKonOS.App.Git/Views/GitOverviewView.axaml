@@ -4,76 +4,50 @@
              xmlns:loc="clr-namespace:RelaxKonOS.App.Git.Views"
              x:Class="RelaxKonOS.App.Git.Views.GitOverviewView"
              x:DataType="gitApp:GitClientViewModel" Classes="builtin-app">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="12">
-            <Border Padding="20" Classes="app-panel">
+    <ScrollViewer x:Name="Body" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="12" Spacing="12">
+            <WrapPanel ItemSpacing="8" LineSpacing="6">
+                <Button Content="{loc:Loc git.overview.fetch}" Command="{Binding FetchCommand}" />
+                <Button Content="{loc:Loc git.overview.pull}" Command="{Binding PullCommand}" />
+                <Button Content="{loc:Loc git.overview.push}" Command="{Binding PushCommand}" />
+                <Button Content="{loc:Loc git.dialog.conflicts.title}" Command="{Binding OpenConflictResolutionCommand}"
+                        IsVisible="{Binding ShowConflictPage}" />
+            </WrapPanel>
+            <Border Padding="16" Classes="app-panel">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="{loc:Loc git.overview.repository}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <TextBlock Text="{Binding SelectedRepository.Name}" FontSize="16" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBlock Text="{Binding SelectedRepository.Path}" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="16" Margin="0,8,0,0">
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="{loc:Loc git.overview.branch}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
-                            <TextBlock Text="{Binding Status.Branch}" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        </StackPanel>
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="{loc:Loc git.overview.upstream}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
-                            <TextBlock Text="{Binding Status.Upstream}" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        </StackPanel>
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="{loc:Loc git.overview.ahead_behind}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
-                            <TextBlock FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}">
-                                <Run Text="{Binding Status.Ahead}" /> / <Run Text="{Binding Status.Behind}" />
-                            </TextBlock>
-                        </StackPanel>
-                    </StackPanel>
+                    <SelectableTextBlock Text="{Binding SelectedRepository.Name}" TextWrapping="Wrap"
+                                         AutomationProperties.Name="{loc:Loc git.overview.repository}" FontSize="16" FontWeight="SemiBold" />
+                    <SelectableTextBlock Text="{Binding SelectedRepository.Path}" TextWrapping="Wrap"
+                                         Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="6"
+                          Margin="0,6,0,0" IsVisible="{Binding HasRepositoryStatus}">
+                        <TextBlock Text="{loc:Loc git.overview.branch}" />
+                        <SelectableTextBlock Grid.Column="1" Text="{Binding Status.Branch}" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" Text="{loc:Loc git.overview.upstream}" IsVisible="{Binding HasUpstream}" />
+                        <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Status.Upstream}"
+                                             TextWrapping="Wrap" IsVisible="{Binding HasUpstream}" />
+                        <TextBlock Grid.Row="2" Text="{loc:Loc git.overview.ahead_behind}" IsVisible="{Binding HasUpstream}" />
+                        <TextBlock x:Name="Tracking" Grid.Row="2" Grid.Column="1" IsVisible="{Binding HasUpstream}">
+                            <Run Text="{Binding Status.Ahead}" /> / <Run Text="{Binding Status.Behind}" />
+                        </TextBlock>
+                    </Grid>
                 </StackPanel>
             </Border>
-
-            <Border Padding="20" Classes="app-panel">
-                <StackPanel Spacing="6">
-                    <TextBlock Text="{loc:Loc git.overview.working_tree}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <StackPanel Orientation="Horizontal" Spacing="24" Margin="0,8,0,0">
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="{loc:Loc git.overview.staged}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
-                            <TextBlock Text="{Binding StagedFiles.Count}" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        </StackPanel>
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="{loc:Loc git.overview.unstaged}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
-                            <TextBlock Text="{Binding UnstagedFiles.Count}" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        </StackPanel>
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="{loc:Loc git.overview.untracked}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
-                            <TextBlock Text="{Binding UntrackedFiles.Count}" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        </StackPanel>
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="{loc:Loc git.overview.conflicts}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
-                            <TextBlock Text="{Binding ConflictFiles.Count}" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" />
-                        </StackPanel>
-                    </StackPanel>
+            <Border x:Name="Changes" Padding="16" Classes="app-panel" IsVisible="{Binding HasRepositoryStatus}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="{loc:Loc git.overview.working_tree}" FontWeight="SemiBold" />
+                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
+                        <TextBlock Grid.Row="0" Text="{loc:Loc git.overview.staged}" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" HorizontalAlignment="Right" Text="{Binding StagedFiles.Count}" />
+                        <TextBlock Grid.Row="1" Text="{loc:Loc git.overview.unstaged}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" HorizontalAlignment="Right" Text="{Binding UnstagedFiles.Count}" />
+                        <TextBlock Grid.Row="2" Text="{loc:Loc git.overview.untracked}" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" HorizontalAlignment="Right" Text="{Binding UntrackedFiles.Count}" />
+                        <TextBlock Grid.Row="3" Text="{loc:Loc git.overview.conflicts}" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" HorizontalAlignment="Right" Text="{Binding ConflictFiles.Count}" />
+                    </Grid>
                 </StackPanel>
             </Border>
-
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-                <Button Command="{Binding PullCommand}">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="⬇" />
-                        <TextBlock Text="{loc:Loc git.overview.pull}" />
-                    </StackPanel>
-                </Button>
-                <Button Command="{Binding PushCommand}">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="⬆" />
-                        <TextBlock Text="{loc:Loc git.overview.push}" />
-                    </StackPanel>
-                </Button>
-                <Button Command="{Binding FetchCommand}">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="📥" />
-                        <TextBlock Text="{loc:Loc git.overview.fetch}" />
-                    </StackPanel>
-                </Button>
-            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

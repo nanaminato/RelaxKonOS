@@ -94,7 +94,10 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     [NotifyCanExecuteChangedFor(nameof(SetUpstreamBranchCommand), nameof(StageFileContextCommand), nameof(UndoCommitCommand), nameof(UnstageFileCommand))]
     private GitRepositoryDto? _selectedRepository;
     [ObservableProperty] private GitClientPage _activePage = GitClientPage.Overview;
-    [ObservableProperty] private GitStatusDto? _status;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUpstream), nameof(HasRepositoryStatus))]
+    private GitStatusDto? _status;
+    public bool HasRepositoryStatus => Status is not null;
     [ObservableProperty] private GitBranchDto? _selectedBranch;
     [ObservableProperty] private GitCommitDto? _selectedCommit;
     [ObservableProperty] private GitFileChangeDto? _selectedFile;
@@ -280,7 +283,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     /// are used only by the retry request and are never retained by this view model.</summary>
     public Func<ManagedWindow?, string?, Task<GitCredentialRequest?>>? ShowGitCredentialsDialogAsync { get; set; }
 
-    public bool HasUpstream => Status?.Upstream is not null;
+    public bool HasUpstream => !string.IsNullOrWhiteSpace(Status?.Upstream);
     public bool CanManage => SelectedRepository is not null && !IsBusy;
     public bool CanOpenProject => !IsBusy;
 

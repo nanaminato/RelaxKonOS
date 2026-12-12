@@ -614,7 +614,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-059 [Git 提交历史](../../Applications/RelaxKonOS.App.Git/Views/GitLogView.axaml) | 选择、复制详情、重试与还原 | 工作区历史入口统一使用日志页，移除无调用方的 GitHistoryView。 | 已验三语详情失败与空结果、延迟响应、跨仓库确认失效、取消草稿准备和还原目标。真实仓库写入待验。 |
 | UI-060 [Git 登录提示](../../Applications/RelaxKonOS.App.Git/GitPackageApp.cs) | 展示/容器，随父入口联审 | 认证入口、能力/权限区别；重登录返回原任务 | 结构初查完成，待流程深审与运行验收 |
 | UI-061 [GitLogView](../../Applications/RelaxKonOS.App.Git/Views/GitLogView.axaml) | TreeView；ScrollViewer；TextBox；ContextMenu；入口：CreateBranchCommand、FetchCommand、RefreshCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | 已验 320 宽单栏切换、搜索与筛选、分支返回、保留提交和文件选择、打开与关闭差异、宽窗还原及三语明暗渲染。 |
-| UI-062 [GitOverviewView](../../Applications/RelaxKonOS.App.Git/Views/GitOverviewView.axaml) | ScrollViewer；入口：PullCommand、PushCommand、FetchCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
+| UI-062 [GitOverviewView](../../Applications/RelaxKonOS.App.Git/Views/GitOverviewView.axaml) | ScrollViewer；入口：PullCommand、PushCommand、FetchCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已调整操作栏、可复制路径及冲突入口。三语 320 DIP 无头测试覆盖长分支名、无上游和未加载状态 |
 | UI-063 [GitProjectPickerView](../../Applications/RelaxKonOS.App.Git/Views/GitProjectPickerView.axaml) | ScrollViewer；入口：RefreshRepositoriesCommand、OpenProjectCommand、OpenFolderCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证三语 320 DIP 布局、名称与路径筛选、回车打开唯一结果、Esc 清空、失败重试与空列表（无头测试） |
 | UI-064 [GitPushDialog](../../Applications/RelaxKonOS.App.Git/Views/GitPushDialog.axaml) | TreeView；入口：AllCommits_Click、Push_Click、Cancel_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
 | UI-065 [GitRemoteBranchPickerDialog](../../Applications/RelaxKonOS.App.Git/Views/GitRemoteBranchPickerDialog.axaml) | 入口：Confirm_Click、Cancel_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |

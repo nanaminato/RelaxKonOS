@@ -174,6 +174,21 @@ internal static class GitDockChecks
                 using var image = new RenderTargetBitmap(new PixelSize(320, 320));
                 image.Render(host);
                 image.Save(Path.Combine(folder, "picker-" + culture + ".png"), new PngBitmapEncoderOptions());
+                vm.SelectedRepository = repo;
+                var overview = new GitOverviewView(vm);
+                host.Content = overview;
+                Layout();
+                var changes = overview.FindControl<Border>("Changes")!;
+                var tracking = overview.FindControl<TextBlock>("Tracking")!;
+                Check(!changes.IsEffectivelyVisible, "Unknown working tree counts stay hidden.");
+                vm.Status = new("feature/" + new string('c', 90), [], [], [], [], "v", Upstream: "origin/" + new string('d', 110));
+                Layout();
+                var body = overview.FindControl<ScrollViewer>("Body")!;
+                Check(changes.IsEffectivelyVisible && tracking.IsEffectivelyVisible && body.Extent.Width <= body.Viewport.Width,
+                    "Long tracking names wrap in the narrow overview.");
+                vm.Status = vm.Status with { Upstream = null };
+                Layout();
+                Check(!tracking.IsEffectivelyVisible && changes.IsEffectivelyVisible, "Local branches omit tracking counts.");
             }
         }
         finally { host.Close(); settings.Language = original; }
