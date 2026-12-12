@@ -59,10 +59,10 @@ internal partial class SshFileBrowserView
         await NavigateAsync(path);
     }
 
-    private async Task NavigateAsync(string path, bool addHistory = true, bool forceRefresh = false)
+    private async Task<bool> NavigateAsync(string path, bool addHistory = true, bool forceRefresh = false)
     {
         var endpoint = _session.Connection;
-        if (_busy || endpoint is null) return;
+        if (_busy || endpoint is null) return false;
         if (!ReferenceEquals(_cacheEndpoint, endpoint))
         { _cacheEndpoint = endpoint; _listingCache.Clear(); }
         var generation = ++_listingGeneration;
@@ -73,9 +73,8 @@ internal partial class SshFileBrowserView
             _showingCachedFiles = true;
             StatusMessage = SshStatus.Key("explorer.cache.refreshing");
             _ = RevalidateDirectoryAsync(cachePath, generation);
-            return;
+            return true;
         }
-        _showingCachedFiles = false;
         CancelRename();
         var attachment = _attachmentVersion;
         bool IsCurrent() => attachment == _attachmentVersion && ReferenceEquals(endpoint, _session.Connection);
@@ -87,20 +86,23 @@ internal partial class SshFileBrowserView
         {
             var requested = path == "." || path.StartsWith('/') ? path : Child(_path, path);
             var (absolute, items) = await _session.ReadDirectoryAsync(endpoint, requested, resolvePath: true);
-            if (!IsCurrent()) return;
+            if (!IsCurrent()) return false;
             var entries = ToEntries(items);
             if (CacheListingsMenu.IsChecked == true) _listingCache.Put(absolute, CloneEntries(entries), entries.Length);
+            _showingCachedFiles = false;
             CommitListing(absolute, entries, addHistory);
             InitializeNavigationTree();
             await SyncNavigationTreeAsync();
-            if (!IsCurrent()) return;
+            if (!IsCurrent()) return false;
             StatusMessage = "";
+            return true;
         }
         catch (Exception ex)
         {
-            if (!IsCurrent()) return;
+            if (!IsCurrent()) return false;
             AddressBox.Text = _path;
-            StatusMessage = SshStatus.Join(": ", [SshStatus.Key("ssh_files.open_failed", "Unable to open folder"), SshStatus.Literal(ex.Message)]);
+            ReportDirectoryFailure(cachePath, ex);
+            return false;
         }
         finally
         {
@@ -151,29 +153,67 @@ internal partial class SshFileBrowserView
             if (generation != _listingGeneration || _busy || _editingEntry is not null || !ReferenceEquals(endpoint, _session.Connection) || CacheListingsMenu.IsChecked != true) return;
             var entries = ToEntries(items);
             _listingCache.Put(path, CloneEntries(entries), entries.Length);
-            CommitListing(path, entries, false); _showingCachedFiles = false; StatusMessage = "";
+            _showingCachedFiles = false; CommitListing(path, entries, false); StatusMessage = "";
         }
         catch (Exception error)
         {
             if (generation != _listingGeneration || _busy || !ReferenceEquals(endpoint, _session.Connection)) return;
-            if (error is SshDirectoryAccessDeniedException || !_session.IsConnected)
-            { _listingCache.Clear(); _entries = []; ApplyView(); _showingCachedFiles = false; }
-            StatusMessage = SshStatus.Key("explorer.cache.refresh_failed", "Could not refresh cached files: {0}", error.Message);
+            ReportDirectoryFailure(path, error);
         }
     }
+
+    private void ReportDirectoryFailure(string path, Exception error)
+    {
+        var disconnected = !_session.IsConnected;
+        if (disconnected || error is SshDirectoryAccessDeniedException)
+        {
+            _listingCache.Clear();
+            foreach (var tab in _tabs)
+                if (disconnected || tab.Path == path)
+                {
+                    tab.Entries = [];
+                    tab.IsStale = false;
+                }
+            if (disconnected || path == _path)
+            {
+                CancelRename();
+                _presentation.ClearSelection();
+                _entries = [];
+                _showingCachedFiles = false;
+                ApplyView();
+                CaptureActiveTab();
+                UpdateControls();
+            }
+            StatusMessage = disconnected
+                ? SshStatus.Key("ssh_files.disconnected", "SSH disconnected. Reconnect to continue.")
+                : SshStatus.Key("ssh_files.directory_denied", "You don't have permission to open this folder.");
+            return;
+        }
+
+        if (path == _path && _entries.Length > 0)
+        {
+            _showingCachedFiles = true;
+            _activeTab.IsStale = true;
+            StatusMessage = StaleDirectoryMessage();
+        }
+        else StatusMessage = SshStatus.Key("ssh_files.open_failed", "Unable to open folder");
+    }
+
+    private static SshStatus StaleDirectoryMessage() =>
+        SshStatus.Key("explorer.cache.refresh_failed", "Refresh failed. Files may be out of date. Try again.");
 
     private void CacheListings_Click(object? sender, RoutedEventArgs e)
     {
         var refresh = _showingCachedFiles;
-        _listingGeneration++; _listingCache.Clear(); _showingCachedFiles = false;
+        _listingGeneration++; _listingCache.Clear();
         if (refresh) _ = RefreshAsync();
     }
 
     private async Task RefreshAsync()
     {
         _listingGeneration++; _listingCache.Clear();
-        await NavigateAsync(_path, false, forceRefresh: true);
-        await RebuildNavigationTreeAsync();
+        if (await NavigateAsync(_path, false, forceRefresh: true))
+            await RebuildNavigationTreeAsync();
     }
 
     private void InitializeNavigationTree()
@@ -282,10 +322,12 @@ internal partial class SshFileBrowserView
 
     private async Task LoadTreeChildrenCoreAsync(TreeNodeModel node, int revision)
     {
+        var endpoint = _session.Connection;
+        if (endpoint is null) return;
+        var generation = _listingGeneration;
         node.IsLoading = true;
         try
         {
-            var endpoint = _session.Connection ?? throw new InvalidOperationException("SSH session ended.");
             var (_, items) = await _session.ReadDirectoryAsync(endpoint, node.Path!);
             if (revision != _treeRevision || !ReferenceEquals(endpoint, _session.Connection)) return;
             var directories = items
@@ -297,10 +339,10 @@ internal partial class SshFileBrowserView
             foreach (var directory in directories)
                 node.Children.Add(CreateTreeNode(directory.Name, directory.Path, TreeNodeIconKind.Folder));
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            if (revision == _treeRevision)
-                StatusMessage = SshStatus.Join(": ", [SshStatus.Key("ssh_files.tree_load_failed", "Unable to load folder tree"), SshStatus.Literal(ex.Message)]);
+            if (generation == _listingGeneration && revision == _treeRevision && ReferenceEquals(endpoint, _session.Connection) && !_showingCachedFiles)
+                StatusMessage = SshStatus.Key("ssh_files.tree_load_failed", "Unable to load folder tree");
         }
         finally { node.IsLoading = false; }
     }

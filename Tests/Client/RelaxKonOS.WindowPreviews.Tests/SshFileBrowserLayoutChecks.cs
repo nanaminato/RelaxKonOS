@@ -27,6 +27,7 @@ internal static class SshFileBrowserLayoutChecks
     {
         CheckExternalSessionBinding();
         CheckLateResponses();
+        CheckRefreshFailures();
         for (var mode = 0; mode < 4; mode++) CheckRenameFocus(mode);
         var original = settings.ToPreferences();
         var labels = RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>();
@@ -457,6 +458,52 @@ internal static class SshFileBrowserLayoutChecks
         finally { host.Close(); }
     }
 
+    private static void CheckRefreshFailures()
+    {
+        var session = DispatchProxy.Create<ISshFileSession, DeferredSession>();
+        var stub = (DeferredSession)session;
+        var item = new SshDirectoryItem("report.txt", "/demo/report.txt", false, false, 10, DateTime.Now);
+        stub.Read.SetResult(("/demo", [item]));
+        var browser = CreateView(session);
+        var host = new Window { Content = browser, Width = 960, Height = 640 };
+        host.Show();
+        try
+        {
+            Pump();
+            var first = browser.ActiveTab;
+            browser.NewTab();
+            Pump();
+            var grid = browser.FindControl<DataGrid>("EntriesGrid")!;
+            grid.SelectedItem = grid.ItemsSource.Cast<SshFileEntry>().Single();
+            var status = browser.FindControl<TextBlock>("StatusText")!;
+            void Refresh(Exception? error)
+            {
+                stub.Read = new();
+                if (error is null) stub.Read.SetResult(("/demo", [item]));
+                else stub.Read.SetException(error);
+                var task = (Task)typeof(SshFileBrowserView).GetMethod("RefreshAsync",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(browser, null)!;
+                Pump();
+                Check(task.IsCompletedSuccessfully, "SSH refresh did not settle.");
+            }
+            Refresh(new IOException("raw-detail"));
+            Check(browser.IsShowingCachedFiles && grid.SelectedItem != null &&
+                !string.IsNullOrEmpty(status.Text) && !status.Text.Contains("raw-detail"),
+                "A transient SSH failure must keep selection and warn about stale files.");
+            Refresh(null);
+            Check(!browser.IsShowingCachedFiles && browser.ActiveTab.Entries.Length == 1,
+                "Successful SSH refresh must clear the stale marker.");
+            Refresh(new SshDirectoryAccessDeniedException(new IOException("raw-detail")));
+            Check(browser.Tabs.All(tab => tab.Entries.Length == 0) && grid.SelectedItem == null &&
+                !string.IsNullOrEmpty(status.Text) && !status.Text.Contains("raw-detail"),
+                "Denied SSH refresh must clear same-folder snapshots and selection.");
+            browser.SwitchTab(first);
+            Pump();
+            Check(!grid.ItemsSource.Cast<SshFileEntry>().Any(), "A tab restored revoked SSH files.");
+        }
+        finally { host.Close(); }
+    }
+
     private static void CheckLateResponses()
     {
         var session = DispatchProxy.Create<ISshFileSession, DeferredSession>();
@@ -477,7 +524,8 @@ internal static class SshFileBrowserLayoutChecks
         Check(!string.IsNullOrEmpty(loading) && status.Text == loading, "Detached read changed the new loading state.");
         stub.Read.SetException(new IOException("current"));
         Pump();
-        Check(status.Text?.Contains("current") == true, "Reattached browser did not retry the pending read.");
+        var failure = status.Text;
+        Check(!string.IsNullOrEmpty(failure) && failure != loading && !failure.Contains("current"), "Reattached browser did not retry the pending read.");
         stub.Read = new();
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var generation = typeof(SshFileBrowserView).GetField("_listingGeneration", flags)!.GetValue(browser);
@@ -486,7 +534,7 @@ internal static class SshFileBrowserLayoutChecks
         stub.Endpoint = new ConnectionToken();
         stub.Read.SetException(new SshDirectoryAccessDeniedException(new IOException("obsolete")));
         Pump();
-        Check(refresh.IsCompletedSuccessfully && status.Text?.Contains("current") == true,
+        Check(refresh.IsCompletedSuccessfully && status.Text == failure,
             "A previous connection replaced the current status.");
         host.Close();
     }

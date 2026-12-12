@@ -112,6 +112,7 @@ internal partial class SshFileBrowserView
     {
         _activeTab.Path = _path;
         _activeTab.Entries = _entries;
+        _activeTab.IsStale = _showingCachedFiles;
         _activeTab.History.Clear(); _activeTab.History.AddRange(_history);
         _activeTab.HistoryIndex = _historyIndex;
         _activeTab.SearchText = SearchText;
@@ -125,7 +126,7 @@ internal partial class SshFileBrowserView
     {
         if (_busy || IsPackagePicker) return;
         CaptureActiveTab();
-        var tab = new SshFileBrowserTab(_language) { Path = _path, Entries = _entries,
+        var tab = new SshFileBrowserTab(_language) { Path = _path, Entries = _entries, IsStale = _showingCachedFiles,
             SortIndex = _sortIndex, Descending = _descending, ShowHidden = _showHidden,
             ViewModeIndex = ViewModeBox.SelectedIndex, HistoryIndex = 0 };
         tab.History.Add(_path);
@@ -147,7 +148,7 @@ internal partial class SshFileBrowserView
         try
         {
             _presentation.ClearSelection();
-            _path = tab.Path; _entries = tab.Entries;
+            _path = tab.Path; _entries = tab.Entries; _showingCachedFiles = tab.IsStale;
             _history.Clear(); _history.AddRange(tab.History); _historyIndex = tab.HistoryIndex;
             SearchText = tab.SearchText;
             _sortIndex = tab.SortIndex; _descending = tab.Descending; _showHidden = tab.ShowHidden;
@@ -159,7 +160,7 @@ internal partial class SshFileBrowserView
             FolderTabs.SelectedItem = FolderPicker.SelectedItem = tab;
         }
         finally { _viewReady = ready; _syncingTabs = false; }
-        ApplyView(); StatusMessage = "";
+        ApplyView(); StatusMessage = _showingCachedFiles ? StaleDirectoryMessage() : "";
         Dispatcher.UIThread.Post(ScrollActiveTabIntoView, DispatcherPriority.Background);
         _ = hiddenChanged ? RebuildNavigationTreeAsync() : SyncNavigationTreeAsync();
     }
