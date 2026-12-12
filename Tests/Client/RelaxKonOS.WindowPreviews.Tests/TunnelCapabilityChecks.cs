@@ -105,6 +105,55 @@ internal static class TunnelCapabilityChecks
         created.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(closed == 2 && refreshed == 2 && calls.Update is { ExpectedRevision: null, Name: "new", RemotePort: 8080 },
             "New tunnel did not close and refresh after successful creation.");
+        using var overviewModel = new TunnelManagerViewModel(client, true, Label);
+        var service = new TunnelManagedFrpsView { DataContext = overviewModel };
+        var serviceHost = new Window { Content = service, Width = 320, Height = 550 };
+        serviceHost.Show();
+        try
+        {
+            void State(ManagedFrpsState state)
+            {
+                calls.Overview = Task.FromResult(calls.Config with { State = state, BindAddress = "::1" });
+                overviewModel.RefreshManagedFrpsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                Dispatcher.UIThread.RunJobs();
+            }
+            var toggle = overviewModel.ToggleManagedFrpsCommand;
+            var button = service.FindControl<Button>("ServiceAction")!;
+            foreach (var state in new[] { ManagedFrpsState.Unknown, ManagedFrpsState.Starting,
+                ManagedFrpsState.NotConfigured, ManagedFrpsState.RuntimeUnavailable })
+            {
+                State(state);
+                Check(!button.IsVisible && !toggle.CanExecute(null), "Unavailable frps action offered.");
+            }
+            State(ManagedFrpsState.Stopped);
+            Check(overviewModel.FrpsEndpoint == "[::1]:7000" && button.IsVisible && button.IsEnabled &&
+                service.FindControl<Border>("Details")!.Bounds.Width is > 0 and <= 320, "Missing start or invalid endpoint.");
+            var checking = new TaskCompletionSource<ManagedFrpsConfigurationDto>();
+            calls.Overview = checking.Task;
+            var starting = toggle.ExecuteAsync(null);
+            Check(calls.Starts == 1 && !starting.IsCompleted && !overviewModel.RefreshManagedFrpsCommand.CanExecute(null),
+                "Start did not wait for server state.");
+            checking.SetResult(calls.Config with { State = ManagedFrpsState.Running });
+            Dispatcher.UIThread.RunJobs();
+            Check(starting.IsCompletedSuccessfully && overviewModel.FrpsIsRunning, "Start result was not reconciled.");
+            var status = overviewModel.StatusText.Resolve();
+            overviewModel.RequestConfirmationAsync = (_, _) => Task.FromResult(false);
+            toggle.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(calls.Stops == 0 && overviewModel.StatusText.Resolve() == status, "Cancelled stop changed status.");
+            overviewModel.RequestConfirmationAsync = (_, _) => Task.FromResult(true);
+            calls.Overview = Task.FromException<ManagedFrpsConfigurationDto>(new IOException());
+            toggle.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(calls.Stops == 1 && overviewModel.FrpsLoadFailed && !overviewModel.ShowFrpsDetails &&
+                !toggle.CanExecute(null), "Unverified state still actionable.");
+            State(ManagedFrpsState.Stopped);
+            Check(toggle.CanExecute(null), "Status retry did not restore action.");
+            using var reader = new TunnelManagerViewModel(client, false, Label);
+            reader.RefreshManagedFrpsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(!reader.ToggleManagedFrpsCommand.CanExecute(null) && !reader.OpenManagedFrpsConfigurationCommand.CanExecute(null),
+                "Read-only user can manage frps.");
+        }
+        finally { serviceHost.Close(); }
+        Console.WriteLine("PASS: FRPS overview checks status, stop confirmation, retry and read-only access.");
         using var session = new CancellationTokenSource();
         using var diagnostics = new ManagedFrpsDiagnostics(client, Label, session.Token);
         var diagnosticView = new TunnelManagedFrpsDiagnosticsView { DataContext = diagnostics };
@@ -345,6 +394,8 @@ public class TunnelCapabilityClient : DispatchProxy
     public Task<ManagedFrpsConfigurationDto>? FrpsResult;
     public Task<IReadOnlyList<TunnelAuditEntryDto>>? Audit;
     public Task<IReadOnlyList<TunnelLogEntryDto>>? FrpsLogs;
+    public Task<ManagedFrpsConfigurationDto>? Overview;
+    public int Starts, Stops;
     public bool FailList;
     public bool UseOverview;
     public Guid? Deleted;
@@ -378,8 +429,14 @@ public class TunnelCapabilityClient : DispatchProxy
             case nameof(IServerTunnels.UpdateManagedFrpsAsync):
                 FrpsUpdate = (UpdateManagedFrpsConfigurationRequest)args![0]!;
                 return FrpsResult!;
+            case nameof(IServerTunnels.StartManagedFrpsAsync):
+                Starts++;
+                return Task.FromResult(new TunnelOperationResultDto(true, default));
+            case nameof(IServerTunnels.StopManagedFrpsAsync):
+                Stops++;
+                return Task.FromResult(new TunnelOperationResultDto(true, default));
             case nameof(IServerTunnels.GetManagedFrpsAsync):
-                return Task.FromResult(new ManagedFrpsConfigurationDto("127.0.0.1", 7000, [], null, null, false, false, false, "localhost", null, null, false, default, 1, null));
+                return Overview ?? Task.FromResult(Config);
             case nameof(IServerTunnels.GetProfileAsync):
                 EditorReads++;
                 return Task.FromResult<TunnelServerProfileDto?>(null);
