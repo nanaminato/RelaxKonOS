@@ -22,6 +22,7 @@ public sealed class HistoryChart : Control
 
     static HistoryChart()
     {
+        AffectsRender<HistoryChart>(MaximumProperty, LineColorProperty);
         ValuesProperty.Changed.AddClassHandler<HistoryChart>((chart, change) =>
             chart.OnValuesChanged(change.OldValue as IEnumerable<double>, change.NewValue as IEnumerable<double>));
     }

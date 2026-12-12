@@ -7,8 +7,8 @@ public sealed record MonitorSettings(int RefreshIntervalMilliseconds = 1000, int
 {
     public MonitorSettings Normalize() => this with
     {
-        RefreshIntervalMilliseconds = Math.Clamp(RefreshIntervalMilliseconds, 1000, 60000),
-        HistoryLength = Math.Clamp(HistoryLength, 30, 240),
+        RefreshIntervalMilliseconds = RefreshIntervalMilliseconds is 1000 or 2000 or 5000 or 10000 ? RefreshIntervalMilliseconds : 1000,
+        HistoryLength = HistoryLength is 30 or 60 or 120 or 240 ? HistoryLength : 60,
     };
 }
 

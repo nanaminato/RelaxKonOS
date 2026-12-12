@@ -29,8 +29,8 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
             new HistoryOption("30 个样本", 30), new HistoryOption("60 个样本", 60),
             new HistoryOption("120 个样本", 120), new HistoryOption("240 个样本", 240),
         ];
-        SelectedRefreshOption = RefreshOptions.First(option => option.Milliseconds == _settings.RefreshIntervalMilliseconds);
-        SelectedHistoryOption = HistoryOptions.First(option => option.Samples == _settings.HistoryLength);
+        _selectedRefreshOption = RefreshOptions.First(option => option.Milliseconds == _settings.RefreshIntervalMilliseconds);
+        _selectedHistoryOption = HistoryOptions.First(option => option.Samples == _settings.HistoryLength);
     }
 
     public ObservableCollection<double> CpuHistory { get; } = [];
@@ -75,12 +75,25 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     [RelayCommand]
     private Task RefreshAsync() => RefreshCoreAsync(_shutdown?.Token ?? CancellationToken.None);
 
-    [RelayCommand]
+    public long NetworkMaximum => (long)Math.Max(1048576, NetworkHistory.DefaultIfEmpty().Max());
+    public string NetworkMaximumText => FormatRate(NetworkMaximum);
+
+    private bool HasHistory() => CpuHistory.Count > 0;
+
+    private void UpdateChartState()
+    {
+        OnPropertyChanged(nameof(NetworkMaximum));
+        OnPropertyChanged(nameof(NetworkMaximumText));
+        ClearHistoryCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(HasHistory))]
     private void ClearHistory()
     {
         CpuHistory.Clear();
         MemoryHistory.Clear();
         NetworkHistory.Clear();
+        UpdateChartState();
     }
 
     partial void OnSelectedRefreshOptionChanged(RefreshOption? value)
@@ -93,6 +106,10 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     {
         if (value is null) return;
         SaveSettings(_settings with { HistoryLength = value.Samples });
+        TrimHistory(CpuHistory);
+        TrimHistory(MemoryHistory);
+        TrimHistory(NetworkHistory);
+        UpdateChartState();
     }
 
     private async Task RefreshCoreAsync(CancellationToken cancellationToken)
@@ -135,6 +152,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         AppendHistory(CpuHistory, snapshot.CpuPercent);
         AppendHistory(MemoryHistory, snapshot.MemoryPercent);
         AppendHistory(NetworkHistory, totalNetwork);
+        UpdateChartState();
 
         CpuPercentText = $"{snapshot.CpuPercent:0.0}%";
         MemoryPercentText = $"{snapshot.MemoryPercent:0.0}%";
@@ -162,6 +180,11 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     private void AppendHistory(ObservableCollection<double> history, double value)
     {
         history.Add(double.IsFinite(value) ? Math.Max(value, 0) : 0);
+        TrimHistory(history);
+    }
+
+    private void TrimHistory(ObservableCollection<double> history)
+    {
         while (history.Count > _settings.HistoryLength)
             history.RemoveAt(0);
     }

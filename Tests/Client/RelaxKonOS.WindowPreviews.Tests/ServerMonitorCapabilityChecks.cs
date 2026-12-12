@@ -1,3 +1,5 @@
+using RelaxKonOS.Examples.ServerMonitor.Services;
+using RelaxKonOS.Examples.ServerMonitor.ViewModels;
 using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -16,11 +18,25 @@ internal static class ServerMonitorCapabilityChecks
 {
     public static void CheckWorkspaceLayout()
     {
-        var view = new ServerMonitorMainView();
+        var monitor = DispatchProxy.Create<IServerMonitor, MonitorSampleFixture>();
+        var model = new ServerMonitorViewModel(monitor, new MonitorSettings(3000, 31), new MonitorSettingsStore());
+        Check(model.SelectedRefreshOption?.Milliseconds == 1000 && model.SelectedHistoryOption?.Samples == 60,
+            "Unsupported preferences resolve to selectable defaults.");
+        Check(!model.ClearHistoryCommand.CanExecute(null), "Empty charts cannot be cleared.");
+        var view = new ServerMonitorMainView { DataContext = model };
         var window = new Window { Width = 960, Height = 600, Content = view };
         window.Show();
         try
         {
+            var refresh = model.RefreshCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+            refresh.GetAwaiter().GetResult();
+            Check(model.NetworkMaximum == 4194304 && model.NetworkMaximumText == "4 MB/s",
+                "Network scale includes the full combined transfer rate.");
+            Check(model.ClearHistoryCommand.CanExecute(null), "Sample enables clear.");
+            model.ClearHistoryCommand.Execute(null);
+            Check(model.NetworkMaximum == 1048576 && !model.ClearHistoryCommand.CanExecute(null),
+                "Clearing samples resets chart scale and command state.");
             var charts = view.FindControl<Grid>("ChartsGrid")!;
             foreach (var width in new[] { 960, 420, 960 })
             {
@@ -207,5 +223,16 @@ public class PerformanceHistoryFixture : DispatchProxy
             throw new NotSupportedException(method?.Name);
         Seconds = (int)args![0]!;
         return Pending.Task;
+    }
+}
+
+public class MonitorSampleFixture : DispatchProxy
+{
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        if (method?.Name != nameof(IServerMonitor.GetSnapshotAsync)) throw new NotSupportedException();
+        return Task.FromResult(new ServerMetricsResult(AppCapabilityResult.Succeeded,
+            new ServerMetricsSnapshot(DateTimeOffset.Now, 10, 1, [10], 100, 10, 90, 10, [],
+                [new ServerNetworkMetric("eth0", 1048576, 3145728)], [], 42)));
     }
 }
