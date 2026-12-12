@@ -329,6 +329,29 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         SetStatus("code_editor.status.folder_removed", root.Name);
     }
 
+    public async Task<bool> CanCloseWindowAsync()
+    {
+        if (_disposed || _closingDocuments || !CanEditDocument || IsTreeOperationPending) return false;
+        _closingDocuments = true;
+        try
+        {
+            // A discard applies only if the entire window closes. Cancellation keeps every buffer.
+            var approved = new Dictionary<CodeEditorDocument, (int Revision, string? Path)>();
+            foreach (var document in OpenDocuments.Where(item => item.IsDirty).ToArray())
+            {
+                if (_disposed || !CanEditDocument || !OpenDocuments.Contains(document)) return false;
+                if (!document.IsDirty) continue;
+                ActivateDocument(document);
+                var snapshot = (document.Revision, document.Path);
+                if (RequestCloseDocumentAsync is null || !await RequestCloseDocumentAsync(document)) return false;
+                if (document.IsDirty) approved.Add(document, snapshot);
+            }
+            return !_disposed && CanEditDocument && !IsTreeOperationPending && OpenDocuments.All(document =>
+                !document.IsDirty || approved.TryGetValue(document, out var saved) && saved == (document.Revision, document.Path));
+        }
+        finally { _closingDocuments = false; }
+    }
+
     [RelayCommand]
     private async Task CloseDocumentAsync(CodeEditorDocument? document)
     {

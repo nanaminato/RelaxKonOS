@@ -72,10 +72,7 @@ public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternal
             model.Dispose();
         });
 
-        bool IsBusy() => model.IsSaving || model.IsTreeBusy;
-        owner.Window.CanCloseAsync = async () => !IsBusy() && (!model.HasUnsavedDocuments
-            || await owner.ConfirmAsync(Label("common.discard_title"), Label("common.discard_message"), Label("common.discard"))
-            && !IsBusy());
+        owner.Window.CanCloseAsync = model.CanCloseWindowAsync;
         owner.Window.KeyDown += (_, e) =>
         {
             switch (e.Handled)
@@ -100,6 +97,19 @@ public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternal
         };
 
         ConfigureEditorDialogs(context, owner, model, files, Label);
+        model.RequestCloseDocumentAsync = async document =>
+        {
+            if (model.IsTreeOperationPending)
+                return await model.RequestDiscardChangesAsync!(document);
+            var revision = document.Revision;
+            var path = document.Path;
+            var choice = await owner.ShowDialogAsync<DocumentCloseChoice>(Label("code_editor.save_before_close"), dialog =>
+                new DocumentClosePrompt(path ?? document.DisplayName, Label, dialog.Close), new Size(460, 210));
+            if (closed.IsCancellationRequested || document.Revision != revision || document.Path != path
+                || !model.OpenDocuments.Contains(document)) return false;
+            return choice == DocumentCloseChoice.Discard
+                || choice == DocumentCloseChoice.Save && await model.SaveDocumentAsync(document);
+        };
         if (string.IsNullOrWhiteSpace(path)) model.NewDocumentCommand.Execute(null);
         else await model.OpenPathAsync(path);
     }

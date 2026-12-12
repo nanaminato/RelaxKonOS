@@ -32,6 +32,7 @@
         "code_editor.sidebar.explorer": "资源管理器",
         "code_editor.sidebar.open_editors": "已打开的文件",
         "code_editor.sidebar.folders": "文件夹",
+        "code_editor.save_before_close": "关闭前保存更改？",
         "code_editor.close_dirty_title": "放弃未保存的更改？",
         "code_editor.close_dirty_message": "{0} 包含未保存的更改。确定要放弃这些更改吗？",
         "code_editor.discard_changes": "放弃更改",

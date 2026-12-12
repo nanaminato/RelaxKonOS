@@ -1,3 +1,4 @@
+using Avalonia;
 using EncodingChoice = RelaxKonOS.AppSDK.EncodingChoice;
 using EncodingDialogAction = RelaxKonOS.AppSDK.EncodingDialogAction;
 using RelaxKonOS.Client.Localization;
@@ -26,8 +27,76 @@ internal static class EditorDraftStateChecks
     {
         Notepad();
         CodeEditor();
+        CodeEditorWindowClose();
         CodeEditorPreviews();
         Console.WriteLine("Editor draft state checks passed.");
+    }
+
+    private static void CodeEditorWindowClose()
+    {
+        var files = new RecordingExplorerClient();
+        using var editor = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files), true, "UTF-8");
+        CodeEditorDocument Draft(string text)
+        {
+            editor.NewDocumentCommand.Execute(null);
+            editor.Text = text;
+            return editor.ActiveDocument!;
+        }
+        var first = Draft("first");
+        var second = Draft("second");
+        var visits = new List<CodeEditorDocument>();
+        editor.RequestCloseDocumentAsync = document =>
+        {
+            visits.Add(document);
+            return Task.FromResult(document == first);
+        };
+        Check(!editor.CanCloseWindowAsync().GetAwaiter().GetResult() && visits.SequenceEqual(new[] { first, second })
+            && first.IsDirty && first.Text == "first" && second.IsDirty && editor.ActiveDocument == second,
+            "Cancelling the second close prompt keeps both drafts, including an earlier discard.");
+        editor.RequestCloseDocumentAsync = document =>
+        {
+            if (document == second) first.Text = "later revision";
+            return Task.FromResult(true);
+        };
+        Check(!editor.CanCloseWindowAsync().GetAwaiter().GetResult(), "A later edit invalidates an earlier discard decision.");
+        editor.RequestSavePathAsync = _ => Task.FromResult<string?>("/remote/first.cs");
+        editor.RequestCloseDocumentAsync = document => document == first ? editor.SaveDocumentAsync(document) : Task.FromResult(true);
+        files.WriteFailure = new IOException("offline");
+        Check(!editor.CanCloseWindowAsync().GetAwaiter().GetResult() && first.IsDirty && second.IsDirty,
+            "A failed close-time save stops the sequence without losing either draft.");
+        files.WriteFailure = null;
+        Check(editor.CanCloseWindowAsync().GetAwaiter().GetResult() && !first.IsDirty && second.IsDirty
+            && first.Path == "/remote/first.cs" && second.Path is null, "Save and discard apply to their own documents.");
+
+        foreach (var locale in new[] { "en-US", "zh-CN", "ja-JP" })
+        {
+            var language = new PromptLanguage(locale);
+            var choice = DocumentCloseChoice.Save;
+            var prompt = new DocumentClosePrompt(new string('x', 500),
+                key => CodeEditorLocalization.Resolve(language, key), value => choice = value);
+            var host = new Window { Width = 320, Height = 180, Content = prompt };
+            host.Show(); Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var buttons = prompt.GetVisualDescendants().OfType<Button>().Where(b => b.Content is string).ToArray();
+            Check(buttons.Length == 3 && buttons[2].IsFocused, locale + " close prompt defaults to cancellation.");
+            var expected = new[] { DocumentCloseChoice.Save, DocumentCloseChoice.Discard, DocumentCloseChoice.Cancel };
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                var button = buttons[i];
+                var origin = button.TranslatePoint(default, host)!.Value;
+                Check(origin.X >= 0 && origin.Y >= 0 && origin.X + button.Bounds.Width <= host.Bounds.Width + 1
+                    && origin.Y + button.Bounds.Height <= host.Bounds.Height + 1 && button.Bounds.Height > 0,
+                    locale + " close prompt fits " + expected[i]);
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Check(choice == expected[i], locale + " draft decision " + expected[i]);
+            }
+            host.Close();
+        }
+    }
+
+    private sealed class PromptLanguage(string locale) : RelaxKonOS.AppSDK.ISystemLanguage
+    {
+        public string CurrentLanguage => locale;
+        public event EventHandler<RelaxKonOS.AppSDK.SystemLanguageChangedEventArgs>? LanguageChanged { add { } remove { } }
     }
 
     private static void Notepad()

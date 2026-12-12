@@ -32,6 +32,7 @@
         "code_editor.sidebar.explorer": "Explorer",
         "code_editor.sidebar.open_editors": "Open editors",
         "code_editor.sidebar.folders": "Folders",
+        "code_editor.save_before_close": "Save changes before closing?",
         "code_editor.close_dirty_title": "Discard unsaved changes?",
         "code_editor.close_dirty_message": "{0} has unsaved changes. Discard them?",
         "code_editor.discard_changes": "Discard changes",
