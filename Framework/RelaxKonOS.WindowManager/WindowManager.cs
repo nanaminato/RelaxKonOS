@@ -288,6 +288,8 @@ public sealed class WindowManager : IWindowManager
             _hostBounds.Height > 0 ? _hostBounds.Y + Math.Max(28, (_hostBounds.Height - height) / 2) : 100,
             width,
             height);
+        var returnTo = _active;
+        var opener = CaptureShellFocus();
         var dialog = new ModalDialog<TResult>(this, owner: null);
         var dialogWindow = Create(new WindowCreateOptions(
             OwnerAppId: new AppId("relaxkonos.shell"),
@@ -312,9 +314,7 @@ public sealed class WindowManager : IWindowManager
         _host.Children.Add(blocker);
 
         var session = new ShellModalSession<TResult>(dialogWindow, blocker, _host, dialog);
-        _shellModalSessions.Add(session);
-        _ = dialog.Result.ContinueWith(_ => Dispatcher.UIThread.Post(() => CloseShellModalSession(session)),
-            TaskScheduler.Default);
+        BeginShellSession(session, dialog.Result, returnTo, opener);
         return dialog.Result;
     }
 
@@ -334,6 +334,8 @@ public sealed class WindowManager : IWindowManager
             bounds.Y + Math.Max(28, (bounds.Height - height) / 2),
             width,
             height);
+        var returnTo = _active;
+        var opener = CaptureShellFocus();
         var dialog = new ModalDialog<TResult>(this, owner: null);
         var dialogWindow = Create(new WindowCreateOptions(
             OwnerAppId: new AppId("relaxkonos.shell"),
@@ -360,28 +362,47 @@ public sealed class WindowManager : IWindowManager
         dialogHost.Children.Add(blocker);
 
         var session = new ShellModalSession<TResult>(dialogWindow, blocker, dialogHost, dialog, coversFullDesktop: true);
-        _shellModalSessions.Add(session);
-        UpdateFullScreenHostInteractivity();
-        FocusFirstInteractiveControl(dialogWindow);
-        _ = dialog.Result.ContinueWith(_ => Dispatcher.UIThread.Post(() => CloseShellModalSession(session)),
-            TaskScheduler.Default);
+        BeginShellSession(session, dialog.Result, returnTo, opener);
         return dialog.Result;
     }
 
-    private static void FocusFirstInteractiveControl(ManagedWindow dialogWindow)
+    private WeakReference<Control>? CaptureShellFocus()
+    {
+        var focused = TopLevel.GetTopLevel(_host!)?.FocusManager?.GetFocusedElement() as Control;
+        return focused is null ? null : new WeakReference<Control>(focused);
+    }
+
+    private void BeginShellSession(IShellModalSession session, Task result, ManagedWindow? returnTo,
+        WeakReference<Control>? opener)
+    {
+        _shellModalSessions.Add(session);
+        UpdateFullScreenHostInteractivity();
+        // Create may have redirected activation to an earlier shell dialog.
+        if (!ReferenceEquals(_active, session.DialogWindow))
+        {
+            Focus(session.DialogWindow);
+            session.Blocker.ZIndex = session.DialogWindow.View.ZIndex - 1;
+        }
+        FocusFirstInteractiveControl(session.DialogWindow);
+        _ = result.ContinueWith(_ => Dispatcher.UIThread.Post(() => CloseShellModalSession(session, returnTo, opener)),
+            TaskScheduler.Default);
+    }
+
+    private void FocusFirstInteractiveControl(ManagedWindow dialogWindow)
     {
         // System dialogs are created on the regular window host and then reparented to the
         // full-desktop overlay. Reparenting can discard the focus assigned during Create(), so
         // wait until the visual tree has settled and focus the first field/button in the dialog.
         Dispatcher.UIThread.Post(() =>
         {
-            var target = dialogWindow.View.GetVisualDescendants()
-                .OfType<Control>()
-                .FirstOrDefault(control => control.Focusable && control.IsEffectivelyEnabled && control.IsVisible);
-            if (target is not null)
-                target.Focus();
-            else
-                dialogWindow.View.Focus();
+            if (!ReferenceEquals(_active, dialogWindow) || dialogWindow.View.Content is not Control content
+                || content.IsKeyboardFocusWithin) return;
+
+            var target = content.GetVisualDescendants().OfType<Control>().Prepend(content)
+                .FirstOrDefault(control => control.Focusable && control.IsEffectivelyEnabled
+                    && control.IsEffectivelyVisible && control.IsTabStop);
+            if (target is not null) target.Focus(NavigationMethod.Tab);
+            else dialogWindow.View.Focus();
         }, DispatcherPriority.Loaded);
     }
 
@@ -484,17 +505,22 @@ public sealed class WindowManager : IWindowManager
             target.Focus(NavigationMethod.Tab);
     }
 
-    private void CloseShellModalSession(IShellModalSession session)
+    private void CloseShellModalSession(IShellModalSession session, ManagedWindow? returnTo, WeakReference<Control>? opener)
     {
         if (!_shellModalSessions.Remove(session))
             return;
 
         session.Host.Children.Remove(session.Blocker);
 
-        if (_windows.Contains(session.DialogWindow))
-            ForceClose(session.DialogWindow);
-
+        var wasActive = ReferenceEquals(_active, session.DialogWindow);
+        CloseWindow(session.DialogWindow, returnTo);
         UpdateFullScreenHostInteractivity();
+
+        if (wasActive && ReferenceEquals(_active, returnTo) && _host is not null
+            && opener?.TryGetTarget(out var target) == true
+            && target.IsEffectivelyVisible && target.IsEffectivelyEnabled
+            && TopLevel.GetTopLevel(target) is { } root && ReferenceEquals(root, TopLevel.GetTopLevel(_host)))
+            target.Focus(NavigationMethod.Tab);
     }
 
     public void Focus(ManagedWindow window)

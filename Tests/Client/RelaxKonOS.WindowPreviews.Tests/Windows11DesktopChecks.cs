@@ -327,23 +327,42 @@ internal static class Windows11DesktopChecks
         manager.SetHostBounds(new RelaxKonOS.Core.Primitives.Rect(0, 0, 1000, 650));
         manager.SetFullScreenHostBounds(new RelaxKonOS.Core.Primitives.Rect(0, 0, 1000, 700));
         var owner = manager.Create(new RelaxKonOS.WindowManager.WindowCreateOptions(new RelaxKonOS.Core.Applications.AppId("test.external.owner"), "Owner", new TextBox { Text = "editable" }));
+        Check(quickButton.Focus(), "taskbar opener can receive keyboard focus.");
         var shellInput = new TextBox { Text = "shell dialog text", Margin = new Thickness(20) };
         RelaxKonOS.WindowManager.ModalDialog<bool>? shellModal = null;
         var shellResult = manager.ShowShellDialogAsync<bool>("Shell dialog", handle => { shellModal = handle; return shellInput; }, new RelaxKonOS.Core.Primitives.Size(400, 300));
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        Check(shellInput.IsFocused, "shell dialog focuses its input before a pointer click.");
         using var shellFrame = host.CaptureRenderedFrame();
         var shellPoint = shellInput.TranslatePoint(new Point(30, 15), host)!.Value;
         var shellHit = host.InputHitTest(shellPoint) as Visual;
         Check(shellHit is not null && (ReferenceEquals(shellHit, shellInput) || shellHit.GetVisualAncestors().Contains(shellInput)), "shell dialog is above the desktop blocker.");
         host.MouseDown(shellPoint, MouseButton.Left); host.MouseUp(shellPoint, MouseButton.Left);
         Check(shellInput.IsKeyboardFocusWithin, "shell dialog field keeps focus after a pointer click.");
+        var nestedField = new TextBox();
+        RelaxKonOS.WindowManager.ModalDialog<bool>? nestedSystem = null;
+        manager.ShowSystemDialogAsync<bool>("Approval", handle =>
+        {
+            nestedSystem = handle;
+            return new StackPanel { Children = { new Button { IsVisible = false }, nestedField } };
+        }, new RelaxKonOS.Core.Primitives.Size(360, 240));
+        host.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        Check(nestedField.IsFocused && nestedSystem!.Window!.IsActive, "nested system dialog owns keyboard input.");
+        nestedSystem!.Cancel();
+        SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return shellInput.IsFocused; }, 2000);
+        Check(shellInput.IsFocused && manager.IsSystemModalOpen && shellModal!.Window!.IsActive,
+            "cancelling approval restores the underlying shell field and keeps its blocker.");
         shellModal!.Close(true);
         SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return shellResult.IsCompleted && !manager.IsSystemModalOpen; }, 2000);
-        Check(!manager.IsSystemModalOpen, "closed shell dialog removes its modal session.");
+        Check(!manager.IsSystemModalOpen && quickButton.IsFocused, "closed shell dialog restores the taskbar opener.");
+        var ownerField = (TextBox)owner.View.Content!;
+        Check(ownerField.Focus(), "application field can receive focus.");
         var input = new TextBox { Text = "dialog text", Margin = new Thickness(20) };
         RelaxKonOS.WindowManager.ModalDialog<bool>? modal = null;
         var result = manager.ShowSystemDialogAsync<bool>("System dialog", handle => { modal = handle; return input; }, new RelaxKonOS.Core.Primitives.Size(400, 300));
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        Check(input.IsFocused, "system dialog focuses its field instead of title bar controls.");
         using var dialogFrame = host.CaptureRenderedFrame();
         var dialogPoint = input.TranslatePoint(new Point(30, 15), host)!.Value;
         var hit = host.InputHitTest(dialogPoint) as Visual;
@@ -352,6 +371,7 @@ internal static class Windows11DesktopChecks
         Check(input.IsKeyboardFocusWithin, "system dialog text field can receive focus.");
         modal!.Close(true);
         SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted && !manager.IsSystemModalOpen; }, 2000);
+        Check(ownerField.IsFocused && owner.IsActive, "system dialog returns to the application field.");
         // The desktop menu belongs to the wallpaper surface. Hanging it on the desktop area instead
         // made every right click inside a managed window answer with the wallpaper menu.
         var desktopBackdrop = (Border)view.DesktopBackdropSurface;
