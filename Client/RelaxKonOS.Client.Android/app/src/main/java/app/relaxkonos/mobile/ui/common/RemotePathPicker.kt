@@ -19,6 +19,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import app.relaxkonos.mobile.core.net.DirectoryListing
+import app.relaxkonos.mobile.core.net.RemoteEntry
 import androidx.compose.ui.platform.LocalDensity
 import app.relaxkonos.mobile.data.ElevationAnswerProvider
 import app.relaxkonos.mobile.R
@@ -90,12 +93,11 @@ fun RemotePathPicker(
             onSelect(selected)
         } else onDismiss()
     }
-    var listing by remember(path) { mutableStateOf<app.relaxkonos.mobile.core.net.DirectoryListing?>(null) }
+    var listing by remember(path) { mutableStateOf<DirectoryListing?>(null) }
     var error by remember { mutableStateOf<UiMessage?>(null) }
     var loading by remember { mutableStateOf(true) }
     var refresh by remember { mutableIntStateOf(0) }
     var generation by remember { mutableIntStateOf(0) }
-    var query by remember(path) { mutableStateOf("") }
     var showingPath by remember(path) { mutableStateOf(false) }
     val parent = files.navigationParentOf(path)
     val canGoUp = path.isNotBlank() && parent != path
@@ -161,33 +163,9 @@ fun RemotePathPicker(
                         }
                     }
                 }
-                OutlinedTextField(value = query, onValueChange = { query = it },
-                    label = { Text(stringResource(R.string.common_search)) }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth())
-                RefreshProgressIndicator(visible = loading)
                 OperationMessageDialog(error?.takeUnless { loading }?.let { stringResource(R.string.remote_path_load_failed, it.text()) }, onDismiss = { error = null }, onRetry = { refresh++ })
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                  listing?.let { result ->
-                    val entries = result.entries.filter { it.isDirectory ||
-                        (kind == RemotePathKind.File && fileFilter(it.name)) }
-                        .filter { it.name.contains(query, ignoreCase = true) }
-                        .sortedWith(compareByDescending<app.relaxkonos.mobile.core.net.RemoteEntry> { it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-                    if (entries.isEmpty()) Text(stringResource(if (query.isBlank()) emptyMessage else R.string.remote_path_no_matches),
-                        modifier = Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else key(path, refresh, query) { LazyColumn(Modifier.fillMaxSize()) {
-                        items(entries, key = { it.path }) { entry ->
-                            ListItem(modifier = Modifier.clickable {
-                                if (entry.isDirectory) path = entry.path else select(entry.path)
-                            }, headlineContent = {
-                                Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }, leadingContent = {
-                                DesktopIcon(if (entry.isDirectory) DesktopIcons.folder else DesktopIcons.file, size = 28.dp)
-                            }, colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        }
-                    } }
-                  }
-                }
+                RemotePathResults(path, listing, loading, kind, fileFilter, emptyMessage,
+                    onNavigate = { path = it }, onSelect = select)
                 if (kind == RemotePathKind.Directory) {
                     HorizontalDivider()
                     val currentDirectory = listing?.path?.takeIf(String::isNotBlank)
@@ -208,4 +186,48 @@ fun RemotePathPicker(
         } },
         confirmButton = { TextButton(onClick = { showingPath = false }) { Text(stringResource(R.string.common_close)) } },
     )
+}
+
+
+@Composable
+internal fun ColumnScope.RemotePathResults(
+    path: String,
+    listing: DirectoryListing?,
+    loading: Boolean,
+    kind: RemotePathKind,
+    fileFilter: (String) -> Boolean,
+    @StringRes emptyMessage: Int,
+    onNavigate: (String) -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    var query by remember(path) { mutableStateOf("") }
+    val keyboard = LocalSoftwareKeyboardController.current
+    FileSearchField(query, { query = it }, stringResource(R.string.common_search), Modifier.fillMaxWidth())
+    RefreshProgressIndicator(visible = loading)
+    Box(Modifier.weight(1f).fillMaxWidth()) {
+        if (listing == null) return@Box
+        val term = query.trim()
+        val entries = listing.entries.filter {
+            (it.isDirectory || (kind == RemotePathKind.File && fileFilter(it.name))) &&
+                it.name.contains(term, ignoreCase = true)
+        }.sortedWith(compareByDescending<RemoteEntry> { it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        if (entries.isEmpty()) {
+            Text(stringResource(if (term.isEmpty()) emptyMessage else R.string.remote_path_no_matches),
+                modifier = Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            LazyColumn(Modifier.fillMaxSize(), state = rememberFileListState(path, term)) {
+                items(entries, key = { it.path }) { entry ->
+                    ListItem(modifier = Modifier.clickable(role = Role.Button) {
+                        keyboard?.hide()
+                        if (entry.isDirectory) onNavigate(entry.path) else onSelect(entry.path)
+                    }, headlineContent = {
+                        Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }, leadingContent = {
+                        DesktopIcon(if (entry.isDirectory) DesktopIcons.folder else DesktopIcons.file, size = 28.dp)
+                    }, colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
+            }
+        }
+    }
 }
