@@ -152,8 +152,8 @@
             <Border MaxWidth="590" MaxHeight="610" Margin="12,12,12,62" HorizontalAlignment="Stretch"
                     VerticalAlignment="Bottom" Background="{DynamicResource StartMenuBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
                     BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" BoxShadow="{DynamicResource ElevationShadow}">
-                <Grid RowDefinitions="Auto,Auto,*,Auto">
-                    <Grid Margin="32,28,32,18" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <Grid RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="*,Auto">
+                    <Grid x:Name="SearchRow" Margin="32,28,32,18" ColumnDefinitions="*,Auto" ColumnSpacing="6">
                         <TextBox x:Name="LauncherSearch" Text="{Binding SearchQuery, Mode=TwoWay}" PlaceholderText="{Binding SearchPlaceholder}"
                                  AutomationProperties.Name="{Binding SearchPlaceholder}" Height="38" CornerRadius="{DynamicResource ControlCornerRadius}" />
                         <Button Grid.Column="1" x:Name="ClearLauncherSearch" Width="38" Height="38" Padding="0" HorizontalContentAlignment="Center"
@@ -161,11 +161,13 @@
                             <Path Data="M2 2 L14 14 M2 14 L14 2" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="14" Height="14" Stretch="Uniform" />
                         </Button>
                     </Grid>
-                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="38,0,38,12">
-                        <TextBlock Classes="primary" Text="{Binding StartSectionTitle}" FontSize="15" FontWeight="SemiBold" />
+                    <Grid x:Name="SectionRow" Grid.Row="1" ColumnDefinitions="*,Auto" Margin="38,0,38,12">
+                        <TextBlock x:Name="SectionHeading" Classes="primary" Text="{Binding StartSectionTitle}" FontSize="15" FontWeight="SemiBold" />
                         <Button Grid.Column="1" IsVisible="{Binding !IsSearching}" Content="{Binding AllAppsButtonText}" Padding="12,5" Command="{Binding ToggleAllAppsCommand}" />
                     </Grid>
-                    <UniformGrid Grid.Row="2" Columns="3" Rows="2" Margin="30,0,30,26" IsVisible="{Binding IsPinnedOpen}">
+                    <ScrollViewer x:Name="QuickActionsScroll" Grid.Row="2" Grid.ColumnSpan="2" HorizontalScrollBarVisibility="Disabled"
+                                  Margin="30,0,30,26" IsVisible="{Binding IsPinnedOpen}">
+                    <UniformGrid Columns="3" Rows="2">
                         <Button Classes="start-tile" Command="{Binding OpenSettingsCommand}">
                             <StackPanel Spacing="7"><Path Data="{StaticResource IconSettings}" Fill="{DynamicResource AccentBrush}" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding Settings}" FontSize="12" TextAlignment="Center" /></StackPanel>
                         </Button>
@@ -185,8 +187,9 @@
                             <StackPanel Spacing="7"><Path Data="{StaticResource IconTaskView}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding TaskView}" FontSize="12" TextAlignment="Center" /></StackPanel>
                         </Button>
                     </UniformGrid>
-                    <TextBlock Grid.Row="2" Margin="38,12" IsVisible="{Binding IsSearchEmpty}" Text="{Binding NoMatchingApps}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <ScrollViewer x:Name="AppResults" Grid.Row="2" Margin="30,0,30,26" IsVisible="{Binding IsApplicationListOpen}"
+                    </ScrollViewer>
+                    <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Margin="38,12" IsVisible="{Binding IsSearchEmpty}" Text="{Binding NoMatchingApps}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <ScrollViewer x:Name="AppResults" Grid.Row="2" Grid.ColumnSpan="2" Margin="30,0,30,26" IsVisible="{Binding IsApplicationListOpen}"
                                   HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                         <ItemsControl x:Name="AppTiles" ItemsSource="{Binding FilteredApplications}">
                             <ItemsControl.ItemsPanel>
@@ -214,7 +217,7 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-                    <Border Grid.Row="3" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,1,0,0"
+                    <Border x:Name="StartFooter" Grid.Row="3" Grid.ColumnSpan="2" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,1,0,0"
                             CornerRadius="{DynamicResource OverlayBottomCornerRadius}" Padding="36,14">
                         <Grid ColumnDefinitions="Auto,*,Auto">
                             <Border Width="32" Height="32" CornerRadius="{DynamicResource OverlayCornerRadius}" Background="{DynamicResource AccentBrush}">

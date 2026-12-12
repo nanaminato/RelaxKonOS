@@ -33,7 +33,8 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         // Launchpad replaces the desktop presentation without closing its windows or changing
         // the user's icon visibility preference. Hiding the surface also prevents click-through.
         desktop.Bind(Visual.IsVisibleProperty, new Binding("!" + nameof(vm.IsStartOpen)));
-        layout.Compose(MacosMenuBar(vm), desktop, MacosDock(vm), MacosLaunchpad(vm));
+        var dock = MacosDock(vm);
+        layout.Compose(MacosMenuBar(vm), desktop, dock, MacosLaunchpad(vm, dock));
         Root.Children.Add(layout);
     }
 
@@ -134,7 +135,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         return dock;
     }
 
-    private static Control MacosLaunchpad(DesktopShellViewModel vm)
+    private static Control MacosLaunchpad(DesktopShellViewModel vm, Control dock)
     {
         var overlay = new Border
         {
@@ -145,6 +146,21 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         overlay.PointerPressed += (_, _) => vm.CloseStartCommand.Execute(null);
         overlay.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Escape"), Command = vm.CloseStartCommand });
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 26, Margin = new Thickness(80, 58, 80, 78) };
+        void FitLaunchpad()
+        {
+            var height = overlay.Bounds.Height;
+            var compact = height < 280;
+            dock.IsVisible = !overlay.IsVisible || !compact;
+            layout.RowSpacing = height < 380 ? 8 : 26;
+            layout.Margin = height < 380
+                ? new Thickness(16, 10, 16, compact ? 10 : 78)
+                : new Thickness(80, 58, 80, 78);
+        }
+        overlay.SizeChanged += (_, _) => FitLaunchpad();
+        overlay.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == Visual.IsVisibleProperty) FitLaunchpad();
+        };
         var search = new TextBox
         {
             MaxWidth = 430,

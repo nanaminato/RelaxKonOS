@@ -66,11 +66,12 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
 
         var panel = new Border
         {
-            Width = 412,
+            MaxWidth = 412,
             MaxHeight = 620,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Bottom,
         };
+        overlay.SizeChanged += (_, e) => panel.Width = Math.Min(412, e.NewSize.Width);
         ThemeResources.BindSurface(panel, "StartMenuBackgroundBrush", borderKey: "BorderDefaultBrush",
             borderThicknessKey: "ControlBorderThickness", cornerRadiusKey: "OverlayTopCornerRadius");
         ThemeResources.Bind(panel, Border.BoxShadowProperty, "ElevationShadow");

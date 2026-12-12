@@ -77,6 +77,12 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             RowSpacing = 26,
             Margin = new Thickness(72, 28, 72, 48),
         };
+        panel.SizeChanged += (_, e) =>
+        {
+            var compact = e.NewSize.Height < 300 || e.NewSize.Width < 500;
+            layout.Margin = compact ? new Thickness(16, 10) : new Thickness(72, 28, 72, 48);
+            layout.RowSpacing = compact ? 8 : 26;
+        };
         var search = new TextBox
         {
             MaxWidth = 480,

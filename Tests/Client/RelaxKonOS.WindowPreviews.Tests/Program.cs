@@ -47,6 +47,11 @@ try
 {
 LanguageSwitchDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
 TaskbarPreviewDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
+if (args is ["--native-shell-scale"])
+{
+    NativeShellScaleChecks.Run();
+    return;
+}
 if (args is ["--official-browser-native", var nativeArtifact, var nativeAddress])
 {
     if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Native Browser acceptance requires Windows.");

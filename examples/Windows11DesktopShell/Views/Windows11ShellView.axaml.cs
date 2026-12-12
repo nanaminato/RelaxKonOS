@@ -29,7 +29,17 @@ public partial class Windows11ShellView : UserControl
             vm.OpenApplicationCommand.Execute(entry);
             e.Handled = true;
         };
-        SizeChanged += (_, _) => TaskbarApplicationScroller.MaxWidth = Math.Max(80, Bounds.Width - 440);
+        SizeChanged += (_, e) =>
+        {
+            TaskbarApplicationScroller.MaxWidth = Math.Max(80, e.NewSize.Width - 440);
+            var compact = e.NewSize.Height < 470;
+            SearchRow.Margin = compact ? new Thickness(12, 8) : new Thickness(32, 28, 32, 18);
+            SectionHeading.IsVisible = StartFooter.IsVisible = !compact;
+            Grid.SetRow(SectionRow, compact ? 0 : 1);
+            Grid.SetColumn(SectionRow, compact ? 1 : 0);
+            SectionRow.Margin = compact ? new Thickness(0, 8, 12, 8) : new Thickness(38, 0, 38, 12);
+            QuickActionsScroll.Margin = AppResults.Margin = compact ? new Thickness(10, 0, 10, 6) : new Thickness(30, 0, 30, 26);
+        };
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.Escape && DataContext is Windows11ShellViewModel vm && (vm.IsStartOpen || vm.IsQuickSettingsOpen))
