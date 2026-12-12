@@ -13,6 +13,9 @@ public interface IDeveloperPage : INotifyPropertyChanged
 public interface IDeveloperModePresentation : INotifyPropertyChanged
 {
     bool IsEnabled { get; set; }
+    bool ShowToken { get; set; }
+    bool ConfirmRegenerate { get; set; }
+    string Status { get; }
     string Endpoint { get; }
     string PairingToken { get; }
     ICommand RegeneratePairingTokenCommand { get; }

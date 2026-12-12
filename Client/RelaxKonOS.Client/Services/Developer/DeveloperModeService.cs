@@ -48,8 +48,9 @@ public sealed class DeveloperModeService
     {
         lock (_gate)
         {
-            _state = _state with { Enabled = enabled, PairingToken = EnsureToken(_state.PairingToken) };
-            Save(_path, _state);
+            var next = _state with { Enabled = enabled, PairingToken = EnsureToken(_state.PairingToken) };
+            Save(_path, next);
+            _state = next;
         }
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -58,8 +59,9 @@ public sealed class DeveloperModeService
     {
         lock (_gate)
         {
-            _state = _state with { PairingToken = CreateToken() };
-            Save(_path, _state);
+            var next = _state with { PairingToken = CreateToken() };
+            Save(_path, next);
+            _state = next;
         }
         Changed?.Invoke(this, EventArgs.Empty);
     }

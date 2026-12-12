@@ -102,7 +102,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
             new NetworkAdapterPageViewModel(settings, hostNetwork),
             new AppsPageViewModel(settings, pages, new SettingsInstalledAppsSource(apps!, packages!, browserClient!), localization),
             new DefaultAppsPageViewModel(settings, apps!, pages, save),
-            new DeveloperPageViewModel(settings, developerMode!, networkInspector!, localization, save),
+            new DeveloperPageViewModel(settings, developerMode!, networkInspector!, localization, session, save),
             new AboutPageViewModel(settings, localization, pages),
             new AccessibilityPageViewModel(settings, _devicePreferences, pages),
             new DailySettingsPageViewModel(settings, _devicePreferences, pages, IsLocal ? sshDesktop!.DevicePreferences : null),

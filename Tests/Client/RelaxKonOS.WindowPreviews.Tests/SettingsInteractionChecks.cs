@@ -13,6 +13,8 @@ using RelaxKonOS.Client.Apps.Settings.Views;
 using RelaxKonOS.Client.Apps.Settings.Views.Pages;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.Auth;
+using RelaxKonOS.Client.Services.Developer;
+using RelaxKonOS.Client.Services.Diagnostics;
 using RelaxKonOS.Client.Services.HostSettings;
 using RelaxKonOS.Protocol.Settings;
 using RelaxKonOS.Protocol.Identity;
@@ -540,6 +542,72 @@ internal static class SettingsInteractionChecks
         window.Close();
     }
 
+    private static void CheckDeveloper(ShellSettings settings, LocalizationService localization, string culture)
+    {
+        var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings");
+        var path = Path.Combine(output, Guid.NewGuid().ToString("N") + ".json");
+        var service = new DeveloperModeService(path);
+        var session = DispatchProxy.Create<IAuthSession, SettingsWindowSession>();
+        var auth = (SettingsWindowSession)session;
+        auth.State = AuthSessionState.Authenticated;
+        using var diagnostics = new NetworkDiagnosticsService(service, () => session);
+        using var inspector = new NetworkInspectorWindowService(new RelaxKonOS.WindowManager.WindowManager(), diagnostics, localization);
+        using var page = new DeveloperPageViewModel(settings, service, inspector, localization, session, null);
+        var view = new DeveloperPageView { DataContext = page };
+        var window = new Window { Width = 320, Height = 640, Content = new ScrollViewer
+            { Content = view, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled } };
+        window.Show();
+        void Pump() => Dispatcher.UIThread.RunJobs();
+        Pump();
+        try
+        {
+            var mode = page.DeveloperMode;
+            var token = view.FindControl<TextBox>("Token")!;
+            var reveal = view.FindControl<CheckBox>("Reveal")!;
+            var toggle = (ToggleSwitch)SettingsSearchTarget.Find(view, "client.developer")!;
+            Check(!mode.IsEnabled && !page.NetworkInspector.OpenCommand.CanExecute(null) && string.IsNullOrEmpty(token.Text),
+                "Disabled mode exposed diagnostics or the pairing value.");
+            toggle.IsChecked = true;
+            Pump();
+            Check(service.IsEnabled && page.NetworkInspector.CanOpen && string.IsNullOrEmpty(token.Text), "Mode toggle did not refresh availability.");
+            reveal.IsChecked = true;
+            Pump();
+            Check(token.Text == service.PairingToken && token.IsReadOnly, "Reveal did not present the read-only token.");
+            var before = service.PairingToken;
+            mode.RegeneratePairingTokenCommand.Execute(null);
+            Check(service.PairingToken == before, "Unconfirmed token replacement.");
+            var request = view.FindControl<Button>("RequestToken")!;
+            request.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(mode.ConfirmRegenerate && string.IsNullOrEmpty(token.Text) && view.FindControl<Button>("CancelToken")!.IsFocused,
+                "Replacement prompt did not conceal the token and focus cancellation.");
+            using var image = new RenderTargetBitmap(new PixelSize(320, 640));
+            image.Render(window);
+            image.Save(Path.Combine(output, $"developer-{culture}.png"), PngBitmapEncoderOptions.Default);
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Pump();
+            Check(!mode.ConfirmRegenerate && service.PairingToken == before, "Escape changed the token.");
+            request.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            mode.RegeneratePairingTokenCommand.Execute(null);
+            Pump();
+            Check(!mode.ShowToken && !mode.ConfirmRegenerate && new DeveloperModeService(path).PairingToken != before,
+                "Confirmed replacement did not persist.");
+            auth.Logout();
+            Pump();
+            Check(!page.NetworkInspector.OpenCommand.CanExecute(null) &&
+                page.NetworkInspector.Status == localization.Get("settings.network_inspector.sign_in", ""), "Inspector remained ready after logout.");
+            service.SetEnabled(false);
+            Pump();
+            Check(toggle.IsChecked == false && !mode.IsEnabled, "External changes did not update developer mode.");
+            using var failed = new DeveloperModeViewModel(new DeveloperModeService(Path.Combine(path, "blocked.json")));
+            failed.IsEnabled = true;
+            Pump();
+            Check(!failed.IsEnabled && failed.Status == localization.Get("settings.developer_mode.failed", ""),
+                "Failed write changed the effective mode.");
+        }
+        finally { window.Close(); File.Delete(path); }
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -603,6 +671,7 @@ internal static class SettingsInteractionChecks
             CheckAbout(culture, localization);
             CheckAccessibility(settings, culture);
             CheckDaily(settings, culture);
+            CheckDeveloper(settings, localization, culture);
             CheckDefaultApps(localization, culture);
             CheckAccount(settings, culture);
             CheckInstalledApps(localization, culture);

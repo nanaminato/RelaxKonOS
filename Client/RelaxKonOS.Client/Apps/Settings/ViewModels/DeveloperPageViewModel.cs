@@ -1,4 +1,6 @@
 using System.Windows.Input;
+using Avalonia.Threading;
+using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.Developer;
 using RelaxKonOS.Client.Services.Diagnostics;
@@ -13,15 +15,19 @@ namespace RelaxKonOS.Client.Apps.Settings.ViewModels;
 public sealed class DeveloperPageViewModel : SettingsPageViewModel, IDeveloperPage
 {
     public DeveloperPageViewModel(ShellSettings settings, DeveloperModeService developerMode,
-        NetworkInspectorWindowService networkInspector, LocalizationService localization, Action? save)
+        NetworkInspectorWindowService networkInspector, LocalizationService localization, IAuthSession session, Action? save)
         : base(settings, save)
     {
         Labels = key => localization.Get(key, key);
         DeveloperMode = new DeveloperModeViewModel(developerMode);
-        NetworkInspector = new NetworkInspectorLauncherViewModel(developerMode, networkInspector, localization);
+        NetworkInspector = new NetworkInspectorLauncherViewModel(developerMode, networkInspector, localization, session);
     }
 
-    protected override void DisposeCore() => NetworkInspector.Dispose();
+    protected override void DisposeCore()
+    {
+        DeveloperMode.Dispose();
+        NetworkInspector.Dispose();
+    }
 
     public override string Route => "developer";
     public override string DisplayNameKey => "settings.page.developer";
@@ -33,6 +39,7 @@ public sealed class DeveloperPageViewModel : SettingsPageViewModel, IDeveloperPa
     protected override void OnLanguageChanged(object? sender, RelaxKonOS.AppSDK.SystemLanguageChangedEventArgs e)
     {
         base.OnLanguageChanged(sender, e);
+        DeveloperMode.RefreshText();
         OnPropertyChanged(nameof(Labels));
     }
 
@@ -45,10 +52,13 @@ public sealed partial class NetworkInspectorLauncherViewModel : ObservableObject
     private readonly DeveloperModeService _developerMode;
     private readonly NetworkInspectorWindowService _networkInspector;
     private readonly LocalizationService _localization;
+    private readonly IAuthSession _session;
 
     public NetworkInspectorLauncherViewModel(DeveloperModeService developerMode, NetworkInspectorWindowService networkInspector,
-        LocalizationService localization)
+        LocalizationService localization, IAuthSession session)
     {
+        _session = session;
+        _session.StateChanged += SessionChanged;
         _developerMode = developerMode;
         _networkInspector = networkInspector;
         _localization = localization;
@@ -60,17 +70,20 @@ public sealed partial class NetworkInspectorLauncherViewModel : ObservableObject
 
     public bool CanOpen => _networkInspector.CanOpen;
     public string Status => !_developerMode.IsEnabled ? LocalizedText.Get("settings.network_inspector.requires_developer_mode")
-        : LocalizedText.Get("settings.network_inspector.ready");
+        : CanOpen ? LocalizedText.Get("settings.network_inspector.ready")
+        : LocalizedText.Get("settings.network_inspector.sign_in");
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanOpen))]
     private void Open() => _networkInspector.Open();
 
     public void Dispose()
     {
+        _session.StateChanged -= SessionChanged;
         _developerMode.Changed -= OnDeveloperModeChanged;
         _localization.LanguageChanged -= OnLanguageChanged;
     }
 
+    private void SessionChanged(object? sender, AuthSessionStateChangedEventArgs e) => Dispatcher.UIThread.Post(Refresh);
     private void OnDeveloperModeChanged(object? sender, EventArgs e) => Refresh();
     private void OnLanguageChanged(object? sender, RelaxKonOS.AppSDK.SystemLanguageChangedEventArgs e) => Refresh();
 
@@ -82,28 +95,72 @@ public sealed partial class NetworkInspectorLauncherViewModel : ObservableObject
     }
 }
 
-public sealed partial class DeveloperModeViewModel : ObservableObject, IDeveloperModePresentation
+public sealed partial class DeveloperModeViewModel : ObservableObject, IDeveloperModePresentation, IDisposable
 {
     private readonly DeveloperModeService _developerMode;
+    private string? _statusKey;
+    private bool _disposed;
 
     public DeveloperModeViewModel(DeveloperModeService developerMode)
     {
         _developerMode = developerMode;
-        _isEnabled = developerMode.IsEnabled;
+        _developerMode.Changed += ModeChanged;
     }
 
     ICommand IDeveloperModePresentation.RegeneratePairingTokenCommand => RegeneratePairingTokenCommand;
+    public bool IsEnabled
+    {
+        get => _developerMode.IsEnabled;
+        set
+        {
+            if (_disposed || value == IsEnabled) return;
+            TrySave(() => _developerMode.SetEnabled(value), null);
+        }
+    }
 
-    [ObservableProperty] private bool _isEnabled;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(PairingToken))]
+    private bool _showToken;
+    [ObservableProperty] private bool _confirmRegenerate;
     public string Endpoint => _developerMode.Endpoint;
-    public string PairingToken => _developerMode.PairingToken;
-
-    partial void OnIsEnabledChanged(bool value) => _developerMode.SetEnabled(value);
+    public string PairingToken => IsEnabled && ShowToken ? _developerMode.PairingToken : "";
+    public string Status => _statusKey is null ? "" : LocalizedText.Get(_statusKey);
+    internal void RefreshText() => OnPropertyChanged(nameof(Status));
 
     [RelayCommand]
     private void RegeneratePairingToken()
     {
-        _developerMode.RegeneratePairingToken();
-        OnPropertyChanged(nameof(PairingToken));
+        if (_disposed || !IsEnabled || !ConfirmRegenerate) return;
+        TrySave(_developerMode.RegeneratePairingToken, "settings.developer_mode.regenerated");
+    }
+
+    private void TrySave(Action update, string? success)
+    {
+        try
+        {
+            update();
+            _statusKey = success;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _statusKey = "settings.developer_mode.failed";
+            Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(IsEnabled)));
+        }
+        RefreshText();
+    }
+
+    private void ModeChanged(object? sender, EventArgs args)
+    {
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => ModeChanged(sender, args)); return; }
+        if (_disposed) return;
+        ShowToken = ConfirmRegenerate = false;
+        _statusKey = null;
+        OnPropertyChanged(string.Empty);
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _developerMode.Changed -= ModeChanged;
+        ShowToken = ConfirmRegenerate = false;
     }
 }
