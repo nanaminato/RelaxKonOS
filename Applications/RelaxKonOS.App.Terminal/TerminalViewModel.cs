@@ -70,7 +70,8 @@ public partial class TerminalViewModel : TerminalTabViewModel
     /// and stays available for the next workspace restore — only a deliberate close prompts and
     /// kills it.
     /// </summary>
-    public override bool HasLiveSession => !HasExited && _connection?.HasAuthenticatedServer == true;
+    private bool _disconnected;
+    public override bool HasLiveSession => !_disconnected && !HasExited && _connection?.HasAuthenticatedServer == true;
 
     public TerminalViewModel(
         ISystemLanguage? language,
@@ -138,6 +139,8 @@ public partial class TerminalViewModel : TerminalTabViewModel
         _preferenceObservation = null;
         if (_connection is not { } connection) return;
         _connection = null;
+        CanPaste = false;
+        connection.Disconnected -= OnDisconnected;
         connection.Surface.ProcessExited -= OnProcessExited;
         connection.Surface.TitleChanged -= OnTitleChanged;
         connection.Dispose();
@@ -149,6 +152,7 @@ public partial class TerminalViewModel : TerminalTabViewModel
     {
         var engine = _devicePreferences?.VtEngine ?? VtEngine;
         _connection = _terminal.CreateSession(engine, _initialSessionId, _initialWorkingDirectory, IsAdministrator);
+        _connection.Disconnected += OnDisconnected;
         var surface = _connection.Surface;
         surface.ProcessExited += OnProcessExited;
         surface.TitleChanged += OnTitleChanged;
@@ -161,22 +165,25 @@ public partial class TerminalViewModel : TerminalTabViewModel
     {
         if (_connection is not { } connection) return;
         HasExited = false;
+        _disconnected = false;
+        CanPaste = false;
         try
         {
             SetStatus(connection.IsRemote ? "terminal.status.connecting" : "terminal.status.local_fallback");
             await connection.StartAsync(CancellationToken.None);
-            if (generation != _attachmentGeneration) return;
+            if (generation != _attachmentGeneration || HasExited || _disconnected) return;
             var id = connection.SessionId;
             if (id != _reservedSessionId)
             {
                 ReleaseReservation();
                 if (id is not null && TerminalSessionReservations.TryReserve(id)) _reservedSessionId = id;
             }
+            CanPaste = true;
             SetStatus(IsAdministrator ? "terminal.status.administrator_connected" : "terminal.status.connected");
         }
         catch (Exception ex)
         {
-            if (generation != _attachmentGeneration) return;
+            if (generation != _attachmentGeneration || HasExited || _disconnected) return;
             ReleaseReservation();
             HasExited = true;
             SetStatus("terminal.status.start_failed", ex.Message);
@@ -229,16 +236,33 @@ public partial class TerminalViewModel : TerminalTabViewModel
         finally { SavingAppearance = false; }
     }
 
+    private void OnDisconnected(object? sender, EventArgs args)
+    {
+        if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => OnDisconnected(sender, args));
+            return;
+        }
+        if (_connection is null || !ReferenceEquals(sender, _connection) || HasExited) return;
+        _disconnected = true;
+        CanPaste = false;
+        ReleaseReservation();
+        SetStatus("terminal.status.disconnected");
+    }
+
     private void OnProcessExited(object? sender, int exitCode)
     {
+        if (Surface is null || !ReferenceEquals(sender, Surface)) return;
         HasExited = true;
+        CanPaste = false;
+        ReleaseReservation();
         if (exitCode == 0) SetStatus("terminal.status.process_exited");
         else SetStatus("terminal.status.process_exited_with_code", exitCode);
     }
 
     private void OnTitleChanged(object? sender, string title)
     {
-        if (!string.IsNullOrWhiteSpace(title))
+        if (Surface is not null && ReferenceEquals(sender, Surface) && !HasExited && !_disconnected && !string.IsNullOrWhiteSpace(title))
         {
             Title = IsAdministrator ? string.Format(CultureInfo.CurrentCulture, Label("terminal.administrator_shell"), title) : title;
         }

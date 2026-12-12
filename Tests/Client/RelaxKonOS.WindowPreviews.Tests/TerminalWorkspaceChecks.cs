@@ -109,12 +109,96 @@ internal static class TerminalWorkspaceChecks
         preview.Close();
         Dispatcher.UIThread.RunJobs();
         CheckEngineMigration(shellSettings);
+        CheckSessionDisconnect();
         CheckSdkWorkspace();
         CheckWorkspacePreferenceScope();
         CheckRenderingPreferences(RoyalTerminal.Terminal.VtProcessorPreference.Managed);
         if (new RoyalTerminal.Terminal.GhosttyVtProcessorProvider().IsAvailable)
             CheckRenderingPreferences(RoyalTerminal.Terminal.VtProcessorPreference.Native);
         Console.WriteLine("Terminal workspace checks passed (tabs, overflow, VT selection, presentation).");
+    }
+
+    private static void CheckSessionDisconnect()
+    {
+        var terminal = new SessionProbe();
+        var model = new TerminalViewModel(null, terminal);
+        var view = new TerminalView { DataContext = model };
+        var window = new Window { Content = view, Width = 460, Height = 320 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var first = terminal.Active;
+        var menu = first.View.ContextMenu!;
+        var paste = (MenuItem)menu.Items[1]!;
+        Check(!model.CanPaste && !paste.IsEnabled, "Pending start accepted paste.");
+        first.Start.SetResult();
+        Dispatcher.UIThread.RunJobs();
+        Check(model.CanPaste && paste.IsEnabled && model.HasLiveSession, "Connected session did not enable paste.");
+        paste.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Check(first.Pastes == 1, "Paste did not target the active session.");
+        first.Disconnect();
+        Dispatcher.UIThread.RunJobs();
+        var disconnected = model.StatusText;
+        Check(!model.CanPaste && !paste.IsEnabled && !model.HasLiveSession && !model.HasExited
+            && ((MenuItem)menu.Items[0]!).IsEnabled, "Disconnect did not retain copy while preventing input.");
+        paste.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Check(first.Pastes == 1, "Queued paste reached a disconnected session.");
+        window.Close();
+        Dispatcher.UIThread.RunJobs();
+        var attaching = model.AttachAsync();
+        var second = terminal.Active;
+        second.Disconnect();
+        second.Start.SetResult();
+        Dispatcher.UIThread.RunJobs();
+        attaching.GetAwaiter().GetResult();
+        Check(!model.CanPaste && model.StatusText == disconnected, "A late start reopened a disconnected tab.");
+        model.Detach();
+        var restarting = model.AttachAsync();
+        var third = terminal.Active;
+        third.Start.SetResult();
+        Dispatcher.UIThread.RunJobs();
+        restarting.GetAwaiter().GetResult();
+        second.Disconnect();
+        Check(model.CanPaste && model.HasLiveSession && third.Pastes == 0, "Previous tab state affected a replacement session.");
+        third.Exit();
+        Check(model.HasExited && !model.CanPaste && !model.HasLiveSession, "Exited process still accepted paste.");
+        model.Detach();
+        Console.WriteLine("Terminal connection, paste, delayed start and process exit checks passed.");
+    }
+
+    private sealed class SessionProbe : IExternalTerminal
+    {
+        public bool CanOpenAdministratorTerminal => false;
+        public Session Active { get; private set; } = null!;
+        public IExternalTerminalSession CreateSession(string engine, string? id, string? directory, bool administrator)
+            => Active = new Session();
+    }
+
+    private sealed class Session : IExternalTerminalSession, ITerminalSurface
+    {
+        public event EventHandler? Disconnected;
+        public event EventHandler<int>? ProcessExited;
+        public event EventHandler<string>? TitleChanged { add { } remove { } }
+        public event EventHandler? SelectionChanged { add { } remove { } }
+        public TaskCompletionSource Start { get; } = new();
+        public int Pastes { get; private set; }
+        public bool IsRemote => true;
+        public bool HasAuthenticatedServer => true;
+        public string? SessionId => null;
+        public ITerminalSurface Surface => this;
+        public Control View { get; } = new Border();
+        public bool HasSelection => true;
+        public void Disconnect() => Disconnected?.Invoke(this, EventArgs.Empty);
+        public void Exit() => ProcessExited?.Invoke(this, 0);
+        public Task StartAsync(CancellationToken cancellationToken) => Start.Task;
+        public Task CopySelectionAsync() => Task.CompletedTask;
+        public Task PasteAsync() { Pastes++; return Task.CompletedTask; }
+        public void Focus() { }
+        public void SelectAll() { }
+        public void ClearScreen() { }
+        public void ApplyAppearance(TerminalSettingsDto appearance) { }
+        public void ApplyLabels(IReadOnlyDictionary<string, string> labels) { }
+        public void SetNativeVisible(bool visible) { }
+        public void Dispose() { }
     }
 
     private static void CheckSdkWorkspace()

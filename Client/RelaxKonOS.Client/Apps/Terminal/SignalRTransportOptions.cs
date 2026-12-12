@@ -10,6 +10,10 @@ namespace RelaxKonOS.Client.Apps.Terminal;
 /// </summary>
 public sealed class SignalRTransportOptions : ITerminalTransportOptions
 {
+    internal Func<bool>? IsCurrent { get; init; }
+    internal event Action? Disconnected;
+    internal void NotifyDisconnected() => Disconnected?.Invoke();
+
     public string TransportId => "signalr";
     public TerminalSessionDimensions Dimensions { get; }
 

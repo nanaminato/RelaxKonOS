@@ -43,7 +43,7 @@ internal sealed class TerminalConnectionOptions(ExternalServerConnection? connec
                 sessionId: sessionId,
                 workingDirectory: workingDirectory,
                 diagnostics: diagnostics,
-                isAdministrator: isAdministrator), true);
+                isAdministrator: isAdministrator) { IsCurrent = () => connection.IsCurrent }, true);
         }
         return (new PtyTransportOptions(
             Command: null,

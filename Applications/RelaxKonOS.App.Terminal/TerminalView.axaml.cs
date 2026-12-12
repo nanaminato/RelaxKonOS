@@ -16,7 +16,7 @@ namespace RelaxKonOS.App.Terminal;
 public partial class TerminalView : UserControl, ITerminalTabContent
 {
     private readonly MenuItem _copyItem = new() { IsEnabled = false };
-    private readonly MenuItem _pasteItem = new();
+    private readonly MenuItem _pasteItem = new() { IsEnabled = false };
     private readonly MenuItem _selectAllItem = new();
     private readonly MenuItem _clearItem = new();
     private readonly ContextMenu _contextMenu;
@@ -134,6 +134,7 @@ public partial class TerminalView : UserControl, ITerminalTabContent
     {
         _copyItem.Header = model.CopyLabel;
         _pasteItem.Header = model.PasteLabel;
+        _pasteItem.IsEnabled = model.CanPaste;
         _selectAllItem.Header = model.SelectAllLabel;
         _clearItem.Header = model.ClearLabel;
     }
@@ -146,7 +147,8 @@ public partial class TerminalView : UserControl, ITerminalTabContent
 
     private async void OnPasteClicked(object? sender, RoutedEventArgs e)
     {
-        if (_surface is { } surface)
+        if (IsEffectivelyVisible && _surface is { } surface && DataContext is TerminalTabViewModel { CanPaste: true } model
+            && ReferenceEquals(surface, model.Surface))
             await surface.PasteAsync();
     }
 
@@ -183,6 +185,9 @@ public partial class TerminalView : UserControl, ITerminalTabContent
         }
         else switch (e.PropertyName)
         {
+            case nameof(TerminalTabViewModel.CanPaste):
+                _pasteItem.IsEnabled = model.CanPaste;
+                break;
             case nameof(TerminalTabViewModel.Padding):
                 ApplyPadding(model);
                 break;

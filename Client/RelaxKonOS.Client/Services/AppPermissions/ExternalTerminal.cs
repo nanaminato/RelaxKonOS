@@ -37,6 +37,9 @@ internal sealed class ExternalTerminal(ExternalServerConnection? connection, Ssh
     {
         private bool _disposed;
 
+        public event EventHandler? Disconnected;
+        private void OnDisconnected() => Disconnected?.Invoke(this, EventArgs.Empty);
+
         public ITerminalSurface Surface => surface;
         public bool IsRemote => remote;
         public bool HasAuthenticatedServer => terminal.HasAuthenticatedServer;
@@ -46,6 +49,7 @@ internal sealed class ExternalTerminal(ExternalServerConnection? connection, Ssh
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             terminal.RequireCurrentConnection();
+            if (options is SignalRTransportOptions signal) signal.Disconnected += OnDisconnected;
             return surface.StartSessionAsync(options, cancellationToken);
         }
 
@@ -53,6 +57,7 @@ internal sealed class ExternalTerminal(ExternalServerConnection? connection, Ssh
         {
             if (_disposed) return;
             _disposed = true;
+            if (options is SignalRTransportOptions signal) signal.Disconnected -= OnDisconnected;
             _ = HasAuthenticatedServer ? factory.TransportFactory.KillActiveAsync() : factory.TransportFactory.StopActiveAsync();
             surface.StopSession();
             surface.Dispose();

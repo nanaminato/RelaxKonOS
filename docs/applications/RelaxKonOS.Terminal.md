@@ -265,6 +265,10 @@ http.AccessTokenProvider = () =>
 
 ### 4.2.1 断开语义
 
+SignalR 连接关闭时，IExternalTerminalSession.Disconnected 通知所属标签页。标签页保留输出供选择和复制，禁用粘贴。传输在附加成功后才接受输入和尺寸更新，连接失效、进程退出或开始关闭后丢弃迟到输入。断线不代表远程进程已经退出。
+
+终端外观修改立即预览。工作区写入按顺序执行，等待期间保留最新选择。写入失败时可在设置中重试。没有工作区存储的会话只更改当前标签页的外观。
+
 | 客户端动作 | 客户端调用 | 服务端结果 | PTY |
 |------------|-----------|-----------|-----|
 | 关闭终端窗口（`Detach`，`IAuthSession.State` 仍 Authenticated） | `KillActiveAsync` → hub `Close` | `manager.Remove` | **终止** |

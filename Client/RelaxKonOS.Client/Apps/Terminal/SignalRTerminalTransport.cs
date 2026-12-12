@@ -20,7 +20,10 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
     private HubConnection? _conn;
     private StartTerminalRequest? _lastRequest;
 
-    public bool IsRunning { get; private set; }
+    private volatile bool _running;
+    private volatile bool _ended;
+    public bool IsRunning => _running && !_ended;
+    private bool CanSend => IsRunning && _options.IsCurrent?.Invoke() != false;
 
     /// <summary>最近一次 <see cref="StartAsync"/> 附加到的服务端会话 ID（用于列表/切换/恢复）。</summary>
     public string? SessionId { get; private set; }
@@ -39,7 +42,20 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
         _conn = TerminalHubConnection.Build(opts);
 
         _conn.On<byte[]>(TerminalHubEvents.OnOutput, data => DataReceived?.Invoke(data, data.Length));
-        _conn.On<int>(TerminalHubEvents.OnProcessExited, code => ProcessExited?.Invoke(code));
+        _conn.On<int>(TerminalHubEvents.OnProcessExited, code =>
+        {
+            _ended = true;
+            ProcessExited?.Invoke(code);
+        });
+        _conn.Closed += _ =>
+        {
+            if (!_ended)
+            {
+                _ended = true;
+                opts.NotifyDisconnected();
+            }
+            return Task.CompletedTask;
+        };
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         try
@@ -58,7 +74,7 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
             .ConfigureAwait(false);
             SessionId = resp?.SessionId;
 
-            IsRunning = true;
+            _running = true;
             stopwatch.Stop();
             if (opts.Diagnostics is not null)
                 TerminalHubConnection.Record(opts.Diagnostics, TerminalHubMethods.Start, stopwatch.Elapsed, NetworkDiagnosticOutcome.Succeeded);
@@ -77,14 +93,14 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
     public void SendInput(ReadOnlySpan<byte> utf8)
     {
         var conn = _conn;
-        if (conn is null || conn.State != HubConnectionState.Connected) return;
+        if (!CanSend || conn is null || conn.State != HubConnectionState.Connected) return;
         Fire(conn.InvokeAsync(TerminalHubMethods.Input, utf8.ToArray()));
     }
 
     public void Resize(TerminalSessionDimensions dimensions)
     {
         var conn = _conn;
-        if (conn is null || conn.State != HubConnectionState.Connected) return;
+        if (!CanSend || conn is null || conn.State != HubConnectionState.Connected) return;
         Fire(conn.InvokeAsync(TerminalHubMethods.Resize,
             dimensions.Columns, dimensions.Rows, dimensions.WidthPixels, dimensions.HeightPixels));
     }
@@ -93,7 +109,7 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
     public async ValueTask StopAsync()
     {
         if (!IsRunning) return;
-        IsRunning = false;
+        _ended = true;
         var conn = _conn;
         if (conn is null) return;
         try { await conn.StopAsync().ConfigureAwait(false); } catch { /* best effort */ }
@@ -105,7 +121,7 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
     public async ValueTask KillAsync()
     {
         if (!IsRunning) return;
-        IsRunning = false;
+        _ended = true;
         var conn = _conn;
         var sessionId = SessionId;
         if (conn is null || sessionId is null) return;
@@ -127,7 +143,7 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
 
     public void Dispose()
     {
-        IsRunning = false;
+        _ended = true;
         var conn = _conn;
         _conn = null;
         if (conn is not null)

@@ -22,7 +22,7 @@
                     <Button.Flyout>
                         <MenuFlyout Opened="SessionMenu_Opened" Closed="SessionMenu_Closed">
                             <MenuItem x:Name="MenuCopyItem" Header="{Binding CopyLabel}" InputGesture="Ctrl+Shift+C" Click="OnCopyClicked" IsEnabled="False"/>
-                            <MenuItem Header="{Binding PasteLabel}" InputGesture="Ctrl+Shift+V" Click="OnPasteClicked"/>
+                            <MenuItem Header="{Binding PasteLabel}" IsEnabled="{Binding CanPaste}" InputGesture="Ctrl+Shift+V" Click="OnPasteClicked"/>
                             <MenuItem Header="{Binding SelectAllLabel}" Click="OnSelectAllClicked"/>
                             <MenuItem Header="{Binding ClearLabel}" Click="OnClearClicked"/>
                             <Separator/>
@@ -33,7 +33,7 @@
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
-                <TextBlock Grid.Column="1" Text="{Binding StatusText}" ToolTip.Tip="{Binding Title}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
+                <TextBlock Grid.Column="1" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}" ToolTip.Tip="{Binding Title}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
                            Margin="6,0" />
             </Grid>
         </Border>

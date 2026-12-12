@@ -14,6 +14,7 @@ public abstract partial class TerminalTabViewModel(ISystemLanguage? language, st
     private string _title = string.Empty;
 
     public abstract string DisplayTitle { get; }
+    [ObservableProperty] private bool _canPaste;
     public abstract bool HasLiveSession { get; }
     public abstract bool CanOpenAdministratorTerminal { get; }
     public abstract string StatusText { get; }

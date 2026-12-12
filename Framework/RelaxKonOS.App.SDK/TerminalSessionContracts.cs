@@ -48,6 +48,8 @@ public interface IExternalTerminal
 /// <summary>A terminal view and the lifecycle of its transport.</summary>
 public interface IExternalTerminalSession : IDisposable
 {
+    /// <summary>The transport ended without a shell exit. The server PTY may still be alive.</summary>
+    event EventHandler? Disconnected;
     ITerminalSurface Surface { get; }
     bool IsRemote { get; }
     bool HasAuthenticatedServer { get; }

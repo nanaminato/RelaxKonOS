@@ -19,6 +19,7 @@
         "terminal.settings.session": "Appearance changes apply to this tab only.",
         "terminal.settings.save_failed": "Couldn’t save to the workspace. This tab keeps your changes.",
         "terminal.settings.retry": "Retry",
+        "terminal.status.disconnected": "Disconnected. You can still copy previous output.",
         "terminal.status.ready": "Ready",
         "terminal.status.connecting": "Connecting to remote terminal…",
         "terminal.status.local_fallback": "Local terminal (not signed in)",
