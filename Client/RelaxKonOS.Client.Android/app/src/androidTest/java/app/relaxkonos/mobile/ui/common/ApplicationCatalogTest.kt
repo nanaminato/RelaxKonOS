@@ -147,6 +147,49 @@ class ApplicationCatalogTest {
         rule.onNodeWithText("Tool 40").assertIsDisplayed()
         rule.onNode(hasSetTextAction()).performTextInput("Tool")
         rule.onNodeWithText("Tool 1").assertIsDisplayed()
+        rule.onNodeWithText("Tool 25").performScrollTo()
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Tool 25").assertIsDisplayed()
+        val clear = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.catalog_clear_search)
+        rule.onNodeWithText(clear).performClick()
+        rule.onNodeWithText("Tool 40").assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun shortWindowCanScrollBetweenSearchAndLargeTextResults() {
+        lateinit var inputMode: InputModeManager
+        rule.setContent {
+            inputMode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
+                    ApplicationCatalog((1..18).map {
+                        CatalogApplication("$it", "Tool $it", "", DesktopIcons.navFiles) { error("Unexpected launch") }
+                    }, Modifier.requiredSize(420.dp, 120.dp))
+                }
+            }
+        }
+        val last = rule.onNodeWithText("Tool 18")
+        last.performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        last.performSemanticsAction(SemanticsActions.RequestFocus)
+        last.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        val field = rule.onNode(hasSetTextAction())
+        field.assertIsFocused().assertIsDisplayed().performTextInput("18")
+        field.performImeAction()
+        last.assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.Escape) }
+        field.assertIsFocused().assertIsDisplayed()
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        rule.onNodeWithText("Tool 1").assertIsFocused().assertIsDisplayed()
+        last.performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Touch) }
+        val page = rule.onNode(hasScrollAction() and !hasSetTextAction())
+        val position = page.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        val beforeSwipe = rule.runOnIdle { position.value() }
+        page.performTouchInput {
+            swipeDown(startY = height * 0.1f, endY = height * 0.9f, durationMillis = 300)
+        }
+        rule.runOnIdle { check(position.value() < beforeSwipe) { "Touch swipe did not move the directory" } }
+        rule.onNodeWithText("Tool 1").performScrollTo().assertIsDisplayed()
     }
 
     @OptIn(ExperimentalTestApi::class)

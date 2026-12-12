@@ -11,6 +11,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CollectionInfo
@@ -56,14 +58,8 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         }
         rank to app
     }.sortedBy { it.first }.map { it.second }
-    val scroll = rememberScrollState()
-    var previousTerm by rememberSaveable { mutableStateOf(term) }
-    LaunchedEffect(term) {
-        if (term != previousTerm) {
-            scroll.scrollTo(0)
-            previousTerm = term
-        }
-    }
+    val directory = rememberScrollState()
+    val scroll = if (term.isEmpty()) directory else key(term) { rememberScrollState() }
     if (applications.isEmpty()) {
         EmptyState(
             stringResource(R.string.catalog_no_applications),
@@ -72,50 +68,57 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         )
         return
     }
-    fun focusFirstResult() {
-        if (matches.isNotEmpty()) results.requestFocus()
-        keyboard?.hide()
-    }
-    fun clearSearch() {
-        query = ""
-        field.requestFocus()
-    }
-    Column(
-        modifier.searchShortcuts(query, { field.requestFocus() }, ::clearSearch),
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
-    ) {
-        OutlinedTextField(
-            value = query, onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().focusRequester(field).onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
-                    event.isAltPressed || event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed
-                ) return@onPreviewKeyEvent false
-                focusFirstResult()
-                true
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusFirstResult() }),
-            label = { Text(stringResource(R.string.manage_search_applications)) },
-            leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    TextButton(onClick = ::clearSearch) {
-                        Text(stringResource(R.string.catalog_clear_search))
+    BoxWithConstraints(modifier) {
+        val short = maxHeight < 160.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val scope = rememberCoroutineScope()
+        var fieldHeight by remember { mutableIntStateOf(0) }
+        fun focusFirstResult() {
+            if (matches.isNotEmpty()) results.requestFocus()
+            keyboard?.hide()
+            if (short) scope.launch { scroll.scrollTo(fieldHeight) }
+        }
+        fun focusSearch() {
+            field.requestFocus()
+            if (short) scope.launch { scroll.scrollTo(0) }
+        }
+        fun clearSearch() {
+            query = ""
+            field.requestFocus()
+            if (short) scope.launch { directory.scrollTo(0) }
+        }
+        val keys = Modifier.searchShortcuts(query, ::focusSearch, ::clearSearch)
+        Column(
+            if (short) keys.verticalScroll(scroll) else keys,
+            verticalArrangement = Arrangement.spacedBy(if (short) Spacing.sm else Spacing.lg),
+        ) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().onSizeChanged { fieldHeight = it.height }.focusRequester(field).onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
+                        event.isAltPressed || event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed
+                    ) return@onPreviewKeyEvent false
+                    focusFirstResult()
+                    true
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusFirstResult() }),
+                label = { Text(stringResource(R.string.manage_search_applications)) },
+                leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        TextButton(onClick = ::clearSearch) {
+                            Text(stringResource(R.string.catalog_clear_search))
+                        }
                     }
-                }
-            },
-            shape = MaterialTheme.shapes.large,
-        )
-        if (matches.isEmpty()) {
-            EmptyState(
-                stringResource(R.string.manage_search_empty),
-                Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                icon = DesktopIcons.search,
+                },
+                shape = MaterialTheme.shapes.large,
             )
-        } else {
-            Column(Modifier.weight(1f).verticalScroll(scroll)) {
-                ApplicationTiles(matches, firstResult = results)
+            val body = if (short) Modifier else Modifier.weight(1f).verticalScroll(scroll)
+            if (matches.isEmpty()) {
+                EmptyState(stringResource(R.string.manage_search_empty), body, icon = DesktopIcons.search)
+            } else {
+                ApplicationTiles(matches, body, firstResult = results)
             }
         }
     }
