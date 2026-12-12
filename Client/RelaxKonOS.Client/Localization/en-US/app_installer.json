@@ -59,7 +59,7 @@
         "app_installer.select_local_package": "Select RelaxKonOS application packages",
         "app_installer.select_server_package": "Select server application packages",
         "app_installer.package_file_type": "RelaxKonOS application package",
-        "app_installer.package_file_filter": "RelaxKonOS application packages (*.roapp)",
+        "app_installer.package_file_filter": "App packages (*.roapp)",
         "app_installer.deployment.optional": "Optional server modules",
         "app_installer.deployment.review": "Review joint deployment",
         "app_installer.deployment.satisfied": "{0} {1} is already satisfied",

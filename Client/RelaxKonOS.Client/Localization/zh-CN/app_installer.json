@@ -59,7 +59,7 @@
         "app_installer.select_local_package": "选择 RelaxKonOS 应用程序包",
         "app_installer.select_server_package": "选择服务器应用程序包",
         "app_installer.package_file_type": "RelaxKonOS 应用程序包",
-        "app_installer.package_file_filter": "RelaxKonOS 应用程序包 (*.roapp)",
+        "app_installer.package_file_filter": "应用包 (*.roapp)",
         "app_installer.deployment.optional": "可选服务端模块",
         "app_installer.deployment.review": "确认联合部署",
         "app_installer.deployment.satisfied": "{0} {1} 已满足",

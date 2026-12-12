@@ -23,6 +23,10 @@ namespace RelaxKonOS.Client.Apps.AppInstaller;
 /// <summary>Built-in installer for user-reviewed .roapp packages; packages are not signed or sandboxed in v2.</summary>
 public sealed class AppInstallerApp : RemoteApplicationBase, IFileOpenApplication
 {
+    internal static ExplorerPickerOptions ServerPackageOptions { get; } =
+        new ExplorerPickerOptions(ExplorerPickerMode.OpenFile, AllowMultiple: true,
+            Filters: [new ExplorerFileFilter(LocalizedText.Ref("app_installer.package_file_filter"), ["*.roapp"])]);
+
     public override ApplicationManifest Manifest { get; } = new(
         new AppId("relaxkonos.appinstaller"), "App Installer", "1.0.0", "📦",
         "Install or update RelaxKonOS application packages.", SupportedFileExtensions: [".roapp"]);
@@ -68,8 +72,7 @@ public sealed class AppInstallerApp : RemoteApplicationBase, IFileOpenApplicatio
             var result = await context.ShowDialogAsync<IReadOnlyList<string>>(window, LocalizedText.Get("app_installer.select_server_package"), dialog =>
             {
                 var picker = new ExplorerViewModel(files,
-                    new ExplorerPickerOptions(ExplorerPickerMode.OpenFile, AllowMultiple: true,
-                        Filters: [new ExplorerFileFilter(LocalizedText.Ref("app_installer.package_file_filter"), ["*.roapp"])]),
+                    ServerPackageOptions,
                     paths => dialog.Close(paths), usageMemory: UsageMemoryStore.Capture(context), memoryPurpose: "AppInstaller.package-import")
                 {
                     CancelAction = dialog.Cancel,

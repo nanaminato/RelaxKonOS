@@ -29,6 +29,10 @@ using RelaxKonOS.Client.Apps.Explorer.Views;
 /// <summary>Supplies desktop services to the Component Center workspace.</summary>
 public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IComponentCenterWorkspace
 {
+    internal static ExplorerPickerOptions ServerPackageOptions { get; } =
+        new ExplorerPickerOptions(ExplorerPickerMode.OpenFile, AllowMultiple: false,
+            Filters: [new ExplorerFileFilter(LocalizedText.Ref("component_center.download.archive"), ["*.zip", "*.tar.gz", "*.gz"])]);
+
     private ComponentCenterViewModel? _model;
     public bool CanNavigate(Uri uri) => ComponentCenterNavigation.TryParse(uri, out _);
     public void Navigate(Uri uri)
@@ -178,8 +182,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
             var selected = await context.ShowDialogAsync<IReadOnlyList<string>>(window,
                 LocalizedText.Get("component_center.download.server_picker"), dialog =>
                 {
-                    var picker = new ExplorerViewModel(files, new ExplorerPickerOptions(ExplorerPickerMode.OpenFile, AllowMultiple: false,
-                        Filters: [new ExplorerFileFilter(LocalizedText.Ref("component_center.download.archive"), ["*.zip", "*.tar.gz", "*.gz"])]),
+                    var picker = new ExplorerViewModel(files, ServerPackageOptions,
                         paths => dialog.Close(paths), usageMemory: UsageMemoryStore.Capture(context), memoryPurpose: "ComponentCenter.package") { CancelAction = dialog.Cancel };
                     _ = picker.LoadRootAsync();
                     return new ServerFilePickerView { DataContext = picker };

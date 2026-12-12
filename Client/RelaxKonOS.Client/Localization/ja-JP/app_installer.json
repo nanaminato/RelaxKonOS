@@ -59,7 +59,7 @@
         "app_installer.select_local_package": "RelaxKonOS アプリケーションパッケージを選択",
         "app_installer.select_server_package": "サーバーアプリケーションパッケージを選択",
         "app_installer.package_file_type": "RelaxKonOS アプリケーションパッケージ",
-        "app_installer.package_file_filter": "RelaxKonOS アプリケーションパッケージ (*.roapp)",
+        "app_installer.package_file_filter": "アプリ (*.roapp)",
         "app_installer.deployment.optional": "オプションのサーバーモジュール",
         "app_installer.deployment.review": "連携デプロイの確認",
         "app_installer.deployment.satisfied": "{0} {1} は要件を満たしています",

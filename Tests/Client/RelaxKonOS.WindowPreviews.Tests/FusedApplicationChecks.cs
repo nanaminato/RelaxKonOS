@@ -475,6 +475,57 @@ internal static class FusedApplicationChecks
                 Check(retry.IsCompletedSuccessfully && confirmed is ["/b/next.txt"], "The new lookup returns the corrected path.");
                 fake.PendingInfo = null;
             }
+            var previousPickerLanguage = settings.Language;
+            foreach (var (options, key, expected) in new[]
+            {
+                (RelaxKonOS.Client.Apps.AppInstaller.AppInstallerApp.ServerPackageOptions,
+                    "app_installer.package_file_filter", new[] { "app.roapp" }),
+                (RelaxKonOS.Client.Apps.ComponentCenter.ComponentCenterHostWorkspace.ServerPackageOptions,
+                    "component_center.download.archive", new[] { "a.zip", "b.tar.gz", "c.gz" }),
+            })
+            {
+                using var packages = new ExplorerViewModel(files, options, _ => throw new Exception("Unexpected package selection."));
+                var packageView = new ServerFilePickerView { DataContext = packages };
+                var choice = manager.ShowDialogAsync<string[]>(explorerWindow, "Choose package", dialog =>
+                {
+                    packages.CancelAction = dialog.Cancel;
+                    return packageView;
+                }, new CoreRect(0, 0, 480, 420));
+                var listing = HeaderFiles.Directory("/packages");
+                fake.Pending = new();
+                fake.Pending.SetResult(listing with
+                {
+                    Files = new[] { "app.roapp", "a.zip", "b.tar.gz", "c.gz", "notes.txt" }
+                        .Select(name => listing.Files[0] with { Name = name, Path = "/packages/" + name }).ToArray()
+                });
+                packages.NavigateToAsync("/packages").GetAwaiter().GetResult();
+                fake.Pending = null;
+                Pump();
+                var types = packageView.FindControl<ComboBox>("PickerType")!;
+                var before = fake.DirectoryReads;
+                foreach (var locale in new[] { "en-US", "zh-CN", "ja-JP" })
+                {
+                    settings.Language = locale;
+                    Pump();
+                    var label = LocalizedText.Get(key);
+                    Check(label != key && types.GetVisualDescendants().OfType<TextBlock>().Any(block =>
+                        block.Text == label && block.TextLayout.TextLines.All(line => !line.HasCollapsed)),
+                        $"Package filter label unavailable at {locale}: {key}.");
+                    Check(packages.AllowMultipleFiles == (key == "app_installer.package_file_filter")
+                        && packages.Entries.Where(entry => entry.Type == FileSystemEntryType.File)
+                            .Select(entry => entry.Name).Order().SequenceEqual(expected) && fake.DirectoryReads == before,
+                        $"Package filter changed its scope at {locale}: {key}.");
+                }
+                packageView.FindControl<TextBox>("PickerFilter")!.Focus();
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                SpinWait.SpinUntil(() => { Pump(); return choice.IsCompleted && explorerWindow.IsActive; }, 2000);
+                Check(choice.IsCompletedSuccessfully && choice.Result is null && explorerWindow.IsActive
+                    && explorerWindow.View.IsKeyboardFocusWithin,
+                    "Escape cancels the package picker and restores its owner.");
+            }
+            settings.Language = previousPickerLanguage;
+            Pump();
             var suppliedFilter = new ExplorerFileFilter("Project notes (*.txt)", ["*.txt"]);
             using var picker = new ExplorerViewModel(files,
                 new ExplorerPickerOptions(ExplorerPickerMode.OpenFile, Filters: [suppliedFilter]), _ => { });
