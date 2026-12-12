@@ -30,6 +30,8 @@ public partial class MainWindow : Window
     public event EventHandler? DesktopReady;
     private readonly DispatcherTimer _hideBarTimer;
     private bool _isPinned;
+    private bool _keyboardOnBar;
+    private WeakReference<Control>? _barReturnFocus;
     private readonly DesktopDevicePreferences _devicePreferences;
     private readonly DesktopNotificationService _notifications;
     private bool _isFullScreen;
@@ -63,6 +65,19 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => ApplyConnectionBarOffset();
         HostIcon.SizeChanged += (_, _) => ApplyConnectionBarOffset();
         CaptionActions.SizeChanged += (_, _) => ApplyConnectionBarOffset();
+        ShellHost.GotFocus += (_, e) =>
+        {
+            if (e.Source is Control control) _barReturnFocus = new(control);
+        };
+        ConnectionBar.GotFocus += (_, e) =>
+        {
+            _keyboardOnBar = e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional;
+        };
+        ConnectionBar.LostFocus += (_, _) =>
+        {
+            _keyboardOnBar = false;
+            ScheduleConnectionBarHide();
+        };
         ConnectionBar.SizeChanged += (_, _) => ApplyConnectionBarOffset();
         DataContextChanged += async (_, _) => await AttachShellAsync();
         Opened += async (_, _) => await AttachShellAsync();
@@ -452,6 +467,24 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Let applications consume F6 first. Only switch between the desktop and host chrome.
+        if (e.Key == Key.F6 && e.KeyModifiers == KeyModifiers.None && !ConnectionInfo.IsVisible &&
+            _systemUi?.IsOverviewVisible != true && App.Services.GetService<IWindowManager>()?.IsSystemModalOpen != true)
+        {
+            if (ConnectionBar.IsKeyboardFocusWithin)
+            {
+                if (_barReturnFocus?.TryGetTarget(out var previous) == true &&
+                    ShellHost.IsVisualAncestorOf(previous))
+                    e.Handled = previous.Focus(NavigationMethod.Tab);
+            }
+            else if (ShellHost.IsKeyboardFocusWithin)
+            {
+                ConnectionBar.IsVisible = true;
+                e.Handled = InfoButton.Focus(NavigationMethod.Tab);
+            }
+            return;
+        }
+
         if (e.Key != Key.I || e.KeyModifiers != (KeyModifiers.Control | KeyModifiers.Shift))
             return;
 
@@ -526,7 +559,7 @@ public partial class MainWindow : Window
     private void HideConnectionBar()
     {
         _hideBarTimer.Stop();
-        if (_isFullScreen && !_isPinned && !ConnectionInfo.IsVisible && !ConnectionBar.IsPointerOver)
+        if (_isFullScreen && !_isPinned && !ConnectionInfo.IsVisible && !_keyboardOnBar && !ConnectionBar.IsPointerOver)
             ConnectionBar.IsVisible = false;
     }
 

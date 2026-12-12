@@ -219,6 +219,22 @@ internal static class HostTitleBarChecks
             Escape();
             Check(handled && window.WindowState == WindowState.FullScreen, "The active application gets Escape before the host.");
             var infoButton = Control<Button>(window, "InfoButton");
+            void SwitchPane(Control source)
+            {
+                source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F6 });
+                Pump();
+            }
+            editor.Focus();
+            typeof(MainWindow).GetField("_isPinned", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, false);
+            void HideBar() => typeof(MainWindow).GetMethod("HideConnectionBar", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+            HideBar();
+            Check(!bar.IsVisible, "Unpinned chrome hides while editing.");
+            SwitchPane(editor);
+            Check(bar.IsVisible && infoButton.IsFocused, "F6 reveals the hidden connection bar.");
+            HideBar();
+            Check(bar.IsVisible && infoButton.IsFocused, "Auto-hide preserves keyboard navigation.");
+            SwitchPane(infoButton);
+            Check(editor.IsFocused, "F6 returns to the desktop editor.");
             var infoClose = Control<Button>(window, "CloseConnectionInfo");
             void Click(Button button)
             {
@@ -228,7 +244,7 @@ internal static class HostTitleBarChecks
             Click(infoButton);
             Check(infoClose.IsFocused && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(infoClose)),
                 "Connection details focus their named close action.");
-            typeof(MainWindow).GetMethod("HideConnectionBar", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+            HideBar();
             Check(info.IsVisible && bar.IsVisible, "The hide timer preserves an open connection detail panel.");
             Escape();
             Check(!info.IsVisible && infoButton.IsFocused && window.WindowState == WindowState.FullScreen,
