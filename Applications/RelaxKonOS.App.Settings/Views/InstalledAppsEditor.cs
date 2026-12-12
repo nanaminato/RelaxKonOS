@@ -83,8 +83,12 @@ internal sealed partial class InstalledAppsEditor : ObservableObject, ISettingsI
     }
     [ObservableProperty] private bool _isUninstalling;
     [ObservableProperty] private bool _isClearingData;
-    [ObservableProperty] private bool _isBrowserSettingsLoading;
-    [ObservableProperty] private bool _isSavingBrowserSettings;
+    private long _browserGeneration;
+    private long _selectionRevision;
+    private bool _browserBusy;
+    public bool CanEditBrowserTarget => !_browserBusy && _browserSettings is not null && IsBrowserSettingsVisible;
+    [ObservableProperty] private bool _browserRetryVisible;
+    ICommand IAppsPage.RetryBrowserCommand => RetryBrowserCommand;
     private StatusMessage? _browserSettingsStatus;
     public string BrowserSettingsStatus => _browserSettingsStatus?.Resolve(_localize) ?? "";
     private void SetBrowserStatus(StatusMessage? status)
@@ -107,22 +111,21 @@ internal sealed partial class InstalledAppsEditor : ObservableObject, ISettingsI
     public bool OpenBrowserLinksInBuiltInBrowser
     {
         get => BrowserLinkOpenTarget == BrowserLinkOpenTarget.BuiltInBrowser;
-        set { if (value) BrowserLinkOpenTarget = BrowserLinkOpenTarget.BuiltInBrowser; }
+        set { if (value) ChooseBrowserTarget(BrowserLinkOpenTarget.BuiltInBrowser); }
     }
     public bool OpenBrowserLinksOnHost
     {
         get => BrowserLinkOpenTarget == BrowserLinkOpenTarget.HostBrowser;
-        set { if (value) BrowserLinkOpenTarget = BrowserLinkOpenTarget.HostBrowser; }
+        set { if (value) ChooseBrowserTarget(BrowserLinkOpenTarget.HostBrowser); }
     }
     public bool HasBrowserSettingsStatus => !string.IsNullOrWhiteSpace(BrowserSettingsStatus);
     public string SelectedAppPermissionSummary => SelectedApp is null || SelectedApp.Permissions.Count == 0
-        ? T("settings.apps.no_permissions", "This application does not request RelaxKonOS permissions.")
+        ? T("settings.apps.no_permissions", "No permissions requested.")
         : string.Format(CultureInfo.CurrentCulture,
-            T("settings.apps.permissions_requested", "This application requests {0} RelaxKonOS permissions."),
+            T("settings.apps.permissions_requested", "Requested permissions: {0}"),
             SelectedApp.Permissions.Count);
-    public string UninstallAvailabilityText => CanUninstallSelectedApp
-        ? T("settings.apps.uninstall_available", "This third-party application can be uninstalled from this device.")
-        : T("settings.apps.built_in", "Built-in applications are managed by RelaxKonOS and cannot be uninstalled here.");
+    public string UninstallAvailabilityText => SelectedApp is { } app && !_source.CanUninstall(app.Id)
+        ? T("settings.apps.built_in", "Uninstall unavailable here.") : "";
 
     public void Dispose()
     {
@@ -170,8 +173,8 @@ internal sealed partial class InstalledAppsEditor : ObservableObject, ISettingsI
         SelectedApp = app;
         SetActionStatus(null);
         Subpage = AppsSubpage.AppDetails;
-        if (IsBrowserSettingsVisible && (changedApplication || _browserSettings is null))
-            _ = LoadBrowserSettingsAsync();
+        if (IsBrowserSettingsVisible && (changedApplication || !_browserBusy && !BrowserRetryVisible))
+            _ = UpdateBrowserAsync(null);
         return true;
     }
 
@@ -237,66 +240,87 @@ internal sealed partial class InstalledAppsEditor : ObservableObject, ISettingsI
         if (SelectedApp is null || IsClearingData || RequestClearDataAsync is null)
             return;
 
+        var selected = SelectedApp;
+        var revision = _selectionRevision;
+        bool Current() => !_disposed && revision == _selectionRevision && IsAppDetails && SelectedApp?.Id == selected.Id;
         IsClearingData = true;
         try
         {
-            var result = await RequestClearDataAsync(SelectedApp);
-            if (result is null)
+            var result = await RequestClearDataAsync(selected);
+            if (result is null || !Current())
                 return;
-            SetActionStatus(result.ServerDataCleared
-                ? Ref("settings.apps.clear_data.complete_server", "Application data and the selected optional data were cleared.")
+            SetActionStatus(result.ServerDataCleared && result.PermissionDecisionsCleared
+                ? Ref("settings.apps.clear_data.complete_all", "Local data, server data and permission decisions cleared.")
+                : result.ServerDataCleared
+                ? Ref("settings.apps.clear_data.complete_server", "Local and server data cleared.")
                 : result.PermissionDecisionsCleared
                     ? Ref("settings.apps.clear_data.complete_permissions", "Application data and selected permission decisions were cleared.")
                     : Ref("settings.apps.clear_data.complete_local", "Local application data was cleared."));
         }
         catch (Exception exception)
         {
-            SetActionStatus(Ref("settings.apps.clear_data.failed", "Could not clear application data: {0}", exception.Message));
+            if (Current()) SetActionStatus(Ref("settings.apps.clear_data.failed", "Could not clear application data: {0}", exception.Message));
         }
         finally { IsClearingData = false; }
     }
 
-    [RelayCommand]
-    private async Task SaveBrowserLinkOpenTargetAsync()
+    private void ChooseBrowserTarget(BrowserLinkOpenTarget target)
     {
-        if (!IsBrowserSettingsVisible || IsSavingBrowserSettings)
+        if (!CanEditBrowserTarget || target == BrowserLinkOpenTarget) return;
+        BrowserLinkOpenTarget = target;
+        if (_browserSettings?.LinkOpenTarget == target)
+        {
+            BrowserRetryVisible = false;
+            SetBrowserStatus(null);
             return;
-
-        IsSavingBrowserSettings = true;
-        SetBrowserStatus(null);
-        try
-        {
-            var settings = _browserSettings ?? await _source.GetBrowserSettingsAsync();
-            var saved = await _source.SaveBrowserSettingsAsync(settings with { LinkOpenTarget = BrowserLinkOpenTarget });
-            _browserSettings = saved;
-            BrowserLinkOpenTarget = saved.LinkOpenTarget;
-            SetBrowserStatus(Ref("settings.apps.browser.link_open_target_saved", "Link opening preference saved."));
         }
-        catch (Exception exception)
-        {
-            SetBrowserStatus(Ref("settings.apps.browser.link_open_target_save_failed", "Could not save the link opening preference: {0}", exception.Message));
-        }
-        finally { IsSavingBrowserSettings = false; }
+        _ = UpdateBrowserAsync(target);
     }
 
-    private async Task LoadBrowserSettingsAsync()
+    [RelayCommand]
+    private Task RetryBrowserAsync() => BrowserRetryVisible
+        ? UpdateBrowserAsync(_browserSettings is null ? null : BrowserLinkOpenTarget)
+        : Task.CompletedTask;
+
+    private async Task UpdateBrowserAsync(BrowserLinkOpenTarget? target)
     {
-        IsBrowserSettingsLoading = true;
+        if (_disposed || !IsBrowserSettingsVisible || _browserBusy) return;
+        var generation = ++_browserGeneration;
+        bool Current() => !_disposed && generation == _browserGeneration && IsBrowserSettingsVisible;
+        _browserBusy = true;
+        BrowserRetryVisible = false;
+        OnPropertyChanged(nameof(CanEditBrowserTarget));
         SetBrowserStatus(null);
         try
         {
+            // Only the target belongs to this page. Preserve changes to the home page made in Browser.
             var settings = await _source.GetBrowserSettingsAsync();
-            if (!IsBrowserSettingsVisible)
-                return;
+            if (!Current()) return;
+            if (target is { } choice)
+            {
+                settings = await _source.SaveBrowserSettingsAsync(settings with { LinkOpenTarget = choice });
+                if (!Current()) return;
+                SetBrowserStatus(Ref("settings.apps.browser.link_open_target_saved", "Link opening preference saved."));
+            }
             _browserSettings = settings;
             BrowserLinkOpenTarget = settings.LinkOpenTarget;
         }
         catch (Exception exception)
         {
-            if (IsBrowserSettingsVisible)
-                SetBrowserStatus(Ref("settings.apps.browser.link_open_target_load_failed", "Could not load the link opening preference: {0}", exception.Message));
+            if (!Current()) return;
+            BrowserRetryVisible = true;
+            SetBrowserStatus(target is null
+                ? Ref("settings.apps.browser.link_open_target_load_failed", "Could not load the link opening preference: {0}", exception.Message)
+                : Ref("settings.apps.browser.link_open_target_save_failed", "Could not save the link opening preference: {0}", exception.Message));
         }
-        finally { IsBrowserSettingsLoading = false; }
+        finally
+        {
+            if (Current())
+            {
+                _browserBusy = false;
+                OnPropertyChanged(nameof(CanEditBrowserTarget));
+            }
+        }
     }
 
     partial void OnSubpageChanged(AppsSubpage value)
@@ -305,8 +329,18 @@ internal sealed partial class InstalledAppsEditor : ObservableObject, ISettingsI
         OnPropertyChanged(nameof(IsAppDetails));
     }
 
-    partial void OnSelectedAppChanged(ApplicationInfo? value)
+    partial void OnSelectedAppChanged(ApplicationInfo? oldValue, ApplicationInfo? value)
     {
+        if (oldValue?.Id != value?.Id)
+        {
+            _selectionRevision++;
+            _browserGeneration++;
+            _browserBusy = false;
+            _browserSettings = null;
+            BrowserRetryVisible = false;
+            SetBrowserStatus(null);
+            OnPropertyChanged(nameof(CanEditBrowserTarget));
+        }
         SelectedAppIconImage = _disposed ? null : AppIconImageLoader.Load(value?.IconPath);
         OnPropertyChanged(nameof(HasSelectedAppPermissions));
         OnPropertyChanged(nameof(CanUninstallSelectedApp));

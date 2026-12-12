@@ -17,6 +17,9 @@ using RelaxKonOS.Client.Services.HostSettings;
 using RelaxKonOS.Protocol.Settings;
 using RelaxKonOS.Protocol.Identity;
 using RelaxKonOS.Settings.Contracts;
+using RelaxKonOS.Protocol.Browser;
+using AppInfo = RelaxKonOS.Core.Applications.ApplicationInfo;
+using CoreAppId = RelaxKonOS.Core.Applications.AppId;
 using AppContext = System.AppContext;
 
 internal static class SettingsInteractionChecks
@@ -379,6 +382,73 @@ internal static class SettingsInteractionChecks
         window.Close();
     }
 
+    private sealed class AppSource : ISettingsInstalledAppsSource
+    {
+        public IReadOnlyList<AppInfo> Registered { get; } = [
+            new(new("relaxkonos.browser"), "Browser", RequestedPermissions: ["server.files.read"]),
+            new(new("example.documents"), "Documents")];
+        public event EventHandler? RegistryChanged { add { } remove { } }
+        public bool Launch(CoreAppId id) => true;
+        public bool CanUninstall(CoreAppId id) => false;
+        public Task<bool> UninstallAsync(CoreAppId id) => throw new NotSupportedException();
+        public BrowserSettingsDto Data = BrowserSettingsDto.Default;
+        public bool FailRead = true;
+        public int Writes;
+        public TaskCompletionSource<BrowserSettingsDto>? Pending;
+        public Task<BrowserSettingsDto> GetBrowserSettingsAsync() =>
+            FailRead ? Task.FromException<BrowserSettingsDto>(new IOException("offline")) : Task.FromResult(Data);
+        public Task<BrowserSettingsDto> SaveBrowserSettingsAsync(BrowserSettingsDto settings)
+        {
+            Writes++;
+            return Pending?.Task ?? Task.FromResult(Data = settings);
+        }
+    }
+
+    private static void CheckInstalledApps(LocalizationService labels, string culture)
+    {
+        var source = new AppSource();
+        using var editor = new SettingsPackagePresentation().CreateInstalledApps(source, labels, labels.Get);
+        editor.SelectApplication("relaxkonos.browser");
+        var view = new AppsPageView { DataContext = editor };
+        var scroll = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        var window = new Window { Content = scroll, Width = 320, Height = 640 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        Check(editor.BrowserRetryVisible && !editor.CanEditBrowserTarget && source.Writes == 0, "Failed load allowed editing.");
+        source.FailRead = false;
+        editor.RetryBrowserCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(editor.CanEditBrowserTarget && editor.OpenBrowserLinksInBuiltInBrowser, "Retry failed to restore browser options.");
+        source.Data = source.Data with { HomePage = "https://other.example/" };
+        source.Pending = new();
+        var host = view.GetVisualDescendants().OfType<RadioButton>().Last();
+        host.IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Check(!editor.CanEditBrowserTarget && source.Writes == 1, "Browser change did not lock during save.");
+        source.Pending.SetException(new IOException("offline"));
+        Dispatcher.UIThread.RunJobs();
+        Check(editor.OpenBrowserLinksOnHost && editor.BrowserRetryVisible && editor.BrowserSettingsStatus.Contains("offline"),
+            "A failed save lost the browser selection or retry.");
+        using var image = new RenderTargetBitmap(new PixelSize(320, 640));
+        image.Render(window);
+        image.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"apps-{culture}.png"), PngBitmapEncoderOptions.Default);
+        source.Pending = null;
+        editor.RetryBrowserCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(source.Writes == 2 && source.Data.LinkOpenTarget == BrowserLinkOpenTarget.HostBrowser &&
+            source.Data.HomePage == "https://other.example/" && !editor.BrowserRetryVisible, "Retry overwrote the browser home page.");
+        var clear = new TaskCompletionSource<SettingsAppDataClearResult?>();
+        editor.RequestClearDataAsync = _ => clear.Task;
+        editor.ClearSelectedAppDataCommand.Execute(null);
+        Check(editor.IsClearingData, "Clear command failed to lock.");
+        editor.SelectApplication("example.documents");
+        clear.SetResult(new(false, false));
+        Dispatcher.UIThread.RunJobs();
+        Check(!editor.IsClearingData && !editor.HasActionStatus && !editor.HasBrowserSettingsStatus,
+            "Late data removal result appeared on another app.");
+        window.Close();
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -442,6 +512,7 @@ internal static class SettingsInteractionChecks
             CheckAbout(culture, localization);
             CheckAccessibility(settings, culture);
             CheckAccount(settings, culture);
+            CheckInstalledApps(localization, culture);
             Check(!localization.Get("settings.search.location_unavailable", "missing").Equals("missing"), "Missing translated location status.");
             Check(ReferenceEquals(SettingsSearchTarget.Find(view, "workspace.region"), region), "Language change invalidated the setting target.");
         }

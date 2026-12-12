@@ -30,7 +30,11 @@ public interface IAppsPage : INotifyPropertyChanged
     bool HasSelectedAppIconImage { get; }
     bool HasSelectedAppPermissions { get; }
     bool IsAppDetails { get; }
-    bool IsBrowserSettingsLoading { get; }
+    bool CanEditBrowserTarget { get; }
+    bool HasBrowserSettingsStatus { get; }
+    string BrowserSettingsStatus { get; }
+    bool BrowserRetryVisible { get; }
+    ICommand RetryBrowserCommand { get; }
     bool IsBrowserSettingsVisible { get; }
     bool IsClearingData { get; }
     bool IsInstalledApps { get; }

@@ -536,7 +536,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
             var title = LocalizedText.Format("settings.apps.clear_data_title", app.DisplayName);
             var selection = await context.ShowDialogAsync<AppDataClearSelection?>(window,
                 title, dialog => dialogs.CreateClearData(title, key => LocalizedText.Get(key), dialog.Close), new Size(520, 390));
-            if (selection is null) return null;
+            if (selection is null || !appsPage.IsAppDetails || appsPage.SelectedApp?.Id != app.Id) return null;
             var result = await appData.ClearAsync(app.Id,
                 new AppDataClearOptions(selection.ClearPermissionDecisions, selection.ClearServerData));
             return new SettingsAppDataClearResult(result.PermissionDecisionsCleared, result.ServerDataCleared);

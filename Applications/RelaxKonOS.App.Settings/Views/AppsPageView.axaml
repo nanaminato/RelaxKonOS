@@ -59,38 +59,41 @@
                             <TextBlock Text="{Binding SelectedApp.IconGlyph}" IsVisible="{Binding !HasSelectedAppIconImage}" FontSize="26" />
                         </Grid>
                         <StackPanel Grid.Column="1" Spacing="2">
-                            <TextBlock Text="{Binding SelectedApp.DisplayName}" FontSize="19" FontWeight="SemiBold" />
-                            <TextBlock Text="{Binding SelectedApp.Id}" FontSize="12" Opacity="0.62" />
+                            <TextBlock Text="{Binding SelectedApp.DisplayName}" TextWrapping="Wrap" FontSize="19" FontWeight="SemiBold" />
+                            <SelectableTextBlock Text="{Binding SelectedApp.Id}" TextWrapping="Wrap" FontSize="12" Opacity="0.62" />
                         </StackPanel>
                     </Grid>
-                    <TextBlock Text="{Binding SelectedApp.Description}" TextWrapping="Wrap" Opacity="0.78" />
-                    <Grid ColumnDefinitions="120,*"><TextBlock Text="{loc:Loc settings.version}" Opacity="0.65" /><TextBlock Grid.Column="1" Text="{Binding SelectedApp.Version}" /></Grid>
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Classes="primary" Content="{loc:Loc common.open}" Command="{Binding OpenSelectedAppCommand}" Padding="16,7" />
-                        <Button Content="{loc:Loc settings.clear_data}" Command="{Binding ClearSelectedAppDataCommand}" IsEnabled="{Binding !IsClearingData}" Padding="16,7" />
-                        <Button Content="{loc:Loc settings.uninstall}" Command="{Binding UninstallSelectedAppCommand}" IsVisible="{Binding CanUninstallSelectedApp}" Padding="16,7" />
-                    </StackPanel>
-                    <TextBlock Text="{Binding UninstallAvailabilityText}" FontSize="12" Opacity="0.62" TextWrapping="Wrap" />
+                    <TextBlock IsVisible="{Binding !!SelectedApp.Description}" Text="{Binding SelectedApp.Description}" TextWrapping="Wrap" Opacity="0.78" />
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12"><TextBlock Text="{loc:Loc settings.version}" Opacity="0.65" /><SelectableTextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding SelectedApp.Version}" /></Grid>
+                    <WrapPanel>
+                        <Button Classes="primary" Content="{loc:Loc common.open}" Command="{Binding OpenSelectedAppCommand}" Margin="0,0,6,6" Padding="12,7" />
+                        <Button Content="{loc:Loc settings.clear_data}" Command="{Binding ClearSelectedAppDataCommand}" IsEnabled="{Binding !IsClearingData}" Margin="0,0,6,6" Padding="12,7" />
+                        <Button Content="{loc:Loc settings.uninstall}" Command="{Binding UninstallSelectedAppCommand}" IsVisible="{Binding CanUninstallSelectedApp}" Margin="0,0,6,6" Padding="12,7" />
+                    </WrapPanel>
+                    <TextBlock IsVisible="{Binding !!UninstallAvailabilityText}" Text="{Binding UninstallAvailabilityText}" FontSize="12" Opacity="0.62" TextWrapping="Wrap" />
                     <Border IsVisible="{Binding IsBrowserSettingsVisible}" Padding="12" Classes="app-panel">
                         <StackPanel Spacing="8">
                             <TextBlock Text="{loc:Loc settings.apps.browser.settings}" FontWeight="SemiBold" />
                             <TextBlock Text="{loc:Loc settings.apps.browser.link_open_target}" FontSize="12" Opacity="0.65" />
-                            <StackPanel Orientation="Horizontal" Spacing="14" IsEnabled="{Binding !IsBrowserSettingsLoading}">
+                            <StackPanel Spacing="4" IsEnabled="{Binding CanEditBrowserTarget}">
                                 <RadioButton Content="{loc:Loc browser.settings.open_built_in}" IsChecked="{Binding OpenBrowserLinksInBuiltInBrowser, Mode=TwoWay}" />
                                 <RadioButton Content="{loc:Loc browser.settings.open_host}" IsChecked="{Binding OpenBrowserLinksOnHost, Mode=TwoWay}" />
                             </StackPanel>
-                                        </StackPanel>
+                            <TextBlock Text="{Binding BrowserSettingsStatus}" IsVisible="{Binding HasBrowserSettingsStatus}"
+                                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <Button Command="{Binding RetryBrowserCommand}" IsVisible="{Binding BrowserRetryVisible}" Content="{loc:Loc settings.save.retry}" />
+                        </StackPanel>
                     </Border>
                     <Border Padding="12" Classes="app-panel">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <StackPanel Spacing="8">
                             <StackPanel Spacing="3">
                                 <TextBlock Text="{loc:Loc settings.app_permissions}" FontWeight="SemiBold" />
                                 <TextBlock Text="{Binding SelectedAppPermissionSummary}" FontSize="12" Opacity="0.65" TextWrapping="Wrap" />
                             </StackPanel>
-                            <Button loc:SettingsSearchTarget.Id="client.permissions" Grid.Column="1" Content="{loc:Loc settings.manage_permissions}" Command="{Binding EditSelectedPermissionsCommand}" IsVisible="{Binding HasSelectedAppPermissions}" VerticalAlignment="Center" Padding="14,6" />
-                        </Grid>
+                            <Button loc:SettingsSearchTarget.Id="client.permissions" Content="{loc:Loc settings.manage_permissions}" Command="{Binding EditSelectedPermissionsCommand}" IsVisible="{Binding HasSelectedAppPermissions}" VerticalAlignment="Center" Padding="14,6" />
+                        </StackPanel>
                     </Border>
-                    <TextBlock Text="{Binding ActionStatus}" IsVisible="{Binding HasActionStatus}" Opacity="0.68" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding ActionStatus}" IsVisible="{Binding HasActionStatus}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
         </StackPanel>
