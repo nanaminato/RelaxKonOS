@@ -27,6 +27,19 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     private int _refreshingProcesses;
     private bool _rebuildingProcessRows;
     private long _lastSequence;
+    internal const int HistoryCapacity = 60;
+    private readonly Queue<DateTimeOffset> _sampleTimes = new();
+    [ObservableProperty] private string _axisStart = string.Empty;
+    [ObservableProperty] private string _axisEnd = string.Empty;
+
+    private void ResetTrend()
+    {
+        _sampleTimes.Clear();
+        AxisStart = AxisEnd = string.Empty;
+        _lastSequence = 0;
+        foreach (var item in PerformanceItems) item.ClearHistory();
+    }
+
     private int _disposed;
     private readonly IExternalServerConnection _connection;
     private IDisposable? _connectionObserver;
@@ -389,6 +402,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             ? null
             : (SelectedPerformanceItem.Kind, SelectedPerformanceItem.Id);
         PerformanceItems.Clear();
+        ResetTrend();
         if (Info is null) return;
         PerformanceItems.Add(new PerformanceResourceItem(PerformanceResourceKind.Cpu, "cpu", "CPU", Info.Cpu.Model ?? _text.Get("task_manager.processor"), Color.Parse("#0078D4"), _text.Ref("task_manager.metric.collecting")));
         PerformanceItems.Add(new PerformanceResourceItem(PerformanceResourceKind.Memory, "memory", _text.Get("task_manager.memory"), FormatBytes(Info.Memory.TotalBytes), Color.Parse("#8A2BE2"), _text.Ref("task_manager.metric.collecting")));
@@ -399,8 +413,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
     private void ReplaceHistory(IReadOnlyList<PerformanceRealtimeSnapshotDto> history)
     {
-        foreach (var item in PerformanceItems) item.ClearHistory();
-        _lastSequence = 0;
+        ResetTrend();
         foreach (var snapshot in history.OrderBy(x => x.Sequence)) ApplySnapshot(snapshot, false);
     }
 
@@ -412,12 +425,16 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                 return;
             case true:
             {
-                foreach (var item in PerformanceItems) item.ClearHistory(); _lastSequence = 0;
+                ResetTrend();
                 break;
             }
         }
 
         _lastSequence = Math.Max(_lastSequence, snapshot.Sequence);
+        _sampleTimes.Enqueue(snapshot.Timestamp);
+        if (_sampleTimes.Count > HistoryCapacity) _sampleTimes.Dequeue();
+        AxisStart = _sampleTimes.Count > 1 ? _sampleTimes.Peek().LocalDateTime.ToString("HH:mm:ss") : string.Empty;
+        AxisEnd = snapshot.Timestamp.LocalDateTime.ToString("HH:mm:ss");
         Snapshot = snapshot;
         foreach (var item in PerformanceItems) UpdateItem(item, snapshot);
         StatusText = UpdatedStatus(snapshot.Timestamp, snapshot);
@@ -663,6 +680,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         Snapshot = null;
         SelectedPerformanceItem = null;
         PerformanceItems.Clear();
+        ResetTrend();
         _allProcesses.Clear();
         FilteredProcesses.Clear();
         SelectedProcess = null;
@@ -787,7 +805,7 @@ public sealed partial class PerformanceResourceItem : ObservableObject
         Metric = metric; SideDetail = sideDetail; ChartMaximum = Math.Max(maximum, 1);
         Detail1Label = l1; Detail1Value = v1; Detail2Label = l2; Detail2Value = v2; Detail3Label = l3; Detail3Value = v3; Detail4Label = l4; Detail4Value = v4;
         History.Add(value is >= 0 and <= double.MaxValue ? value : null);
-        while (History.Count > 60) History.RemoveAt(0);
+        while (History.Count > TaskManagerViewModel.HistoryCapacity) History.RemoveAt(0);
     }
 
     public void SetAdditionalDetails(params (string Label, string Value)[] details)

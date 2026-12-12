@@ -102,8 +102,8 @@
                             <charts:PerformanceLineChart Values="{Binding SelectedPerformanceItem.History}" Maximum="{Binding SelectedPerformanceItem.ChartMaximum}" LineColor="{Binding SelectedPerformanceItem.AccentColor}" />
                         </Border>
                         <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="0,4,0,10">
-                            <TextBlock Text="{loc:Loc task_manager.performance.axis_start}" Classes="metric-label" />
-                            <TextBlock Grid.Column="1" Text="{loc:Loc task_manager.performance.axis_now}" Classes="metric-label" />
+                            <TextBlock Text="{Binding AxisStart}" Classes="metric-label" />
+                            <TextBlock Grid.Column="1" Text="{Binding AxisEnd}" Classes="metric-label" />
                         </Grid>
                         <Grid Grid.Row="4" IsVisible="{Binding SelectedPerformanceItem.IsCpu}" ColumnDefinitions="280,*" ColumnSpacing="18">
                             <Grid ColumnDefinitions="82,82,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="8">

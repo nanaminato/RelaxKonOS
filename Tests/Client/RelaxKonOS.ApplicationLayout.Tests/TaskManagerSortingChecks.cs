@@ -143,12 +143,13 @@ internal static class TaskManagerSortingChecks
         foreach (var kind in Enum.GetValues<PerformanceResourceKind>())
             vm.PerformanceItems.Add(new PerformanceResourceItem(kind, "test", "Test", "", Avalonia.Media.Colors.Blue, ""));
         var apply = typeof(TaskManagerViewModel).GetMethod("ApplySnapshot", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        void Sample(long sequence, double cpu, long total, bool stale = false)
+        var origin = DateTimeOffset.UnixEpoch;
+        void Sample(long sequence, double cpu, long total, bool stale = false, bool reset = false)
         {
-            var snapshot = new PerformanceRealtimeSnapshotDto(sequence, DateTimeOffset.UtcNow,
+            var snapshot = new PerformanceRealtimeSnapshotDto(sequence, origin.AddSeconds(sequence * 2),
                 new(cpu, null, null, null, null, [], null), new(total, 0, 0, null, null, null, null),
                 [], [], [], 10, new(stale, null, null));
-            apply.Invoke(vm, [snapshot, false]);
+            apply.Invoke(vm, [snapshot, reset]);
         }
         Sample(1, 50, 100);
         Sample(2, 80, 100);
@@ -164,7 +165,7 @@ internal static class TaskManagerSortingChecks
         Check(history.SequenceEqual(new double?[] { 50, 80, null, null, 0, 100 }),
             "Real zero and full utilization survive recovery.");
         var chart = new RelaxKonOS.App.TaskManager.Controls.PerformanceLineChart { Values = history };
-        host.Content = chart;
+        host.Content = new Border { Padding = new Thickness(32, 40, 32, 40), Child = chart };
         Pump();
         using var frame = host.CaptureRenderedFrame()!;
         chart.Values = [];
@@ -175,7 +176,7 @@ internal static class TaskManagerSortingChecks
         {
             bool HasInk(double fraction)
             {
-                var x = (int)(actual.Size.Width * fraction) * 4;
+                var x = (32 + (int)((actual.Size.Width - 64) * fraction)) * 4;
                 for (var y = 2; y < actual.Size.Height - 2; y++)
                     if (System.Runtime.InteropServices.Marshal.ReadInt32(actual.Address, actual.RowBytes * y + x)
                         != System.Runtime.InteropServices.Marshal.ReadInt32(grid.Address, grid.RowBytes * y + x))
@@ -184,6 +185,28 @@ internal static class TaskManagerSortingChecks
             }
             Check(HasInk(0.1) && !HasInk(0.5) && HasInk(0.9),
                 "Both line and fill break across missing samples and resume on recovery.");
+        }
+        string Time(long sequence) => origin.AddSeconds(sequence * 2).LocalDateTime.ToString("HH:mm:ss");
+        Check(vm.AxisStart == Time(1) && vm.AxisEnd == Time(6), "Axes use timestamps, not a fixed duration.");
+        for (var i = 7; i <= 64; i++) Sample(i, 50, 100);
+        Sample(30, 0, 100);
+        Check(history.Count == 60 && vm.AxisStart == Time(5) && vm.AxisEnd == Time(64),
+            "Both axes follow the retained samples and ignore out-of-order readings.");
+        Sample(1, 50, 100, reset: true);
+        Check(history.Count == 1 && vm.AxisStart.Length == 0 && vm.AxisEnd == Time(1),
+            "A new series starts with one timestamp.");
+        foreach (var percent in new[] { 0, 50, 100 })
+        {
+            chart.Values = new double?[] { percent };
+            Pump();
+            using var single = host.CaptureRenderedFrame()!;
+            using var actual = single.Lock();
+            using var grid = blank.Lock();
+            var x = actual.Size.Width - 35;
+            var y = percent switch { 0 => actual.Size.Height - 43, 100 => 42, _ => actual.Size.Height / 2 };
+            Check(System.Runtime.InteropServices.Marshal.ReadInt32(actual.Address, actual.RowBytes * y + x * 4)
+                != System.Runtime.InteropServices.Marshal.ReadInt32(grid.Address, grid.RowBytes * y + x * 4),
+                $"The first {percent}% reading is visible inside the latest edge of a padded card.");
         }
         Console.WriteLine("PASS: Task Manager leaves gaps in the rendered trend and preserves valid zero readings.");
         host.Content = null;

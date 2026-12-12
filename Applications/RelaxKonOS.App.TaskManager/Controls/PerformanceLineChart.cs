@@ -21,6 +21,7 @@ public sealed class PerformanceLineChart : Control
 
     static PerformanceLineChart()
     {
+        AffectsRender<PerformanceLineChart>(LineColorProperty, MaximumProperty);
         ValuesProperty.Changed.AddClassHandler<PerformanceLineChart>((chart, change) =>
             chart.OnValuesChanged(change.OldValue as IEnumerable<double?>, change.NewValue as IEnumerable<double?>));
     }
@@ -46,7 +47,7 @@ public sealed class PerformanceLineChart : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        var rect = Bounds.Deflate(0.5);
+        var rect = new Rect(Bounds.Size).Deflate(0.5);
         if (rect.Width <= 1 || rect.Height <= 1) return;
 
         var lineBrush = new SolidColorBrush(LineColor);
@@ -67,7 +68,7 @@ public sealed class PerformanceLineChart : Control
         }
 
         var values = Values?.ToArray() ?? [];
-        if (values.Length < 2) return;
+        if (values.Length == 0) return;
 
         var maximum = Math.Max(Maximum, 1);
         var fill = new SolidColorBrush(Color.FromArgb(28, LineColor.R, LineColor.G, LineColor.B));
@@ -80,7 +81,11 @@ public sealed class PerformanceLineChart : Control
             var first = ToPoint(start, values, rect, maximum);
             if (end == start)
             {
-                context.DrawEllipse(lineBrush, null, first, 1.5, 1.5);
+                var radius = Math.Min(2, Math.Min(rect.Width, rect.Height) / 2);
+                var center = new Point(
+                    Math.Clamp(first.X, rect.Left + radius, rect.Right - radius),
+                    Math.Clamp(first.Y, rect.Top + radius, rect.Bottom - radius));
+                context.DrawEllipse(lineBrush, null, center, radius, radius);
                 continue;
             }
 
@@ -112,7 +117,7 @@ public sealed class PerformanceLineChart : Control
 
     private static Point ToPoint(int index, IReadOnlyList<double?> values, Rect rect, double maximum)
     {
-        var x = rect.Left + rect.Width * index / Math.Max(values.Count - 1, 1);
+        var x = values.Count == 1 ? rect.Right : rect.Left + rect.Width * index / (values.Count - 1);
         var ratio = Math.Clamp(values[index]!.Value / maximum, 0, 1);
         return new Point(x, rect.Bottom - rect.Height * ratio);
     }

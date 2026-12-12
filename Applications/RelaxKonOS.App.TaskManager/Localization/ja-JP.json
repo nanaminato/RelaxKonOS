@@ -16,8 +16,6 @@
         "task_manager.gpu_memory": "GPU メモリ ",
         "task_manager.per_core_usage": "コアごとの使用率",
         "task_manager.performance.history_window": "直近 60 秒",
-        "task_manager.performance.axis_start": "60 秒前",
-        "task_manager.performance.axis_now": "現在",
         "task_manager.memory": "メモリ",
         "task_manager.disk": "ディスク",
         "task_manager.network": "ネットワーク",
