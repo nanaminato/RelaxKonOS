@@ -74,6 +74,12 @@ internal static class DesktopClipboardChecks
         Check(published?.Count == 2 && clipboard.Operation == RemoteFileClipboardOperation.Cut, "Cut preserves the complete multi-file move selection.");
         shell.ClearDesktopSelectionCommand.Execute(null);
         Check(!icon.IsDesktopSelected && !second.IsDesktopSelected, "Clear selection clears all desktop files.");
+        var hostSource = new LocalUploadSource("host-selection.bin");
+        shell.ReadHostFileClipboardAsync = () => Task.FromResult(new HostFileClipboardSnapshot(false, [hostSource]));
+        string? target = null;
+        IReadOnlyList<LocalUploadSource>? pasted = null;
+        shell.PasteHostFilesAsync = (directory, sources) => { target = directory; pasted = sources; return Task.CompletedTask; };
+        var folder = new DesktopFileEntryViewModel(entry with { Path = "/desktop/folder", Name = "folder", Type = FileSystemEntryType.Directory });
         foreach (var presentation in new LauncherDesktopShellBase[] { new WindowsLikeDesktopShell(), new MacosLikeDesktopShell(), new UbuntuLikeDesktopShell() })
         {
             var state = new ShellStateStore();
@@ -137,21 +143,34 @@ internal static class DesktopClipboardChecks
             Shortcut(Key.C, PhysicalKey.C);
             Shortcut(Key.X, PhysicalKey.X);
             Check(published is null, "An empty selection cannot publish the focused file.");
+            shell.DesktopItems.Add(folder);
+            host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            var folderButton = presentation.View.GetVisualDescendants().OfType<Button>()
+                .Single(b => ReferenceEquals(b.DataContext, folder));
+            shell.SetDesktopSelection([folder]);
+            buttons[0].Focus();
+            target = null;
+            Shortcut(Key.V, PhysicalKey.V);
+            Check(target == folder.Entry.Path, "Paste targets the sole selected folder even when a file has focus.");
+            folderButton.Focus();
+            foreach (var selection in new object[][] { [icon, folder], [icon], [] })
+            {
+                shell.SetDesktopSelection(selection);
+                target = null;
+                Shortcut(Key.V, PhysicalKey.V);
+                Check(target == "/desktop", "A focused folder cannot redirect paste without an exclusive selection.");
+            }
+            shell.DesktopItems.Remove(folder);
             host.Close();
             await presentation.DisposeAsync();
             shell.ClearDesktopSelectionCommand.Execute(null);
         }
         await Windows11DesktopChecks.RunAsync();
         InstallerIconChecks.Run();
-        var hostSource = new LocalUploadSource("host-selection.bin");
-        shell.ReadHostFileClipboardAsync = () => Task.FromResult(new HostFileClipboardSnapshot(false, [hostSource]));
-        string? target = null;
-        IReadOnlyList<LocalUploadSource>? pasted = null;
-        shell.PasteHostFilesAsync = (directory, sources) => { target = directory; pasted = sources; return Task.CompletedTask; };
         await shell.PasteDesktopCommand.ExecuteAsync(null);
         Check(target == "/desktop" && pasted?.Single() == hostSource && remoteCalls == 0,
             "A Windows file selection pastes to the desktop through the shared transfer pipeline.");
-        var folder = new DesktopFileEntryViewModel(entry with { Path = "/desktop/folder", Name = "folder", Type = FileSystemEntryType.Directory });
         await shell.PasteDesktopCommand.ExecuteAsync(folder);
         Check(target == "/desktop/folder", "Desktop folder paste captures the selected folder as its destination.");
         shell.ReadHostFileClipboardAsync = () => Task.FromResult(new HostFileClipboardSnapshot(false, []));
@@ -161,9 +180,7 @@ internal static class DesktopClipboardChecks
         shell.ReadHostFileClipboardAsync = () => Task.FromResult(new HostFileClipboardSnapshot(true, []));
         await shell.PasteDesktopCommand.ExecuteAsync(null);
         Check(remoteCalls == 1, "The active remote file clipboard still routes desktop paste to server-side copy.");
-        var button = (Button)typeof(LauncherDesktopShellBase).GetMethod("Icon", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [shell, icon])!;
-        Check(button.KeyBindings.Any(binding => binding.Gesture?.Key == Key.V && ReferenceEquals(binding.Command, shell.PasteDesktopCommand)),
-            "Desktop file icons expose the paste shortcut for the focused destination.");
+
     }
 }
 public class DesktopClipboardProxy : DispatchProxy

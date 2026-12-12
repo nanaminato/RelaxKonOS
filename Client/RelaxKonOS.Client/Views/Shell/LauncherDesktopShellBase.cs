@@ -365,11 +365,6 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         };
         if (vm.IsWorkspaceDesktop)
         {
-            _backdrop.KeyBindings.Add(new KeyBinding
-            {
-                Command = vm.PasteDesktopCommand,
-                Gesture = KeyGesture.Parse("Ctrl+V"),
-            });
             workspace.KeyBindings.Add(new KeyBinding
             {
                 Command = vm.OpenDesktopDisplaySettingsCommand,
@@ -519,6 +514,13 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             }
             else switch (e.Key)
             {
+                case Key.V when vm.IsWorkspaceDesktop && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta:
+                {
+                    var selection = vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).Take(2).ToArray();
+                    vm.PasteDesktopCommand.Execute(selection is [DesktopFileEntryViewModel { IsDirectory: true } folder] ? folder : null);
+                    e.Handled = true;
+                    break;
+                }
                 case Key.Delete:
                     vm.DeleteDesktopItemsCommand.Execute(null);
                     e.Handled = true;
@@ -777,10 +779,6 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             }
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         button.DoubleTapped += (_, _) => ActivateDesktopItem(vm, item);
-        if (item is DesktopFileEntryViewModel entry)
-        {
-            button.KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Ctrl+V"), Command = vm.PasteDesktopCommand, CommandParameter = entry });
-        }
         button.AddHandler(InputElement.KeyDownEvent, (_, args) =>
         {
             if (button.FindAncestorOfType<DesktopIconPanel>() is not { } panel) return;

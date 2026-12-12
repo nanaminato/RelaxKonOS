@@ -29,11 +29,14 @@ internal static class Windows11DesktopChecks
         var activatedStyles = new List<string>();
         var openedDesktopIds = new List<string>();
         var pasteCalls = 0;
+        var folderPastes = new List<string>();
         ((DesktopClipboardProxy)(object)actions).Handler = (method, args) =>
         {
             if (method.Name == nameof(IShellActions.ActivateDesktopStyleAsync)) activatedStyles.Add((string)args![0]!);
             if (method.Name == nameof(IShellActions.OpenDesktopEntryAsync)) openedDesktopIds.Add((string)args![0]!);
             if (method.Name == nameof(IShellActions.PasteDesktopAsync)) pasteCalls++;
+            if (method.Name == nameof(IShellActions.ExecuteDesktopEntryActionAsync) && args![1] is DesktopEntryAction.Paste)
+                folderPastes.Add((string)args[0]!);
             if (method.Name == nameof(IShellActions.ShowWindowOverview))
             {
                 overviewCalls++;
@@ -655,6 +658,23 @@ internal static class Windows11DesktopChecks
             Check(pasteCalls == before + (workspace ? 1 : 0), "Desktop paste shortcut follows workspace availability.");
         }
         VerifyDesktopCommands(true);
+        var previousEntries = state.Desktop!.DesktopEntries;
+        var pasteFolder = new ShellDesktopEntry("destination", "Folder", ShellDesktopEntryKind.Folder, "F");
+        state.PublishDesktop(state.Desktop! with { DesktopEntries = [entries[1], pasteFolder] });
+        vm.SetDesktopSelection([pasteFolder.Id]);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var pasteIcons = Icons();
+        pasteIcons[0].Focus();
+        var beforePaste = pasteCalls;
+        Move(Key.V, PhysicalKey.V, RawInputModifiers.Control);
+        Check(folderPastes.SequenceEqual([pasteFolder.Id]) && pasteCalls == beforePaste,
+            "Keyboard paste uses the selected folder even when another icon has focus.");
+        pasteIcons[1].Focus();
+        vm.SetDesktopSelection([entries[1].Id, pasteFolder.Id]);
+        Move(Key.V, PhysicalKey.V, RawInputModifiers.Control);
+        Check(folderPastes.Count == 1 && pasteCalls == beforePaste + 1,
+            "A multi-selection pastes to the desktop once.");
+        state.PublishDesktop(state.Desktop! with { DesktopEntries = previousEntries });
         state.PublishDesktop(state.Desktop! with { IsWorkspaceDesktop = false });
         VerifyDesktopCommands(false);
         vm.ToggleStartCommand.Execute(null);

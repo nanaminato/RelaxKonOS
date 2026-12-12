@@ -2,7 +2,7 @@
 
 Start shares the taskbar pin list. Right-click an application in Start to pin or unpin it. Only applications in the current catalog appear above quick actions.
 
-Hold Ctrl and use the arrow keys, Home or End to move focus without changing the selection. Press Ctrl+Space to add or remove the focused icon.
+Hold Ctrl and use the arrow keys, Home or End to move focus without changing the selection. Press Ctrl+Space to add or remove the focused icon. On a workspace desktop, Ctrl+V pastes into the selected folder if it is the only selected item. Otherwise it pastes onto the desktop.
 
 Click a desktop icon, then Shift-click another icon to select the range between them. Hold Shift and use the arrow keys, Home or End to adjust the same range. Reverse direction to shrink it.
 

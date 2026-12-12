@@ -167,9 +167,12 @@ public partial class Windows11ShellView : UserControl
                 if (entry is not null) vm.DeleteDesktopEntryCommand.Execute(entry);
                 e.Handled = true;
             }
-            else if (vm.IsWorkspaceDesktop && e.Key == Key.V && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
+            else if (vm.IsWorkspaceDesktop && e.Key == Key.V && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
-                vm.PasteDesktopCommand.Execute(null);
+                var selection = vm.DesktopEntries.Where(item => item.IsSelected).Take(2).ToArray();
+                if (selection is [{ Kind: ShellDesktopEntryKind.Folder } folder])
+                    vm.PasteDesktopEntryCommand.Execute(folder);
+                else vm.PasteDesktopCommand.Execute(null);
                 e.Handled = true;
             }
             else if (e.Key == Key.Escape)
