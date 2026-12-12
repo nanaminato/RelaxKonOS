@@ -15,6 +15,9 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -505,6 +508,7 @@ internal fun SshFilesFeedback(state: SshFilesUiState) {
     "cleanup-failed" -> R.string.ssh_files_cleanup_failed
     "text-too-large" -> R.string.ssh_files_text_too_large
     "image-unreadable" -> R.string.ssh_files_image_unreadable
+    "invalid-path" -> R.string.ssh_files_invalid_path
     "invalid-name" -> R.string.ssh_files_invalid_name
     "transfer-limit" -> R.string.ssh_files_transfer_limit
     "source-changed" -> R.string.ssh_files_source_changed
@@ -600,17 +604,29 @@ internal fun SshDirectoryEditor(
     onDismiss: () -> Unit,
 ) {
     var address by remember(path) { mutableStateOf(path) }
+    val target = remember(address) { SshFileTransferRules.directoryPath(address) }
+    fun go() {
+        if (busy || target == null) return
+        onNavigate(target)
+        onDismiss()
+    }
     BackHandler(onBack = onDismiss)
     OutlinedTextField(
         value = address,
-        onValueChange = { if (it.length <= 4096) address = it },
+        onValueChange = { address = it },
+        isError = target == null,
+        supportingText = if (target == null) {
+            { Text(stringResource(R.string.ssh_files_invalid_path)) }
+        } else null,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { go() }),
         enabled = !busy,
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
         label = { Text(stringResource(R.string.ssh_files_address)) },
     )
     FlowRow {
-        TextButton({ onNavigate(address); onDismiss() }, enabled = !busy) { Text(stringResource(R.string.ssh_files_go)) }
+        TextButton(onClick = { go() }, enabled = !busy && target != null) { Text(stringResource(R.string.ssh_files_go)) }
         TextButton(onForward, enabled = !busy && canForward) { Text(stringResource(R.string.ssh_files_forward)) }
         TextButton(onDismiss) { Text(stringResource(R.string.common_cancel)) }
     }

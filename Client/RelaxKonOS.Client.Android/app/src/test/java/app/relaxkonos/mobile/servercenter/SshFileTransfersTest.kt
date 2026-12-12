@@ -9,6 +9,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SshFileTransfersTest {
+    @Test fun directoryAddressPreservesNamesAndRejectsInvalidSegments() {
+        listOf("", "relative", "/a/..", "/./b", "/a\n", "/" + "x".repeat(4096)).forEach {
+            assertNull(SshFileTransferRules.directoryPath(it))
+        }
+        listOf("/", "/.config", "/folder ", "/" + "x".repeat(4095)).forEach {
+            assertEquals(it, SshFileTransferRules.directoryPath(it))
+        }
+        assertEquals("/folder", SshFileTransferRules.directoryPath("/folder/"))
+    }
+
     @Test fun `cancelling a batch before its next write preserves completed files without writing remaining files`() = runTest {
         val sftp = MemorySftp()
         val first = sftp.file("/source/a.txt", "abc")

@@ -11,6 +11,12 @@ object SshFileTransferRules {
     const val MAX_ENTRIES = 1000
     const val MAX_DEPTH = 32
     const val MAX_BYTES = 2_147_483_648L
+    fun directoryPath(value: String): String? {
+        if (!value.startsWith('/') || value.length > 4096 || value.any(Char::isISOControl) ||
+            value.split('/').any { it == "." || it == ".." }) return null
+        return value.trimEnd('/').ifEmpty { "/" }
+    }
+
     fun safeName(value: String): Boolean = value.isNotBlank() && value !in setOf(".", "..") &&
         value.length <= 255 && value.none { it == '/' || it == '\\' || it.isISOControl() }
     fun child(parent: String, name: String): String { require(safeName(name)); return parent.trimEnd('/') + "/" + name }

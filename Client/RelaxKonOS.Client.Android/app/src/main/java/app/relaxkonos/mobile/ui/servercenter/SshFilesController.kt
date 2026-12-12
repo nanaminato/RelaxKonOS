@@ -108,9 +108,7 @@ class SshFilesController(
     fun navigate(path: String, historyIndex: Int? = null) {
         if (!currentWorkspace() || state.value.busy || state.value.newDirectory != null || state.value.renameTarget != null) return
         if ((state.value.preview as? SshPreview.Text)?.changed == true) return
-        val normalized = path.trim().trimEnd('/').ifEmpty { "/" }
-        if (!normalized.startsWith('/') || normalized.length > 4096 || normalized.any(Char::isISOControl) ||
-            normalized.split('/').any { it in setOf(".", "..") }) { problem("invalid-name"); return }
+        val normalized = SshFileTransferRules.directoryPath(path) ?: run { problem("invalid-path"); return }
         mutable.update { old ->
             val history = if (historyIndex == null) (old.history.take(old.historyIndex + 1) + normalized).takeLast(64) else old.history
             old.copy(uploadIntent = null, downloadIntent = null, downloadLaunchPending = false, path = normalized, entries = emptyList(), connected = false, detailEntry = null, selected = null, preview = SshPreview.None,
@@ -465,6 +463,6 @@ class SshFilesController(
     private fun boundedOutput(destination: OutputStream, limit: Long) = SshBoundedOutputStream(destination, limit)
     private companion object {
         const val TEXT_LIMIT = 1_048_576L; const val IMAGE_LIMIT = 16_777_216L
-        val SAFE_PROBLEMS = setOf("text-unreadable", "text-too-large", "image-unreadable", "invalid-name", "transfer-limit", "source-changed", "symlink-transfer", "paste-self", "destination-exists")
+        val SAFE_PROBLEMS = setOf("text-unreadable", "text-too-large", "image-unreadable", "invalid-path", "invalid-name", "transfer-limit", "source-changed", "symlink-transfer", "paste-self", "destination-exists")
     }
 }

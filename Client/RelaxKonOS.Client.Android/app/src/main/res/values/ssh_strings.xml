@@ -10,6 +10,7 @@
     <string name="ssh_deploy_host_windows">Windows</string>
     <string name="ssh_deploy_verify_again">Verify this SSH host again to check its operations.</string>
     <string name="ssh_files_actions">File actions</string>
+    <string name="ssh_files_invalid_path">Start with / and use up to 4096 characters. Omit . and .. segments and control characters.</string>
     <string name="ssh_files_address">Remote absolute path</string>
     <string name="ssh_files_adopt_facts">Adopt current facts</string>
     <string name="ssh_files_adopt_note">This clears the local write block only. It does not prove the previous transfer succeeded or repair partial files. Verify nested directory contents separately.</string>

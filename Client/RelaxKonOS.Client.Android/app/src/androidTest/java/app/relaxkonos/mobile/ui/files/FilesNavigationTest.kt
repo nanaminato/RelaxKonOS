@@ -64,6 +64,31 @@ import org.junit.Test
 class FilesNavigationTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun invalidDirectoryStaysEditableAndImeGoSubmitsOnlyCorrectedAddress() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val visits = mutableListOf<String>()
+        var dismissed = 0
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Dark, false) {
+                Column(Modifier.width(320.dp)) {
+                    SshDirectoryEditor("/", busy = false, canForward = false,
+                        onNavigate = { visits.add(it) }, onForward = {}, onDismiss = { dismissed++ })
+                }
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        val error = rule.onNodeWithText(context.getString(R.string.ssh_files_invalid_path))
+        field.performTextReplacement("archive")
+        error.assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.ssh_files_go)).assertIsNotEnabled()
+        field.performImeAction()
+        rule.runOnIdle { assertEquals(0, dismissed); assertEquals(0, visits.size) }
+        rule.onNode(hasSetTextAction() and hasText("archive")).performTextReplacement("/archive/")
+        error.assertDoesNotExist()
+        field.performImeAction()
+        rule.runOnIdle { assertEquals(1, dismissed); assertEquals(listOf("/archive"), visits) }
+    }
+
     @Test fun longDirectoryKeepsItsTailAndDismissedAddressIsDiscarded() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val path = "/projects/archive/reports/2026/december"

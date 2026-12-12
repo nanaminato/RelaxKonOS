@@ -10,6 +10,7 @@
     <string name="ssh_deploy_host_windows">Windows</string>
     <string name="ssh_deploy_verify_again">操作を確認するには、この SSH ホストを再検証してください。</string>
     <string name="ssh_files_actions">ファイル操作</string>
+    <string name="ssh_files_invalid_path">/ で始まる 4096 文字以内のパスを入力してください。制御文字や . と .. のパス要素は使えません。</string>
     <string name="ssh_files_address">リモートの絶対パス</string>
     <string name="ssh_files_adopt_facts">現在の状態を採用</string>
     <string name="ssh_files_adopt_note">ローカルの書き込み制限だけを解除します。前回の成功を証明せず、不完全なファイルも修復しません。フォルダー内の内容は別途確認してください。</string>

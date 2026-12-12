@@ -10,6 +10,7 @@
     <string name="ssh_deploy_host_windows">Windows</string>
     <string name="ssh_deploy_verify_again">请重新验证该 SSH 服务器后再核对安装操作。</string>
     <string name="ssh_files_actions">文件操作</string>
+    <string name="ssh_files_invalid_path">以 / 开头，最多 4096 个字符。不能包含控制字符或单独的 . 和 .. 路径段。</string>
     <string name="ssh_files_address">远端绝对路径</string>
     <string name="ssh_files_adopt_facts">采用当前事实</string>
     <string name="ssh_files_adopt_note">仅清除本机写入门禁，不证明前次传输成功，也不会修复部分文件；请另行核对目录中的内容。</string>
