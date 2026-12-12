@@ -130,10 +130,15 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(HasImage))]
     private void ResetZoom() => SetManualZoom(100);
 
+    internal event Action? ManualZoomChanged;
+
     private void SetManualZoom(double percent)
     {
         _fitToViewport = false;
-        ZoomPercent = Math.Clamp(percent, Math.Min(1, ZoomPercent), 400);
+        var next = Math.Clamp(percent, Math.Min(1, ZoomPercent), 400);
+        if (next == ZoomPercent) return;
+        ZoomPercent = next;
+        ManualZoomChanged?.Invoke();
     }
 
     [RelayCommand(CanExecute = nameof(HasImage))]

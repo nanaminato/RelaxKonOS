@@ -28,6 +28,11 @@ public partial class ImageViewerView : UserControl
         {
             if (e.PropertyName == nameof(ImageViewerViewModel.ViewerTitle)) window.Title = viewModel.ViewerTitle;
         };
+        viewModel.ManualZoomChanged += () =>
+        {
+            if (!_wheelZoom)
+                RestoreZoomAnchor(new Point(ImageViewport.Bounds.Width / 2, ImageViewport.Bounds.Height / 2));
+        };
         window.KeyDown += (_, e) =>
         {
             if (!e.Handled && e.Modifiers == RemoteKeyModifiers.None && viewModel.HasImage)
@@ -84,6 +89,7 @@ public partial class ImageViewerView : UserControl
     }
 
     private double _wheelRemainder;
+    private bool _wheelZoom;
 
     private void ZoomAtPointer(object? sender, PointerWheelEventArgs e)
     {
@@ -101,14 +107,26 @@ public partial class ImageViewerView : UserControl
         var steps = Math.Abs(Math.Truncate(_wheelRemainder));
         _wheelRemainder %= 1;
         var command = e.Delta.Y > 0 ? model.ZoomInCommand : model.ZoomOutCommand;
-        var size = PreviewImage.Bounds.Size;
-        if (!command.CanExecute(null) || size.Width <= 0 || size.Height <= 0) return;
+        if (!command.CanExecute(null)) return;
+        var anchor = e.GetPosition(ImageViewport);
+        // Accumulate high-resolution wheel steps before laying out the final size once.
+        _wheelZoom = true;
+        try
+        {
+            for (var step = 0; step < steps && command.CanExecute(null); step++) command.Execute(null);
+        }
+        finally { _wheelZoom = false; }
+        RestoreZoomAnchor(anchor);
+    }
 
-        var pointer = e.GetPosition(PreviewImage);
+    private void RestoreZoomAnchor(Point anchor)
+    {
+        // Bounds still describe the old arrangement until the pending measure runs.
+        var size = PreviewImage.Bounds.Size;
+        if (size.Width <= 0 || size.Height <= 0 || ImageViewport.TranslatePoint(anchor, PreviewImage) is not { } pointer) return;
         var x = Math.Clamp(pointer.X / size.Width, 0, 1);
         var y = Math.Clamp(pointer.Y / size.Height, 0, 1);
         var before = PreviewImage.TranslatePoint(new Point(x * size.Width, y * size.Height), ImageViewport);
-        for (var step = 0; step < steps && command.CanExecute(null); step++) command.Execute(null);
         ImageViewport.UpdateLayout();
         // Centering and scrollbars may both change when the image crosses the viewport size.
         var after = PreviewImage.TranslatePoint(new Point(x * PreviewImage.Bounds.Width, y * PreviewImage.Bounds.Height), ImageViewport);

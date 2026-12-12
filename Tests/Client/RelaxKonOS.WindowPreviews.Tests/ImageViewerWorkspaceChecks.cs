@@ -90,6 +90,29 @@ internal static class ImageViewerWorkspaceChecks
             Check(viewport.Offset == default, "Reverse arrows return to the origin.");
             viewport.Offset = new Vector(70, 60);
             host.UpdateLayout();
+            Point CenterFraction()
+            {
+                var point = viewport.TranslatePoint(new Point(viewport.Bounds.Width / 2, viewport.Bounds.Height / 2), image)!.Value;
+                return new Point(point.X / image.Bounds.Width, point.Y / image.Bounds.Height);
+            }
+            var detail = CenterFraction();
+            void CheckDetail(string source)
+            {
+                host.UpdateLayout();
+                var current = CenterFraction();
+                Check(Math.Abs(current.X - detail.X) < 0.005 && Math.Abs(current.Y - detail.Y) < 0.005,
+                    $"{source} moved the detail away from the center: {detail} -> {current}");
+            }
+            KeyPress(officialWindow, Key.OemMinus, KeyModifiers.Control);
+            CheckDetail("Keyboard zoom out");
+            var zoomButton = ((StackPanel)officialWindow.View.HeaderTrailing!).GetVisualDescendants()
+                .OfType<Button>().Single(button => button.Command == model.ZoomInCommand);
+            var zoomPoint = zoomButton.TranslatePoint(new Point(zoomButton.Bounds.Width / 2, zoomButton.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(zoomPoint, MouseButton.Left);
+            host.MouseUp(zoomPoint, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Check(model.ZoomPercent == 400, "The zoom button did not restore the previous scale.");
+            CheckDetail("Toolbar zoom in");
             var cursor = viewport.TranslatePoint(new Point(110, 76), host)!.Value;
             Point ImageFraction()
             {
