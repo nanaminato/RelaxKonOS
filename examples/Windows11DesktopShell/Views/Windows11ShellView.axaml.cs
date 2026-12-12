@@ -10,15 +10,25 @@ namespace RelaxKonOS.Example.Windows11DesktopShell.Views;
 
 public partial class Windows11ShellView : UserControl
 {
+    private Button? _panelOpener;
+
     public Windows11ShellView()
     {
         InitializeComponent();
+        LauncherSearch.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || DataContext is not Windows11ShellViewModel { IsSearching: true } vm) return;
+            if (vm.FilteredApplications.FirstOrDefault() is not { } entry || !vm.OpenApplicationCommand.CanExecute(entry)) return;
+            vm.OpenApplicationCommand.Execute(entry);
+            e.Handled = true;
+        };
         SizeChanged += (_, _) => TaskbarApplicationScroller.MaxWidth = Math.Max(80, Bounds.Width - 440);
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.Escape && DataContext is Windows11ShellViewModel vm && (vm.IsStartOpen || vm.IsQuickSettingsOpen))
             {
                 vm.CloseFlyoutsCommand.Execute(null);
+                _panelOpener?.Focus();
                 e.Handled = true;
             }
         }, RoutingStrategies.Tunnel);
@@ -95,6 +105,22 @@ public partial class Windows11ShellView : UserControl
                 e.Handled = true;
             }
         };
+    }
+
+    private void OpenPanel_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button opener || DataContext is not Windows11ShellViewModel vm) return;
+        _panelOpener = opener;
+        if (opener == QuickSettingsButton)
+        {
+            vm.ToggleQuickSettingsCommand.Execute(null);
+            if (vm.IsQuickSettingsOpen) QuickDisplaySettings.Focus();
+        }
+        else
+        {
+            if (opener == StartButton || !vm.IsStartOpen) vm.ToggleStartCommand.Execute(null);
+            if (vm.IsStartOpen) LauncherSearch.Focus();
+        }
     }
 
     private void AllApplication_OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)

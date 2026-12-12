@@ -40,6 +40,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         OpenDisplaySettingsCommand = new DelegateCommand(() => RunAfterClosingFlyoutsAsync(() => _context.Overlays.ShowDesktopDisplaySettingsAsync()));
         RefreshDesktopCommand = new DelegateCommand(() => RunAfterClosingFlyoutsAsync(() => _context.Actions.RefreshDesktopAsync()));
         ShowDesktopCommand = new DelegateCommand(() => RunAfterClosingFlyouts(_context.Actions.ShowDesktop));
+        ShowWindowOverviewCommand = new DelegateCommand(() => RunAfterClosingFlyouts(() => _context.Actions.ShowWindowOverview()));
         ToggleTaskbarApplicationCommand = new DelegateCommand<ShellTaskbarEntry>(entry =>
         {
             if (entry is null) return;
@@ -101,6 +102,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public ICommand OpenDisplaySettingsCommand { get; }
     public ICommand RefreshDesktopCommand { get; }
     public ICommand ShowDesktopCommand { get; }
+    public ICommand ShowWindowOverviewCommand { get; }
     public ICommand OpenApplicationCommand { get; }
     public ICommand ToggleApplicationPinCommand { get; }
     public ICommand OpenDesktopEntryCommand { get; }
@@ -148,22 +150,20 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string DisplaySettings => T("common.display_settings", "Display settings");
     public string RefreshDesktop => T("common.refresh_desktop", "Refresh desktop");
     public string ShowDesktop => T("common.show_desktop", "Show desktop");
-    public string HiddenIcons => T("taskbar.hidden_icons", "Hidden icons");
     public string QuickSettings => T("taskbar.quick_settings", "Quick settings");
     public string SearchPlaceholder => T("start.search_placeholder", "Type here to search");
-    public string Pinned => T("start.pinned", "Pinned");
+    public string QuickActions => T("start.quick_actions", "Quick actions");
+    public string NoMatchingApps => T("start.no_matches", "No matching applications");
     public string AllApps => T("start.all_apps", "All apps  ›");
     public string BackToPinned => T("start.back_to_pinned", "‹ Back");
     public string AllApplications => T("start.all_applications", "All apps");
-    public string StartSectionTitle => IsApplicationListOpen ? AllApplications : Pinned;
+    public string StartSectionTitle => IsSearching ? Search : IsAllAppsOpen ? AllApplications : QuickActions;
     public string AllAppsButtonText => IsAllAppsOpen ? BackToPinned : AllApps;
-    public bool IsApplicationListOpen => IsAllAppsOpen || !string.IsNullOrWhiteSpace(SearchQuery);
+    public bool IsSearching => !string.IsNullOrWhiteSpace(SearchQuery);
+    public bool IsSearchEmpty => IsSearching && FilteredApplications.Count == 0;
+    public bool IsApplicationListOpen => IsAllAppsOpen || IsSearching;
     public bool IsPinnedOpen => !IsApplicationListOpen;
-    public string About => T("start.about", "About this shell");
     public string UserName => T("start.user", "RelaxKonOS");
-    public string Wifi => T("quick.wifi", "Wi-Fi");
-    public string Bluetooth => T("quick.bluetooth", "Bluetooth");
-    public string Focus => T("quick.focus", "Focus");
     public string OpenSettings => T("quick.open_settings", "Open settings");
     public string DesktopStylesTitle => T("desktop.styles", "Desktop styles");
     public string View => T("common.view", "View");
@@ -243,6 +243,8 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         foreach (var app in Applications.Where(app => app.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase)
                      || app.Id.Value.Contains(query, StringComparison.OrdinalIgnoreCase)))
             FilteredApplications.Add(app);
+        OnPropertyChanged(nameof(IsSearching));
+        OnPropertyChanged(nameof(IsSearchEmpty));
     }
     private void OnClockTick(object? sender, EventArgs args) => UpdateClock();
     private void OnLanguageChanged(object? sender, EventArgs args) { UpdateClock(); NotifyAll(); }

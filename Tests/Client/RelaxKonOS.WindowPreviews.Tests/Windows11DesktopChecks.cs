@@ -25,8 +25,14 @@ internal static class Windows11DesktopChecks
         };
         state.PublishDesktop(new ShellDesktopState([], entries, true, Wallpaper: Avalonia.Media.Brushes.Black));
         var actions = DispatchProxy.Create<IShellActions, DesktopClipboardProxy>();
+        var overviewCalls = 0;
         ((DesktopClipboardProxy)(object)actions).Handler = (method, args) =>
         {
+            if (method.Name == nameof(IShellActions.ShowWindowOverview))
+            {
+                overviewCalls++;
+                return true;
+            }
             if (method.Name == nameof(IShellActions.SetDesktopSelection))
             {
                 var selected = (IReadOnlyList<string>)args![0]!;
@@ -65,6 +71,20 @@ internal static class Windows11DesktopChecks
         var view = new Windows11ShellView { DataContext = vm };
         var host = new Window { Width = 1000, Height = 700, Content = view };
         host.Show(); host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        var taskView = view.GetVisualDescendants().OfType<Button>().Single(button => Equals(ToolTip.GetTip(button), vm.TaskView));
+        var taskViewPoint = taskView.TranslatePoint(new Point(taskView.Bounds.Width / 2, taskView.Bounds.Height / 2), host)!.Value;
+        host.MouseDown(taskViewPoint, MouseButton.Left); host.MouseUp(taskViewPoint, MouseButton.Left);
+        Check(overviewCalls == 1 && actionCalls == 0, "Task View opens the host window overview.");
+        foreach (var (openerName, focusName) in new[] { ("StartButton", "LauncherSearch"), ("SearchButton", "LauncherSearch"), ("QuickSettingsButton", "QuickDisplaySettings") })
+        {
+            var opener = view.FindControl<Button>(openerName)!;
+            opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            host.UpdateLayout();
+            Check(view.FindControl<Control>(focusName)!.IsFocused, openerName + " focuses its first action.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Check(opener.IsFocused && !vm.IsStartOpen && !vm.IsQuickSettingsOpen, "Escape restores focus to " + openerName + ".");
+        }
         var terminal = new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.terminal"), "终端", "T", null, Availability: new("Missing", "Needs components", false));
         state.PublishDesktop(state.Desktop! with { Applications = [terminal, new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.editor"), "Editor", "E", null)] });
         vm.ToggleStartCommand.Execute(null);
@@ -85,6 +105,9 @@ internal static class Windows11DesktopChecks
         search.Text = "TERMINAL";
         Check(vm.FilteredApplications.SequenceEqual(new[] { terminal }), "search matches application IDs without case sensitivity.");
         search.Text = "missing";
+        host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        Check(view.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == vm.NoMatchingApps && text.IsEffectivelyVisible),
+            "empty search displays a localized message in the launcher.");
         Check(vm.FilteredApplications.Count == 0 && !vm.IsPinnedOpen, "unmatched search does not show unrelated pinned actions.");
         state.PublishDesktop(state.Desktop! with { Applications = [terminal] });
         Check(vm.FilteredApplications.Count == 0, "catalog refresh preserves the active search filter.");
@@ -142,12 +165,21 @@ internal static class Windows11DesktopChecks
             Check(!vm.IsStartOpen, "clicking a pinned action dismisses Start.");
         }
         Check(actionCalls == 4, "each pinned action reaches its host command exactly once.");
-        vm.ToggleQuickSettingsCommand.Execute(null);
-        vm.OpenSettingsCommand.Execute(null);
-        Check(!vm.IsQuickSettingsOpen, "Settings dismisses Quick Settings.");
+        foreach (var command in new[] { vm.OpenPersonalizationCommand, vm.OpenDisplaySettingsCommand, vm.OpenSettingsCommand })
+        {
+            vm.ToggleQuickSettingsCommand.Execute(null);
+            host.UpdateLayout();
+            using var frame = host.CaptureRenderedFrame();
+            var action = view.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.IsEffectivelyVisible && ReferenceEquals(button.Command, command));
+            var point = action.TranslatePoint(new Point(action.Bounds.Width / 2, action.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(point, MouseButton.Left); host.MouseUp(point, MouseButton.Left);
+            Check(!vm.IsQuickSettingsOpen, "clicking a quick setting dismisses its panel.");
+        }
+        Check(actionCalls == 6 && overlayCalls == 1, "quick settings routes each action to its host once.");
         vm.ToggleStartCommand.Execute(null);
         vm.OpenDisplaySettingsCommand.Execute(null);
-        Check(overlayCalls == 1 && !vm.IsStartOpen, "display settings dismisses Start before opening its dialog.");
+        Check(overlayCalls == 2 && !vm.IsStartOpen, "display settings dismisses Start before opening its dialog.");
         vm.ToggleStartCommand.Execute(null);
         vm.OpenApplicationCommand.Execute(new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.launch"), "Application", "A", null));
         vm.ToggleStartCommand.Execute(null);

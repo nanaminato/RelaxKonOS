@@ -99,7 +99,7 @@
                 BorderThickness="0,1,0,0" BoxShadow="{DynamicResource WindowShadow}">
             <Grid ColumnDefinitions="*,Auto,*">
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
-                    <Button Classes="taskbar" Command="{Binding ToggleStartCommand}" ToolTip.Tip="{Binding Start}">
+                    <Button x:Name="StartButton" Classes="taskbar" Click="OpenPanel_OnClick" ToolTip.Tip="{Binding Start}" AutomationProperties.Name="{Binding Start}">
                         <UniformGrid Columns="2" Rows="2" Width="20" Height="20">
                             <Border Background="{DynamicResource AccentBrush}" Margin="1" />
                             <Border Background="{DynamicResource AccentBrush}" Margin="1" />
@@ -107,10 +107,10 @@
                             <Border Background="{DynamicResource AccentBrush}" Margin="1" />
                         </UniformGrid>
                     </Button>
-                    <Button Classes="taskbar" Command="{Binding ToggleStartCommand}" ToolTip.Tip="{Binding Search}">
+                    <Button x:Name="SearchButton" Classes="taskbar" Click="OpenPanel_OnClick" AutomationProperties.Name="{Binding Search}" ToolTip.Tip="{Binding Search}">
                         <Path Data="{StaticResource IconSearch}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.8" Fill="Transparent" Width="22" Height="22" Stretch="Uniform" />
                     </Button>
-                    <Button Classes="taskbar" Command="{Binding ShowDesktopCommand}" ToolTip.Tip="{Binding TaskView}">
+                    <Button Classes="taskbar" Command="{Binding ShowWindowOverviewCommand}" ToolTip.Tip="{Binding TaskView}" AutomationProperties.Name="{Binding TaskView}">
                         <Path Data="{StaticResource IconTaskView}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" Fill="Transparent" Width="22" Height="22" Stretch="Uniform" />
                     </Button>
                     <ScrollViewer x:Name="TaskbarApplicationScroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" MaxWidth="500">
@@ -118,12 +118,13 @@
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Classes="taskbar" ToolTip.Tip="{Binding DisplayName}" Command="{Binding $parent[UserControl].DataContext.ToggleTaskbarApplicationCommand}" CommandParameter="{Binding}"
+                                    <Button Classes="taskbar" ToolTip.Tip="{Binding DisplayName}" AutomationProperties.Name="{Binding DisplayName}" Command="{Binding $parent[UserControl].DataContext.ToggleTaskbarApplicationCommand}" CommandParameter="{Binding}"
                                             AttachedToVisualTree="TaskbarApplication_OnAttachedToVisualTree">
                                         <Grid RowDefinitions="*,3" Width="32" Height="34">
                                             <Image Source="{Binding IconImage}" IsVisible="{Binding HasIconImage}" Width="24" Height="24" />
                                             <TextBlock Text="{Binding IconGlyph}" IsVisible="{Binding !HasIconImage}" FontSize="23" HorizontalAlignment="Center" />
-                                            <Border Grid.Row="1" IsVisible="{Binding IsRunning}" Height="3" Width="18" CornerRadius="2" Background="{DynamicResource AccentBrush}" />
+                                            <Border Grid.Row="1" IsVisible="{Binding IsRunning}" Height="3" Width="5" CornerRadius="2" Background="{DynamicResource TextSecondaryBrush}" />
+                                            <Border Grid.Row="1" IsVisible="{Binding IsActive}" Height="3" Width="18" CornerRadius="2" Background="{DynamicResource AccentBrush}" />
                                         </Grid>
                                     </Button>
                                 </DataTemplate>
@@ -133,21 +134,13 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,8,0">
-                    <Button Classes="taskbar" Width="34" Command="{Binding ToggleQuickSettingsCommand}" ToolTip.Tip="{Binding HiddenIcons}">
-                        <Path Data="{StaticResource IconChevronUp}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="2" Fill="Transparent" Width="15" Height="15" Stretch="Uniform" />
+                    <Button x:Name="QuickSettingsButton" Classes="taskbar" Click="OpenPanel_OnClick" ToolTip.Tip="{Binding QuickSettings}" AutomationProperties.Name="{Binding QuickSettings}">
+                        <Path Data="{StaticResource IconSettings}" Fill="{DynamicResource TextPrimaryBrush}" Width="20" Height="20" Stretch="Uniform" />
                     </Button>
-                    <Button Classes="taskbar" Width="68" Command="{Binding ToggleQuickSettingsCommand}" ToolTip.Tip="{Binding QuickSettings}">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
-                            <Path Data="{StaticResource IconWifi}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.8" Fill="Transparent" Width="18" Height="18" Stretch="Uniform" />
-                            <Path Data="{StaticResource IconVolume}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" Fill="Transparent" Width="18" Height="18" Stretch="Uniform" />
-                        </StackPanel>
-                    </Button>
-                    <Button Classes="taskbar" Width="88" Command="{Binding ToggleQuickSettingsCommand}" ToolTip.Tip="{Binding QuickSettings}">
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Classes="primary" Text="{Binding Clock}" FontSize="11" HorizontalAlignment="Right" />
-                            <TextBlock Classes="primary" Text="{Binding Date}" FontSize="11" HorizontalAlignment="Right" />
-                        </StackPanel>
-                    </Button>
+                    <StackPanel VerticalAlignment="Center" Margin="8,0">
+                        <TextBlock Classes="primary" Text="{Binding Clock}" FontSize="12" HorizontalAlignment="Right" />
+                        <TextBlock Classes="primary" Text="{Binding Date}" FontSize="12" HorizontalAlignment="Right" />
+                    </StackPanel>
                     <Button Width="7" Padding="0" Background="Transparent" BorderBrush="{DynamicResource BorderSubtleBrush}"
                             BorderThickness="1,0,0,0" Command="{Binding ShowDesktopCommand}" ToolTip.Tip="{Binding ShowDesktop}" />
                 </StackPanel>
@@ -156,14 +149,14 @@
 
         <Grid Grid.RowSpan="2" IsVisible="{Binding IsStartOpen}">
             <Button Command="{Binding CloseFlyoutsCommand}" Background="Transparent" BorderBrush="Transparent" />
-            <Border Width="590" Height="610" Margin="0,0,0,62" HorizontalAlignment="Center"
+            <Border MaxWidth="590" MaxHeight="610" Margin="12,12,12,62" HorizontalAlignment="Stretch"
                     VerticalAlignment="Bottom" Background="{DynamicResource StartMenuBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
                     BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" BoxShadow="{DynamicResource ElevationShadow}">
                 <Grid RowDefinitions="Auto,Auto,*,Auto">
-                    <TextBox Text="{Binding SearchQuery, Mode=TwoWay}" PlaceholderText="{Binding SearchPlaceholder}" Margin="32,28,32,18" Height="38" CornerRadius="{DynamicResource ControlCornerRadius}" />
+                    <TextBox x:Name="LauncherSearch" Text="{Binding SearchQuery, Mode=TwoWay}" PlaceholderText="{Binding SearchPlaceholder}" Margin="32,28,32,18" Height="38" CornerRadius="{DynamicResource ControlCornerRadius}" />
                     <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="38,0,38,12">
                         <TextBlock Classes="primary" Text="{Binding StartSectionTitle}" FontSize="15" FontWeight="SemiBold" />
-                        <Button Grid.Column="1" Content="{Binding AllAppsButtonText}" Padding="12,5" Command="{Binding ToggleAllAppsCommand}" />
+                        <Button Grid.Column="1" IsVisible="{Binding !IsSearching}" Content="{Binding AllAppsButtonText}" Padding="12,5" Command="{Binding ToggleAllAppsCommand}" />
                     </Grid>
                     <UniformGrid Grid.Row="2" Columns="3" Rows="2" Margin="30,0,30,26" IsVisible="{Binding IsPinnedOpen}">
                         <Button Classes="start-tile" Command="{Binding OpenSettingsCommand}">
@@ -181,10 +174,8 @@
                         <Button Classes="start-tile" Command="{Binding ShowDesktopCommand}">
                             <StackPanel Spacing="7"><Path Data="{StaticResource IconTaskView}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding ShowDesktop}" FontSize="12" TextAlignment="Center" /></StackPanel>
                         </Button>
-                        <Button Classes="start-tile" Command="{Binding OpenSettingsCommand}">
-                            <StackPanel Spacing="7"><Path Data="{StaticResource IconInfo}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding About}" FontSize="12" TextAlignment="Center" /></StackPanel>
-                        </Button>
                     </UniformGrid>
+                    <TextBlock Grid.Row="2" Margin="38,12" IsVisible="{Binding IsSearchEmpty}" Text="{Binding NoMatchingApps}" Foreground="{DynamicResource TextSecondaryBrush}" />
                     <ScrollViewer Grid.Row="2" Margin="30,0,30,26" IsVisible="{Binding IsApplicationListOpen}"
                                   HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                         <ItemsControl ItemsSource="{Binding FilteredApplications}">
@@ -222,7 +213,7 @@
                             <TextBlock Grid.Column="1" Classes="primary" Text="{Binding UserName}" FontSize="13" FontWeight="SemiBold"
                                        VerticalAlignment="Center" Margin="10,0,0,0" />
                             <Button Grid.Column="2" Classes="taskbar" Width="40" Command="{Binding ShowDesktopCommand}" ToolTip.Tip="{Binding ShowDesktop}">
-                                <Path Data="{StaticResource IconPower}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="2" Fill="Transparent" Width="21" Height="21" Stretch="Uniform" />
+                                <Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="2" Fill="Transparent" Width="21" Height="21" Stretch="Uniform" />
                             </Button>
                         </Grid>
                     </Border>
@@ -236,13 +227,11 @@
                     Background="{DynamicResource StartMenuBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}"
                     BoxShadow="{DynamicResource ElevationShadow}">
                 <StackPanel Spacing="16">
-                    <UniformGrid Columns="3" Rows="1">
-                        <Button Height="42" Margin="4" Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" CornerRadius="{DynamicResource ControlCornerRadius}" ToolTip.Tip="{Binding Wifi}"><Path Data="{StaticResource IconWifi}" Stroke="{DynamicResource TextOnAccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="20" Height="20" Stretch="Uniform" /></Button>
-                        <Button Height="42" Margin="4" Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" CornerRadius="{DynamicResource ControlCornerRadius}" ToolTip.Tip="{Binding Bluetooth}"><Path Data="{StaticResource IconBluetooth}" Stroke="{DynamicResource TextOnAccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="20" Height="20" Stretch="Uniform" /></Button>
-                        <Button Height="42" Margin="4" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" CornerRadius="{DynamicResource ControlCornerRadius}" ToolTip.Tip="{Binding Focus}"><Path Data="{StaticResource IconMoon}" Fill="{DynamicResource TextPrimaryBrush}" Width="20" Height="20" Stretch="Uniform" /></Button>
-                    </UniformGrid>
-                    <Grid ColumnDefinitions="28,*"><Path Data="{StaticResource IconSun}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" Fill="Transparent" Width="19" Height="19" Stretch="Uniform" /><Slider Grid.Column="1" Minimum="0" Maximum="100" Value="72" /></Grid>
-                    <Grid ColumnDefinitions="28,*"><Path Data="{StaticResource IconVolume}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" Fill="Transparent" Width="19" Height="19" Stretch="Uniform" /><Slider Grid.Column="1" Minimum="0" Maximum="100" Value="48" /></Grid>
+                    <TextBlock Classes="primary" Text="{Binding QuickSettings}" FontSize="18" FontWeight="SemiBold" />
+                    <StackPanel Spacing="4">
+                        <Button x:Name="QuickDisplaySettings" Content="{Binding DisplaySettings}" Command="{Binding OpenDisplaySettingsCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                        <Button Content="{Binding Personalization}" Command="{Binding OpenPersonalizationCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                    </StackPanel>
                     <Button Content="{Binding OpenSettings}" HorizontalAlignment="Right" Command="{Binding OpenSettingsCommand}" />
                 </StackPanel>
             </Border>
