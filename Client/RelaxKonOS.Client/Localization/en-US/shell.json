@@ -67,6 +67,8 @@
         "shell.launcher.open_launchpad": "Open Launchpad",
         "shell.launcher.power": "Power",
         "shell.launcher.no_matching_apps": "No matching applications",
+    "shell.launcher.pinned": "Pinned",
+    "shell.launcher.all_apps": "All apps",
     "shell.launcher.clear_search": "Clear search",
     "shell.launcher.search_applications": "Search applications",
         "shell.launcher.show_applications": "Show Applications",

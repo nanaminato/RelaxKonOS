@@ -60,7 +60,12 @@ internal static class ApplicationReadinessShellChecks
             Check(adapter.Current.Applications.Single(app => app.Id == appId).Availability is { State: "Missing", IsReady: false },
                 "External shells receive the same host-resolved component badge");
             settings.PinnedAppIds = [appId.Value];
+            Dispatcher.UIThread.RunJobs();
+            vm.ShowLauncherPins(true);
+            Check(vm.CanShowAllApps && vm.StartSearchResults.Single().Id == appId, "The current pin is visible before filtering.");
             settings.OnlyReadyApplications = true; Dispatcher.UIThread.RunJobs();
+            Check(!vm.CanShowPinnedApps && !vm.CanShowAllApps && vm.StartSearchResults.SequenceEqual(vm.StartApps),
+                "Filtering the last catalog pin returns the launcher to all visible applications.");
             Check(!vm.StartApps.Any(app => app.Id == appId) && !vm.DesktopIcons.Any(app => app.Id == appId),
                 "Ready-only mode filters both launch lists and desktop icons");
             Check(!vm.StartApps.Any(app => app.Id.Value == packageId)
@@ -161,6 +166,27 @@ internal static class ApplicationReadinessShellChecks
                 host.UpdateLayout();
                 var search = shell.View.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsEffectivelyVisible);
                 Check(search.IsFocused, kind + " focuses search when reopening the launcher at narrow width.");
+                void SwitchList(string name)
+                {
+                    var button = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
+                    Check(button.IsEffectivelyVisible && search.Bounds.Width > 60, kind + " fits " + name + " beside search.");
+                    var center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), host)!.Value;
+                    host.MouseDown(center, MouseButton.Left);
+                    host.MouseUp(center, MouseButton.Left);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                }
+                SwitchList("ShowLauncherPins");
+                Check(vm.StartSearchResults.Single().Id.Value == "relaxkonos.proxy-server" && search.IsFocused,
+                    kind + " shows only the pinned app and retains keyboard search.");
+                var other = vm.StartApps.First(app => app.Id != vm.StartSearchResults[0].Id);
+                search.Text = other.Id.Value;
+                Dispatcher.UIThread.RunJobs();
+                Check(vm.StartSearchResults.First().Id == other.Id, kind + " searches beyond pinned applications.");
+                search.Text = "";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(vm.StartSearchResults.Count == 1, kind + " restores pins after clearing search.");
+                SwitchList("ShowAllLauncherApps");
+                Check(vm.StartSearchResults.SequenceEqual(vm.StartApps), kind + " restores full catalog order.");
                 search.Text = "no-matching-application-in-this-catalog";
                 Dispatcher.UIThread.RunJobs();
                 var empty = shell.View.GetVisualDescendants().OfType<TextBlock>()

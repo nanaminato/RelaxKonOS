@@ -41,6 +41,9 @@ public partial class DesktopShellViewModel
         StartApps.Clear();
         foreach (var entry in visibleApplications.OrderBy(entry => entry.DisplayName, StringComparer.CurrentCultureIgnoreCase))
             StartApps.Add(entry);
+        _launcherPins = _settings.PinnedAppIds.Distinct(StringComparer.Ordinal)
+            .Join(StartApps, id => id, app => app.Id.Value, (_, app) => app).ToArray();
+        if (_launcherPins.Count == 0) _showPinnedApps = false;
         RefreshStartSearchResults();
 
         // ── 桌面图标：根据桌面显示配置过滤 ──
@@ -130,16 +133,32 @@ public partial class DesktopShellViewModel
 
     public bool HasNoSearchMatches => !string.IsNullOrWhiteSpace(StartSearchQuery) && StartSearchResults.Count == 0;
 
+    private IReadOnlyList<AppEntryViewModel> _launcherPins = [];
+    private bool _showPinnedApps;
+    public bool CanShowPinnedApps => !_showPinnedApps && _launcherPins.Count > 0 && StartSearchQuery.Length == 0;
+    public bool CanShowAllApps => _showPinnedApps && StartSearchQuery.Length == 0;
+
+    public void ShowLauncherPins(bool pinned)
+    {
+        _showPinnedApps = pinned && _launcherPins.Count > 0;
+        RefreshStartSearchResults();
+    }
+
     partial void OnIsStartOpenChanged(bool value)
     {
+        if (!value && _showPinnedApps) ShowLauncherPins(false);
         if (!value && !string.IsNullOrEmpty(StartSearchQuery))
             StartSearchQuery = string.Empty;
     }
 
     private void RefreshStartSearchResults()
     {
-        var entries = LauncherInteraction.Search(StartApps, StartSearchQuery,
-            app => app.DisplayName, app => app.Id.Value, app => app.Description);
+        OnPropertyChanged(nameof(CanShowPinnedApps));
+        OnPropertyChanged(nameof(CanShowAllApps));
+        var entries = _showPinnedApps && string.IsNullOrWhiteSpace(StartSearchQuery)
+            ? _launcherPins
+            : LauncherInteraction.Search(StartApps, StartSearchQuery,
+                app => app.DisplayName, app => app.Id.Value, app => app.Description);
 
         StartSearchResults.Clear();
         foreach (var entry in entries)

@@ -114,6 +114,21 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             vm.StartSearchQuery = string.Empty;
             search.Focus();
         };
+        Button ListSwitch(string name, string key, string visibility, bool pinned)
+        {
+            var button = new Button { Name = name, Padding = new Thickness(10, 4), VerticalAlignment = VerticalAlignment.Stretch };
+            button.Bind(ContentControl.ContentProperty, LocExtension.CreateBinding(key));
+            button.Bind(Visual.IsVisibleProperty, new Binding(visibility));
+            button.Click += (_, _) =>
+            {
+                vm.ShowLauncherPins(pinned);
+                search.Focus();
+            };
+            Grid.SetColumn(button, 1);
+            return button;
+        }
+        var pins = ListSwitch("ShowLauncherPins", "shell.launcher.pinned", nameof(vm.CanShowPinnedApps), true);
+        var all = ListSwitch("ShowAllLauncherApps", "shell.launcher.all_apps", nameof(vm.CanShowAllApps), false);
         Grid.SetColumn(clear, 1);
         var row = new Grid
         {
@@ -121,7 +136,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             ColumnSpacing = 6,
             Margin = search.Margin,
             MaxWidth = search.MaxWidth,
-            Children = { search, clear },
+            Children = { search, clear, pins, all },
         };
         search.Margin = default;
         KeyboardNavigation.SetTabNavigation(launcher, KeyboardNavigationMode.Cycle);
