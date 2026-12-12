@@ -125,6 +125,8 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
             view.SetWebViewVisible(false);
             try
             {
+                // The menu item lives in a popup. Return through the toolbar button in the owner.
+                if (window.IsActive) view.FocusBrowserMenu();
                 await owner.ShowDialogAsync<bool>(Label("browser.settings.title"), dialog =>
                 {
                     var editor = viewModel.CreateSettingsEditor(dialog.Close);

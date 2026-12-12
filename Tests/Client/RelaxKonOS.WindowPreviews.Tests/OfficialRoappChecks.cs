@@ -1063,6 +1063,33 @@ internal static class OfficialRoappChecks
                     var webView = browserContext.LoadFromAssemblyName(new System.Reflection.AssemblyName("Avalonia.Controls.WebView"));
                     Check(System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(webView) == browserContext,
                         "The installed Browser must load its own WebView assembly.");
+                    if (nativeBrowserPage is null)
+                    {
+                        var browserView = (Control)browserWindow.View.Content!;
+                        var dialogHost = new Window { Width = 1100, Height = 800, Content = browserWindow.View.Parent };
+                        try
+                        {
+                            dialogHost.Show();
+                            Dispatcher.UIThread.RunJobs();
+                            var menu = browserView.FindControl<Button>("BrowserMenuButton")!;
+                            var address = browserView.FindControl<TextBox>("AddressBox")!;
+                            Check(address.Focus(), "Browser starts with an unrelated control focused.");
+                            var browserModel = browserView.DataContext!;
+                            var open = (System.Windows.Input.ICommand)browserModel.GetType()
+                                .GetProperty("OpenSettingsCommand")!.GetValue(browserModel)!;
+                            open.Execute(null);
+                            Dispatcher.UIThread.RunJobs();
+                            var settingsView = (Control)windows.Windows.Single(w => w.IsModalDialog).View.Content!;
+                            Check(settingsView.FindControl<TextBox>("HomePageBox")!.IsFocused,
+                                "Installed Browser focuses the home page in settings.");
+                            settingsView.FindControl<Button>("CancelSettings")!.Command!.Execute(null);
+                            for (var attempt = 0; attempt < 50 && !menu.IsFocused; attempt++) await Task.Delay(20);
+                            Check(menu.IsFocused && windows.Windows.Count == 1,
+                                "Installed Browser returns focus to the menu after cancel.");
+                            Console.WriteLine("Installed Browser settings restored the toolbar menu focus.");
+                        }
+                        finally { dialogHost.Close(); }
+                    }
                     if (nativeBrowserPage is not null)
                     {
                         var view = (Control)browserWindow.View.Content!;

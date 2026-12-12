@@ -410,6 +410,8 @@ public partial class BrowserMainView : UserControl
         }
     }
 
+    internal void FocusBrowserMenu() => BrowserMenuButton.Focus();
+
     private void MenuOpened(object? sender, EventArgs e)
     {
         ++_openMenus;
