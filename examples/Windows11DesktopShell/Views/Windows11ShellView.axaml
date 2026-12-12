@@ -97,8 +97,9 @@
 
         <Border Grid.Row="1" Height="{DynamicResource TaskbarHeight}" Background="{DynamicResource TaskbarBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
                 BorderThickness="0,1,0,0" BoxShadow="{DynamicResource WindowShadow}">
-            <Grid ColumnDefinitions="*,Auto,*">
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
+            <Grid ColumnDefinitions="*,Auto">
+                <Grid x:Name="TaskbarCenter" ColumnDefinitions="Auto,*" HorizontalAlignment="Center" ColumnSpacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="4">
                     <Button x:Name="StartButton" Classes="taskbar" Click="OpenPanel_OnClick" ToolTip.Tip="{Binding Start}" AutomationProperties.Name="{Binding Start}">
                         <UniformGrid Columns="2" Rows="2" Width="20" Height="20">
                             <Border Background="{DynamicResource AccentBrush}" Margin="1" />
@@ -113,7 +114,8 @@
                     <Button Classes="taskbar" Command="{Binding ShowWindowOverviewCommand}" ToolTip.Tip="{Binding TaskView}" AutomationProperties.Name="{Binding TaskView}">
                         <Path Data="{StaticResource IconTaskView}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" Fill="Transparent" Width="22" Height="22" Stretch="Uniform" />
                     </Button>
-                    <ScrollViewer x:Name="TaskbarApplicationScroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" MaxWidth="500">
+                </StackPanel>
+                    <ScrollViewer Grid.Column="1" x:Name="TaskbarApplicationScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" MaxWidth="500">
                         <ItemsControl ItemsSource="{Binding TaskbarEntries}">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
@@ -131,9 +133,9 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-                </StackPanel>
+                </Grid>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,8,0">
+                <StackPanel x:Name="SystemTray" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,8,0">
                     <Button x:Name="QuickSettingsButton" Classes="taskbar" Click="OpenPanel_OnClick" ToolTip.Tip="{Binding QuickSettings}" AutomationProperties.Name="{Binding QuickSettings}">
                         <Path Data="{StaticResource IconSettings}" Fill="{DynamicResource TextPrimaryBrush}" Width="20" Height="20" Stretch="Uniform" />
                     </Button>

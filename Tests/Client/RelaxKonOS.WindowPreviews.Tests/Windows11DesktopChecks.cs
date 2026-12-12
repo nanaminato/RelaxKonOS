@@ -256,6 +256,24 @@ internal static class Windows11DesktopChecks
         view.GetVisualDescendants().OfType<TextBox>().First(text => text.IsEffectivelyVisible).Focus();
         host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         Check(!vm.IsStartOpen, "Escape dismisses Start.");
+        host.Width = 400;
+        var taskbarItems = Enumerable.Range(0, 18).Select(index => new ShellTaskbarEntry(
+            new($"test.item{index}"), $"Item {index}", "I", null, true, false, false)).ToArray();
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = taskbarItems });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var strip = view.FindControl<ScrollViewer>("TaskbarApplicationScroller")!;
+        var tray = view.FindControl<StackPanel>("SystemTray")!;
+        var wheelPoint = strip.TranslatePoint(new Point(20, 20), host)!.Value;
+        Check(strip.Bounds.Width >= 46 && strip.TranslatePoint(new Point(strip.Bounds.Width, 0), host)!.Value.X <=
+            tray.TranslatePoint(default, host)!.Value.X, "The crowded taskbar reserves space for quick settings.");
+        host.MouseMove(wheelPoint);
+        host.MouseWheel(wheelPoint, new Vector(0, -1), RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Check(strip.Offset.X > 0, "A vertical wheel scrolls horizontal taskbar groups.");
+        host.MouseWheel(wheelPoint, new Vector(0, 1), RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Check(strip.Offset.X == 0, "Reverse scrolling returns to the first application.");
+        host.Width = 1000;
         var taskbarId = new RelaxKonOS.Core.Applications.AppId("test.pinned");
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [new ShellTaskbarEntry(taskbarId, "Pinned application", "P", null, true, false, false)] });
         host.UpdateLayout();

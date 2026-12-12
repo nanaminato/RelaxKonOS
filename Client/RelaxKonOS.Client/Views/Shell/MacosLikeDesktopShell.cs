@@ -125,13 +125,17 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         var dockDivider2 = new Border { Width = 1, Height = 36, Margin = new Thickness(5, 5) };
         ThemeResources.Bind(dockDivider2, Border.BackgroundProperty, "BorderSubtleBrush");
         apps.Children.Add(dockDivider2);
-        apps.Children.Add(MacosDockButton("launchpad", "shell.launcher.launchpad", vm.ToggleStartCommand));
-        dock.Child = new ScrollViewer
+        var strip = new ScrollViewer
         {
             Content = apps,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Height = 48,
         };
+        LauncherInteraction.EnableHorizontalWheel(strip);
+        var launchpad = MacosDockButton("launchpad", "shell.launcher.launchpad", vm.ToggleStartCommand);
+        Grid.SetColumn(launchpad, 1);
+        dock.Child = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { strip, launchpad } };
         return dock;
     }
 

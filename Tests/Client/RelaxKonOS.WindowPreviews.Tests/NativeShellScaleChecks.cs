@@ -78,11 +78,19 @@ internal static class NativeShellScaleChecks
             language, DispatchProxy.Create<IAuthSession, UnusedPreviewServices>(), ssh, () => { },
             null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null);
         vm.StartSearchResults.Add(new AppEntryViewModel(new(new("test.native"), "Native", "N"), apps));
+        var groups = Enumerable.Range(0, 18).Select(index => new ShellTaskbarEntry(
+            new($"test.app{index}"), $"Application {index}", "A", null, true, false, false)).ToArray();
+        foreach (var group in groups)
+        {
+            var entry = new TaskbarGroupViewModel(group.Id, group.DisplayName, []);
+            entry.SetApplication(new AppEntryViewModel(new(group.Id, group.DisplayName, "A"), apps), true);
+            vm.TaskbarGroups.Add(entry);
+        }
         var actions = DispatchProxy.Create<IShellActions, DesktopClipboardProxy>();
         var overlays = DispatchProxy.Create<IShellOverlayService, DesktopClipboardProxy>();
         var state = new ShellStateStore();
         state.Publish(vm);
-        state.PublishDesktop(new ShellDesktopState([new(new("test.native"), "Native", "N", null)], [], true));
+        state.PublishDesktop(new ShellDesktopState([new(new("test.native"), "Native", "N", null)], [], true, TaskbarEntries: groups));
         var snapshot = DispatchProxy.Create<ILocalizationSnapshot, DesktopClipboardProxy>();
         ((DesktopClipboardProxy)(object)snapshot).Handler = (method, args) =>
             method.Name == "get_Language" ? "en-US" : method.Name == "Get" ? args![1] : null;
@@ -158,6 +166,26 @@ internal static class NativeShellScaleChecks
                     Console.WriteLine("PASS: last Windows 11 quick action scrolls fully into view.");
                 }
                 vm.IsStartOpen = false;
+                await Task.Delay(120);
+                var buttons = shell.View.GetVisualDescendants().OfType<Button>()
+                    .Where(b => b.CommandParameter is TaskbarGroupViewModel or ShellTaskbarEntry).ToArray();
+                if (buttons.Length != groups.Length) throw new InvalidOperationException($"Found {buttons.Length} groups.");
+                var strip = buttons[0].FindAncestorOfType<ScrollViewer>()!;
+                Console.WriteLine($"Taskbar: {shell.Descriptor.Id} {strip.Bounds}, content {strip.Extent}");
+                foreach (var button in new[] { buttons[^1], buttons[0] })
+                {
+                    button.BringIntoView();
+                    await Task.Delay(100);
+                    CheckVisible(button, strip);
+                }
+                var launcher = shell.View.GetVisualDescendants().OfType<Button>().Last(b =>
+                    b.Name == "StartButton" || ReferenceEquals(b.Command, vm.ToggleStartCommand));
+                var location = launcher.TranslatePoint(default, host)!.Value;
+                var edge = launcher.TranslatePoint(new Point(launcher.Bounds.Width, launcher.Bounds.Height), host)!.Value;
+                if (!launcher.IsEffectivelyVisible || location.X < -1 || location.Y < -1 ||
+                    edge.X > host.ClientSize.Width + 1 || edge.Y > host.ClientSize.Height + 1)
+                    throw new InvalidOperationException($"Launcher out of bounds: {location}..{edge}");
+                Console.WriteLine($"PASS: {shell.Descriptor.Id} reaches both ends of the taskbar and retains the launcher.");
                 await shell.DeactivateAsync(default);
                 windows.Detach();
                 surface.Content = null;

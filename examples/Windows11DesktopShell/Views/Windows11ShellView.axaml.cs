@@ -29,9 +29,16 @@ public partial class Windows11ShellView : UserControl
             vm.OpenApplicationCommand.Execute(entry);
             e.Handled = true;
         };
+        LauncherInteraction.EnableHorizontalWheel(TaskbarApplicationScroller);
+        void AlignTaskbar()
+        {
+            var reserve = SystemTray.Bounds.Width + SystemTray.Margin.Right;
+            TaskbarCenter.Margin = new Thickness(Math.Clamp(Bounds.Width - reserve - 240, 0, reserve), 0, 0, 0);
+        }
+        SystemTray.SizeChanged += (_, _) => AlignTaskbar();
         SizeChanged += (_, e) =>
         {
-            TaskbarApplicationScroller.MaxWidth = Math.Max(80, e.NewSize.Width - 440);
+            AlignTaskbar();
             var compact = e.NewSize.Height < 470;
             SearchRow.Margin = compact ? new Thickness(12, 8) : new Thickness(32, 28, 32, 18);
             SectionHeading.IsVisible = StartFooter.IsVisible = !compact;

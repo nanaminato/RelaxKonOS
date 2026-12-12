@@ -166,17 +166,12 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         };
         ThemeResources.Bind(dock, Border.BackgroundProperty, "TaskbarBackgroundBrush");
         ThemeResources.Bind(dock, Border.BorderBrushProperty, "BorderSubtleBrush");
-        var actions = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto") };
-        actions.Children.Add(UbuntuDockButton("explorer", "shell.launcher.files", vm.OpenFileExplorerCommand));
-        var terminal = UbuntuDockButton("terminal", "shell.launcher.terminal", vm.OpenTerminalCommand);
-        Grid.SetRow(terminal, 1);
-        actions.Children.Add(terminal);
-        var taskManager = UbuntuDockButton("taskmanager", "shell.launcher.task_manager", vm.OpenTaskManagerCommand);
-        Grid.SetRow(taskManager, 2);
-        actions.Children.Add(taskManager);
-        var settings = UbuntuDockButton("settings", "common.settings", vm.OpenSettingsCommand);
-        Grid.SetRow(settings, 3);
-        actions.Children.Add(settings);
+        var actions = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        var shortcuts = new StackPanel();
+        shortcuts.Children.Add(UbuntuDockButton("explorer", "shell.launcher.files", vm.OpenFileExplorerCommand));
+        shortcuts.Children.Add(UbuntuDockButton("terminal", "shell.launcher.terminal", vm.OpenTerminalCommand));
+        shortcuts.Children.Add(UbuntuDockButton("taskmanager", "shell.launcher.task_manager", vm.OpenTaskManagerCommand));
+        shortcuts.Children.Add(UbuntuDockButton("settings", "common.settings", vm.OpenSettingsCommand));
 
         var running = new ItemsControl
         {
@@ -185,12 +180,16 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             Margin = new Thickness(0, 8),
         };
         running.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.TaskbarGroups)));
-        var runningScroll = new ScrollViewer { Content = running, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        Grid.SetRow(runningScroll, 4);
-        actions.Children.Add(runningScroll);
+        shortcuts.Children.Add(running);
+        actions.Children.Add(new ScrollViewer
+        {
+            Content = shortcuts,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+        });
 
         var applications = UbuntuDockButton("launchpad", "shell.launcher.show_applications", vm.ToggleStartCommand);
-        Grid.SetRow(applications, 5);
+        Grid.SetRow(applications, 1);
         actions.Children.Add(applications);
         dock.Child = actions;
         return dock;
@@ -256,6 +255,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         };
         button.ContextMenu = TaskbarContextMenu(vm, group);
         ToolTip.SetTip(button, group.DisplayName);
+        Avalonia.Automation.AutomationProperties.SetName(button, group.DisplayName);
         return button;
     }
 

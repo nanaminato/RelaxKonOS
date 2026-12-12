@@ -31,6 +31,21 @@ public static class LauncherInteraction
             .OrderBy(item => item.Rank).Select(item => item.App);
     }
 
+    /// <summary>Scroll a horizontal taskbar with an ordinary mouse wheel while preserving trackpad gestures.</summary>
+    public static void EnableHorizontalWheel(ScrollViewer strip)
+    {
+        strip.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || e.Delta.X != 0 || e.Delta.Y == 0) return;
+            var limit = strip.Extent.Width - strip.Viewport.Width;
+            if (limit <= 0) return;
+            var x = Math.Clamp(strip.Offset.X - e.Delta.Y * 48, 0, limit);
+            if (x == strip.Offset.X) return;
+            strip.Offset = new Vector(x, strip.Offset.Y);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+    }
+
     /// <summary>Attach once when creating the launcher's search box and scrollable result list.</summary>
     public static void Attach(TextBox search, ItemsControl items, ScrollViewer scroller, string tileClass)
     {

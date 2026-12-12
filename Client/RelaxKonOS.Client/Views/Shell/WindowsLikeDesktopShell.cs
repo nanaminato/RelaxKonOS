@@ -202,6 +202,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
+        LauncherInteraction.EnableHorizontalWheel(runningApps);
         Grid.SetColumn(runningApps, 1);
         layout.Children.Add(runningApps);
 
