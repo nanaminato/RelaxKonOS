@@ -1,3 +1,4 @@
+using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Runtime;
 using System.Reflection;
 using Avalonia;
@@ -53,10 +54,22 @@ internal static class DesktopClipboardChecks
             "Desktop cut publishes virtual files and preserves the internal move intent.");
         shell.PublishRemoteFilesAsync = _ => Task.FromException(new IOException("Clipboard is busy"));
         var errors = 0;
-        shell.ShowDesktopPasteErrorAsync = _ => { errors++; return Task.CompletedTask; };
+        string? title = null, message = null;
+        shell.ShowDesktopFileErrorAsync = (action, detail) => { title = action; message = detail; errors++; return Task.CompletedTask; };
         await shell.CopyDesktopEntryCommand.ExecuteAsync(icon);
-        Check(errors == 1 && clipboard.Operation == RemoteFileClipboardOperation.Cut,
+        Check(errors == 1 && title == LocalizedText.Get("common.copy") && clipboard.Operation == RemoteFileClipboardOperation.Cut,
             "Failed system clipboard publication preserves the previous remote selection and reports the error.");
+        await shell.CutDesktopEntryCommand.ExecuteAsync(icon);
+        Check(errors == 2 && title == LocalizedText.Get("common.cut"), "Cut failures identify the requested action.");
+        shell.RequestDesktopTextInputAsync = (_, _, _) => Task.FromResult<string?>(null);
+        await shell.RenameDesktopEntryCommand.ExecuteAsync(icon);
+        Check(errors == 2, "Cancelled rename stays quiet.");
+        shell.RequestDesktopTextInputAsync = (_, _, _) => Task.FromResult<string?>("new.txt");
+        await shell.RenameDesktopEntryCommand.ExecuteAsync(icon);
+        Check(errors == 3 && title == LocalizedText.Get("common.rename") && message == LocalizedText.Get("shell.desktop.rename_failed"), "Rename errors use localized guidance.");
+        shell.ShowDesktopPropertiesAsync = _ => Task.CompletedTask;
+        await shell.ShowDesktopEntryPropertiesCommand.ExecuteAsync(icon);
+        Check(errors == 4 && title == LocalizedText.Get("explorer.properties") && message == LocalizedText.Get("shell.desktop.properties_failed"), "Properties failures are visible.");
         var second = new DesktopFileEntryViewModel(entry with { Path = "/source/b.bin", Name = "b.bin" });
         shell.DesktopFiles.Add(icon);
         shell.DesktopFiles.Add(second);
@@ -179,6 +192,7 @@ internal static class DesktopClipboardChecks
         clipboard.Set([entry], RemoteFileClipboardOperation.Copy);
         shell.ReadHostFileClipboardAsync = () => Task.FromResult(new HostFileClipboardSnapshot(true, []));
         await shell.PasteDesktopCommand.ExecuteAsync(null);
+        Check(errors == 5 && title == LocalizedText.Get("common.paste") && message == LocalizedText.Get("shell.desktop.paste_failed"), "Remote paste reports one failure.");
         Check(remoteCalls == 1, "The active remote file clipboard still routes desktop paste to server-side copy.");
 
     }

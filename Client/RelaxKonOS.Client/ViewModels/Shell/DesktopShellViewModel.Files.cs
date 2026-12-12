@@ -24,7 +24,10 @@ public partial class DesktopShellViewModel
     public Func<Task<HostFileClipboardSnapshot>>? ReadHostFileClipboardAsync { get; set; }
     public Func<IReadOnlyList<FileSystemEntryDto>, Task>? PublishRemoteFilesAsync { get; set; }
     public Func<string, IReadOnlyList<LocalUploadSource>, Task>? PasteHostFilesAsync { get; set; }
-    public Func<string, Task>? ShowDesktopPasteErrorAsync { get; set; }
+    public Func<string, string, Task>? ShowDesktopFileErrorAsync { get; set; }
+
+    private Task ReportDesktopFileErrorAsync(string titleKey, string messageKey) =>
+        ShowDesktopFileErrorAsync?.Invoke(LocalizedText.Get(titleKey), LocalizedText.Get(messageKey)) ?? Task.CompletedTask;
 
     [RelayCommand]
     private void OpenDesktopFolder()
@@ -79,7 +82,8 @@ public partial class DesktopShellViewModel
         {
             // Reconcile a partially completed file batch; never retry an uncertain delete.
             if (files.Length > 0) await LoadDesktopFilesAsync();
-            if (ShowDesktopPasteErrorAsync is not null) await ShowDesktopPasteErrorAsync(exception.Message);
+            if (exception is not OperationCanceledException)
+                await ReportDesktopFileErrorAsync("common.delete", "shell.desktop.delete_failed");
         }
     }
 
@@ -260,6 +264,8 @@ public partial class DesktopShellViewModel
         catch (Exception ex)
         {
             RecordDesktopFileMenuDiagnostic($"rename failed: entry={item.DisplayName}, error={ex.GetType().Name}: {ex.Message}");
+            if (ex is not OperationCanceledException)
+                await ReportDesktopFileErrorAsync("common.rename", "shell.desktop.rename_failed");
         }
     }
 
@@ -281,11 +287,16 @@ public partial class DesktopShellViewModel
                 await ShowDesktopPropertiesAsync(properties);
             }
             else
+            {
                 RecordDesktopFileMenuDiagnostic("properties stopped: entry no longer exists.");
+                await ReportDesktopFileErrorAsync("explorer.properties", "shell.desktop.missing");
+            }
         }
         catch (Exception ex)
         {
             RecordDesktopFileMenuDiagnostic($"properties failed: entry={item.DisplayName}, error={ex.GetType().Name}: {ex.Message}");
+            if (ex is not OperationCanceledException)
+                await ReportDesktopFileErrorAsync("explorer.properties", "shell.desktop.properties_failed");
         }
     }
 

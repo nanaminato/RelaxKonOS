@@ -14,7 +14,7 @@ public partial class DesktopShellViewModel
         if (item is null) return;
         var entries = GetDesktopClipboardEntries(item);
         if (entries.Length == 0) return;
-        if (!await PublishDesktopClipboardAsync(entries)) return;
+        if (!await PublishDesktopClipboardAsync(entries, "common.copy")) return;
         _fileClipboard.Set(entries, RemoteFileClipboardOperation.Copy);
         RecordDesktopFileMenuDiagnostic($"copy stored in desktop clipboard: entry={item.DisplayName}.");
     }
@@ -25,7 +25,7 @@ public partial class DesktopShellViewModel
         if (item is null) return;
         var entries = GetDesktopClipboardEntries(item);
         if (entries.Length == 0) return;
-        if (!await PublishDesktopClipboardAsync(entries)) return;
+        if (!await PublishDesktopClipboardAsync(entries, "common.cut")) return;
         _fileClipboard.Set(entries, RemoteFileClipboardOperation.Cut);
         RecordDesktopFileMenuDiagnostic($"cut stored in desktop clipboard: entry={item.DisplayName}.");
     }
@@ -36,7 +36,7 @@ public partial class DesktopShellViewModel
                 ? DesktopFiles.Where(file => file.IsDesktopSelected).Select(file => file.Entry).ToArray() : []
             : [item.Entry];
 
-    private async Task<bool> PublishDesktopClipboardAsync(IReadOnlyList<FileSystemEntryDto> entries)
+    private async Task<bool> PublishDesktopClipboardAsync(IReadOnlyList<FileSystemEntryDto> entries, string titleKey)
     {
         try
         {
@@ -46,8 +46,8 @@ public partial class DesktopShellViewModel
         catch (Exception ex)
         {
             RecordDesktopFileMenuDiagnostic($"desktop clipboard publication failed: {ex.Message}");
-            if (ShowDesktopPasteErrorAsync is not null)
-                await ShowDesktopPasteErrorAsync(LocalizedText.Format("explorer.status.copy_failed", ex.Message));
+            if (ex is not OperationCanceledException)
+                await ReportDesktopFileErrorAsync(titleKey, "shell.desktop.clipboard_failed");
             return false;
         }
     }
@@ -84,8 +84,8 @@ public partial class DesktopShellViewModel
         catch (Exception ex)
         {
             RecordDesktopFileMenuDiagnostic($"desktop paste failed: {ex.GetType().Name}: {ex.Message}");
-            if (ShowDesktopPasteErrorAsync is not null)
-                await ShowDesktopPasteErrorAsync(LocalizedText.Format("explorer.status.upload_failed", ex.Message));
+            if (ex is not OperationCanceledException)
+                await ReportDesktopFileErrorAsync("common.paste", "shell.desktop.paste_failed");
         }
     }
 
@@ -93,34 +93,27 @@ public partial class DesktopShellViewModel
     {
         RecordDesktopFileMenuDiagnostic($"desktop paste started: clipboardItems={_fileClipboard.Entries.Count}, operation={_fileClipboard.Operation}.");
 
-        try
+        foreach (var entry in _fileClipboard.Entries)
         {
-            foreach (var entry in _fileClipboard.Entries)
+            var destination = CombineRemotePath(targetDirectory, entry.Name);
+            if (PathEquals(entry.Path, destination))
             {
-                var destination = CombineRemotePath(targetDirectory, entry.Name);
-                if (PathEquals(entry.Path, destination))
-                {
-                    // Copying to the same Desktop should behave like a desktop file manager,
-                    // producing a sibling copy instead of silently doing nothing.
-                    if (_fileClipboard.Operation == RemoteFileClipboardOperation.Cut)
-                        continue;
-                    destination = await GetAvailableDesktopCopyPathAsync(targetDirectory, entry.Name);
-                }
+                // Copying to the same Desktop should behave like a desktop file manager,
+                // producing a sibling copy instead of silently doing nothing.
                 if (_fileClipboard.Operation == RemoteFileClipboardOperation.Cut)
-                    await _files.MoveAsync(entry.Path, destination, overwrite: false);
-                else
-                    await _files.CopyAsync(entry.Path, destination, overwrite: false);
+                    continue;
+                destination = await GetAvailableDesktopCopyPathAsync(targetDirectory, entry.Name);
             }
-
             if (_fileClipboard.Operation == RemoteFileClipboardOperation.Cut)
-                _fileClipboard.Clear();
-            RefreshDesktop();
-            RecordDesktopFileMenuDiagnostic("desktop paste completed and refresh requested.");
+                await _files.MoveAsync(entry.Path, destination, overwrite: false);
+            else
+                await _files.CopyAsync(entry.Path, destination, overwrite: false);
         }
-        catch (Exception ex)
-        {
-            RecordDesktopFileMenuDiagnostic($"desktop paste failed: {ex.GetType().Name}: {ex.Message}");
-        }
+
+        if (_fileClipboard.Operation == RemoteFileClipboardOperation.Cut)
+            _fileClipboard.Clear();
+        RefreshDesktop();
+        RecordDesktopFileMenuDiagnostic("desktop paste completed and refresh requested.");
     }
 
     private async Task PasteHostFilesToDesktopAsync(string targetDirectory, IReadOnlyList<LocalUploadSource> sources)

@@ -591,7 +591,7 @@ public sealed class DesktopShellOverlayService : IShellOverlayService
                 App.Services.GetRequiredService<IAuthSession>().CurrentServer?.Host?.Mode == ServerMode.System
                     ? (owner, group, recursive) => SaveMetadataAsync(properties.Path, () => metadataClient.SetUnixOwnershipAsync(properties.Path, owner, group, recursive))
                     : null)), new Size(720, 620));
-        vm.ShowDesktopPasteErrorAsync = async message => await Dialog<bool>(vm, LocalizedText.Get("explorer.paste"), new Size(460, 210), done =>
+        vm.ShowDesktopFileErrorAsync = async (title, message) => await Dialog<bool>(vm, title, new Size(460, 210), done =>
         {
             var button = new Button { Content = LocalizedText.Get("common.ok"), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
             button.Click += (_, _) => done(true);
