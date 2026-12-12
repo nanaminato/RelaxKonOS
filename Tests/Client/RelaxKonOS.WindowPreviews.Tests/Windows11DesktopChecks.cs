@@ -207,10 +207,10 @@ internal static class Windows11DesktopChecks
         search.Text = "tool";
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
         Check(vm.FilteredApplications.First() == exact, "Exact app name precedes partial matches.");
-        void Move(Key key, PhysicalKey physical)
+        void Move(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
         {
-            host.KeyPress(key, RawInputModifiers.None, physical, null);
-            host.KeyRelease(key, RawInputModifiers.None, physical, null);
+            host.KeyPress(key, modifiers, physical, null);
+            host.KeyRelease(key, modifiers, physical, null);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         }
         var tiles = view.FindControl<ItemsControl>("AppTiles")!.GetVisualDescendants().OfType<Button>()
@@ -507,6 +507,18 @@ internal static class Windows11DesktopChecks
         Check(buttons[7].IsFocused, "Right stops at the last column.");
         Move(Key.Left, PhysicalKey.ArrowLeft);
         Check(buttons[4].IsFocused, "Left preserves the new row.");
+        Move(Key.Home, PhysicalKey.Home, RawInputModifiers.Shift);
+        Check(buttons[0].IsFocused && InDesktop(0) && vm.DesktopEntries.Where(entry => entry.IsSelected)
+            .SequenceEqual(vm.DesktopEntries.Take(5)), "Shift+Home selects through the anchor in the second column.");
+        Move(Key.Right, PhysicalKey.ArrowRight, RawInputModifiers.Shift);
+        Check(buttons[3].IsFocused && vm.DesktopEntries.Where(entry => entry.IsSelected)
+            .SequenceEqual(vm.DesktopEntries.Skip(3).Take(2)), "Shift+Right shrinks the range without losing its anchor.");
+        Move(Key.End, PhysicalKey.End, RawInputModifiers.Shift);
+        Check(buttons[7].IsFocused && InDesktop(7) && vm.DesktopEntries.Where(entry => entry.IsSelected)
+            .SequenceEqual(vm.DesktopEntries.Skip(4)), "Shift+End extends past the anchor into the last short column.");
+        Move(Key.Home, PhysicalKey.Home);
+        Check(vm.DesktopEntries.Count(entry => entry.IsSelected) == 1 && buttons[0].IsFocused,
+            "Plain Home replaces the range with one selection.");
         state.PublishDesktop(originalDesktop);
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         buttons = Icons();

@@ -1,12 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using RelaxKonOS.Shell;
 
 namespace RelaxKonOS.Client.Views.Shell;
 
 /// <summary>Desktop column ordering, mirrored for macOS without mirroring labels or artwork.</summary>
 internal sealed class DesktopIconPanel(bool fromRight) : Panel
 {
+    public DesktopSelectionRange<object> SelectionRange { get; } = new();
     internal const double CellWidth = 102;
     private const double CellHeight = 104;
 

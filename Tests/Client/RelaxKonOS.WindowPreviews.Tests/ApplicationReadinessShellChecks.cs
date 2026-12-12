@@ -155,10 +155,10 @@ internal static class ApplicationReadinessShellChecks
                 host.UpdateLayout();
                 var icons = shell.View.GetVisualDescendants().OfType<Button>()
                     .Where(b => b.Classes.Contains("desktop-shortcut")).ToArray();
-                void PressIconKey(Key key, PhysicalKey physical)
+                void PressIconKey(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
                 {
-                    host.KeyPress(key, RawInputModifiers.None, physical, null);
-                    host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                    host.KeyPress(key, modifiers, physical, null);
+                    host.KeyRelease(key, modifiers, physical, null);
                     Dispatcher.UIThread.RunJobs();
                     host.UpdateLayout();
                 }
@@ -246,6 +246,17 @@ internal static class ApplicationReadinessShellChecks
                 Check(icons[2].IsFocused, "The final column stops horizontal navigation.");
                 Across(!mirrored);
                 Check(icons[0].IsFocused, "Returning from the short column preserves the new row.");
+                PressIconKey(Key.End, PhysicalKey.End, RawInputModifiers.Shift);
+                Check(icons[2].IsFocused && VisibleIcon(2) && vm.DesktopItems.All(DesktopShellViewModel.IsDesktopItemSelected),
+                    "Shift+End extends selection through the short column.");
+                PressIconKey(mirrored ? Key.Right : Key.Left, mirrored ? PhysicalKey.ArrowRight : PhysicalKey.ArrowLeft, RawInputModifiers.Shift);
+                Check(icons[0].IsFocused && installer.IsDesktopSelected && vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 1,
+                    "Reversing across columns shrinks the range to its anchor.");
+                PressIconKey(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.Shift);
+                Check(icons[1].IsFocused && installer.IsDesktopSelected && !lastFile.IsDesktopSelected &&
+                    vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 2 && windows.Windows.Count == 0,
+                    "Shift+Down selects two icons without launching.");
+                PressIconKey(Key.Home, PhysicalKey.Home);
                 vm.DesktopItems.Remove(lastFile);
                 PressIconKey(Key.Enter, PhysicalKey.Enter);
                 Check(windows.Windows.Single().Info.OwnerAppId.Value == installerId, "Enter launches the focused desktop item.");

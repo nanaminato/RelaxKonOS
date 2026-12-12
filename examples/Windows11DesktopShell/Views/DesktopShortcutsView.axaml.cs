@@ -10,6 +10,8 @@ namespace RelaxKonOS.Example.Windows11DesktopShell.Views;
 
 public partial class DesktopShortcutsView : UserControl
 {
+    private readonly DesktopSelectionRange<ShellDesktopEntry> _selectionRange = new();
+
     public DesktopShortcutsView()
     {
         InitializeComponent();
@@ -19,6 +21,7 @@ public partial class DesktopShortcutsView : UserControl
 
     private void DesktopShortcut_OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        _selectionRange.Reset();
         var properties = e.GetCurrentPoint(this).Properties;
         if (!(properties.IsLeftButtonPressed || properties.IsRightButtonPressed)
             || sender is not Control { DataContext: ShellDesktopEntry entry }
@@ -55,7 +58,10 @@ public partial class DesktopShortcutsView : UserControl
     private async void DesktopShortcut_OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Source is not Button { DataContext: ShellDesktopEntry entry } source ||
-            DataContext is not Windows11ShellViewModel vm || e.KeyModifiers != KeyModifiers.None) return;
+            DataContext is not Windows11ShellViewModel vm) return;
+        var extend = e.KeyModifiers == KeyModifiers.Shift;
+        if (!extend) _selectionRange.Reset();
+        if (e.KeyModifiers != KeyModifiers.None && (!extend || e.Key is Key.Enter or Key.Space)) return;
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
@@ -102,7 +108,10 @@ public partial class DesktopShortcutsView : UserControl
         }
         if (target?.DataContext is ShellDesktopEntry next && target.Focus(NavigationMethod.Directional))
         {
-            vm.SelectDesktopEntry(next);
+            if (extend)
+                vm.SetDesktopSelection(_selectionRange.Extend(vm.DesktopEntries, entry, next, item => item.IsSelected)
+                    .Select(item => item.Id));
+            else vm.SelectDesktopEntry(next);
             target.BringIntoView();
         }
     }

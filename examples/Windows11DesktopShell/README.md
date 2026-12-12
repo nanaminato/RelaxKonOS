@@ -2,6 +2,8 @@
 
 Start shares the taskbar pin list. Right-click an application in Start to pin or unpin it. Only applications in the current catalog appear above quick actions.
 
+With a desktop icon focused, hold Shift and use the arrow keys, Home or End to select a range. Reverse direction to shrink it.
+
 On the taskbar, focus an application with multiple windows and press Up to open its window list. The active window receives focus in the list. Press Enter to activate the selected window.
 
 In Start, press Ctrl+F to select the current search text. Alt+Left clears the search first, then returns from All apps to pinned apps. Esc closes Start.

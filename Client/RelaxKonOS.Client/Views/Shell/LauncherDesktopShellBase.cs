@@ -753,6 +753,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         UpdateSelection();
         button.AddHandler(InputElement.PointerPressedEvent, (_, args) =>
         {
+            button.FindAncestorOfType<DesktopIconPanel>()?.SelectionRange.Reset();
             var properties = args.GetCurrentPoint(button).Properties;
             if (properties.IsLeftButtonPressed)
             {
@@ -774,22 +775,27 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         }
         button.AddHandler(InputElement.KeyDownEvent, (_, args) =>
         {
-            if (args.KeyModifiers != KeyModifiers.None) return;
-            if (args.Key is Key.Enter or Key.Space)
+            if (button.FindAncestorOfType<DesktopIconPanel>() is not { } panel) return;
+            var extend = args.KeyModifiers == KeyModifiers.Shift;
+            if (!extend) panel.SelectionRange.Reset();
+            if (args.KeyModifiers == KeyModifiers.None && args.Key is Key.Enter or Key.Space)
             {
                 args.Handled = true;
                 if (args.Key == Key.Enter) ActivateDesktopItem(vm, item);
                 else vm.SelectDesktopItemCommand.Execute(item);
                 return;
             }
-            if (args.Key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End) ||
-                button.FindAncestorOfType<DesktopIconPanel>() is not { } panel) return;
+            if ((!extend && args.KeyModifiers != KeyModifiers.None) ||
+                args.Key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End)) return;
             args.Handled = true;
             var index = panel.Neighbor(vm.DesktopItems.IndexOf(item), args.Key);
             if (index < 0 || index >= vm.DesktopItems.Count) return;
             var target = panel.Children[index].GetVisualDescendants().OfType<Button>().FirstOrDefault();
-            if (target?.Focus(NavigationMethod.Directional) == true)
-                vm.SelectDesktopItemCommand.Execute(vm.DesktopItems[index]);
+            if (target?.Focus(NavigationMethod.Directional) != true) return;
+            if (extend)
+                vm.SetDesktopSelection(panel.SelectionRange.Extend(vm.DesktopItems, item, vm.DesktopItems[index],
+                    DesktopShellViewModel.IsDesktopItemSelected));
+            else vm.SelectDesktopItemCommand.Execute(vm.DesktopItems[index]);
         }, RoutingStrategies.Tunnel);
         var contextMenu = new ContextMenu();
         contextMenu.Opening += (_, _) =>
