@@ -2,6 +2,8 @@
 
 该开发包展示 `server.metrics.read` 权限以及 `IExternalAppContext.ServerMonitor` 提供的只读服务器性能指标。
 
+临时断连或读取失败时，当前读数显示为「—」，历史图保留采样断点。单独的有效样本显示为点。无网卡数据时不显示零流量。读取权限被拒绝时清空当前读数与历史，重新授权后从新样本开始记录。
+
 在仓库根目录构建、打包并安装 Debug 包：
 
 在 Linux、macOS 或其他 POSIX shell 中：

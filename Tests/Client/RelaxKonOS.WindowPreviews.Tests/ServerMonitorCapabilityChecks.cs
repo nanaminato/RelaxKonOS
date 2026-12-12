@@ -49,6 +49,47 @@ internal static class ServerMonitorCapabilityChecks
                 Check(view.FindControl<TextBlock>("MonitorTitle")!.Text == title,
                     "The visible dashboard follows the workspace language.");
             }
+            void Read(ServerMetricsResult? result)
+            {
+                ((MonitorSampleFixture)(object)monitor).Next = result;
+                var task = model.RefreshCommand.ExecuteAsync(null);
+                Dispatcher.UIThread.RunJobs();
+                task.GetAwaiter().GetResult();
+            }
+            Read(new(AppCapabilityResult.Unavailable, null));
+            model.SelectLanguage("zh-CN");
+            Check(model.CpuPercentText == "—" && model.Networks.Count == 0 && model.LastUpdatedText.Length == 0
+                && model.CpuHistory.SequenceEqual(new double?[] { 10, null }) && model.StatusText == model.Labels.Unavailable,
+                "An unavailable sample leaves a gap and language changes cannot revive stale values.");
+            Read(new(AppCapabilityResult.Succeeded, new ServerMetricsSnapshot(DateTimeOffset.Now, 0, 1, [double.NaN],
+                0, 0, 0, 0, [new("data", 0, 0, 0, 0)], [], [], 10)));
+            Check(model.CpuHistory.Last() == 0 && model.MemoryHistory.Last() == null && model.NetworkHistory.Last() == null
+                && model.MemoryPercentText == "—" && model.NetworkRateText == "—" && model.StatusText.Length == 0,
+                "Zero CPU is a real reading but missing capacity and adapters are not zero.");
+            Read(new(AppCapabilityResult.PermissionDenied, null));
+            model.SelectLanguage("en-US");
+            Check(!model.ClearHistoryCommand.CanExecute(null) && model.NetworkHistory.Count == 0 && model.Disks.Count == 0
+                && model.CpuCores.Count == 0 && model.StatusText == model.Labels.Denied,
+                "Permission denial clears previous readings and history.");
+            Read(null);
+            Check(model.NetworkMaximum == 4194304 && model.CpuHistory.Count == 1, "New permission starts a clean series.");
+            var chart = new RelaxKonOS.Examples.ServerMonitor.Controls.HistoryChart
+            {
+                Width = 202, Height = 102, LineColor = Avalonia.Media.Colors.Red,
+                Values = new double?[] { null, 50, null, 50, null },
+            };
+            chart.Measure(new Avalonia.Size(202, 102));
+            chart.Arrange(new Avalonia.Rect(0, 0, 202, 102));
+            using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(202, 102));
+            bitmap.Render(chart);
+            using var pixels = new Avalonia.Media.Imaging.WriteableBitmap(bitmap.PixelSize, bitmap.Dpi, bitmap.Format);
+            using (var buffer = pixels.Lock())
+            {
+                bitmap.CopyPixels(new Avalonia.PixelRect(bitmap.PixelSize), buffer.Address, buffer.RowBytes * buffer.Size.Height, buffer.RowBytes);
+                int Pixel(int x) => System.Runtime.InteropServices.Marshal.ReadInt32(buffer.Address, 51 * buffer.RowBytes + x * 4);
+                Check(Pixel(51) == Pixel(151) && Pixel(51) != Pixel(101) && Pixel(101) == Pixel(81),
+                    "Isolated readings render as points without drawing through the missing sample.");
+            }
             var tabs = view.FindControl<TabControl>("MonitorTabs")!;
             tabs.SelectedIndex = 1;
             window.Width = 420;
@@ -257,10 +298,12 @@ public class PerformanceHistoryFixture : DispatchProxy
 
 public class MonitorSampleFixture : DispatchProxy
 {
+    public ServerMetricsResult? Next { get; set; }
+
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         if (method?.Name != nameof(IServerMonitor.GetSnapshotAsync)) throw new NotSupportedException();
-        return Task.FromResult(new ServerMetricsResult(AppCapabilityResult.Succeeded,
+        return Task.FromResult(Next ?? new ServerMetricsResult(AppCapabilityResult.Succeeded,
             new ServerMetricsSnapshot(DateTimeOffset.Now, 10, 1, [10], 100, 10, 90, 10, [],
                 [new ServerNetworkMetric("eth0", 1048576, 3145728)], [], 42)));
     }

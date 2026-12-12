@@ -9,8 +9,8 @@ namespace RelaxKonOS.Examples.ServerMonitor.Controls;
 /// <summary>Presentation-only line chart bound to an observable metric history.</summary>
 public sealed class HistoryChart : Control
 {
-    public static readonly StyledProperty<IEnumerable<double>?> ValuesProperty =
-        AvaloniaProperty.Register<HistoryChart, IEnumerable<double>?>(nameof(Values));
+    public static readonly StyledProperty<IEnumerable<double?>?> ValuesProperty =
+        AvaloniaProperty.Register<HistoryChart, IEnumerable<double?>?>(nameof(Values));
 
     public static readonly StyledProperty<Color> LineColorProperty =
         AvaloniaProperty.Register<HistoryChart, Color>(nameof(LineColor), Colors.Transparent);
@@ -24,10 +24,10 @@ public sealed class HistoryChart : Control
     {
         AffectsRender<HistoryChart>(MaximumProperty, LineColorProperty);
         ValuesProperty.Changed.AddClassHandler<HistoryChart>((chart, change) =>
-            chart.OnValuesChanged(change.OldValue as IEnumerable<double>, change.NewValue as IEnumerable<double>));
+            chart.OnValuesChanged(change.OldValue as IEnumerable<double?>, change.NewValue as IEnumerable<double?>));
     }
 
-    public IEnumerable<double>? Values
+    public IEnumerable<double?>? Values
     {
         get => GetValue(ValuesProperty);
         set => SetValue(ValuesProperty, value);
@@ -67,16 +67,23 @@ public sealed class HistoryChart : Control
         }
 
         var values = Values?.ToArray() ?? [];
-        if (values.Length < 2)
+        if (values.Length == 0)
             return;
         var maximum = Math.Max(Maximum, 1);
         var lineBrush = LineColor == Colors.Transparent ? ThemeResources.Brush("ChartSeries1Brush") : new SolidColorBrush(LineColor);
         var line = new Pen(lineBrush, 2);
-        for (var index = 1; index < values.Length; index++)
-            context.DrawLine(line, ToPoint(index - 1, values, rect, maximum), ToPoint(index, values, rect, maximum));
+        for (var index = 0; index < values.Length; index++)
+        {
+            if (values[index] is null) continue;
+            var point = ToPoint(index, values, rect, maximum);
+            if (index > 0 && values[index - 1] is not null)
+                context.DrawLine(line, ToPoint(index - 1, values, rect, maximum), point);
+            else if (index + 1 == values.Length || values[index + 1] is null)
+                context.DrawEllipse(lineBrush, null, point, 2, 2);
+        }
     }
 
-    private void OnValuesChanged(IEnumerable<double>? oldValue, IEnumerable<double>? newValue)
+    private void OnValuesChanged(IEnumerable<double?>? oldValue, IEnumerable<double?>? newValue)
     {
         if (_observableValues is not null)
             _observableValues.CollectionChanged -= OnCollectionChanged;
@@ -88,10 +95,10 @@ public sealed class HistoryChart : Control
 
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs args) => InvalidateVisual();
 
-    private static Point ToPoint(int index, IReadOnlyList<double> values, Rect rect, double maximum)
+    private static Point ToPoint(int index, IReadOnlyList<double?> values, Rect rect, double maximum)
     {
         var x = rect.Left + rect.Width * index / Math.Max(values.Count - 1, 1);
-        var ratio = Math.Clamp(values[index] / maximum, 0, 1);
+        var ratio = Math.Clamp(values[index]!.Value / maximum, 0, 1);
         return new Point(x, rect.Bottom - rect.Height * ratio);
     }
 }

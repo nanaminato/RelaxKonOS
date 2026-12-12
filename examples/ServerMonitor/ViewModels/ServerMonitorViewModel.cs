@@ -54,9 +54,9 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         StatusText = status(Labels);
     }
 
-    public ObservableCollection<double> CpuHistory { get; } = [];
-    public ObservableCollection<double> MemoryHistory { get; } = [];
-    public ObservableCollection<double> NetworkHistory { get; } = [];
+    public ObservableCollection<double?> CpuHistory { get; } = [];
+    public ObservableCollection<double?> MemoryHistory { get; } = [];
+    public ObservableCollection<double?> NetworkHistory { get; } = [];
     public IReadOnlyList<RefreshOption> RefreshOptions { get; } = [new(1000), new(2000), new(5000), new(10000)];
     public IReadOnlyList<HistoryOption> HistoryOptions { get; } = [new(30), new(60), new(120), new(240)];
     public ObservableCollection<MetricRow> CpuCores { get; } = [];
@@ -96,7 +96,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     [RelayCommand]
     private Task RefreshAsync() => RefreshCoreAsync(_shutdown?.Token ?? CancellationToken.None);
 
-    public long NetworkMaximum => (long)Math.Max(1048576, NetworkHistory.DefaultIfEmpty().Max());
+    public long NetworkMaximum => (long)Math.Max(1048576, NetworkHistory.Max() ?? 0);
     public string NetworkMaximumText => string.Format(Labels.Maximum, FormatRate(NetworkMaximum));
 
     private bool HasHistory() => CpuHistory.Count > 0;
@@ -140,12 +140,12 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         try
         {
             var result = await _monitor.GetSnapshotAsync(cancellationToken);
-            await Dispatcher.UIThread.InvokeAsync(() => ApplyResult(result));
+            await Dispatcher.UIThread.InvokeAsync(() => { if (!cancellationToken.IsCancellationRequested) ApplyResult(result); });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch
         {
-            await Dispatcher.UIThread.InvokeAsync(() => SetStatus(text => text.Offline));
+            await Dispatcher.UIThread.InvokeAsync(() => { if (!cancellationToken.IsCancellationRequested) ClearReadings(text => text.Offline); });
         }
         finally
         {
@@ -157,20 +157,23 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     {
         if (result.Status == AppCapabilityResult.PermissionDenied)
         {
-            SetStatus(text => text.Denied);
+            ClearHistory();
+            ClearReadings(text => text.Denied);
             return;
         }
         if (result.Status != AppCapabilityResult.Succeeded || result.Snapshot is null)
         {
-            SetStatus(text => text.Unavailable);
+            ClearReadings(text => text.Unavailable);
             return;
         }
 
         var snapshot = result.Snapshot;
-        var totalNetwork = snapshot.Networks.Sum(network => network.SendRateBytesPerSecond + network.ReceiveRateBytesPerSecond);
-        NetworkRateText = FormatRate(totalNetwork);
-        AppendHistory(CpuHistory, snapshot.CpuPercent);
-        AppendHistory(MemoryHistory, snapshot.MemoryPercent);
+        long? totalNetwork = snapshot.Networks.Count > 0 &&
+            snapshot.Networks.All(n => n.SendRateBytesPerSecond >= 0 && n.ReceiveRateBytesPerSecond >= 0)
+            ? snapshot.Networks.Sum(n => checked(n.SendRateBytesPerSecond + n.ReceiveRateBytesPerSecond)) : null;
+        NetworkRateText = totalNetwork is { } rate ? FormatRate(rate) : "—";
+        AppendHistory(CpuHistory, ValidPercent(snapshot.CpuPercent));
+        AppendHistory(MemoryHistory, MemoryPercent(snapshot));
         AppendHistory(NetworkHistory, totalNetwork);
         UpdateChartState();
 
@@ -179,18 +182,44 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         Present(snapshot);
     }
 
+    private void ClearReadings(Func<MonitorText, string> status)
+    {
+        _lastSample = null;
+        CpuPercentText = MemoryPercentText = NetworkRateText = UptimeText = "—";
+        LastUpdatedText = GpuHint = string.Empty;
+        CpuCores.Clear();
+        Disks.Clear();
+        Networks.Clear();
+        Gpus.Clear();
+        if (HasHistory())
+        {
+            AppendHistory(CpuHistory, null);
+            AppendHistory(MemoryHistory, null);
+            AppendHistory(NetworkHistory, null);
+            UpdateChartState();
+        }
+        SetStatus(status);
+    }
+
+    private static double? ValidPercent(double? value) => value is >= 0 and <= 100 ? value : null;
+    private static double? MemoryPercent(ServerMetricsSnapshot sample) =>
+        sample.MemoryTotalBytes > 0 && sample.MemoryUsedBytes >= 0 && sample.MemoryUsedBytes <= sample.MemoryTotalBytes
+            ? ValidPercent(sample.MemoryPercent) : null;
+    private static string Percent(double? value) => ValidPercent(value) is { } valid ? $"{valid:0.0}%" : "—";
+
     private void Present(ServerMetricsSnapshot snapshot)
     {
-        CpuPercentText = $"{snapshot.CpuPercent:0.0}%";
-        MemoryPercentText = $"{snapshot.MemoryPercent:0.0}%";
+        CpuPercentText = Percent(snapshot.CpuPercent);
+        MemoryPercentText = Percent(MemoryPercent(snapshot));
         UptimeText = string.Format(Labels.Uptime, snapshot.CpuCoreCount, FormatUptime(snapshot.UptimeSeconds));
-        Replace(CpuCores, snapshot.CpuPerCorePercent.Select((value, index) => new MetricRow($"CPU {index}", $"{value:0.0}%")));
+        Replace(CpuCores, snapshot.CpuPerCorePercent.Select((value, index) => new MetricRow($"CPU {index}", Percent(value))));
         Replace(Disks, snapshot.Disks.Select(disk => new MetricRow(disk.Name,
-            $"{disk.Percent:0}% · {FormatBytes(disk.UsedBytes)} / {FormatBytes(disk.TotalBytes)}")));
+            disk.TotalBytes <= 0 || disk.UsedBytes < 0 || disk.UsedBytes > disk.TotalBytes || ValidPercent(disk.Percent) is null
+                ? "—" : $"{disk.Percent:0}% · {FormatBytes(disk.UsedBytes)} / {FormatBytes(disk.TotalBytes)}")));
         Replace(Networks, snapshot.Networks.Select(network => new MetricRow(network.Name,
             $"↓ {FormatRate(network.ReceiveRateBytesPerSecond)}    ↑ {FormatRate(network.SendRateBytesPerSecond)}")));
         Replace(Gpus, snapshot.Gpus.Select(gpu => new MetricRow(gpu.Name,
-            $"{(gpu.UsagePercent is { } usage ? $"{usage:0}%" : "—")}" +
+            $"{(ValidPercent(gpu.UsagePercent) is { } usage ? $"{usage:0}%" : "—")}" +
             (gpu.TemperatureCelsius is { } temperature ? $" · {temperature:0}°C" : string.Empty))));
         GpuHint = Gpus.Count == 0 ? Labels.NoGpu : string.Empty;
         LastUpdatedText = string.Format(Labels.Updated, snapshot.Timestamp.LocalDateTime);
@@ -202,13 +231,13 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         _settingsStore.Save(_settings);
     }
 
-    private void AppendHistory(ObservableCollection<double> history, double value)
+    private void AppendHistory(ObservableCollection<double?> history, double? value)
     {
-        history.Add(double.IsFinite(value) ? Math.Max(value, 0) : 0);
+        history.Add(value);
         TrimHistory(history);
     }
 
-    private void TrimHistory(ObservableCollection<double> history)
+    private void TrimHistory(ObservableCollection<double?> history)
     {
         while (history.Count > _settings.HistoryLength)
             history.RemoveAt(0);
@@ -229,7 +258,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         return $"{size:0.#} {units[unit]}";
     }
 
-    private static string FormatRate(long value) => $"{FormatBytes(value)}/s";
+    private static string FormatRate(long value) => value < 0 ? "—" : $"{FormatBytes(value)}/s";
     private static string FormatUptime(long seconds) => TimeSpan.FromSeconds(Math.Max(seconds, 0)).ToString(@"d\.hh\:mm\:ss");
 }
 
