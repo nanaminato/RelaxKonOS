@@ -20,8 +20,14 @@ public partial class SettingsWorkspaceView : UserControl
         SettingsSearchBar.KeyDown += OnTitleBarKeyDown;
         SettingsSearchBar.SearchBox.AddHandler(KeyDownEvent, (_, args) =>
         {
-            if (args.KeyModifiers == KeyModifiers.None && args.Key is Key.Down or Key.Enter)
-                args.Handled = SearchMatches.ActivateFirst(args.Key == Key.Enter);
+            if (args.KeyModifiers == KeyModifiers.None && args.Key is Key.Up or Key.Down or Key.Enter)
+                args.Handled = SearchMatches.ActivateFromSearch(args.Key);
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        SearchMatches.AddHandler(KeyDownEvent, (_, args) =>
+        {
+            if (args.KeyModifiers != KeyModifiers.None || args.Key != Key.Up || !SearchMatches.FirstResultFocused) return;
+            SettingsSearchBar.FocusSearch();
+            args.Handled = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _navigation = new SettingsNavigationPresentation(SettingsPageScroll, PageContent, PageHeading, () =>
             {

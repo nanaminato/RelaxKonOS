@@ -31,14 +31,17 @@ public partial class SettingsSearchResultsView : UserControl
 
     public SettingsSearchResultsView() => InitializeComponent();
 
-    internal bool ActivateFirst(bool open)
+    internal bool FirstResultFocused => Matches.ContainerFromIndex(0)?.IsKeyboardFocusWithin == true;
+
+    internal bool ActivateFromSearch(Key key)
     {
         if (!IsEffectivelyVisible || Matches.Items.Count == 0) return false;
-        Matches.SelectedIndex = 0;
-        if (open) return OpenSelectedResult();
-        Matches.ScrollIntoView(0);
+        var index = key == Key.Up ? Matches.Items.Count - 1 : 0;
+        Matches.SelectedIndex = index;
+        if (key == Key.Enter) return OpenSelectedResult();
+        Matches.ScrollIntoView(index);
         Matches.UpdateLayout();
-        return Matches.ContainerFromIndex(0)?.Focus(NavigationMethod.Directional) == true;
+        return Matches.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional) == true;
     }
 
     private void OnTapped(object? sender, TappedEventArgs args)
