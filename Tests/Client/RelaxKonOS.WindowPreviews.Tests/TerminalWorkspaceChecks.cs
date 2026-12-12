@@ -84,7 +84,12 @@ internal static class TerminalWorkspaceChecks
         Dispatcher.UIThread.RunJobs();
         var crowdedScroller = crowded.FindControl<ScrollViewer>("TabScroller")!;
         var crowdedStrip = crowded.FindControl<ListBox>("TabStrip")!;
-        var picker = (crowded.FindControl<Button>("TabPickerButton")!.Flyout as Flyout)?.Content as ListBox;
+        var pickerPanel = (DockPanel)((Flyout)crowded.FindControl<Button>("TabPickerButton")!.Flyout!).Content!;
+        var picker = pickerPanel.Children.OfType<ListBox>().Single();
+        var overflowAdds = 0;
+        crowded.RequestNewTab = () => overflowAdds++;
+        pickerPanel.Children.OfType<Button>().Single().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Check(overflowAdds == 1, "A crowded strip exposes the new-session action in its overflow menu");
         Check(picker is not null && ReferenceEquals(picker.ItemsSource, crowded.Tabs),
             "The overflow list enumerates the same sessions as the strip");
         Check(crowdedScroller.Extent.Width > crowdedScroller.Viewport.Width,

@@ -51,6 +51,7 @@ public partial class TerminalWorkspaceView : UserControl
     {
         SetLabel(AddTabButton, "terminal.new_tab");
         SetLabel(TabPickerButton, "terminal.all_tabs");
+        PickerAddTabButton.Content = TerminalLocalization.Resolve(_language, "terminal.new_tab");
     }
 
     private void SetLabel(Button button, string key)
@@ -158,6 +159,12 @@ public partial class TerminalWorkspaceView : UserControl
     }
 
     private void AddTab_Click(object? sender, RoutedEventArgs e) => RequestNewTab?.Invoke();
+
+    private void PickerAddTab_Click(object? sender, RoutedEventArgs e)
+    {
+        TabPickerButton.Flyout?.Hide();
+        RequestNewTab?.Invoke();
+    }
     private async void CloseTab_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: TerminalTabViewModel model } && RequestCloseTabAsync is { } close)
