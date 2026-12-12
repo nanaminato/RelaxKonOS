@@ -203,6 +203,26 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasPreflightResult))]
     private CertificateStatusText _preflightText;
 
+    private long _preflightVersion;
+    public bool UsesHttpChallenge => SelectedChallengeType?.Value is
+        CertificateChallengeType.DirectHttp01 or CertificateChallengeType.WebRootHttp01;
+
+    partial void OnDomainsChanged(string value) => ResetPreflight();
+
+    partial void OnSelectedChallengeTypeChanged(CertificateOption<CertificateChallengeType>? value)
+    {
+        OnPropertyChanged(nameof(UsesHttpChallenge));
+        ResetPreflight();
+    }
+
+    internal void ResetPreflight()
+    {
+        ++_preflightVersion;
+        PreflightText = default;
+        EditorStatus = default;
+        PublicReachabilityConfirmed = false;
+    }
+
     public bool HasOperationActivity => !string.IsNullOrWhiteSpace(OperationText);
     public bool HasPreflightResult => !string.IsNullOrWhiteSpace(PreflightText);
 
@@ -268,26 +288,27 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     {
         if (!CanManage) return;
         EditorStatus = default;
-        if (!TryParseDomains(out var domains)) { EditorStatus = StatusText; PreflightText = default; return; }
+        if (!TryParseDomains(out var domains)) { PreflightText = default; return; }
         if (SelectedChallengeType is not { } challengeType)
         {
             PreflightText = Status("certificates.validation.challenge_required");
             return;
         }
         IsLoading = true;
+        var version = ++_preflightVersion;
         PreflightText = Status("certificates.preflight.running");
         try
         {
             var result = await _client.PreflightAsync(new CertificatePreflightRequest(domains, challengeType.Value));
-            PreflightText = FormatPreflight(result);
+            if (version == _preflightVersion) PreflightText = FormatPreflight(result);
         }
         catch (CertificateApiException exception)
         {
-            PreflightText = Status("certificates.preflight.failed", ProblemText(exception.ProblemCode));
+            if (version == _preflightVersion) PreflightText = Status("certificates.preflight.failed", ProblemText(exception.ProblemCode));
         }
         catch (Exception)
         {
-            PreflightText = Status("certificates.preflight.failed", Text("certificates.error.request_failed"));
+            if (version == _preflightVersion) PreflightText = Status("certificates.preflight.failed", Text("certificates.error.request_failed"));
         }
         finally { IsLoading = false; }
     }
@@ -301,7 +322,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         if (!CanEditCertificateDraft) return false;
         if (!HasManagePermission) return ReportEditorError(Status("certificates.permission.manage_required"));
         EditorStatus = default;
-        if (!TryParseDomains(out var domains)) { EditorStatus = StatusText; return false; }
+        if (!TryParseDomains(out var domains)) return false;
         if (SelectedChallengeType is not { } challengeType)
         {
             return ReportEditorError(Status("certificates.validation.challenge_required"));
@@ -325,7 +346,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
             ContactEmail.Trim(),
             AcceptedTerms,
             keyAlgorithm.Value,
-            PublicReachabilityConfirmed);
+            UsesHttpChallenge && PublicReachabilityConfirmed);
         return await RunOperationAsync(
             Text("certificates.operation.request"),
             ct => _client.RequestAsync(request, ct),
@@ -366,7 +387,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
 
     private bool ReportEditorError(CertificateStatusText message)
     {
-        StatusText = EditorStatus = message;
+        EditorStatus = message;
         return false;
     }
 
@@ -545,7 +566,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
             .ToArray();
         if (parsed.Length == 0)
         {
-            StatusText = Status("certificates.validation.domains_required");
+            EditorStatus = Status("certificates.validation.domains_required");
             domains = Array.Empty<string>();
             return false;
         }

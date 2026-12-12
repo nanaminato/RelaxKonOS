@@ -78,15 +78,53 @@ internal static class CertificateEditorChecks
             PumpUntil(() => submitted.IsCompleted);
             Check(!submitted.GetAwaiter().GetResult() && vm.CanEditCertificateDraft && !result.IsCompleted,
                 "A rejected certificate request restores editing without closing the draft.");
+            vm.SelectedKeyAlgorithm = vm.KeyAlgorithms[1];
+            if (selfSigned) vm.SelfSignedDomains = "discard.local";
+            else
+            {
+                vm.Domains = "discard.example.test";
+                vm.ContactEmail = "discard@example.test";
+                vm.AcceptedTerms = false;
+                vm.SelectedChallengeType = vm.ChallengeTypes[2];
+            }
             handle.Cancel();
             Confirmation(manager).YesCommand.Execute(null);
             PumpUntil(() => manager.Windows.Count == 1);
             Check(result.IsCompleted, "Confirmed certificate discard closes the editor.");
+            Check(vm.SelectedKeyAlgorithm == vm.KeyAlgorithms[0] && vm.SelfSignedValidityDays == 365 &&
+                vm.SelfSignedDomains == "example.test" && vm.Domains == "example.test" && vm.ContactEmail == "test@example.test"
+                && vm.AcceptedTerms && !vm.PublicReachabilityConfirmed && vm.SelectedChallengeType == vm.ChallengeTypes[0],
+                "Discard restores the opening draft including options shared by both editors.");
             manager.Close(owner);
         }
+        CheckPreflight(language);
         VerifyCancellationObservation(language);
         Console.WriteLine("Certificate editor checks passed.");
     }
+    private static void CheckPreflight(ISystemLanguage language)
+    {
+        var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
+        var stub = (CertificateEditorClient)(object)client;
+        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language);
+        var previous = vm.StatusText.Resolve();
+        vm.PreflightCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(vm.HasEditorStatus && vm.StatusText.Resolve() == previous, "Validation stays in the request editor.");
+        vm.Domains = "one.example.test";
+        vm.PublicReachabilityConfirmed = true;
+        var pending = vm.PreflightCommand.ExecuteAsync(null);
+        vm.Domains = "two.example.test";
+        stub.Preflight.SetResult(new(true, true, false, [], ""));
+        PumpUntil(() => pending.IsCompleted);
+        Check(!vm.HasPreflightResult && !vm.PublicReachabilityConfirmed && !vm.HasEditorStatus,
+            "A late preflight result and HTTP confirmation cannot follow a domain change.");
+        vm.PreflightCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(vm.HasPreflightResult && vm.UsesHttpChallenge, "A current HTTP preflight is visible.");
+        vm.PublicReachabilityConfirmed = true;
+        vm.SelectedChallengeType = vm.ChallengeTypes.Single(item => item.Value == CertificateChallengeType.Dns01);
+        Check(!vm.HasPreflightResult && !vm.UsesHttpChallenge && !vm.PublicReachabilityConfirmed,
+            "Changing to DNS clears the HTTP check and its confirmation.");
+    }
+
     private static void VerifyCancellationObservation(ISystemLanguage language)
     {
         foreach (var terminal in new[] { CertificateOperationState.Cancelled, CertificateOperationState.Succeeded })
@@ -354,6 +392,7 @@ internal static class CertificateEditorChecks
 
 public class CertificateEditorClient : DispatchProxy
 {
+    public TaskCompletionSource<CertificatePreflightResultDto> Preflight = new();
     public TaskCompletionSource<CertificateOperationDto> Pending = new();
     public Task<IReadOnlyList<CertificateRenewalRunDto>> Runs = Task.FromResult<IReadOnlyList<CertificateRenewalRunDto>>([]);
     public IReadOnlyList<CertificateDto> Rows = [];
@@ -362,7 +401,8 @@ public class CertificateEditorClient : DispatchProxy
     public int Calls;
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        if (method!.Name == "ListRenewalRunsAsync") return Runs;
+        if (method!.Name == "PreflightAsync") return Preflight.Task;
+        if (method.Name == "ListRenewalRunsAsync") return Runs;
         if (method.Name == "ListAsync")
             return ListFailure is null ? Task.FromResult(Rows) : Task.FromException<IReadOnlyList<CertificateDto>>(ListFailure);
         if (method.Name is not ("RequestAsync" or "CreateSelfSignedAsync" or "DeleteAsync" or "RevokeAsync")) throw new NotSupportedException(method.Name);
