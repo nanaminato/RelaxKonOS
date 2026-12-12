@@ -64,6 +64,37 @@ import org.junit.Test
 class FilesNavigationTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun directoryDialogSelectsCurrentPathAndAcceptsWindowsAndRootNavigation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val visits = mutableListOf<String>()
+        val enabled = mutableStateOf(true)
+        val open = mutableStateOf(true)
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                if (open.value) FileLocationDialog("/shared/photos", enabled.value, { visits.add(it) }, { open.value = false })
+            }
+        }
+        fun field() = rule.onNode(hasSetTextAction())
+        field().assertIsFocused().performTextInput("C:\\Users\\Public")
+        field().performImeAction()
+        rule.runOnIdle {
+            assertEquals(listOf("C:\\Users\\Public"), visits)
+            assertEquals(false, open.value)
+        }
+        field().assertDoesNotExist()
+        rule.runOnIdle { open.value = true }
+        field().performTextReplacement("")
+        rule.onNodeWithText(context.getString(R.string.files_location_go)).performClick()
+        rule.runOnIdle { assertEquals("", visits.last()) }
+        field().assertDoesNotExist()
+        rule.runOnIdle { open.value = true; enabled.value = false }
+        rule.onNodeWithText("/shared/photos").assertIsNotEnabled()
+        rule.onNodeWithText(context.getString(R.string.files_location_go)).assertIsNotEnabled()
+        rule.onNodeWithText(context.getString(R.string.remote_path_browse)).assertIsNotEnabled()
+        rule.onNodeWithText(context.getString(R.string.common_cancel)).performClick()
+        rule.runOnIdle { assertEquals(2, visits.size); assertEquals(false, open.value) }
+    }
+
     @Test fun invalidDirectoryStaysEditableAndImeGoSubmitsOnlyCorrectedAddress() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val visits = mutableListOf<String>()

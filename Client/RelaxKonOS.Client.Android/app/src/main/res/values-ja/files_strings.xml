@@ -98,7 +98,8 @@
     <string name="files_label_permissions">パーミッション</string>
     <string name="files_label_size">サイズ</string>
     <string name="files_listing_stale">更新に失敗しました。以前の内容は古い可能性があるため、書き込みを停止しています。更新して再試行してください。</string>
-    <string name="files_location_scope">リモートのパスを入力してください。空欄でホストのルート一覧を表示します。</string>
+    <string name="files_location_go">移動</string>
+    <string name="files_location_scope">空欄でサーバーのルート一覧を表示します。</string>
     <string name="files_move_title">移動</string>
     <string name="files_moving">移動中</string>
     <string name="files_mutation_unknown">結果を確認できません。元項目と保存先、または再取得した属性を確認して次の操作を判断してください。自動再試行は行いません。</string>

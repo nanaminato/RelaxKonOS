@@ -98,7 +98,8 @@
     <string name="files_label_permissions">Permissions</string>
     <string name="files_label_size">Size</string>
     <string name="files_listing_stale">Folder refresh failed. Previous contents may be outdated; write actions are paused. Refresh to try again.</string>
-    <string name="files_location_scope">Enter a remote path. Leave it empty to list host roots.</string>
+    <string name="files_location_go">Go</string>
+    <string name="files_location_scope">Leave blank to list server roots.</string>
     <string name="files_move_title">Move</string>
     <string name="files_moving">Moving</string>
     <string name="files_mutation_unknown">No confirmed result. Check the source and destination or reload properties before deciding what to do. Nothing will be retried automatically.</string>

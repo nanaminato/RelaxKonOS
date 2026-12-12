@@ -98,7 +98,8 @@
     <string name="files_label_permissions">权限</string>
     <string name="files_label_size">大小</string>
     <string name="files_listing_stale">目录刷新失败，保留的内容可能已过期，写操作已暂停。请刷新重试。</string>
-    <string name="files_location_scope">输入远端路径，留空可列出服务器根位置。</string>
+    <string name="files_location_go">前往</string>
+    <string name="files_location_scope">留空可列出服务器根位置。</string>
     <string name="files_move_title">移动</string>
     <string name="files_moving">移动中</string>
     <string name="files_mutation_unknown">结果未确认。请检查源与目标或重新读取属性后再决定下一步，不会自动重试。</string>

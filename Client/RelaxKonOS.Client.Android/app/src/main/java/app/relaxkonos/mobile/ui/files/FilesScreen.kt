@@ -140,7 +140,12 @@ fun FilesScreen(
 
     var menuForPath by remember { mutableStateOf<String?>(null) }
     var locationOpen by remember { mutableStateOf(false) }
-    if (locationOpen) FileLocationDialog(viewModel) { locationOpen = false }
+    if (locationOpen) FileLocationDialog(
+        initialPath = viewModel.path,
+        enabled = !viewModel.batchRunning && !viewModel.mutationBusy,
+        onOpen = viewModel::open,
+        onClose = { locationOpen = false },
+    )
 
     Column(
         modifier = modifier.fillMaxSize().padding(horizontal = Spacing.md, vertical = Spacing.sm),
