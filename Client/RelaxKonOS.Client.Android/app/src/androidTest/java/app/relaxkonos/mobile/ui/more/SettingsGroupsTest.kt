@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.Density
 import app.relaxkonos.mobile.core.layout.LayoutState
 import app.relaxkonos.mobile.ui.nav.MoreDestination
+import app.relaxkonos.mobile.ui.nav.rememberSettingsScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -91,6 +92,42 @@ class SettingsGroupsTest {
         rule.runOnIdle { assertEquals(zones[3], selected) }
     }
 
+    @Test fun compactDirectoryRestoresTheLastRowAcrossDetailsAndTabsUntilLoginChanges() {
+        val navigator = MobileNavigator(Routes.MORE)
+        val login = mutableStateOf("first")
+        val container = (rule.activity.application as RelaxKonApplication).container
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalAppContainer provides container, LocalDensity provides Density(1f, 1.3f)) {
+                    val scroll = rememberSettingsScroll(login.value)
+                    Box(Modifier.requiredSize(360.dp, 320.dp)) {
+                        if (navigator.currentDestination == Routes.MORE) {
+                            MoreDestination(navigator, LayoutState.Compact, scroll, {}, {}, {}, {})
+                        }
+                    }
+                }
+            }
+        }
+        val title = rule.onNodeWithText(rule.activity.getString(R.string.nav_more))
+        val about = rule.onNode(hasText(rule.activity.getString(R.string.more_about)) and hasClickAction())
+        about.performScrollTo().assertIsDisplayed()
+        title.assertIsNotDisplayed()
+        val rowTop = about.fetchSemanticsNode().boundsInRoot.top
+        about.performClick()
+        rule.onNodeWithContentDescription(rule.activity.getString(R.string.common_back)).performClick()
+        rule.runOnIdle { assertEquals(Routes.MORE, navigator.route) }
+        about.assertIsDisplayed()
+        assertEquals(rowTop, about.fetchSemanticsNode().boundsInRoot.top, 2f)
+        rule.runOnIdle { navigator.select(Routes.HOME) }
+        about.assertDoesNotExist()
+        rule.runOnIdle { navigator.select(Routes.MORE) }
+        about.assertIsDisplayed()
+        assertEquals(rowTop, about.fetchSemanticsNode().boundsInRoot.top, 2f)
+        rule.runOnIdle { login.value = "second" }
+        title.assertIsDisplayed()
+        about.assertIsNotDisplayed()
+    }
+
     @Test fun expandedSettingsUsesOneDirectoryAndCompactKeepsTabs() {
         val navigator = MobileNavigator(Routes.MORE)
         val expanded = mutableStateOf(true)
@@ -100,7 +137,7 @@ class SettingsGroupsTest {
                 CompositionLocalProvider(LocalAppContainer provides container, LocalDensity provides Density(0.9f, 1.3f)) {
                     Box(Modifier.requiredSize(if (expanded.value) 1080.dp else 390.dp, 720.dp)) {
                         MoreDestination(navigator, if (expanded.value) LayoutState.Expanded else LayoutState.Compact,
-                            onSignOut = {}, onSwitchLogin = {}, clearTaskTarget = {}, onOpenManagedProxy = {})
+                            settingsScroll = rememberScrollState(), onSignOut = {}, onSwitchLogin = {}, clearTaskTarget = {}, onOpenManagedProxy = {})
                     }
                 }
             }

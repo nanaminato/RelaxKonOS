@@ -2,6 +2,8 @@ package app.relaxkonos.mobile.ui.nav
 
 import app.relaxkonos.mobile.ui.common.*
 import app.relaxkonos.mobile.ui.theme.Spacing
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -102,6 +104,7 @@ fun MobileNavHost(
     }
     Box(modifier.fillMaxSize()) {
         val desktop = rememberDesktopState(session.sessionInstanceId)
+        val settingsScroll = rememberSettingsScroll(session.sessionInstanceId)
         when (navigator.route) {
             Routes.MANAGE -> desktop.SaveableStateProvider("catalog-" + session.sessionInstanceId) {
                 ManageScreen(onOpenRoute = { route ->
@@ -181,7 +184,7 @@ fun MobileNavHost(
             Routes.MORE_SERVER_HTTPS,
             Routes.MORE_HOST_SETTINGS,
             Routes.MORE_ABOUT,
-            -> MoreDestination(navigator, layoutState, onSignOut, onSwitchLogin, clearTaskTarget = { taskTarget = null }, onOpenManagedProxy = { taskTarget = null; navigator.push(Routes.MANAGE_PROXY) })
+            -> MoreDestination(navigator, layoutState, settingsScroll, onSignOut, onSwitchLogin, clearTaskTarget = { taskTarget = null }, onOpenManagedProxy = { taskTarget = null; navigator.push(Routes.MANAGE_PROXY) })
 
             else -> desktop.SaveableStateProvider("home-" + session.sessionInstanceId) {
                 HomeScreen(
@@ -281,9 +284,14 @@ internal fun rememberDesktopState(sessionInstanceId: String) =
     key(sessionInstanceId) { rememberSaveableStateHolder() }
 
 @Composable
+internal fun rememberSettingsScroll(sessionInstanceId: String) =
+    key(sessionInstanceId) { rememberScrollState() }
+
+@Composable
 internal fun MoreDestination(
     navigator: MobileNavigator,
     layoutState: LayoutState,
+    settingsScroll: ScrollState,
     onSignOut: () -> Unit,
     onSwitchLogin: (SavedLogin?) -> Unit,
     clearTaskTarget: () -> Unit,
@@ -307,6 +315,7 @@ internal fun MoreDestination(
     if (layoutState == LayoutState.Expanded) {
         Row(Modifier.fillMaxSize()) {
             MoreScreen(
+                scroll = settingsScroll,
                 selectedRoute = route,
                 onOpenRoute = openFeature,
                 onSignOut = onSignOut,
@@ -328,6 +337,7 @@ internal fun MoreDestination(
 
     if (route == Routes.MORE) {
         MoreScreen(
+            scroll = settingsScroll,
             onOpenRoute = openFeature,
             onSignOut = onSignOut,
             onSwitchLogin = { onSwitchLogin(null) },

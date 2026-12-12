@@ -4,6 +4,7 @@ import android.app.LocaleManager
 import android.os.Build
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -61,7 +62,7 @@ class AppearanceLanguageTest {
                 activity.setContent {
                     CompositionLocalProvider(LocalAppContainer provides app.container) {
                         RelaxKonOSTheme(appearance.colorMode, appearance.highContrast) {
-                            MoreDestination(navigator, LayoutState.Compact, {}, {}, {}, {})
+                            MoreDestination(navigator, LayoutState.Compact, rememberScrollState(), {}, {}, {}, {})
                         }
                     }
                 }

@@ -5,6 +5,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -62,7 +63,7 @@ class MobileApplicationsTest {
             MaterialTheme {
                 CompositionLocalProvider(LocalAppContainer provides container, LocalDensity provides Density(1f, 1.6f)) {
                     Box(Modifier.requiredSize(320.dp, 420.dp)) {
-                        MoreDestination(navigator, LayoutState.Compact, {}, {}, {}, {})
+                        MoreDestination(navigator, LayoutState.Compact, rememberScrollState(), {}, {}, {}, {})
                     }
                 }
             }

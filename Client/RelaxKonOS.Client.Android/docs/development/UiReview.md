@@ -121,3 +121,7 @@ xterm 查找（2026-12-13）：原生文本的匹配位置无法定位 WebView �
 ## 首页返回与登录隔离
 
 `emulator-5580` 上 `HomeFeedbackFlowTest` 和 `ApplicationCatalogTest` 共 18 项通过。首页使用 360 × 320 dp、两倍字体，打开 Docker 入口后返回，图标顶部坐标与离开前相差不超过 2 px，模拟 CPU 读数从 12.5% 更新至 50%。切换主导航后保留位置，首页可见时同账号重新登录回到页首。使用生产首页内容、导航器与状态保存逻辑，登录和指标使用模拟网关，未加载 Docker 业务页面。
+
+## 设置列表返回
+
+`emulator-5580` 上 `SettingsGroupsTest` 5 项、`MobileApplicationsTest` 3 项与 `AppearanceLanguageTest` 1 项通过。360 × 320 dp、1.3 倍字体下，打开「关于」并返回、切换到首页再回到「我的」，列表行顶部坐标与原位置相差均不超过 2 px。模拟切换登录实例后标题重新可见。单栏和双栏切换验证当前设置项及详情，未逐像素比较跨布局位置。

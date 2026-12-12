@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +47,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
  */
 @Composable
 fun MoreScreen(
+    scroll: ScrollState,
     onOpenRoute: (String) -> Unit,
     onSignOut: () -> Unit,
     onSwitchLogin: () -> Unit,
@@ -56,7 +57,7 @@ fun MoreScreen(
     var confirmSignOut by remember { mutableStateOf(false) }
 
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.lg),
+        modifier = modifier.fillMaxSize().verticalScroll(scroll).padding(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         ScreenHeader(title = stringResource(R.string.nav_more),
