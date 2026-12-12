@@ -47,9 +47,9 @@ try
 {
 LanguageSwitchDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
 TaskbarPreviewDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
-if (args is ["--native-shell-scale" or "--native-shell-close"])
+if (args is ["--native-shell-scale" or "--native-shell-close"] or ["--native-shell-close", "--dark"])
 {
-    NativeShellScaleChecks.Run(args[0] == "--native-shell-close");
+    NativeShellScaleChecks.Run(args[0] == "--native-shell-close", args.Length == 2);
     return;
 }
 if (args is ["--official-browser-native", var nativeArtifact, var nativeAddress])

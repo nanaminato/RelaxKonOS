@@ -30,7 +30,7 @@ using RelaxKonOS.WindowManager;
 
 internal static class NativeShellScaleChecks
 {
-    public static void Run(bool closeChecks)
+    public static void Run(bool closeChecks, bool dark)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var result = new TaskCompletionSource();
@@ -42,7 +42,7 @@ internal static class NativeShellScaleChecks
                 using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(45));
                 Dispatcher.UIThread.Post(async () =>
                 {
-                    try { await VerifyAsync(closeChecks); result.TrySetResult(); }
+                    try { await VerifyAsync(closeChecks, dark ? ThemeKind.Dark : ThemeKind.Light); result.TrySetResult(); }
                     catch (Exception error) { result.TrySetException(error); }
                     finally { stop.Cancel(); }
                 });
@@ -113,12 +113,12 @@ internal static class NativeShellScaleChecks
         }
     }
 
-    private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows, SystemUiCoordinator coordinator, DesktopShellViewModel vm, IDesktopShell shell)
+    private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows, SystemUiCoordinator coordinator, DesktopShellViewModel vm, IDesktopShell shell, ThemeKind theme)
     {
         void Capture(string stage, Control? target = null)
         {
             target ??= (Control)host.Content!;
-            var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "native-close");
+            var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", theme == ThemeKind.Dark ? "native-close-dark" : "native-close");
             Directory.CreateDirectory(output);
             using var frame = new RenderTargetBitmap(PixelSize.FromSize(target.Bounds.Size, 1));
             frame.Render(target);
@@ -258,7 +258,7 @@ internal static class NativeShellScaleChecks
         if (windows.Windows.Count != 0) throw new InvalidOperationException("Discard left a window open.");
     }
 
-    private static async Task VerifyAsync(bool closeChecks)
+    private static async Task VerifyAsync(bool closeChecks, ThemeKind theme)
     {
         using var appearance = new AppearanceService(Application.Current!, new SystemStyleRegistry());
         var settings = new ShellSettings(appearance);
@@ -326,7 +326,7 @@ internal static class NativeShellScaleChecks
             {
                 await using var lifetime = shell;
                 if (closeChecks)
-                    appearance.Apply(ThemeKind.Light, AppearancePreferencesDto.Default, shell switch
+                    appearance.Apply(theme, AppearancePreferencesDto.Default with { Mode = theme }, shell switch
                     {
                         MacosLikeDesktopShell => SystemStyleIds.MacOsLike,
                         UbuntuLikeDesktopShell => SystemStyleIds.UbuntuLike,
@@ -340,7 +340,7 @@ internal static class NativeShellScaleChecks
                 await shell.ActivateAsync(default);
                 if (closeChecks)
                 {
-                    await VerifyCloseAsync(host, windows, coordinator, vm, shell);
+                    await VerifyCloseAsync(host, windows, coordinator, vm, shell, theme);
                     Console.WriteLine($"PASS: {shell.Descriptor.Id} Alt+F4 repeat isolation, overview, taskbar, caption, resume editing and discard.");
                     await shell.DeactivateAsync(default);
                     windows.Detach();
