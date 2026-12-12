@@ -56,7 +56,7 @@ public sealed class FileServicesPackageApp : IExternalRemoteApplication
         model.RequestSambaPasswordAsync = () => owner.ShowDialogAsync<string?>(Label("file_services.samba_password"),
             dialog => new FileServicesPasswordDialogView(dialog, Label, null), new Size(460, 160));
         model.ConfirmDeleteAsync = name => owner.ShowDialogAsync<bool>(Label("file_services.delete"),
-            dialog => new FileServicesDeleteDialogView(name, dialog, Label), new Size(440, 220));
+            dialog => FileServicesConfirmationView.RemoveShare(name, dialog, Label), new Size(440, 220));
         model.ShowShareEditorAsync = ShowShareEditorAsync;
 
         void Dispatch(Action action)
@@ -89,7 +89,7 @@ public sealed class FileServicesPackageApp : IExternalRemoteApplication
                 await owner.ShowDialogAsync<bool>(title, dialog =>
                 {
                     model.ConfirmSharePathAsync = path => dialog.ShowDialogAsync<bool>(Label("file_services.path_warning_title"),
-                        warning => new FileServicesPathWarningDialogView(path, warning, Label));
+                        warning => FileServicesConfirmationView.ShareOutsideRoot(path, warning, Label), new Size(480, 260));
                     model.ShowSharePathPickerAsync = async () =>
                     {
                         if (context.Permissions.GetStatus(AppPermissions.ServerFilesRead) == AppPermissionStatus.Undecided)

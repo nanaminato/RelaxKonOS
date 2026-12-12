@@ -1,6 +1,9 @@
 using RelaxKonOS.App.FileServices;
 using RelaxKonOS.AppSDK;
 using System.Reflection;
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -21,8 +24,56 @@ using WindowManagerService = RelaxKonOS.WindowManager.WindowManager;
 
 internal static class FileShareDialogChecks
 {
-    public static void Run()
+    private static void CheckConfirmations(ShellSettings settings)
     {
+        var original = settings.Language;
+        var host = new Window { Width = 320, Height = 180 };
+        try
+        {
+            host.Show();
+            foreach (var language in new[] { "en-US", "zh-CN", "ja-JP" })
+            foreach (var remove in new[] { true, false })
+            foreach (var accept in new[] { false, true })
+            {
+                settings.Language = language;
+                var manager = new WindowManagerService();
+                manager.Attach(new Canvas { Width = 800, Height = 600 });
+                var target = "/share/" + new string('W', 240);
+                ModalDialog<bool>? handle = null;
+                string Label(string key) => RelaxKonOS.Client.Localization.LocalizedText.Get(key);
+                manager.ShowShellDialogAsync<bool>("Share", dialog =>
+                {
+                    handle = dialog;
+                    return new TextBlock();
+                }, new RelaxKonOS.Core.Primitives.Size(440, 220));
+                var view = remove ? FileServicesConfirmationView.RemoveShare(target, handle!, Label)
+                    : FileServicesConfirmationView.ShareOutsideRoot(target, handle!, Label);
+                host.Content = view;
+                Dispatcher.UIThread.RunJobs();
+                var scroll = view.FindControl<ScrollViewer>("Body")!;
+                var confirm = view.FindControl<Button>("Confirm")!;
+                var cancel = view.FindControl<Button>("Cancel")!;
+                Check(cancel.IsFocused && scroll.Extent.Height > scroll.Viewport.Height &&
+                      view.FindControl<SelectableTextBlock>("Target")!.Text == target, "Long share targets scroll with cancel focused.");
+                foreach (var button in new[] { confirm, cancel })
+                {
+                    var point = button.TranslatePoint(default, view)!.Value;
+                    Check(point.X >= 0 && point.Y >= 0 && point.X + button.Bounds.Width <= view.Bounds.Width + 1 &&
+                          point.Y + button.Bounds.Height <= view.Bounds.Height + 1, "Share actions stay in the viewport.");
+                }
+                if (accept) confirm.Focus();
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                PumpUntil(() => handle!.Result.IsCompleted);
+                Check(handle!.Result.Result == accept, "Confirming a share decision requires explicit focus.");
+            }
+        }
+        finally { host.Close(); settings.Language = original; }
+    }
+
+    public static void Run(ShellSettings settings)
+    {
+        CheckConfirmations(settings);
         CheckCapabilityAsync().GetAwaiter().GetResult();
         var vm = new FileServicesViewModel(DispatchProxy.Create<IServerFileServices, ShareDialogClient>(), new FirewallTestPermissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get);
         vm.StartAsync().GetAwaiter().GetResult();

@@ -176,7 +176,7 @@ if (args.Contains("--git-capability-only"))
     GitCapabilityChecks.RunAsync(settings, localization).GetAwaiter().GetResult();
     return;
 }
-if (args.Contains("--file-share-dialog-only")) { FileShareDialogChecks.Run(); return; }
+if (args.Contains("--file-share-dialog-only")) { FileShareDialogChecks.Run(settings); return; }
 if (args.Contains("--browser-capability-only"))
 {
     Task.Run(BrowserCapabilityChecks.RunAsync).GetAwaiter().GetResult();
@@ -393,7 +393,7 @@ CurrentNginxChecks.Run();
 ComponentInstallEntryChecks.Run();
 WebSiteScopeChecks.Run();
 CertificateEditorChecks.Run(localization);
-FileShareDialogChecks.Run();
+FileShareDialogChecks.Run(settings);
 PortForwardSubmissionChecks.Run();
 TopLevelWindowCloseGuardChecks.Run();
 EditorDraftStateChecks.Run();
