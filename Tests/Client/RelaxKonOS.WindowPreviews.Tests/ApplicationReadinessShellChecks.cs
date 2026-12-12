@@ -357,6 +357,16 @@ internal static class ApplicationReadinessShellChecks
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(vm.StartSearchResults.First().Id.Value == "relaxkonos.proxy-server",
                     kind + " matches a full app ID independently of display language.");
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                var focusedResult = host.FocusManager?.GetFocusedElement() as Button;
+                vm.PopulateDesktop();
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(focusedResult is { IsFocused: true } && focusedResult.Classes.Contains("launcher-app"),
+                    kind + " keeps the focused result when the catalog refresh leaves matches unchanged.");
+                vm.StartSearchQuery = "no-matching-application-in-this-catalog";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(search.IsFocused && search.Text == vm.StartSearchQuery && vm.HasNoSearchMatches,
+                    kind + " returns focus to the search field when the focused result disappears.");
                 search.Text = "";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 var results = shell.View.GetVisualDescendants().OfType<Button>()

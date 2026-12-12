@@ -159,6 +159,16 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         };
         search.Margin = default;
         KeyboardNavigation.SetTabNavigation(launcher, KeyboardNavigationMode.Cycle);
+        void RestoreSearchFocus()
+        {
+            if (vm.IsStartOpen && launcher.IsKeyboardFocusWithin &&
+                TopLevel.GetTopLevel(launcher)?.FocusManager?.GetFocusedElement() is Button tile &&
+                tile.Classes.Contains("launcher-app"))
+                search.Focus(NavigationMethod.Directional);
+        }
+        launcher.AttachedToVisualTree += (_, _) => vm.StartResultsReplacing += RestoreSearchFocus;
+        launcher.DetachedFromVisualTree += (_, _) => vm.StartResultsReplacing -= RestoreSearchFocus;
+
         Control? opener = null;
         launcher.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {

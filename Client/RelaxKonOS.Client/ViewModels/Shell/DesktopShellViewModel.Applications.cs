@@ -151,18 +151,24 @@ public partial class DesktopShellViewModel
             StartSearchQuery = string.Empty;
     }
 
+    internal event Action? StartResultsReplacing;
+
     private void RefreshStartSearchResults()
     {
         OnPropertyChanged(nameof(CanShowPinnedApps));
         OnPropertyChanged(nameof(CanShowAllApps));
-        var entries = _showPinnedApps && string.IsNullOrWhiteSpace(StartSearchQuery)
+        var entries = (_showPinnedApps && string.IsNullOrWhiteSpace(StartSearchQuery)
             ? _launcherPins
             : LauncherInteraction.Search(StartApps, StartSearchQuery,
-                app => app.DisplayName, app => app.Id.Value, app => app.Description);
+                app => app.DisplayName, app => app.Id.Value, app => app.Description)).ToArray();
 
-        StartSearchResults.Clear();
-        foreach (var entry in entries)
-            StartSearchResults.Add(entry);
+        if (!StartSearchResults.SequenceEqual(entries))
+        {
+            StartResultsReplacing?.Invoke();
+            StartSearchResults.Clear();
+            foreach (var entry in entries)
+                StartSearchResults.Add(entry);
+        }
         OnPropertyChanged(nameof(HasNoSearchMatches));
     }
 
