@@ -23,6 +23,7 @@
         "code_editor.status.folder_already_open": "フォルダーは既に開かれています: {0}",
         "code_editor.status.connect_before_save": "ファイルを保存する前に RelaxKonOS Server に接続してください。",
         "code_editor.status.saved": "{0} を {1} で保存しました",
+        "code_editor.status.unrepresentable": "{0} で表せない文字があります。UTF-8 で保存してください。",
         "code_editor.status.save_failed": "ファイルを保存できません: {0}",
         "code_editor.open_remote_file": "リモートファイルを開く",
         "code_editor.open_remote_folder": "リモートフォルダーを開く",

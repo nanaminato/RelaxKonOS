@@ -136,7 +136,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
         var encoding = choice.Encoding;
         if (choice.Action == EncodingDialogAction.Reopen)
             await OpenPathAsync(path, encoding);
-        else
+        else if (choice.Action == EncodingDialogAction.Save)
             await SaveToPathAsync(path, encoding);
     }
 
@@ -189,6 +189,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
             }
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested) { }
+        catch (System.Text.EncoderFallbackException) { SetStatus("notepad.status.unrepresentable", encoding); }
         catch (UnauthorizedAccessException) { SetStatus("notepad.permission_denied"); }
         catch (Exception error) { SetStatus("notepad.status.save_failed", error.Message); }
         finally { IsSaving = false; }

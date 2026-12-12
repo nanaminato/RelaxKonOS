@@ -20,7 +20,9 @@ public static class TextFileEncodings
 
     public static byte[] Encode(string text, string encodingName)
     {
-        var encoding = GetEncoding(encodingName);
+        // Never silently replace characters in the file with the encoder's fallback text.
+        var encoding = (Encoding)GetEncoding(encodingName).Clone();
+        encoding.EncoderFallback = EncoderFallback.ExceptionFallback;
         var content = encoding.GetBytes(text);
         if (encodingName is not ("UTF-8 BOM" or "UTF-16 LE" or "UTF-16 BE" or "UTF-32 LE" or "UTF-32 BE")) return content;
 

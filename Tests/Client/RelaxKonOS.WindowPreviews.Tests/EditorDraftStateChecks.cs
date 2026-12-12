@@ -175,6 +175,13 @@ internal static class EditorDraftStateChecks
         saver.RequestEncodingAsync = () => Task.FromResult<EncodingChoice?>(new(EncodingDialogAction.Save, "UTF-16 LE"));
         saver.ChooseEncodingCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(saver.EncodingName == "UTF-16 LE" && !saver.IsDirty, "Confirmed save updates the encoding.");
+        saver.Text = "中文 draft";
+        var beforeLossySave = files.WriteCount;
+        saver.RequestEncodingAsync = () => Task.FromResult<EncodingChoice?>(new(EncodingDialogAction.Save, "ASCII"));
+        saver.ChooseEncodingCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(saver.IsDirty && saver.EncodingName == "UTF-16 LE" && saver.Text == "中文 draft" &&
+            saver.StatusText.Contains("UTF-8") && files.WriteCount == beforeLossySave,
+            "Incompatible encoding preserves the draft and reports the alternative without a write.");
         var pendingChoice = new TaskCompletionSource<EncodingChoice?>();
         saver.RequestEncodingAsync = () => pendingChoice.Task;
         var choosing = saver.ChooseEncodingCommand.ExecuteAsync(null);

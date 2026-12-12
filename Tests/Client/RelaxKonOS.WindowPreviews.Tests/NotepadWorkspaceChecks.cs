@@ -230,6 +230,18 @@ internal static class NotepadWorkspaceChecks
             Wait(settingsTask);
             Check(preferences.LastSaved?.NotepadDefaultEncoding == "UTF-8 BOM", "Preferences save the default encoding to the existing workspace field.");
 
+            var writeCount = transport.Writes.Count;
+            var previousEncoding = model.EncodingName;
+            model.Text = "中文 draft";
+            var lossy = model.ChooseEncodingCommand.ExecuteAsync(null);
+            var ascii = Dialog<EncodingDialogViewModel>();
+            ascii.SelectedEncoding = "ASCII";
+            ascii.SaveCommand.Execute(null);
+            Wait(lossy);
+            Check(transport.Writes.Count == writeCount && model.IsDirty && model.Text == "中文 draft"
+                && model.EncodingName == previousEncoding && model.StatusText.Contains("UTF-8") && !model.IsSaving,
+                "An incompatible encoding must keep the draft and send no write.");
+
             var changeEncoding = model.ChooseEncodingCommand.ExecuteAsync(null);
             var encodingPicker = Dialog<EncodingDialogViewModel>();
             encodingPicker.SelectedEncoding = "UTF-8 BOM";

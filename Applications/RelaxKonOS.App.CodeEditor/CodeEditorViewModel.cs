@@ -545,7 +545,13 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         // user asked to save.
         var revision = document.Revision;
         var encoding = requestedEncoding ?? document.EncodingName;
-        var content = TextFileEncodings.Encode(document.Text, encoding);
+        byte[] content;
+        try { content = TextFileEncodings.Encode(document.Text, encoding); }
+        catch (System.Text.EncoderFallbackException)
+        {
+            SetStatus("code_editor.status.unrepresentable", encoding);
+            return;
+        }
         var saved = false;
         IsSaving = true;
         try
