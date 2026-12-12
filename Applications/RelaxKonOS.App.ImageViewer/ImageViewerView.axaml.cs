@@ -51,7 +51,12 @@ public partial class ImageViewerView : UserControl
     {
         InitializeComponent();
         Header.IconSource = Icon.Value;
-        SizeChanged += (_, e) => { ZoomLabel.IsVisible = e.NewSize.Width >= 600; ShortcutHint.IsVisible = e.NewSize.Width >= 640; };
+        SizeChanged += (_, e) =>
+        {
+            ZoomLabel.IsVisible = e.NewSize.Width >= 600;
+            CompactZoomLabel.IsVisible = !ZoomLabel.IsVisible;
+            ShortcutHint.IsVisible = e.NewSize.Width >= 640;
+        };
         ImageViewport.SizeChanged += (_, _) => ReportViewportSize();
         AttachedToVisualTree += (_, _) => ReportViewportSize();
     }

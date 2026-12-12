@@ -1,3 +1,5 @@
+using Avalonia;
+using Avalonia.VisualTree;
 using System.Reflection;
 using System.Text;
 using Avalonia.Controls;
@@ -52,6 +54,19 @@ internal static class ImageViewerWorkspaceChecks
             Check(model.ZoomPercent == 100, "Ctrl+- did not zoom out.");
             KeyPress(officialWindow, Key.F, KeyModifiers.None);
             Check(model.ZoomPercent > 100 && model.DisplayWidth > 120, "F did not fit the image to the viewer.");
+            officialView.Width = 360;
+            officialView.Height = 320;
+            host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            var viewport = officialView.FindControl<ScrollViewer>("ImageViewport")!;
+            var image = viewport.GetVisualDescendants().OfType<Image>().Single();
+            var center = image.TranslatePoint(new Avalonia.Point(image.Bounds.Width / 2, image.Bounds.Height / 2), viewport)!.Value;
+            Check(Math.Abs(center.X - viewport.Bounds.Width / 2) <= 1 && Math.Abs(center.Y - viewport.Bounds.Height / 2) <= 1,
+                $"Fitted image is not centered: {center} in {viewport.Bounds}.");
+            var compact = officialView.FindControl<TextBlock>("CompactZoomLabel")!;
+            Check(compact.IsEffectivelyVisible && compact.Text == model.ZoomText && model.ZoomPercent < 400,
+                "Narrow view lost the current zoom.");
+            CheckFit(model);
             settings.Language = "ja-JP";
             Dispatcher.UIThread.RunJobs();
             Check(officialWindow.Title == "画像ビューアー" && model.ZoomInText == "拡大", "The open window did not follow the workspace language.");
@@ -70,6 +85,7 @@ internal static class ImageViewerWorkspaceChecks
                 && ((ImageViewerViewModel)pilotView.DataContext!).SessionText.StartsWith("SSH ", StringComparison.Ordinal)
                 && pilotWindow.Title == "pilot.svg · Image Viewer Pilot",
                 "The pilot did not render the shared viewer using SDK server files.");
+            CheckFit((ImageViewerViewModel)pilotView.DataContext!);
             manager.Close(pilotWindow);
             Check(pilotView.DataContext is ImageViewerViewModel { HasImage: false }, "Closing the package window retained the image.");
 
@@ -78,6 +94,9 @@ internal static class ImageViewerWorkspaceChecks
             Dispatcher.UIThread.RunJobs();
             pilot.OpenFileAsync(context, "/test/denied.svg").GetAwaiter().GetResult();
             var denied = (ImageViewerViewModel)((ImageViewerView)manager.Windows.Single().View.Content!).DataContext!;
+            Check(!denied.ZoomInCommand.CanExecute(null) && !denied.ZoomOutCommand.CanExecute(null)
+                && !denied.ResetZoomCommand.CanExecute(null) && !denied.FitToViewCommand.CanExecute(null),
+                "Image controls were enabled without an image.");
             Check(!denied.HasImage && denied.StatusText == "请在设置中允许此应用读取服务器文件。", "The pilot did not explain the denied capability in the workspace language.");
             Console.WriteLine("PASS IMAGE VIEWER: official identity, shared SVG view and icon, shortcuts, live localization and SDK file permissions.");
         }
@@ -87,6 +106,25 @@ internal static class ImageViewerWorkspaceChecks
             host.Close();
             settings.Language = originalLanguage;
         }
+    }
+
+    private static void CheckFit(ImageViewerViewModel model)
+    {
+        model.FitToViewCommand.Execute(null);
+        model.SetViewportSize(90, 100);
+        Check(Math.Abs(model.DisplayWidth - 18) < 0.01 && model.ZoomPercent == 15, "Fit did not follow a narrow viewport.");
+        model.ZoomOutCommand.Execute(null);
+        Check(model.ZoomPercent < 15, "Zoom out enlarged a fitted image.");
+        var manual = model.ZoomPercent;
+        model.SetViewportSize(980, 700);
+        Check(model.ZoomPercent == manual, "Resize discarded manual zoom.");
+        model.FitToViewCommand.Execute(null);
+        Check(model.ZoomPercent == 400 && !model.ZoomInCommand.CanExecute(null), "Fit exceeded the zoom limit.");
+        model.SetViewportSize(73, 200);
+        Check(model.DisplayWidth <= 1.001 && !model.ZoomOutCommand.CanExecute(null), "Very small fit was clipped.");
+        model.ResetZoomCommand.Execute(null);
+        model.SetViewportSize(200, 130);
+        Check(model.ZoomPercent == 100 && model.ZoomText == "100%", "Resize discarded actual size.");
     }
 
     private static ImageViewerView CheckViewer(ManagedWindow window)

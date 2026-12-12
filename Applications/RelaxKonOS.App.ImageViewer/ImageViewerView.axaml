@@ -33,7 +33,7 @@
             <wm:WorkspaceWindowHeader x:Name="Header" Title="{Binding DocumentName}" Subtitle="{Binding DimensionsText}" />
             <StackPanel x:Name="HeaderActions" Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                 <Button Classes="header-action" Content="−" Command="{Binding ZoomOutCommand}" ToolTip.Tip="{Binding ZoomOutText}" AutomationProperties.Name="{Binding ZoomOutText}" />
-                <TextBlock x:Name="ZoomLabel" Text="{Binding ZoomPercent, StringFormat={}{0}%}" MinWidth="43" VerticalAlignment="Center" />
+                <TextBlock x:Name="ZoomLabel" Text="{Binding ZoomText}" MinWidth="43" VerticalAlignment="Center" />
                 <Button Classes="header-action" Content="+" Command="{Binding ZoomInCommand}" ToolTip.Tip="{Binding ZoomInText}" AutomationProperties.Name="{Binding ZoomInText}" />
                 <Button Classes="header-action" Content="⋯" ToolTip.Tip="{Binding MoreText}" AutomationProperties.Name="{Binding MoreText}">
                     <Button.Flyout><MenuFlyout>
@@ -44,14 +44,9 @@
             </StackPanel>
         </Grid>
 
-        <Grid Grid.Row="1" Background="{DynamicResource SurfaceSunkenBrush}" ClipToBounds="True" RowDefinitions="Auto,*">
-            <WrapPanel Margin="12,6" ItemSpacing="10" IsVisible="{Binding HasImage}">
-                <TextBlock Text="{Binding SessionText}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" />
-                <TextBlock Text="{Binding DimensionsText}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
-                <TextBlock Text="{Binding ImageFormatText}" FontSize="11" Foreground="{DynamicResource AccentBrush}" />
-            </WrapPanel>
-            <ScrollViewer Grid.Row="1" x:Name="ImageViewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="36">
-                <Grid MinWidth="100" MinHeight="100">
+        <Grid Grid.Row="1" Background="{DynamicResource SurfaceSunkenBrush}" ClipToBounds="True">
+            <ScrollViewer x:Name="ImageViewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="36">
+                <Grid>
                     <StackPanel IsVisible="{Binding !HasImage}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
                         <Grid Width="60" Height="60" HorizontalAlignment="Center">
                             <Border Classes="loading-pulse" Background="{DynamicResource AccentMutedBrush}" CornerRadius="30" IsVisible="{Binding IsLoading}" />
@@ -61,7 +56,7 @@
                         </Grid>
                         <TextBlock x:Name="EmptyHint" Text="{Binding StatusText}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="340" />
                     </StackPanel>
-                    <Border ClipToBounds="True" HorizontalAlignment="Left" VerticalAlignment="Top" IsVisible="{Binding HasImage}">
+                    <Border ClipToBounds="True" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasImage}">
                         <Image Source="{Binding ImageSource}" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" Stretch="Fill" />
                     </Border>
                 </Grid>
@@ -71,6 +66,7 @@
         <Border Grid.Row="2" Classes="app-statusbar" IsVisible="{Binding HasImage}">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                 <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="CompactZoomLabel" Grid.Column="1" Text="{Binding ZoomText}" IsVisible="False" />
                 <TextBlock x:Name="ShortcutHint" Grid.Column="1" Text="{Binding ShortcutsText}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" />
             </Grid>
         </Border>

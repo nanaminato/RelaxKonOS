@@ -20,6 +20,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private string _statusKey = "image_viewer.status.open_hint";
     private string? _error;
     private bool _disposed;
+    private bool _fitToViewport;
     private double _viewportWidth;
     private double _viewportHeight;
 
@@ -37,7 +38,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string? _currentPath;
     [ObservableProperty] private int _pixelWidth;
     [ObservableProperty] private int _pixelHeight;
-    [ObservableProperty] private int _zoomPercent = 100;
+    [ObservableProperty] private double _zoomPercent = 100;
     [ObservableProperty] private double _displayWidth;
     [ObservableProperty] private double _displayHeight;
     [ObservableProperty] private bool _isLoading;
@@ -57,7 +58,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     public string ShortcutsText => Text("image_viewer.shortcuts");
     public string StatusText => _statusKey switch
     {
-        "image_viewer.status.opened" => Format(_statusKey, DocumentName, DimensionsText),
+        "image_viewer.status.opened" => Format(_statusKey, SessionText, ImageFormatText),
         "image_viewer.status.open_failed" => Format(_statusKey, _error),
         _ => Text(_statusKey),
     };
@@ -70,33 +71,60 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     }
     partial void OnPixelWidthChanged(int value) => OnPropertyChanged(nameof(DimensionsText));
     partial void OnPixelHeightChanged(int value) => OnPropertyChanged(nameof(DimensionsText));
-    partial void OnZoomPercentChanged(int value) => UpdateDisplaySize();
-    partial void OnImageSourceChanged(IImage? value) => OnPropertyChanged(nameof(HasImage));
+    public string ZoomText => ZoomPercent < 0.1 ? "<0.1%" : $"{ZoomPercent:0.#}%";
 
-    [RelayCommand]
-    private void ZoomIn() => ZoomPercent = Math.Min(400, ZoomPercent + 25);
+    partial void OnZoomPercentChanged(double value)
+    {
+        UpdateDisplaySize();
+        OnPropertyChanged(nameof(ZoomText));
+        ZoomInCommand.NotifyCanExecuteChanged();
+        ZoomOutCommand.NotifyCanExecuteChanged();
+    }
 
-    [RelayCommand]
-    private void ZoomOut() => ZoomPercent = Math.Max(25, ZoomPercent - 25);
+    partial void OnImageSourceChanged(IImage? value)
+    {
+        OnPropertyChanged(nameof(HasImage));
+        ZoomInCommand.NotifyCanExecuteChanged();
+        ZoomOutCommand.NotifyCanExecuteChanged();
+        ResetZoomCommand.NotifyCanExecuteChanged();
+        FitToViewCommand.NotifyCanExecuteChanged();
+    }
 
-    [RelayCommand]
-    private void ResetZoom() => ZoomPercent = 100;
+    private bool CanZoomIn => HasImage && ZoomPercent < 400;
+    private bool CanZoomOut => HasImage && ZoomPercent > 1;
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanZoomIn))]
+    private void ZoomIn() => SetManualZoom(ZoomPercent < 25 ? Math.Min(25, ZoomPercent * 2) : ZoomPercent + 25);
+
+    [RelayCommand(CanExecute = nameof(CanZoomOut))]
+    private void ZoomOut() => SetManualZoom(ZoomPercent <= 25 ? ZoomPercent / 2 : Math.Max(25, ZoomPercent - 25));
+
+    [RelayCommand(CanExecute = nameof(HasImage))]
+    private void ResetZoom() => SetManualZoom(100);
+
+    private void SetManualZoom(double percent)
+    {
+        _fitToViewport = false;
+        ZoomPercent = Math.Clamp(percent, Math.Min(1, ZoomPercent), 400);
+    }
+
+    [RelayCommand(CanExecute = nameof(HasImage))]
     private void FitToView()
     {
+        _fitToViewport = true;
         if (PixelWidth <= 0 || PixelHeight <= 0 || _viewportWidth <= 0 || _viewportHeight <= 0) return;
 
-        // Keep breathing room around the image so it reads as an object on the canvas,
-        // rather than as content pressed directly against the scroll viewer edges.
-        var scale = Math.Min((_viewportWidth - 72) / PixelWidth, (_viewportHeight - 72) / PixelHeight);
-        ZoomPercent = Math.Clamp((int)Math.Floor(scale * 100), 10, 400);
+        // Match the canvas padding. Large images may need less than one percent to fit.
+        var scale = Math.Min(Math.Max(1, _viewportWidth - 72) / PixelWidth,
+                             Math.Max(1, _viewportHeight - 72) / PixelHeight);
+        ZoomPercent = Math.Min(scale * 100, 400);
     }
 
     public void SetViewportSize(double width, double height)
     {
         _viewportWidth = width;
         _viewportHeight = height;
+        if (_fitToViewport && HasImage) FitToView();
     }
 
     public async Task OpenPathAsync(string path, CancellationToken cancellationToken = default)
