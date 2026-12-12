@@ -189,17 +189,34 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             Command = _vm.CloseTaskbarWindowCommand, CommandParameter = window,
         };
         var closeLabel = LocalizedText.Get("shell.overview.close", "Close window");
-        AutomationProperties.SetName(close, closeLabel);
+        close.Bind(AutomationProperties.NameProperty, new Binding(nameof(window.Title))
+        {
+            Source = window, StringFormat = closeLabel + " {0}",
+        });
         ToolTip.SetTip(close, closeLabel);
         ObserveCardButton(close, "close", window);
+        close.Click += (_, _) =>
+        {
+            if (!_keyboardMode || !close.IsFocused || _vm.OpenTaskbarGroup is not { } group) return;
+            var index = group.Windows.IndexOf(window);
+            if (index < 0) return;
+            // Click precedes the command. Let the host finish closing and rebuilding the cards.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_keyboardMode || !ReferenceEquals(group, _vm.OpenTaskbarGroup) ||
+                    group.WindowCount == 0 || group.Windows.Contains(window)) return;
+                _panel.UpdateLayout();
+                FocusCard(group.Windows[Math.Min(index, group.WindowCount - 1)], _vm.ActivateTaskbarWindowCommand);
+            }, DispatcherPriority.Loaded);
+        };
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         header.Children.Add(title);
         Grid.SetColumn(close, 1);
         header.Children.Add(close);
         var card = new Grid { Width = 220, Height = 166, RowDefinitions = new RowDefinitions("30,*") };
-        card.Children.Add(header);
         Grid.SetRow(activate, 1);
         card.Children.Add(activate);
+        card.Children.Add(header);
         Trace("card.created", new { window = window.Info.Id.ToString(), app = window.Info.OwnerAppId.ToString(), card = Describe(card) });
         card.AttachedToVisualTree += (_, _) => Trace("card.attached", new { window = window.Info.Id.ToString(), card = Describe(card) });
         card.DetachedFromVisualTree += (_, _) => Trace("card.detached", new { window = window.Info.Id.ToString(), card = Describe(card) });

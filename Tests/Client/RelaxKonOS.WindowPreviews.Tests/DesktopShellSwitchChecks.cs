@@ -166,9 +166,24 @@ internal static class DesktopShellSwitchChecks
                         Move(Key.Enter, PhysicalKey.Enter);
                         if (!extra.IsActive || vm.OpenTaskbarGroup is not null)
                             throw new Exception("Keyboard switching did not return to the second document.");
+                        groupButton.Focus();
+                        Move(Key.Up, PhysicalKey.ArrowUp);
+                        ExpectPreview(extra);
+                        Move(Key.Tab, PhysicalKey.Tab);
+                        if (host.FocusManager?.GetFocusedElement() is not Button close ||
+                            close.Command != vm.CloseTaskbarWindowCommand || close.CommandParameter != extra)
+                            throw new Exception("Tab must reach the selected preview's close button.");
+                        if (Avalonia.Automation.AutomationProperties.GetName(close)?.Contains(extra.Title) != true)
+                            throw new Exception("Accessible close action must identify the target document.");
+                        Move(Key.Enter, PhysicalKey.Enter);
+                        if (windows.Windows.Contains(extra) || !windows.Windows.Contains(first))
+                            throw new Exception("Close must remove only the chosen preview.");
+                        ExpectPreview(first);
+                        Move(Key.Escape, PhysicalKey.Escape);
+                        if (!groupButton.IsFocused) throw new Exception("Esc must restore the surviving group.");
                         Console.WriteLine("PASS Windows taskbar preview keyboard navigation and activation");
                     }
-                    windows.ForceClose(extra);
+                    else windows.ForceClose(extra);
                     Dispatcher.UIThread.RunJobs();
                     if (mark.IsVisible)
                         throw new InvalidOperationException("Single windows must drop the group indicator.");
