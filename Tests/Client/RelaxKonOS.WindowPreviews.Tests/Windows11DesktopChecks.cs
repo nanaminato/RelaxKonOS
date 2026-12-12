@@ -337,7 +337,30 @@ internal static class Windows11DesktopChecks
         host.MouseWheel(wheelPoint, new Vector(0, 1), RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
         Check(strip.Offset.X == 0, "Reverse scrolling returns to the first application.");
-        host.Width = 1000;
+        var showDesktop = view.FindControl<Button>("TrayShowDesktop")!;
+        var beforeDesktop = actionCalls;
+        foreach (var width in new[] { 320, 400, 448, 459, 460, 560, 1000 })
+        {
+            host.Width = width;
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var actionsInOrder = new[] { "StartButton", "SearchButton", "TaskViewButton", "QuickSettingsButton", "TrayShowDesktop" }
+                .Select(name => view.FindControl<Button>(name)!).ToArray();
+            Check(actionsInOrder.All(button => button.IsEffectivelyVisible && button.Bounds.Width >= 36 &&
+                    button.TranslatePoint(default, host)!.Value.X >= 0 &&
+                    button.TranslatePoint(new Point(button.Bounds.Width, 0), host)!.Value.X <= width)
+                && strip.Bounds.Width >= (width >= 400 ? 92 : 46) && strip.TranslatePoint(new Point(strip.Bounds.Width, 0), host)!.Value.X <=
+                    tray.TranslatePoint(default, host)!.Value.X, $"Taskbar actions and the reserved application slots fit at {width}.");
+            if (width != 320) continue;
+            Check(Avalonia.Automation.AutomationProperties.GetName(showDesktop) == vm.ShowDesktop &&
+                Equals(ToolTip.GetTip(showDesktop), vm.ShowDesktop), "Show desktop has an accessible label and tooltip.");
+            using var trayFrame = host.CaptureRenderedFrame();
+            var trayCenter = showDesktop.TranslatePoint(new Point(showDesktop.Bounds.Width / 2, showDesktop.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(trayCenter, MouseButton.Left); host.MouseUp(trayCenter, MouseButton.Left);
+            Check(actionCalls == beforeDesktop + 1, "Clicking the tray shows the desktop once.");
+            showDesktop.Focus();
+            Move(Key.Enter, PhysicalKey.Enter);
+            Check(actionCalls == beforeDesktop + 2, "Enter on the tray shows the desktop once.");
+        }
         var taskbarId = new RelaxKonOS.Core.Applications.AppId("test.pinned");
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [new ShellTaskbarEntry(taskbarId, "Pinned application", "P", null, true, 0, false, false)] });
         host.UpdateLayout();

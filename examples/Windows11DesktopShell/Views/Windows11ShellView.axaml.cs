@@ -36,11 +36,16 @@ public partial class Windows11ShellView : UserControl
         void AlignTaskbar()
         {
             var reserve = SystemTray.Bounds.Width + SystemTray.Margin.Right;
-            TaskbarCenter.Margin = new Thickness(Math.Clamp(Bounds.Width - reserve - 240, 0, reserve), 0, 0, 0);
+            TaskbarCenter.Margin = new Thickness(Math.Clamp(Bounds.Width - reserve - 242, 0, reserve), 0, 0, 0);
         }
         SystemTray.SizeChanged += (_, _) => AlignTaskbar();
         SizeChanged += (_, e) =>
         {
+            var narrowTray = e.NewSize.Width < 460;
+            StartButton.Width = SearchButton.Width = TaskViewButton.Width =
+                QuickSettingsButton.Width = TrayShowDesktop.Width = narrowTray ? 36 : 46;
+            TaskbarActions.Spacing = narrowTray ? 0 : 4;
+            TrayClock.Margin = new Thickness(narrowTray ? 4 : 8, 0);
             TrayClock.Width = Math.Clamp(e.NewSize.Width - 340, 72, 100);
             AlignTaskbar();
             QuickPanel.HorizontalAlignment = e.NewSize.Width < 364

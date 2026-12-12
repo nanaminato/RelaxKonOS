@@ -106,7 +106,7 @@
                 BorderThickness="0,1,0,0" BoxShadow="{DynamicResource WindowShadow}">
             <Grid ColumnDefinitions="*,Auto">
                 <Grid x:Name="TaskbarCenter" ColumnDefinitions="Auto,*" HorizontalAlignment="Center" ColumnSpacing="4">
-                <StackPanel Orientation="Horizontal" Spacing="4">
+                <StackPanel x:Name="TaskbarActions" Orientation="Horizontal" Spacing="4">
                     <Button x:Name="StartButton" Classes="taskbar" Click="OpenPanel_OnClick" ToolTip.Tip="{Binding Start}" AutomationProperties.Name="{Binding Start}">
                         <UniformGrid Columns="2" Rows="2" Width="20" Height="20">
                             <Border Background="{DynamicResource AccentBrush}" Margin="1" />
@@ -118,7 +118,7 @@
                     <Button x:Name="SearchButton" Classes="taskbar" Click="OpenPanel_OnClick" AutomationProperties.Name="{Binding Search}" ToolTip.Tip="{Binding Search}">
                         <Path Data="{StaticResource IconSearch}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.8" Fill="Transparent" Width="22" Height="22" Stretch="Uniform" />
                     </Button>
-                    <Button Classes="taskbar" Command="{Binding ShowWindowOverviewCommand}" ToolTip.Tip="{Binding TaskView}" AutomationProperties.Name="{Binding TaskView}">
+                    <Button x:Name="TaskViewButton" Classes="taskbar" Command="{Binding ShowWindowOverviewCommand}" ToolTip.Tip="{Binding TaskView}" AutomationProperties.Name="{Binding TaskView}">
                         <Path Data="{StaticResource IconTaskView}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" Fill="Transparent" Width="22" Height="22" Stretch="Uniform" />
                     </Button>
                 </StackPanel>
@@ -156,8 +156,11 @@
                         <TextBlock x:Name="TrayTime" Classes="primary" Text="{Binding Clock}" FontSize="12" HorizontalAlignment="Right" />
                         <TextBlock x:Name="TrayDate" Classes="primary" Text="{Binding Date}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Date}" FontSize="12" HorizontalAlignment="Right" />
                     </StackPanel>
-                    <Button Width="7" Padding="0" Background="Transparent" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                            BorderThickness="1,0,0,0" Command="{Binding ShowDesktopCommand}" ToolTip.Tip="{Binding ShowDesktop}" />
+                    <Button x:Name="TrayShowDesktop" Classes="taskbar" Command="{Binding ShowDesktopCommand}"
+                            ToolTip.Tip="{Binding ShowDesktop}" AutomationProperties.Name="{Binding ShowDesktop}">
+                        <Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.8"
+                              Fill="Transparent" Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
