@@ -102,6 +102,7 @@
         "explorer.status.upload_completed": "Uploaded {0} file(s).",
         "explorer.status.upload_completed_with_folders": "Uploaded {0} file(s) and {1} folder(s).",
         "explorer.new_folder_prompt": "Enter a folder name:",
+        "explorer.discard_rename": "Discard the new name for “{0}” and close this window?",
         "explorer.rename_prompt": "Enter a new name:",
         "explorer.destination_path_prompt": "Enter the full destination path:",
         "explorer.delete_confirmation": "Delete folder \"{0}\"?\nAll of its contents will be deleted recursively.",

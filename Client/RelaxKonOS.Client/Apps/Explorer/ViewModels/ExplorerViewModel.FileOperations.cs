@@ -41,7 +41,7 @@ public sealed partial class ExplorerViewModel
         {
             while (_operationRefreshPending && !_disposed)
             {
-                if (IsBusy || _isNavigating || _isRenameCommitInProgress || IsBatchActive)
+                if (IsBusy || _isNavigating || _isRenameBusy || IsBatchActive)
                 {
                     await Task.Delay(50);
                     continue;
@@ -308,9 +308,39 @@ public sealed partial class ExplorerViewModel
         RenameDraft = string.Empty;
     }
 
+    internal async Task<bool> CanCloseWindowAsync()
+    {
+        if (_isRenameBusy) return false;
+        if (EditingEntry is not { } entry) return true;
+        var draft = RenameDraft;
+        if (draft == entry.Name)
+        {
+            CancelRename();
+            return true;
+        }
+
+        // The confirmation takes focus from the editor. Its LostFocus must not submit the draft.
+        _isRenameBusy = true;
+        try
+        {
+            var discard = RequestConfirmAsync is { } confirm && await confirm(
+                LocalizedText.Get("common.discard_title"),
+                LocalizedText.Format("explorer.discard_rename", entry.Name),
+                LocalizedText.Get("common.discard"));
+            if (!discard || !ReferenceEquals(EditingEntry, entry) || RenameDraft != draft) return false;
+            CancelRename();
+            return true;
+        }
+        finally
+        {
+            _isRenameBusy = false;
+            if (EditingEntry is { } current) RequestRenameFocus?.Invoke(current);
+        }
+    }
+
     public async Task<bool> CommitRenameAsync()
     {
-        if (_isRenameCommitInProgress || EditingEntry is not { } entry) return false;
+        if (_isRenameBusy || EditingEntry is not { } entry) return false;
         var newName = RenameDraft;
         if (string.IsNullOrWhiteSpace(newName) || !ExplorerPath.IsValidName(newName, entry.Path))
         {
@@ -323,7 +353,7 @@ public sealed partial class ExplorerViewModel
             return true;
         }
 
-        _isRenameCommitInProgress = true;
+        _isRenameBusy = true;
         IsBusy = true;
         var clipboardSnapshot = _fileClipboard.Entries;
         var clipboardOperation = _fileClipboard.Operation;
@@ -341,7 +371,7 @@ public sealed partial class ExplorerViewModel
                     RemoteFileClipboardOperation.Cut);
             }
             CancelRename();
-            _isRenameCommitInProgress = false;
+            _isRenameBusy = false;
             StatusText = LocalizedText.Ref("explorer.status.renamed", newName);
             await RefreshAsync();
             return true;
@@ -354,7 +384,7 @@ public sealed partial class ExplorerViewModel
         finally
         {
             IsBusy = false;
-            _isRenameCommitInProgress = false;
+            _isRenameBusy = false;
         }
     }
 

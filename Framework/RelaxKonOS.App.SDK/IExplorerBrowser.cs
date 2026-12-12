@@ -37,7 +37,7 @@ public interface IExplorerBrowserModel : INotifyPropertyChanged, IExplorerLabels
     bool IsEditingAddress { get; set; }
     string SearchText { get; set; }
     bool IsBusy { get; }
-    bool IsRenameCommitInProgress { get; }
+    bool IsRenameBusy { get; }
     ExplorerViewMode ViewMode { get; }
     int ViewModeIndex { get; set; }
     bool AllowsMultipleSelection { get; }

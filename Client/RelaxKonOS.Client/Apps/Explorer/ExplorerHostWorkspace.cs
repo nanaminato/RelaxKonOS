@@ -88,6 +88,7 @@ internal sealed partial class ExplorerHostWorkspace
         var view = views.CreateBrowser(viewModel);
         var window = showWindow(LocalizedText.Get("application.relaxkonos.explorer.display_name"),
             new ExplorerWindowPresentation(view, viewModel));
+        window.CanCloseAsync = viewModel.CanCloseWindowAsync;
         var cloudBrowser = views.CreateCloudBrowser(CloudProtocolText.Name, FileTransferMetrics.FormatBytes);
         var cloudConfigurations = new Dictionary<Guid, (ManagedWindow Window, CloudConnectionView Form)>();
         var cloudDiscovery = new CancellationTokenSource();

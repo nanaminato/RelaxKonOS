@@ -184,7 +184,7 @@ P0；首批已实现并通过受控回归，完整故障与真实界面待验证
 
 真实服务器只读复核：以指定测试账号完成认证（HTTP 200），`/files/drives`、`/files/special`（家目录 `/home/nanami`）、`/files/list`（家目录 5 目录 5 文件、`/tmp` 148 项）与 `/files/content` 均返回 200，读取 `.profile` 807 字节、`.bashrc` 3771 字节、`/etc/hostname` 7 字节，随后登出。该证据只证明编辑器读取路径与真实服务契约一致。
 
-未完成：原生桌面视觉与交互验收（标题栏、Alt+F4、任务栏、窗口总览四种手势的实际渲染与焦点返回）、真实写入/拒绝/断线后的未知结果核实、Code Editor 多标签保存策略细化（当前一次确认放弃全部）、Terminal 真实断网与迟到输入，以及 Explorer 内联改名草稿在窗口关闭时的保护。不能据此把这些界面标为完整验收。
+未完成：原生桌面视觉与交互验收（标题栏、Alt+F4、任务栏、窗口总览四种手势的实际渲染与焦点返回）、真实写入/拒绝/断线后的未知结果核实、Code Editor 多标签保存策略细化（当前一次确认放弃全部）、Terminal 真实断网与迟到输入。不能据此把这些界面标为完整验收。
 
 ### D-010：融合标题栏的角色槽、macOS 交通灯与多标签落位（2026-10-10）
 
@@ -431,7 +431,8 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 - 回归：新增 `TopLevelWindowCloseGuardChecks`（12 项）与 `EditorDraftStateChecks`（17 项），`/d/tmp/rk-uicheck/RelaxKonOS.WindowPreviews.Tests.exe --ui-review-only` 与完整 WindowPreviews 套件均通过（exit 0）。Explorer（253 项）与 FileServices 整套回归也通过。
 - 构建：`dotnet build Client/RelaxKonOS.Client.Desktop/RelaxKonOS.Client.Desktop.csproj -c Debug -o D:/tmp/rk-ui` 与 9 个客户端测试项目增量构建 0 错误、5 个既有客户端警告。
 - 真实服务只读复核：指定测试账号认证 200，`/files/drives`、`/files/special`、`/files/list`、`/files/content` 均 200，读取 `.profile`/`.bashrc`/`/etc/hostname` 成功，随后登出；未执行任何写入。
-- 未完成：原生四种关闭手势的视觉/焦点验收、未知写入核实、Explorer 内联改名草稿保护、Terminal 真实断网验收。
+- Explorer 内联改名使用窗口关闭保护。名称未改时直接退出，已改时确认放弃，取消后保留草稿并请求恢复编辑焦点。`IExplorerBrowserModel.IsRenameBusy` 在确认和提交期间阻止失焦重复提交。已验证模型取消、放弃、提交中拒绝关闭，以及安装包窗口关闭命令取消后保留草稿。原生手势和焦点仍需验收。
+- 未完成：原生四种关闭手势的视觉/焦点验收、未知写入核实、Terminal 真实断网验收。
 
 ### 2026-10-11：终端标签栏的 + 落位与溢出浏览
 

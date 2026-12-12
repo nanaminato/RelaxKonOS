@@ -748,7 +748,7 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
     private async void RenameBox_LostFocus(object? sender, RoutedEventArgs e)
     {
         if (sender is TextBox { DataContext: FileSystemEntryDto entry } editor
-            && ViewModel is { IsRenameCommitInProgress: false } vm
+            && ViewModel is { IsRenameBusy: false } vm
             && ReferenceEquals(vm.EditingEntry, entry))
             await CommitRenameFromEditorAsync(vm, entry, editor);
     }

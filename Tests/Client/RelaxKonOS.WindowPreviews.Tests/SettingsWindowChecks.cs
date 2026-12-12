@@ -1310,6 +1310,24 @@ internal static class SettingsWindowChecks
             PumpUntil(() => !explorer.IsBusy && explorer.AddressbarPath == directoryPath);
             Check(explorer.ActiveTab?.GetType().Assembly == packageAssembly && explorer.ActiveTab.Path == directoryPath,
                 "The installed Explorer did not use its package's tab state.");
+            var folder = explorer.Entries.Single(item => item.Name == "draft");
+            explorer.SelectedEntry = folder;
+            explorer.UpdatePickerSelection([folder]);
+            explorer.RenameCommand.Execute(null);
+            Pump();
+            Check(explorer.EditingEntry == folder, "The installed Explorer could not start renaming.");
+            explorer.RenameDraft = "new name";
+            workspace.CloseCommand.Execute(null);
+            PumpUntil(() => windows.Windows.Any(w => w.IsModalDialog));
+            var prompt = (RelaxKonOS.Client.Apps.Explorer.Dialogs.ConfirmDialogViewModel)
+                ((Control)windows.Windows.Single(w => w.IsModalDialog).View.Content!).DataContext!;
+            Check(prompt.Message.Contains(folder.Name) && explorer.IsRenameBusy, "The close prompt must identify the draft.");
+            prompt.NoCommand.Execute(null);
+            PumpUntil(() => !explorer.IsRenameBusy);
+            Check(windows.Windows.Contains(workspace) && explorer.EditingEntry == folder && explorer.RenameDraft == "new name",
+                "Cancelling the window close lost the rename draft.");
+            explorer.CancelRename();
+            Console.WriteLine("PASS: installed Explorer protects inline rename drafts on window close.");
             var archive = explorer.InvokeEntryAsync(new FileSystemEntryDto(directoryPath + "/test.zip", "test.zip", 25,
                 FileSystemEntryType.File, null, null, null, false, false, null));
             PumpUntil(() => archive.IsCompleted);
@@ -1724,7 +1742,9 @@ public class ExplorerPackageFiles : DispatchProxy, IArchiveClient
         nameof(IExplorerClient.GetSpecialLocationsAsync) => Task.FromResult<IReadOnlyList<SpecialLocationDto>>([]),
         nameof(IExplorerClient.ElevateFileAccessAsync) => Task.FromResult(new FileElevationResult(false, false)),
         nameof(IExplorerClient.GetDirectoryAsync) when args?[0] is string path =>
-            Task.FromResult(new DirectoryDto(path, "project files", FileSystemEntryType.Directory, [], [], null, null)),
+            Task.FromResult(new DirectoryDto(path, "project files", FileSystemEntryType.Directory,
+                [new FileSystemEntryDto(path + "/draft", "draft", 0, FileSystemEntryType.Directory, null, null, null, false, false, null)],
+                [], null, null)),
         _ => throw new InvalidOperationException("Unexpected Explorer file call: " + method.Name),
     };
 }

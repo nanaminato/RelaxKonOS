@@ -102,6 +102,7 @@
         "explorer.status.upload_completed": "已完成上传 {0} 个文件。",
         "explorer.status.upload_completed_with_folders": "已完成上传 {0} 个文件和 {1} 个文件夹。",
         "explorer.new_folder_prompt": "输入文件夹名称：",
+        "explorer.discard_rename": "放弃对“{0}”的重命名并关闭窗口？",
         "explorer.rename_prompt": "输入新名称：",
         "explorer.destination_path_prompt": "输入完整的目标路径：",
         "explorer.delete_confirmation": "删除文件夹“{0}”？\n其中的所有内容都将被递归删除。",

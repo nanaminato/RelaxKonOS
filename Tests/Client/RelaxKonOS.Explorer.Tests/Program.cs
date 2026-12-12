@@ -292,6 +292,22 @@ vm.RequestRenameFocus = entry => renameFocus = entry;
 await vm.RenameCommand.ExecuteAsync(null);
 Check(ReferenceEquals(vm.EditingEntry, renameEntry) && ReferenceEquals(renameFocus, renameEntry)
     && vm.RenameDraft == "note.txt", "Rename command starts inline editing and requests focus");
+Check(await vm.CanCloseWindowAsync() && vm.EditingEntry is null, "Unchanged inline rename needs no prompt");
+await vm.RenameCommand.ExecuteAsync(null);
+vm.RenameDraft = "draft.txt";
+renameFocus = null;
+var discardRename = new TaskCompletionSource<bool>();
+vm.RequestConfirmAsync = (_, _, _) => discardRename.Task;
+var closeRename = vm.CanCloseWindowAsync();
+Check(!closeRename.IsCompleted && !await vm.CommitRenameAsync() && !await vm.CanCloseWindowAsync()
+    && fake.RenamedSource is null, "Closing cannot implicitly submit a rename or open a second prompt");
+discardRename.SetResult(false);
+Check(!await closeRename && vm.RenameDraft == "draft.txt" && renameFocus == renameEntry && !vm.IsRenameBusy,
+    "Cancelling close restores the draft and editor focus");
+vm.RequestConfirmAsync = (_, _, _) => Task.FromResult(true);
+Check(await vm.CanCloseWindowAsync() && vm.EditingEntry is null && fake.RenamedSource is null,
+    "Discarding an inline rename closes without a file request");
+await vm.RenameCommand.ExecuteAsync(null);
 vm.RenameDraft = "../escape";
 Check(!await vm.CommitRenameAsync() && ReferenceEquals(vm.EditingEntry, renameEntry) && fake.RenamedSource is null,
     "Invalid inline rename remains editable and makes no request");
@@ -310,10 +326,10 @@ await vm.RenameCommand.ExecuteAsync(null);
 vm.RenameDraft = "pending.txt";
 fake.PendingRename = new TaskCompletionSource<FileSystemEntryDto>(TaskCreationOptions.RunContinuationsAsynchronously);
 var pendingRenameCommit = vm.CommitRenameAsync();
-Check(vm.IsRenameCommitInProgress && !await vm.CommitRenameAsync(),
+Check(vm.IsRenameBusy && !await vm.CanCloseWindowAsync() && !await vm.CommitRenameAsync(),
     "Inline rename exposes an in-progress commit so losing focus cannot start or reclaim a second edit");
 fake.PendingRename.SetResult(renameEntry with { Path = "/a/pending.txt", Name = "pending.txt" });
-Check(await pendingRenameCommit && !vm.IsRenameCommitInProgress && vm.EditingEntry is null,
+Check(await pendingRenameCommit && !vm.IsRenameBusy && vm.EditingEntry is null,
     "Inline rename clears its in-progress state after the request completes");
 fake.PendingRename = null;
 var windowsEntry = sortEntries[2] with { Path = @"C:\data\folder", Name = "folder" };

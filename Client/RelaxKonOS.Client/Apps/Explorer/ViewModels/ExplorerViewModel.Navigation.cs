@@ -243,7 +243,7 @@ public sealed partial class ExplorerViewModel
     {
         // Keep the committed location and listing intact until the server accepts navigation.
         // Ignore overlapping navigation while a request (including tree synchronization) is active.
-        if ((_isSwitchingTabs && !tabSwitch) || _isNavigating || _isRenameCommitInProgress || (IsBatchActive && !batchRefresh)) return false;
+        if ((_isSwitchingTabs && !tabSwitch) || _isNavigating || _isRenameBusy || (IsBatchActive && !batchRefresh)) return false;
         var scope = FileListCacheScope?.Invoke();
         if (scope != _listingScope) { _listingScope = scope; _listingCache.Clear(); }
         var generation = ++_listingGeneration;

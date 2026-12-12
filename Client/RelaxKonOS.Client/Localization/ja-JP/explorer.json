@@ -102,6 +102,7 @@
         "explorer.status.upload_completed": "{0} 個のファイルをアップロードしました。",
         "explorer.status.upload_completed_with_folders": "{0} 個のファイルと {1} 個のフォルダーをアップロードしました。",
         "explorer.new_folder_prompt": "フォルダー名を入力してください：",
+        "explorer.discard_rename": "「{0}」の名前の変更を破棄してウィンドウを閉じますか？",
         "explorer.rename_prompt": "新しい名前を入力してください：",
         "explorer.destination_path_prompt": "完全な移動先パスを入力してください：",
         "explorer.delete_confirmation": "フォルダー「{0}」を削除しますか？\n中にあるすべての内容も再帰的に削除されます。",
