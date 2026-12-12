@@ -1,3 +1,29 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:loc="clr-namespace:RelaxKonOS.App.Tunnels.Views" xmlns:vm="clr-namespace:RelaxKonOS.App.Tunnels" x:Class="RelaxKonOS.App.Tunnels.Views.TunnelDefinitionsView" x:DataType="vm:TunnelManagerViewModel" Classes="builtin-app">
-  <Border Padding="20" Classes="app-panel"><Grid RowDefinitions="Auto,Auto,*" RowSpacing="12"><Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8"><TextBlock Text="{loc:Loc tunnels.items}" FontSize="19" FontWeight="SemiBold"/><Button Grid.Column="1" Content="{loc:Loc tunnels.edit_tunnel}" Command="{Binding EditTunnelCommand}"/><Button Grid.Column="2" Classes="primary" Content="{loc:Loc tunnels.new_tunnel}" Command="{Binding NewTunnelCommand}"/></Grid><TextBlock Grid.Row="1" Text="{loc:Loc tunnels.items_hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/><DataGrid x:Name="DefinitionsGrid" Grid.Row="2" ItemsSource="{Binding Tunnels}" SelectedItem="{Binding SelectedTunnel, Mode=TwoWay}" AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" MinHeight="180" Classes="resource-table"><DataGrid.Columns><DataGridTextColumn Header="{loc:Loc tunnels.table.name}" Binding="{ReflectionBinding Name}" Width="*" MinWidth="120" CanUserResize="True"/><DataGridTextColumn Header="{loc:Loc tunnels.table.protocol}" Binding="{ReflectionBinding Protocol}" Width="110" MinWidth="90" CanUserResize="True"/><DataGridTextColumn Header="{loc:Loc tunnels.table.local}" Binding="{ReflectionBinding LocalHost}" Width="180" MinWidth="120" CanUserResize="True"/><DataGridTextColumn Header="{loc:Loc tunnels.table.state}" SortMemberPath="State" Width="150" MinWidth="120" CanUserResize="True"/></DataGrid.Columns></DataGrid></Grid></Border>
+  <Border Padding="14" Classes="app-panel">
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
+      <WrapPanel>
+        <Button Classes="primary" Content="{loc:Loc tunnels.new_tunnel}" Command="{Binding NewTunnelCommand}" Margin="0,0,8,4"/>
+        <Button Content="{loc:Loc tunnels.edit_tunnel}" Command="{Binding EditTunnelCommand}" Margin="0,0,8,4"/>
+        <Button Content="{loc:Loc tunnels.new_server}" IsVisible="{Binding NeedsServer}" Command="{Binding NewProfileCommand}" Margin="0,0,8,4"/>
+      </WrapPanel>
+      <StackPanel Grid.Row="1" Spacing="4">
+        <TextBlock Text="{loc:Loc tunnels.items_hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+        <TextBlock IsVisible="{Binding DefinitionsStale}" Text="{loc:Loc tunnels.items_stale}" TextWrapping="Wrap"
+                   Foreground="{DynamicResource DangerBrush}" AutomationProperties.LiveSetting="Polite"/>
+      </StackPanel>
+      <DataGrid x:Name="DefinitionsGrid" Grid.Row="2" ItemsSource="{Binding Tunnels}" SelectedItem="{Binding SelectedTunnel, Mode=TwoWay}"
+                AutomationProperties.Name="{loc:Loc tunnels.items}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Auto"
+                VerticalScrollBarVisibility="Auto" Classes="resource-table">
+        <DataGrid.Columns>
+        <DataGridTextColumn Header="{loc:Loc tunnels.table.name}" Binding="{ReflectionBinding Name}" Width="*" MinWidth="120" CanUserResize="True"/>
+        <DataGridTextColumn Header="{loc:Loc tunnels.table.protocol}" Binding="{ReflectionBinding Protocol}" Width="110" MinWidth="90" CanUserResize="True"/>
+        <DataGridTextColumn Header="{loc:Loc tunnels.table.local}" Binding="{ReflectionBinding LocalHost}" Width="180" MinWidth="120" CanUserResize="True"/>
+        <DataGridTextColumn Header="{loc:Loc tunnels.table.state}" SortMemberPath="State" Width="150" MinWidth="120" CanUserResize="True"/>
+        </DataGrid.Columns>
+      </DataGrid>
+      <TextBlock Grid.Row="2" Margin="12,48,12,0" IsHitTestVisible="False" IsVisible="{Binding ShowEmptyDefinitions}"
+                 Text="{loc:Loc tunnels.items_empty}" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Top"/>
+    </Grid>
+  </Border>
 </UserControl>

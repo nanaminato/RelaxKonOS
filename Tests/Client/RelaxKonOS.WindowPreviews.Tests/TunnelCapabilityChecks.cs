@@ -97,6 +97,44 @@ internal static class TunnelCapabilityChecks
         created.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(closed == 2 && refreshed == 2 && calls.Update is { ExpectedRevision: null, Name: "new", RemotePort: 8080 },
             "New tunnel did not close and refresh after successful creation.");
+        calls.UseOverview = true;
+        using var list = new TunnelManagerViewModel(client, true, Label);
+        var definitions = new TunnelDefinitionsView { DataContext = list };
+        var host = new Window { Width = 480, Height = 400, Content = definitions };
+        host.Show();
+        try
+        {
+            void Refresh()
+            {
+                list.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                Dispatcher.UIThread.RunJobs();
+            }
+            Refresh();
+            Check(list.ShowEmptyDefinitions && list.NeedsServer && !list.NewTunnelCommand.CanExecute(null), "Missing server action.");
+            calls.Profiles = [server];
+            calls.Items = [original];
+            Refresh();
+            var grid = definitions.FindControl<DataGrid>("DefinitionsGrid")!;
+            grid.SelectedItem = original;
+            var updated = original with { Revision = 43, Name = "updated" };
+            calls.Items = [updated];
+            Refresh();
+            Check(ReferenceEquals(grid.SelectedItem, updated) && list.EditTunnelCommand.CanExecute(null), "Lost current tunnel on refresh.");
+            calls.FailList = true;
+            Refresh();
+            Check(list.DefinitionsStale && !list.EditTunnelCommand.CanExecute(null) && ReferenceEquals(grid.SelectedItem, updated), "Unsafe stale list.");
+            calls.FailList = false;
+            Refresh();
+            TunnelDefinitionDto? opened = null;
+            list.OpenTunnelEditorAsync = item => { opened = item; return Task.CompletedTask; };
+            grid.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+            Check(opened == updated, "Enter did not open the latest tunnel.");
+            calls.Items = [];
+            Refresh();
+            Check(list.SelectedTunnel is null && list.ShowEmptyDefinitions && !list.NeedsServer, "Deleted selection survived.");
+        }
+        finally { host.Close(); }
+        Console.WriteLine("PASS: Tunnel list handles selection, stale rows, recovery and Enter.");
         Console.WriteLine("PASS: Tunnel editor validates current fields, preserves the server and retains failed edits in three languages.");
 
         static void Check(bool ok, string message)
@@ -153,6 +191,10 @@ public class TunnelCapabilityClient : DispatchProxy
 {
     public TaskCompletionSource<TunnelDefinitionDto>? PendingUpdate;
     public UpsertTunnelDefinitionRequest? Update;
+    public IReadOnlyList<TunnelServerProfileDto> Profiles = [];
+    public IReadOnlyList<TunnelDefinitionDto> Items = [];
+    public bool FailList;
+    public bool UseOverview;
     public Guid? Deleted;
     public int EditorReads { get; private set; }
 
@@ -170,11 +212,16 @@ public class TunnelCapabilityClient : DispatchProxy
                 Update = (UpsertTunnelDefinitionRequest)args![1]!;
                 return PendingUpdate!.Task;
             case nameof(IServerTunnels.ListProfilesAsync):
-                return Task.FromResult<IReadOnlyList<TunnelServerProfileDto>>([]);
+                return Task.FromResult(Profiles);
+            case nameof(IServerTunnels.ListAsync):
+                return FailList ? Task.FromException<IReadOnlyList<TunnelDefinitionDto>>(new IOException()) : Task.FromResult(Items);
+            case nameof(IServerTunnels.GetManagedFrpsAsync):
+                return Task.FromResult(new ManagedFrpsConfigurationDto("127.0.0.1", 7000, [], null, null, false, false, false, "localhost", null, null, false, default, 1, null));
             case nameof(IServerTunnels.GetProfileAsync):
                 EditorReads++;
                 return Task.FromResult<TunnelServerProfileDto?>(null);
             case nameof(IServerTunnels.GetRuntimeAsync):
+                if (UseOverview) return Task.FromResult(new TunnelRuntimeDto("frpc", default, default, null, null));
                 return WaitAsync((CancellationToken)args![0]!);
             default:
                 throw new InvalidOperationException($"Unexpected tunnel call: {method?.Name}.");

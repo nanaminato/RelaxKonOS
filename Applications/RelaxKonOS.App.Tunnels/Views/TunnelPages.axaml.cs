@@ -11,6 +11,13 @@ public partial class TunnelDefinitionsView : UserControl
     public TunnelDefinitionsView()
     {
         InitializeComponent();
+        DefinitionsGrid.AddHandler(KeyDownEvent, (_, args) =>
+        {
+            if (args.Key != Avalonia.Input.Key.Enter || args.KeyModifiers != Avalonia.Input.KeyModifiers.None ||
+                DataContext is not TunnelManagerViewModel model || !model.EditTunnelCommand.CanExecute(null)) return;
+            args.Handled = true;
+            model.EditTunnelCommand.Execute(null);
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         var stateColumn = DefinitionsGrid.Columns.OfType<DataGridTextColumn>()
             .Single(column => column.SortMemberPath == nameof(TunnelDefinitionDto.State));
         stateColumn.Binding = new Avalonia.Data.Binding(nameof(TunnelDefinitionDto.State))

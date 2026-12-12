@@ -66,7 +66,16 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     private long? _frpsEditingRevision;
     public bool CanManage => canManage;
     public bool HasSelectedProfile => SelectedProfile is not null;
+    private long _definitionGeneration;
+    private bool _profilesCurrent;
+    private bool _definitionsLoaded;
+    [ObservableProperty] private bool _definitionsStale;
     public bool HasSelectedTunnel => SelectedTunnel is not null;
+    public bool ShowEmptyDefinitions => _definitionsLoaded && !DefinitionsStale && Tunnels.Count == 0 && !IsBusy;
+    public bool NeedsServer => _profilesCurrent && Profiles.Count == 0 && !IsBusy && CanManage;
+    private bool CanNewTunnel => CanManage && _profilesCurrent && Profiles.Count != 0 && !IsBusy && !_lifetime.IsCancellationRequested;
+    private bool CanEditTunnel => CanNewTunnel && !DefinitionsStale && SelectedTunnel is { } selected
+        && Tunnels.Contains(selected);
     public int ConnectedTunnelCount => Tunnels.Count(x => x.State == TunnelConnectionState.Connected);
     public int SavedTunnelCount => Tunnels.Count(x => x.State == TunnelConnectionState.SavedNotApplied);
     public bool RuntimeIsInstalled => Runtime is { Mode: TunnelRuntimeMode.Managed, State: TunnelRuntimeState.Available };
@@ -117,11 +126,11 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         ? OpenProfileEditorAsync?.Invoke(profile) ?? Task.CompletedTask
         : Task.CompletedTask;
 
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private Task NewTunnelAsync() => OpenTunnelEditorAsync?.Invoke(null) ?? Task.CompletedTask;
+    [RelayCommand(CanExecute = nameof(CanNewTunnel))]
+    private Task NewTunnelAsync() => CanNewTunnel && OpenTunnelEditorAsync is { } open ? open(null) : Task.CompletedTask;
 
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private Task EditTunnelAsync() => SelectedTunnel is { } tunnel
+    [RelayCommand(CanExecute = nameof(CanEditTunnel))]
+    private Task EditTunnelAsync() => CanEditTunnel && SelectedTunnel is { } tunnel
         ? OpenTunnelEditorAsync?.Invoke(tunnel) ?? Task.CompletedTask
         : Task.CompletedTask;
 
@@ -207,7 +216,19 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     private bool CanApplySelected => CanManage && HasSelectedProfile && !IsBusy;
     private bool CanManageFrps => CanManage && !IsBusy && !FrpsIsStarting;
     partial void OnSelectedProfileChanged(TunnelServerProfileDto? value) => NotifyProfileCommands();
-    partial void OnSelectedTunnelChanged(TunnelDefinitionDto? value) => EditTunnelCommand.NotifyCanExecuteChanged();
+    partial void OnSelectedTunnelChanged(TunnelDefinitionDto? value)
+    {
+        OnPropertyChanged(nameof(HasSelectedTunnel));
+        EditTunnelCommand.NotifyCanExecuteChanged();
+    }
+
+    private void NotifyDefinitionActions()
+    {
+        OnPropertyChanged(nameof(ShowEmptyDefinitions));
+        OnPropertyChanged(nameof(NeedsServer));
+        NewTunnelCommand.NotifyCanExecuteChanged();
+        EditTunnelCommand.NotifyCanExecuteChanged();
+    }
     partial void OnRuntimeChanged(TunnelRuntimeDto? value)
     {
         OnPropertyChanged(nameof(RuntimeIsInstalled));
@@ -218,7 +239,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     partial void OnIsBusyChanged(bool value)
     {
         if (value) StatusText = Message("common.operation_running");
-        NotifyProfileCommands(); EditTunnelCommand.NotifyCanExecuteChanged();
+        NotifyProfileCommands(); NotifyDefinitionActions();
         ToggleManagedFrpsCommand.NotifyCanExecuteChanged();
     }
     partial void OnFrpsStateChanged(ManagedFrpsState value)
@@ -261,26 +282,64 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
 
     private async Task RefreshCoreAsync()
     {
+        ++_definitionGeneration;
+        _profilesCurrent = false;
         var profilesTask = client.ListProfilesAsync(_lifetime.Token);
-        var tunnelsTask = client.ListAsync(_lifetime.Token);
+        var tunnelsTask = LoadDefinitionsAsync(_definitionGeneration);
         var runtimeTask = client.GetRuntimeAsync(_lifetime.Token);
         var frpsTask = client.GetManagedFrpsAsync(_lifetime.Token);
 
-        // Keep the persisted profiles and tunnel definitions visible even when an optional
-        // runtime-status request fails (for example while connected to an older server).
-        // Previously, a single 404 prevented both collections from being applied.
-        var profiles = await profilesTask;
-        Replace(Profiles, profiles);
-        KeepSelections();
+        // A runtime status failure must not suppress independently available definitions.
+        async Task LoadProfilesAsync()
+        {
+            var profiles = await profilesTask;
+            _lifetime.Token.ThrowIfCancellationRequested();
+            var id = SelectedProfile?.Id;
+            Replace(Profiles, profiles);
+            SelectedProfile = Profiles.FirstOrDefault(x => x.Id == id);
+            _profilesCurrent = true;
+        }
+        async Task LoadFrpsAsync()
+        {
+            var current = await frpsTask;
+            _lifetime.Token.ThrowIfCancellationRequested();
+            ApplyFrps(current);
+        }
+        async Task LoadRuntimeAsync()
+        {
+            var current = await runtimeTask;
+            _lifetime.Token.ThrowIfCancellationRequested();
+            Runtime = current;
+            RuntimeText = FormatRuntime(current);
+        }
+        await Task.WhenAll(LoadProfilesAsync(), tunnelsTask, LoadFrpsAsync(), LoadRuntimeAsync());
+    }
 
-        var tunnels = await tunnelsTask;
-        Replace(Tunnels, tunnels);
-        KeepSelections(); UpdateCounters();
-
-        // The FRPS overview is independently useful. Apply it as soon as its request succeeds
-        // so an unrelated runtime request cannot make a saved local server look unconfigured.
-        ApplyFrps(await frpsTask);
-        Runtime = await runtimeTask; RuntimeText = FormatRuntime(Runtime);
+    private async Task LoadDefinitionsAsync(long generation)
+    {
+        try
+        {
+            var items = await client.ListAsync(_lifetime.Token);
+            if (generation != _definitionGeneration || _lifetime.IsCancellationRequested) return;
+            if (!Tunnels.SequenceEqual(items))
+            {
+                var selectedId = SelectedTunnel?.Id;
+                Replace(Tunnels, items);
+                SelectedTunnel = Tunnels.FirstOrDefault(item => item.Id == selectedId);
+                UpdateCounters();
+            }
+            _definitionsLoaded = true;
+            DefinitionsStale = false;
+        }
+        catch
+        {
+            if (generation == _definitionGeneration && !_lifetime.IsCancellationRequested) DefinitionsStale = true;
+            throw;
+        }
+        finally
+        {
+            if (generation == _definitionGeneration && !_lifetime.IsCancellationRequested) NotifyDefinitionActions();
+        }
     }
 
     private async Task RefreshTunnelStatesPeriodicallyAsync()
@@ -294,10 +353,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
 
                 try
                 {
-                    var tunnels = await client.ListAsync(_lifetime.Token);
-                    Replace(Tunnels, tunnels);
-                    KeepSelections();
-                    UpdateCounters();
+                    await LoadDefinitionsAsync(_definitionGeneration);
                 }
                 catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { throw; }
                 catch { /* Keep the current display and retry at the next interval. */ }
@@ -306,11 +362,6 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
     }
 
-    private void KeepSelections()
-    {
-        if (SelectedProfile is { } profile) SelectedProfile = Profiles.FirstOrDefault(x => x.Id == profile.Id);
-        if (SelectedTunnel is { } tunnel) SelectedTunnel = Tunnels.FirstOrDefault(x => x.Id == tunnel.Id);
-    }
     private void UpdateCounters() { OnPropertyChanged(nameof(ConnectedTunnelCount)); OnPropertyChanged(nameof(SavedTunnelCount)); OnPropertyChanged(nameof(FrpsConnectionCount)); }
     private static void Replace<T>(ObservableCollection<T> collection, IEnumerable<T> values) { collection.Clear(); foreach (var value in values) collection.Add(value); }
     private string FormatRuntime(TunnelRuntimeDto runtime) => string.Join(" · ", new[]

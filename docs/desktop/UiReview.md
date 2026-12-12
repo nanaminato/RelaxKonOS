@@ -738,7 +738,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-129 [TunnelDefinitionEditorView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelDefinitionEditorView.axaml) | 端口校验、协议切换、保存与关闭确认 | 窄窗口、键盘操作、状态反馈 | 三语 320/650 验证单双列切换，模拟缺失服务器、无效端口、保存失败保留、取消关闭、新建和删除原目标。未操作真实隧道。 |
-| UI-130 [TunnelDefinitionsView](../../Client/RelaxKonOS.Client/Apps/Tunnels/Views/TunnelDefinitionsView.axaml) | DataGrid；入口：EditTunnelCommand、NewTunnelCommand | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 结构初查完成，待流程深审与运行验收 |
+| UI-130 [TunnelDefinitionsView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelDefinitionsView.axaml) | 按 ID 保留选择，回车编辑，缺少服务器时提供创建入口 | 窄窗口、键盘操作、状态反馈 | 480 宽窗口验证更新、失败保留并禁用编辑、重试及删除清选。Release 包验收通过 |
 | UI-131 [TunnelLoginRequiredView](../../Client/RelaxKonOS.Client/Apps/Tunnels/Views/TunnelLoginRequiredView.axaml) | 展示/容器，随父入口联审 | 认证入口、能力/权限区别；重登录返回原任务 | 结构初查完成，待流程深审与运行验收 |
 | UI-132 [TunnelLogWindowView](../../Client/RelaxKonOS.Client/Apps/Tunnels/Views/TunnelLogWindowView.axaml) | TextBox；入口：RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
 | UI-133 [TunnelManagedFrpsConfigurationView](../../Client/RelaxKonOS.Client/Apps/Tunnels/Views/TunnelManagedFrpsConfigurationView.axaml) | ScrollViewer；TextBox；入口：SaveManagedFrpsCommand、ReloadManagedFrpsEditingCommand、CloseButton_Click | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
