@@ -7,7 +7,7 @@
 [![Avalonia](https://img.shields.io/badge/Avalonia-12.1.4-blue)](https://avaloniaui.net/)
 [![dotnet](https://img.shields.io/badge/.NET-10.0-purple)](https://dotnet.microsoft.com/)
 [![ASP.NET Core](https://img.shields.io/badge/ASP.NET%20Core-10.0-green)](https://dotnet.microsoft.com/)
-[![License: RNCL](https://img.shields.io/badge/License-RNCL-blue)](./LICENSE)
+[![License: 0BSD](https://img.shields.io/badge/License-0BSD-blue)](./LICENSE)
 
 [中文](./README.md) · [English](./README.en.md)
 
@@ -463,12 +463,7 @@ RelaxKonOSには3つの言語のサポートが内蔵されています：
 
 ## 📄 ライセンス
 
-このプロジェクトは **RelaxKonOS Non-Commercial Source-Available License** のもとでライセンスされています。
-
-**許可**：無料使用、変更、開発、学習、非営利目的での配布。
-**禁止**：商業的販売、再販、SaaSホスティング、その他の商業用途。
-
-作者はすべての商業的権利を留保します。商業ライセンスについては、直接作者にお問い合わせください。
+RelaxKonOS 独自のコードとドキュメントには **Zero-Clause BSD (0BSD)** が適用されます。商用を含むあらゆる目的で、有償・無償を問わず使用、複製、変更、配布できます。
 
 詳細は [`LICENSE`](./LICENSE) ファイルを参照してください。第三者コンポーネントのライセンスについては [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md) を参照してください。
 

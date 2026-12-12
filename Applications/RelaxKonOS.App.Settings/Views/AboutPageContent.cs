@@ -25,8 +25,8 @@ public sealed partial class AboutPageContent(Func<string, string> localize) : Ob
 
     public string ProductName => "RelaxKonOS";
     public string AppVersion => "0.1";
-    public string LicenseName => "RelaxKonOS Non-Commercial Source-Available License";
-    public string Copyright => "Copyright © 2026 RelaxKonOS. All rights reserved.";
+    public string LicenseName => "Zero-Clause BSD (0BSD)";
+    public string Copyright => "Copyright © 2026 RelaxKonOS";
     public LegalTextDocument ProjectLicense { get; } = new("settings.about_page.license", "Assets/Legal/LICENSE.txt");
     public LegalTextDocument ThirdPartyNotices { get; } = new("settings.about_page.third_party", "Assets/Legal/THIRD_PARTY_NOTICES.md");
 

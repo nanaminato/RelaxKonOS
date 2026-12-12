@@ -7,7 +7,7 @@
 [![Avalonia](https://img.shields.io/badge/Avalonia-12.1.4-blue)](https://avaloniaui.net/)
 [![dotnet](https://img.shields.io/badge/.NET-10.0-purple)](https://dotnet.microsoft.com/)
 [![ASP.NET Core](https://img.shields.io/badge/ASP.NET%20Core-10.0-green)](https://dotnet.microsoft.com/)
-[![License: RNCL](https://img.shields.io/badge/License-RNCL-blue)](./LICENSE)
+[![License: 0BSD](https://img.shields.io/badge/License-0BSD-blue)](./LICENSE)
 
 [中文](./README.md) · [日本語](./README.ja.md)
 
@@ -463,12 +463,7 @@ This project uses the following third-party resources:
 
 ## 📄 License
 
-This project is licensed under the **RelaxKonOS Non-Commercial Source-Available License**.
-
-**Allowed**: Free use, modification, development, study, and non-commercial distribution.
-**Prohibited**: Commercial sale, resale, SaaS hosting, or other commercial use.
-
-The author reserves all commercial rights. For commercial licensing, please contact the author directly.
+Original RelaxKonOS code and documentation are licensed under **Zero-Clause BSD (0BSD)**. You may use, copy, modify, and distribute them for any purpose, with or without a fee.
 
 See the [`LICENSE`](./LICENSE) file for details. Third-party component licenses are listed in [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md).
 

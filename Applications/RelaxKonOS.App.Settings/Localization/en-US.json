@@ -206,7 +206,7 @@
         "settings.legal.empty": "No matches",
         "settings.about_page.legal": "Legal information",
         "settings.about_page.license": "RelaxKonOS license",
-        "settings.about_page.license_hint": "Original RelaxKonOS code is available under a non-commercial, source-available license. Read the full terms before using or distributing it.",
+        "settings.about_page.license_hint": "You may use original RelaxKonOS code commercially, modify it, and distribute it for a fee. Third-party components retain their own licenses.",
         "settings.about_page.third_party": "Third-party notices",
         "settings.version": "Version",
         "settings.connection_status": "Connection status",

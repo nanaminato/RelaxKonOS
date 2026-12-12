@@ -206,7 +206,7 @@
         "settings.legal.empty": "一致なし",
         "settings.about_page.legal": "法的情報",
         "settings.about_page.license": "RelaxKonOS ライセンス",
-        "settings.about_page.license_hint": "RelaxKonOS の独自コードには、商用利用不可のソース利用可能ライセンスが適用されます。利用または配布の前に全文をお読みください。",
+        "settings.about_page.license_hint": "RelaxKonOS 独自のコードは商用利用、変更、有償配布が可能です。第三者のコンポーネントには各自のライセンスが適用されます。",
         "settings.about_page.third_party": "サードパーティに関する告知",
         "settings.version": "バージョン",
         "settings.connection_status": "接続状態",
