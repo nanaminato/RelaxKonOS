@@ -716,7 +716,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-124 [TaskManagerMainView](../../Client/RelaxKonOS.Client/Apps/TaskManager/Views/TaskManagerMainView.axaml) | ScrollViewer；TextBox；入口：SwitchToPerformanceCommand、SwitchToProcessesCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
+| UI-124 [TaskManagerMainView](../../Applications/RelaxKonOS.App.TaskManager/Views/TaskManagerMainView.axaml) | ScrollViewer；TextBox；入口：SwitchToPerformanceCommand、SwitchToProcessesCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证 480/1300 宽度切换、无匹配提示、清除后焦点与列表恢复、六列排序和列宽拖动。身份切换待验收 |
 
 ### Terminal
 

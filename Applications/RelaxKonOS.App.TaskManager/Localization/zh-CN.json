@@ -23,6 +23,7 @@
         "task_manager.network": "网络",
         "task_manager.gpu": "GPU",
         "task_manager.uptime": "⏱ 运行时间：",
+        "task_manager.no_matches": "没有匹配的进程",
         "task_manager.filter_placeholder": "按名称、PID 或用户筛选…",
         "task_manager.end_task": "结束任务",
         "task_manager.end_task_tooltip": "结束所选进程（如有需要，请在服务器操作系统中提升权限）",

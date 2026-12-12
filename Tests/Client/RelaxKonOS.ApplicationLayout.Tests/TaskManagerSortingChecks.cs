@@ -77,6 +77,25 @@ internal static class TaskManagerSortingChecks
         Check(resizeHeader.Bounds.Width > oldWidth + 20, "Dragging the divider must resize its column.");
         Check(vm.ProcessSortColumn == sortColumn && vm.ProcessSortDescending == descending,
             "Resizing must not change sorting.");
+        host.Width = 480;
+        Pump();
+        var filter = view.FindControl<TextBox>("FilterBox")!;
+        var clear = view.FindControl<Button>("ClearProcessFilter")!;
+        var empty = view.FindControl<TextBlock>("NoProcessMatches")!;
+        var options = view.FindControl<WrapPanel>("ProcessOptions")!;
+        filter.SetCurrentValue(TextBox.TextProperty, "missing");
+        Pump();
+        Check(Grid.GetRow(options) == 1 && filter.Bounds.Width > 200 && clear.IsEffectivelyVisible
+            && empty.IsEffectivelyVisible && vm.FilteredProcesses.Count == 0, "Narrow process filter and empty state.");
+        var clearPoint = clear.TranslatePoint(new Point(clear.Bounds.Width / 2, clear.Bounds.Height / 2), host)!.Value;
+        host.MouseDown(clearPoint, MouseButton.Left);
+        host.MouseUp(clearPoint, MouseButton.Left);
+        Pump();
+        Check(filter.IsFocused && !clear.IsVisible && !empty.IsVisible && vm.FilteredProcesses.Count == 3,
+            "Clearing the process filter restores rows and input focus.");
+        host.Width = 1300;
+        Pump();
+        Check(Grid.GetRow(options) == 0, "Process controls return to one row.");
         Console.WriteLine("PASS: Actual mouse clicks sort all six process columns in both directions; column resize does not trigger sorting.");
     }
 

@@ -127,6 +127,17 @@ public partial class TaskManagerMainView : UserControl
         }
     }
 
+    private void ProcessToolbar_SizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        var narrow = e.NewSize.Width < 680;
+        Grid.SetColumn(ProcessOptions, narrow ? 0 : 1);
+        Grid.SetColumnSpan(ProcessOptions, narrow ? 2 : 1);
+        Grid.SetRow(ProcessOptions, narrow ? 1 : 0);
+        ProcessToolbar.RowSpacing = narrow ? 6 : 0;
+    }
+
+    private void ClearFilter_Click(object? sender, RoutedEventArgs e) => FilterBox.Focus();
+
     private void FilterBox_KeyDown(object? sender, KeyEventArgs e)
     {
         // Esc 清除过滤词

@@ -23,6 +23,7 @@
         "task_manager.network": "Network",
         "task_manager.gpu": "GPU",
         "task_manager.uptime": "⏱ Uptime:",
+        "task_manager.no_matches": "No matching processes",
         "task_manager.filter_placeholder": "Filter by name, PID, or user…",
         "task_manager.end_task": "End task",
         "task_manager.end_task_tooltip": "End the selected process (elevate in the host OS if required)",

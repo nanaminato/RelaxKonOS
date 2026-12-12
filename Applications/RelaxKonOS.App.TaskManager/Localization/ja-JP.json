@@ -23,6 +23,7 @@
         "task_manager.network": "ネットワーク",
         "task_manager.gpu": "GPU",
         "task_manager.uptime": "⏱ 稼働時間:",
+        "task_manager.no_matches": "一致するプロセスがありません",
         "task_manager.filter_placeholder": "名前、PID、またはユーザーでフィルター…",
         "task_manager.end_task": "タスクの終了",
         "task_manager.end_task_tooltip": "選択したプロセスを終了します（必要な場合はホスト OS で権限を昇格してください）",

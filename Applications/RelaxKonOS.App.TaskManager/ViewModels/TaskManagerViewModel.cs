@@ -64,6 +64,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     [ObservableProperty] private TaskManagerTab _activeTab = TaskManagerTab.Performance;
     [ObservableProperty] private string _processFilter = string.Empty;
     [ObservableProperty] private int _processTotalCount;
+    [ObservableProperty] private bool _hasNoMatches;
     [ObservableProperty] private bool _isAdministratorMode;
 
     public string ProcessModeLabel => _text.Get(IsAdministratorMode
@@ -87,7 +88,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             _processModeGeneration++;
             foreach (var row in _processRows.Values) { row.ExpandedStateChanged -= OnProcessExpandedStateChanged; row.Dispose(); }
             _processRows.Clear(); _allProcesses.Clear(); FilteredProcesses.Clear(); SelectedProcess = null;
-            ProcessTotalCount = 0; KillFeedback = string.Empty;
+            ProcessTotalCount = 0; HasNoMatches = false; KillFeedback = string.Empty;
         }
         catch (Exception ex)
         {
@@ -297,7 +298,6 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             if (!await EnsureProcessPermissionAsync(requestPermission)) return;
             var page = await QueryAllProcessesAsync();
             if (_disposed != 0 || generation != _processModeGeneration || !_connection.IsCurrent) return;
-            ProcessTotalCount = page.TotalCount;
             _allProcesses = page.Items.ToList();
             RebuildFilteredProcesses(SelectedProcess);
             StatusText = _text.Ref("task_manager.status.updated", page.SampledAt.LocalDateTime, Snapshot?.Cpu.TotalPercent ?? 0, ProcessTotalCount);
@@ -562,6 +562,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                 || process.Id.ToString().Contains(filter, StringComparison.OrdinalIgnoreCase)
                 || (process.UserName?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false);
             ProcessTotalCount = rows.Count(row => Matches(row.Process));
+            HasNoMatches = rows.Count > 0 && ProcessTotalCount == 0 && filter.Length > 0;
 
             var included = new HashSet<int>();
             if (string.IsNullOrWhiteSpace(filter)) included.UnionWith(byId.Keys);
@@ -631,7 +632,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         IsAdministratorMode = false; _processModeGeneration++;
         foreach (var row in _processRows.Values) { row.ExpandedStateChanged -= OnProcessExpandedStateChanged; row.Dispose(); }
         _processRows.Clear(); _allProcesses.Clear(); FilteredProcesses.Clear(); SelectedProcess = null;
-        ProcessTotalCount = 0; KillFeedback = string.Empty;
+        ProcessTotalCount = 0; HasNoMatches = false; KillFeedback = string.Empty;
     });
 
     private static string FormatBytes(long? bytes) => bytes is null or < 0 ? "—" : Converters.BytesConverter.FormatBytes(bytes.Value);
