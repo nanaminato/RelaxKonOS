@@ -46,4 +46,4 @@ emulator-5580 的 `FilesNavigationTest` 和 `UploadNotificationTest` 共 10 项�
 
 ## 我的 → 应用
 
-在 emulator-5580 上运行 `MobileApplicationsTest` 和 `SettingsGroupsTest`，6 项通过。应用设置使用 320 × 420 dp、1.6 倍字体的模拟页面，验证系统设置入口失败后就地提示、重试成功移除提示，以及未登录时保留本机设置。切换模拟能力后，文件与终端入口随之更新，重新登录后列表回到顶部。未实际打开 Android 系统设置，未连接远程服务器。
+在 emulator-5580 上运行 `MobileApplicationsTest` 和 `SettingsGroupsTest`，7 项通过。应用设置使用 320 × 420 dp、1.6 倍字体的模拟页面，验证系统设置入口失败后就地提示、重试成功移除提示，以及未登录时保留本机设置。切换模拟能力后，文件与终端入口随之更新，重新登录后列表回到顶部。API 36 模拟器另通过紧凑布局的“我的 → 应用”进入真实 Android 应用详情，核对系统设置包名和 RelaxKonOS 名称。系统返回后，应用设置路由、按钮可见性和滚动位置（误差不超过 1 px）均通过检查。未更改系统设置，未连接远程服务器。

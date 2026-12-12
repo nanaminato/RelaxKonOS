@@ -1,5 +1,9 @@
 package app.relaxkonos.mobile.ui.more
 
+import android.accessibilityservice.AccessibilityService
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
@@ -11,7 +15,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.RelaxKonApplication
+import app.relaxkonos.mobile.core.layout.LayoutState
+import app.relaxkonos.mobile.ui.common.LocalAppContainer
+import app.relaxkonos.mobile.ui.nav.MobileNavigator
+import app.relaxkonos.mobile.ui.nav.MoreDestination
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.ExecutionEligibility
 import app.relaxkonos.mobile.core.net.ServerCapabilities
@@ -40,6 +50,50 @@ class MobileApplicationsTest {
                 }
             }
         }
+    }
+
+    @Test fun androidDetailsReturnsToTheSameSettingsRow() {
+        val container = (rule.activity.application as RelaxKonApplication).container
+        val navigator = MobileNavigator(Routes.MORE)
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val packageName = rule.activity.packageName
+        val appName = label(R.string.app_name)
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalAppContainer provides container, LocalDensity provides Density(1f, 1.6f)) {
+                    Box(Modifier.requiredSize(320.dp, 420.dp)) {
+                        MoreDestination(navigator, LayoutState.Compact, {}, {}, {}, {})
+                    }
+                }
+            }
+        }
+        rule.onNode(hasText(label(R.string.mobile_apps_title)) and hasClickAction()).performScrollTo().performClick()
+        val open = rule.onNodeWithText(label(R.string.mobile_apps_os_open))
+        open.performScrollTo().assertIsDisplayed()
+        val page = rule.onNode(hasScrollAction() and hasAnyDescendant(hasText(label(R.string.mobile_apps_os_open))))
+        fun offset() = page.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val before = offset()
+        check(before > 0f)
+        open.performClick()
+        // Compose-backed Settings can expose virtual children outside the platform text index.
+        fun containsAppName(node: AccessibilityNodeInfo): Boolean =
+            node.text?.toString() == appName || node.contentDescription?.toString() == appName ||
+                (0 until node.childCount).any { node.getChild(it)?.let(::containsAppName) == true }
+        try {
+            rule.waitUntil(10000) {
+                val root = automation.rootInActiveWindow ?: return@waitUntil false
+                root.packageName == "com.android.settings" && containsAppName(root)
+            }
+        } finally {
+            if (automation.rootInActiveWindow?.packageName == "com.android.settings") {
+                check(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            }
+        }
+        rule.waitUntil(10000) { automation.rootInActiveWindow?.packageName == packageName }
+        rule.runOnIdle { assertEquals(Routes.MORE_APPLICATIONS, navigator.route) }
+        open.assertIsDisplayed()
+        assertEquals(before, offset(), 1f)
+        rule.onNodeWithText(label(R.string.mobile_apps_os_failed)).assertDoesNotExist()
     }
 
     @Test fun localSettingsErrorStaysInlineAndClearsOnRetry() {
