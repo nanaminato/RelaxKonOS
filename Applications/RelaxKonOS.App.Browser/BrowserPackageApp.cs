@@ -118,9 +118,10 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
             {
                 await owner.ShowDialogAsync<bool>(Label("browser.settings.title"), dialog =>
                 {
-                    viewModel.CloseSettingsAction = () => dialog.Close(true);
-                    return new BrowserSettingsView { DataContext = viewModel };
-                }, new RelaxKonOS.Core.Primitives.Size(520, 320));
+                    var editor = viewModel.CreateSettingsEditor(dialog.Close);
+                    dialog.CanCancelAsync = () => Task.FromResult(!editor.IsSaving);
+                    return new BrowserSettingsView { DataContext = editor };
+                }, new RelaxKonOS.Core.Primitives.Size(480, 240));
             }
             finally { view.SetWebViewVisible(window.IsActive && window.IsOnScreen); }
         };

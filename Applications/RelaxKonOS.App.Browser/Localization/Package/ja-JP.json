@@ -2,6 +2,7 @@
   "Culture": "ja-JP",
   "Strings": {
     "common.back": "戻る",
+    "common.cancel": "キャンセル",
     "common.close": "閉じる",
     "common.forward": "進む",
     "common.home": "ホーム",

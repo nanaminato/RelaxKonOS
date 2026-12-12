@@ -526,7 +526,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-005 [BrowserMainView](../../Client/RelaxKonOS.Client/Apps/Browser/Views/BrowserMainView.axaml) | TextBox；ContentControl；入口：CloseTab_Click、AddTabCommand、GoBackCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
-| UI-006 [BrowserSettingsView](../../Client/RelaxKonOS.Client/Apps/Browser/Views/BrowserSettingsView.axaml) | TextBox；入口：SaveBrowserSettingsCommand、CloseSettingsCommand | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
+| UI-006 [BrowserSettingsView](../../Applications/RelaxKonOS.App.Browser/Views/BrowserSettingsView.axaml) | TextBox；入口：SaveCommand、CancelCommand | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 已验证 320 × 200 中英日浅深色布局、输入焦点、回车校验、取消重开、失败重试、保存期间禁用操作及延迟响应隔离。宿主弹窗关闭后焦点待验收。 |
 | UI-161 [BrowserMainView 标签条](../../Client/RelaxKonOS.Client/Apps/Browser/Views/BrowserMainView.axaml) | Grid#HeaderTabs、Button#TabPickerButton、ScrollViewer#TabScroller、ListBox#TabStrip、Button#AddTabButton | 标签条落位（+ 跟随最后一个标签）、标签按数量等分收窄至只剩标记、仅当前标签显示关闭标记且定位标记同时让位、标签列表置于条首、停在末标签时 + 仍在视野内；窄窗口、滚轮、屏幕阅读器 | 标签栏行为已实现，TabStripLayoutChecks 浏览器 18 项通过，`--tabstrip-preview` 出图复核；原生视觉与命中待验收 |
 
 ### Certificates

@@ -2,6 +2,8 @@ using IBrowserData = RelaxKonOS.AppSDK.IBrowserData;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -74,6 +76,7 @@ internal static class BrowserChecks
         {
             settings.Language = culture;
             appearance.Apply(theme, AppearancePreferencesDto.Default, SystemStyleIds.WindowsLike);
+            if (width == 480) VerifySettings(host, output, culture, theme);
             var browser = new BrowserMainView { DataContext = model };
             host.Width = width; host.Height = 620; host.Content = browser;
             Dispatcher.UIThread.RunJobs();
@@ -147,6 +150,72 @@ internal static class BrowserChecks
             browser.ClosePlatformBrowser();
         }
         Console.WriteLine("PASS: Browser pagination, tab state and 18 language/theme/width layouts.");
+    }
+
+    private static void VerifySettings(Window host, string output, string culture, ThemeKind theme)
+    {
+        var client = new BrowserFixtureClient(0, 0);
+        var browser = new BrowserViewModel(client, Language);
+        var pendingRead = new TaskCompletionSource<BrowserSettingsDto>();
+        client.SettingsReply = pendingRead.Task;
+        var initialLoad = browser.LoadAsync();
+        client.SettingsReply = null;
+        var initial = browser.HomePage;
+        bool? result = null;
+        var editor = browser.CreateSettingsEditor(saved => result = saved);
+        var view = new BrowserSettingsView { DataContext = editor };
+        host.Width = 320;
+        host.Height = 200;
+        host.Content = view;
+        Dispatcher.UIThread.RunJobs();
+        var field = view.FindControl<TextBox>("HomePageBox")!;
+        var error = view.FindControl<TextBlock>("SettingsError")!;
+        var cancel = view.FindControl<Button>("CancelSettings")!;
+        var save = view.FindControl<Button>("SaveSettings")!;
+        Check(field.IsFocused && field.Bounds.Width > 200, "Settings opens with a usable focused address.");
+        Check(Equals(cancel.Content, browser.Text.Get("common.cancel")) && !Equals(cancel.Content, "common.cancel")
+            && Equals(save.Content, browser.Text.Get("common.save")), "Settings actions use the workspace language.");
+        field.SetCurrentValue(TextBox.TextProperty, "file:///invalid");
+        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+        Check(error.IsEffectivelyVisible && error.Text == browser.Text.Get("browser.settings.invalid_home_page")
+            && client.Saves == 0 && result is null, "Invalid addresses stay in the dialog without a write.");
+        using (var bitmap = new RenderTargetBitmap(new PixelSize(320, 200)))
+        {
+            bitmap.Render(view);
+            bitmap.Save(Path.Combine(output, $"Browser-Settings-{culture}-{theme}.png"), PngBitmapEncoderOptions.Default);
+        }
+        editor.CancelCommand.Execute(null);
+        Check(result == false && browser.HomePage == initial, "Cancel discards the draft.");
+        result = null;
+        editor = browser.CreateSettingsEditor(saved => result = saved);
+        view.DataContext = editor;
+        Dispatcher.UIThread.RunJobs();
+        Check(field.Text == initial!.AbsoluteUri && !error.IsVisible, "Reopening starts with the saved home page.");
+        const string address = "https://example.test/start";
+        field.SetCurrentValue(TextBox.TextProperty, address);
+        client.SaveReply = Task.FromException<BrowserSettingsDto>(new IOException("offline"));
+        editor.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Dispatcher.UIThread.RunJobs();
+        Check(error.IsEffectivelyVisible && error.Text!.Contains("offline") && result is null
+            && field.Text == address && browser.HomePage == initial, "Failed saves preserve the draft and show a local error.");
+        client.Settings = new BrowserSettingsDto(initial.AbsoluteUri, BrowserLinkOpenTarget.HostBrowser);
+        var reply = new TaskCompletionSource<BrowserSettingsDto>();
+        client.SaveReply = reply.Task;
+        var saveTask = editor.SaveCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(field.IsReadOnly && !save.IsEffectivelyEnabled && !cancel.IsEffectivelyEnabled && !error.IsVisible, "Saving locks edits and commands.");
+        Check(client.LastWrite == new BrowserSettingsDto(address, BrowserLinkOpenTarget.HostBrowser),
+            "Saving preserves the current link target.");
+        reply.SetResult(client.LastWrite!);
+        Dispatcher.UIThread.RunJobs();
+        Check(saveTask.IsCompletedSuccessfully && result == true && browser.HomePage!.AbsoluteUri == address && client.Saves == 2,
+            "A successful retry applies the homepage and closes the dialog.");
+        pendingRead.SetResult(BrowserSettingsDto.Default);
+        Dispatcher.UIThread.RunJobs();
+        Check(initialLoad.IsCompletedSuccessfully && browser.HomePage!.AbsoluteUri == address
+            && browser.LinkOpenTarget == BrowserLinkOpenTarget.HostBrowser, "Late initial reads must not roll back saved settings.");
     }
 
     private static void Capture(BrowserMainView browser, int width, string output, string name)
@@ -286,8 +355,18 @@ internal sealed class BrowserFixtureClient : IBrowserData
         Bookmarks = Enumerable.Range(0, bookmarkCount).Select(i => new BookmarkDto(Guid.NewGuid(), _user, $"Example {i:D3}", $"https://example.test/{i}", DateTimeOffset.UtcNow)).ToList();
         History = Enumerable.Range(0, historyCount).Select(i => new HistoryEntryDto(Guid.NewGuid(), _user, $"Visit {i:D3}", $"https://history.test/{i}", 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(-(i / 3)))).ToList();
     }
-    public Task<BrowserSettingsDto> GetSettingsAsync(CancellationToken ct = default) => Task.FromResult(BrowserSettingsDto.Default);
-    public Task<BrowserSettingsDto> SaveSettingsAsync(BrowserSettingsDto settings, CancellationToken ct = default) => Task.FromResult(settings);
+    public BrowserSettingsDto Settings { get; set; } = BrowserSettingsDto.Default;
+    public BrowserSettingsDto? LastWrite { get; private set; }
+    public Task<BrowserSettingsDto>? SettingsReply { get; set; }
+    public Task<BrowserSettingsDto>? SaveReply { get; set; }
+    public int Saves { get; private set; }
+    public Task<BrowserSettingsDto> GetSettingsAsync(CancellationToken ct = default) => SettingsReply ?? Task.FromResult(Settings);
+    public Task<BrowserSettingsDto> SaveSettingsAsync(BrowserSettingsDto settings, CancellationToken ct = default)
+    {
+        Saves++;
+        LastWrite = settings;
+        return SaveReply ?? Task.FromResult(settings);
+    }
     public Task<IReadOnlyList<BookmarkDto>> ListBookmarksAsync(int offset = 0, int limit = BrowserQueryLimits.DefaultPageSize, string? url = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<BookmarkDto>>(Bookmarks.Where(x => url is null || x.Url == url).Skip(offset).Take(limit).ToArray());
     public Task<IReadOnlyList<HistoryEntryDto>> ListHistoryAsync(int offset = 0, int limit = BrowserQueryLimits.DefaultPageSize, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<HistoryEntryDto>>(History.Skip(offset).Take(limit).ToArray());
     public Task<BookmarkDto> AddBookmarkAsync(string title, string url, CancellationToken ct = default)

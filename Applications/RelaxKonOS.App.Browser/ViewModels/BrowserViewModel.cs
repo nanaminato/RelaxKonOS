@@ -27,6 +27,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     private int _historyOffset;
     private int _bookmarkGeneration;
     private int _historyGeneration;
+    private int _settingsRevision;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLoadMoreBookmarks))] private bool _hasMoreBookmarks;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLoadMoreHistory))] private bool _hasMoreHistory;
     [ObservableProperty] private bool _isSyncingCollections;
@@ -179,7 +180,6 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FullScreenMenuText))]
     private bool _isFullScreen;
-    [ObservableProperty] private string _homePageText = BrowserSettingsDto.Default.HomePage!;
     [ObservableProperty] private BrowserLinkOpenTarget _linkOpenTarget = BrowserLinkOpenTarget.BuiltInBrowser;
 
     /// <summary>主页 URI（地址栏"主页"按钮的目标）。可空：未设置时不显示主页按钮或 no-op。</summary>
@@ -190,7 +190,6 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     /// <summary>Host-provided action that switches the owning desktop window in or out of full screen.</summary>
     public Action? ToggleFullScreenAction { get; set; }
     public Func<Task>? RequestSettingsAsync { get; set; }
-    public Action? CloseSettingsAction { get; set; }
 
     /// <summary>由 View code-behind 在 NativeWebView.CanGoBack/CanGoForward 变化时调用。</summary>
     public void UpdateNavigationState(bool canGoBack, bool canGoForward)
@@ -466,38 +465,16 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
         => await (RequestSettingsAsync?.Invoke() ?? Task.CompletedTask);
 
     [RelayCommand]
-    private void CloseSettings() => CloseSettingsAction?.Invoke();
-
-    [RelayCommand]
     private void Close() => CloseAction?.Invoke();
 
-    [RelayCommand]
-    private async Task SaveBrowserSettingsAsync()
-    {
-        if (!Uri.TryCreate(HomePageText, UriKind.Absolute, out var homePage)
-            || (homePage.Scheme != Uri.UriSchemeHttp && homePage.Scheme != Uri.UriSchemeHttps))
+    public BrowserSettingsViewModel CreateSettingsEditor(Action<bool> close) =>
+        new(_client, _language, HomePage?.AbsoluteUri ?? BrowserSettingsDto.Default.HomePage!, saved =>
         {
-            StatusText = Text.Ref("browser.settings.invalid_home_page");
-            return;
-        }
-        try
-        {
-            // The link-opening preference is owned by Settings > Applications > Browser.
-            // Read the current value before saving the home page so this dialog can never
-            // overwrite a preference changed from Settings while the browser is open.
-            var current = await _client.GetSettingsAsync();
-            var saved = await _client.SaveSettingsAsync(new BrowserSettingsDto(
-                homePage.AbsoluteUri, current.LinkOpenTarget));
-            HomePageText = saved.HomePage ?? BrowserSettingsDto.Default.HomePage!;
-            HomePage = new Uri(HomePageText);
+            _settingsRevision++;
+            HomePage = new Uri(saved.HomePage ?? BrowserSettingsDto.Default.HomePage!);
             LinkOpenTarget = saved.LinkOpenTarget;
             StatusText = Text.Ref("browser.settings.saved");
-        }
-        catch (Exception ex)
-        {
-            StatusText = Text.Ref("browser.settings.save_failed", ex.Message);
-        }
-    }
+        }, close);
 
     // ---- 初始化加载 ----
 
@@ -505,14 +482,15 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     public async Task LoadAsync()
     {
         IsLoading = true;
+        var settingsRevision = _settingsRevision;
         StatusText = Text.Ref("browser.status.syncing");
         try
         {
             await ReloadBookmarksAsync();
             await ReloadHistoryAsync();
             var settings = await _client.GetSettingsAsync();
-            HomePageText = settings.HomePage ?? BrowserSettingsDto.Default.HomePage!;
-            HomePage = new Uri(HomePageText);
+            if (settingsRevision != _settingsRevision) return;
+            HomePage = new Uri(settings.HomePage ?? BrowserSettingsDto.Default.HomePage!);
             LinkOpenTarget = settings.LinkOpenTarget;
             StatusText = Text.Ref("browser.status.summary", Bookmarks.Count, History.Count);
         }

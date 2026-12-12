@@ -2,6 +2,7 @@
   "Culture": "zh-CN",
   "Strings": {
     "common.back": "后退",
+    "common.cancel": "取消",
     "common.close": "关闭",
     "common.forward": "前进",
     "common.home": "主页",

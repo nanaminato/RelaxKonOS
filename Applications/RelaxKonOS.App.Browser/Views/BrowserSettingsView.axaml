@@ -3,17 +3,25 @@
              xmlns:loc="clr-namespace:RelaxKonOS.App.Browser"
              xmlns:vm="clr-namespace:RelaxKonOS.App.Browser.ViewModels"
              x:Class="RelaxKonOS.App.Browser.Views.BrowserSettingsView"
-             x:DataType="vm:BrowserViewModel"
-             Width="520" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,Auto,Auto" Margin="20" RowSpacing="14">
-        <TextBlock Text="{loc:Loc browser.settings.title}" FontSize="18" FontWeight="SemiBold" />
-        <StackPanel Grid.Row="1" Spacing="6">
-            <TextBlock Text="{loc:Loc browser.settings.home_page}" FontWeight="SemiBold" />
-            <TextBox Text="{Binding HomePageText, Mode=TwoWay}" PlaceholderText="https://example.com" />
-        </StackPanel>
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Content="{loc:Loc common.save}" Command="{Binding SaveBrowserSettingsCommand}" />
-            <Button Classes="primary" Content="Done" Command="{Binding CloseSettingsCommand}" />
-        </StackPanel>
+             x:DataType="vm:BrowserSettingsViewModel"
+             Classes="builtin-app" Background="{DynamicResource SurfaceBrush}">
+    <Grid RowDefinitions="*,Auto" Margin="20" RowSpacing="16">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="6">
+                <TextBlock Text="{loc:Loc browser.settings.home_page}" FontWeight="SemiBold" />
+                <TextBox x:Name="HomePageBox" Text="{Binding HomePageText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="{loc:Loc browser.settings.home_page}" IsReadOnly="{Binding IsSaving}"
+                         PlaceholderText="https://example.com" />
+                <TextBlock x:Name="SettingsError" Text="{Binding ErrorText}" IsVisible="{Binding HasError}"
+                           TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" />
+                <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding IsSaving}" />
+            </StackPanel>
+        </ScrollViewer>
+        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="8">
+            <Button x:Name="SaveSettings" Classes="primary" Content="{loc:Loc common.save}" Command="{Binding SaveCommand}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsDefault="True" />
+            <Button x:Name="CancelSettings" Grid.Column="1" Content="{loc:Loc common.cancel}" Command="{Binding CancelCommand}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsCancel="True" />
+        </Grid>
     </Grid>
 </UserControl>

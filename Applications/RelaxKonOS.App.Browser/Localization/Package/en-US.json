@@ -2,6 +2,7 @@
   "Culture": "en-US",
   "Strings": {
     "common.back": "Back",
+    "common.cancel": "Cancel",
     "common.close": "Close",
     "common.forward": "Forward",
     "common.home": "Home",
