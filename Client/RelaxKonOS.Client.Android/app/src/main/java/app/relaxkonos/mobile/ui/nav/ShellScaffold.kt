@@ -51,6 +51,8 @@ import app.relaxkonos.mobile.core.layout.LayoutState
 import app.relaxkonos.mobile.core.layout.layoutStateFor
 import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
+import app.relaxkonos.mobile.ui.more.LocalSettingsCategoryGuard
+import app.relaxkonos.mobile.ui.more.SettingsCategoryGuard
 import app.relaxkonos.mobile.ui.terminal.LocalTerminalImmersive
 import app.relaxkonos.mobile.ui.theme.Spacing
 
@@ -86,10 +88,20 @@ fun ShellScaffold(
                 modifier = modifier)
         }
     }
+    ShellNavigation(session, navigator, host)
+}
+
+@Composable
+internal fun ShellNavigation(
+    session: SessionState.Active,
+    navigator: MobileNavigator,
+    host: @Composable (LayoutState, Modifier) -> Unit,
+) {
+    val guard = remember(session.sessionInstanceId, navigator) { SettingsCategoryGuard() }
     // A terminal page may ask the shell to hide the bottom bar while the user reads. The page owns
     // the preference; the shell still owns whether a navigation surface exists at all.
     val terminalImmersive = remember(session) { mutableStateOf(false) }
-    CompositionLocalProvider(LocalTerminalImmersive provides terminalImmersive) {
+    CompositionLocalProvider(LocalTerminalImmersive provides terminalImmersive, LocalSettingsCategoryGuard provides guard) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val layoutState = layoutStateFor(maxWidth)
         val drawerContentLayout = layoutStateFor(maxWidth - 200.dp)
@@ -100,7 +112,7 @@ fun ShellScaffold(
         // the destination (design §4.1).
         BackHandler(enabled = !navigator.isAtDestinationRoot) { navigator.pop() }
 
-        fun select(destination: TopDestination) {
+        fun select(destination: TopDestination) = guard.leave {
             if (navigator.currentDestination == destination.route) {
                 navigator.popToDestinationRoot()
             } else {

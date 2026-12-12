@@ -315,7 +315,7 @@ internal fun MoreDestination(
         }
     }
 
-    val guard = remember(navigator) { SettingsCategoryGuard() }
+    val guard = LocalSettingsCategoryGuard.current ?: remember(navigator) { SettingsCategoryGuard() }
     val selectCategory: (String) -> Unit = { target ->
         if (target != route) guard.leave { openFeature(target) }
     }

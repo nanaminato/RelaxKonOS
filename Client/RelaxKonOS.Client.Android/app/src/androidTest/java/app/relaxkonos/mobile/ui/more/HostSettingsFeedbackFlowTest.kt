@@ -16,6 +16,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.ui.nav.MobileNavigator
+import app.relaxkonos.mobile.ui.nav.Routes
+import app.relaxkonos.mobile.ui.nav.ShellNavigation
 import app.relaxkonos.mobile.RelaxKonApplication
 import app.relaxkonos.mobile.core.auth.*
 import app.relaxkonos.mobile.core.net.*
@@ -51,7 +54,8 @@ class HostSettingsFeedbackFlowTest {
         "hostTimeChange", "host/time", "immediate", "")
     private val categories = SettingsCategoryGuard()
     private var outerBacks = 0
-    private fun show(pane: Boolean = false) {
+    private val navigator = MobileNavigator(Routes.MORE).apply { openSettings(Routes.MORE_HOST_SETTINGS) }
+    private fun show(pane: Boolean = false, shellWidth: Int? = null) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -91,7 +95,17 @@ class HostSettingsFeedbackFlowTest {
         }
         rule.setContent { MaterialTheme {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalSettingsCategoryGuard provides categories, LocalDensity provides Density(density.density, 1.6f)) {
+            if (shellWidth != null) {
+                CompositionLocalProvider(LocalDensity provides Density(0.8f, 1f)) {
+                    Box(Modifier.requiredWidth(shellWidth.dp).fillMaxHeight()) {
+                        ShellNavigation(owner, navigator) { _, modifier ->
+                            if (navigator.route == Routes.MORE_HOST_SETTINGS) {
+                                HostSettingsPresentation(editor, true, null, { navigator.pop() }, {}, modifier)
+                            }
+                        }
+                    }
+                }
+            } else CompositionLocalProvider(LocalSettingsCategoryGuard provides categories, LocalDensity provides Density(density.density, 1.6f)) {
                 Box(Modifier.safeDrawingPadding().requiredSize(360.dp, 640.dp)) {
                     BackHandler { outerBacks++ }
                     val back: () -> Unit = { backNavigations++ }
@@ -163,6 +177,35 @@ class HostSettingsFeedbackFlowTest {
         rule.waitUntil(5_000) { editor.resumed && editor.time != null && !editor.busy }
         rule.runOnIdle { assertEquals("UTC", editor.value); assertEquals(0, writes) }
     }
+    @Test fun bottomBarConfirmsBeforeReturningToSettingsRoot() = verifyNavigation(360, R.string.nav_more, Routes.MORE)
+    @Test fun railConfirmsBeforeOpeningHome() = verifyNavigation(800, R.string.nav_home, Routes.HOME)
+    @Test fun drawerConfirmsBeforeOpeningCatalog() = verifyNavigation(1240, R.string.nav_manage, Routes.MANAGE)
+
+    private fun verifyNavigation(width: Int, destination: Int, target: String) {
+        show(shellWidth = width)
+        rule.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Asia/Tokyo")
+        val action = rule.onNodeWithText(text(destination))
+        fun select() {
+            rule.waitUntil(5_000) { rule.activity.window.decorView.hasWindowFocus() }
+            rule.runOnIdle { assertTrue(editor.dirty); assertFalse(editor.busy) }
+            action.assertIsDisplayed().performClick()
+            rule.waitUntil(5_000) { editor.leaveReview }
+        }
+        select()
+        button(R.string.common_cancel).performClick()
+        rule.runOnIdle {
+            assertEquals(Routes.MORE_HOST_SETTINGS, navigator.route)
+            assertEquals("Asia/Tokyo", editor.value)
+        }
+        select()
+        rule.onNode(hasText(text(R.string.host_settings_discard)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        rule.runOnIdle {
+            assertEquals(target, navigator.route)
+            assertEquals(0, writes)
+            assertFalse(editor.dirty)
+        }
+    }
+
     @Test fun categoryChangeWaitsForConfirmationAndReleasesTheHiddenEditor() {
         show(pane = true)
         val visited = mutableListOf<String>()
