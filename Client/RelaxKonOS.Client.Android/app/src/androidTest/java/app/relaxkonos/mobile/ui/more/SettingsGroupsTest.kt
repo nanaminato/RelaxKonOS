@@ -128,6 +128,37 @@ class SettingsGroupsTest {
         about.assertIsNotDisplayed()
     }
 
+    @Test fun expandingSettingsRevealsCurrentCategoryWithoutLockingManualScroll() {
+        val navigator = MobileNavigator(Routes.MORE)
+        navigator.openSettings(Routes.MORE_ABOUT)
+        val expanded = mutableStateOf(false)
+        val container = (rule.activity.application as RelaxKonApplication).container
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalAppContainer provides container, LocalDensity provides Density(0.9f, 1.3f)) {
+                    Box(Modifier.requiredSize(if (expanded.value) 1080.dp else 390.dp, 380.dp)) {
+                        MoreDestination(navigator, if (expanded.value) LayoutState.Expanded else LayoutState.Compact,
+                            rememberScrollState(), {}, {}, {}, {})
+                    }
+                }
+            }
+        }
+        fun entry(id: Int) = rule.onNode(hasText(rule.activity.getString(id)) and hasClickAction())
+        val about = entry(R.string.more_about)
+        val appearance = entry(R.string.more_appearance)
+        rule.onNodeWithContentDescription(rule.activity.getString(R.string.common_back)).assertIsDisplayed()
+        rule.runOnIdle { expanded.value = true }
+        about.assertIsSelected().assertIsDisplayed()
+        appearance.performScrollTo().assertIsDisplayed()
+        about.assertIsNotDisplayed()
+        appearance.performClick()
+        appearance.assertIsSelected()
+        rule.runOnIdle { navigator.openSettings(Routes.MORE_ABOUT) }
+        about.assertIsSelected().assertIsDisplayed()
+        rule.runOnIdle { navigator.openSettings(Routes.MORE_APPEARANCE) }
+        appearance.assertIsSelected().assertIsDisplayed()
+    }
+
     @Test fun expandedSettingsUsesOneDirectoryAndCompactKeepsTabs() {
         val navigator = MobileNavigator(Routes.MORE)
         val expanded = mutableStateOf(true)
