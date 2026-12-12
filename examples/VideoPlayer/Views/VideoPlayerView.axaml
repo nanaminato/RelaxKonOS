@@ -14,12 +14,21 @@
       <vlc:VideoView x:Name="PlayerSurface" />
     </Border>
     <Border Grid.Row="2" Background="{DynamicResource SurfaceBrush}" Padding="14,10">
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-        <Button Classes="primary" Content="{Binding PlayPauseText}" Command="{Binding TogglePlayPauseCommand}"
-                MinWidth="88" HorizontalContentAlignment="Center" />
-        <Button Content="{Binding StopText}" Command="{Binding StopCommand}"
-                MinWidth="80" HorizontalContentAlignment="Center" />
-      </StackPanel>
+      <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+          <TextBlock Text="{Binding ElapsedText}" VerticalAlignment="Center" />
+          <Slider Grid.Column="1" x:Name="Timeline" Minimum="0" Maximum="{Binding Duration}"
+                  Value="{Binding Position, Mode=TwoWay}" SmallChange="5" LargeChange="15"
+                  IsEnabled="{Binding CanSeek}" AutomationProperties.Name="{Binding SeekLabel}" />
+          <TextBlock Grid.Column="2" Text="{Binding DurationText}" VerticalAlignment="Center" />
+        </Grid>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+          <Button Classes="primary" Content="{Binding PlayPauseText}" Command="{Binding TogglePlayPauseCommand}"
+                  MinWidth="88" HorizontalContentAlignment="Center" />
+          <Button Content="{Binding StopText}" Command="{Binding StopCommand}"
+                  MinWidth="80" HorizontalContentAlignment="Center" />
+        </StackPanel>
+      </Grid>
     </Border>
   </Grid>
 </UserControl>

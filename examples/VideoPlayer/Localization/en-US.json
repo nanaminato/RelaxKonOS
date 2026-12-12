@@ -15,6 +15,7 @@
     "status.stopped": "Stopped",
     "status.failed": "Unable to play this video.",
     "command.play": "Play",
-    "command.pause": "Pause"
+    "command.pause": "Pause",
+    "command.seek": "Playback position"
   }
 }

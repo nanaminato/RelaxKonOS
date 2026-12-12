@@ -1,3 +1,9 @@
+using Avalonia.Input;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Logging;
+using Avalonia.Controls;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Threading;
@@ -31,52 +37,83 @@ try
 
     var language = new Language();
     using var localizer = new VideoPlayerLocalizer(language);
-    var source = new LocalMedia(path);
-    await using (var player = new LibVlcPlaybackService())
+    var builder = WebApplication.CreateSlimBuilder();
+    builder.Logging.ClearProviders();
+    builder.WebHost.UseUrls("http://127.0.0.1:0");
+    await using var server = builder.Build();
+    var rangeRequests = 0;
+    server.MapGet("/sample.wav", (HttpContext context) =>
     {
-        var view = new VideoPlayerView();
-        player.Attach(view.VideoSurface);
-        using var model = new VideoPlayerViewModel(source, path, player, localizer);
-        view.DataContext = model;
-        if (model.TogglePlayPauseCommand.CanExecute(null)) throw new Exception("Enabled before opening");
-        await model.OpenAsync(default);
-        Expect("Playing", "Pause");
-        model.TogglePlayPauseCommand.Execute(null);
-        Expect("Paused", "Play");
-        language.Change("ja-JP");
-        Expect("一時停止中", "再生");
-        language.Change("zh-CN");
-        Expect("已暂停", "播放");
-        model.TogglePlayPauseCommand.Execute(null);
-        Expect("正在播放", "暂停");
-        language.Change("en-US");
-        model.StopCommand.Execute(null);
-        Expect("Stopped", "Play");
-        model.TogglePlayPauseCommand.Execute(null);
-        Expect("Playing", "Pause");
-        Expect("Stopped", "Play");
-        model.TogglePlayPauseCommand.Execute(null);
-        Expect("Playing", "Pause");
-
-        void Expect(string status, string action)
+        if (context.Request.Headers.ContainsKey("Range")) Interlocked.Increment(ref rangeRequests);
+        return Results.File(path, "audio/wav", enableRangeProcessing: true);
+    });
+    server.StartAsync().GetAwaiter().GetResult();
+    foreach (var uri in new[] { path, server.Urls.Single() + "/sample.wav" })
+    {
+        Console.WriteLine($"Playback over {new Uri(uri).Scheme}");
+        var source = new LocalMedia(uri);
+        await using (var player = new LibVlcPlaybackService())
         {
-            var limit = Environment.TickCount64 + 6000;
-            while (Environment.TickCount64 < limit)
+            var view = new VideoPlayerView();
+            player.Attach(view.VideoSurface);
+            using var model = new VideoPlayerViewModel(source, path, player, localizer);
+            view.DataContext = model;
+            if (model.TogglePlayPauseCommand.CanExecute(null)) throw new Exception("Enabled before opening");
+            await model.OpenAsync(default);
+            Expect("Playing", "Pause");
+            model.TogglePlayPauseCommand.Execute(null);
+            Expect("Paused", "Play");
+            var slider = view.FindControl<Slider>("Timeline")!;
+            if (!slider.IsEnabled || slider.Maximum != 2 || model.DurationText != "0:02")
+                throw new Exception($"Unexpected timeline: {slider.IsEnabled} {slider.Maximum} {model.DurationText}");
+            slider.SetCurrentValue(Slider.ValueProperty, 1.25d);
+            Dispatcher.UIThread.RunJobs();
+            if (model.ElapsedText != "0:01" || Math.Abs(player.Time - 1250) > 100)
+                throw new Exception($"Seek failed: {model.ElapsedText}, VLC {player.Time}");
+            Console.WriteLine("PASS paused seek");
+            slider.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            Dispatcher.UIThread.RunJobs();
+            if (slider.Value != 0 || player.Time > 100)
+                throw new Exception($"Keyboard seek did not clamp to start: {slider.Value}, VLC {player.Time}");
+            Console.WriteLine("PASS keyboard seek to start");
+            language.Change("ja-JP");
+            Expect("一時停止中", "再生");
+            language.Change("zh-CN");
+            Expect("已暂停", "播放");
+            model.TogglePlayPauseCommand.Execute(null);
+            Expect("正在播放", "暂停");
+            language.Change("en-US");
+            model.StopCommand.Execute(null);
+            Expect("Stopped", "Play");
+            if (slider.IsEnabled || slider.Value != 0) throw new Exception("Stopped timeline still active");
+            model.TogglePlayPauseCommand.Execute(null);
+            Expect("Playing", "Pause");
+            Expect("Stopped", "Play");
+            model.TogglePlayPauseCommand.Execute(null);
+            Expect("Playing", "Pause");
+
+            void Expect(string status, string action)
             {
-                Dispatcher.UIThread.RunJobs();
-                if (model.StatusText == status && model.PlayPauseText == action && model.TogglePlayPauseCommand.CanExecute(null))
+                var limit = Environment.TickCount64 + 6000;
+                while (Environment.TickCount64 < limit)
                 {
-                    if (model.StopCommand.CanExecute(null) != (status != "Stopped"))
-                        throw new Exception("Stop availability does not match playback");
-                    Console.WriteLine($"PASS {status} / {action}");
-                    return;
+                    Dispatcher.UIThread.RunJobs();
+                    if (model.StatusText == status && model.PlayPauseText == action && model.TogglePlayPauseCommand.CanExecute(null))
+                    {
+                        if (model.StopCommand.CanExecute(null) != (status != "Stopped"))
+                            throw new Exception("Stop availability does not match playback");
+                        Console.WriteLine($"PASS {status} / {action}");
+                        return;
+                    }
+                    Thread.Sleep(15);
                 }
-                Thread.Sleep(15);
+                throw new Exception($"Expected {status} / {action}, got {model.StatusText} / {model.PlayPauseText}");
             }
-            throw new Exception($"Expected {status} / {action}, got {model.StatusText} / {model.PlayPauseText}");
         }
+        if (source.Releases != 1) throw new Exception("Lease must be released once");
     }
-    if (source.Releases != 1) throw new Exception("Lease must be released once");
+    if (rangeRequests == 0) throw new Exception("HTTP source never received a range request");
+    Console.WriteLine($"PASS {rangeRequests} HTTP range requests");
 
     var pending = new TaskCompletionSource<ExternalMediaLeaseResult>();
     var late = new LocalMedia(path, pending.Task);

@@ -16,6 +16,16 @@ public sealed class LibVlcPlaybackService : IAsyncDisposable
     private IExternalMediaLease? _lease;
 
     public event Action<VLCState>? StateChanged;
+    public long Time => Math.Max(0, _player?.Time ?? 0);
+    public long Duration => Math.Max(0, _player?.Length ?? 0);
+    public bool CanSeek => _player?.IsSeekable == true && Duration > 0;
+
+    public void Seek(long milliseconds)
+    {
+        if (_player is { } player && CanSeek)
+            player.Time = Math.Clamp(milliseconds, 0, Duration);
+    }
+
     private void Publish(VLCState state) =>
         Avalonia.Threading.Dispatcher.UIThread.Post(() => StateChanged?.Invoke(state));
 

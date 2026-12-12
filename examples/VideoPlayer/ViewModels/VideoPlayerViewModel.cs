@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using LibVLCSharp.Shared;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -16,6 +17,9 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     private PlaybackStatus _playbackStatus = PlaybackStatus.Preparing;
     private string? _statusDetail;
     private bool _disposed;
+    private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private double _position;
+
 
     public VideoPlayerViewModel(IExternalMediaService media, string path, LibVlcPlaybackService playback, VideoPlayerLocalizer localizer)
     {
@@ -23,6 +27,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         _path = path;
         _playback = playback;
         _playback.StateChanged += OnPlaybackChanged;
+        _clock.Tick += ReadTimeline;
         _localizer = localizer;
         FileName = Path.GetFileName(path);
         _localizer.LanguageChanged += OnLanguageChanged;
@@ -34,6 +39,48 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _playPauseText = string.Empty;
     [ObservableProperty] private string _stopText = string.Empty;
     [ObservableProperty] private bool _canControlPlayback;
+
+    [ObservableProperty] private bool _canSeek;
+    [ObservableProperty] private double _duration;
+    [ObservableProperty] private string _seekLabel = string.Empty;
+    [ObservableProperty] private string _elapsedText = "0:00";
+    [ObservableProperty] private string _durationText = "–:––";
+
+    // Only input from the slider goes through this setter. Clock updates must never seek.
+    public double Position
+    {
+        get => _position;
+        set
+        {
+            if (!CanSeek || !double.IsFinite(value)) return;
+            var target = Math.Clamp(value, 0, Duration);
+            if (!SetProperty(ref _position, target)) return;
+            ElapsedText = FormatTime(target);
+            _playback.Seek((long)(target * 1000));
+        }
+    }
+
+    private static string FormatTime(double seconds)
+    {
+        var time = TimeSpan.FromSeconds(seconds);
+        return time.TotalHours >= 1
+            ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}"
+            : $"{time.Minutes}:{time.Seconds:00}";
+    }
+
+    private void ReadTimeline(object? sender, EventArgs args)
+    {
+        var active = _playbackStatus is PlaybackStatus.Playing or PlaybackStatus.Paused;
+        if (active)
+        {
+            Duration = _playback.Duration / 1000d;
+            DurationText = Duration > 0 ? FormatTime(Duration) : "–:––";
+        }
+        var seconds = active ? _playback.Time / 1000d : 0;
+        SetProperty(ref _position, seconds, nameof(Position));
+        ElapsedText = FormatTime(seconds);
+        CanSeek = active && _playback.CanSeek;
+    }
 
     public async Task OpenAsync(CancellationToken cancellationToken)
     {
@@ -86,6 +133,9 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             case VLCState.Ended: SetStatus(PlaybackStatus.Stopped); break;
             case VLCState.Error: SetStatus(PlaybackStatus.Failed); break;
         }
+        if (_playbackStatus == PlaybackStatus.Playing) _clock.Start();
+        else _clock.Stop();
+        ReadTimeline(null, EventArgs.Empty);
         CanControlPlayback = _playbackStatus != PlaybackStatus.Failed;
         StopCommand.NotifyCanExecuteChanged();
     }
@@ -93,6 +143,9 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _clock.Stop();
+        _clock.Tick -= ReadTimeline;
+        CanSeek = false;
         CanControlPlayback = false;
         _playback.StateChanged -= OnPlaybackChanged;
         _localizer.LanguageChanged -= OnLanguageChanged;
@@ -118,6 +171,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         PlayPauseText = _playbackStatus == PlaybackStatus.Playing
             ? _localizer.Get("command.pause", "Pause")
             : _localizer.Get("command.play", "Play");
+        SeekLabel = _localizer.Get("command.seek", "Playback position");
         StopText = _localizer.Get("command.stop", "Stop");
         StatusText = _playbackStatus switch
         {

@@ -15,6 +15,7 @@
     "status.stopped": "停止しました",
     "status.failed": "この動画を再生できません。",
     "command.play": "再生",
-    "command.pause": "一時停止"
+    "command.pause": "一時停止",
+    "command.seek": "再生位置"
   }
 }
