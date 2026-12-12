@@ -23,7 +23,7 @@ internal static class Windows11DesktopChecks
             new ShellDesktopEntry("app", "App shortcut", ShellDesktopEntryKind.Application, "A", Availability: new("Missing", "Needs components", false)),
             new ShellDesktopEntry("file", "Document.txt", ShellDesktopEntryKind.File, "F"),
         };
-        state.PublishDesktop(new ShellDesktopState([], entries, true, Wallpaper: Avalonia.Media.Brushes.Black));
+        state.PublishDesktop(new ShellDesktopState([], entries, true, CanConfigureDesktopDisplay: true, Wallpaper: Avalonia.Media.Brushes.Black));
         var actions = DispatchProxy.Create<IShellActions, DesktopClipboardProxy>();
         var overviewCalls = 0;
         ((DesktopClipboardProxy)(object)actions).Handler = (method, args) =>
@@ -53,6 +53,7 @@ internal static class Windows11DesktopChecks
         };
         var previousHandler = ((DesktopClipboardProxy)(object)actions).Handler;
         var actionCalls = 0;
+        var filtered = false;
         ((DesktopClipboardProxy)(object)actions).Handler = (method, values) =>
         {
             if (method.Name is nameof(IShellActions.OpenSettings) or nameof(IShellActions.ShowDesktop) or nameof(IShellActions.RefreshDesktopAsync) or nameof(IShellActions.LaunchAsync))
@@ -60,6 +61,7 @@ internal static class Windows11DesktopChecks
                 Check(activeModel is { IsStartOpen: false, IsQuickSettingsOpen: false }, "flyouts close before forwarding " + method.Name + ".");
                 actionCalls++;
             }
+            if (method.Name == nameof(IShellActions.HasReadinessFilteredMatches)) return filtered && Equals(values![0], "hidden");
             return previousHandler(method, values);
         };
         var language = DispatchProxy.Create<ILocalizationSnapshot, DesktopClipboardProxy>();
@@ -309,6 +311,31 @@ internal static class Windows11DesktopChecks
         vm.ToggleStartCommand.Execute(null);
         vm.OpenDisplaySettingsCommand.Execute(null);
         Check(overlayCalls == 2 && !vm.IsStartOpen, "display settings dismisses Start before opening its dialog.");
+        vm.ToggleStartCommand.Execute(null);
+        vm.SearchQuery = "hidden";
+        filtered = true;
+        state.PublishDesktop(state.Desktop! with { });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var filterButton = view.FindControl<Button>("ConfigureLauncherFilter")!;
+        Check(filterButton.IsEffectivelyVisible && !vm.IsSearchEmpty && vm.FilteredApplications.Count == 0,
+            "Hidden matches offer settings without exposing launch targets.");
+        filterButton.Focus();
+        Move(Key.Enter, PhysicalKey.Enter);
+        Check(overlayCalls == 3 && !vm.IsStartOpen, "A filtered search opens display settings once.");
+        state.PublishDesktop(state.Desktop! with { CanConfigureDesktopDisplay = false });
+        vm.ToggleStartCommand.Execute(null);
+        vm.SearchQuery = "hidden";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(!filterButton.IsEffectivelyVisible && vm.IsSearchEmpty, "SSH search does not offer workspace settings.");
+        vm.CloseFlyoutsCommand.Execute(null);
+        quickButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(!view.FindControl<Button>("QuickDisplaySettings")!.IsEffectivelyVisible &&
+            view.FindControl<Button>("QuickPersonalization")!.IsFocused,
+            "Quick settings skips the unavailable display action.");
+        Move(Key.Escape, PhysicalKey.Escape);
+        filtered = false;
+        state.PublishDesktop(state.Desktop! with { CanConfigureDesktopDisplay = true });
         vm.ToggleStartCommand.Execute(null);
         vm.OpenApplicationCommand.Execute(new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.launch"), "Application", "A", null));
         vm.ToggleStartCommand.Execute(null);

@@ -90,7 +90,7 @@ internal static class NativeShellScaleChecks
         var overlays = DispatchProxy.Create<IShellOverlayService, DesktopClipboardProxy>();
         var state = new ShellStateStore();
         state.Publish(vm);
-        state.PublishDesktop(new ShellDesktopState([new(new("test.native"), "Native", "N", null)], [], true, TaskbarEntries: groups));
+        state.PublishDesktop(new ShellDesktopState([new(new("test.native"), "Native", "N", null)], [], true, CanConfigureDesktopDisplay: true, TaskbarEntries: groups));
         var snapshot = DispatchProxy.Create<ILocalizationSnapshot, DesktopClipboardProxy>();
         ((DesktopClipboardProxy)(object)snapshot).Handler = (method, args) =>
             method.Name == "get_Language" ? "en-US" : method.Name == "Get" ? args![1] : null;

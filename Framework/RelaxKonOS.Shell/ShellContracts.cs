@@ -104,6 +104,7 @@ public sealed record ShellDesktopState(
     IReadOnlyList<ShellApplicationEntry> Applications,
     IReadOnlyList<ShellDesktopEntry> DesktopEntries,
     bool AreDesktopIconsVisible,
+    bool CanConfigureDesktopDisplay,
     IReadOnlyList<ShellDesktopStyleEntry>? DesktopStyles = null,
     IBrush? Wallpaper = null,
     IBrush? DesktopItemLabelForeground = null,
@@ -200,6 +201,7 @@ public interface IShellActions
     /// re-route window switching.
     /// </summary>
     bool ShowWindowOverview();
+    bool HasReadinessFilteredMatches(string query);
     IReadOnlyList<ShellTaskbarWindow> GetTaskbarWindows(AppId appId);
     void ToggleWindowGroup(AppId appId);
     Task SetTaskbarPinnedAsync(AppId appId, bool pinned, CancellationToken cancellationToken = default);

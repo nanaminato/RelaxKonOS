@@ -183,7 +183,7 @@ public partial class Windows11ShellView : UserControl
             {
                 QuickPanel.UpdateLayout();
                 QuickScroll.Offset = default;
-                QuickDisplaySettings.Focus();
+                (QuickDisplaySettings.IsVisible ? QuickDisplaySettings : QuickPersonalization).Focus();
             }
         }
         else

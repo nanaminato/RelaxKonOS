@@ -327,6 +327,7 @@ internal sealed class DesktopShellActions(ShellStateStore state, IWindowManager 
     public void SetDesktopSelection(IReadOnlyList<string> entryIds) => Vm.SetDesktopSelection(entryIds.Select(Find).OfType<object>());
     public void SetDesktopIconsVisible(bool visible) => Vm.AreDesktopIconsVisible = visible;
     public void ShowDesktop() => Vm.ShowDesktopCommand.Execute(null);
+    public bool HasReadinessFilteredMatches(string query) => Vm.HasReadinessFilteredMatches(query);
     public IReadOnlyList<ShellTaskbarWindow> GetTaskbarWindows(AppId appId) =>
         windows.Windows.Where(w => !w.IsModalDialog && w.Info.OwnerAppId == appId)
             .Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive)).ToArray();
@@ -500,7 +501,7 @@ internal sealed class DesktopShellStateAdapter : IDisposable
             .Where(shell => shell.Source == ShellSourceKind.ExternalPackage && shell.IsAvailable)
             .Select(shell => new ShellDesktopStyleEntry(shell.Id, shell.DisplayName, shell.Version))
             .ToArray();
-        return new ShellDesktopState(applications, entries, _workspace.AreDesktopIconsVisible, desktopStyles,
+        return new ShellDesktopState(applications, entries, _workspace.AreDesktopIconsVisible, _workspace.IsWorkspaceDesktop, desktopStyles,
             _workspace.Settings.CurrentWallpaper, ThemeResources.Brush("DesktopItemLabelForegroundBrush"),
             _workspace.TaskbarGroups.Select(group => new ShellTaskbarEntry(group.AppId, group.DisplayName, group.IconGlyph, group.IconImage, group.IsPinned, group.WindowCount, group.IsActive, group.NeedsAttention)).ToArray(),
             _workspace.ConnectionUserName, _workspace.Clock, _workspace.DateText);

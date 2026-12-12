@@ -152,6 +152,11 @@ public partial class DesktopShellViewModel
             StartSearchQuery = string.Empty;
     }
 
+    internal bool HasReadinessFilteredMatches(string query) =>
+        IsWorkspaceDesktop && _settings.OnlyReadyApplications && !string.IsNullOrWhiteSpace(query)
+        && LauncherInteraction.Search(_allApplications.Where(app => !ShouldShowApplication(app)), query,
+            app => app.DisplayName, app => app.Id.Value, app => app.Description).Any();
+
     internal event Action? StartResultsReplacing;
 
     private void RefreshStartSearchResults()
@@ -170,10 +175,7 @@ public partial class DesktopShellViewModel
             foreach (var entry in entries)
                 StartSearchResults.Add(entry);
         }
-        HasFilteredMatches = IsWorkspaceDesktop && _settings.OnlyReadyApplications && entries.Length == 0
-            && !string.IsNullOrWhiteSpace(StartSearchQuery)
-            && LauncherInteraction.Search(_allApplications.Where(app => !ShouldShowApplication(app)), StartSearchQuery,
-                app => app.DisplayName, app => app.Id.Value, app => app.Description).Any();
+        HasFilteredMatches = entries.Length == 0 && HasReadinessFilteredMatches(StartSearchQuery);
         OnPropertyChanged(nameof(HasFilteredMatches));
         OnPropertyChanged(nameof(HasNoSearchMatches));
     }

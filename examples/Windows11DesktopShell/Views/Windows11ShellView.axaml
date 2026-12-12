@@ -57,7 +57,7 @@
                         <MenuItem Header="{Binding RefreshDesktop}" Command="{Binding RefreshDesktopCommand}" />
                         <MenuItem Header="{Binding Paste}" Command="{Binding PasteDesktopCommand}" />
                         <Separator />
-                        <MenuItem Header="{Binding ConfigureDesktopDisplay}" Command="{Binding OpenDisplaySettingsCommand}" />
+                        <MenuItem Header="{Binding ConfigureDesktopDisplay}" IsVisible="{Binding CanConfigureDesktopDisplay}" Command="{Binding OpenDisplaySettingsCommand}" />
                         <Separator />
                         <MenuItem Header="{Binding OpenDesktopFolder}" Command="{Binding OpenDesktopFolderCommand}" />
                         <MenuItem Header="{Binding OpenFileExplorer}" Command="{Binding OpenFileExplorerCommand}" />
@@ -197,7 +197,7 @@
                             <Button Classes="start-tile" Command="{Binding OpenPersonalizationCommand}">
                                 <StackPanel Spacing="7"><Path Data="{StaticResource IconSun}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding Personalization}" FontSize="12" TextAlignment="Center" /></StackPanel>
                             </Button>
-                            <Button Classes="start-tile" Command="{Binding OpenDisplaySettingsCommand}">
+                            <Button Classes="start-tile" IsVisible="{Binding CanConfigureDesktopDisplay}" Command="{Binding OpenDisplaySettingsCommand}">
                                 <StackPanel Spacing="7"><Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="27" Height="27" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding DisplaySettings}" FontSize="12" TextAlignment="Center" /></StackPanel>
                             </Button>
                             <Button Classes="start-tile" Command="{Binding RefreshDesktopCommand}">
@@ -212,7 +212,6 @@
                         </UniformGrid>
                     </StackPanel>
                     </ScrollViewer>
-                    <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Margin="38,12" IsVisible="{Binding IsSearchEmpty}" Text="{Binding NoMatchingApps}" Foreground="{DynamicResource TextSecondaryBrush}" />
                     <ScrollViewer x:Name="AppResults" Grid.Row="2" Grid.ColumnSpan="2" Margin="30,0,30,26" IsVisible="{Binding IsApplicationListOpen}"
                                   HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                         <ItemsControl x:Name="AppTiles" ItemsSource="{Binding FilteredApplications}">
@@ -240,6 +239,14 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Margin="38,12" TextWrapping="Wrap" IsVisible="{Binding IsSearchEmpty}"
+                               Text="{Binding NoMatchingApps}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <ScrollViewer Grid.Row="2" Grid.ColumnSpan="2" IsVisible="{Binding HasFilteredMatches}" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="24,8" Spacing="8">
+                            <TextBlock Text="{Binding FilteredApps}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <Button x:Name="ConfigureLauncherFilter" Command="{Binding OpenDisplaySettingsCommand}" Content="{Binding DisplaySettings}" />
+                        </StackPanel>
                     </ScrollViewer>
                     <Border x:Name="StartFooter" Grid.Row="3" Grid.ColumnSpan="2" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,1,0,0"
                             CornerRadius="{DynamicResource OverlayBottomCornerRadius}" Padding="36,14">
@@ -273,7 +280,7 @@
                         <TextBlock x:Name="QuickHeading" Classes="primary" Text="{Binding QuickSettings}"
                                    FontSize="18" FontWeight="SemiBold" Margin="4,0,4,8" TextWrapping="Wrap" />
                         <Button x:Name="QuickDisplaySettings" Classes="quick-action" AutomationProperties.Name="{Binding DisplaySettings}"
-                                Command="{Binding OpenDisplaySettingsCommand}">
+                                IsVisible="{Binding CanConfigureDesktopDisplay}" Command="{Binding OpenDisplaySettingsCommand}">
                             <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
                                 <Path Data="{StaticResource IconDisplay}" Width="18" Height="18" Stretch="Uniform"
                                       Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" VerticalAlignment="Center" />

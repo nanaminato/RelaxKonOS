@@ -16,6 +16,7 @@
     "start.clear_search": "検索をクリア",
     "start.pinned": "タスク バーにピン留め済み",
     "start.quick_actions": "クイック操作",
+    "start.filtered_apps": "準備ができていないため、一致するアプリは非表示です。",
     "start.no_matches": "一致するアプリはありません",
     "start.all_apps": "すべてのアプリ  ›",
     "quick.open_settings": "設定を開く",

@@ -164,7 +164,10 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         HasPinnedApplications ? T("start.pinned", "Pinned to taskbar") : QuickActions;
     public string AllAppsButtonText => IsAllAppsOpen ? BackToPinned : AllApps;
     public bool IsSearching => !string.IsNullOrWhiteSpace(SearchQuery);
-    public bool IsSearchEmpty => IsSearching && FilteredApplications.Count == 0;
+    public bool CanConfigureDesktopDisplay => _context.State.Desktop?.CanConfigureDesktopDisplay == true;
+    public string FilteredApps => T("start.filtered_apps", "The ready-only filter hides matching apps.");
+    public bool HasFilteredMatches { get; private set; }
+    public bool IsSearchEmpty => IsSearching && FilteredApplications.Count == 0 && !HasFilteredMatches;
     public bool IsApplicationListOpen => IsAllAppsOpen || IsSearching;
     public bool IsPinnedOpen => !IsApplicationListOpen;
     public string? ConnectionUser { get; private set; }
@@ -248,6 +251,14 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
                      app => app.DisplayName, app => app.Id.Value, app => app.Description))
             FilteredApplications.Add(app);
         OnPropertyChanged(nameof(IsSearching));
+        UpdateSearchNotice();
+    }
+
+    private void UpdateSearchNotice()
+    {
+        HasFilteredMatches = CanConfigureDesktopDisplay && IsSearching && FilteredApplications.Count == 0
+            && _context.Actions.HasReadinessFilteredMatches(SearchQuery);
+        OnPropertyChanged(nameof(HasFilteredMatches));
         OnPropertyChanged(nameof(IsSearchEmpty));
     }
     private void OnLanguageChanged(object? sender, EventArgs args) => NotifyAll();
@@ -259,6 +270,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     private void ReloadDesktopState()
     {
         var state = _context.State.Desktop;
+        OnPropertyChanged(nameof(CanConfigureDesktopDisplay));
         Clock = state?.Clock ?? "—:—";
         Date = state?.DateText ?? "—";
         if (ConnectionUser != state?.ConnectionUser)
@@ -303,6 +315,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
             foreach (var application in state.Applications) Applications.Add(application);
             RefreshSearchResults();
         }
+        else if (IsSearching && FilteredApplications.Count == 0) UpdateSearchNotice();
         // Keep controls alive during selection changes so double-click, focus and context menus
         // survive host snapshot publication. Replace the catalog only when its contents change.
         var sameEntries = DesktopEntries.Count == state.DesktopEntries.Count &&
