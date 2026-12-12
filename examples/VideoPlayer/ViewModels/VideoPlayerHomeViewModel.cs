@@ -24,6 +24,6 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
     private void RefreshLocalizedText()
     {
         TitleText = _localizer.Get("app.name", "Video Player");
-        HintText = _localizer.Get("home.hint", "Open a supported video in File Explorer, then choose Open with > Video Player. The application requests only server.files.read and uses a short-lived host media lease for playback.");
+        HintText = _localizer.Get("home.hint", "Open a supported video in File Explorer, then choose Open with > Video Player.");
     }
 }

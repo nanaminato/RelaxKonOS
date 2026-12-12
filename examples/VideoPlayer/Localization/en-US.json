@@ -2,7 +2,7 @@
   "culture": "en-US",
   "strings": {
     "app.name": "Video Player",
-    "home.hint": "Open a supported video in File Explorer, then choose Open with > Video Player. The application requests only server.files.read and uses a short-lived host media lease for playback.",
+    "home.hint": "Open a supported video in File Explorer, then choose Open with > Video Player.",
     "command.play_pause": "Play / Pause",
     "command.stop": "Stop",
     "status.preparing": "Preparing video…",

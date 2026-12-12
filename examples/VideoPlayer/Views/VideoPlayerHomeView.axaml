@@ -4,6 +4,6 @@
              Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
   <StackPanel Margin="24" Spacing="12">
     <TextBlock Text="{Binding TitleText}" FontSize="22" FontWeight="SemiBold" />
-    <TextBlock Text="{Binding HintText}" TextWrapping="Wrap" Opacity="0.75" />
+    <TextBlock Text="{Binding HintText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
   </StackPanel>
 </UserControl>
