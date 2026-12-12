@@ -48,6 +48,9 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
     [ObservableProperty] private string _problemCode = "";
     public SettingsScope Scope => MachineScope ? SettingsScope.HostMachine : SettingsScope.HostUser;
     public bool CanEdit => !IsBusy && !_submitted && _snapshot is not null;
+    private bool CanEditUser => CanEdit && SelectedUserVariable is not null;
+    private bool CanEditSystem => CanEdit && SelectedSystemVariable is not null;
+    private bool CanEditSelection => CanEdit && SelectedVariable is not null;
     public bool CanLoad => !IsBusy && _draft.Count == 0 && !_submitted;
     public bool CanChangeScope => CanLoad;
     public bool CanApply => CanEdit && _draft.Count > 0;
@@ -86,15 +89,29 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
         VariableValue = value?.RawValue ?? "";
         ExpandString = value?.ValueKind == EnvironmentValueKind.ExpandString;
         OnPropertyChanged(nameof(SelectedDetails));
+        EditVariableCommand.NotifyCanExecuteChanged();
+        DeleteVariableCommand.NotifyCanExecuteChanged();
     }
     partial void OnSelectedUserVariableChanged(EnvironmentVariable? value)
     {
-        if (value is null) return;
+        EditUserVariableCommand.NotifyCanExecuteChanged();
+        DeleteUserVariableCommand.NotifyCanExecuteChanged();
+        if (value is null)
+        {
+            if (Scope == SettingsScope.HostUser) SelectedVariable = null;
+            return;
+        }
         SelectWindowsScope(SettingsScope.HostUser, value);
     }
     partial void OnSelectedSystemVariableChanged(EnvironmentVariable? value)
     {
-        if (value is null) return;
+        EditSystemVariableCommand.NotifyCanExecuteChanged();
+        DeleteSystemVariableCommand.NotifyCanExecuteChanged();
+        if (value is null)
+        {
+            if (Scope == SettingsScope.HostMachine) SelectedVariable = null;
+            return;
+        }
         SelectWindowsScope(SettingsScope.HostMachine, value);
     }
 
@@ -130,8 +147,8 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
         ct.ThrowIfCancellationRequested();
         _userSnapshot = user;
         _machineSnapshot = machine;
-        UserVariables = user.Variables;
-        SystemVariables = machine.Variables;
+        SelectedUserVariable = SelectedSystemVariable = null;
+        RefreshVariables();
         SelectWindowsScope(SettingsScope.HostUser, null);
         OnPropertyChanged(nameof(IsWindowsEnvironment));
         OnPropertyChanged(nameof(IsNotWindowsEnvironment));
@@ -164,17 +181,17 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
         StatusText = T("settings.host_time.loaded", "Loaded");
     });
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanEdit))]
     private Task NewUserVariableAsync() => EditEnvironmentVariableAsync(SettingsScope.HostUser, null);
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanEditUser))]
     private Task EditUserVariableAsync() => EditEnvironmentVariableAsync(SettingsScope.HostUser, SelectedUserVariable);
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanEditUser))]
     private Task DeleteUserVariableAsync() => DeleteEnvironmentVariableAsync(SettingsScope.HostUser, SelectedUserVariable);
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanEdit))]
     private Task NewSystemVariableAsync() => EditEnvironmentVariableAsync(SettingsScope.HostMachine, null);
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanEditSystem))]
     private Task EditSystemVariableAsync() => EditEnvironmentVariableAsync(SettingsScope.HostMachine, SelectedSystemVariable);
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanEditSystem))]
     private Task DeleteSystemVariableAsync() => DeleteEnvironmentVariableAsync(SettingsScope.HostMachine, SelectedSystemVariable);
 
     private Task EditEnvironmentVariableAsync(SettingsScope scope, EnvironmentVariable? variable) => RunAsync(async ct =>
@@ -215,9 +232,9 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
     }
     [RelayCommand(CanExecute = nameof(CanEdit))]
     private Task NewVariableAsync() => EditBatchVariableAsync(null);
-    [RelayCommand(CanExecute = nameof(CanEdit))]
+    [RelayCommand(CanExecute = nameof(CanEditSelection))]
     private Task EditVariableAsync() => SelectedVariable is { } variable ? EditBatchVariableAsync(variable) : Task.CompletedTask;
-    [RelayCommand(CanExecute = nameof(CanEdit))]
+    [RelayCommand(CanExecute = nameof(CanEditSelection))]
     private Task DeleteVariableAsync() => RunAsync(async ct =>
     {
         if (IsWindowsEnvironment || SelectedVariable is not { } variable || RequestEnvironmentDeletionConfirmationAsync is null
@@ -296,7 +313,32 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
         return true;
     }
     private HostSettingsConnection Connection() => _connection is { } c && _service.IsCurrent(c) ? c : throw new InvalidOperationException("settings.connection_changed");
-    private void RefreshVariables() => Variables = _snapshot?.Variables.Where(v => v.Name.Contains(Filter, StringComparison.OrdinalIgnoreCase)).ToArray() ?? Array.Empty<EnvironmentVariable>();
+    public bool NoFilterMatches => !string.IsNullOrWhiteSpace(Filter) && (IsWindowsEnvironment
+        ? UserVariables.Count == 0 && SystemVariables.Count == 0 : Variables.Count == 0);
+
+    private void RefreshVariables()
+    {
+        var query = Filter?.Trim() ?? "";
+        EnvironmentVariable[] Match(HostEnvironmentSnapshot? snapshot) =>
+            snapshot?.Variables.Where(v => v.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray() ?? [];
+        if (IsWindowsEnvironment)
+        {
+            var user = SelectedUserVariable;
+            var system = SelectedSystemVariable;
+            UserVariables = Match(_userSnapshot);
+            SystemVariables = Match(_machineSnapshot);
+            SelectedUserVariable = user is not null && UserVariables.Contains(user) ? user : null;
+            SelectedSystemVariable = system is not null && SystemVariables.Contains(system) ? system : null;
+        }
+        else
+        {
+            var selected = SelectedVariable;
+            Variables = Match(_snapshot);
+            SelectedVariable = selected is not null && Variables.Contains(selected) ? selected : null;
+        }
+        OnPropertyChanged(nameof(NoFilterMatches));
+    }
+
     private async Task RunAsync(Func<CancellationToken, Task> action)
     {
         if (IsBusy || _disposed) return;
@@ -315,6 +357,7 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
         Variables = Array.Empty<EnvironmentVariable>(); UserVariables = Array.Empty<EnvironmentVariable>(); SystemVariables = Array.Empty<EnvironmentVariable>();
         SelectedVariable = null; SelectedUserVariable = null; SelectedSystemVariable = null; VariableName = ""; VariableValue = "";
         _userSnapshot = _machineSnapshot = null;
+        Filter = "";
         DraftNames = Array.Empty<string>(); SelectedDraftName = null;
         DraftText = ""; StatusText = ""; ProblemCode = ""; Update();
     }
@@ -328,6 +371,7 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
         LoadCommand.NotifyCanExecuteChanged(); StageSetCommand.NotifyCanExecuteChanged(); StageDeleteCommand.NotifyCanExecuteChanged();
         NewVariableCommand.NotifyCanExecuteChanged(); EditVariableCommand.NotifyCanExecuteChanged(); DeleteVariableCommand.NotifyCanExecuteChanged();
         ApplyCommand.NotifyCanExecuteChanged();
+        NewUserVariableCommand.NotifyCanExecuteChanged(); NewSystemVariableCommand.NotifyCanExecuteChanged();
         EditUserVariableCommand.NotifyCanExecuteChanged(); DeleteUserVariableCommand.NotifyCanExecuteChanged(); EditSystemVariableCommand.NotifyCanExecuteChanged(); DeleteSystemVariableCommand.NotifyCanExecuteChanged();
     }
     private void SessionChanged(object? sender, AuthSessionStateChangedEventArgs args) => Dispatcher.UIThread.Post(() =>

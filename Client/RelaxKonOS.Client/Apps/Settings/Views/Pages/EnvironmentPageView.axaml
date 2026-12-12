@@ -11,20 +11,25 @@
   </UserControl.Styles>
   <Grid>
   <!-- Windows hosts deliberately use the familiar two-store environment editor. -->
-  <Grid IsVisible="{Binding IsWindowsEnvironment}" Margin="14" RowDefinitions="*,*,Auto" RowSpacing="16">
-    <GroupBox Header="{loc:Loc settings.environment.user_variables}" Padding="10">
+  <Grid IsVisible="{Binding IsWindowsEnvironment}" Margin="12" RowDefinitions="Auto,*,*,Auto" RowSpacing="8">
+    <StackPanel Spacing="4">
+      <TextBox x:Name="WindowsFilter" Text="{Binding Filter, Mode=TwoWay}" PlaceholderText="{loc:Loc settings.environment.filter}"
+             AutomationProperties.Name="{loc:Loc settings.environment.filter}" />
+      <TextBlock IsVisible="{Binding NoFilterMatches}" Text="{loc:Loc settings.environment.no_matches}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+    </StackPanel>
+    <GroupBox Grid.Row="1" Header="{loc:Loc settings.environment.user_variables}" Padding="10">
       <Grid RowDefinitions="*,Auto" RowSpacing="12">
-        <Border BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" MinHeight="80"><ListBox Classes="windows-environment-list" ItemsSource="{Binding UserVariables}" SelectedItem="{Binding SelectedUserVariable, Mode=TwoWay}" SelectionMode="Single" BorderThickness="0"><ListBox.ItemTemplate><DataTemplate x:DataType="protocol:EnvironmentVariable"><Grid ColumnDefinitions="2*,5*" Margin="6,3"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="1" Text="{Binding RawValue}" TextTrimming="CharacterEllipsis" /></Grid></DataTemplate></ListBox.ItemTemplate></ListBox></Border>
-        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8"><Button Content="{loc:Loc common.new}" Command="{Binding NewUserVariableCommand}" /><Button Content="{loc:Loc settings.environment.edit}" Command="{Binding EditUserVariableCommand}" /><Button Content="{loc:Loc common.delete}" Command="{Binding DeleteUserVariableCommand}" /></StackPanel>
+        <Border BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" MinHeight="36"><ListBox Classes="windows-environment-list" ItemsSource="{Binding UserVariables}" SelectedItem="{Binding SelectedUserVariable, Mode=TwoWay}" SelectionMode="Single" BorderThickness="0"><ListBox.ItemTemplate><DataTemplate x:DataType="protocol:EnvironmentVariable"><Grid ColumnDefinitions="2*,3*" Margin="6,3"><TextBlock ToolTip.Tip="{Binding Name}" Text="{Binding Name}" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="1" Text="{Binding RawValue}" TextTrimming="CharacterEllipsis" /></Grid></DataTemplate></ListBox.ItemTemplate></ListBox></Border>
+        <WrapPanel Grid.Row="1" HorizontalAlignment="Right"><Button Content="{loc:Loc common.new}" Command="{Binding NewUserVariableCommand}" /><Button Content="{loc:Loc settings.environment.edit}" Command="{Binding EditUserVariableCommand}" /><Button Content="{loc:Loc common.delete}" Command="{Binding DeleteUserVariableCommand}" /></WrapPanel>
       </Grid>
     </GroupBox>
-    <GroupBox Grid.Row="1" Header="{loc:Loc settings.environment.system_variables}" Padding="10">
+    <GroupBox Grid.Row="2" Header="{loc:Loc settings.environment.system_variables}" Padding="10">
       <Grid RowDefinitions="*,Auto" RowSpacing="12">
-        <Border BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" MinHeight="80"><ListBox Classes="windows-environment-list" ItemsSource="{Binding SystemVariables}" SelectedItem="{Binding SelectedSystemVariable, Mode=TwoWay}" SelectionMode="Single" BorderThickness="0"><ListBox.ItemTemplate><DataTemplate x:DataType="protocol:EnvironmentVariable"><Grid ColumnDefinitions="2*,5*" Margin="6,3"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="1" Text="{Binding RawValue}" TextTrimming="CharacterEllipsis" /></Grid></DataTemplate></ListBox.ItemTemplate></ListBox></Border>
-        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8"><Button Content="{loc:Loc common.new}" Command="{Binding NewSystemVariableCommand}" /><Button Content="{loc:Loc settings.environment.edit}" Command="{Binding EditSystemVariableCommand}" /><Button Content="{loc:Loc common.delete}" Command="{Binding DeleteSystemVariableCommand}" /></StackPanel>
+        <Border BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" MinHeight="36"><ListBox Classes="windows-environment-list" ItemsSource="{Binding SystemVariables}" SelectedItem="{Binding SelectedSystemVariable, Mode=TwoWay}" SelectionMode="Single" BorderThickness="0"><ListBox.ItemTemplate><DataTemplate x:DataType="protocol:EnvironmentVariable"><Grid ColumnDefinitions="2*,3*" Margin="6,3"><TextBlock ToolTip.Tip="{Binding Name}" Text="{Binding Name}" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="1" Text="{Binding RawValue}" TextTrimming="CharacterEllipsis" /></Grid></DataTemplate></ListBox.ItemTemplate></ListBox></Border>
+        <WrapPanel Grid.Row="1" HorizontalAlignment="Right"><Button Content="{loc:Loc common.new}" Command="{Binding NewSystemVariableCommand}" /><Button Content="{loc:Loc settings.environment.edit}" Command="{Binding EditSystemVariableCommand}" /><Button Content="{loc:Loc common.delete}" Command="{Binding DeleteSystemVariableCommand}" /></WrapPanel>
       </Grid>
     </GroupBox>
-    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="12"><StackPanel><TextBlock Text="{Binding EnvironmentEffectText}" TextWrapping="Wrap" Opacity="0.72" /><TextBlock Text="{Binding ProblemCode}" TextWrapping="Wrap" /></StackPanel><Button Grid.Column="1" Content="{loc:Loc common.ok}" Command="{Binding CloseCommand}" MinWidth="90" /></Grid>
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="12"><StackPanel><TextBlock Text="{Binding EnvironmentEffectText}" TextWrapping="Wrap" Opacity="0.72" /><TextBlock Text="{Binding ProblemCode}" TextWrapping="Wrap" /></StackPanel><Button Grid.Column="1" Content="{loc:Loc common.ok}" Command="{Binding CloseCommand}" MinWidth="90" /></Grid>
   </Grid>
   <!-- Non-Windows hosts edit each variable in the shared dialog.  The application footer
        sits outside the scroll viewer so its buttons remain available in short dialogs. -->
@@ -33,7 +38,12 @@
       <Grid Margin="20" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
         <StackPanel Spacing="4"><TextBlock Text="{loc:Loc settings.environment.title}" FontSize="20" FontWeight="SemiBold" /><TextBlock Text="{Binding EnvironmentEffectText}" TextWrapping="Wrap" Opacity="0.72" /></StackPanel>
         <Grid Grid.Row="1"><StackPanel Spacing="3"><TextBlock Text="{Binding ScopeHeading}" FontWeight="SemiBold" /><TextBlock Text="{Binding TargetText}" TextWrapping="Wrap" FontSize="12" Opacity="0.65" /></StackPanel></Grid>
-        <Grid Grid.Row="2" RowDefinitions="Auto,*,Auto" RowSpacing="8"><TextBox Text="{Binding Filter}" PlaceholderText="{loc:Loc settings.environment.filter}" /><Border Grid.Row="1" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" MinHeight="180"><ListBox ItemsSource="{Binding Variables}" SelectedItem="{Binding SelectedVariable}" BorderThickness="0"><ListBox.ItemTemplate><DataTemplate x:DataType="protocol:EnvironmentVariable"><Grid ColumnDefinitions="210,*" Margin="4,2"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="1" Text="{Binding RawValue}" TextTrimming="CharacterEllipsis" /></Grid></DataTemplate></ListBox.ItemTemplate></ListBox></Border><TextBlock Grid.Row="2" Text="{Binding SelectedDetails}" TextWrapping="Wrap" VerticalAlignment="Center" Opacity="0.7" /></Grid>
+        <Grid Grid.Row="2" RowDefinitions="Auto,*,Auto" RowSpacing="8">
+          <StackPanel Spacing="4">
+            <TextBox x:Name="HostFilter" AutomationProperties.Name="{loc:Loc settings.environment.filter}" Text="{Binding Filter, Mode=TwoWay}" PlaceholderText="{loc:Loc settings.environment.filter}" />
+            <TextBlock IsVisible="{Binding NoFilterMatches}" Text="{loc:Loc settings.environment.no_matches}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+          </StackPanel>
+          <Border Grid.Row="1" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" MinHeight="120"><ListBox ItemsSource="{Binding Variables}" SelectedItem="{Binding SelectedVariable}" BorderThickness="0"><ListBox.ItemTemplate><DataTemplate x:DataType="protocol:EnvironmentVariable"><Grid ColumnDefinitions="2*,3*" Margin="4,2"><TextBlock ToolTip.Tip="{Binding Name}" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="1" Text="{Binding RawValue}" TextTrimming="CharacterEllipsis" /></Grid></DataTemplate></ListBox.ItemTemplate></ListBox></Border><TextBlock Grid.Row="2" IsVisible="{Binding !!SelectedDetails}" Text="{Binding SelectedDetails}" TextWrapping="Wrap" VerticalAlignment="Center" Opacity="0.7" /></Grid>
         <StackPanel Grid.Row="3" Spacing="8">
           <TextBlock Text="{loc:Loc settings.environment.edit_hint}" TextWrapping="Wrap" FontSize="12" Opacity="0.72" />
           <StackPanel Orientation="Horizontal" Spacing="8">

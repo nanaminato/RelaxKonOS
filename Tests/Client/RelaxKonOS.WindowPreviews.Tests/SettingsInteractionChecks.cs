@@ -608,6 +608,66 @@ internal static class SettingsInteractionChecks
         finally { window.Close(); File.Delete(path); }
     }
 
+    public class EnvironmentFixture : DispatchProxy
+    {
+        public bool Linux;
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name == "CaptureConnection") return new HostSettingsConnection("demo", Guid.Empty, Guid.Empty);
+            if (method.Name == "IsCurrent") return true;
+            if (method.Name != "ReadAsync") throw new InvalidOperationException(method.Name);
+            var scope = (SettingsScope)args![1]!;
+            return Task.FromResult(new HostEnvironmentSnapshot(new("demo", scope), "1", DateTimeOffset.UtcNow,
+                new(SettingsCapabilityState.Available), Linux ? SettingsEffectiveState.NewLogin : SettingsEffectiveState.NewProcess,
+                Linux ? "linux-pam-environment" : "windows", Linux, Linux ? ":" : ";",
+                [new("APP_HOME", "example", null, EnvironmentValueKind.String, scope, false, false, []),
+                 new("LANG", "test", null, EnvironmentValueKind.String, scope, false, false, [])]));
+        }
+    }
+
+    private static void CheckEnvironment(ShellSettings settings, string culture)
+    {
+        foreach (var linux in new[] { false, true })
+        {
+            var service = DispatchProxy.Create<IHostEnvironmentService, EnvironmentFixture>();
+            ((EnvironmentFixture)service).Linux = linux;
+            using var page = new EnvironmentPageViewModel(settings, service, DispatchProxy.Create<IAuthSession, SettingsWindowSession>())
+            { RequestAuthorizationAsync = (_, _, _) => Task.FromResult(true) };
+            page.InitializeAsync().GetAwaiter().GetResult();
+            var view = new EnvironmentPageView { DataContext = page };
+            var window = new Window { Width = 360, Height = 520, Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var filter = view.FindControl<TextBox>(linux ? "HostFilter" : "WindowsFilter")!;
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F, KeyModifiers = KeyModifiers.Control });
+            Dispatcher.UIThread.RunJobs();
+            Check(filter.IsFocused && !page.EditUserVariableCommand.CanExecute(null) && !page.DeleteVariableCommand.CanExecute(null),
+                "Environment actions enabled without a selection or filter focus was lost.");
+            if (linux) page.SelectedVariable = page.Variables.First();
+            else
+            {
+                page.SelectedUserVariable = page.UserVariables.First();
+                page.SelectedSystemVariable = page.SystemVariables.Last();
+            }
+            filter.Text = " lang ";
+            Dispatcher.UIThread.RunJobs();
+            Check(linux ? page.Variables.Count == 1 && !page.EditVariableCommand.CanExecute(null) :
+                page.UserVariables.Count == 1 && page.SystemVariables.Count == 1 && !page.EditUserVariableCommand.CanExecute(null) &&
+                page.DeleteSystemVariableCommand.CanExecute(null), "Filtered environment retained a hidden target or lost a visible one.");
+            using var image = new RenderTargetBitmap(new PixelSize(360, 520));
+            image.Render(window);
+            image.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"env-{culture}-{linux}.png"), PngBitmapEncoderOptions.Default);
+            filter.Text = "unmatched";
+            Dispatcher.UIThread.RunJobs();
+            Check(page.NoFilterMatches && !page.DeleteSystemVariableCommand.CanExecute(null), "Empty filter result retained a delete target.");
+            filter.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Dispatcher.UIThread.RunJobs();
+            Check(page.Filter.Length == 0 && filter.IsFocused && (linux ? page.Variables.Count : page.UserVariables.Count) == 2,
+                "Escape failed to restore environment rows.");
+            window.Close();
+        }
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -672,6 +732,7 @@ internal static class SettingsInteractionChecks
             CheckAccessibility(settings, culture);
             CheckDaily(settings, culture);
             CheckDeveloper(settings, localization, culture);
+            CheckEnvironment(settings, culture);
             CheckDefaultApps(localization, culture);
             CheckAccount(settings, culture);
             CheckInstalledApps(localization, culture);
