@@ -12,12 +12,41 @@ public partial class AppInstallerView : UserControl
     public AppInstallerView()
     {
         InitializeComponent();
+        SizeChanged += (_, e) =>
+        {
+            OpenPackage.IsVisible = e.NewSize.Width < 600;
+            WideSources.IsVisible = !OpenPackage.IsVisible;
+            if (!OpenPackage.IsVisible) OpenPackage.Flyout?.Hide();
+        };
         AttachedToVisualTree += (_, _) => Observe(DataContext as AppInstallerViewModel);
         DetachedFromVisualTree += (_, _) => Observe(null);
         DataContextChanged += (_, _) =>
         {
             if (TopLevel.GetTopLevel(this) is not null) Observe(DataContext as AppInstallerViewModel);
         };
+    }
+
+    private void Search_KeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
+    {
+        if (sender is not TextBox box) return;
+        if (e.Key == Avalonia.Input.Key.Escape && !string.IsNullOrEmpty(box.Text))
+        {
+            box.Text = "";
+            e.Handled = true;
+        }
+        else if (e.Key == Avalonia.Input.Key.Down)
+        {
+            var list = box == OfficialSearch ? OfficialList : OfflineList;
+            if (!list.IsVisible || list.SelectedIndex < 0) return;
+            list.ScrollIntoView(list.SelectedIndex);
+            if (list.ContainerFromIndex(list.SelectedIndex)?.Focus() != true)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (box.IsFocused && list.SelectedIndex >= 0)
+                        list.ContainerFromIndex(list.SelectedIndex)?.Focus();
+                }, DispatcherPriority.Loaded);
+            e.Handled = true;
+        }
     }
 
     private void Observe(AppInstallerViewModel? model)

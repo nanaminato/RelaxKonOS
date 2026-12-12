@@ -19,6 +19,23 @@ public sealed partial class AppInstallerViewModel
     [ObservableProperty] private IReadOnlyList<OfflineAppListing> _offlineApps = [];
     [ObservableProperty] private OfflineAppListing? _selectedOfflineApp;
 
+    [ObservableProperty] private string? _offlineSearch;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(NoOfflineMatches))]
+    private IReadOnlyList<OfflineAppListing> _visibleOfflineApps = [];
+    public bool NoOfflineMatches => OfflineApps.Count > 0 && VisibleOfflineApps.Count == 0;
+
+    partial void OnOfflineAppsChanged(IReadOnlyList<OfflineAppListing> value) => FilterOffline();
+    partial void OnOfflineSearchChanged(string? value) => FilterOffline();
+
+    private void FilterOffline()
+    {
+        var id = SelectedOfflineApp?.Id;
+        VisibleOfflineApps = OfflineSearch?.Trim() is { Length: > 0 } query
+            ? OfflineApps.Where(row => MatchesApp(row.Id, row.DisplayName, query)).ToArray()
+            : OfflineApps;
+        SelectedOfflineApp = VisibleOfflineApps.FirstOrDefault(row => row.Id == id) ?? VisibleOfflineApps.FirstOrDefault();
+    }
+
     private bool CanChooseOffline() => AllowPackageSelection && !HasPackage && !IsBusy && !_disposed;
     private bool CanReviewOffline() => CanChooseOffline() && HasOfflineCatalog && SelectedOfflineApp?.Release.Problem is null
         && SelectedOfflineApp?.Release.Release is not null;
@@ -32,7 +49,9 @@ public sealed partial class AppInstallerViewModel
         try
         {
             if (await RequestOfflineBundleAsync() is not { } path) return;
-            _offlineCatalog = await _installer.BrowseOfflineAsync(path, _storeLifetime.Token);
+            var catalog = await _installer.BrowseOfflineAsync(path, _storeLifetime.Token);
+            if (_offlineCatalog?.Path != catalog.Path) OfflineSearch = null;
+            _offlineCatalog = catalog;
             Status = default;
             RefreshOfflineRows();
         }
@@ -62,17 +81,16 @@ public sealed partial class AppInstallerViewModel
     private void CloseOffline()
     {
         _offlineCatalog = null;
+        OfflineSearch = null;
         Status = default;
         RefreshOfflineRows();
     }
 
     private void RefreshOfflineRows()
     {
-        var selected = SelectedOfflineApp?.Release.AppId;
         OfflineApps = _offlineCatalog is { } catalog
             ? _installer.OfflineReleases(catalog).Select(row => new OfflineAppListing(row)).ToArray()
             : [];
-        SelectedOfflineApp = OfflineApps.FirstOrDefault(row => row.Release.AppId == selected) ?? OfflineApps.FirstOrDefault();
         OnPropertyChanged(nameof(HasOfflineCatalog));
         OnPropertyChanged(nameof(OfflineFileName));
         OnPropertyChanged(nameof(ShowOfficialStore));
@@ -105,6 +123,7 @@ public sealed class OfflineAppListing
 {
     internal OfflineAppListing(OfflineAppRelease release) => Release = release;
     internal OfflineAppRelease Release { get; }
+    public string Id => Release.AppId;
     public string DisplayName => Release.Release?.DisplayName ?? Release.AppId;
     public string AvailableVersion => Release.Release?.Version ?? "";
     public string InstalledText => Release.Installed is { } installed ? LocalizedText.Format("app_installer.current_version", installed.Version)

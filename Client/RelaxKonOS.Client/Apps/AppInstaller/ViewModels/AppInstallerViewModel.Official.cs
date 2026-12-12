@@ -25,8 +25,30 @@ public sealed partial class AppInstallerViewModel
             ? "app_installer.action.repair" : "app_installer.store.download_update");
 
     [ObservableProperty] private IReadOnlyList<OfficialAppListing> _officialApps = [];
-    [ObservableProperty] private OfficialAppListing? _selectedOfficialApp;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanShowUninstall))]
+    private OfficialAppListing? _selectedOfficialApp;
+    public bool CanShowUninstall => SelectedOfficialApp?.Installed is not null && ConfirmUninstallAsync is not null;
     [ObservableProperty] private LocalizedStatus _storeStatus = LocalizedText.Ref("app_installer.store.loading");
+
+    [ObservableProperty] private string? _officialSearch;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(NoOfficialMatches))]
+    private IReadOnlyList<OfficialAppListing> _visibleOfficialApps = [];
+    public bool NoOfficialMatches => OfficialApps.Count > 0 && VisibleOfficialApps.Count == 0;
+
+    partial void OnOfficialAppsChanged(IReadOnlyList<OfficialAppListing> value) => FilterOfficial();
+    partial void OnOfficialSearchChanged(string? value) => FilterOfficial();
+
+    private void FilterOfficial()
+    {
+        var id = SelectedOfficialApp?.Id;
+        VisibleOfficialApps = OfficialSearch?.Trim() is { Length: > 0 } query
+            ? OfficialApps.Where(row => MatchesApp(row.Id, row.DisplayName, query)).ToArray()
+            : OfficialApps;
+        SelectedOfficialApp = VisibleOfficialApps.FirstOrDefault(row => row.Id == id) ?? VisibleOfficialApps.FirstOrDefault();
+    }
+
+    private static bool MatchesApp(string id, string name, string query) =>
+        id.Contains(query, StringComparison.OrdinalIgnoreCase) || name.Contains(query, StringComparison.CurrentCultureIgnoreCase);
 
     private bool CanRefreshOfficial() => ShowOfficialStore && !IsBusy && !_disposed;
     private bool CanDownloadOfficial() => CanRefreshOfficial() && SelectedOfficialApp is { } row
@@ -97,7 +119,8 @@ public sealed partial class AppInstallerViewModel
         IsBusy = true;
         try
         {
-            if (!await ConfirmUninstallAsync(row) || _disposed) return;
+            if (!await ConfirmUninstallAsync(row) || _disposed ||
+                SelectedOfficialApp?.Id != row.Id || SelectedOfficialApp.Installed != installed) return;
             if (await _installer.UninstallOfficialAsync(installed))
                 Status = LocalizedText.Ref("app_installer.store.uninstalled", row.DisplayName);
         }
@@ -118,7 +141,6 @@ public sealed partial class AppInstallerViewModel
         var installed = _installer.InstalledOfficial.ToDictionary(app => app.Id, StringComparer.Ordinal);
         var latest = _officialReleases.GroupBy(release => release.AppId).ToDictionary(group => group.Key,
             group => group.OrderByDescending(item => Version.Parse(item.Version)).First(), StringComparer.Ordinal);
-        var current = SelectedOfficialApp?.Id;
         OfficialApps = latest.Keys.Union(installed.Keys, StringComparer.Ordinal).Union(_profileMinimumVersions.Keys, StringComparer.Ordinal)
             .Select(id =>
             {
@@ -134,7 +156,6 @@ public sealed partial class AppInstallerViewModel
             })
             .OrderByDescending(item => item.SelectedByProfile).ThenBy(item => item.ProfileReleaseUnavailable)
             .ThenBy(item => item.DisplayName, StringComparer.CurrentCulture).ToArray();
-        SelectedOfficialApp = OfficialApps.FirstOrDefault(item => item.Id == current) ?? OfficialApps.FirstOrDefault();
     }
 
     partial void OnSelectedOfficialAppChanged(OfficialAppListing? value) => NotifyOfficialActions();

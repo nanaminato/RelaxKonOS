@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
+using Avalonia.Headless;
+using Avalonia.Input;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Core.Applications;
@@ -57,11 +59,74 @@ internal static class InstallerIconChecks
                 {
                     host.Show();
                     Layout();
-                    var sources = view.FindControl<WrapPanel>("Sources")!;
+                    var sources = view.FindControl<Grid>("Sources")!;
                     var body = view.FindControl<ScrollViewer>("Body")!;
                     var install = view.FindControl<Button>("Install")!;
                     var skip = view.FindControl<Button>("Skip")!;
                     Check(sources.IsEffectivelyVisible && !install.IsEffectivelyVisible, "Package sources should appear before review.");
+                    var open = view.FindControl<Button>("OpenPackage")!;
+                    var wide = view.FindControl<WrapPanel>("WideSources")!;
+                    Check(open.IsEffectivelyVisible && !wide.IsVisible, "Compact package selection has one entry.");
+                    var menu = (MenuFlyout)open.Flyout!;
+                    menu.ShowAt(open);
+                    Layout();
+                    var items = menu.Items.OfType<MenuItem>().ToArray();
+                    Check(items.Length == 3 && items[0].Command == vm.ChooseLocalCommand &&
+                        items[1].Command == vm.ChooseServerCommand && items[2].Command == vm.ChooseOfflineCommand,
+                        "All three source commands are bound inside the compact flyout.");
+                    host.Width = 780;
+                    Layout();
+                    Check(wide.IsEffectivelyVisible && !open.IsVisible && !menu.IsOpen, "Wide mode closes the menu and exposes inline source actions.");
+                    host.Width = 320;
+                    Layout();
+                    OfficialAppListing Row(string id, string name) => new(id,
+                        new OfficialDesktopRelease(id, "1.0.0", name, null, new string('a', 64), 100, null), null);
+                    var first = Row("test.alpha", "Alpha");
+                    var second = Row("test.studio", "Design Editor");
+                    vm.StoreStatus = default;
+                    vm.OfficialApps = [first, second];
+                    Layout();
+                    var search = view.FindControl<TextBox>("OfficialSearch")!;
+                    var list = view.FindControl<ListBox>("OfficialList")!;
+                    search.Focus();
+                    search.Text = "  STUDIO ";
+                    Layout();
+                    Check(vm.SelectedOfficialApp == second && list.SelectedItem == second && list.ItemCount == 1,
+                        "Filtering by ID selects only the visible application.");
+                    search.Text = "no-such-app";
+                    Layout();
+                    Check(vm.NoOfficialMatches && vm.SelectedOfficialApp == null && !list.IsVisible &&
+                        !vm.DownloadOfficialCommand.CanExecute(null) && !vm.UninstallOfficialCommand.CanExecute(null),
+                        "No matches clears the hidden target and disables its commands.");
+                    search.Text = "editor";
+                    var refreshed = Row("test.studio", "Design Editor 2");
+                    vm.OfficialApps = [first, refreshed];
+                    Layout();
+                    Check(vm.SelectedOfficialApp == refreshed && list.SelectedItem == refreshed && !vm.NoOfficialMatches,
+                        "Refresh rebinds the selection to the matching release.");
+                    host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                    host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                    Layout();
+                    Check(list.ItemCount == 2 && list.SelectedItem == refreshed, "Escape clears search without losing the selected app.");
+                    host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                    host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                    Layout();
+                    Check(list.IsKeyboardFocusWithin, "Down moves focus to the selected application.");
+                    using (var catalog = new RenderTargetBitmap(new PixelSize(320, 460)))
+                    {
+                        catalog.Render(host);
+                        catalog.Save(Path.Combine(folder, "catalog-" + language + ".png"), new PngBitmapEncoderOptions());
+                    }
+                    vm.OfflineApps = [new(new OfflineAppRelease("test.alpha", null, first.Release, null, null)),
+                        new(new OfflineAppRelease("test.studio", null, refreshed.Release, null, null))];
+                    vm.OfflineSearch = "AlPhA";
+                    Check(vm.SelectedOfflineApp?.Id == "test.alpha" && vm.SelectedOfficialApp == refreshed &&
+                        vm.VisibleOfflineApps.Count == 1, "Offline filtering leaves the online catalog untouched.");
+                    vm.OfflineSearch = "missing";
+                    Check(vm.NoOfflineMatches && vm.SelectedOfflineApp == null && !vm.ReviewOfflineCommand.CanExecute(null),
+                        "Offline review cannot use a filtered-out item.");
+                    vm.OfflineSearch = "";
+                    vm.OfficialSearch = "studio";
                     vm.Status = "previous";
                     vm.RequestServerPackagesAsync = () => Task.FromResult<IReadOnlyList<string>>([]);
                     vm.ChooseServerCommand.ExecuteAsync(null).GetAwaiter().GetResult();
@@ -103,7 +168,8 @@ internal static class InstallerIconChecks
                     vm.IsBusy = false;
                     vm.CurrentPackage = null;
                     Layout();
-                    Check(sources.IsEffectivelyVisible && !install.IsEffectivelyVisible, "Leaving review returns to package sources.");
+                    Check(sources.IsEffectivelyVisible && !install.IsEffectivelyVisible && vm.OfficialSearch == "studio" &&
+                        list.SelectedItem == refreshed, "Leaving review retains the catalog search and selection.");
                     Console.WriteLine("PASS installer review and narrow footer " + language);
                 }
                 finally { vm.CurrentPackage = null; host.Close(); }

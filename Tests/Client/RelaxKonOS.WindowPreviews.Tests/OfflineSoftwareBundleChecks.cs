@@ -80,6 +80,17 @@ internal static class OfflineSoftwareBundleChecks
             await SelectAsync(first);
             Check(trust.Revision == revision && packages.FindInstalled(AppId) is null && model.ReviewOfflineCommand.CanExecute(null),
                 "Opening the bundle previews a release without accepting the catalog or installing.");
+            var view = (AppInstallerView)window.Content!;
+            var search = view.FindControl<TextBox>("OfflineSearch")!;
+            Dispatcher.UIThread.RunJobs();
+            search.Text = "missing-app";
+            Dispatcher.UIThread.RunJobs();
+            Check(model.NoOfflineMatches && !model.ReviewOfflineCommand.CanExecute(null),
+                "An empty filter cannot review a previously selected package.");
+            search.Text = AppId.ToUpperInvariant();
+            Dispatcher.UIThread.RunJobs();
+            Check(model.SelectedOfflineApp?.Id == AppId && model.ReviewOfflineCommand.CanExecute(null),
+                "Filtering the actual offline catalog by application ID selects the release.");
             await model.ReviewOfflineCommand.ExecuteAsync(null);
             Check(model.CurrentPackage is { IsOfflineBundle: true } && packages.FindInstalled(AppId) is null,
                 "Staging must wait for the normal install confirmation.");
@@ -87,6 +98,8 @@ internal static class OfflineSoftwareBundleChecks
             Check(packages.FindInstalled(AppId)?.Version == "1.0.0", $"Initial offline install failed: {model.Status}");
             await VerifyLaunchAsync();
             await SelectAsync(first);
+            Check(model.OfflineSearch == AppId.ToUpperInvariant() && model.SelectedOfflineApp?.Id == AppId,
+                "Returning from install retains the bundle search and selection.");
             Check(!model.ReviewOfflineCommand.CanExecute(null), "The already installed version cannot be reinstalled through the bundle.");
 
             var tampered = Path.Combine(root.FullName, "tampered.rkoffline");
