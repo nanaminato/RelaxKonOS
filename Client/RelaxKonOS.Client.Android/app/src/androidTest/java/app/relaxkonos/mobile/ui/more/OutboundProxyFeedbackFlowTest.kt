@@ -49,7 +49,7 @@ class OutboundProxyFeedbackFlowTest {
         OutboundProxySettings(false, OutboundProxySource.Custom, "", "", "localhost", false, false, false, false),
         emptyList(), "", "", "", "", false, "linux", null)
 
-    private fun show(initiallyActive: Boolean = true) {
+    private fun show(initiallyActive: Boolean = true, pane: Boolean = false) {
         active.value = initiallyActive
         rule.activityRule.scenario.onActivity { activity ->
             activity.lifecycle.addObserver(LifecycleEventObserver { owner, _ ->
@@ -88,12 +88,13 @@ class OutboundProxyFeedbackFlowTest {
         rule.runOnUiThread { editor = OutboundProxyEditor(repository, owner, { session.state.value === owner }, scope) }
         rule.setContent { MaterialTheme {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
-                Box(Modifier.safeDrawingPadding().requiredSize(360.dp, 640.dp)) {
+            CompositionLocalProvider(LocalDensity provides Density(if (pane) 1f else density.density, 1.6f)) {
+                Box(Modifier.safeDrawingPadding().requiredSize(if (pane) 600.dp else 360.dp, 640.dp)) {
                     BackHandler { shellBacks++ }
                     WorkspaceSection(active.value) {
-                        // Match MoreWorkspace: a retained hidden category receives no back callback.
-                        OutboundProxyContent(owner, editor, ({ pageBacks++; Unit }).takeIf { active.value }, null, active.value)
+                        val back: () -> Unit = { pageBacks++ }
+                        OutboundProxyContent(owner, editor, back.takeIf { !pane && active.value }, null, active.value,
+                            onSystemBack = back)
                     }
                 }
             }
@@ -118,6 +119,31 @@ class OutboundProxyFeedbackFlowTest {
         rule.onNodeWithText(text(R.string.common_dismiss)).performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText(text(R.string.common_dismiss)).fetchSemanticsNodes().isEmpty() }
     }
+    @Test fun expandedPaneGuardsSystemBackWithoutAddingAHeaderButton() {
+        show(pane = true)
+        rule.onNodeWithContentDescription(text(R.string.common_back)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.proxy_targets)).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle {
+            editor.change { it.copy(noProxy = "pending.invalid") }
+            rule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.runOnIdle {
+            assertEquals("pending.invalid", editor.draft?.noProxy)
+            assertEquals(0, pageBacks)
+            active.value = false
+        }
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.runOnIdle { assertEquals(1, shellBacks); active.value = true }
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithText(text(R.string.proxy_discard)).performClick()
+        rule.runOnIdle {
+            assertEquals(1, pageBacks)
+            assertEquals(1, shellBacks)
+            assertEquals(0, writes)
+        }
+    }
+
     @Test fun managedSourceHidesCustomFieldsAndKeepsScopeWithoutWriting() {
         show()
         val hint = rule.onNodeWithText(text(R.string.proxy_https_hint))

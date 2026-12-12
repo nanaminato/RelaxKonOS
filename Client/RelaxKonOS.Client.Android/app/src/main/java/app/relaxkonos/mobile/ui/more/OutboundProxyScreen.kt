@@ -28,7 +28,8 @@ private class ProxyOwnerKey(private val owner: SessionState.Active?) {
 }
 
 @Composable
-fun OutboundProxyScreen(onBack: (() -> Unit)?, onOpenManagedProxy: (() -> Unit)?, active: Boolean, modifier: Modifier = Modifier) {
+fun OutboundProxyScreen(onBack: (() -> Unit)?, onOpenManagedProxy: (() -> Unit)?, active: Boolean,
+    modifier: Modifier = Modifier, onSystemBack: (() -> Unit)? = onBack) {
     val container = appContainer()
     val owner = container.activeSession
     val scope = rememberCoroutineScope()
@@ -37,13 +38,14 @@ fun OutboundProxyScreen(onBack: (() -> Unit)?, onOpenManagedProxy: (() -> Unit)?
         owner?.let { OutboundProxyEditor(container.docker, it, { container.activeSession === it }, scope) }
     }
     DisposableEffect(editor) { onDispose { editor?.close() } }
-    OutboundProxyContent(owner, editor, onBack, onOpenManagedProxy, active, modifier)
+    OutboundProxyContent(owner, editor, onBack, onOpenManagedProxy, active, modifier, onSystemBack)
 }
 
 @Composable
 internal fun OutboundProxyContent(
     owner: SessionState.Active?, editor: OutboundProxyEditor?, onBack: (() -> Unit)?,
     onOpenManagedProxy: (() -> Unit)?, active: Boolean, modifier: Modifier = Modifier,
+    onSystemBack: (() -> Unit)? = onBack,
 ) {
     val available = owner?.capabilities?.contains(ServerCapabilities.DOCKER) == true
     val ownerKey = ProxyOwnerKey(owner)
@@ -61,7 +63,7 @@ internal fun OutboundProxyContent(
     LaunchedEffect(editor, active) {
         if (active && available && editor?.draft == null && editor?.busy == false) editor.load()
     }
-    BackHandler(enabled = active && onBack != null && editor != null) { editor?.leave { onBack?.invoke() } }
+    BackHandler(enabled = active && onSystemBack != null && editor != null) { editor?.leave { onSystemBack?.invoke() } }
     Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(stringResource(R.string.proxy_title), onBack = onBack?.let { { editor?.leave(it) } },

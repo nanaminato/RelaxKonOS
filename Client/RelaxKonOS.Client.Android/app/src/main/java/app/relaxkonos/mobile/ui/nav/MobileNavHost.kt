@@ -311,7 +311,7 @@ private fun MoreDestination(
                 if (route == Routes.MORE) {
                     EmptyHint(stringResource(R.string.more_select_section), Modifier.padding(16.dp))
                 } else {
-                    SettingsWorkspace(route = route, onOpenRoute = openFeature,
+                    SettingsWorkspace(route = route, onOpenRoute = openFeature, onPaneBack = { navigator.pop() },
                         onBack = if (route == Routes.MORE_SERVER_HTTPS) ({ navigator.pop(); Unit }) else null,
                         onSwitchLogin = onSwitchLogin, onOpenManagedProxy = onOpenManagedProxy)
                 }
@@ -334,13 +334,13 @@ private fun MoreDestination(
 
 /** One settings page, rendered either as a pushed page ([onBack] non-null) or as a pane. */
 @Composable
-private fun MorePane(route: String, active: Boolean, onOpenRoute: (String) -> Unit, onBack: (() -> Unit)?, onSwitchLogin: (SavedLogin?) -> Unit, onOpenManagedProxy: () -> Unit) {
+private fun MorePane(route: String, active: Boolean, onPaneBack: (() -> Unit)?, onOpenRoute: (String) -> Unit, onBack: (() -> Unit)?, onSwitchLogin: (SavedLogin?) -> Unit, onOpenManagedProxy: () -> Unit) {
     val moreContainer = app.relaxkonos.mobile.ui.common.appContainer()
     when (route) {
         Routes.MORE_ACCOUNT_SECURITY -> AccountSecurityScreen(onBack = onBack, active = active, modifier = Modifier.fillMaxSize())
         Routes.MORE_CONNECTIONS -> ConnectionsScreen(onBack = onBack, onSwitchLogin = onSwitchLogin, active = active, modifier = Modifier.fillMaxSize())
         Routes.MORE_SERVER_INFORMATION -> ServerInformationScreen(onBack = onBack, modifier = Modifier.fillMaxSize())
-        Routes.MORE_NETWORK -> OutboundProxyScreen(onBack = onBack, onOpenManagedProxy = onOpenManagedProxy, active = active, modifier = Modifier.fillMaxSize())
+        Routes.MORE_NETWORK -> OutboundProxyScreen(onBack = onBack, onSystemBack = onBack ?: onPaneBack, onOpenManagedProxy = onOpenManagedProxy, active = active, modifier = Modifier.fillMaxSize())
         Routes.MORE_APPEARANCE -> AppearanceScreen(onBack = onBack, modifier = Modifier.fillMaxSize())
         Routes.MORE_DIAGNOSTICS -> DiagnosticsScreen(onBack = onBack, active = active, modifier = Modifier.fillMaxSize())
         Routes.MORE_APPLICATIONS -> app.relaxkonos.mobile.ui.more.MobileApplicationsScreen(onBack = onBack,
@@ -356,6 +356,7 @@ private fun MorePane(route: String, active: Boolean, onOpenRoute: (String) -> Un
 
 @Composable
 private fun SettingsWorkspace(route: String, onOpenRoute: (String) -> Unit, onBack: (() -> Unit)?,
+    onPaneBack: (() -> Unit)? = null,
     onSwitchLogin: (SavedLogin?) -> Unit, onOpenManagedProxy: () -> Unit) {
     val pages = listOf(
         WorkspaceDestination(Routes.MORE_APPEARANCE, R.string.more_appearance),
@@ -387,7 +388,7 @@ private fun SettingsWorkspace(route: String, onOpenRoute: (String) -> Unit, onBa
         androidx.compose.runtime.key(appContainer().activeSession) { Box(Modifier.weight(1f)) {
             pages.forEach { page -> androidx.compose.runtime.key(page.id) {
                 WorkspaceSection(route == page.id, Modifier.fillMaxSize()) {
-                    MorePane(page.id, route == page.id, onOpenRoute, onBack.takeIf { route == page.id }, onSwitchLogin, onOpenManagedProxy)
+                    MorePane(page.id, route == page.id, onPaneBack, onOpenRoute, onBack.takeIf { route == page.id }, onSwitchLogin, onOpenManagedProxy)
                 }
             } }
         } }
