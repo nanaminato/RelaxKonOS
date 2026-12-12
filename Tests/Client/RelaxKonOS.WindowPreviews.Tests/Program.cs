@@ -271,6 +271,7 @@ if (args.Contains("--project-editor-only"))
     EditorDraftStateChecks.Run();
     return;
 }
+if (args.Contains("--login-review-only")) { LoginReviewChecks.Run(); return; }
 if (args.Contains("--network-inspector-only"))
 {
     NetworkInspectorChecks.Run(settings, localization);

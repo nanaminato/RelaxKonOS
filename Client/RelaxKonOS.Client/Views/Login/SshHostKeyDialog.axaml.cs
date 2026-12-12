@@ -23,6 +23,8 @@ internal partial class SshHostKeyDialog : Window
         FingerprintText.Text = FormatFingerprint(fingerprint);
         ConfirmButton.Content = confirmText;
         CancelButton.Content = cancelText;
+        ConfirmButton.IsEnabled = !string.IsNullOrWhiteSpace(fingerprint);
+        Opened += (_, _) => CancelButton.Focus();
 
         // 旧指纹只在密钥变更（替换已固定的记录）时才有可展示的对象；首次固定时留空即整块隐藏。
         if (!string.IsNullOrEmpty(previousFingerprint))

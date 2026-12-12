@@ -76,6 +76,8 @@ public partial class LoginView : UserControl
     private async Task ShowHostKeyDialogAsync(LoginViewModel viewModel)
     {
         if (_hostKeyDialogOpen || TopLevel.GetTopLevel(this) is not Window owner) return;
+        var pending = viewModel.PendingHostKey;
+        if (pending is null) return;
         _hostKeyDialogOpen = true;
         try
         {
@@ -85,14 +87,16 @@ public partial class LoginView : UserControl
                 viewModel.PinnedFingerprintLabel, viewModel.PreviousHostKeyFingerprint,
                 viewModel.PreviousHostKeyConfirmedText,
                 viewModel.ConfirmHostKeyText, viewModel.CancelText).ShowDialog<bool>(owner);
+            if (_viewModel != viewModel || !ReferenceEquals(pending, viewModel.PendingHostKey)) return;
             if (accepted) await viewModel.ConfirmHostKeyFromDialogAsync();
             else viewModel.CancelHostKeyConfirmation();
         }
         finally
         {
             _hostKeyDialogOpen = false;
-            if (viewModel.NeedsHostKeyConfirmation)
-                _ = ShowHostKeyDialogAsync(viewModel);
+            if (_viewModel is { NeedsHostKeyConfirmation: true } current &&
+                !ReferenceEquals(current.PendingHostKey, pending))
+                _ = ShowHostKeyDialogAsync(current);
         }
     }
 

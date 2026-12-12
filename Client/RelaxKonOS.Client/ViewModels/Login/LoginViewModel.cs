@@ -69,6 +69,7 @@ public partial class LoginViewModel : ObservableObject
     private readonly ISshHostKeyTrustStore _hostKeys;
     private readonly ISshCredentialStore _sshCredentials;
     private ServerCenterHostKeyObservation? _pendingHostKey;
+    internal ServerCenterHostKeyObservation? PendingHostKey => _pendingHostKey;
     private ServerHostTarget? _pendingHost;
     private string _relaxServerUrl = "localhost:5090";
     private string _relaxIdentifier = string.Empty;
@@ -277,8 +278,8 @@ public partial class LoginViewModel : ObservableObject
     // 首次固定与替换已固定的密钥共用同一个对话框，区别只在文案与是否需要并排展示被取代的旧指纹
     // （判定见 SshHostKeyReviewRules）。
     public string ConfirmHostKeyText => HostKeyReplacesPinnedKey
-        ? T("login.ssh_replace_host_key", "Accept the new fingerprint; trust and connect")
-        : T("login.ssh_confirm_host_key", "I verified this fingerprint; trust and connect");
+        ? T("login.ssh_replace_host_key", "Replace key and connect")
+        : T("login.ssh_confirm_host_key", "Trust and connect");
     public string HostKeyDialogTitle => HostKeyReplacesPinnedKey
         ? T("login.ssh_host_key_changed_title", "SSH host key changed")
         : T("login.ssh_host_key_title", "Verify SSH host key");
@@ -819,9 +820,12 @@ public partial class LoginViewModel : ObservableObject
                     T("login.ssh_pinned_fingerprint_confirmed_at", "Confirmed {0}"),
                     recorded.ConfirmedAtUtc.LocalDateTime.ToString("g"))
                 : string.Empty;
-            HostKeyMessage = HostKeyReplacesPinnedKey
+            var guidance = HostKeyReplacesPinnedKey
                 ? T("login.ssh_host_key_changed", "The SSH host key changed. Confirm the new fingerprint with the host administrator before trusting it.")
                 : T("login.ssh_host_key_unknown", "New SSH host key. Verify this fingerprint with the host administrator before trusting it.");
+            var observed = rejected.Observation;
+            var address = observed.Host.Contains(':') ? $"[{observed.Host}]" : observed.Host;
+            HostKeyMessage = $"{address}:{observed.Port} · {observed.Algorithm}\n{guidance}";
             NeedsHostKeyConfirmation = review is not null;
             StatusMessage = string.Empty;
         }
