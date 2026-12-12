@@ -12,6 +12,7 @@ public sealed partial class PerformanceOptionsDialogViewModel : ObservableObject
     private readonly Action<WindowEffects> _save;
     private readonly Action _close;
     private bool _applyingPreset;
+    private WindowEffects _custom;
 
     public PerformanceOptionsDialogViewModel(Func<WindowEffects> read, Action<WindowEffects> save, Action close, Func<string, string> labels)
     {
@@ -20,9 +21,10 @@ public sealed partial class PerformanceOptionsDialogViewModel : ObservableObject
         var settings = read();
         _save = save;
         _close = close;
-        ShowShadows = settings.ShowShadows;
-        ShowWindowContents = settings.ShowWindowContents;
-        ShowThumbnails = settings.ShowThumbnails;
+        _custom = settings;
+        _showShadows = settings.ShowShadows;
+        _showWindowContents = settings.ShowWindowContents;
+        _showThumbnails = settings.ShowThumbnails;
         Preset = InferPreset();
     }
 
@@ -31,7 +33,6 @@ public sealed partial class PerformanceOptionsDialogViewModel : ObservableObject
     [ObservableProperty] private bool _showThumbnails;
     [ObservableProperty] private bool _showShadows;
 
-    public bool IsCustom => Preset == PerformancePreset.Custom;
     public bool BestAppearance { get => Preset == PerformancePreset.BestAppearance; set { if (value) Preset = PerformancePreset.BestAppearance; } }
     public bool BestPerformance { get => Preset == PerformancePreset.BestPerformance; set { if (value) Preset = PerformancePreset.BestPerformance; } }
     public bool Custom { get => Preset == PerformancePreset.Custom; set { if (value) Preset = PerformancePreset.Custom; } }
@@ -46,6 +47,11 @@ public sealed partial class PerformanceOptionsDialogViewModel : ObservableObject
         {
             switch (value)
             {
+                case PerformancePreset.Custom:
+                    ShowShadows = _custom.ShowShadows;
+                    ShowWindowContents = _custom.ShowWindowContents;
+                    ShowThumbnails = _custom.ShowThumbnails;
+                    break;
                 case PerformancePreset.BestAppearance:
                     ShowShadows = true;
                     ShowWindowContents = true;
@@ -68,8 +74,11 @@ public sealed partial class PerformanceOptionsDialogViewModel : ObservableObject
 
     private void SetCustom()
     {
-        if (!_applyingPreset && Preset != PerformancePreset.Custom)
+        if (!_applyingPreset)
+        {
+            _custom = Current;
             Preset = PerformancePreset.Custom;
+        }
         OnPropertyChanged(nameof(HasChanges));
         ApplyCommand.NotifyCanExecuteChanged();
         OkCommand.NotifyCanExecuteChanged();
@@ -83,7 +92,6 @@ public sealed partial class PerformanceOptionsDialogViewModel : ObservableObject
 
     private void NotifyPresetState()
     {
-        OnPropertyChanged(nameof(IsCustom));
         OnPropertyChanged(nameof(BestAppearance));
         OnPropertyChanged(nameof(BestPerformance));
         OnPropertyChanged(nameof(Custom));
@@ -92,6 +100,7 @@ public sealed partial class PerformanceOptionsDialogViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(HasChanges))]
     private void Apply()
     {
+        if (!HasChanges) return;
         _save(Current);
         OnPropertyChanged(nameof(HasChanges));
         ApplyCommand.NotifyCanExecuteChanged();

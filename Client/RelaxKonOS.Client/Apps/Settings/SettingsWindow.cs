@@ -383,7 +383,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
                         viewModel.Save();
                     },
                     () => dialog.Close(true),
-                    key => LocalizedText.Get(key)), new Size(560, 610));
+                    key => LocalizedText.Get(key)), new Size(500, 440));
         var appsPage = viewModel.Pages.OfType<AppsPageViewModel>().Single().Editor;
         var personalizationPage = viewModel.Pages.OfType<PersonalizationPageViewModel>().Single().Editor;
         personalizationPage.RequestCustomWallpaperAsync = async () =>

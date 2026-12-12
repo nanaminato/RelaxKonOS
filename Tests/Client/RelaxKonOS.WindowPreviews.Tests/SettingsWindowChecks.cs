@@ -1500,6 +1500,28 @@ internal static class SettingsWindowChecks
             firstWorkspace.BackCommand.Execute(null);
             Check(firstWorkspace.SelectedPage?.Route == "about", "Installed Settings did not restore the previous route.");
             var system = ((SettingsViewModel)firstWorkspace).Pages.OfType<SystemPageViewModel>().Single().Editor;
+            bool? originalContents = null;
+            for (var round = 0; round < 2; round++)
+            {
+                var options = system.RequestPerformanceOptionsAsync!();
+                PumpUntil(() => windows.Windows.Count == 2 || options.IsCompleted);
+                var modal = windows.Windows.Last();
+                var effects = (Control)modal.View.Content!;
+                Check(effects.GetType().Name == "PerformanceOptionsDialogView" && effects.GetType().Assembly == packageAssembly,
+                    "Installed performance dialog was not supplied by Settings.");
+                Pump();
+                var contents = effects.GetVisualDescendants().OfType<CheckBox>().First();
+                if (round == 0)
+                {
+                    originalContents = contents.IsChecked;
+                    contents.IsChecked = !originalContents;
+                    Pump();
+                }
+                else Check(contents.IsChecked == originalContents, "Closing performance options saved a pending change.");
+                windows.Close(modal);
+                PumpUntil(() => options.IsCompleted);
+                options.GetAwaiter().GetResult();
+            }
             var environment = system.OpenWorkspaceEnvironmentAsync();
             PumpUntil(() => windows.Windows.Count == 2 || environment.IsCompleted);
             Check(windows.Windows.Count == 2 && windows.Windows.Last().View.Content is Control editor

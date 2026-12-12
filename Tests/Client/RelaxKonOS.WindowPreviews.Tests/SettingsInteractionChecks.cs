@@ -716,6 +716,50 @@ internal static class SettingsInteractionChecks
         finally { window.Close(); settings.WallpaperIndex = original; }
     }
 
+    private static void CheckPerformanceOptions(LocalizationService labels, string culture)
+    {
+        var saved = new WindowEffects(true, true, true);
+        var writes = 0;
+        var closed = false;
+        var vm = new PerformanceOptionsDialogViewModel(() => saved, value => { saved = value; writes++; },
+            () => closed = true, key => labels.Get(key, key));
+        var view = new PerformanceOptionsDialogView { DataContext = vm };
+        var window = new Window { Content = view, Width = 320, Height = 340 };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var boxes = view.GetVisualDescendants().OfType<CheckBox>().ToArray();
+            var presets = view.GetVisualDescendants().OfType<RadioButton>().ToArray();
+            Check(vm.BestAppearance && !vm.ApplyCommand.CanExecute(null) && boxes.Length == 3
+                && boxes.All(box => box.IsEffectivelyEnabled), "Effects require an unnecessary custom step.");
+            boxes[0].IsChecked = false;
+            Check(vm.Custom && presets[2].IsChecked == true && vm.HasChanges, "Effect edit did not select Custom.");
+            presets[1].IsChecked = true;
+            Check(boxes.All(box => box.IsChecked == false), "Performance preset left effects enabled.");
+            presets[2].IsChecked = true;
+            Check(!vm.ShowWindowContents && vm.ShowShadows && vm.ShowThumbnails, "Preset switch lost custom effects.");
+            vm.ApplyCommand.Execute(null);
+            Check(writes == 1 && !closed && !vm.HasChanges && saved == new WindowEffects(true, false, true),
+                "Apply did not set the new baseline.");
+            presets[0].IsChecked = true;
+            vm.CancelCommand.Execute(null);
+            Check(closed && writes == 1 && !saved.ShowWindowContents, "Cancel changed previously applied settings.");
+            foreach (var button in view.GetVisualDescendants().OfType<Button>().Where(b => b.Command != null))
+            {
+                var point = button.TranslatePoint(default, window)!.Value;
+                Check(point.X >= 0 && point.X + button.Bounds.Width <= window.ClientSize.Width + 1
+                    && point.Y + button.Bounds.Height <= window.ClientSize.Height + 1, $"Clipped performance actions in {culture}.");
+            }
+            var reopened = new PerformanceOptionsDialogViewModel(() => saved, value => { saved = value; writes++; },
+                () => closed = true, key => labels.Get(key, key));
+            closed = false;
+            reopened.OkCommand.Execute(null);
+            Check(closed && writes == 1, "OK rewrote unchanged effects.");
+        }
+        finally { window.Close(); }
+    }
+
     private static void CheckColors(ShellSettings settings, LocalizationService labels, string culture)
     {
         var original = settings.Appearance;
@@ -860,6 +904,7 @@ internal static class SettingsInteractionChecks
             CheckAccessibility(settings, culture);
             CheckDaily(settings, culture);
             CheckWallpaper(settings, localization, culture);
+            CheckPerformanceOptions(localization, culture);
             CheckColors(settings, localization, culture);
             CheckDeveloper(settings, localization, culture);
             CheckEnvironment(settings, culture);
