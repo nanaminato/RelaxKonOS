@@ -351,6 +351,8 @@ Windows 原生窗口补验（2026-12-13）：Release `--native-help-center` 使�
 
 ### 服务器监控示例包
 
+Windows Release 无头 `--server-monitor-only` 采用模拟采样，验证单向网速缺失时合计断线、有效网卡读数保留，异常运行时长和非有限 GPU 温度不会影响其他指标。覆盖网络合计超出有符号 64 位整数范围时的峰值格式，以及默认缩放、日文 680 DIP 三栏布局下的长速率显示。已核对示例包 Release 程序集。
+
 Windows Release 无头 `--server-monitor-only` 验证模拟采样重复、乱序、读取中断后重放与恢复，检查三条历史序列长度和最新读数。较早的样本保留上次读数并说明原因，切换日文时提示随语言更新。清空历史和权限撤销重置采样时间基准。已核对 Release 包内程序集，未调整真实服务器时钟。
 
 Windows Release 无头 `--server-monitor-only` 在浅色、默认缩放、英文界面下使用完整模拟采样，验证 340、420、680、960 DIP 宽度的设备列表。长路径含中日文与连续拉丁字符，检查名称换行、读数不重叠、短行右对齐及 GPU 空状态替换。已复查 `preview-qa/monitor-devices-340.png` 和 `monitor-devices-680.png`，核对应用包程序集。未连接真实监控服务。

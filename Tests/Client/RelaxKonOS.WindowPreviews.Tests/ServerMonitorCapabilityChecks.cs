@@ -129,6 +129,42 @@ internal static class ServerMonitorCapabilityChecks
             Check(model.CpuHistory.Single() == 35
                 && model.LastUpdatedText == string.Format(model.Labels.Updated, sample.Timestamp.LocalDateTime),
                 "Clearing history accepts a new timeline after a clock adjustment.");
+            Read(new(AppCapabilityResult.Succeeded, sample with
+            {
+                Timestamp = sample.Timestamp.AddSeconds(2),
+                Networks = [new("eth0", 2048, 4096), new("eth1", -1, 1024)],
+                Disks = [new("data", 100, 50, 50, 50)],
+                UptimeSeconds = -1,
+                Gpus = [new("GPU", 32, null, null, double.NaN)],
+            }));
+            Check(model.NetworkRateText == "—" && model.NetworkHistory.Last() is null
+                && model.Networks[0].Value.Contains("4 KB/s") && model.Networks[1].Value.Contains("1 KB/s")
+                && model.CpuHistory.Last() == 35 && model.MemoryHistory.Last() == 10 && model.Disks.Count == 1
+                && model.StatusText.Length == 0 && model.UptimeText.EndsWith("—") && model.Gpus.Single().Value == "32%",
+                "Invalid fields leave a network gap without hiding valid readings or fabricating uptime.");
+            Read(new(AppCapabilityResult.Succeeded, sample with
+            {
+                Timestamp = sample.Timestamp.AddSeconds(3),
+                Networks = [new("eth0", long.MaxValue, 1)],
+                UptimeSeconds = long.MaxValue,
+            }));
+            Check(model.NetworkRateText == "8 EB/s" && model.NetworkMaximum > 0 && model.NetworkPeakText.Contains("8 EB/s")
+                && model.CpuHistory.Last() == 35 && model.StatusText.Length == 0 && model.UptimeText.EndsWith("—"),
+                "Large rate totals and out-of-range uptime do not turn a successful sample into a connection error.");
+            Read(new(AppCapabilityResult.Succeeded, sample with
+            {
+                Timestamp = sample.Timestamp.AddSeconds(4),
+                Networks = [new("eth0", 0, 1073636966)],
+            }));
+            window.Width = 680;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var rate = view.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == model.NetworkRateText);
+            Check(view.FindControl<Grid>("MetricsGrid")!.ColumnDefinitions.Count == 3 && rate.Text!.EndsWith(" MB/s")
+                && rate.TextLayout.Width <= rate.Bounds.Width + 1 && rate.TextLayout.Height <= rate.Bounds.Height + 1
+                && rate.TextLayout.TextLines.All(line => !line.HasCollapsed),
+                $"The full network rate fits at the three-column breakpoint: {rate.Text} ({rate.TextLayout.Width}/{rate.Bounds.Width}).");
+            window.Width = 960;
             Read(new(AppCapabilityResult.PermissionDenied, null));
             model.SelectLanguage("en-US");
             Check(!model.ClearHistoryCommand.CanExecute(null) && model.NetworkHistory.Count == 0 && model.Disks.Count == 0

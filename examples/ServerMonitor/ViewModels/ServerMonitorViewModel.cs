@@ -162,13 +162,13 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private Task RefreshAsync() => RefreshCoreAsync(_shutdown?.Token ?? CancellationToken.None);
 
-    public long NetworkMaximum => (long)Math.Max(1048576, NetworkHistory.Max() ?? 0);
+    public double NetworkMaximum => Math.Max(1048576, NetworkHistory.Max() ?? 0);
     public string NetworkMaximumText => string.Format(Labels.Maximum, FormatRate(NetworkMaximum));
 
     public string CpuPeakText => PeakPercent(CpuHistory);
     public string MemoryPeakText => PeakPercent(MemoryHistory);
     public string NetworkPeakText => NetworkHistory.Max() is { } peak
-        ? string.Format(Labels.Peak, FormatRate((long)peak)) : Labels.NoSamples;
+        ? string.Format(Labels.Peak, FormatRate(peak)) : Labels.NoSamples;
 
     private string PeakPercent(IEnumerable<double?> values) => values.Max() is { } peak
         ? string.Format(Labels.Peak, Percent(peak)) : Labels.NoSamples;
@@ -271,9 +271,9 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
                 SetStatus(text => text.OlderSample);
             return;
         }
-        long? totalNetwork = snapshot.Networks.Count > 0 &&
+        double? totalNetwork = snapshot.Networks.Count > 0 &&
             snapshot.Networks.All(n => n.SendRateBytesPerSecond >= 0 && n.ReceiveRateBytesPerSecond >= 0)
-            ? snapshot.Networks.Sum(n => checked(n.SendRateBytesPerSecond + n.ReceiveRateBytesPerSecond)) : null;
+            ? snapshot.Networks.Sum(n => (double)n.SendRateBytesPerSecond + n.ReceiveRateBytesPerSecond) : null;
         NetworkRateText = totalNetwork is { } rate ? FormatRate(rate) : "—";
         AppendHistory(CpuHistory, ValidPercent(snapshot.CpuPercent));
         AppendHistory(MemoryHistory, MemoryPercent(snapshot));
@@ -324,7 +324,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
             $"↓ {FormatRate(network.ReceiveRateBytesPerSecond)}    ↑ {FormatRate(network.SendRateBytesPerSecond)}")));
         Replace(Gpus, snapshot.Gpus.Select(gpu => new MetricRow(gpu.Name,
             $"{(ValidPercent(gpu.UsagePercent) is { } usage ? $"{usage:0}%" : "—")}" +
-            (gpu.TemperatureCelsius is { } temperature ? $" · {temperature:0}°C" : string.Empty))));
+            (gpu.TemperatureCelsius is { } temperature && double.IsFinite(temperature) ? $" · {temperature:0}°C" : string.Empty))));
         GpuHint = Gpus.Count == 0 ? Labels.NoGpu : string.Empty;
         LastUpdatedText = string.Format(Labels.Updated, snapshot.Timestamp.LocalDateTime);
     }
@@ -356,17 +356,19 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         foreach (var item in source) destination.Add(item);
     }
 
-    private static string FormatBytes(long value)
+    private static string FormatBytes(double value)
     {
-        string[] units = ["B", "KB", "MB", "GB", "TB"];
-        var size = (double)Math.Max(value, 0);
+        ReadOnlySpan<string> units = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
+        var size = Math.Max(value, 0);
         var unit = 0;
         while (size >= 1024 && unit < units.Length - 1) { size /= 1024; unit++; }
         return $"{size:0.#} {units[unit]}";
     }
 
-    private static string FormatRate(long value) => value < 0 ? "—" : $"{FormatBytes(value)}/s";
-    private static string FormatUptime(long seconds) => TimeSpan.FromSeconds(Math.Max(seconds, 0)).ToString(@"d\.hh\:mm\:ss");
+    private static string FormatRate(double value) => value < 0 ? "—" : $"{FormatBytes(value)}/s";
+    private static string FormatUptime(long seconds) =>
+        seconds < 0 || seconds > TimeSpan.MaxValue.Ticks / TimeSpan.TicksPerSecond
+            ? "—" : TimeSpan.FromTicks(seconds * TimeSpan.TicksPerSecond).ToString(@"d\.hh\:mm\:ss");
 }
 
 public sealed partial class RefreshOption(int milliseconds) : ObservableObject
