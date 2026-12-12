@@ -15,9 +15,14 @@ public sealed record MonitorSettings(int RefreshIntervalMilliseconds = 1000, int
 public sealed class MonitorSettingsStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-    private static readonly string SettingsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "RelaxKonOS", "external-app-settings", "server-monitor.json");
+    private readonly string SettingsPath;
+
+    public MonitorSettingsStore(string? path = null)
+    {
+        SettingsPath = path ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "RelaxKonOS", "external-app-settings", "server-monitor.json");
+    }
 
     public MonitorSettings Load()
     {
@@ -26,11 +31,11 @@ public sealed class MonitorSettingsStore
             return JsonSerializer.Deserialize<MonitorSettings>(File.ReadAllText(SettingsPath))?.Normalize()
                 ?? new MonitorSettings();
         }
-        catch (IOException) { return new MonitorSettings(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return new MonitorSettings(); }
         catch (JsonException) { return new MonitorSettings(); }
     }
 
-    public void Save(MonitorSettings settings)
+    public bool TrySave(MonitorSettings settings)
     {
         try
         {
@@ -38,10 +43,11 @@ public sealed class MonitorSettingsStore
             var temporary = SettingsPath + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(settings.Normalize(), JsonOptions));
             File.Move(temporary, SettingsPath, overwrite: true);
+            return true;
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            // A failure to save preferences must not stop monitoring.
+            return false;
         }
     }
 }

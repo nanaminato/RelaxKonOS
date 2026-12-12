@@ -26,6 +26,8 @@ public sealed class MonitorText(string language)
     public string Settings => Pick("设置", "Settings", "設定");
     public string Interval => Pick("刷新间隔", "Refresh interval", "更新間隔");
     public string History => Pick("每张图的样本数", "Samples per chart", "グラフごとのサンプル数");
+    public string Unsaved => Pick("设置仅在本次有效。", "Settings apply only to this session.", "設定は今回のみ有効です。");
+    public string RetrySave => Pick("重试保存", "Retry save", "保存を再試行");
     public string Clear => Pick("清空图表", "Clear charts", "グラフをクリア");
     public string Connecting => Pick("正在连接…", "Connecting…", "接続中…");
     public string Reopen => Pick("连接已更改，请重新打开服务器监控。", "Connection changed. Reopen Server Monitor.", "接続が変更されました。サーバー モニターを開き直してください。");

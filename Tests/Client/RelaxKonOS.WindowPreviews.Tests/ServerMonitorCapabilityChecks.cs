@@ -34,6 +34,22 @@ internal static class ServerMonitorCapabilityChecks
             2 => Task.CompletedTask,
             _ => delayedSettings.Task
         };
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var target = Path.Combine(directory.FullName, "preferences.json");
+            Directory.CreateDirectory(target);
+            var store = new MonitorSettingsStore(target);
+            var preferences = new ServerMonitorViewModel(monitor, connection, store.Load(), store, "en-US", OpenPermissions);
+            preferences.SelectedRefreshOption = preferences.RefreshOptions.Single(option => option.Milliseconds == 2000);
+            preferences.SelectedHistoryOption = preferences.HistoryOptions.Single(option => option.Samples == 120);
+            Check(preferences.SettingsUnsaved, "An unwritable destination exposes retry.");
+            Directory.Delete(target);
+            preferences.PersistSettingsCommand.Execute(null);
+            Check(!preferences.SettingsUnsaved && store.Load() == new MonitorSettings(2000, 120),
+                "Retry saves both current choices.");
+        }
+        finally { directory.Delete(true); }
         var model = new ServerMonitorViewModel(monitor, connection, new MonitorSettings(3000, 31), new MonitorSettingsStore(), "en-US", OpenPermissions);
         Check(model.SelectedRefreshOption?.Milliseconds == 1000 && model.SelectedHistoryOption?.Samples == 60,
             "Unsupported preferences resolve to selectable defaults.");

@@ -72,6 +72,10 @@
         <StackPanel Margin="4,20" Spacing="14" MaxWidth="720">
           <Grid x:Name="RefreshSetting" ColumnDefinitions="*,Auto" Margin="0,6" RowSpacing="6"><TextBlock Text="{Binding Labels.Interval}" FontWeight="SemiBold" VerticalAlignment="Center" /><ComboBox Grid.Column="1" AutomationProperties.Name="{Binding Labels.Interval}" ItemsSource="{Binding RefreshOptions}" DisplayMemberBinding="{Binding Label}" SelectedItem="{Binding SelectedRefreshOption}" MinWidth="140" /></Grid>
           <Grid x:Name="HistorySetting" ColumnDefinitions="*,Auto" Margin="0,6" RowSpacing="6"><TextBlock Text="{Binding Labels.History}" FontWeight="SemiBold" VerticalAlignment="Center" /><ComboBox Grid.Column="1" AutomationProperties.Name="{Binding Labels.History}" ItemsSource="{Binding HistoryOptions}" SelectedItem="{Binding SelectedHistoryOption}" MinWidth="140" /></Grid>
+          <StackPanel Spacing="6" IsVisible="{Binding SettingsUnsaved}">
+            <TextBlock Text="{Binding Labels.Unsaved}" TextWrapping="Wrap" />
+            <Button Content="{Binding Labels.RetrySave}" Command="{Binding PersistSettingsCommand}" HorizontalAlignment="Left" />
+          </StackPanel>
           <Button Content="{Binding Labels.Clear}" Command="{Binding ClearHistoryCommand}" HorizontalAlignment="Left" />
         </StackPanel></ScrollViewer>
       </TabItem>

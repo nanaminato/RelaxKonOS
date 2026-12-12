@@ -83,6 +83,9 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     [ObservableProperty] private RefreshOption? _selectedRefreshOption;
     [ObservableProperty] private HistoryOption? _selectedHistoryOption;
 
+    [ObservableProperty] private bool _settingsUnsaved;
+    private CancellationTokenSource? _refreshDelay;
+
     public async Task StartAsync(CancellationToken closed)
     {
         _shutdown = CancellationTokenSource.CreateLinkedTokenSource(closed);
@@ -92,7 +95,12 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
             while (!_shutdown.IsCancellationRequested)
             {
                 await RefreshCoreAsync(_shutdown.Token);
-                await Task.Delay(_settings.RefreshIntervalMilliseconds, _shutdown.Token);
+                using var delay = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+                _refreshDelay = delay;
+                delay.CancelAfter(_settings.RefreshIntervalMilliseconds);
+                try { await Task.Delay(Timeout.Infinite, delay.Token); }
+                catch (OperationCanceledException) when (delay.IsCancellationRequested) { }
+                finally { _refreshDelay = null; }
             }
         }
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { }
@@ -192,6 +200,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     partial void OnSelectedRefreshOptionChanged(RefreshOption? value)
     {
         if (value is null) return;
+        _refreshDelay?.CancelAfter(value.Milliseconds);
         SaveSettings(_settings with { RefreshIntervalMilliseconds = value.Milliseconds });
     }
 
@@ -313,8 +322,11 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     private void SaveSettings(MonitorSettings settings)
     {
         _settings = settings.Normalize();
-        _settingsStore.Save(_settings);
+        PersistSettings();
     }
+
+    [RelayCommand]
+    private void PersistSettings() => SettingsUnsaved = !_settingsStore.TrySave(_settings);
 
     private void AppendHistory(ObservableCollection<double?> history, double? value)
     {

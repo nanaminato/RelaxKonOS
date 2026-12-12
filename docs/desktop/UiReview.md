@@ -354,6 +354,8 @@ Windows 原生窗口补验（2026-12-13）：Release `--native-help-center` 使�
 
 2026-12-13 Windows Release 默认主题与缩放执行 `--server-monitor-only`。自动采样未完成时按 F5 会等待同一次读取，期间保留最近读数和焦点，成功后图表只追加一次。340 DIP 窄窗中英日文刷新反馈、授权拒绝、连接失效后结束等待和忽略迟到结果均通过。使用模拟采样，已校验 ServerMonitor.roapp 完整性和 Release 程序集。
 
+- 刷新间隔改变时重设计时，设置写入失败时保留窗口中的选择并显示“重试保存”。Windows x64 Release 通过 `--server-monitor-only`，临时路径模拟读写失败后重试并回读两项设置，已校验 roapp 内程序集。未实测各档刷新耗时。
+
 ### 视频播放器示例包
 
 2026-12-13 Windows x64 Release，Avalonia headless 默认主题与缩放，320×240 英文权限页、640×420 播放窗口和 320 宽度控件回归。授权拒绝和播放连接暂不可用时可重试原文件，沿用原连接的权限校验。测试模拟拒绝后授权，以本地 PCM 和回环 HTTP 运行 LibVLC，检查重试目标、请求期间禁用、连接过期、迟到授权释放、三语播放状态和键盘跳转。两轮均通过，HTTP 暂停读取期间均出现 LibVLC prefetch 错误日志，未验证真实远端视频。已核对 VideoPlayer.roapp 完整性、Release 程序集和 libvlc.dll。
