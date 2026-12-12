@@ -777,6 +777,37 @@ internal static class Windows11DesktopChecks
         var lastX = tasks[^1].TranslatePoint(default, strip)!.Value.X;
         Check(tasks[^1].IsFocused && lastX >= -1 && lastX + tasks[^1].Bounds.Width <= strip.Viewport.Width + 1,
             "Narrowing the taskbar keeps the focused application visible.");
+        Move(Key.Right, PhysicalKey.ArrowRight);
+        Check(view.FindControl<Button>("QuickSettingsButton")!.IsFocused, "Right reaches quick settings at 320 DIP.");
+        Move(Key.Left, PhysicalKey.ArrowLeft);
+        Check(tasks[^1].IsFocused, "Left returns from quick settings to the last application.");
+        Move(Key.Home, PhysicalKey.Home);
+        var shortcuts = view.FindControl<StackPanel>("TaskbarActions")!.Children.OfType<Button>()
+            .Where(b => b.IsEffectivelyVisible && b.IsEffectivelyEnabled).ToArray();
+        Check(shortcuts.Length > 0, "Compact taskbar keeps the launcher.");
+        foreach (var shortcut in shortcuts.Reverse())
+        {
+            Move(Key.Left, PhysicalKey.ArrowLeft);
+            Check(shortcut.IsFocused, "Left visits each visible taskbar action.");
+        }
+        foreach (var shortcut in shortcuts.Skip(1).Append(tasks[0]))
+        {
+            Move(Key.Right, PhysicalKey.ArrowRight);
+            Check(shortcut.IsFocused, "Right returns through visible actions to the first application.");
+        }
+        var searchAction = view.FindControl<Button>("SearchButton")!;
+        searchAction.IsVisible = false;
+        try
+        {
+            Move(Key.Left, PhysicalKey.ArrowLeft);
+            Move(Key.Left, PhysicalKey.ArrowLeft);
+            Check(view.FindControl<Button>("StartButton")!.IsFocused, "Left skips a hidden Search action.");
+            Move(Key.Right, PhysicalKey.ArrowRight);
+            Move(Key.Right, PhysicalKey.ArrowRight);
+            Check(tasks[0].IsFocused, "Right skips a hidden Search action.");
+        }
+        finally { searchAction.ClearValue(Visual.IsVisibleProperty); }
+        Move(Key.End, PhysicalKey.End);
         strip.Offset = default;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(strip.Offset.X == 0, "Manual scrolling can move away from keyboard focus.");

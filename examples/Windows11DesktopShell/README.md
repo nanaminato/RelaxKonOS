@@ -6,6 +6,8 @@ Hold Ctrl and use the arrow keys, Home or End to move focus without changing the
 
 Click a desktop icon, then Shift-click another icon to select the range between them. Hold Shift and use the arrow keys, Home or End to adjust the same range. Reverse direction to shrink it.
 
+Use Left and Right to move between Start, the taskbar applications and the system tray. Within the application list, Home and End move to the first and last application.
+
 On the taskbar, focus an application with multiple windows and press Up to open its window list. The active window receives focus in the list. Press Enter to activate the selected window.
 
 In Start, press Ctrl+F to select the current search text. Alt+Left clears the search first, then returns from All apps to pinned apps. Esc closes Start.

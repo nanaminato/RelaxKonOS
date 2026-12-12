@@ -123,7 +123,7 @@
 
         <Border Grid.Row="1" Height="{DynamicResource TaskbarHeight}" Background="{DynamicResource TaskbarBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
                 BorderThickness="0,1,0,0" BoxShadow="{DynamicResource WindowShadow}">
-            <Grid ColumnDefinitions="*,Auto">
+            <Grid x:Name="TaskbarRow" ColumnDefinitions="*,Auto">
                 <Grid x:Name="TaskbarCenter" ColumnDefinitions="Auto,*" HorizontalAlignment="Center" ColumnSpacing="4">
                 <StackPanel x:Name="TaskbarActions" Orientation="Horizontal" Spacing="4">
                     <Button x:Name="StartButton" Classes="taskbar" Click="OpenPanel_OnClick" ToolTip.Tip="{Binding Start}" AutomationProperties.Name="{Binding Start}">

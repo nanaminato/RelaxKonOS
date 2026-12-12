@@ -882,6 +882,8 @@ macOS 风格启动台在 Windows 上通过 Release `--readiness-only` 的 Avalon
 
 内置 Windows、macOS、Ubuntu 启动器在 Windows 上通过 Release `--readiness-only` 的 Avalonia headless 回归。默认缩放、560×400、深浅主题和中英日界面下，分别聚焦“已固定”和“全部应用”，移除最后一个固定应用。切换按钮隐藏后，启动器保持打开，搜索框获得焦点，结果恢复全部可见应用的顺序。
 
+Windows、Windows 11 示例任务栏和 macOS Dock 支持左右键从运行应用组移到相邻入口并返回，Home、End 保留组内定位。Windows Release 无头 `--desktop-shell-switch-only` 覆盖两轮内置桌面切换，`--windows11-only` 在 320 DIP 宽度验证快捷设置往返和启动入口，并额外临时隐藏搜索按钮验证双向跳过。`--readiness-only` 和 Windows 原生 `--native-shell-scale` 布局回归通过，已核对示例包程序集。
+
 Ubuntu 和 macOS 顶栏支持左右键在可用按钮间移动，Home、End 定位首尾。Ubuntu Dock 的上下键贯通固定入口、运行应用和显示应用，运行组内保留 Home、End。Windows Release 无头 `--readiness-only` 覆盖 320、800 宽度下中英日三语和深浅主题的顶栏导航，`--desktop-shell-switch-only` 验证 Dock 前后移动，`--windows11-only` 通过。Windows 原生 `--native-shell-scale` 回归任务栏和启动器布局，已校验更新共享组件后的 Windows 11 示例包。
 
 macOS 风格顶栏的“更多”和“窗口”支持向下进入首项、向上进入末项，Esc 返回按钮。窗口收窄时，Enter 打开“更多”可继续操作刚折叠的命令。Release `--readiness-only` 覆盖帮助、设置焦点和两个菜单的键盘入口，`--desktop-shell-switch-only` 通过。Windows 单屏、系统缩放 100% 的 `--native-shell-scale` 在应用缩放 200% 时触发“更多”按钮，验证默认聚焦文件且四项完整显示在菜单内。

@@ -92,6 +92,32 @@ internal static class DesktopShellSwitchChecks
                     }
                     Console.WriteLine("PASS: Ubuntu Dock arrows traverse pinned shortcuts, running tasks and Show applications.");
                 }
+                else
+                {
+                    var row = tasks[0].FindAncestorOfType<ScrollViewer>()!.FindAncestorOfType<Grid>()!;
+                    var controls = row.GetVisualDescendants().OfType<Button>()
+                        .Where(b => b.Focusable && b.IsEffectivelyVisible && b.IsEffectivelyEnabled).ToArray();
+                    var firstIndex = Array.IndexOf(controls, tasks[0]);
+                    var lastIndex = Array.IndexOf(controls, tasks[^1]);
+                    if (firstIndex < 2 || lastIndex >= controls.Length - 1)
+                        throw new Exception("Missing taskbar shortcuts or trailing actions.");
+                    Move(Key.Right, PhysicalKey.ArrowRight);
+                    if (!controls[lastIndex + 1].IsFocused) throw new Exception("Right did not leave the running group.");
+                    Move(Key.Left, PhysicalKey.ArrowLeft);
+                    if (!tasks[^1].IsFocused) throw new Exception("Left did not reenter the running group.");
+                    Move(Key.Home, PhysicalKey.Home);
+                    foreach (var control in controls.Take(firstIndex).Reverse())
+                    {
+                        Move(Key.Left, PhysicalKey.ArrowLeft);
+                        if (!control.IsFocused) throw new Exception("Left skipped a taskbar shortcut.");
+                    }
+                    foreach (var control in controls.Skip(1).Take(firstIndex))
+                    {
+                        Move(Key.Right, PhysicalKey.ArrowRight);
+                        if (!control.IsFocused) throw new Exception("Right skipped a taskbar shortcut.");
+                    }
+                    Console.WriteLine($"PASS: {next.GetType().Name} crosses both running group boundaries.");
+                }
                 Move(Key.Home, PhysicalKey.Home);
                 if (!tasks[0].IsFocused || vm.OpenTaskbarGroup is not null ||
                     windows.Windows.SingleOrDefault(window => window.IsActive) != active)
