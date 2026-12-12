@@ -55,6 +55,16 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     public bool IsOverviewVisible => _overview.IsOverviewVisible;
 
     public int SelectedIndex => _overview.SelectedIndex;
+    internal Func<int>? OverviewColumns { get; set; }
+
+    private void MoveRow(int direction)
+    {
+        if (SelectedIndex < 0 || Cards.Count == 0) return;
+        var columns = Math.Max(1, OverviewColumns?.Invoke() ?? 1);
+        var rows = (Cards.Count + columns - 1) / columns;
+        var row = (SelectedIndex / columns + direction + rows) % rows;
+        _overview.SelectIndex(Math.Min(row * columns + SelectedIndex % columns, Cards.Count - 1));
+    }
 
     public bool HasWindows => _cards.Count > 0;
 
@@ -153,13 +163,21 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
                 case Key.Escape:
                     HideOverview();
                     return true;
-                case Key.Left:
+                case Key.Home:
+                    _overview.SelectIndex(0);
+                    return true;
+                case Key.End:
+                    _overview.SelectIndex(Cards.Count - 1);
+                    return true;
                 case Key.Up:
+                case Key.Down:
+                    MoveRow(key == Key.Up ? -1 : 1);
+                    return true;
+                case Key.Left:
                 case Key.Tab when modifiers.HasFlag(KeyModifiers.Shift):
                     MoveSelection(-1);
                     return true;
                 case Key.Right:
-                case Key.Down:
                 case Key.Tab:
                     MoveSelection(1);
                     return true;

@@ -267,6 +267,33 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         systemUi.HandleKey(Key.Tab, KeyModifiers.None);
         Dispatcher.UIThread.RunJobs();
         Check(systemUi.SelectedIndex == 0 && scroll.Offset.Y < 10, "Tab wraps to the first visible card.");
+        window.Width = scaled ? 2200 : 1100;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var grid = switcher.FindControl<ItemsControl>("PART_Cards")!;
+        var first = grid.ContainerFromIndex(0)!;
+        var columns = Enumerable.Range(0, 9).TakeWhile(i =>
+            Math.Abs(grid.ContainerFromIndex(i)!.Bounds.Y - first.Bounds.Y) < 1).Count();
+        Check(columns is > 1 and < 9, $"Multi-row test requires wrapping in {recipe}, got {columns} columns.");
+        systemUi.HandleKey(Key.Down, KeyModifiers.None);
+        Check(systemUi.SelectedIndex == columns, "Down keeps the visual column.");
+        systemUi.HandleKey(Key.Up, KeyModifiers.None);
+        Check(systemUi.SelectedIndex == 0, "Up returns to the previous row.");
+        for (var i = 1; i < columns; i++) systemUi.HandleKey(Key.Right, KeyModifiers.None);
+        systemUi.HandleKey(Key.Up, KeyModifiers.None);
+        Check(systemUi.SelectedIndex == 8, "Up wraps to the closest available card on the last row.");
+        systemUi.HandleKey(Key.Down, KeyModifiers.None);
+        Check(systemUi.SelectedIndex == 8 % columns, "Down wraps back to the first row in the same column.");
+        window.Width = scaled ? 720 : 360;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        systemUi.HandleKey(Key.Home, KeyModifiers.None);
+        systemUi.HandleKey(Key.Down, KeyModifiers.None);
+        Check(systemUi.SelectedIndex == 1, "After narrowing to one column, Down advances one window.");
+        systemUi.HandleKey(Key.End, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Check(systemUi.SelectedIndex == 8, "End highlights the last window.");
+        systemUi.HandleKey(Key.Home, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Check(systemUi.SelectedIndex == 0 && scroll.Offset.Y < 10, "Home reveals the first window.");
         Console.WriteLine("PASS: overview keyboard selection scrolls in both directions.");
     }
     finally { window.Close(); }

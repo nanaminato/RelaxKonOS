@@ -69,6 +69,9 @@ public interface IWindowOverviewController
     /// <summary>Moves the highlight. <paramref name="direction"/> is -1 for previous, +1 for next.</summary>
     bool MoveSelection(int direction);
 
+    /// <summary>Highlights a card without activating its window.</summary>
+    bool SelectIndex(int index);
+
     /// <summary>Brings the highlighted window to the front, restores it, focuses it and closes the overview.</summary>
     bool ActivateSelection();
 
@@ -165,7 +168,14 @@ public sealed class WindowOverviewController : IWindowOverviewController, IDispo
     {
         if (!_isVisible || _items.Count == 0 || direction == 0) return false;
         var step = direction > 0 ? 1 : -1;
-        _selectedIndex = (_selectedIndex + step + _items.Count) % _items.Count;
+        return SelectIndex((_selectedIndex + step + _items.Count) % _items.Count);
+    }
+
+    public bool SelectIndex(int index)
+    {
+        if (!_isVisible || index < 0 || index >= _items.Count) return false;
+        if (index == _selectedIndex) return true;
+        _selectedIndex = index;
         Raise();
         return true;
     }
