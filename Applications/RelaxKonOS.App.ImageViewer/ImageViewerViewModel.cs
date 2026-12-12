@@ -52,6 +52,13 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         ? string.Empty
         : Path.GetExtension(CurrentPath).TrimStart('.').ToUpperInvariant();
     public string SessionText => _isSshSession ? Text("image_viewer.session.ssh") : Text("image_viewer.session.server");
+    private string? _retryPath;
+    public string RetryText => Text("image_viewer.retry");
+    public bool CanRetry => CanReadFiles && !IsLoading && _retryPath is not null;
+
+    [RelayCommand(CanExecute = nameof(CanRetry))]
+    private Task RetryAsync() => CanRetry ? OpenPathAsync(_retryPath!) : Task.CompletedTask;
+
     public string PermissionsText => Text("image_viewer.permissions");
     public bool NeedsPermission => OpenPermissionsAsync is not null &&
         _statusKey is "image_viewer.status.permission_denied" or "image_viewer.status.settings_failed";
@@ -69,11 +76,11 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException) { return; }
         catch (Exception)
         {
-            if (CanReadFiles && version == _statusVersion) SetStatus("image_viewer.status.settings_failed");
+            if (CanReadFiles && version == _statusVersion) SetStatus("image_viewer.status.settings_failed", _retryPath);
             return;
         }
         // Opening Settings does not confirm a grant. Only the next read can do that.
-        if (CanReadFiles && version == _statusVersion) SetStatus("image_viewer.status.permission_denied");
+        if (CanReadFiles && version == _statusVersion) SetStatus("image_viewer.status.permission_denied", _retryPath);
     }
 
     public string OpenText => Text("image_viewer.open");
@@ -173,7 +180,17 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
 
     internal bool CanReadFiles => !_disposed && !_expired;
     private bool CanOpenImage => CanReadFiles && !IsLoading && RequestImageAsync is not null;
-    partial void OnIsLoadingChanged(bool value) => OpenImageCommand.NotifyCanExecuteChanged();
+    partial void OnIsLoadingChanged(bool value)
+    {
+        OpenImageCommand.NotifyCanExecuteChanged();
+        NotifyRetry();
+    }
+
+    private void NotifyRetry()
+    {
+        OnPropertyChanged(nameof(CanRetry));
+        RetryCommand.NotifyCanExecuteChanged();
+    }
 
     [RelayCommand(CanExecute = nameof(CanOpenImage))]
     private async Task OpenImageAsync()
@@ -245,7 +262,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         }
         catch (UnauthorizedAccessException)
         {
-            if (!ct.IsCancellationRequested) SetStatus("image_viewer.status.permission_denied");
+            if (!ct.IsCancellationRequested) SetStatus("image_viewer.status.permission_denied", path);
         }
         catch (ImageTooLargeException)
         {
@@ -253,7 +270,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         }
         catch (Exception)
         {
-            if (!ct.IsCancellationRequested) SetStatus("image_viewer.status.open_failed");
+            if (!ct.IsCancellationRequested) SetStatus("image_viewer.status.open_failed", path);
         }
         finally
         {
@@ -299,6 +316,8 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _retryPath = null;
+        NotifyRetry();
         RequestImageAsync = null;
         OpenPermissionsAsync = null;
         _language.LanguageChanged -= OnLanguageChanged;
@@ -311,8 +330,10 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
 
     private string Format(string key, params object?[] arguments) => string.Format(CultureInfo.CurrentCulture, Text(key), arguments);
 
-    private void SetStatus(string key)
+    private void SetStatus(string key, string? retryPath = null)
     {
+        _retryPath = retryPath;
+        NotifyRetry();
         _statusVersion++;
         _statusKey = key;
         OnPropertyChanged(nameof(NeedsPermission));
@@ -329,7 +350,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         foreach (var property in new[] { nameof(ViewerTitle), nameof(DocumentName), nameof(DimensionsText), nameof(SessionText),
-                     nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(FitText), nameof(ResetZoomText),
+                     nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(FitText), nameof(ResetZoomText),
                      nameof(ShortcutsText), nameof(StatusText) })
             OnPropertyChanged(property);
     }

@@ -13,6 +13,7 @@
         "image_viewer.session.ssh": "SSH デスクトップ",
         "image_viewer.shortcuts": "F 表示に合わせる · Ctrl+0 原寸 · Ctrl+± 拡大縮小",
         "image_viewer.open": "画像を開く",
+        "image_viewer.retry": "再試行",
         "image_viewer.permissions": "アプリのアクセス許可",
         "image_viewer.status.settings_failed": "アクセス許可の設定を開けません。",
         "image_viewer.image_filter": "画像",

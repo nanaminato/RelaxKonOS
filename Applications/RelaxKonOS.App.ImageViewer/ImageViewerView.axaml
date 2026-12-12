@@ -38,6 +38,7 @@
                 <Button Classes="header-action" Content="⋯" ToolTip.Tip="{Binding MoreText}" AutomationProperties.Name="{Binding MoreText}">
                     <Button.Flyout><MenuFlyout>
                         <MenuItem Header="{Binding OpenText}" Command="{Binding OpenImageCommand}" />
+                        <MenuItem Header="{Binding RetryText}" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
                         <MenuItem Header="{Binding PermissionsText}" Command="{Binding ShowPermissionsCommand}" IsVisible="{Binding NeedsPermission}" />
                         <Separator />
                         <MenuItem Header="{Binding FitText}" Command="{Binding FitToViewCommand}" />
@@ -51,17 +52,21 @@
             <ScrollViewer x:Name="ImageViewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="36">
                 <Grid>
                     <StackPanel IsVisible="{Binding !HasImage}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
-                        <Grid Width="60" Height="60" HorizontalAlignment="Center">
+                        <Grid Width="60" Height="60" HorizontalAlignment="Center" IsVisible="{Binding !NeedsPermission}">
                             <Border Classes="loading-pulse" Background="{DynamicResource AccentMutedBrush}" CornerRadius="30" IsVisible="{Binding IsLoading}" />
                             <Border Width="46" Height="46" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="23" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <TextBlock Text="▧" FontSize="25" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                         </Grid>
                         <TextBlock x:Name="EmptyHint" Text="{Binding StatusText}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="340" />
-                        <Button HorizontalAlignment="Center" Content="{Binding PermissionsText}"
-                                Command="{Binding ShowPermissionsCommand}" IsVisible="{Binding NeedsPermission}" />
-                        <Button Classes="primary" HorizontalAlignment="Center" Content="{Binding OpenText}"
-                                Command="{Binding OpenImageCommand}" IsVisible="{Binding !IsLoading}" />
+                        <WrapPanel HorizontalAlignment="Center" ItemSpacing="8" LineSpacing="8" MaxWidth="{Binding #EmptyHint.MaxWidth}">
+                            <Button x:Name="ImagePermissions" Content="{Binding PermissionsText}"
+                                    Command="{Binding ShowPermissionsCommand}" IsVisible="{Binding NeedsPermission}" />
+                            <Button x:Name="RetryImage" Content="{Binding RetryText}"
+                                    Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
+                            <Button Classes="primary" Content="{Binding OpenText}"
+                                    Command="{Binding OpenImageCommand}" IsVisible="{Binding !IsLoading}" />
+                        </WrapPanel>
                     </StackPanel>
                     <Border ClipToBounds="True" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasImage}">
                         <Image x:Name="PreviewImage" Source="{Binding ImageSource}" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" Stretch="Fill" />
@@ -71,7 +76,9 @@
         </Grid>
 
         <Border Grid.Row="2" Classes="app-statusbar" IsVisible="{Binding HasImage}">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <Button x:Name="RetryReplacement" Grid.Column="2" Content="{Binding RetryText}" Padding="8,2"
+                        Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
                 <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="CompactZoomLabel" Grid.Column="1" Text="{Binding ZoomText}" IsVisible="False" />
                 <TextBlock x:Name="ShortcutHint" Grid.Column="1" Text="{Binding ShortcutsText}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" />

@@ -211,10 +211,13 @@ internal static class ImageViewerWorkspaceChecks
             picker.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(ReferenceEquals(displayed, picker.ImageSource) && picker.ZoomPercent == 100
                 && picker.StatusText.StartsWith("Cannot open"), "Picker failure lost the current image.");
+            fixture.ReadPermission = AppPermissionStatus.Denied;
+            picker.OpenPathAsync("/test/blocked.svg").GetAwaiter().GetResult();
+            Check(picker.CanRetry, "Direct file denial did not expose retry before logout.");
             session.State = AuthSessionState.Unauthenticated;
             session.NotifyStateChanged();
             Dispatcher.UIThread.RunJobs();
-            Check(!picker.HasImage && !blank.Title.Contains("chosen.svg") && !picker.OpenImageCommand.CanExecute(null)
+            Check(!picker.CanRetry && !picker.RetryCommand.CanExecute(null) && !picker.HasImage && !blank.Title.Contains("chosen.svg") && !picker.OpenImageCommand.CanExecute(null)
                 && picker.StatusText == "Connection changed. Reopen Image Viewer.", "Sign-out retained the pilot preview or title.");
             manager.Close(blank);
             fixture.IsSshSession = true;
@@ -223,7 +226,30 @@ internal static class ImageViewerWorkspaceChecks
             settings.Language = "zh-CN";
             Dispatcher.UIThread.RunJobs();
             pilot.OpenFileAsync(context, "/test/denied.svg").GetAwaiter().GetResult();
-            var denied = (ImageViewerViewModel)((ImageViewerView)manager.Windows.Single().View.Content!).DataContext!;
+            var deniedView = (ImageViewerView)manager.Windows.Single().View.Content!;
+            var denied = (ImageViewerViewModel)deniedView.DataContext!;
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            deniedView.Width = 360;
+            deniedView.Height = 320;
+            var deniedViewport = deniedView.FindControl<ScrollViewer>("ImageViewport")!;
+            var retry = deniedView.FindControl<Button>("RetryImage")!;
+            foreach (var culture in new[] { "en-US", "ja-JP", "zh-CN" })
+            {
+                settings.Language = culture;
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                foreach (var button in deniedViewport.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible))
+                {
+                    var point = button.TranslatePoint(default, deniedViewport)!.Value;
+                    Check(point.X >= 0 && point.Y >= 0 && point.X + button.Bounds.Width <= deniedViewport.Bounds.Width + 1 &&
+                        point.Y + button.Bounds.Height <= deniedViewport.Bounds.Height + 1, $"{culture} clips {button.Content} in the denied view.");
+                }
+            }
+            Check(retry.IsEffectivelyVisible && retry.IsEffectivelyEnabled && Equals(retry.Content, "重试"),
+                "A denied file needs a localized retry action.");
+            denied.RetryCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(!denied.HasImage && denied.CanRetry && denied.NeedsPermission, "Retry must recheck access.");
             Check(!denied.ZoomInCommand.CanExecute(null) && !denied.ZoomOutCommand.CanExecute(null)
                 && !denied.ResetZoomCommand.CanExecute(null) && !denied.FitToViewCommand.CanExecute(null),
                 "Image controls were enabled without an image.");
@@ -244,13 +270,29 @@ internal static class ImageViewerWorkspaceChecks
             fixture.SettingsResult = pendingSettings.Task;
             var openingSettings = denied.ShowPermissionsCommand.ExecuteAsync(null);
             fixture.ReadPermission = AppPermissionStatus.Granted;
-            fixture.PickResult = new(AppCapabilityResult.Succeeded, "/test/retry.svg");
-            denied.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-            Check(denied.HasImage && !denied.NeedsPermission && fixture.ReadPath == "/test/retry.svg", "Retry after grant failed.");
+            fixture.PickResult = new(AppCapabilityResult.Succeeded, "/test/unrelated.svg");
+            host.UpdateLayout();
+            var retryPoint = retry.TranslatePoint(new Point(retry.Bounds.Width / 2, retry.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(retryPoint, MouseButton.Left);
+            host.MouseUp(retryPoint, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Check(denied.HasImage && !denied.NeedsPermission && !denied.CanRetry && fixture.ReadPath == "/test/denied.svg",
+                "Retry after grant must use the original file without picking another.");
             var openedStatus = denied.StatusText;
             pendingSettings.SetException(new InvalidOperationException());
             openingSettings.GetAwaiter().GetResult();
             Check(!denied.NeedsPermission && denied.StatusText == openedStatus, "Late settings failure replaced the new image status.");
+            denied.ResetZoomCommand.Execute(null);
+            var original = denied.ImageSource;
+            fixture.ReadPermission = AppPermissionStatus.Denied;
+            denied.OpenPathAsync("/test/replacement.svg").GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            Check(deniedView.FindControl<Button>("RetryReplacement")!.IsEffectivelyVisible &&
+                ReferenceEquals(original, denied.ImageSource) && denied.ZoomPercent == 100,
+                "A denied replacement must preserve the original image, zoom and retry action.");
+            denied.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(!denied.CanRetry && denied.NeedsPermission, "Picker denial must not retry an unrelated path.");
             Console.WriteLine("PASS IMAGE VIEWER: settings retry, cancellation and stale failure.");
             Console.WriteLine("PASS IMAGE VIEWER: picker, cancellation, permission recovery, fit and manual zoom.");
             Console.WriteLine("PASS IMAGE VIEWER: official identity, shared SVG view and icon, shortcuts, live localization and SDK file permissions.");

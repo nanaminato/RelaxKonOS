@@ -13,6 +13,7 @@
                     "image_viewer.session.ssh":  "SSH desktop",
                     "image_viewer.shortcuts":  "F fit to view · Ctrl+0 actual size · Ctrl+± zoom",
                     "image_viewer.open": "Open image",
+                    "image_viewer.retry": "Retry",
                     "image_viewer.permissions": "App permissions",
                     "image_viewer.status.settings_failed": "Cannot open permission settings.",
                     "image_viewer.image_filter": "Images",
