@@ -798,9 +798,9 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-155 [DesktopDisplayDialogs](../../Client/RelaxKonOS.Client/Views/Shell/DesktopDisplayDialogs.axaml) | ScrollViewer；入口：CancelOrSkipButton_OnClick、SaveButton_OnClick | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
-| UI-156 [MacosShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/MacosShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 结构初查完成，待流程深审与运行验收 |
-| UI-157 [UbuntuShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/UbuntuShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 结构初查完成，待流程深审与运行验收 |
+| UI-156 [MacosShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/MacosShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。全屏、缩放和断线待验收。 |
+| UI-157 [UbuntuShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/UbuntuShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。全屏、缩放和断线待验收。 |
 | UI-158 [WindowOverviewView](../../Client/RelaxKonOS.Client/Views/Shell/WindowOverviewView.axaml) | ScrollViewer；入口：CardOpen_OnClick、CardClose_OnClick | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 三种桌面布局均已在 680 × 480、9 个窗口下验证 Tab 和 Shift+Tab 循环、选中卡片完整可见及标题显示。缩放与减少动画待验收 |
-| UI-159 [WindowsShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/WindowsShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 结构初查完成，待流程深审与运行验收 |
+| UI-159 [WindowsShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/WindowsShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。全屏、缩放和断线待验收。 |
 
 本表登记 159 个 XAML 视图，包含展示组件与子视图；动态场景另见补充表。后续实现与验收须逐行更新状态。

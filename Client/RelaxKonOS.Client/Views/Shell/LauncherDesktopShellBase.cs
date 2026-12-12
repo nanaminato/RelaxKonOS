@@ -471,6 +471,16 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         return showIcons;
     }
 
+    protected static void ConfigureLauncherApp(Button button, AppEntryViewModel app)
+    {
+        button.Classes.Add("launcher-app");
+        var label = app.HasAvailabilityBadge
+            ? $"{app.DisplayName} · {app.AvailabilityText.Resolve()}"
+            : app.DisplayName;
+        AutomationProperties.SetName(button, label);
+        ToolTip.SetTip(button, label);
+    }
+
     protected static Control AppLabelWithAvailability(TextBlock name, AppEntryViewModel app, double width = double.PositiveInfinity)
     {
         if (!app.HasAvailabilityBadge) return name;

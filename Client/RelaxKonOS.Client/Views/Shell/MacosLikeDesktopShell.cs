@@ -173,7 +173,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
 
     private static Button MacosAppTile(DesktopShellViewModel vm, AppEntryViewModel app)
     {
-        var content = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Width = 106, Height = 108 };
+        var content = new Grid { RowDefinitions = new RowDefinitions("72,*"), Width = 106, Height = 108 };
         var icon = MacosIcon(app, 58);
         icon.HorizontalAlignment = HorizontalAlignment.Center;
         icon.VerticalAlignment = VerticalAlignment.Center;
@@ -191,6 +191,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         };
         name.Classes.Add("desktop-label");
         var caption = AppLabelWithAvailability(name, app, 100);
+        caption.VerticalAlignment = VerticalAlignment.Top;
         Grid.SetRow(caption, 1);
         content.Children.Add(caption);
         var button = new Button
@@ -203,9 +204,9 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             Command = vm.LaunchCommand,
             CommandParameter = app.Id,
             ContextMenu = ApplicationPinMenu(vm, app.Id),
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
         };
+        ConfigureLauncherApp(button, app);
+        button.Classes.Add("wallpaper-app");
         // Let selecting an app run its existing launch command, rather than treating the app
         // tile itself as a blank Launchpad click.
         button.PointerPressed += (_, eventArgs) => eventArgs.Handled = true;
@@ -336,7 +337,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         if (app.IconImage is { } image)
             return new Image { Source = image, Width = size, Height = size };
         var text = new TextBlock { Text = app.IconGlyph ?? "◼", FontSize = size - 6 };
-        ThemeResources.Bind(text, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        text.Classes.Add("desktop-label");
         return text;
     }
 

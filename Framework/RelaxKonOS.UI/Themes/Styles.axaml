@@ -17,6 +17,20 @@
   <Style Selector="Button:pressed"><Setter Property="Background" Value="{DynamicResource SurfacePressedBrush}" /></Style>
   <Style Selector="Button:disabled"><Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}" /><Setter Property="Opacity" Value="0.65" /></Style>
   <Style Selector="Button:focus-visible"><Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" /><Setter Property="BorderThickness" Value="{DynamicResource FocusRingThickness}" /></Style>
+  <Style Selector="Button.launcher-app">
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.launcher-app:focus-visible">
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+  </Style>
+  <Style Selector="Button.wallpaper-app:pointerover">
+    <Setter Property="Background" Value="{DynamicResource DesktopIconHoverBrush}" />
+  </Style>
+  <Style Selector="Button.wallpaper-app:pressed">
+    <Setter Property="Background" Value="{DynamicResource DesktopIconSelectedBrush}" />
+  </Style>
   <!-- Reserve the same border in every state: hover/focus/selection never moves desktop artwork. -->
   <Style Selector="Button.desktop-shortcut">
     <Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="5" />

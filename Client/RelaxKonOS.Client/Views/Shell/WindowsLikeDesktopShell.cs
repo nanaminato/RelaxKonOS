@@ -129,7 +129,9 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
     private static Button WindowsStartAppButton(DesktopShellViewModel vm, AppEntryViewModel app)
     {
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("48,*"), Height = 52 };
-        row.Children.Add(AppIcon(app, 32));
+        var icon = AppIcon(app, 32);
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        row.Children.Add(icon);
         var name = new TextBlock
         {
             Text = app.DisplayName,
@@ -142,18 +144,18 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         Grid.SetColumn(caption, 1);
         row.Children.Add(caption);
 
-        return new Button
+        var button = new Button
         {
             Content = row,
             Command = vm.LaunchCommand,
             CommandParameter = app.Id,
             Height = 52,
             Padding = new Thickness(8, 0),
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
+        ConfigureLauncherApp(button, app);
+        return button;
     }
 
     private Control WindowsTaskbar(DesktopShellViewModel vm, IShellActions? actions)

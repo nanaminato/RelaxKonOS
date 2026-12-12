@@ -1,6 +1,6 @@
 # RelaxKonOS 现代界面设计
 
-状态：设计提案，待实施与视觉验收。
+状态：分批实施中，各页面验证范围见[桌面 UI 审查](UiReview.md)。
 
 RelaxKonOS 的 OS 外壳和内置应用采用统一的现代界面语言，以 Microsoft Fluent 为视觉参考。外壳负责工作区、窗口、启动和系统状态，应用负责当前任务的导航、命令和内容。RelaxKonOS 使用自己的品牌、布局和应用标识。手机和平板的对应方案见 [Android 现代界面设计](../../Client/RelaxKonOS.Client.Android/docs/design/ModernUI.Design.md)。
 

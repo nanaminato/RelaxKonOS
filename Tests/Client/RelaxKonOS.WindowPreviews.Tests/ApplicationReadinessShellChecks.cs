@@ -135,6 +135,15 @@ internal static class ApplicationReadinessShellChecks
             var expected = vm.AllApplications.Single(app => app.Id.Value == "relaxkonos.proxy-server").AvailabilityText.Resolve();
             Check(shell.View.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == expected),
                 kind + " displays the separate localized dependency label in " + language);
+            var tiles = shell.View.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.Classes.Contains("launcher-app")).ToArray();
+            Check(tiles.Length > 1 && tiles.All(tile => ToolTip.GetTip(tile) is string label && label.Length > 0),
+                kind + " exposes the full application label on every tile.");
+            if (kind != "windows")
+            {
+                var names = tiles.Select(tile => ((Grid)tile.Content!).Children[1].Bounds.Top).ToArray();
+                Check(names.Max() - names.Min() < 1, kind + " keeps names aligned with and without status labels.");
+            }
             using var bitmap = new RenderTargetBitmap(new PixelSize(1000, 720)); bitmap.Render(host);
             bitmap.Save(Path.Combine(directory, kind + "-" + language + (dark ? "-dark.png" : "-light.png")), new PngBitmapEncoderOptions());
             if (language == "zh-CN" && !dark)

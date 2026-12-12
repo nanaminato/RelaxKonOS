@@ -192,7 +192,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
 
     private static Button UbuntuAppTile(DesktopShellViewModel vm, AppEntryViewModel app)
     {
-        var content = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Width = 118, Height = 108 };
+        var content = new Grid { RowDefinitions = new RowDefinitions("72,*"), Width = 118, Height = 108 };
         var icon = UbuntuAppIcon(app, 56);
         icon.HorizontalAlignment = HorizontalAlignment.Center;
         icon.VerticalAlignment = VerticalAlignment.Center;
@@ -210,9 +210,10 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         };
         ThemeResources.Bind(name, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         var caption = AppLabelWithAvailability(name, app, 110);
+        caption.VerticalAlignment = VerticalAlignment.Top;
         Grid.SetRow(caption, 1);
         content.Children.Add(caption);
-        return new Button
+        var button = new Button
         {
             Content = content,
             Width = 128,
@@ -222,9 +223,9 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             Command = vm.LaunchCommand,
             CommandParameter = app.Id,
             ContextMenu = ApplicationPinMenu(vm, app.Id),
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
         };
+        ConfigureLauncherApp(button, app);
+        return button;
     }
 
     private static Button UbuntuRunningApp(DesktopShellViewModel vm, TaskbarGroupViewModel group)
