@@ -179,6 +179,23 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         var client = DispatchProxy.Create<IServerApplicationDeployments, DeploymentHostStub>();
         var wizard = new DeploymentWizardViewModel(client, DeploymentWizardIntent.Create, [],
             DeploymentLabel);
+        var host = (DeploymentHostStub)(object)client;
+        var pending = new TaskCompletionSource<ApplicationImageTagsDto>();
+        host.TagLookup = pending.Task;
+        wizard.ImageReference = "old";
+        var first = wizard.LoadImageTagsCommand.ExecuteAsync(null);
+        wizard.ImageReference = "new";
+        Check(!wizard.IsImageTagLookupRunning && !wizard.HasImageTagLookupText,
+            "Editing the image releases the lookup immediately.");
+        host.TagLookup = Task.FromResult(new ApplicationImageTagsDto("new", [new("2", "new:2")], true));
+        wizard.LoadImageTagsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        pending.SetResult(new("old", [new("1", "old:1")], true));
+        Dispatcher.UIThread.RunJobs();
+        Check(first.IsCompletedSuccessfully && wizard.ImageTags.Single().ImageReference == "new:2",
+            "An old registry response cannot replace the new image tags.");
+        wizard.SelectedImageTag = wizard.ImageTags.Single();
+        Check(wizard.ImageReference == "new:2" && wizard.HasImageTags,
+            "Selecting a tag updates the image while keeping the choices available.");
         var manager = new RelaxKonOS.WindowManager.WindowManager();
         manager.Attach(new Canvas { Width = 1000, Height = 800 });
         var owner = manager.Create(new WindowCreateOptions(new("test.wizard"), "Owner", new TextBlock(),
@@ -618,6 +635,7 @@ public class DeploymentHostStub : DispatchProxy
     public Dictionary<Guid, ApplicationDeploymentSnapshotDto> Snapshots { get; } = [];
     public DeploymentOperationDto? ActiveOperation { get; set; }
     public Task<ApplicationDeploymentSnapshotDto?>? NextSnapshot { get; set; }
+    public Task<ApplicationImageTagsDto>? TagLookup { get; set; }
     public bool FailSnapshots { get; set; }
     public CatalogApplicationTopologyDto? Topology { get; set; }
     public CatalogApplicationInstallDto? InstallReceipt { get; set; }
@@ -700,6 +718,7 @@ public class DeploymentHostStub : DispatchProxy
         "PreviewCatalogTopologyAsync" => PreviewTopology((string)args![0]!, (string)args[1]!, (int)args[2]!),
         "InstallCatalogAsync" => Install((InstallCatalogApplicationRequest)args![0]!),
         "ListApplicationsAsync" => Task.FromResult<IReadOnlyList<ApplicationDto>>([.. Applications]),
+        "ListImageTagsAsync" => TagLookup!,
         "GetSnapshotAsync" => Snapshot((Guid)args![0]!),
         "GetOperationAsync" => Task.FromResult(ActiveOperation),
         "GetLogsAsync" => Task.FromResult(new DeploymentLogDto((Guid)args![0]!, null, null,

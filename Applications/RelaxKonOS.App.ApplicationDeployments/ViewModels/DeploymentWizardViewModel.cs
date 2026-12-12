@@ -320,6 +320,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         OnPropertyChanged(nameof(RequiresArchive));
         OnPropertyChanged(nameof(RequiresImageReference));
         OnPropertyChanged(nameof(SupportsSelfContained));
+        if (!RequiresImageReference) ResetImageTags();
         if (!RequiresArchive)
         {
             ArchiveReferenceId = string.Empty;
@@ -331,14 +332,18 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
 
     partial void OnImageReferenceChanged(string value)
     {
-        if (!_applyingImageTag)
-        {
-            ImageTags.Clear();
-            SelectedImageTag = null;
-            ImageTagLookupText = string.Empty;
-            OnPropertyChanged(nameof(HasImageTags));
-        }
+        if (!_applyingImageTag) ResetImageTags();
         ValidateCurrentStep();
+    }
+
+    private void ResetImageTags()
+    {
+        LoadImageTagsCommand.Cancel();
+        IsImageTagLookupRunning = false;
+        ImageTags.Clear();
+        SelectedImageTag = null;
+        ImageTagLookupText = string.Empty;
+        OnPropertyChanged(nameof(HasImageTags));
     }
 
     partial void OnSelectedImageTagChanged(ApplicationImageTagDto? value)
@@ -351,15 +356,16 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
 
     partial void OnImageTagLookupTextChanged(string value) => OnPropertyChanged(nameof(HasImageTagLookupText));
 
-    [RelayCommand]
-    private async Task LoadImageTagsAsync()
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task LoadImageTagsAsync(CancellationToken token)
     {
         if (IsImageTagLookupRunning || !RequiresImageReference || string.IsNullOrWhiteSpace(ImageReference)) return;
         IsImageTagLookupRunning = true;
         ImageTagLookupText = Localize(DeploymentText.Prefix + ".image_tags_loading");
         try
         {
-            var result = await _client.ListImageTagsAsync(ImageReference.Trim());
+            var result = await _client.ListImageTagsAsync(ImageReference.Trim(), token);
+            if (token.IsCancellationRequested) return;
             ImageTags.Clear();
             foreach (var tag in result.Tags) ImageTags.Add(tag);
             OnPropertyChanged(nameof(HasImageTags));
@@ -369,13 +375,15 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
                     : Localize(DeploymentText.Prefix + ".image_tags_empty")
                 : Localize(DeploymentText.Prefix + ".image_tags_unavailable");
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception) when (IsExpected(exception))
         {
+            if (token.IsCancellationRequested) return;
             ImageTags.Clear();
             OnPropertyChanged(nameof(HasImageTags));
             ImageTagLookupText = Localize(DeploymentText.Prefix + ".image_tags_unavailable");
         }
-        finally { IsImageTagLookupRunning = false; }
+        finally { if (!token.IsCancellationRequested) IsImageTagLookupRunning = false; }
     }
 
     partial void OnArchiveFileNameChanged(string value) => OnPropertyChanged(nameof(HasArchive));
