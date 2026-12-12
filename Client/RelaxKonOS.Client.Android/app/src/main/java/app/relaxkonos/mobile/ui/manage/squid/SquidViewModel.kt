@@ -24,12 +24,15 @@ internal fun SquidStatus.serviceActions(): List<SquidAction> = buildList {
 internal data class SquidDraft(val address: String = "127.0.0.1", val port: String = "3128", val remote: Boolean = false,
     val networks: String = "127.0.0.1/32\n::1/128", val allowed: String = "", val denied: String = "",
     val parent: String = "", val parentPort: String = "7890", val adopt: Boolean = false, val accessMode: SquidAccessMode = SquidAccessMode.IpWhitelist) {
+    val listenPort get() = port.toIntOrNull()?.takeIf { it in 1024..65535 }
+    val upstreamPort get() = parentPort.toIntOrNull()?.takeIf { it in 1..65535 }
+    val validPorts get() = listenPort != null && (parent.isBlank() || upstreamPort != null)
+
     fun configuration(): SquidConfiguration {
         fun lines(value: String) = value.split('\n', '\r', ',').map(String::trim).filter(String::isNotEmpty)
-        val p = port.toIntOrNull(); require(p != null && p in 1024..65535) { "squid.invalid_port" }
+        val p = requireNotNull(listenPort) { "squid.invalid_port" }
         val upstream = if (parent.isBlank()) null else {
-            val upstreamPort = parentPort.toIntOrNull(); require(upstreamPort != null && upstreamPort in 1..65535) { "squid.invalid_port" }
-            SquidUpstream(parent.trim(), upstreamPort)
+            SquidUpstream(parent.trim(), requireNotNull(upstreamPort) { "squid.invalid_port" })
         }
         return SquidConfiguration(address.trim(), p, remote, lines(networks), lines(allowed), lines(denied), upstream, accessMode)
     }
@@ -68,17 +71,21 @@ internal class SquidViewModel(private val session: AuthSession, private val repo
         val result = repository.validate(owner, state.draft.configuration()); verify(owner)
         state = if (result is ApiResult.Success) state.copy(validation = result.value) else state.copy(problem = problem(result))
     }
-    fun apply() = work { owner ->
-        require(owner.controller && owner.privilegedOperations && state.pending == null)
-        require(state.snapshot?.status?.let { it.supported && it.installed && !it.recoveryRequired } == true)
-        require(state.snapshot?.status?.managed == true || state.draft.adopt)
-        require(state.draft.accessMode == SquidAccessMode.IpWhitelist || (state.accountsKnown && state.accounts.any { it.enabled }))
-        val request = SquidRequest(state.draft.configuration(), state.draft.adopt)
-        val preview = repository.preview(owner, requireNotNull(request.configuration)); verify(owner)
-        if (preview !is ApiResult.Success) { state = state.copy(problem = problem(preview)); return@work }
-        state = state.copy(preview = preview.value.configuration ?: preview.value.errors.joinToString("\n"))
-        if (!preview.value.valid) { state = state.copy(problem = "squid.invalid"); return@work }
-        watch(owner, repository.begin(owner, request))
+    fun apply(expected: SquidState, onValidated: () -> Unit) {
+        if (state !== expected || !expected.draft.validPorts) return
+        work { owner ->
+            require(owner.controller && owner.privilegedOperations && state.pending == null)
+            require(state.snapshot?.status?.let { it.supported && it.installed && !it.recoveryRequired } == true)
+            require(state.snapshot?.status?.managed == true || state.draft.adopt)
+            require(state.draft.accessMode == SquidAccessMode.IpWhitelist || (state.accountsKnown && state.accounts.any { it.enabled }))
+            val request = SquidRequest(state.draft.configuration(), state.draft.adopt)
+            val preview = repository.preview(owner, requireNotNull(request.configuration)); verify(owner)
+            if (preview !is ApiResult.Success) { state = state.copy(problem = problem(preview)); return@work }
+            state = state.copy(preview = preview.value.configuration ?: preview.value.errors.joinToString("\n"))
+            if (!preview.value.valid) { state = state.copy(problem = "squid.invalid"); return@work }
+            onValidated()
+            watch(owner, repository.begin(owner, request))
+        }
     }
     fun lifecycle(expected: SessionState.Active, snapshot: SquidSnapshot, action: SquidAction) {
         if (state.owner !== expected || state.snapshot !== snapshot) return

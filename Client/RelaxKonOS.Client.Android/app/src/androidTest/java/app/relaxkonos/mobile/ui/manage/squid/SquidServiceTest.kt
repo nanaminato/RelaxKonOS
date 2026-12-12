@@ -34,6 +34,47 @@ class SquidServiceTest {
         }
     }
 
+    @Test fun invalidPortsBlockSubmissionButNotDraftReplacement() {
+        val draft = mutableStateOf(SquidDraft(port = "1023"))
+        var loaded = 0
+        var applied = 0
+        rule.setContent {
+            Box(Modifier.width(320.dp)) {
+                SquidDraftActions(SquidState(snapshot = facts.value, draft = draft.value),
+                    true, true, true, { loaded++ }, {}, {}, { applied++ })
+            }
+        }
+        val submit = label(R.string.squid_apply)
+        val load = label(R.string.squid_load)
+        rule.onNodeWithText(submit).assertIsNotEnabled()
+        rule.onNodeWithText(label(R.string.squid_preview)).assertIsNotEnabled()
+        rule.onNodeWithText(label(R.string.squid_validate)).assertIsNotEnabled()
+        rule.onNodeWithText(load).performClick()
+        rule.onNodeWithText(label(R.string.squid_replace_draft)).assertExists()
+        rule.onNodeWithText(label(R.string.common_cancel)).performClick()
+        rule.runOnIdle { assertEquals(0, loaded) }
+        rule.onNodeWithText(load).performClick()
+        rule.onNodeWithText(label(R.string.squid_replace)).performClick()
+        rule.runOnIdle {
+            assertEquals(1, loaded)
+            draft.value = SquidDraft(port = "1024", parentPort = "0")
+        }
+        rule.onNodeWithText(submit).assertIsEnabled()
+        rule.runOnIdle { draft.value = draft.value.copy(parent = "proxy") }
+        rule.onNodeWithText(submit).assertIsNotEnabled()
+        rule.runOnIdle { draft.value = draft.value.copy(parentPort = "65535") }
+        rule.onNodeWithText(submit).performClick()
+        rule.onNodeWithText(label(R.string.squid_apply_message)).assertExists()
+        rule.onNode(hasText(submit) and hasAnyAncestor(isDialog())).performClick()
+        rule.runOnIdle {
+            assertEquals(1, applied)
+            draft.value = SquidDraft()
+        }
+        rule.onNodeWithText(load).performClick()
+        rule.runOnIdle { assertEquals(2, loaded) }
+        rule.onNode(isDialog()).assertDoesNotExist()
+    }
+
     @Test fun actionsFollowServiceAndRecoveryState() {
         show()
         rule.onNodeWithText(label(R.string.squid_start)).assertDoesNotExist()

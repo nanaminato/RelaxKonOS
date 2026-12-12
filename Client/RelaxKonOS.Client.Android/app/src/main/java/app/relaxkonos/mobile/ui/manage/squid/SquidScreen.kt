@@ -39,7 +39,6 @@ import app.relaxkonos.mobile.ui.theme.Spacing
     var username by remember(owner) { mutableStateOf("") }
     var password by remember(owner) { mutableStateOf("") }
     var selected by remember(owner) { mutableStateOf<SquidAccount?>(null) }
-    var confirmation by remember(owner) { mutableStateOf(false) }
     var leave by remember(owner) { mutableStateOf<(() -> Unit)?>(null) }
     val dirty = visible && (state.draft != state.initial || password.isNotEmpty())
     val navigate: (() -> Unit) -> Unit = { action -> if (dirty || state.busy || pending != null) leave = action else action() }
@@ -135,21 +134,20 @@ import app.relaxkonos.mobile.ui.theme.Spacing
             "configuration" -> {
                 fun update(value: SquidDraft) = model.edit(value)
                 SquidField(R.string.squid_bind_address, draft.address, manage) { update(draft.copy(address = it)) }
-                SquidField(R.string.squid_port, draft.port, manage) { update(draft.copy(port = it)) }
+                SquidField(R.string.squid_port, draft.port, manage, error = R.string.squid_listen_range.takeIf { draft.listenPort == null }) { update(draft.copy(port = it)) }
                 SquidToggle(R.string.squid_remote_clients, draft.remote, manage) { update(draft.copy(remote = it)) }
                 Text(stringResource(R.string.squid_list_hint))
                 SquidField(R.string.squid_networks, draft.networks, manage, multiline = true) { update(draft.copy(networks = it)) }
                 SquidField(R.string.squid_allowed_domains, draft.allowed, manage, multiline = true) { update(draft.copy(allowed = it)) }
                 SquidField(R.string.squid_denied_domains, draft.denied, manage, multiline = true) { update(draft.copy(denied = it)) }
                 SquidField(R.string.squid_upstream_host, draft.parent, manage) { update(draft.copy(parent = it)) }
-                SquidField(R.string.squid_upstream_port, draft.parentPort, manage) { update(draft.copy(parentPort = it)) }
+                if (draft.parent.isNotBlank()) SquidField(R.string.squid_upstream_port, draft.parentPort, manage,
+                    error = R.string.squid_upstream_range.takeIf { draft.upstreamPort == null }) { update(draft.copy(parentPort = it)) }
                 SquidToggle(R.string.squid_adopt, draft.adopt, normal) { update(draft.copy(adopt = it)) }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    OutlinedButton(enabled = manage && snapshot != null, onClick = { if (dirty) leave = model::loadSaved else model.loadSaved() }) { Text(stringResource(R.string.squid_load)) }
-                    OutlinedButton(enabled = manage, onClick = { section = "configuration"; model.preview() }) { Text(stringResource(R.string.squid_preview)) }
-                    OutlinedButton(enabled = available, onClick = { section = "configuration"; model.validate() }) { Text(stringResource(R.string.squid_validate)) }
-                    Button(enabled = normal && (snapshot?.status?.managed == true || draft.adopt) && (draft.accessMode == SquidAccessMode.IpWhitelist || (state.accountsKnown && state.accounts.any { it.enabled })), onClick = { confirmation = true }) { Text(stringResource(R.string.squid_apply)) }
-                }
+                SquidDraftActions(
+                    state, manage, available, normal, model::loadSaved, model::preview, model::validate,
+                    onApply = { model.apply(state) { editor = null; section = "records" } },
+                )
                 state.validation?.takeIf { visible }?.let { Text(it.diagnostics) }
                 androidx.compose.foundation.text.selection.SelectionContainer { Text(state.preview.takeIf { visible } ?: "") }
             }
@@ -196,16 +194,49 @@ import app.relaxkonos.mobile.ui.theme.Spacing
         text = { Text(stringResource(R.string.squid_delete_message, account.username)) },
         confirmButton = { TextButton(enabled = normal, onClick = { deleteAccount = null; model.account(SquidAccountMutation(SquidAccountAction.Delete, account.username)) }) { Text(stringResource(R.string.squid_account_delete)) } },
         dismissButton = { TextButton(onClick = { deleteAccount = null }) { Text(stringResource(R.string.squid_cancel)) } }) }
-    if (confirmation) AlertDialog(onDismissRequest = { confirmation = false },
-        title = { Text(stringResource(R.string.squid_apply_title)) }, text = { Text(stringResource(R.string.squid_apply_message)) },
-        confirmButton = { TextButton(enabled = normal, onClick = { confirmation = false; editor = null; section = "records"; model.apply() }) { Text(stringResource(R.string.squid_confirm)) } },
-        dismissButton = { TextButton(onClick = { confirmation = false }) { Text(stringResource(R.string.squid_cancel)) } })
     if (leave != null) AlertDialog(onDismissRequest = { leave = null }, text = { Text(stringResource(R.string.squid_close_message)) },
         confirmButton = { TextButton(onClick = { val action = leave; leave = null; action?.invoke() }) { Text(stringResource(R.string.squid_confirm)) } },
         dismissButton = { TextButton(onClick = { leave = null }) { Text(stringResource(R.string.squid_cancel)) } })
 }
-@Composable private fun SquidField(label: Int, value: String, enabled: Boolean, multiline: Boolean = false, change: (String) -> Unit) {
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SquidDraftActions(
+    state: SquidState, manage: Boolean, available: Boolean, normal: Boolean,
+    onLoad: () -> Unit, onPreview: () -> Unit, onValidate: () -> Unit, onApply: () -> Unit,
+) {
+    val draft = state.draft
+    val canApply = normal && draft.validPorts && (state.snapshot?.status?.managed == true || draft.adopt) &&
+        (draft.accessMode == SquidAccessMode.IpWhitelist || (state.accountsKnown && state.accounts.any { it.enabled }))
+    val canLoad = manage && state.snapshot != null
+    var confirm by remember(state, canLoad, canApply) { mutableStateOf<Int?>(null) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        OutlinedButton(enabled = canLoad, onClick = {
+            if (draft != state.initial) confirm = R.string.squid_load else onLoad()
+        }) { Text(stringResource(R.string.squid_load)) }
+        OutlinedButton(enabled = manage && draft.validPorts, onClick = onPreview) { Text(stringResource(R.string.squid_preview)) }
+        OutlinedButton(enabled = available && draft.validPorts, onClick = onValidate) { Text(stringResource(R.string.squid_validate)) }
+        Button(enabled = canApply, onClick = { confirm = R.string.squid_apply }) { Text(stringResource(R.string.squid_apply)) }
+    }
+    confirm?.let { action ->
+        val load = action == R.string.squid_load
+        ConfirmDangerousDialog(
+            title = stringResource(if (load) R.string.squid_load else R.string.squid_apply_title),
+            message = stringResource(if (load) R.string.squid_replace_draft else R.string.squid_apply_message),
+            confirmLabel = stringResource(if (load) R.string.squid_replace else R.string.squid_apply),
+            onDismiss = { confirm = null },
+            onConfirm = {
+                if (confirm == action) {
+                    confirm = null
+                    if (load) onLoad() else onApply()
+                }
+            },
+        )
+    }
+}
+
+@Composable private fun SquidField(label: Int, value: String, enabled: Boolean, multiline: Boolean = false, error: Int? = null, change: (String) -> Unit) {
     OutlinedTextField(value, change, label = { Text(stringResource(label)) }, enabled = enabled, singleLine = !multiline,
+        isError = error != null, supportingText = if (error != null) { { Text(stringResource(error)) } } else null,
         minLines = if (multiline) 3 else 1, modifier = Modifier.fillMaxWidth())
 }
 @Composable private fun SquidToggle(label: Int, value: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {

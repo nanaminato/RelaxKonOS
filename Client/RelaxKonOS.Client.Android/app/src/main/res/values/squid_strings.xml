@@ -37,7 +37,11 @@
     <string name="squid_invalid">Configuration validation failed.</string>
     <string name="squid_validation_ok">Squid accepted the configuration syntax.</string>
     <string name="squid_unavailable">Cannot confirm server state. Refresh to retry.</string>
-    <string name="squid_load">Load saved configuration (replaces edits)</string>
+    <string name="squid_load">Load saved configuration</string>
+    <string name="squid_replace_draft">Replace the current draft with the saved configuration? Unsaved edits will be lost.</string>
+    <string name="squid_replace">Replace draft</string>
+    <string name="squid_listen_range">Enter a port from 1024 to 65535.</string>
+    <string name="squid_upstream_range">Enter a port from 1 to 65535.</string>
     <string name="squid_operation">Operation ID</string>
     <string name="squid_refresh">Refresh status</string>
     <string name="squid_cancel">Cancel</string>

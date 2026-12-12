@@ -37,7 +37,11 @@
     <string name="squid_invalid">設定の検証に失敗しました。</string>
     <string name="squid_validation_ok">Squid の構文検証に成功しました。</string>
     <string name="squid_unavailable">サーバーの状態を確認できません。更新して再試行してください。</string>
-    <string name="squid_load">保存済み設定を読み込み（編集を置換）</string>
+    <string name="squid_load">保存済み設定を読み込む</string>
+    <string name="squid_replace_draft">保存済みの設定で下書きを置き換えますか？未保存の変更は失われます。</string>
+    <string name="squid_replace">下書きを置き換える</string>
+    <string name="squid_listen_range">1024～65535 のポート番号を入力してください。</string>
+    <string name="squid_upstream_range">1～65535 のポート番号を入力してください。</string>
     <string name="squid_operation">操作 ID</string>
     <string name="squid_refresh">状態を更新</string>
     <string name="squid_cancel">キャンセル</string>

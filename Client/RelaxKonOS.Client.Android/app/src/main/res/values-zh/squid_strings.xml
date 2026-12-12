@@ -37,7 +37,11 @@
     <string name="squid_invalid">配置校验失败。</string>
     <string name="squid_validation_ok">Squid 原生语法校验通过。</string>
     <string name="squid_unavailable">无法确认服务器状态，请刷新重试。</string>
-    <string name="squid_load">载入已保存配置（替换当前编辑）</string>
+    <string name="squid_load">载入已保存配置</string>
+    <string name="squid_replace_draft">用已保存配置替换当前草稿？未提交的修改将丢失。</string>
+    <string name="squid_replace">替换草稿</string>
+    <string name="squid_listen_range">请输入 1024 至 65535 之间的端口。</string>
+    <string name="squid_upstream_range">请输入 1 至 65535 之间的端口。</string>
     <string name="squid_operation">操作 ID</string>
     <string name="squid_refresh">刷新状态</string>
     <string name="squid_cancel">取消</string>
