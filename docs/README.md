@@ -11,6 +11,7 @@ RelaxKonOS 在客户端本地渲染界面，通过共享协议与服务端同步
 | 查看桌面首装应用与体积目标 | [桌面内置应用与首装分发设计](platform/RelaxKonOS.DesktopApplicationDistribution.Design.md) |
 | 规划受限网络中的应用安装与模块更新 | [桌面应用与服务端模块离线分发设计](platform/RelaxKonOS.OfflineSoftwareBundle.Design.md) |
 | 修改桌面外壳、设置、主题或本地化 | [桌面端文档](desktop/README.md) |
+| 查看 OS 外壳与内置应用的现代界面方案 | [现代界面设计](desktop/RelaxKonOS.ModernUI.Design.md) |
 | 修改 Android 客户端 | [Android 工程文档](../Client/RelaxKonOS.Client.Android/docs/README.md) |
 | 开发桌面应用包 | [开发者模式](development/RelaxKonOS.DeveloperMode.md) · [内置应用规范](development/RelaxKonOS.BuiltInApplication.Conventions.md) · [示例](../examples/) |
 | 查看功能验收或待办 | [专项验收](testing/) · [待办](../TODO.md) · [应用提案](application-ideas/README.md) |

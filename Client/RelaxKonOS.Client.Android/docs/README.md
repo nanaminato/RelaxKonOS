@@ -7,6 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [产品、架构与交互](design/Product.Design.md) | 原生架构、导航、自适应布局、多语言、主题与无障碍 |
+| [现代界面设计](design/ModernUI.Design.md) | 应用桌面与内置应用的 Fluent 视觉方向、手机与平板适配及验收 |
 | [Shell、认证与安全](design/Shell.Design.md) | 路由、返回栈、会话、提权与凭据安全 |
 | [应用桌面与最近服务器登录](design/ApplicationDesktop.md) | 登录摘要、应用图标网格与四项主导航 |
 | [登录与本地凭据](design/LoginCredentials.Design.md) | 身份识别、凭据保存与失效、密码生命周期 |
