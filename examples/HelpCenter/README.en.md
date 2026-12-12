@@ -2,7 +2,7 @@
 
 This development package registers the `help` URI scheme and opens offline multilingual Markdown guides in one reusable window.
 
-Press Ctrl+F to search guide titles in the selected language. Press Enter to open the first match, or press ↓ to browse results and Enter to read the selected guide. Escape clears the search in the search box or results. In a narrow window, press Escape again to return to the guide. Press Ctrl+F while reading to resume your search.
+Press Ctrl+F to search guide titles in the selected language. Press Enter to open the first match, or press ↓ to browse results and Enter to read the selected guide. Escape clears the search in the search box or results. In a narrow window, press Escape again to return to the guide. Press Ctrl+F while reading to resume your search. Press F6 to switch between contents and the guide. Use Page Up and Page Down to scroll, or Home and End to jump to the beginning and end.
 
 Use the clear button beside the search box to restore the contents. The window remembers a separate reading position for each guide in each language until you close it.
 

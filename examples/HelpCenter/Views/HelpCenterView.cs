@@ -100,7 +100,7 @@ public sealed class HelpCenterView : UserControl
         var right = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(_status, Dock.Bottom);
         right.Children.Add(_status);
-        var reader = new ScrollViewer { Content = _document, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var reader = new ScrollViewer { Focusable = true, Content = _document, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         right.Children.Add(reader);
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("280,*"), RowDefinitions = new RowDefinitions("*") };
@@ -119,6 +119,11 @@ public sealed class HelpCenterView : UserControl
             toggle.Content = show ? viewModel.Labels.Read : viewModel.Labels.Contents;
             left.IsVisible = !compact || show;
             right.IsVisible = !compact || !show;
+        }
+        void FocusReader()
+        {
+            ShowContents(false);
+            reader.Focus(NavigationMethod.Directional);
         }
         void Translate()
         {
@@ -142,8 +147,12 @@ public sealed class HelpCenterView : UserControl
         search.TextChanged += (_, _) => Filter();
         toggle.Click += (_, _) =>
         {
-            ShowContents(!browsing);
-            if (browsing) search.Focus();
+            if (browsing) FocusReader();
+            else
+            {
+                ShowContents(true);
+                search.Focus();
+            }
         };
         AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -154,6 +163,29 @@ public sealed class HelpCenterView : UserControl
                 search.SelectAll();
             }
             else if (e.KeyModifiers != KeyModifiers.None || languagePicker.IsDropDownOpen) return;
+            else if (e.Key == Key.F6)
+            {
+                if (reader.IsKeyboardFocusWithin || (compact && !browsing))
+                {
+                    ShowContents(true);
+                    search.Focus(NavigationMethod.Directional);
+                }
+                else FocusReader();
+            }
+            else if ((reader.IsFocused || (toggle.IsFocused && !browsing))
+                     && e.Key is Key.PageUp or Key.PageDown or Key.Home or Key.End)
+            {
+                var page = Math.Max(1, reader.Viewport.Height - 24);
+                var bottom = Math.Max(0, reader.Extent.Height - reader.Viewport.Height);
+                var offset = e.Key switch
+                {
+                    Key.Home => 0,
+                    Key.End => bottom,
+                    Key.PageUp => reader.Offset.Y - page,
+                    _ => reader.Offset.Y + page,
+                };
+                reader.Offset = new Vector(reader.Offset.X, Math.Clamp(offset, 0, bottom));
+            }
             else if (search.IsFocused && e.Key == Key.Down && !string.IsNullOrWhiteSpace(search.Text)
                      && _tree.ContainerFromIndex(0) is TreeViewItem first)
             {
@@ -173,10 +205,16 @@ public sealed class HelpCenterView : UserControl
             }
             else if (_tree.IsKeyboardFocusWithin && e.Key == Key.Enter
                      && _tree.SelectedItem is HelpTreeNode { Document: { } selected })
+            {
                 viewModel.Open(selected);
+                FocusReader();
+            }
             else if (search.IsFocused && e.Key == Key.Enter && !string.IsNullOrWhiteSpace(search.Text)
                      && viewModel.Search(search.Text).FirstOrDefault()?.Document is { } match)
+            {
                 viewModel.Open(match);
+                FocusReader();
+            }
             else return;
             e.Handled = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
@@ -221,6 +259,7 @@ public sealed class HelpCenterView : UserControl
                     ShowContents(false);
                     toggle.Focus();
                 }
+                AutomationProperties.SetName(reader, viewModel.CurrentDocument?.Title ?? viewModel.Labels.Read);
                 var current = FindDocument(_tree.ItemsSource!.Cast<HelpTreeNode>(), viewModel.CurrentDocument);
                 if (current is null && !string.IsNullOrEmpty(search.Text))
                 {
@@ -240,6 +279,7 @@ public sealed class HelpCenterView : UserControl
             if (change.PropertyName == nameof(HelpCenterViewModel.Status))
                 UpdateStatus();
         };
+        AutomationProperties.SetName(reader, viewModel.CurrentDocument?.Title ?? viewModel.Labels.Read);
         _document.SetDocument(viewModel.CurrentDocument);
     }
 

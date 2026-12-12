@@ -336,6 +336,10 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | `Framework/RelaxKonOS.WindowManager/RemoteWindow.cs` / `WindowManager.cs` / `Themes/RemoteWindowTheme.axaml`（仓库根路径） | 标题栏；缩放；关闭；模态遮罩；嵌套弹窗 | owner 局部阻塞、业务关闭守卫、焦点返回、屏幕边界；`Close` 是用户请求（走 `CanCloseAsync`），拆除用 `ForceClose`，见 D-009 |
 | `Framework/RelaxKonOS.UI/Themes/Controls/ControlThemeOverrides.axaml`（仓库根路径） | 共用控件/菜单/弹出层 | 三种风格、语义色、焦点、命中区域，随业务页验收 |
 
+### 帮助中心示例包
+
+2026-12-13 在 Windows Release 使用 Avalonia headless 默认主题与缩放执行 `--help-center-only`。400×320 英文搜索结果按 Enter 后聚焦正文，Page Up、Page Down、Home、End 可翻页和跳转，F6 往返保留筛选与阅读位置。920×320 中文双栏下验证目录选择、键盘打开、正文辅助名称和 F6 切换。日文检查缺失指南反馈。已验证 `HelpCenter.roapp` 压缩包完整性和 Release 程序集一致性。未覆盖宿主原生读屏及多主题截图。
+
 ## 各模块深审重点
 
 | 模块 | 功能与优化重点 |

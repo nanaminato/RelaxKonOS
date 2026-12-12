@@ -47,6 +47,26 @@ internal static class HelpCenterChecks
             Dispatcher.UIThread.RunJobs();
             Check(search.Text == " UNINSTALL ", "reading does not clear a hidden filter");
             Check(scroll.Offset.Y == 0, "new guide starts at the top");
+            void Press(Key key, PhysicalKey physical)
+            {
+                host.KeyPress(key, RawInputModifiers.None, physical, null);
+                host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Check(scroll.IsFocused, "opening a match focuses the guide");
+            Press(Key.PageDown, PhysicalKey.PageDown);
+            Check(scroll.Offset.Y > 0, "Page Down advances the guide");
+            Press(Key.PageUp, PhysicalKey.PageUp);
+            Check(scroll.Offset.Y == 0, "Page Up returns to the previous page");
+            Press(Key.End, PhysicalKey.End);
+            var bottom = scroll.Offset;
+            Check(bottom.Y > 0 && bottom.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1, "End reaches the final line");
+            Press(Key.F6, PhysicalKey.F6);
+            Check(search.IsFocused && search.Text == " UNINSTALL ", "F6 restores compact search without clearing the filter");
+            Press(Key.F6, PhysicalKey.F6);
+            Check(scroll.IsFocused && scroll.Offset == bottom, "F6 resumes compact reading at the same position");
+            Press(Key.Home, PhysicalKey.Home);
+            Check(scroll.Offset.Y == 0, "Home returns to the beginning");
             scroll.Offset = new Vector(0, 80);
             Dispatcher.UIThread.RunJobs();
             var secondPosition = scroll.Offset;
@@ -116,6 +136,12 @@ internal static class HelpCenterChecks
             host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Dispatcher.UIThread.RunJobs();
             Check(model.CurrentDocument?.Route == "docker/uninstall", "Enter opens tree selection");
+            Check(scroll.IsFocused && Avalonia.Automation.AutomationProperties.GetName(scroll) == model.CurrentDocument?.Title,
+                "wide reader exposes the translated guide title after Enter");
+            Press(Key.F6, PhysicalKey.F6);
+            Check(search.IsFocused && reader.IsEffectivelyVisible, "F6 reaches search without hiding the wide reader");
+            Press(Key.F6, PhysicalKey.F6);
+            Check(scroll.IsFocused && tree.IsEffectivelyVisible, "F6 returns to the wide reader");
             search.Text = "卸载";
             Dispatcher.UIThread.RunJobs();
             model.Navigate(new Uri("help://guide/docker/install"));
