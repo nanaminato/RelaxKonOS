@@ -4,30 +4,47 @@
              xmlns:certificateApp="clr-namespace:RelaxKonOS.App.Certificates"
              x:Class="RelaxKonOS.App.Certificates.Views.CertificateOverviewView"
              x:DataType="certificateApp:CertificateManagerViewModel" Classes="builtin-app">
-    <StackPanel Spacing="18">
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="18">
-            <Border Padding="20" Classes="app-panel">
-                <StackPanel Spacing="6">
-                    <TextBlock Text="{loc:Loc certificates.overview.total}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" />
-                    <TextBlock Text="{Binding Certificates.Count}" FontSize="28" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <TextBlock Text="{loc:Loc certificates.overview.total_hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="16" Margin="0,0,6,8">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Text="{loc:Loc certificates.overview}" FontSize="20" FontWeight="SemiBold"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="1" Content="{loc:Loc certificates.refresh}" Command="{Binding RefreshCommand}" />
+            </Grid>
+            <WrapPanel ItemSpacing="8" LineSpacing="6">
+                <Button Classes="primary" Content="{loc:Loc certificates.request.title}" Click="RequestCertificate_Click"
+                        IsEnabled="{Binding CanCreateCertificate}" />
+                <Button Content="{loc:Loc certificates.self_signed.title}" Click="CreateSelfSignedCertificate_Click"
+                        IsEnabled="{Binding CanCreateCertificate}" />
+            </WrapPanel>
+            <Border Classes="app-panel" Padding="14">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="{loc:Loc certificates.overview.total}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <Button x:Name="ShowListButton" Content="{loc:Loc certificates.overview.all}" Click="ShowList_Click" />
                 </StackPanel>
             </Border>
-            <Border Grid.Column="1" Padding="20" Classes="app-panel">
-                <StackPanel Spacing="8">
-                    <TextBlock Text="{loc:Loc certificates.overview.actions}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" />
-                    <Button Classes="primary" Content="{loc:Loc certificates.request.title}" Click="RequestCertificate_Click" HorizontalAlignment="Left" />
-                    <Button Content="{loc:Loc certificates.self_signed.title}" Click="CreateSelfSignedCertificate_Click" HorizontalAlignment="Left" />
-                    <Button Content="{loc:Loc certificates.refresh}" Command="{Binding RefreshCommand}" HorizontalAlignment="Left" />
-                </StackPanel>
-            </Border>
-        </Grid>
-        <Border Padding="20" Classes="app-panel">
-            <StackPanel Spacing="8">
-                <TextBlock Text="{loc:Loc certificates.overview}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-                <TextBlock Text="{loc:Loc certificates.overview.safety_hint}" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,6,0,0" />
+            <StackPanel Spacing="6" IsVisible="{Binding !!ExpiryRows.Count}">
+                <TextBlock Text="{loc:Loc certificates.overview.expiry}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <ItemsControl ItemsSource="{Binding ExpiryRows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="certificateApp:CertificateExpiryRow">
+                            <Button Classes="workspace-nav" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                    Click="OpenCertificate_Click" Padding="12,8" Margin="0,2"
+                                    ToolTip.Tip="{Binding Certificate.PrimaryDomain}">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{Binding Certificate.PrimaryDomain}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Status}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="{Binding Expires, StringFormat={}{0:yyyy-MM-dd}}"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </StackPanel>
-        </Border>
-    </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>

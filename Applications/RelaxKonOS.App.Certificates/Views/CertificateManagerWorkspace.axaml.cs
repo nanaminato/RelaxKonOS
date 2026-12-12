@@ -1,4 +1,5 @@
-using RelaxKonOS.App.Certificates.Views;
+using Avalonia.Threading;
+using Avalonia;
 using RelaxKonOS.App.Certificates;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -18,6 +19,8 @@ public partial class CertificateManagerWorkspace : UserControl
     private readonly Func<Task> _showCreateSelfSignedCertificate;
     private readonly Action _showRenewalHistory;
     private Button? _selectedButton;
+    private CertificateListView? _list;
+    private CertificateOverviewView? _overview;
 
     private CertificateManagerWorkspace(Func<Task> showRequestCertificate, Func<Task> showCreateSelfSignedCertificate, Action showRenewalHistory)
     {
@@ -27,6 +30,7 @@ public partial class CertificateManagerWorkspace : UserControl
         InitializeComponent();
         RelaxKonOS.WindowManager.CompactWorkspaceNavigation.Install(this, WorkspaceBody,
             (Avalonia.Data.Binding)new LocExtension("certificates.view").ProvideValue(null!));
+        SizeChanged += (_, e) => ContentHost.Margin = e.NewSize.Width < 620 ? new Thickness(12, 4, 12, 12) : new Thickness(20, 16);
         ShowPage("overview", OverviewButton);
     }
 
@@ -54,10 +58,29 @@ public partial class CertificateManagerWorkspace : UserControl
 
         _selectedButton = button;
         button.Classes.Add("nav-selected");
-        ContentHost.Content = section == "renewal-runs" ? new CertificateRenewalRunsView() : section == "certificates"
-            ? new CertificateListView(_showRequestCertificate, _showCreateSelfSignedCertificate, _showRenewalHistory)
-            : new CertificateOverviewView(_showRequestCertificate, _showCreateSelfSignedCertificate);
-        if (section == "renewal-runs" && DataContext is CertificateManagerViewModel vm)
-            _ = vm.RefreshRenewalRunsCommand.ExecuteAsync(null);
+        if (section == "certificates")
+        {
+            // Detaching an inherited data context clears DataGrid.SelectedItem through its two-way binding.
+            var list = _list ??= new CertificateListView(_showRequestCertificate, _showCreateSelfSignedCertificate, _showRenewalHistory)
+            {
+                DataContext = DataContext
+            };
+            ContentHost.Content = list;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ContentHost.Content == list) list.FocusSelection();
+            }, DispatcherPriority.Loaded);
+        }
+        else if (section == "renewal-runs")
+        {
+            ContentHost.Content = new CertificateRenewalRunsView();
+            if (DataContext is CertificateManagerViewModel vm)
+                _ = vm.RefreshRenewalRunsCommand.ExecuteAsync(null);
+        }
+        else
+        {
+            ContentHost.Content = _overview ??= new CertificateOverviewView(_showRequestCertificate,
+                _showCreateSelfSignedCertificate, () => ShowPage("certificates", ListButton));
+        }
     }
 }

@@ -8,11 +8,25 @@ public partial class CertificateOverviewView : UserControl
     private readonly Func<Task> _showRequestCertificate;
     private readonly Func<Task> _showCreateSelfSignedCertificate;
 
-    public CertificateOverviewView(Func<Task> showRequestCertificate, Func<Task> showCreateSelfSignedCertificate)
+    private readonly Action _showList;
+
+    public CertificateOverviewView(Func<Task> showRequestCertificate, Func<Task> showCreateSelfSignedCertificate, Action showList)
     {
         _showRequestCertificate = showRequestCertificate;
         _showCreateSelfSignedCertificate = showCreateSelfSignedCertificate;
+        _showList = showList;
         InitializeComponent();
+    }
+
+    private void ShowList_Click(object? sender, RoutedEventArgs e) => _showList();
+
+    private void OpenCertificate_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: CertificateExpiryRow row } ||
+            DataContext is not CertificateManagerViewModel model ||
+            !model.Certificates.Contains(row.Certificate)) return;
+        model.SelectedCertificate = row.Certificate;
+        _showList();
     }
 
     private async void RequestCertificate_Click(object? sender, RoutedEventArgs e) => await _showRequestCertificate();

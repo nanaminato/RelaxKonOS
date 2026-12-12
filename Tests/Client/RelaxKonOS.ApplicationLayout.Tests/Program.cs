@@ -422,7 +422,7 @@ foreach (var mode in new[] { ThemeKind.Light, ThemeKind.Dark })
         renewalBitmap.Save(Path.Combine(output, $"CertificateRenewal-{mode}.png"), PngBitmapEncoderOptions.Default);
     }
     var overview = new RelaxKonOS.App.Certificates.Views.CertificateOverviewView(
-        () => Task.CompletedTask, () => Task.CompletedTask) { DataContext = certificateVm };
+        () => Task.CompletedTask, () => Task.CompletedTask, () => { }) { DataContext = certificateVm };
     host.Content = overview;
     Dispatcher.UIThread.RunJobs();
     Check(overview.GetVisualDescendants().OfType<TextBlock>()

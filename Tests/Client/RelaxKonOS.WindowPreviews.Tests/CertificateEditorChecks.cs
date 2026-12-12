@@ -126,6 +126,56 @@ internal static class CertificateEditorChecks
             && disconnectedVm.OperationText.Resolve() != LocalizedText.Get("certificates.operation.cancelled"),
             "A cancelled observation retains the original operation identity and never claims that the server cancelled it.");
     }
+    private static void CheckOverview(ISystemLanguage language, CertificateDto target)
+    {
+        var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
+        var stub = (CertificateEditorClient)(object)client;
+        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language);
+        var today = DateTimeOffset.UtcNow;
+        var first = target with { NotAfter = today.AddDays(1), PrimaryDomain = new string('x', 55) + ".example.test" };
+        stub.Rows = [
+            target with { Id = Guid.NewGuid(), NotAfter = today, Status = CertificateStatus.Revoked },
+            .. Enumerable.Range(2, 18).Select(i => target with { Id = Guid.NewGuid(), PrimaryDomain = $"site-{i}.example.test", NotAfter = today.AddDays(i) }),
+            first
+        ];
+        vm.StartAsync().GetAwaiter().GetResult();
+        var view = CertificateManagerWorkspace.Create(vm, () => Task.CompletedTask, () => Task.CompletedTask, () => { });
+        var window = new Window { Width = 320, Height = 640, Content = view };
+        void Pump()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+        }
+        try
+        {
+            window.Show();
+            Pump();
+            var rows = view.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.IsEffectivelyVisible && button.DataContext is CertificateExpiryRow).ToArray();
+            Check(rows.Length == 5 && rows[0].DataContext is CertificateExpiryRow row && row.Certificate == first,
+                "The compact overview orders unrevoked certificates by expiration.");
+            var output = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "certificates");
+            using var bitmap = new RenderTargetBitmap(new PixelSize(320, 640));
+            bitmap.Render(window);
+            bitmap.Save(Path.Combine(output, $"overview-{language.CurrentLanguage}.png"), PngBitmapEncoderOptions.Default);
+            rows[0].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            var grid = view.GetVisualDescendants().OfType<DataGrid>().Single();
+            Check(grid.SelectedItem == first && grid.IsKeyboardFocusWithin,
+                "Opening an expiry row selects its certificate and moves keyboard focus into the table.");
+            window.Width = 1040;
+            Pump();
+            view.FindControl<Button>("OverviewButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            view.FindControl<Button>("ListButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(view.GetVisualDescendants().OfType<DataGrid>().Single() == grid && grid.SelectedItem == first,
+                "Switching pages and resizing preserves the certificate table and its selection.");
+        }
+        finally { window.Close(); }
+    }
+
     private static void CheckList(ISystemLanguage language, CertificateDto target)
     {
         var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
@@ -198,6 +248,7 @@ internal static class CertificateEditorChecks
             CertificateKeyAlgorithm.EcdsaP256, null, null, null, null, DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow, FingerprintSha256: "AB:CD:EF");
         CheckList(language, target);
+        CheckOverview(language, target);
         vm.SelectedCertificate = target;
         vm.DeleteCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(stub.Calls == 0, "Deletion requires a confirmation surface.");

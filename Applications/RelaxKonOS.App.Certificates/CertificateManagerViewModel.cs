@@ -100,6 +100,13 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     public bool HasFingerprint => !string.IsNullOrWhiteSpace(SelectedCertificate?.FingerprintSha256);
     public bool HasSelectedCertificate => SelectedCertificate is not null;
     public ObservableCollection<CertificateDto> Certificates { get; } = [];
+    public IReadOnlyList<CertificateExpiryRow> ExpiryRows => Certificates
+        .Where(c => c.NotAfter.HasValue && c.Status != CertificateStatus.Revoked)
+        .OrderBy(c => c.NotAfter).ThenBy(c => c.PrimaryDomain, StringComparer.OrdinalIgnoreCase)
+        .Take(5)
+        .Select(c => new CertificateExpiryRow(c, c.NotAfter!.Value.ToLocalTime(),
+            Text("certificates.status_value." + c.Status.ToString().ToLowerInvariant())))
+        .ToArray();
     public IReadOnlyList<CertificateOption<CertificateChallengeType>> ChallengeTypes { get; }
     public IReadOnlyList<CertificateOption<CertificateKeyAlgorithm>> KeyAlgorithms { get; }
 
@@ -206,7 +213,11 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
             ClearList();
             StatusText = Status("certificates.status.failed", Text("certificates.error.request_failed"));
         }
-        finally { IsLoading = false; }
+        finally
+        {
+            IsLoading = false;
+            OnPropertyChanged(nameof(ExpiryRows));
+        }
     }
 
     private void ClearList()
@@ -214,6 +225,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         SelectedCertificate = null;
         Certificates.Clear();
         IsListStale = false;
+        if (!IsLoading) OnPropertyChanged(nameof(ExpiryRows));
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]
@@ -607,3 +619,5 @@ public sealed record CertificateRenewalRunRow(CertificateRenewalRunDto Run, ISys
     public int Pending => Run.Pending;
     public int Cancelled => Run.Cancelled;
 }
+
+public sealed record CertificateExpiryRow(CertificateDto Certificate, DateTimeOffset Expires, string Status);

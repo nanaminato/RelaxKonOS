@@ -38,6 +38,13 @@ public partial class CertificateListView : UserControl
         }
     }
 
+    internal void FocusSelection()
+    {
+        CertificatesGrid.Focus();
+        if (CertificatesGrid.SelectedItem is { } row)
+            CertificatesGrid.ScrollIntoView(row, CertificatesGrid.Columns[0]);
+    }
+
     private void RenewalHistory_Click(object? sender, RoutedEventArgs e) => _showRenewalHistory();
     private async void RequestCertificate_Click(object? sender, RoutedEventArgs e) => await _showRequestCertificate();
     private async void CreateSelfSignedCertificate_Click(object? sender, RoutedEventArgs e) => await _showCreateSelfSignedCertificate();
