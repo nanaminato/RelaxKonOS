@@ -1,22 +1,29 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:loc="clr-namespace:RelaxKonOS.App.Tunnels.Views" xmlns:vm="clr-namespace:RelaxKonOS.App.Tunnels" x:Class="RelaxKonOS.App.Tunnels.Views.TunnelRuntimeView" x:DataType="vm:TunnelManagerViewModel" Classes="builtin-app">
-  <StackPanel Spacing="18">
-    <Border Padding="20" Classes="app-panel">
-      <StackPanel Spacing="12">
-        <TextBlock Text="{loc:Loc tunnels.runtime_page}" FontSize="19" FontWeight="SemiBold"/>
-
-        <StackPanel IsVisible="{Binding RuntimeIsInstalled}" Spacing="14">
-          <Border Background="{DynamicResource SurfaceSunkenBrush}" CornerRadius="10" Padding="16">
-            <StackPanel Spacing="7">
-              <TextBlock Text="{loc:Loc tunnels.runtime.install_state.Succeeded}" FontSize="18" FontWeight="SemiBold"/>
-              <TextBlock Text="{Binding RuntimeInstalledVersion}" FontSize="16"/>
+    <StackPanel Spacing="12">
+        <WrapPanel>
+            <TextBlock Text="{loc:Loc tunnels.runtime_page}" Classes="app-title" Margin="0,0,16,4" TextWrapping="Wrap"/>
+            <Button Content="{loc:Loc common.refresh}" Command="{Binding RefreshRuntimeCommand}"/>
+        </WrapPanel>
+        <Border Classes="app-panel" Padding="16">
+            <StackPanel Spacing="8">
+                <TextBlock Text="{loc:Loc tunnels.runtime.frpc}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <SelectableTextBlock x:Name="ClientStatus" Text="{Binding ClientRuntimeStatus}" TextWrapping="Wrap"/>
+                <Button x:Name="ManageClient" Command="{Binding ManageComponentCommand}" CommandParameter="frpc"
+                        IsVisible="{Binding HasComponentCenter}" AutomationProperties.Name="{loc:Loc tunnels.runtime.manage_frpc}">
+                    <TextBlock Text="{loc:Loc tunnels.runtime.manage}" TextWrapping="Wrap"/>
+                </Button>
             </StackPanel>
-          </Border>
-          <TextBlock Text="{Binding RuntimeText}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
-        </StackPanel>
-
-        <TextBlock Text="{Binding RuntimeText}" TextWrapping="Wrap" />
-        <TextBlock Text="{loc:Loc tunnels.runtime.manage_hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-      </StackPanel>
-    </Border>
-  </StackPanel>
+        </Border>
+        <Border Classes="app-panel" Padding="16">
+            <StackPanel Spacing="8">
+                <TextBlock Text="{loc:Loc tunnels.runtime.frps}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <SelectableTextBlock x:Name="ServerStatus" Text="{Binding ServerRuntimeStatus}" TextWrapping="Wrap"/>
+                <Button x:Name="ManageServer" Command="{Binding ManageComponentCommand}" CommandParameter="frps"
+                        IsVisible="{Binding HasComponentCenter}" AutomationProperties.Name="{loc:Loc tunnels.runtime.manage_frps}">
+                    <TextBlock Text="{loc:Loc tunnels.runtime.manage}" TextWrapping="Wrap"/>
+                </Button>
+            </StackPanel>
+        </Border>
+        <TextBlock Text="{loc:Loc tunnels.runtime.open_failed}" IsVisible="{Binding ComponentOpenFailed}" TextWrapping="Wrap"/>
+    </StackPanel>
 </UserControl>

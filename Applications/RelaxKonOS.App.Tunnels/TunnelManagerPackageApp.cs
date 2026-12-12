@@ -54,7 +54,10 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
         if (!CheckConnection()) return;
 
         var client = context.Tunnels;
-        var vm = new TunnelManagerViewModel(client, permissions.IsGranted(AppPermissions.ServerTunnelsManage), Label);
+        var vm = new TunnelManagerViewModel(client, permissions.IsGranted(AppPermissions.ServerTunnelsManage), Label)
+        {
+            OpenComponent = context.ComponentDependencies is { } components ? components.OpenManagement : null
+        };
         IExternalAppWindowHandle? owner = null;
         Avalonia.Controls.Control? settings = null;
         var view = new TunnelManagerView

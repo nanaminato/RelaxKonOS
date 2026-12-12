@@ -73,10 +73,37 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         && Tunnels.Contains(selected);
     private int ConnectedTunnelCount => Tunnels.Count(x => x.State == TunnelConnectionState.Connected);
     private int SavedTunnelCount => Tunnels.Count(x => x.State == TunnelConnectionState.SavedNotApplied);
-    public bool RuntimeIsInstalled => Runtime is { Mode: TunnelRuntimeMode.Managed, State: TunnelRuntimeState.Available };
-    public bool RuntimeIsNotInstalled => !RuntimeIsInstalled;
-    public string RuntimeInstalledVersion => Runtime?.Version ?? "—";
-    /// <summary>frpc/frps installation, update, repair, rollback and removal live in Component Center.</summary>
+    public Func<string, bool>? OpenComponent { get; init; }
+    public bool HasComponentCenter => OpenComponent is not null;
+    [ObservableProperty] private bool _componentOpenFailed;
+    [ObservableProperty] private TunnelMessage _runtimeError;
+    public string ClientRuntimeStatus => RuntimeFailed ? RuntimeError.Resolve() :
+        Runtime is null ? Localize("tunnels.status.loading") : RuntimeText;
+    public string ServerRuntimeStatus => FrpsLoadFailed ? FrpsError.Resolve() :
+        IsFrpsLoaded ? FrpsStateLabel : Localize("tunnels.status.loading");
+
+    [RelayCommand]
+    private void ManageComponent(string id)
+    {
+        if (!IsConnected || id is not ("frpc" or "frps") || OpenComponent is null) return;
+        ComponentOpenFailed = !OpenComponent(id);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRefreshFrps))]
+    private async Task RefreshRuntimeAsync()
+    {
+        if (!CanRefreshFrps) return;
+        IsBusy = true;
+        try
+        {
+            await Task.WhenAll(LoadRuntimeAsync(), LoadFrpsAsync());
+            if (IsConnected) StatusText = RuntimeFailed ? RuntimeError :
+                FrpsLoadFailed ? FrpsError : Message("tunnels.status.ready");
+        }
+        catch (Exception ex) { if (IsConnected) StatusText = Problem(ex); }
+        finally { IsBusy = false; }
+    }
+
     public string FrpsRevisionText => string.Format(Localize("tunnels.frps.revision"), FrpsRevision);
     public string FrpsApplicationText => FrpsState == ManagedFrpsState.Unknown ? Localize("tunnels.problem.tunnel.frps_process_unverified")
         : FrpsState is not (ManagedFrpsState.Starting or ManagedFrpsState.Running) ? Localize("tunnels.frps.saved_stopped")
@@ -222,6 +249,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         {
             if (_lifetime.IsCancellationRequested) return;
             FrpsError = Problem(ex);
+            OnPropertyChanged(nameof(ServerRuntimeStatus));
             FrpsLoadFailed = true;
         }
     }
@@ -250,9 +278,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     partial void OnRuntimeChanged(TunnelRuntimeDto? value)
     {
         OnPropertyChanged(nameof(RuntimeText));
-        OnPropertyChanged(nameof(RuntimeIsInstalled));
-        OnPropertyChanged(nameof(RuntimeIsNotInstalled));
-        OnPropertyChanged(nameof(RuntimeInstalledVersion));
+        OnPropertyChanged(nameof(ClientRuntimeStatus));
     }
 
     partial void OnIsBusyChanged(bool value)
@@ -265,6 +291,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     {
         ToggleManagedFrpsCommand.NotifyCanExecuteChanged();
         RefreshManagedFrpsCommand.NotifyCanExecuteChanged();
+        RefreshRuntimeCommand.NotifyCanExecuteChanged();
         OpenManagedFrpsConfigurationCommand.NotifyCanExecuteChanged();
     }
     partial void OnFrpsStateChanged(ManagedFrpsState value)
@@ -274,6 +301,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         OnPropertyChanged(nameof(HasFrpsConfiguration));
         OnPropertyChanged(nameof(ShowFrpsAction));
         OnPropertyChanged(nameof(FrpsStateLabel));
+        OnPropertyChanged(nameof(ServerRuntimeStatus));
         OnPropertyChanged(nameof(FrpsActionText));
         ToggleManagedFrpsCommand.NotifyCanExecuteChanged();
     }
@@ -286,6 +314,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     private void NotifyFrpsAvailability()
     {
         OnPropertyChanged(nameof(IsFrpsLoading));
+        OnPropertyChanged(nameof(ServerRuntimeStatus));
         OnPropertyChanged(nameof(ShowFrpsDetails));
         NotifyFrpsActions();
     }
@@ -329,16 +358,28 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
             SelectedProfile = Profiles.FirstOrDefault(x => x.Id == id);
             _profilesCurrent = true;
         }
-        async Task LoadRuntimeAsync()
-        {
-            TunnelRuntimeDto current;
-            try { current = await client.GetRuntimeAsync(_lifetime.Token); }
-            catch { RuntimeFailed = true; throw; }
-            RuntimeFailed = false;
-            _lifetime.Token.ThrowIfCancellationRequested();
-            Runtime = current;
-        }
         await Task.WhenAll(LoadProfilesAsync(), tunnelsTask, frpsTask, LoadRuntimeAsync());
+    }
+
+    private async Task LoadRuntimeAsync()
+    {
+        try
+        {
+            var current = await client.GetRuntimeAsync(Lifetime);
+            Lifetime.ThrowIfCancellationRequested();
+            Runtime = current;
+            RuntimeFailed = false;
+        }
+        catch (Exception ex)
+        {
+            if (IsConnected)
+            {
+                RuntimeError = Problem(ex);
+                RuntimeFailed = true;
+            }
+            throw;
+        }
+        finally { OnPropertyChanged(nameof(ClientRuntimeStatus)); }
     }
 
     private async Task LoadDefinitionsAsync(long generation)

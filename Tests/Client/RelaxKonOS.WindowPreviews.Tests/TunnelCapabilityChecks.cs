@@ -256,6 +256,59 @@ internal static class TunnelCapabilityChecks
         }
         finally { shellHost.Close(); }
         Console.WriteLine("PASS: Tunnel navigation retains pages, drafts and keyboard focus across resizing.");
+        var targets = new List<string>();
+        using var runtimes = new TunnelManagerViewModel(client, false, Label)
+        {
+            OpenComponent = id => { targets.Add(id); return id == "frps"; }
+        };
+        var runtimeView = new TunnelRuntimeView { DataContext = runtimes };
+        var runtimeHost = new Window { Content = runtimeView, Width = 320, Height = 480 };
+        runtimeHost.Show();
+        try
+        {
+            void RefreshRuntime()
+            {
+                runtimes.RefreshRuntimeCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                Dispatcher.UIThread.RunJobs();
+            }
+            var clientStatus = runtimeView.FindControl<SelectableTextBlock>("ClientStatus")!;
+            var serverStatus = runtimeView.FindControl<SelectableTextBlock>("ServerStatus")!;
+            var version = "0.64.0-" + new string('x', 100);
+            var runtimeDto = new TunnelRuntimeDto("frpc", TunnelRuntimeMode.Managed, TunnelRuntimeState.Available, version, null);
+            calls.RuntimeResult = Task.FromResult(runtimeDto);
+            calls.Overview = Task.FromResult(calls.Config with { State = ManagedFrpsState.Running });
+            RefreshRuntime();
+            Check(clientStatus.Text!.Contains(version) && clientStatus.Bounds.Width is > 0 and <= 320 &&
+                serverStatus.Text == Label("tunnels.frps.state.Running"), "Mixed client and service status.");
+            calls.RuntimeResult = Task.FromException<TunnelRuntimeDto>(new IOException());
+            RefreshRuntime();
+            Check(clientStatus.Text == Label("tunnels.status.failed") && serverStatus.Text == Label("tunnels.frps.state.Running"),
+                "Runtime failure kept stale version or hid server state.");
+            calls.RuntimeResult = Task.FromResult(runtimeDto with { Version = null, State = TunnelRuntimeState.Unknown });
+            calls.Overview = Task.FromException<ManagedFrpsConfigurationDto>(new IOException());
+            RefreshRuntime();
+            Check(clientStatus.Text == Label("tunnels.runtime.state.Unknown") && serverStatus.Text == Label("tunnels.status.failed"),
+                "Unknown runtime treated as missing or server failure hidden.");
+            void Manage(string name)
+            {
+                var button = runtimeView.FindControl<Button>(name)!;
+                button.Command!.Execute(button.CommandParameter);
+            }
+            Manage("ManageClient");
+            Check(runtimes.ComponentOpenFailed, "Failed navigation went unnoticed.");
+            Manage("ManageServer");
+            Check(!runtimes.ComponentOpenFailed && targets.SequenceEqual(new[] { "frpc", "frps" }), "Wrong management destination.");
+            runtimes.Dispose();
+            Manage("ManageClient");
+            Check(targets.Count == 2, "Expired runtime view activated a component.");
+        }
+        finally
+        {
+            calls.RuntimeResult = null;
+            calls.Overview = null;
+            runtimeHost.Close();
+        }
+        Console.WriteLine("PASS: Runtime view distinguishes FRP client and service status and routes management requests.");
         using var overviewModel = new TunnelManagerViewModel(client, true, Label);
         var service = new TunnelManagedFrpsView { DataContext = overviewModel };
         var serviceHost = new Window { Content = service, Width = 320, Height = 550 };
@@ -548,6 +601,7 @@ public class TunnelCapabilityClient : DispatchProxy
     public Task<ManagedFrpsConfigurationDto>? Overview;
     public int Starts, Stops;
     public bool FailList;
+    public Task<TunnelRuntimeDto>? RuntimeResult;
     public bool UseOverview;
     public Guid? Deleted;
     public TunnelServerProfileDto? Profile;
@@ -607,6 +661,7 @@ public class TunnelCapabilityClient : DispatchProxy
                 EditorReads++;
                 return Task.FromResult<TunnelServerProfileDto?>(null);
             case nameof(IServerTunnels.GetRuntimeAsync):
+                if (RuntimeResult is not null) return RuntimeResult;
                 if (UseOverview) return Task.FromResult(new TunnelRuntimeDto("frpc", default, default, null, null));
                 return WaitAsync((CancellationToken)args![0]!);
             default:
