@@ -2,10 +2,14 @@
   "Culture": "ja-JP",
   "Strings": {
     "welcome.title": "RelaxKonOS を使い始める",
-    "welcome.files": "サーバーのファイルを参照",
     "welcome.open_files": "ファイル エクスプローラーを開く",
     "welcome.open_settings": "設定を開く",
     "welcome.open_notepad": "メモ帳を開く",
-    "welcome.window_title": "ようこそ"
+    "welcome.window_title": "ようこそ",
+    "welcome.installer": "アプリインストーラーを開く",
+    "welcome.files_failed": "ファイル管理を開けません。",
+    "welcome.notepad_failed": "メモ帳を開けません。",
+    "welcome.settings_failed": "設定を開けません。",
+    "welcome.installer_failed": "アプリインストーラーを開けません。"
   }
 }

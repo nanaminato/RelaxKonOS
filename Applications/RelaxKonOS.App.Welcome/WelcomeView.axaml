@@ -3,18 +3,20 @@
              x:Class="RelaxKonOS.App.Welcome.WelcomeView"
              Background="{DynamicResource SurfaceBrush}" Classes="builtin-app">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="24" Spacing="16">
-            <TextBlock Tag="welcome.title" Classes="app-title" />
-            <Border Classes="app-panel" Padding="16">
-                <StackPanel Spacing="12">
-                    <TextBlock Tag="welcome.files" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <Button x:Name="OpenExplorerButton" Tag="welcome.open_files" HorizontalAlignment="Left" />
+        <StackPanel Margin="20" Spacing="12" MaxWidth="640" HorizontalAlignment="Stretch">
+            <TextBlock Tag="welcome.title" Classes="app-title" TextWrapping="Wrap" Margin="0,0,0,4" />
+            <Button x:Name="OpenExplorerButton" Tag="welcome.open_files" Classes="primary"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="44" />
+            <Button x:Name="OpenNotebookButton" Tag="welcome.open_notepad"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="44" />
+            <Button x:Name="OpenSettingsButton" Tag="welcome.open_settings"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="44" />
+            <Border x:Name="LaunchNotice" Classes="app-panel" Padding="12" IsVisible="False">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Name="LaunchError" TextWrapping="Wrap" />
+                    <Button x:Name="InstallerButton" Tag="welcome.installer" />
                 </StackPanel>
             </Border>
-            <WrapPanel ItemSpacing="8" LineSpacing="8">
-                <Button x:Name="OpenNotebookButton" Tag="welcome.open_notepad" />
-                <Button x:Name="OpenSettingsButton" Tag="welcome.open_settings" />
-            </WrapPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

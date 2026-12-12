@@ -2,10 +2,14 @@
   "Culture": "en-US",
   "Strings": {
     "welcome.title": "Get started with RelaxKonOS",
-    "welcome.files": "Browse server files",
     "welcome.open_files": "Open File Explorer",
     "welcome.open_settings": "Open Settings",
     "welcome.open_notepad": "Open Notebook",
-    "welcome.window_title": "Welcome"
+    "welcome.window_title": "Welcome",
+    "welcome.installer": "Open App Installer",
+    "welcome.files_failed": "File Explorer could not open.",
+    "welcome.notepad_failed": "Notebook could not open.",
+    "welcome.settings_failed": "Settings could not open.",
+    "welcome.installer_failed": "App Installer could not open."
   }
 }

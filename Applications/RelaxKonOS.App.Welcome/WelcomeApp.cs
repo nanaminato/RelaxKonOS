@@ -21,15 +21,17 @@ public sealed class WelcomeApp : IExternalRemoteApplication
         var window = context.Windows.ShowWindow(view.Localize(language.CurrentLanguage), view,
             bounds: new Rect(120, 80, 720, 480), iconGlyph: Manifest.IconGlyph);
         var closed = window.Closed;
-        void Open(string applicationId)
+        void Open(string applicationId, string errorKey)
         {
+            if (closed.IsCancellationRequested) return;
             var opened = context.Activations.Activate(RelaxKonOsActivationUris.LaunchApplication(new AppId(applicationId)));
-            if (!opened.IsAccepted)
-                context.Activations.Activate(RelaxKonOsActivationUris.LaunchApplication(new AppId("relaxkonos.appinstaller")));
+            if (!closed.IsCancellationRequested)
+                view.ShowResult(opened.IsAccepted ? null : errorKey);
         }
-        view.FindControl<Button>("OpenNotebookButton")!.Click += (_, _) => Open("relaxkonos.notepad");
-        view.FindControl<Button>("OpenExplorerButton")!.Click += (_, _) => Open("relaxkonos.explorer");
-        view.FindControl<Button>("OpenSettingsButton")!.Click += (_, _) => Open("relaxkonos.settings");
+        view.FindControl<Button>("OpenNotebookButton")!.Click += (_, _) => Open("relaxkonos.notepad", "welcome.notepad_failed");
+        view.FindControl<Button>("OpenExplorerButton")!.Click += (_, _) => Open("relaxkonos.explorer", "welcome.files_failed");
+        view.FindControl<Button>("OpenSettingsButton")!.Click += (_, _) => Open("relaxkonos.settings", "welcome.settings_failed");
+        view.FindControl<Button>("InstallerButton")!.Click += (_, _) => Open("relaxkonos.appinstaller", "welcome.installer_failed");
 
         void LanguageChanged(object? sender, SystemLanguageChangedEventArgs args)
         {
@@ -55,6 +57,17 @@ public sealed partial class WelcomeView : UserControl
 
     public WelcomeView() => InitializeComponent();
 
+    private Dictionary<string, string> _strings = new();
+
+    internal void ShowResult(string? errorKey)
+    {
+        LaunchError.Tag = errorKey;
+        LaunchError.Text = errorKey is null ? null : _strings[errorKey];
+        InstallerButton.IsVisible = errorKey != "welcome.installer_failed";
+        LaunchNotice.IsVisible = errorKey is not null;
+        if (errorKey is not null) LaunchNotice.BringIntoView();
+    }
+
     internal string Localize(string culture)
     {
         var language = culture.Split('-', 2)[0].ToLowerInvariant() switch
@@ -65,6 +78,7 @@ public sealed partial class WelcomeView : UserControl
         };
         using var stream = typeof(WelcomeView).Assembly.GetManifestResourceStream($"Welcome.Localization.{language}.json")!;
         var text = JsonSerializer.Deserialize<LanguageFile>(stream, Json)!.Strings;
+        _strings = text;
         foreach (var control in this.GetLogicalDescendants().OfType<Control>())
         {
             if (control.Tag is not string key || !text.TryGetValue(key, out var value)) continue;

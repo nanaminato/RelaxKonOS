@@ -17,7 +17,6 @@ internal static class WelcomeWorkspaceChecks
         var manager = new ApplicationManager(windows, services);
         var notebook = new LaunchProbe("relaxkonos.notepad");
         var installer = new LaunchProbe("relaxkonos.appinstaller");
-        manager.Register(installer);
         var app = new WelcomeApp();
         var context = DispatchProxy.Create<IExternalAppContext, ImageViewerPackageFixture>();
         var fixture = (ImageViewerPackageFixture)(object)context;
@@ -29,6 +28,26 @@ internal static class WelcomeWorkspaceChecks
         var window = windows.Windows.Single();
         var view = (WelcomeView)window.View.Content!;
         var button = view.FindControl<Button>("OpenNotebookButton")!;
+        window.View.Content = null;
+        var narrow = new Window { Width = 320, Height = 360, Content = view };
+        narrow.Show();
+        try
+        {
+            foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                settings.Language = culture;
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                narrow.UpdateLayout();
+                foreach (var name in new[] { "OpenExplorerButton", "OpenNotebookButton", "OpenSettingsButton", "InstallerButton" })
+                {
+                    var action = view.FindControl<Button>(name)!;
+                    Check(action.Bounds.Width is > 0 and <= 280 && action.Focus(), culture + " narrow keyboard access: " + name);
+                }
+            }
+        }
+        finally { narrow.Content = null; narrow.Close(); window.View.Content = view; }
+
         foreach (var (culture, title, label) in new[]
         {
             ("zh-CN", "欢迎", "打开记事本"),
@@ -42,7 +61,22 @@ internal static class WelcomeWorkspaceChecks
         }
 
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(installer.Launches == 1, "Missing Notebook should open the application installer.");
+        var notice = view.FindControl<Border>("LaunchNotice")!;
+        var error = view.FindControl<TextBlock>("LaunchError")!;
+        var install = view.FindControl<Button>("InstallerButton")!;
+        Check(notice.IsVisible && error.Text == "メモ帳を開けません。" && install.IsVisible, "Missing Notebook offers installation.");
+        settings.Language = "zh-CN";
+        Dispatcher.UIThread.RunJobs();
+        Check(error.Text == "无法打开记事本。", "Visible errors follow language changes.");
+        install.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!install.IsVisible && error.Text == "无法打开应用安装器。", "Installer failure stays on Welcome.");
+        manager.Register(installer);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(install.IsVisible && installer.Launches == 0, "Missing Notebook never implicitly opens another application.");
+        install.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(installer.Launches == 1 && !notice.IsVisible, "Explicit installer launch dismisses the notice.");
+        settings.Language = "ja-JP";
+        Dispatcher.UIThread.RunJobs();
         manager.Register(notebook);
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(notebook.Launches == 1 && installer.Launches == 1, "Welcome should open the registered Notebook.");
@@ -57,6 +91,8 @@ internal static class WelcomeWorkspaceChecks
         Check(invalid.Status == AppActivationStatus.InvalidUri && notebook.Launches == 1, "A launch route cannot carry query parameters.");
 
         windows.Close(window);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(notebook.Launches == 1, "Closed Welcome cannot launch applications.");
         settings.Language = "en-US";
         Dispatcher.UIThread.RunJobs();
         Check(window.Title == "ようこそ", "The closed Welcome window must stop following language changes.");
