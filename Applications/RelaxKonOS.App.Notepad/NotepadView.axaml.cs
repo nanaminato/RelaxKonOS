@@ -33,6 +33,30 @@ public partial class NotepadView : UserControl
         }
     }
 
+    private NotepadViewModel? _model;
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (_model != null) _model.DocumentApplied -= ResetEditor;
+        _model = DataContext as NotepadViewModel;
+        if (_model != null) _model.DocumentApplied += ResetEditor;
+    }
+
+    private void ResetEditor()
+    {
+        var editingSearch = FindBar.IsKeyboardFocusWithin;
+        FindBar.IsVisible = NoMatches.IsVisible = ReplaceRow.IsVisible = false;
+        Query.Text = Replacement.Text = string.Empty;
+        foreach (var field in new[] { Document, Query, Replacement })
+        {
+            field.IsUndoEnabled = false;
+            field.IsUndoEnabled = true;
+            field.SelectionStart = field.SelectionEnd = field.CaretIndex = 0;
+        }
+        if (editingSearch) Document.Focus();
+    }
+
     public NotepadView()
     {
         InitializeComponent();

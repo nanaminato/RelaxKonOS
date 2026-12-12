@@ -175,7 +175,10 @@ internal static class EditorDraftStateChecks
     private static void NotepadSearch()
     {
         using var model = new NotepadViewModel(new NotepadText(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()),
-            (_, _) => Task.FromResult<byte[]?>("Sun moon SUN"u8.ToArray()), null);
+            (path, _) => Task.FromResult<byte[]?>(path == "/missing" ? null : "Sun moon SUN"u8.ToArray()), null)
+        {
+            RequestDocumentChoiceAsync = () => Task.FromResult(DocumentCloseChoice.Discard)
+        };
         var view = new NotepadView { DataContext = model };
         var host = new Window { Width = 340, Height = 320, Content = view };
         host.Show();
@@ -219,7 +222,9 @@ internal static class EditorDraftStateChecks
             Check(model.Text == "Sun star SUN" && model.IsDirty, "Replacement edits just the current match.");
             Press(Key.Escape, PhysicalKey.Escape);
             Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
-            Check(model.Text == "Sun moon SUN", "Undo restores the previous text.");
+            Check(model.Text == "Sun moon SUN" && !model.IsDirty, "Undo restores the saved text without a discard prompt.");
+            Press(Key.Y, PhysicalKey.Y, RawInputModifiers.Control);
+            Check(model.Text == "Sun star SUN" && model.IsDirty, "Redo marks the replacement as unsaved.");
             model.Text = "first\n" + string.Concat(Enumerable.Repeat("line\n", 99)) + "target";
             editor.CaretIndex = 0;
             editor.SelectionStart = editor.SelectionEnd = 0;
@@ -240,6 +245,25 @@ internal static class EditorDraftStateChecks
             query.Text = "";
             Check(!view.FindControl<Button>("ReplaceOne")!.IsEffectivelyEnabled &&
                 !view.FindControl<Button>("NextMatch")!.IsEffectivelyEnabled, "Empty search disables navigation and replacement.");
+            query.Text = "first";
+            replacement.Text = "old draft";
+            _ = model.OpenPathAsync("/missing");
+            Dispatcher.UIThread.RunJobs();
+            Check(query.Text == "first" && replacement.Text == "old draft" && model.IsDirty,
+                "A failed open keeps the current search and draft.");
+            _ = model.OpenPathAsync("/other.txt");
+            Dispatcher.UIThread.RunJobs();
+            Check(editor.IsFocused && !query.IsEffectivelyVisible && string.IsNullOrEmpty(query.Text) &&
+                string.IsNullOrEmpty(replacement.Text) && !query.CanUndo && !replacement.CanUndo && !editor.CanUndo &&
+                !editor.CanRedo && editor.CaretIndex == 0, "Opening another file resets selection, search and edit history.");
+            Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+            Check(model.Text == "Sun moon SUN" && !model.IsDirty, "Undo never imports another file's edits.");
+            Press(Key.H, PhysicalKey.H, RawInputModifiers.Control);
+            query.Text = "Sun";
+            model.NewDocumentCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Check(!query.IsEffectivelyVisible && !editor.CanUndo && editor.Text == "" && !model.IsDirty,
+                "New document starts with fresh search and undo state.");
         }
         finally { host.Close(); }
     }
@@ -344,6 +368,16 @@ internal static class EditorDraftStateChecks
         Check(!notepad.IsDirty && notepad.CurrentPath == "/remote/copy.txt" && files.WriteCount == writes + 1,
             "Notepad adopts a verified Save As target without resending the write.");
         files.PendingRead = null;
+        notepad.Text = "temporary";
+        notepad.Text = "changed again";
+        Check(!notepad.IsDirty, "Returning to the verified Save As text clears the close prompt.");
+        notepad.Text = "possibly written";
+        files.ReadFailure = new IOException("offline");
+        notepad.SaveCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        notepad.Text = "changed again";
+        Check(notepad.IsDirty, "Undo to an old baseline cannot dismiss an unconfirmed write to the same file.");
+        files.ReadFailure = null;
         notepad.Text = "unsaved";
 
         // A read that finishes after the user started a new document must not replace it.

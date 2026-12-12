@@ -13,6 +13,8 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
     private readonly Func<string, byte[], CancellationToken, Task>? _write;
     private readonly CancellationToken _closed;
     private bool _applyingDocument;
+    private string? _savedText = string.Empty;
+    internal event Action? DocumentApplied;
     private int _documentRevision;
     private string _statusKey = "notepad.status.ready";
     private object?[] _statusArguments = [];
@@ -65,7 +67,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CharacterCountText));
         if (_applyingDocument) return;
         _documentRevision++;
-        IsDirty = true;
+        IsDirty = !string.Equals(value, _savedText, StringComparison.Ordinal);
     }
 
     partial void OnCurrentPathChanged(string? value)
@@ -192,7 +194,15 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
                 if (!verified)
                 {
                     if (revision == _documentRevision && !_closed.IsCancellationRequested)
+                    {
+                        // The previous text is no longer a reliable undo baseline for this file.
+                        if (path == CurrentPath)
+                        {
+                            _savedText = null;
+                            IsDirty = true;
+                        }
                         SetStatus("notepad.status.save_unconfirmed", path);
+                    }
                     return false;
                 }
             }
@@ -200,6 +210,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
             {
                 CurrentPath = path;
                 EncodingName = encoding;
+                _savedText = Text;
                 IsDirty = false;
                 SetStatus(verified ? "notepad.status.save_verified" : "notepad.status.saved", FileName(path), encoding);
                 return true;
@@ -231,12 +242,14 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
         _applyingDocument = true;
         try
         {
+            _savedText = text;
             Text = text;
             CurrentPath = path;
             EncodingName = encoding;
             IsDirty = false;
         }
         finally { _applyingDocument = false; }
+        DocumentApplied?.Invoke();
     }
 
     private static string FileName(string path) => Path.GetFileName(path.Replace('\\', '/'));
