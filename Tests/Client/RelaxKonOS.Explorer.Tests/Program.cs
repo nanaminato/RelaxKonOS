@@ -518,6 +518,8 @@ Console.WriteLine($"{passed} Explorer regression checks passed.");
 public class ExplorerFake : DispatchProxy
 {
     public DriveDto Drive { get; set; } = new("/", "/", null, null, true, true);
+    public int DriveReads { get; private set; }
+    public string? HomePath { get; set; }
     public int DirectoryReads { get; private set; }
     public string? Denied { get; set; }
     public string? AccessDenied { get; set; }
@@ -545,9 +547,14 @@ public class ExplorerFake : DispatchProxy
             return Task.FromResult(Directory(path));
         }
         if (method.Name == nameof(IExplorerClient.GetDrivesAsync))
+        {
+            DriveReads++;
             return Task.FromResult<IReadOnlyList<DriveDto>>([Drive]);
+        }
         if (method.Name == nameof(IExplorerClient.GetSpecialLocationsAsync))
         {
+            if (HomePath is not null)
+                return Task.FromResult<IReadOnlyList<SpecialLocationDto>>([new(SpecialFolderKind.Home, "Home", HomePath)]);
             if (FailSpecialLocations)
                 return Task.FromException<IReadOnlyList<SpecialLocationDto>>(new UnauthorizedAccessException());
             return Task.FromResult<IReadOnlyList<SpecialLocationDto>>([]);

@@ -42,6 +42,9 @@ public sealed partial class ExplorerViewModel
     public async Task LoadRootAsync()
     {
         if (_disposed) return;
+        var initialScope = FileListCacheScope?.Invoke();
+        IReadOnlyList<DriveDto>? initialDrives = null;
+        bool StillCurrent() => !_disposed && initialScope == FileListCacheScope?.Invoke() && _usageMemory?.IsCurrent != false;
         IsBusy = true;
         StatusText = LocalizedText.Ref("explorer.status.loading_navigation");
         try
@@ -56,7 +59,8 @@ public sealed partial class ExplorerViewModel
             try { specials = await specialTask; }
             catch { specials = []; }
 
-            if (_disposed) return;
+            if (!StillCurrent()) return;
+            initialDrives = drives;
             Nodes.Clear();
 
             // (1) 主目录组节点：静态填充快捷入口（不含 dummy child，叶子节点点击直接导航，不挂 ExpandRequested）。
@@ -103,15 +107,17 @@ public sealed partial class ExplorerViewModel
             thisPc.IsExpanded = true;
             StatusText = LocalizedText.Ref("explorer.status.root_ready", drives.Count, specials.Count);
         }
-        catch (Exception) { if (!_disposed) StatusText = LocalizedText.Ref("explorer.status.load_failed"); }
+        catch (Exception) { if (StillCurrent()) StatusText = LocalizedText.Ref("explorer.status.load_failed"); }
         finally { IsBusy = false; }
-        if (!_disposed && IsPickerMode && (_usageMemory is null || _usageMemory.IsCurrent))
+        if (IsPickerMode && StillCurrent())
         {
             var directory = _initialDirectory ?? _usageMemory?.Directory(_memoryPurpose + ":" + _pickerOptions!.Mode, true);
             // Restore directly, bypassing the interactive elevation retry.
             if (directory is not null && await NavigateToAsyncCore(directory)) return;
-            if (await NavigateToAsyncCore(Nodes.FirstOrDefault(n => n.IconKind == TreeNodeIconKind.Home)?.Path)) return;
-            await NavigateToAsyncCore(null);
+            if (!StillCurrent()) return;
+            var home = Nodes.FirstOrDefault(n => n.IconKind == TreeNodeIconKind.Home)?.Path;
+            if (home is not null && !PathEquals(home, directory) && await NavigateToAsyncCore(home)) return;
+            if (StillCurrent()) await NavigateToAsyncCore(null, initialDrives: initialDrives);
         }
     }
 
@@ -238,7 +244,8 @@ public sealed partial class ExplorerViewModel
         RefreshHistoryCommands();
     }
 
-    private async Task<bool> NavigateToAsyncCore(string? path, bool batchRefresh = false, bool tabSwitch = false, bool forceRefresh = false, bool interactive = false)
+    private async Task<bool> NavigateToAsyncCore(string? path, bool batchRefresh = false, bool tabSwitch = false, bool forceRefresh = false, bool interactive = false,
+        IReadOnlyList<DriveDto>? initialDrives = null)
     {
         // Keep the committed location and listing intact until the server accepts navigation.
         // Ignore overlapping navigation while a request (including tree synchronization) is active.
@@ -267,7 +274,7 @@ public sealed partial class ExplorerViewModel
             LocalizedStatus status;
             if (path is null)
             {
-                var drives = GetNavigationDrives(await _client.GetDrivesAsync(_lifetime.Token));
+                var drives = initialDrives ?? GetNavigationDrives(await _client.GetDrivesAsync(_lifetime.Token));
                 if (_disposed || (IsPickerMode && generation != _listingGeneration) || FileListCacheScope?.Invoke() != scope) return false;
                 loaded.AddRange(drives.Select(ToDriveEntry));
                 if (FileListCacheEnabled) _listingCache.Put("\0roots", new DirectoryDto("", "", FileSystemEntryType.Drive,

@@ -9,6 +9,38 @@ internal static class PickerMemoryChecks
     {
         var client = DispatchProxy.Create<IExplorerClient, ExplorerFake>();
         var fake = (ExplorerFake)(object)client;
+        using (var picker = new ExplorerViewModel(client, new ExplorerPickerOptions(), _ => { }))
+        {
+            await picker.LoadRootAsync();
+            check(fake.DriveReads == 1 && picker.Entries.Count == 1, "The picker shares one drive read between the tree and initial listing.");
+            await picker.RefreshCommand.ExecuteAsync(null);
+            check(fake.DriveReads == 2, "Explicit refresh fetches a fresh drive listing.");
+        }
+        fake.HomePath = "/denied";
+        using (var picker = new ExplorerViewModel(client, new ExplorerPickerOptions(ExplorerPickerMode.SelectFolder),
+            _ => { }, initialDirectory: "/denied"))
+        {
+            var reads = fake.DirectoryReads;
+            await picker.LoadRootAsync();
+            check(fake.DirectoryReads == reads + 1 && picker.AddressbarPath is null && picker.Entries.Count == 1,
+                "An unavailable initial folder matching Home is tried only once before showing drives.");
+        }
+        fake.HomePath = "/previous-home";
+        fake.Pending = new();
+        using (var picker = new ExplorerViewModel(client, new ExplorerPickerOptions(), _ => { }, initialDirectory: "/slow"))
+        {
+            var scope = "first";
+            picker.FileListCacheScope = () => scope;
+            var reads = fake.DirectoryReads;
+            var loading = picker.LoadRootAsync();
+            scope = "second";
+            fake.Pending.SetException(new IOException("Disconnected"));
+            await loading;
+            check(fake.DirectoryReads == reads + 1 && picker.Entries.Count == 0,
+                "A changed connection stops the previous picker from restoring Home or cached drives.");
+        }
+        fake.Pending = null;
+        fake.HomePath = null;
         var memory = new PickerMemory();
         memory.Values["open:OpenFile"] = "/remembered";
         using (var picker = new ExplorerViewModel(client, new ExplorerPickerOptions(), _ => { }, usageMemory: memory, memoryPurpose: "open"))

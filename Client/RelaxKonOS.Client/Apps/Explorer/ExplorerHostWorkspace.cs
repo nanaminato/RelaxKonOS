@@ -423,8 +423,8 @@ internal sealed partial class ExplorerHostWorkspace
             return await context.ShowDialogAsync<string>(owner, LocalizedText.Get("explorer.archive.extract_to"), dialog =>
             {
                 var picker = new ExplorerViewModel(client, new ExplorerPickerOptions(ExplorerPickerMode.SelectFolder),
-                    paths => dialog.Close(paths[0])) { CancelAction = dialog.Cancel };
-                _ = OpenInitialLocationAsync(picker, initialPath, null);
+                    paths => dialog.Close(paths[0]), initialDirectory: initialPath) { CancelAction = dialog.Cancel };
+                _ = picker.LoadRootAsync();
                 return ServerFilePickerView.ForDialog(picker, dialog.Result);
             });
         };
