@@ -2,7 +2,11 @@
   "culture": "zh-CN",
   "strings": {
     "app.name": "视频播放器",
-    "home.hint": "在文件资源管理器中打开受支持的视频文件，然后选择“打开方式 > 视频播放器”。",
+    "command.open": "打开视频",
+    "command.permissions": "应用权限",
+    "home.filter": "视频",
+    "home.denied": "请允许读取服务器文件。",
+    "home.failed": "无法打开视频，请重试。",
     "command.stop": "停止",
     "status.preparing": "正在准备视频…",
     "status.creating_lease": "正在创建受保护的播放连接…",

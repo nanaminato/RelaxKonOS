@@ -23,7 +23,7 @@ $env:RELAXKONOS_DEV_TOKEN = "<pairing-token>"
 dotnet run --project Tools/RelaxKonOS.DevCli -- --profile default pack .\examples\VideoPlayer --runtime win-x64 --configuration Debug --no-build --install
 ```
 
-Install it using the Developer Mode CLI, then open a video from RemoteExplorer with **Open with → Video Player**. Grant **读取服务器文件** in Settings → Applications → Video Player before opening remote media.
+Launch Video Player and select **Open video** or press **Ctrl+O** to choose a server file. Cancel to stay on the start screen. A selection starts playback in the same window. RemoteExplorer also supports **Open with → Video Player**. If access is denied, choose **App permissions**, grant server file reading, then press **Open video** again. When launched from RemoteExplorer this retries the original file.
 
 The example plays the authorized server file through a host-renewed, single-file HTTP media lease. The URL supports HTTP Range requests for seeking and expires automatically when the player closes or the host stops renewing it.
 

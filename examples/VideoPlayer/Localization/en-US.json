@@ -2,7 +2,11 @@
   "culture": "en-US",
   "strings": {
     "app.name": "Video Player",
-    "home.hint": "Open a supported video in File Explorer, then choose Open with > Video Player.",
+    "command.open": "Open video",
+    "command.permissions": "App permissions",
+    "home.filter": "Videos",
+    "home.denied": "Allow access to server files.",
+    "home.failed": "Could not open the video. Try again.",
     "command.stop": "Stop",
     "status.preparing": "Preparing video…",
     "status.creating_lease": "Creating a protected playback connection…",

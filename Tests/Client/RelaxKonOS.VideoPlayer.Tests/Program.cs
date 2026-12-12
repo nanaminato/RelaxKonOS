@@ -37,6 +37,59 @@ try
 
     var language = new Language();
     using var localizer = new VideoPlayerLocalizer(language);
+    var homeConnection = new PlaybackConnection();
+    var picks = 0;
+    var settings = 0;
+    string? selected = null;
+    var result = new ServerFilePickResult(AppCapabilityResult.Succeeded);
+    using (var home = new VideoPlayerHomeViewModel(localizer, homeConnection,
+        () => { picks++; return Task.FromResult(result); },
+        () => { settings++; return Task.CompletedTask; }, file => selected = file))
+    {
+        var homeView = new VideoPlayerHomeView { DataContext = home };
+        var host = new Window { Content = homeView, Width = 320, Height = 240 };
+        host.Show();
+        Dispatcher.UIThread.RunJobs();
+        var button = homeView.FindControl<Button>("OpenVideo")!;
+        button.Focus();
+        host.KeyPress(Key.O, RawInputModifiers.Control, PhysicalKey.O, "o");
+        host.KeyRelease(Key.O, RawInputModifiers.Control, PhysicalKey.O, "o");
+        Dispatcher.UIThread.RunJobs();
+        if (picks != 1 || selected != null || home.HintText != "") throw new Exception("Ctrl+O cancellation failed");
+        result = new(AppCapabilityResult.PermissionDenied);
+        await home.OpenCommand.ExecuteAsync(null);
+        language.Change("zh-CN");
+        Dispatcher.UIThread.RunJobs();
+        if (!home.NeedsPermission || !Equals(button.Content, "打开视频") || home.HintText != "请允许读取服务器文件。")
+            throw new Exception("Permission recovery or localization failed");
+        await home.SettingsCommand.ExecuteAsync(null);
+        result = new(AppCapabilityResult.Unavailable);
+        await home.OpenCommand.ExecuteAsync(null);
+        if (settings != 1 || home.NeedsPermission || !home.HintText.Contains("重试")) throw new Exception("Picker failure did not offer retry");
+        result = new(AppCapabilityResult.Succeeded, "/media/sample.mp4");
+        await home.OpenCommand.ExecuteAsync(null);
+        if (selected != result.Path || home.HintText.Length != 0) throw new Exception("Picked file did not reach playback");
+        homeConnection.Expire();
+        if (home.OpenCommand.CanExecute(null) || !home.HintText.Contains("连接已更改")) throw new Exception("Expired picker still active");
+        host.Close();
+        language.Change("en-US");
+        Dispatcher.UIThread.RunJobs();
+        Console.WriteLine("PASS video home shortcut, cancel, grant recovery, retry and connection replacement");
+    }
+    var pendingPicker = new TaskCompletionSource<ServerFilePickResult>();
+    var switched = new PlaybackConnection();
+    selected = null;
+    using (var home = new VideoPlayerHomeViewModel(localizer, switched, () => pendingPicker.Task,
+        () => Task.CompletedTask, file => selected = file))
+    {
+        var choosing = home.OpenCommand.ExecuteAsync(null);
+        if (home.OpenCommand.CanExecute(null)) throw new Exception("Second picker allowed while choosing");
+        switched.Expire();
+        pendingPicker.SetResult(new(AppCapabilityResult.Succeeded, "/old/file.mp4"));
+        await choosing;
+        if (selected != null || home.OpenCommand.CanExecute(null)) throw new Exception("Old picker launched playback");
+        Console.WriteLine("PASS late picker result ignored");
+    }
     var builder = WebApplication.CreateSlimBuilder();
     builder.Logging.ClearProviders();
     builder.WebHost.UseUrls("http://127.0.0.1:0");

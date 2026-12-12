@@ -2,7 +2,11 @@
   "culture": "ja-JP",
   "strings": {
     "app.name": "ビデオ プレーヤー",
-    "home.hint": "ファイル エクスプローラーで対応する動画を開き、[プログラムから開く] > [ビデオ プレーヤー] を選択します。",
+    "command.open": "動画を開く",
+    "command.permissions": "アプリの権限",
+    "home.filter": "動画",
+    "home.denied": "サーバー ファイルの読み取りを許可してください。",
+    "home.failed": "動画を開けませんでした。もう一度お試しください。",
     "command.stop": "停止",
     "status.preparing": "動画を準備しています…",
     "status.creating_lease": "保護された再生接続を作成しています…",

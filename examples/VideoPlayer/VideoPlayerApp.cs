@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Examples.VideoPlayer.Services;
@@ -17,6 +18,7 @@ public sealed class VideoPlayerApp : IExternalRemoteApplication, IExternalFileOp
         "🎞️",
         "VLC-based remote video player for Windows",
         [AppPermissions.ServerFilesRead],
+        SupportedFileExtensions: [".mp4", ".m4v", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".flv", ".mpeg", ".mpg", ".3gp", ".ts"],
         LocalizedMetadata: new Dictionary<string, ApplicationLocalizedMetadata>
         {
             ["en-US"] = new("Video Player", "VLC-based remote video player for Windows"),
@@ -24,32 +26,61 @@ public sealed class VideoPlayerApp : IExternalRemoteApplication, IExternalFileOp
             ["ja-JP"] = new("ビデオ プレーヤー", "Windows 向け VLC ベースのリモート ビデオ プレーヤー"),
         });
 
-    public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)
-    {
-        var localizer = new VideoPlayerLocalizer(context.SystemLanguage);
-        var viewModel = new VideoPlayerHomeViewModel(localizer);
-        var view = new VideoPlayerHomeView { DataContext = viewModel };
-        var window = context.Windows.ShowWindow(localizer.Get("app.name", "Video Player"), view,
-            new RemoteRect(190, 130, 540, 250), Manifest.IconGlyph);
-        BindWindowTitle(window, localizer);
-        window.Closed.Register(viewModel.Dispose);
-        return Task.CompletedTask;
-    }
+    public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default) =>
+        ShowAsync(context, null, cancellationToken);
 
-    public Task OpenFileAsync(IExternalAppContext context, string path, CancellationToken cancellationToken = default)
+    public Task OpenFileAsync(IExternalAppContext context, string path, CancellationToken cancellationToken = default) =>
+        ShowAsync(context, path, cancellationToken);
+
+    private Task ShowAsync(IExternalAppContext context, string? path, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var localizer = new VideoPlayerLocalizer(context.SystemLanguage);
-        var playback = new LibVlcPlaybackService();
-        var viewModel = new VideoPlayerViewModel(context.Media, path, playback, localizer);
-        var view = new VideoPlayerView { DataContext = viewModel };
-        playback.Attach(view.VideoSurface);
-        var window = context.Windows.ShowWindow(localizer.Get("app.name", "Video Player"), view,
+        var host = new ContentControl
+        {
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
+        };
+        var window = context.Windows.ShowWindow(localizer.Get("app.name", "Video Player"), host,
             new RemoteRect(130, 80, 960, 640), Manifest.IconGlyph);
         BindWindowTitle(window, localizer);
-        window.Closed.Register(viewModel.Dispose);
-        _ = new VideoPlayerWindowLifetime(window, playback);
-        _ = viewModel.OpenAsync(context.ServerConnection, window.Closed);
-        return Task.CompletedTask;
+
+        async Task<ServerFilePickResult> PickAsync()
+        {
+            var permission = context.Permissions.GetStatus(AppPermissions.ServerFilesRead);
+            if (permission == AppPermissionStatus.Undecided)
+                permission = await context.Permissions.RequestAsync(AppPermissions.ServerFilesRead, window.Closed);
+            if (permission != AppPermissionStatus.Granted) return new(AppCapabilityResult.PermissionDenied);
+            window.Closed.ThrowIfCancellationRequested();
+            if (!context.ServerConnection.IsCurrent) return new(AppCapabilityResult.Unavailable);
+            if (!string.IsNullOrWhiteSpace(path)) return new(AppCapabilityResult.Succeeded, path);
+            return await context.ServerFiles.PickAsync(window, new ServerFilePickerOptions(
+                localizer.Get("command.open", "Open video"), ServerFilePickerMode.OpenFile,
+                [new ServerFilePickerFilter(localizer.Get("home.filter", "Videos"),
+                    Manifest.SupportedFileExtensions!.Select(extension => "*" + extension).ToArray())]));
+        }
+
+        VideoPlayerHomeViewModel home = null!;
+        CancellationTokenRegistration homeLifetime = default;
+        void Play(string file)
+        {
+            if (window.Closed.IsCancellationRequested) return;
+            var playback = new LibVlcPlaybackService();
+            var model = new VideoPlayerViewModel(context.Media, file, playback, localizer);
+            var view = new VideoPlayerView { DataContext = model };
+            playback.Attach(view.VideoSurface);
+            host.Content = view;
+            homeLifetime.Dispose();
+            home.Dispose();
+            window.Closed.Register(model.Dispose);
+            _ = new VideoPlayerWindowLifetime(window, playback);
+            _ = model.OpenAsync(context.ServerConnection, window.Closed);
+        }
+
+        home = new VideoPlayerHomeViewModel(localizer, context.ServerConnection, PickAsync, context.Permissions.OpenSettingsAsync, Play);
+        host.Content = new VideoPlayerHomeView { DataContext = home };
+        homeLifetime = window.Closed.Register(home.Dispose);
+        return string.IsNullOrWhiteSpace(path) ? Task.CompletedTask : home.OpenCommand.ExecuteAsync(null);
     }
 
     private static void BindWindowTitle(IExternalAppWindowHandle window, VideoPlayerLocalizer localizer)

@@ -2,8 +2,22 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="RelaxKonOS.Examples.VideoPlayer.Views.VideoPlayerHomeView"
              Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
-  <StackPanel Margin="24" Spacing="12">
-    <TextBlock Text="{Binding TitleText}" FontSize="22" FontWeight="SemiBold" />
-    <TextBlock Text="{Binding HintText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-  </StackPanel>
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Ctrl+O" Command="{Binding OpenCommand}" />
+  </UserControl.KeyBindings>
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="24" Spacing="14" VerticalAlignment="Center" MaxWidth="380">
+      <Path Width="48" Height="48" Stretch="Uniform" HorizontalAlignment="Center"
+            Stroke="{DynamicResource AccentBrush}" StrokeThickness="2"
+            Data="M24,2 A22,22 0 1 1 24,46 A22,22 0 1 1 24,2 M19,14 L34,24 L19,34 Z" />
+      <TextBlock Text="{Binding HintText}" TextWrapping="Wrap" TextAlignment="Center"
+                 IsVisible="{Binding HintText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                 Foreground="{DynamicResource TextSecondaryBrush}" />
+      <Button x:Name="OpenVideo" Content="{Binding OpenText}" Command="{Binding OpenCommand}"
+              Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource TextOnAccentBrush}"
+              HorizontalAlignment="Center" Padding="20,8" />
+      <Button Content="{Binding SettingsText}" Command="{Binding SettingsCommand}"
+              IsVisible="{Binding NeedsPermission}" HorizontalAlignment="Center" />
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>
