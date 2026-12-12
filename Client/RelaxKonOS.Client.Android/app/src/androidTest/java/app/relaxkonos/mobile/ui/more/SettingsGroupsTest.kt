@@ -30,6 +30,34 @@ import org.junit.Test
 class SettingsGroupsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun zoneSearchStartsAtBestMatchAndClearingRestoresDirectory() {
+        val zones = (0..79).map { "Asia/City" + it.toString().padStart(2, '0') }
+        var selected: String? = null
+        rule.setContent {
+            MaterialTheme {
+                HostTimeZonePicker(zones, zones.first(), zones.last(), "", 0L, true,
+                    onSelect = { selected = it }, onDismiss = {})
+            }
+        }
+        val search = rule.onNode(hasSetTextAction())
+        val list = rule.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(65)
+        rule.onNodeWithText(zones[64]).assertIsDisplayed()
+        search.performTextInput("City")
+        search.performImeAction()
+        rule.onNodeWithText(zones.first()).assertIsDisplayed()
+        list.performScrollToIndex(50)
+        search.performTextReplacement("Asia/")
+        rule.onNodeWithText(zones.first()).assertIsDisplayed()
+        rule.onNodeWithContentDescription(rule.activity.getString(R.string.catalog_clear_search)).performClick()
+        search.assertIsFocused()
+        rule.onNodeWithText(zones[64]).assertIsDisplayed()
+        rule.runOnIdle { assertEquals(null, selected) }
+        search.performTextInput("City03")
+        rule.onNodeWithText(zones[3]).performClick()
+        rule.runOnIdle { assertEquals(zones[3], selected) }
+    }
+
     @Test fun expandedSettingsUsesOneDirectoryAndCompactKeepsTabs() {
         val navigator = MobileNavigator(Routes.MORE)
         val expanded = mutableStateOf(true)

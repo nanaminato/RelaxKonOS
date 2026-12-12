@@ -3,6 +3,11 @@ package app.relaxkonos.mobile.ui.more
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.unit.dp
@@ -259,7 +264,7 @@ private fun SettingsReview(title:String,confirm:String,onDismiss:()->Unit,onConf
  * and the same two markers as the inline list — a row reads the same in both.
  */
 @Composable
-private fun HostTimeZonePicker(zones: List<String>, hostZone: String, deviceZone: String, current: String,
+internal fun HostTimeZonePicker(zones: List<String>, hostZone: String, deviceZone: String, current: String,
     offsetAt: Long, enabled: Boolean, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
     var query by remember { mutableStateOf("") }
     Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
@@ -267,27 +272,45 @@ private fun HostTimeZonePicker(zones: List<String>, hostZone: String, deviceZone
             Surface(Modifier.widthIn(max=560.dp).fillMaxWidth().heightIn(max=maxHeight*0.85f),shape=MaterialTheme.shapes.large) {
                 Column(Modifier.padding(Spacing.lg),verticalArrangement=Arrangement.spacedBy(Spacing.md)) {
                     Text(stringResource(R.string.host_settings_zone_picker_title),style=MaterialTheme.typography.titleLarge)
-                    // Search belongs inside the picker: narrowing the list and scrolling it are one
-                    // decision, and only this dialog knows how far the user has scrolled.
-                    OutlinedTextField(query,{ if(it.length<=256) query=it },label={Text(stringResource(R.string.host_settings_zone_picker_search))},
-                        singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth())
-                    val regions = if(query.isBlank()) HostTimeZoneChoices.regions(zones) else emptyList()
-                    val matches = HostTimeZoneChoices.matches(zones,query)
-                    if(query.isBlank()) Text(stringResource(R.string.host_settings_zone_picker_all,zones.size),style=MaterialTheme.typography.bodySmall)
-                    else if(matches.isEmpty()) EmptyHint(stringResource(R.string.host_settings_zone_no_match))
-                    LazyColumn(Modifier.fillMaxWidth().weight(1f,fill=false)) {
-                        if(query.isBlank()) regions.forEach { region ->
-                            item(key="area-"+region.area) {
-                                // The heading is the ID's own first segment, so it can be trusted to
-                                // describe the rows under it.
-                                Text(stringResource(regionLabel(region.area)),style=MaterialTheme.typography.titleSmall,
-                                    modifier=Modifier.padding(top=Spacing.sm,bottom=Spacing.xs))
+                    val field = remember { FocusRequester() }
+                    val keyboard = LocalSoftwareKeyboardController.current
+                    OutlinedTextField(
+                        query, { if (it.length <= 256) query = it },
+                        label = { Text(stringResource(R.string.host_settings_zone_picker_search)) },
+                        singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth().focusRequester(field),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                        trailingIcon = {
+                            if (query.isNotEmpty()) IconButton(enabled = enabled, onClick = {
+                                query = ""
+                                field.requestFocus()
+                            }) {
+                                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.catalog_clear_search))
                             }
-                            items(region.zones,key={it}) { zone ->
+                        }
+                    )
+                    val directory = rememberLazyListState()
+                    val showDirectory = query.isBlank()
+                    val listState = if (showDirectory) directory else key(query) { rememberLazyListState() }
+                    val regions = remember(zones) { HostTimeZoneChoices.regions(zones) }
+                    val matches = remember(zones, query) { HostTimeZoneChoices.matches(zones, query) }
+                    if(showDirectory) Text(stringResource(R.string.host_settings_zone_picker_all,zones.size),style=MaterialTheme.typography.bodySmall)
+                    else if(matches.isEmpty()) EmptyHint(stringResource(R.string.host_settings_zone_no_match))
+                    key(showDirectory) {
+                        LazyColumn(Modifier.fillMaxWidth().weight(1f,fill=false), state = listState) {
+                            if(showDirectory) regions.forEach { region ->
+                                item(key="area-"+region.area) {
+                                    // The heading is the ID's own first segment, so it can be trusted to
+                                    // describe the rows under it.
+                                    Text(stringResource(regionLabel(region.area)),style=MaterialTheme.typography.titleSmall,
+                                        modifier=Modifier.padding(top=Spacing.sm,bottom=Spacing.xs))
+                                }
+                                items(region.zones,key={it}) { zone ->
+                                    TimeZoneRow(zone,hostZone,deviceZone,current,offsetAt,enabled) { onSelect(zone) }
+                                }
+                            } else items(matches,key={it}) { zone ->
                                 TimeZoneRow(zone,hostZone,deviceZone,current,offsetAt,enabled) { onSelect(zone) }
                             }
-                        } else items(matches,key={it}) { zone ->
-                            TimeZoneRow(zone,hostZone,deviceZone,current,offsetAt,enabled) { onSelect(zone) }
                         }
                     }
                     FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(Spacing.sm,androidx.compose.ui.Alignment.End)) {
