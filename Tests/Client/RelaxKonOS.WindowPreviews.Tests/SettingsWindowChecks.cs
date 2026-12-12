@@ -217,11 +217,11 @@ internal static class SettingsWindowChecks
             model.OpenPageCommand.Execute("about"); Pump();
             var aboutView = view.GetVisualDescendants().OfType<AboutPageView>().Single();
             Check(aboutView.GetVisualDescendants().OfType<TextBlock>().Any(label =>
-                    label.Text == localization.Get("settings.about_page.description", "")),
+                    label.Text == localization.Get("settings.about_page.links", "")),
                 "The detached About page must render the current language.");
             settings.Language = "ja-JP"; Pump();
             Check(aboutView.GetVisualDescendants().OfType<TextBlock>().Any(label =>
-                    label.Text == localization.Get("settings.about_page.description", "")),
+                    label.Text == localization.Get("settings.about_page.links", "")),
                 "An open About page must refresh its markup-based labels after a language change.");
             settings.Language = "zh-CN"; Pump();
             model.BackCommand.Execute(null); Pump();

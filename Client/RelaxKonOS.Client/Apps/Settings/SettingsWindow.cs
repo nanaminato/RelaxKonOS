@@ -272,21 +272,15 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
         var aboutPage = viewModel.Pages.OfType<AboutPageViewModel>().Single().Content;
         aboutPage.RequestOpenUriAsync = uri =>
         {
-            try
-            {
-                Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-            }
-            catch
-            {
-                // A missing host handler must not leave the Settings window in an invalid state.
-            }
+            using var browser = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
             return Task.CompletedTask;
         };
         aboutPage.RequestCopyTextAsync = async value =>
         {
             var topLevel = AvaloniaApplication.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
                 ? desktop.MainWindow : null;
-            if (topLevel?.Clipboard is not null) await topLevel.Clipboard.SetTextAsync(value);
+            if (topLevel?.Clipboard is not { } clipboard) throw new InvalidOperationException();
+            await clipboard.SetTextAsync(value);
         };
         aboutPage.RequestLegalDocumentAsync = async document =>
         {

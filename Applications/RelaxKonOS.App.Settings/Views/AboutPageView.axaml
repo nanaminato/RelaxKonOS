@@ -5,17 +5,13 @@
              x:Class="RelaxKonOS.App.Settings.Views.AboutPageView"
              x:DataType="loc:AboutPageContent" Classes="builtin-app">
     <StackPanel Spacing="16">
-        <StackPanel Spacing="2">
-            <TextBlock Text="{loc:Loc settings.about_page.description}" Opacity="0.65" TextWrapping="Wrap" />
-        </StackPanel>
-
         <Border Classes="card">
             <StackPanel Spacing="10">
                 <TextBlock Text="{Binding ProductName}" Classes="title" />
                 <TextBlock Text="{loc:Loc settings.about_page.tagline}" Opacity="0.7" TextWrapping="Wrap" />
-                <Grid ColumnDefinitions="140,*">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
                     <TextBlock Text="{loc:Loc settings.version}" Opacity="0.7" />
-                    <TextBlock Grid.Column="1" Text="{Binding AppVersion}" />
+                    <SelectableTextBlock Grid.Column="1" Text="{Binding AppVersion}" TextWrapping="Wrap" />
                 </Grid>
                 <TextBlock Text="{Binding Copyright}" Opacity="0.7" TextWrapping="Wrap" />
             </StackPanel>
@@ -24,30 +20,24 @@
         <Border Classes="card">
             <StackPanel Spacing="12">
                 <TextBlock Text="{loc:Loc settings.about_page.links}" Classes="title" />
-                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="{loc:Loc settings.about_page.website}" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding OfficialWebsite}" Opacity="0.7" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Button Grid.Column="1" Content="{loc:Loc settings.about_page.copy_link}" Command="{Binding CopyOfficialWebsiteCommand}" VerticalAlignment="Center" />
-                    <Button Grid.Column="2" Content="{loc:Loc settings.about_page.open_link}" Command="{Binding OpenOfficialWebsiteCommand}" VerticalAlignment="Center" />
-                </Grid>
-                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="{loc:Loc settings.about_page.all_products}" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding AllProductsWebsite}" Opacity="0.7" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Button Grid.Column="1" Content="{loc:Loc settings.about_page.copy_link}" Command="{Binding CopyAllProductsWebsiteCommand}" VerticalAlignment="Center" />
-                    <Button Grid.Column="2" Content="{loc:Loc settings.about_page.open_link}" Command="{Binding OpenAllProductsWebsiteCommand}" VerticalAlignment="Center" />
-                </Grid>
-                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="{loc:Loc settings.about_page.source}" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding SourceRepository}" Opacity="0.7" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Button Grid.Column="1" Content="{loc:Loc settings.about_page.copy_link}" Command="{Binding CopySourceRepositoryCommand}" VerticalAlignment="Center" />
-                    <Button Grid.Column="2" Content="{loc:Loc settings.about_page.open_link}" Command="{Binding OpenSourceRepositoryCommand}" VerticalAlignment="Center" />
-                </Grid>
+                <ItemsControl ItemsSource="{Binding Links}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="loc:AboutLink">
+                            <StackPanel Spacing="4" Margin="0,0,0,12">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <SelectableTextBlock Text="{Binding Address}" TextWrapping="Wrap" Opacity="0.8" />
+                                <WrapPanel>
+                                    <Button Content="{Binding OpenLabel}" Command="{Binding OpenCommand}" Margin="0,0,6,4"
+                                            AutomationProperties.Name="{Binding OpenName}" />
+                                    <Button Content="{Binding CopyLabel}" Command="{Binding CopyCommand}" Margin="0,0,0,4"
+                                            AutomationProperties.Name="{Binding CopyName}" />
+                                </WrapPanel>
+                                <TextBlock IsVisible="{Binding !!Status}" Text="{Binding Status}" TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Polite" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </StackPanel>
         </Border>
 

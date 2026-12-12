@@ -240,6 +240,43 @@ internal static class SettingsInteractionChecks
         window.Close();
     }
 
+    private static void CheckAbout(string culture, LocalizationService localization)
+    {
+        var model = new AboutPageContent(key => localization.Get(key, key));
+        var view = new AboutPageView { DataContext = model };
+        var scroll = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        var window = new Window { Width = 320, Height = 480, Content = scroll };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        string? copied = null;
+        Uri? opened = null;
+        model.RequestCopyTextAsync = text => { copied = text; return Task.CompletedTask; };
+        model.RequestOpenUriAsync = uri => { opened = uri; return Task.CompletedTask; };
+        foreach (var link in model.Links)
+        {
+            link.CopyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(copied == link.Address && link.Status == localization.Get("settings.about_page.copied", ""),
+                "Copy action did not report the correct link.");
+            link.OpenCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(opened?.AbsoluteUri == link.Address && link.Status == "", "Open action targeted another link.");
+        }
+        model.RequestOpenUriAsync = _ => throw new InvalidOperationException();
+        model.Links[0].OpenCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        model.RequestCopyTextAsync = _ => Task.FromException(new IOException());
+        model.Links[1].CopyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Dispatcher.UIThread.RunJobs();
+        Check(model.Links[0].Status == localization.Get("settings.about_page.open_failed", "") &&
+            model.Links[1].Status == localization.Get("settings.about_page.copy_failed", "") &&
+            model.Links[2].Status == "", "About link failures were not isolated.");
+        var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b.IsVisible).ToArray();
+        Check(buttons.Length >= 8 && buttons.All(b => b.TranslatePoint(default, window)!.Value.X + b.Bounds.Width <= 320),
+            $"{culture} About actions exceed the narrow viewport.");
+        using var image = new RenderTargetBitmap(new PixelSize(320, 480));
+        image.Render(window);
+        image.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"about-{culture}.png"), PngBitmapEncoderOptions.Default);
+        window.Close();
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -300,6 +337,7 @@ internal static class SettingsInteractionChecks
             CheckPermissionEditor(culture, localization);
             CheckPermissionPrompt(culture, localization);
             CheckLegalText(culture, localization);
+            CheckAbout(culture, localization);
             Check(!localization.Get("settings.search.location_unavailable", "missing").Equals("missing"), "Missing translated location status.");
             Check(ReferenceEquals(SettingsSearchTarget.Find(view, "workspace.region"), region), "Language change invalidated the setting target.");
         }
