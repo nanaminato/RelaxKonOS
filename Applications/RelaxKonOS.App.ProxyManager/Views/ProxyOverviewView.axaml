@@ -30,7 +30,7 @@
              facts, and the three short facts below repeat the values a user checks most. -->
         <Border Classes="panel" Padding="20,18">
           <Grid x:Name="OverviewHero" ColumnDefinitions="Auto,*" ColumnSpacing="20">
-            <StackPanel x:Name="HeroOrb" Spacing="8" VerticalAlignment="Center">
+            <StackPanel x:Name="HeroOrb" HorizontalAlignment="Center" Spacing="8" VerticalAlignment="Center">
               <Button Classes="runtime-orb" Command="{Binding ToggleProxyCommand}" ToolTip.Tip="{Binding ProxyActionText}"
                       AutomationProperties.Name="{Binding ProxyActionText}">
                 <Grid Width="104" Height="104">
@@ -49,7 +49,7 @@
                          Foreground="{DynamicResource TextSecondaryBrush}" />
             </StackPanel>
             <StackPanel x:Name="HeroBody" Grid.Column="1" Spacing="10" VerticalAlignment="Center">
-              <StackPanel Orientation="Horizontal" Spacing="8">
+              <WrapPanel ItemSpacing="8" LineSpacing="4">
                 <Border Classes="pill ok" IsVisible="{Binding ProxyIsRunning}">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <Border Classes="dot ok" /><TextBlock Text="{Binding ProxyStateLabel}" />
@@ -63,8 +63,7 @@
                 <Border Classes="pill accent">
                   <TextBlock Text="{Binding HealthState}" />
                 </Border>
-              </StackPanel>
-              <TextBlock Text="{loc:Loc proxy.runtime_control_hint}" Classes="section-hint" />
+              </WrapPanel>
               <Border Classes="rule" Margin="0,2" />
               <WrapPanel ItemSpacing="28" LineSpacing="10">
                 <StackPanel Spacing="2">
@@ -292,8 +291,6 @@
               <Border Classes="row first"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.runtime_core_version}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding RuntimeVersion}" Classes="fact-value" /></Grid></Border>
               <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.system_proxy_address}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding SystemProxyEndpoint}" Classes="fact-value" /></Grid></Border>
               <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.mixed_proxy_port}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding MixedPort}" Classes="fact-value" /></Grid></Border>
-              <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.running_time}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding RuntimeUptime}" Classes="fact-value" /></Grid></Border>
-              <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.rule_count}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding RuleCount}" Classes="fact-value" /></Grid></Border>
             </StackPanel>
           </Border>
           <Border x:Name="SystemFactsCard" Grid.Column="1" Classes="panel">
@@ -305,7 +302,6 @@
                 <TextBlock Grid.Column="1" Text="{loc:Loc proxy.system_information}" Classes="section-title" VerticalAlignment="Center" />
               </Grid>
               <Border Classes="row first"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.operating_system}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding ServerOperatingSystem}" Classes="fact-value" TextTrimming="CharacterEllipsis" MaxWidth="260" /></Grid></Border>
-              <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.start_on_boot}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding StartupState}" Classes="fact-value" /></Grid></Border>
               <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.runtime_mode}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding RuntimeServiceMode}" Classes="fact-value" /></Grid></Border>
               <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.last_configuration_update}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding ConfigurationUpdatedAt}" Classes="fact-value" /></Grid></Border>
               <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.client_version}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding ClientVersion}" Classes="fact-value" /></Grid></Border>

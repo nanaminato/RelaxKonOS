@@ -143,11 +143,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         ? updated.LocalDateTime.ToString("yyyy-MM-dd HH:mm")
         : "—";
     public string SystemProxyEndpoint => SystemProxyEnabled ? $"http://{SystemProxyHost}:{MixedPort}" : "—";
-    public string RuntimeUptime => "—";
-    public string RuleCount => "—";
     public string ServerOperatingSystem => Overview?.OperatingSystem ?? "—";
-    /// <summary>Displayed only as an informational status; no startup configuration is read or changed.</summary>
-    public string StartupState => Label("proxy.system_info.startup_disabled");
     public string RuntimeServiceMode => Runtime?.Mode switch
     {
         ProxyRuntimeMode.Managed => Label("proxy.system_info.managed_service"),
@@ -896,7 +892,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         OnPropertyChanged(nameof(OverviewProxyNodes));
         OnPropertyChanged(nameof(SystemProxyState)); OnPropertyChanged(nameof(TunOverviewState));
         OnPropertyChanged(nameof(IsTunEnabled)); OnPropertyChanged(nameof(SystemProxyModeHint)); OnPropertyChanged(nameof(TunModeHint));
-        OnPropertyChanged(nameof(ServerOperatingSystem)); OnPropertyChanged(nameof(StartupState));
+        OnPropertyChanged(nameof(ServerOperatingSystem));
         OnPropertyChanged(nameof(ConfigurationUpdatedAt)); OnPropertyChanged(nameof(ClientVersion));
         EnableTunCommand.NotifyCanExecuteChanged(); DisableTunCommand.NotifyCanExecuteChanged(); EmergencyDisableCommand.NotifyCanExecuteChanged(); ToggleTunCommand.NotifyCanExecuteChanged();
     }

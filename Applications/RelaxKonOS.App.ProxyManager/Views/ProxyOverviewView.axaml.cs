@@ -54,18 +54,25 @@ internal partial class ProxyOverviewView : UserControl
     // breakpoint follows the measured page, not the window, because the rail and the page margins
     // consume a different amount of width at every window size.
     private bool? _wideColumns;
+    private bool? _wideHero;
 
     private void UpdateResponsiveColumns()
     {
         var width = OverviewScrollViewer.Bounds.Width;
         if (width <= 0) return;
+        var wideHero = width >= 560;
+        if (_wideHero != wideHero)
+        {
+            _wideHero = wideHero;
+            StackHero(OverviewHero, HeroBody, wideHero);
+        }
+
         var wide = width >= 720;
         if (_wideColumns == wide) return;
         _wideColumns = wide;
         StackPair(OverviewPairSubscriptions, CurrentNodeCard, wide);
         StackPair(OverviewPairNetwork, RoutingCard, wide);
         StackPair(OverviewPairFacts, SystemFactsCard, wide);
-        StackHero(OverviewHero, HeroBody, width >= 560);
     }
 
     private static void StackPair(Grid pair, Control trailing, bool wide)

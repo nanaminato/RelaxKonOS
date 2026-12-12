@@ -98,7 +98,15 @@ internal static class ProxyWorkspaceChecks
                     "A narrow page stacks its card pairs into one column instead of crushing two cards.");
                 Capture(directory, $"proxy-overview-compact-{suffix}", window);
 
+                var hero = workspace.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "OverviewHero");
+                window.Width = 850;
+                Pump();
+                Check(hero.ColumnDefinitions.Count == 2 && CardPairs(workspace).All(pair => pair.ColumnDefinitions.Count == 1),
+                    $"The runtime control moves beside the facts before card pairs split. Width {hero.Bounds.Width}, columns {hero.ColumnDefinitions.Count}.");
                 window.Width = 320;
+                Pump();
+                Check(hero.ColumnDefinitions.Count == 1, "The runtime control stacks again on a small window.");
+                Capture(directory, $"proxy-overview-small-{suffix}", window);
                 Select(workspace, "proxies");
                 model.IsLatencyTestTargetVisible = true;
                 model.Groups[0].Nodes[1].SetDelay(null, true);
