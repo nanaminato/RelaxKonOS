@@ -84,13 +84,18 @@ public partial class DesktopShortcutsView : UserControl
             var vertical = e.Key is Key.Up or Key.Down;
             var sign = e.Key is Key.Up or Key.Left ? -1 : 1;
             var nearest = double.PositiveInfinity;
+            var nearestRow = double.PositiveInfinity;
             foreach (var icon in this.GetVisualDescendants().OfType<Button>())
             {
                 if (icon.DataContext is not ShellDesktopEntry || !icon.IsEffectivelyVisible ||
                     icon.TranslatePoint(default, this) is not { } point) continue;
                 var delta = point - origin;
                 var distance = sign * (vertical ? delta.Y : delta.X);
-                if (distance <= 0 || distance >= nearest || Math.Abs(vertical ? delta.X : delta.Y) > 1) continue;
+                if (distance <= 0 || distance > nearest || (vertical && Math.Abs(delta.X) > 1)) continue;
+                // A partial final column may end above the current row.
+                var rowDistance = Math.Abs(delta.Y);
+                if (distance == nearest && rowDistance >= nearestRow) continue;
+                nearestRow = rowDistance;
                 nearest = distance;
                 target = icon;
             }

@@ -16,6 +16,7 @@ using RelaxKonOS.Client.ViewModels.Shell;
 using RelaxKonOS.Client.Views.Shell;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Protocol.Desktop;
+using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Runtime;
 using RelaxKonOS.Shell;
 
@@ -206,6 +207,24 @@ internal static class ApplicationReadinessShellChecks
                 Check(icons[1].IsFocused && VisibleIcon(1), shell.GetType().Name + " follows desktop column order after reflow.");
                 Across(!mirrored);
                 Check(icons[0].IsFocused && VisibleIcon(0), "The opposite arrow returns to the original column.");
+                grid.Height = 215;
+                var lastFile = new DesktopFileEntryViewModel(new FileSystemEntryDto(
+                    "/desktop/a.txt", "a.txt", 1, FileSystemEntryType.File, null, null, null, false, false, null));
+                vm.DesktopItems.Add(lastFile);
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                icons = shell.View.GetVisualDescendants().OfType<Button>()
+                    .Where(b => b.Classes.Contains("desktop-shortcut")).ToArray();
+                icons[0].Focus(NavigationMethod.Tab);
+                PressIconKey(Key.Down, PhysicalKey.ArrowDown);
+                Check(icons[1].IsFocused, "Resizing restores two desktop rows.");
+                Across(mirrored);
+                Check(icons[2].IsFocused && lastFile.IsDesktopSelected && VisibleIcon(2), "The last short column receives focus at its closest row.");
+                Across(mirrored);
+                Check(icons[2].IsFocused, "The final column stops horizontal navigation.");
+                Across(!mirrored);
+                Check(icons[0].IsFocused, "Returning from the short column preserves the new row.");
+                vm.DesktopItems.Remove(lastFile);
                 PressIconKey(Key.Enter, PhysicalKey.Enter);
                 Check(windows.Windows.Single().Info.OwnerAppId.Value == installerId, "Enter launches the focused desktop item.");
                 windows.ForceClose(windows.Windows.Single());

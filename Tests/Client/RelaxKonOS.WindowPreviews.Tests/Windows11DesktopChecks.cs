@@ -442,6 +442,18 @@ internal static class Windows11DesktopChecks
         Check(buttons.Length == 8 && InDesktop(7), "Repeated wheel input reaches the eighth desktop column.");
         for (var i = 1; i < buttons.Length; i++) WheelDesktop(1);
         Check(InDesktop(0), "Repeated wheel input returns to the first desktop column.");
+        iconSurface.Height = 320;
+        host.UpdateLayout();
+        buttons[2].Focus(NavigationMethod.Tab);
+        Move(Key.Right, PhysicalKey.ArrowRight);
+        Check(buttons[5].IsFocused, "A full column preserves the third row.");
+        Move(Key.Right, PhysicalKey.ArrowRight);
+        Check(buttons[7].IsFocused && InDesktop(7) && vm.DesktopEntries[7].IsSelected,
+            "The last short column selects its closest row.");
+        Move(Key.Right, PhysicalKey.ArrowRight);
+        Check(buttons[7].IsFocused, "Right stops at the last column.");
+        Move(Key.Left, PhysicalKey.ArrowLeft);
+        Check(buttons[4].IsFocused, "Left preserves the new row.");
         state.PublishDesktop(originalDesktop);
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         buttons = Icons();
