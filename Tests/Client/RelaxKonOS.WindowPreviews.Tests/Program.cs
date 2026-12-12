@@ -158,6 +158,7 @@ if (args.Contains("--component-download-preview"))
 }
 if (args.Contains("--database-only")) { DatabaseWorkspaceChecks.Run(settings, localization); PostgreSqlAccountsWorkspaceChecks.Run(settings, localization); return; }
 if (args.Contains("--component-installs-only")) { ComponentInstallEntryChecks.Run(); return; }
+if (args is ["--help-center-preview", var helpOutput]) { HelpCenterChecks.Render(settings, helpOutput); return; }
 if (args.Contains("--help-center-only")) { HelpCenterChecks.Run(); return; }
 if (args.Contains("--image-viewer-only")) { ImageViewerWorkspaceChecks.Run(settings, localization); return; }
 if (args.Contains("--welcome-only")) { WelcomeWorkspaceChecks.Run(settings, localization, services); return; }

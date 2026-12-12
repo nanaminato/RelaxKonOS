@@ -1,3 +1,6 @@
+using Avalonia.Media.Imaging;
+using RelaxKonOS.Client.Services;
+using RelaxKonOS.Protocol.Desktop;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -10,6 +13,61 @@ using RelaxKonOS.Examples.HelpCenter.Views;
 
 internal static class HelpCenterChecks
 {
+    public static void Render(ShellSettings settings, string output)
+    {
+        Directory.CreateDirectory(output);
+        var original = settings.Appearance;
+        try
+        {
+            foreach (var language in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                var model = new HelpCenterViewModel(HelpContentCatalog.Load(), language);
+                var view = new HelpCenterView(model);
+                var host = new Window { Content = view, Width = 920, Height = 560 };
+                host.Show();
+                try
+                {
+                    foreach (var mode in new[] { ThemeKind.Light, ThemeKind.Dark })
+                    {
+                        settings.Appearance = original with { Mode = mode };
+                        host.Width = 920;
+                        host.Height = 560;
+                        Dispatcher.UIThread.RunJobs();
+                        var search = view.GetVisualDescendants().OfType<TextBox>().Single(box => box.PlaceholderText == model.Labels.Search);
+                        search.Focus(NavigationMethod.Tab);
+                        search.Clear();
+                        void Capture(string name)
+                        {
+                            Dispatcher.UIThread.RunJobs();
+                            host.UpdateLayout();
+                            var document = view.GetVisualDescendants().OfType<MarkdownDocumentView>().Single();
+                            if (document.IsEffectivelyVisible)
+                            {
+                                var scroll = document.GetVisualAncestors().OfType<ScrollViewer>().First();
+                                Check(scroll.Viewport.Width > 0 && scroll.Extent.Width <= scroll.Viewport.Width + 1,
+                                    $"{language} {mode} {name} fits the reading column");
+                            }
+                            using var bitmap = new RenderTargetBitmap(new PixelSize((int)host.Width, (int)host.Height));
+                            bitmap.Render(host);
+                            bitmap.Save(Path.Combine(output, $"{language}-{mode}-{name}.png"));
+                        }
+                        Capture("wide");
+                        host.Width = 400;
+                        host.Height = 320;
+                        Dispatcher.UIThread.RunJobs();
+                        search.Text = "Docker";
+                        Capture("search");
+                        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                        host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                        Capture("reader");
+                    }
+                }
+                finally { host.Close(); }
+            }
+        }
+        finally { settings.Appearance = original; }
+    }
+
     public static void Run()
     {
         var model = new HelpCenterViewModel(HelpContentCatalog.Load(), "en-US");

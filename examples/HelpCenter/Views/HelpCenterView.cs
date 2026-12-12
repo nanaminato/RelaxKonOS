@@ -26,6 +26,8 @@ public sealed class HelpCenterView : UserControl
     {
         _viewModel = viewModel;
         DataContext = viewModel;
+        ThemeResources.Bind(this, BackgroundProperty, "SurfaceSunkenBrush");
+        ThemeResources.Bind(this, ForegroundProperty, "TextPrimaryBrush");
 
         var languagePicker = new ComboBox
         {
@@ -66,6 +68,7 @@ public sealed class HelpCenterView : UserControl
         DockPanel.SetDock(languagePicker, Dock.Top);
         left.Children.Add(languagePicker);
         var search = new TextBox();
+        ThemeResources.Bind(search, TextBox.PlaceholderForegroundProperty, "TextPrimaryBrush");
         var clear = new Button
         {
             Name = "ClearGuideSearch", Content = "×", Width = 32, Padding = default,
@@ -98,9 +101,10 @@ public sealed class HelpCenterView : UserControl
         }
         UpdateStatus();
         var right = new DockPanel { LastChildFill = true };
+        ThemeResources.Bind(right, Panel.BackgroundProperty, "SurfaceBrush");
         DockPanel.SetDock(_status, Dock.Bottom);
         right.Children.Add(_status);
-        var reader = new ScrollViewer { Focusable = true, Content = _document, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var reader = new ScrollViewer { Focusable = true, Content = _document, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         right.Children.Add(reader);
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("280,*"), RowDefinitions = new RowDefinitions("*") };

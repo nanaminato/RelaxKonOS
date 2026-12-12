@@ -38,22 +38,31 @@ public sealed class MarkdownDocumentView : UserControl
             paragraph.Clear();
         }
 
+        void AddListItem(string marker, string text)
+        {
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(8, 0, 0, 0) };
+            var prefix = CreateText(marker, 16);
+            prefix.MinWidth = 24;
+            var body = CreateText(text, 16);
+            Grid.SetColumn(body, 1);
+            row.Children.Add(prefix);
+            row.Children.Add(body);
+            _content.Children.Add(row);
+        }
+
         void FlushCode()
         {
             if (codeLines.Count == 0) return;
-            _content.Children.Add(new Border
+            var text = new TextBlock
             {
-                Background = ThemeResources.Brush("SurfaceSunkenBrush"),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(14),
-                Child = new TextBlock
-                {
-                    Text = string.Join(Environment.NewLine, codeLines),
-                    FontFamily = FontFamily.Default,
-                    Foreground = ThemeResources.Brush("TextPrimaryBrush"),
-                    TextWrapping = TextWrapping.Wrap,
-                },
-            });
+                Text = string.Join(Environment.NewLine, codeLines),
+                FontFamily = FontFamily.Default,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            ThemeResources.Bind(text, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+            var block = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(14), Child = text };
+            ThemeResources.Bind(block, Border.BackgroundProperty, "SurfaceSunkenBrush");
+            _content.Children.Add(block);
             codeLines.Clear();
         }
 
@@ -80,7 +89,9 @@ public sealed class MarkdownDocumentView : UserControl
             if (line is "---" or "***")
             {
                 FlushParagraph();
-                _content.Children.Add(new Border { Height = 1, Background = ThemeResources.Brush("BorderDefaultBrush"), Margin = new Thickness(0, 8) });
+                var rule = new Border { Height = 1, Margin = new Thickness(0, 8) };
+                ThemeResources.Bind(rule, Border.BackgroundProperty, "BorderDefaultBrush");
+                _content.Children.Add(rule);
                 continue;
             }
             var heading = line.TakeWhile(character => character == '#').Count();
@@ -93,13 +104,14 @@ public sealed class MarkdownDocumentView : UserControl
             if (line.StartsWith("- ", StringComparison.Ordinal) || line.StartsWith("* ", StringComparison.Ordinal))
             {
                 FlushParagraph();
-                _content.Children.Add(CreateText("• " + line[2..], 16, margin: new Thickness(12, 0, 0, 0)));
+                AddListItem("•", line[2..]);
                 continue;
             }
-            if (char.IsDigit(line[0]) && line.Contains(". ", StringComparison.Ordinal))
+            var number = line.IndexOf(". ", StringComparison.Ordinal);
+            if (number > 0 && line[..number].All(char.IsDigit))
             {
                 FlushParagraph();
-                _content.Children.Add(CreateText(line, 16, margin: new Thickness(12, 0, 0, 0)));
+                AddListItem(line[..(number + 1)], line[(number + 2)..]);
                 continue;
             }
             paragraph.Add(line.Trim());
@@ -108,12 +120,11 @@ public sealed class MarkdownDocumentView : UserControl
         if (inCode) FlushCode();
     }
 
-    private static TextBlock CreateText(string text, double fontSize, FontWeight? weight = null, Thickness? margin = null) => new()
+    private static TextBlock CreateText(string text, double fontSize, FontWeight? weight = null) => new()
     {
         Text = text,
         FontSize = fontSize,
         FontWeight = weight ?? FontWeight.Normal,
         TextWrapping = TextWrapping.Wrap,
-        Margin = margin ?? default,
     };
 }

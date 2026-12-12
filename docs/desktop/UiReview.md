@@ -338,7 +338,9 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 ### 帮助中心示例包
 
-2026-12-13 在 Windows Release 使用 Avalonia headless 默认主题与缩放执行 `--help-center-only`。400×320 英文搜索结果按 Enter 后聚焦正文，Page Up、Page Down、Home、End 可翻页和跳转，F6 往返保留筛选与阅读位置。920×320 中文双栏下验证目录选择、键盘打开、正文辅助名称和 F6 切换。日文检查缺失指南反馈。已验证 `HelpCenter.roapp` 压缩包完整性和 Release 程序集一致性。未覆盖宿主原生读屏及多主题截图。
+2026-12-13 在 Windows Release 使用 Avalonia headless 默认主题与缩放执行 `--help-center-only`。400×320 英文搜索结果按 Enter 后聚焦正文，Page Up、Page Down、Home、End 可翻页和跳转，F6 往返保留筛选与阅读位置。920×320 中文双栏下验证目录选择、键盘打开、正文辅助名称和 F6 切换。日文检查缺失指南反馈。已验证 `HelpCenter.roapp` 压缩包完整性和 Release 程序集一致性。宿主原生读屏待验证。
+
+使用同一测试项目的 `--help-center-preview <输出目录>` 在 Windows Release 默认缩放下生成英、中、日三语浅色和深色截图，每组包含 920×560 双栏、400×320 搜索与阅读。修复阅读器横向溢出后，12 个正文场景的内容宽度均未超过视口。检查代表截图中的列表续行、搜索焦点和正文表面。此项为 Avalonia headless 渲染，未覆盖原生高 DPI。
 
 ## 各模块深审重点
 
