@@ -449,6 +449,33 @@ internal static class SettingsInteractionChecks
         window.Close();
     }
 
+    private static void CheckDaily(ShellSettings settings, string culture)
+    {
+        var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings");
+        DesktopDevicePreferences Preferences() => new(Path.Combine(output, Guid.NewGuid().ToString("N") + ".json"));
+        foreach (var ssh in new[] { false, true })
+        {
+            using var page = new DailySettingsPageViewModel(settings, Preferences(), new SettingsPackagePresentation(), ssh ? Preferences() : null);
+            var view = new DailySettingsPageView { DataContext = page.Content };
+            var scroll = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+            var window = new Window { Width = 320, Height = 720, Content = scroll };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Check(SettingsSearchTarget.Find(view, ssh ? "client.restoreTerminals" : "client.sshTerminal") is null,
+                "Daily settings exposed another desktop's launch preference.");
+            foreach (var id in new[] { "client.notifications", "client.doNotDisturb", ssh ? "client.sshTerminal" : "client.restoreTerminals", "client.connectionBar" })
+            {
+                var target = SettingsSearchTarget.Find(view, id)!;
+                Check(target.Focus() && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(target)) &&
+                    target.TranslatePoint(default, window)!.Value.X + target.Bounds.Width <= 320, $"Daily settings target {id} inaccessible.");
+            }
+            using var image = new RenderTargetBitmap(new PixelSize(320, 720));
+            image.Render(window);
+            image.Save(Path.Combine(output, $"daily-{culture}-{ssh}.png"), PngBitmapEncoderOptions.Default);
+            window.Close();
+        }
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -511,6 +538,7 @@ internal static class SettingsInteractionChecks
             CheckLegalText(culture, localization);
             CheckAbout(culture, localization);
             CheckAccessibility(settings, culture);
+            CheckDaily(settings, culture);
             CheckAccount(settings, culture);
             CheckInstalledApps(localization, culture);
             Check(!localization.Get("settings.search.location_unavailable", "missing").Equals("missing"), "Missing translated location status.");

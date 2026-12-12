@@ -49,11 +49,16 @@ internal static class DesktopDeviceSettingsChecks
             {
                 var sshDaily = (DailySettingsPageContent)sshDailyPage.Content;
                 Check(sshDaily.IsSshDesktop && sshDaily.OpenTerminalOnSshLogin, "SSH terminal autostart defaults to enabled.");
+                daily.RestoreTerminals = false;
+                Check(!sshDaily.ResetDailySettingsCommand.CanExecute(null) && sshDaily.SaveStatus == "",
+                    "SSH reset included an unrelated terminal preference.");
                 sshDaily.OpenTerminalOnSshLogin = false;
+                Check(sshDaily.ResetDailySettingsCommand.CanExecute(null), "SSH change did not enable reset.");
                 Check(!new DesktopDevicePreferences(sshPath).Value.OpenTerminalOnSshLogin && preferences.Value.OpenTerminalOnSshLogin,
                     "Disabling SSH terminal autostart persists independently from device settings.");
                 sshDaily.ResetDailySettingsCommand.Execute(null);
-                Check(sshDaily.OpenTerminalOnSshLogin && new DesktopDevicePreferences(sshPath).Value.OpenTerminalOnSshLogin,
+                Check(!daily.RestoreTerminals && !sshDaily.ResetDailySettingsCommand.CanExecute(null) &&
+                    sshDaily.OpenTerminalOnSshLogin && new DesktopDevicePreferences(sshPath).Value.OpenTerminalOnSshLogin,
                     "Resetting SSH startup settings restores and persists the default.");
             }
             File.Delete(sshPath);
@@ -111,6 +116,22 @@ internal static class DesktopDeviceSettingsChecks
             Check(recovery.RetrySaveCommand.CanExecute(null) && recovery.SaveStatus.Length > 0, "Failed save has no retry action.");
             recovery.RetrySaveCommand.Execute(null);
             Check(recovery.SaveFailed && recovery.InterfaceScale == 125, "Failed retry discarded the selected scale.");
+            using var failedDaily = new DailySettingsPageViewModel(settings, preferences, presentation, failed);
+            var retry = (DailySettingsPageContent)failedDaily.Content;
+            retry.OpenTerminalOnSshLogin = false;
+            Check(retry.RetrySaveCommand.CanExecute(null) && retry.SaveStatus.Length > 0, "SSH save failure is missing.");
+            File.Delete(blocker);
+            var deviceWrites = 0;
+            preferences.PropertyChanged += (_, _) => deviceWrites++;
+            retry.RetrySaveCommand.Execute(null);
+            Check(deviceWrites == 0 && !retry.RetrySaveCommand.CanExecute(null) && retry.SaveStatus.Length > 0 &&
+                !new DesktopDevicePreferences(Path.Combine(blocker, "prefs.json")).Value.OpenTerminalOnSshLogin,
+                "SSH retry did not isolate the failed preference store.");
+            File.Delete(Path.Combine(blocker, "prefs.json"));
+            Directory.Delete(blocker);
+            File.WriteAllText(blocker, "not a directory");
+            recovery.InterfaceScale = 150;
+            recovery.InterfaceScale = 125;
             File.Delete(blocker);
             recovery.RetrySaveCommand.Execute(null);
             var saved = Path.Combine(blocker, "prefs.json");

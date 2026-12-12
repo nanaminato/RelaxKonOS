@@ -54,22 +54,32 @@ public sealed partial class DailySettingsPageContent : ObservableObject, ISettin
     }
 
     public bool SaveFailed => _preferences.SaveFailed || _sshPreferences?.SaveFailed == true;
-    public string SaveStatus => _localize(SaveFailed ? "settings.device.save_failed" : "settings.device.saved", "Saved on this device");
+    private bool _retried;
+    public string SaveStatus => SaveFailed
+        ? _localize("settings.device.save_failed", "Could not save these settings. Try again.")
+        : _retried ? _localize("settings.device.saved", "Saved on this device") : "";
+
+    private DailySettingsOptions Defaults => new(true, false, IsSshDesktop ? RestoreTerminals : true, false);
+    private bool CanReset() => _preferences.DailySettings != Defaults || !OpenTerminalOnSshLogin;
+    private bool CanRetry() => SaveFailed;
 
     public Func<string, string> Labels => Text;
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanReset))]
     private void ResetDailySettings()
     {
-        _preferences.DailySettings = new DailySettingsOptions(true, false, true, false);
+        _preferences.DailySettings = Defaults;
         if (IsSshDesktop) OpenTerminalOnSshLogin = true;
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRetry))]
     private void RetrySave()
     {
-        _preferences.Save();
-        _sshPreferences?.Save();
+        if (!SaveFailed) return;
+        if (_preferences.SaveFailed) _preferences.Save();
+        if (_sshPreferences?.SaveFailed == true) _sshPreferences.Save();
+        _retried = !SaveFailed;
+        OnPropertyChanged(nameof(SaveStatus));
     }
 
     public void RefreshLanguage() => OnPropertyChanged(string.Empty);
@@ -80,5 +90,11 @@ public sealed partial class DailySettingsPageContent : ObservableObject, ISettin
     }
 
     private string Text(string key) => _localize(key, key);
-    private void OnPreferencesChanged(object? sender, PropertyChangedEventArgs e) => OnPropertyChanged(string.Empty);
+    private void OnPreferencesChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        _retried = false;
+        ResetDailySettingsCommand.NotifyCanExecuteChanged();
+        RetrySaveCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(string.Empty);
+    }
 }

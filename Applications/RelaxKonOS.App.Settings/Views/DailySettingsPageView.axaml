@@ -10,42 +10,44 @@
                     <TextBlock Text="{loc:Loc settings.device.notifications}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{loc:Loc settings.device.notifications_hint}" TextWrapping="Wrap" Classes="subtle" />
                 </StackPanel>
-                <ToggleSwitch Grid.Column="1" AutomationProperties.Name="{loc:Loc settings.device.notifications}" nav:SettingsSearchTarget.Id="client.notifications" IsChecked="{Binding NotificationsEnabled, Mode=TwoWay}" />
+                <ToggleSwitch OnContent="" OffContent="" VerticalAlignment="Center" Grid.Column="1" AutomationProperties.Name="{loc:Loc settings.device.notifications}" nav:SettingsSearchTarget.Id="client.notifications" IsChecked="{Binding NotificationsEnabled, Mode=TwoWay}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                 <StackPanel Spacing="4" VerticalAlignment="Center">
                     <TextBlock Text="{loc:Loc settings.device.dnd}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{loc:Loc settings.device.dnd_hint}" TextWrapping="Wrap" Classes="subtle" />
                 </StackPanel>
-                <ToggleSwitch Grid.Column="1" AutomationProperties.Name="{loc:Loc settings.device.dnd}" nav:SettingsSearchTarget.Id="client.doNotDisturb" IsChecked="{Binding DoNotDisturb, Mode=TwoWay}" IsEnabled="{Binding NotificationsEnabled}" />
+                <ToggleSwitch OnContent="" OffContent="" VerticalAlignment="Center" Grid.Column="1" AutomationProperties.Name="{loc:Loc settings.device.dnd}" nav:SettingsSearchTarget.Id="client.doNotDisturb" IsChecked="{Binding DoNotDisturb, Mode=TwoWay}" IsEnabled="{Binding NotificationsEnabled}" />
             </Grid>
         </StackPanel></Border>
         <Border Classes="card"><StackPanel Spacing="12">
-            <TextBlock Text="{loc:Loc settings.device.startup}" Classes="title" />
+            <TextBlock Text="{loc:Loc settings.device.startup}" Classes="title" TextWrapping="Wrap" />
             <StackPanel IsVisible="{Binding IsSshDesktop}" Spacing="8">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                     <TextBlock Text="{loc:Loc settings.device.ssh_terminal}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                    <ToggleSwitch Grid.Column="1" AutomationProperties.Name="{loc:Loc settings.device.ssh_terminal}" nav:SettingsSearchTarget.Id="client.sshTerminal" IsChecked="{Binding OpenTerminalOnSshLogin, Mode=TwoWay}"/>
+                    <ToggleSwitch OnContent="" OffContent="" VerticalAlignment="Center" Grid.Column="1" AutomationProperties.Name="{loc:Loc settings.device.ssh_terminal}" nav:SettingsSearchTarget.Id="client.sshTerminal" IsChecked="{Binding OpenTerminalOnSshLogin, Mode=TwoWay}"/>
                 </Grid>
                 <TextBlock Text="{loc:Loc settings.device.ssh_terminal_hint}" TextWrapping="Wrap" Classes="subtle"/>
             </StackPanel>
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+            <Grid IsVisible="{Binding !IsSshDesktop}" ColumnDefinitions="*,Auto" ColumnSpacing="16">
                 <StackPanel Spacing="4" VerticalAlignment="Center">
                     <TextBlock Text="{loc:Loc settings.device.restore}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{loc:Loc settings.device.restore_hint}" TextWrapping="Wrap" Classes="subtle" />
                 </StackPanel>
-                <ToggleSwitch IsEnabled="{Binding !IsSshDesktop}" Grid.Column="1" AutomationProperties.Name="{loc:Loc settings.device.restore}" nav:SettingsSearchTarget.Id="client.restoreTerminals" IsChecked="{Binding RestoreTerminals, Mode=TwoWay}" />
+                <ToggleSwitch OnContent="" OffContent="" VerticalAlignment="Center" Grid.Column="1" AutomationProperties.Name="{loc:Loc settings.device.restore}" nav:SettingsSearchTarget.Id="client.restoreTerminals" IsChecked="{Binding RestoreTerminals, Mode=TwoWay}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                 <StackPanel Spacing="4" VerticalAlignment="Center">
                     <TextBlock Text="{loc:Loc settings.device.connection_bar}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{loc:Loc settings.device.connection_bar_hint}" TextWrapping="Wrap" Classes="subtle" />
                 </StackPanel>
-                <ToggleSwitch Grid.Column="1" AutomationProperties.Name="{loc:Loc settings.device.connection_bar}" nav:SettingsSearchTarget.Id="client.connectionBar" IsChecked="{Binding KeepConnectionBarVisible, Mode=TwoWay}" />
+                <ToggleSwitch OnContent="" OffContent="" VerticalAlignment="Center" Grid.Column="1" AutomationProperties.Name="{loc:Loc settings.device.connection_bar}" nav:SettingsSearchTarget.Id="client.connectionBar" IsChecked="{Binding KeepConnectionBarVisible, Mode=TwoWay}" />
             </Grid>
         </StackPanel></Border>
-        <Button HorizontalAlignment="Left" Content="{loc:Loc settings.device.reset_daily}" Command="{Binding ResetDailySettingsCommand}" />
-        <TextBlock Text="{Binding SaveStatus}" TextWrapping="Wrap" />
+        <TextBlock IsVisible="{Binding !!SaveStatus}" Text="{Binding SaveStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
         <Button IsVisible="{Binding SaveFailed}" Content="{loc:Loc settings.save.retry}" Command="{Binding RetrySaveCommand}" />
+        <Button HorizontalAlignment="Left" Command="{Binding ResetDailySettingsCommand}" AutomationProperties.Name="{loc:Loc settings.device.reset_daily}">
+            <TextBlock Text="{loc:Loc settings.device.reset_daily}" TextWrapping="Wrap" />
+        </Button>
     </StackPanel>
 </UserControl>
