@@ -184,10 +184,12 @@ internal static class Windows11DesktopChecks
         StartShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
         Check(search.IsFocused && search.SelectedText == "tool", "Ctrl+F selects the existing Start query from results.");
         Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(catalogScroll.IsKeyboardFocusWithin, "Down reaches a result even with the entire Start query selected.");
         StartShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
         Check(vm.IsAllAppsOpen && !vm.IsSearching && search.IsFocused && catalogScroll.Offset.Y == 0,
             "Alt+Left clears the query and returns to All apps.");
         Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(catalogScroll.IsKeyboardFocusWithin, "Down enters All apps after clearing the query.");
         StartShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
         Check(vm.IsStartOpen && vm.IsPinnedOpen && search.IsFocused, "Alt+Left returns from All apps to pins.");
         search.Text = "tool";

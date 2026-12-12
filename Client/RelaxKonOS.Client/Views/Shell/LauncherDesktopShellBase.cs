@@ -196,6 +196,23 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         Control? opener = null;
         launcher.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
+            if (e.Handled || !vm.IsStartOpen) return;
+            if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
+            {
+                if (!search.Focus(NavigationMethod.Directional)) return;
+                search.SelectAll();
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt)
+            {
+                if (vm.StartSearchQuery.Length != 0) vm.StartSearchQuery = string.Empty;
+                else if (vm.CanShowAllApps) vm.ShowLauncherPins(false);
+                else return;
+                search.Focus(NavigationMethod.Directional);
+                e.Handled = true;
+                return;
+            }
             if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
             var target = opener;
             vm.CloseStartCommand.Execute(null);

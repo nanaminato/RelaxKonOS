@@ -78,12 +78,13 @@ public static class LauncherInteraction
         search.TextChanged += (_, _) => scroller.Offset = default;
         scroller.ScrollChanged += RevealFocusedTile;
         items.AddHandler(InputElement.KeyDownEvent, NavigateTiles, RoutingStrategies.Tunnel);
-        search.KeyDown += (_, e) =>
+        // Handle Down before TextBox consumes it to collapse a selected query.
+        search.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && scroller.IsEffectivelyVisible
                 && ResultButtons().FirstOrDefault() is { } first)
                 e.Handled = FocusResult(first);
-        };
+        }, RoutingStrategies.Tunnel);
 
         IEnumerable<Button> ResultButtons() => items.GetVisualDescendants().OfType<Button>()
             .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Classes.Contains(tileClass));

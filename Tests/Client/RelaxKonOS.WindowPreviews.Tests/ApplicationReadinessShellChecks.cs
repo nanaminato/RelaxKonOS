@@ -458,9 +458,29 @@ internal static class ApplicationReadinessShellChecks
                 search.Text = other.Id.Value;
                 Dispatcher.UIThread.RunJobs();
                 Check(vm.StartSearchResults.First().Id == other.Id, kind + " searches beyond pinned applications.");
-                search.Text = "";
-                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-                Check(vm.StartSearchResults.Count == 1, kind + " restores pins after clearing search.");
+                void LauncherShortcut(Key key, PhysicalKey code, RawInputModifiers modifiers)
+                {
+                    host.KeyPress(key, modifiers, code, null);
+                    host.KeyRelease(key, modifiers, code, null);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                }
+                foreach (var modifier in new[] { RawInputModifiers.Control, RawInputModifiers.Meta })
+                {
+                    host.UpdateLayout();
+                    LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                    Check(!search.IsFocused, kind + " moves into a filtered result.");
+                    LauncherShortcut(Key.F, PhysicalKey.F, modifier);
+                    Check(search.IsFocused && search.SelectedText == other.Id.Value,
+                        kind + " returns to the existing query with " + modifier + "+F.");
+                }
+                LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+                Check(vm.StartSearchResults.Count == 1 && vm.CanShowAllApps && search.IsFocused,
+                    kind + " restores pins after clearing search with Alt+Left.");
+                LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+                Check(vm.IsStartOpen && vm.CanShowPinnedApps && search.IsFocused,
+                    kind + " returns from pins to the full launcher with Alt+Left.");
+                SwitchList("ShowLauncherPins");
                 SwitchList("ShowAllLauncherApps");
                 Check(vm.StartSearchResults.SequenceEqual(vm.StartApps), kind + " restores full catalog order.");
                 search.Text = "no-matching-application-in-this-catalog";
