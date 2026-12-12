@@ -3,6 +3,9 @@ package app.relaxkonos.mobile.ui.files
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import app.relaxkonos.mobile.core.net.RemoteEntry
 import androidx.compose.ui.test.assertIsFocused
@@ -53,6 +56,42 @@ import org.junit.Test
 
 class FilesNavigationTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test fun rowSelectionReflectsChecksAndRootOpensPropertiesDirectly() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = RemoteEntry("/file", "file", false, null, null, null)
+        val entry = mutableStateOf(file)
+        val selection = mutableStateOf(false)
+        val checked = mutableStateOf(false)
+        val running = mutableStateOf(false)
+        var visits = 0
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                FileEntryRow(
+                    entry.value, selection.value, checked.value, showingDetails = true,
+                    batchRunning = running.value, mutationBusy = false,
+                    onOpen = { checked.value = !checked.value }, onDetails = { visits++ },
+                ) { Text("menu") }
+            }
+        }
+        val row = rule.onNodeWithText(file.name)
+        row.assertIsSelected()
+        rule.onNodeWithText("menu").assertIsDisplayed()
+        rule.runOnIdle { selection.value = true }
+        row.assertIsNotSelected().performClick()
+        row.assertIsSelected()
+        rule.runOnIdle { running.value = true }
+        row.assertHasNoClickAction()
+        rule.runOnIdle { running.value = false; checked.value = false }
+        for (root in listOf(file.copy(path = "/", isDirectory = true), file.copy(isDrive = true))) {
+            rule.runOnIdle { entry.value = root; selection.value = true }
+            row.assertHasNoClickAction()
+            rule.runOnIdle { selection.value = false }
+            rule.onNodeWithText("menu").assertDoesNotExist()
+            rule.onNodeWithContentDescription(context.getString(R.string.files_detail_title)).performClick()
+        }
+        rule.runOnIdle { assertEquals(2, visits) }
+    }
 
     @Test fun detailActionsWrapAndOnlyOfferSupportedOperations() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

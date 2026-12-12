@@ -205,24 +205,34 @@ fun FilesScreen(
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 items(visible, key = { it.path }) { entry ->
+                    val showDetails = { viewModel.select(entry); onOpenDetail() }
                     FileEntryRow(
                         entry = entry,
-                        menuOpen = menuForPath == entry.path,
-                        onOpenMenu = { menuForPath = entry.path },
-                        onCloseMenu = { menuForPath = null },
+                        selectionMode = viewModel.selectionMode,
+                        checked = entry.path in viewModel.checkedPaths,
+                        showingDetails = entry.path == viewModel.selected?.path,
+                        batchRunning = viewModel.batchRunning,
+                        mutationBusy = viewModel.mutationBusy,
                         onOpen = {
                             if (viewModel.selectionMode) {
                                 viewModel.check(entry)
                             } else if (entry.isDirectory) {
                                 viewModel.open(entry.path)
                             } else {
-                                viewModel.select(entry)
-                                onOpenDetail()
+                                showDetails()
                             }
                         },
-                        viewModel = viewModel,
-                        onDetails = { viewModel.select(entry); onOpenDetail() },
-                    )
+                        onDetails = showDetails,
+                    ) {
+                        FileEntryMenu(
+                            entry = entry,
+                            menuOpen = menuForPath == entry.path,
+                            onOpenMenu = { menuForPath = entry.path },
+                            onCloseMenu = { menuForPath = null },
+                            viewModel = viewModel,
+                            onDetails = showDetails,
+                        )
+                    }
                 }
             }
         }
@@ -517,23 +527,20 @@ private fun LocationBar(path: String, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * One directory entry.
- *
- * The glyph is chosen from the name, exactly as the desktop Explorer chooses it, so a Kotlin file, a
- * PDF and an archive are told apart without reading the name. Only the per-row menu carries the
- * operations — none of them is destructive on tap.
- */
 @Composable
-private fun FileEntryRow(
+internal fun FileEntryRow(
     entry: RemoteEntry,
-    menuOpen: Boolean,
-    onOpenMenu: () -> Unit,
-    onCloseMenu: () -> Unit,
+    selectionMode: Boolean,
+    checked: Boolean,
+    showingDetails: Boolean,
+    batchRunning: Boolean,
+    mutationBusy: Boolean,
     onOpen: () -> Unit,
-    viewModel: FilesViewModel,
     onDetails: () -> Unit,
+    menu: @Composable () -> Unit,
 ) {
+    val mutable = FileBrowserPolicy.mutable(entry)
+    val selectable = mutable && !batchRunning
     ListRow(
         title = entry.name,
         supporting = listOfNotNull(
@@ -542,64 +549,79 @@ private fun FileEntryRow(
             formatTimestamp(entry.modifiedAtMillis),
         ).joinToString(" · "),
         leading = { IconBadge(icon = if (entry.isDrive) DesktopIcons.storage else DesktopIcons.fileFor(entry.name, entry.isDirectory)) },
-        selected = entry.path in viewModel.checkedPaths || entry.path == viewModel.selected?.path,
+        selected = if (selectionMode) checked else showingDetails,
         trailing = {
-            if (viewModel.selectionMode) {
-                Checkbox(checked = entry.path in viewModel.checkedPaths,
-                    onCheckedChange = { viewModel.check(entry) },
-                    enabled = !viewModel.batchRunning && FileBrowserPolicy.mutable(entry))
-            } else Box {
-                IconButton(onClick = onOpenMenu, enabled = !viewModel.batchRunning && !viewModel.mutationBusy) {
-                    DesktopIcon(
-                        icon = DesktopIcons.overflow,
-                        size = 24.dp,
-                        contentDescription = stringResource(R.string.files_action_more),
-                    )
+            when {
+                selectionMode -> Checkbox(checked = checked, onCheckedChange = null, enabled = selectable)
+                !mutable -> IconButton(onClick = onDetails, enabled = !batchRunning && !mutationBusy) {
+                    DesktopIcon(icon = DesktopIcons.notice, size = 24.dp,
+                        contentDescription = stringResource(R.string.files_detail_title))
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = onCloseMenu) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.files_detail_title)) },
-                        onClick = { onCloseMenu(); onDetails() })
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.files_action_rename)) },
-                        enabled = viewModel.canMutate && FileBrowserPolicy.mutable(entry),
-                        leadingIcon = { DesktopIcon(icon = DesktopIcons.rename, size = 20.dp) },
-                        onClick = {
-                            onCloseMenu()
-                            viewModel.requestRename(entry)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.files_action_copy)) },
-                        enabled = viewModel.canMutate && FileBrowserPolicy.mutable(entry),
-                        leadingIcon = { DesktopIcon(icon = DesktopIcons.copy, size = 20.dp) },
-                        onClick = {
-                            onCloseMenu()
-                            viewModel.requestTransfer(entry, move = false)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.files_action_move)) },
-                        enabled = viewModel.canMutate && FileBrowserPolicy.mutable(entry),
-                        leadingIcon = { DesktopIcon(icon = DesktopIcons.move, size = 20.dp) },
-                        onClick = {
-                            onCloseMenu()
-                            viewModel.requestTransfer(entry, move = true)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { ActionLabel(R.string.common_delete) },
-                        enabled = viewModel.canMutate && FileBrowserPolicy.mutable(entry),
-                        leadingIcon = { DesktopIcon(icon = DesktopIcons.delete, size = 20.dp) },
-                        onClick = {
-                            onCloseMenu()
-                            viewModel.requestDelete(entry)
-                        },
-                    )
-                }
+                else -> menu()
             }
         },
-        onClick = onOpen,
+        onClick = if (selectionMode && !selectable) null else onOpen,
     )
+}
+
+@Composable
+private fun FileEntryMenu(
+    entry: RemoteEntry,
+    menuOpen: Boolean,
+    onOpenMenu: () -> Unit,
+    onCloseMenu: () -> Unit,
+    viewModel: FilesViewModel,
+    onDetails: () -> Unit,
+) {
+    Box {
+        IconButton(onClick = onOpenMenu, enabled = !viewModel.batchRunning && !viewModel.mutationBusy) {
+            DesktopIcon(
+                icon = DesktopIcons.overflow,
+                size = 24.dp,
+                contentDescription = stringResource(R.string.files_action_more),
+            )
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = onCloseMenu) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.files_detail_title)) },
+                onClick = { onCloseMenu(); onDetails() })
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.files_action_rename)) },
+                enabled = viewModel.canMutate,
+                leadingIcon = { DesktopIcon(icon = DesktopIcons.rename, size = 20.dp) },
+                onClick = {
+                    onCloseMenu()
+                    viewModel.requestRename(entry)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.files_action_copy)) },
+                enabled = viewModel.canMutate,
+                leadingIcon = { DesktopIcon(icon = DesktopIcons.copy, size = 20.dp) },
+                onClick = {
+                    onCloseMenu()
+                    viewModel.requestTransfer(entry, move = false)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.files_action_move)) },
+                enabled = viewModel.canMutate,
+                leadingIcon = { DesktopIcon(icon = DesktopIcons.move, size = 20.dp) },
+                onClick = {
+                    onCloseMenu()
+                    viewModel.requestTransfer(entry, move = true)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.common_delete)) },
+                enabled = viewModel.canMutate,
+                leadingIcon = { DesktopIcon(icon = DesktopIcons.delete, size = 20.dp) },
+                onClick = {
+                    onCloseMenu()
+                    viewModel.requestDelete(entry)
+                },
+            )
+        }
+    }
 }
 
 /**
