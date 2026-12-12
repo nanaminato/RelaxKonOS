@@ -678,7 +678,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-093 [SshFileBrowserView](../../Framework/RelaxKonOS.UI.SshFiles/Views/SshFileBrowserView.axaml) | DataGrid；TreeView；ScrollViewer；TextBox；ContextMenu；入口：Back_Click、Forward_Click、Up_Click | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 离线样本已验证三种桌面样式、浅深主题、中英日及 320–960 五档宽度，覆盖筛选、无匹配提示、清除后焦点、标签与选择保留。远程刷新和身份切换待验收。 |
 | UI-094 [SshFileDeleteDialog](../../Framework/RelaxKonOS.UI.SshFiles/Views/SshFileDeleteDialog.axaml) | 入口：Cancel_Click、Delete_Click | 完整目标路径、默认取消、连接与选择复核 | 320 × 260 中英日浅深色离线预览通过，验证长路径、初始焦点与 Esc 取消。未执行远端删除 |
 | UI-095 [SshFileNameDialog](../../Framework/RelaxKonOS.UI.SshFiles/Views/SshFileNameDialog.axaml) | TextBox；入口：Cancel_Click、Save_Click | 新建目录原位校验、提交锁定、失败重试、成功后选中新目录 | 320 × 260 中英日浅深色验证空值、非法路径、写入中关闭和重复提交、重名保留输入与修正重试。远端创建待验收 |
-| UI-096 [SshFilePropertiesDialog](../../Framework/RelaxKonOS.UI.SshFiles/Views/SshFilePropertiesDialog.axaml) | 入口：Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-096 [SshFilePropertiesDialog](../../Framework/RelaxKonOS.UI.SshFiles/Views/SshFilePropertiesDialog.axaml) | 入口：Close_Click | 属性、长路径、文件大小和复制反馈 | 320 × 260 中英日浅深色离线预览验证完整路径、目录隐藏大小、复制路径与 Esc 关闭 |
 
 ### Settings
 

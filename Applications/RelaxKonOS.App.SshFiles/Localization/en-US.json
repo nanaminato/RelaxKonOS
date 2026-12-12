@@ -1,6 +1,11 @@
 {
   "Culture": "en-US",
   "Strings": {
+    "ssh_files.close": "Close",
+    "ssh_files.copy_failed": "Could not copy. Select the path to copy it manually.",
+    "ssh_files.copied": "Copied",
+    "ssh_files.copy_path": "Copy path",
+    "ssh_files.path": "Path",
     "ssh_files.target_changed": "The connection or folder changed. Reopen the destination folder.",
     "ssh_files.create": "Create",
     "application.relaxkonos.ssh-files.display_name": "SSH files",

@@ -2,22 +2,39 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:RelaxKonOS.UI.SshFiles.Views"
         x:Class="RelaxKonOS.UI.SshFiles.Views.SshFilePropertiesDialog"
-        Width="460" Height="280" WindowStartupLocation="CenterOwner">
-    <StackPanel Margin="16" Spacing="9">
-        <TextBlock x:Name="NameText" FontWeight="SemiBold" />
-        <TextBlock x:Name="PathText" TextWrapping="Wrap" />
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-            <TextBlock Text="{views:Loc ssh_files.type}" />
-            <TextBlock x:Name="TypeText" Grid.Column="1" />
-        </Grid>
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-            <TextBlock Text="{views:Loc ssh_files.size}" />
-            <TextBlock x:Name="SizeText" Grid.Column="1" />
-        </Grid>
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-            <TextBlock Text="{views:Loc ssh_files.modified}" />
-            <TextBlock x:Name="ModifiedText" Grid.Column="1" />
-        </Grid>
-        <Button Content="{views:Loc ssh_files.ok}" HorizontalAlignment="Right" Click="Close_Click" />
-    </StackPanel>
+        Width="470" Height="360" MinWidth="280" MinHeight="190" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource AppBackgroundBrush}" Classes="builtin-app">
+    <Grid RowDefinitions="*,Auto">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="16" Spacing="12">
+                <SelectableTextBlock x:Name="NameText" TextWrapping="Wrap" FontSize="17" FontWeight="SemiBold"/>
+                <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="8" Padding="12">
+                    <StackPanel Spacing="10">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="{views:Loc ssh_files.path}" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <SelectableTextBlock x:Name="PathText" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" RowDefinitions="Auto,Auto,Auto">
+                            <TextBlock Text="{views:Loc ssh_files.type}" Margin="0,4" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <SelectableTextBlock x:Name="TypeText" Grid.Column="1" Margin="0,4" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="SizeLabel" Grid.Row="1" Text="{views:Loc ssh_files.size}" Margin="0,4" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <SelectableTextBlock x:Name="SizeText" Grid.Row="1" Grid.Column="1" Margin="0,4" TextWrapping="Wrap"/>
+                            <TextBlock Grid.Row="2" Text="{views:Loc ssh_files.modified}" Margin="0,4" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <SelectableTextBlock x:Name="ModifiedText" Grid.Row="2" Grid.Column="1" Margin="0,4" TextWrapping="Wrap"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+        <Border Grid.Row="1" Background="{DynamicResource SurfaceSunkenBrush}" Padding="16,12">
+            <StackPanel Spacing="6">
+                <TextBlock x:Name="CopyError" IsVisible="False" Foreground="{DynamicResource DangerBrush}"
+                           Text="{views:Loc ssh_files.copy_failed}" TextWrapping="Wrap"/>
+                <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="4">
+                    <Button x:Name="CopyPath" Content="{views:Loc ssh_files.copy_path}" Click="CopyPath_Click"/>
+                    <Button x:Name="CloseButton" Classes="primary" Content="{views:Loc ssh_files.close}" Click="Close_Click"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
 </Window>

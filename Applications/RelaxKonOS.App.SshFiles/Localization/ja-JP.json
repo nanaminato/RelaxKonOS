@@ -1,6 +1,11 @@
 {
   "Culture": "ja-JP",
   "Strings": {
+    "ssh_files.close": "閉じる",
+    "ssh_files.copy_failed": "コピーできませんでした。パスを選択してコピーしてください。",
+    "ssh_files.copied": "コピーしました",
+    "ssh_files.copy_path": "パスをコピー",
+    "ssh_files.path": "パス",
     "ssh_files.target_changed": "接続またはフォルダーが変更されました。対象フォルダーを開き直してください。",
     "ssh_files.create": "作成",
     "application.relaxkonos.ssh-files.display_name": "SSH ファイル",

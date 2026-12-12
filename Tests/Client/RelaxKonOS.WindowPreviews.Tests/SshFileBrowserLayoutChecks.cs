@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -397,6 +398,24 @@ internal static class SshFileBrowserLayoutChecks
         Enter();
         Check(created.IsCompletedSuccessfully && created.Result == "documents 2" && calls == 2, "Correcting the name completes exactly one retry.");
 
+        foreach (var entry in entries)
+        {
+            var properties = new SshFilePropertiesDialog(entry, labels) { Width = 320, Height = 260 };
+            var closed = properties.ShowDialog(host);
+            Capture(properties, entry.IsDirectory ? "directory" : "file");
+            Check(properties.FindControl<SelectableTextBlock>("PathText")!.Text == entry.Path &&
+                properties.FindControl<SelectableTextBlock>("SizeText")!.IsVisible == !entry.IsDirectory,
+                "Properties retain the full path and show size only for files.");
+            var copy = properties.FindControl<Button>("CopyPath")!;
+            copy.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(properties.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == entry.Path &&
+                Equals(copy.Content, properties.Labels.Get("ssh_files.copied")),
+                "The copy action reports success through the headless clipboard.");
+            properties.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Pump();
+            Check(closed.IsCompletedSuccessfully, "Escape closes the properties window.");
+        }
         var removal = new SshFileDeleteDialog(entries, labels) { Width = 320, Height = 260 };
         var result = removal.ShowDialog<bool>(host);
         Capture(removal, "delete");
