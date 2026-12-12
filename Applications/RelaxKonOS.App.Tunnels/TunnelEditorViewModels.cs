@@ -107,8 +107,8 @@ public sealed partial class TunnelDefinitionEditorViewModel : TunnelObservableOb
     [ObservableProperty] private TunnelServerProfileDto? _profile;
     [ObservableProperty] private TunnelProtocol _protocol;
     [ObservableProperty] private string _localHost;
-    [ObservableProperty] private int _localPort;
-    [ObservableProperty] private int? _remotePort;
+    [ObservableProperty] private string _localPort;
+    [ObservableProperty] private string _remotePort;
     [ObservableProperty] private string _domain;
     [ObservableProperty] private bool _enabled;
     [ObservableProperty] private bool _encryption;
@@ -116,63 +116,136 @@ public sealed partial class TunnelDefinitionEditorViewModel : TunnelObservableOb
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private TunnelMessage _statusText;
 
-    public Func<Task>? CloseAsync { get; set; }
+    public Action? RequestClose { get; set; }
     public Func<Task>? SavedAsync { get; set; }
-    public Func<Task<bool>>? RequestDeletionConfirmationAsync { get; set; }
+    private readonly UpsertTunnelDefinitionRequest _baseline;
+    private readonly string _initialLocalPort;
+    private readonly string _initialRemotePort;
+    [ObservableProperty] private bool _confirmDelete;
+    [ObservableProperty] private bool _confirmDiscard;
+    public bool IsConfirming => ConfirmDelete || ConfirmDiscard;
+    public bool CanEdit => !IsBusy && !IsConfirming;
+    public bool HasChanges => Draft != _baseline || LocalPort != _initialLocalPort
+        || UsesRemotePort && RemotePort != _initialRemotePort;
+    public string ConfirmationText => ConfirmDelete
+        ? Format("tunnels.tunnel.delete_confirmation", _original?.Name) : Localize("tunnels.tunnel.discard_prompt");
+    public string ConfirmLabel => Localize(ConfirmDelete ? "common.delete" : "tunnels.tunnel.discard");
+    private static int Port(string text) => int.TryParse(text, System.Globalization.NumberStyles.None,
+        System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : 0;
+    private UpsertTunnelDefinitionRequest Draft => new(Profile?.Id ?? Guid.Empty, Name, Protocol, LocalHost, Port(LocalPort),
+        UsesRemotePort ? Port(RemotePort) : null, UsesDomain ? Domain : null,
+        Enabled, Encryption, Compression, _original?.Revision);
+    public bool InvalidLocalPort => Port(LocalPort) is < 1 or > 65535;
+    public bool InvalidRemotePort => UsesRemotePort && Port(RemotePort) is < 1 or > 65535;
+    public bool MissingProfile => Profile is null;
+    public bool CanSave => CanEdit && HasChanges && !MissingProfile && !InvalidLocalPort && !InvalidRemotePort
+        && !string.IsNullOrWhiteSpace(Name) && !string.IsNullOrWhiteSpace(LocalHost)
+        && (!UsesDomain || !string.IsNullOrWhiteSpace(Domain));
     public bool IsEditing => _original is not null;
-    public bool CanDelete => IsEditing && !IsBusy;
+    public bool CanDelete => IsEditing && CanEdit;
     public bool UsesRemotePort => Protocol is TunnelProtocol.Tcp or TunnelProtocol.Udp;
     public bool UsesDomain => Protocol is TunnelProtocol.Http or TunnelProtocol.Https;
 
     public TunnelDefinitionEditorViewModel(IServerTunnels client, IEnumerable<TunnelServerProfileDto> profiles, TunnelDefinitionDto? original, Func<string, string> localize) : base(localize)
     {
         _client = client; _original = original; Profiles = new ObservableCollection<TunnelServerProfileDto>(profiles);
-        _name = original?.Name ?? string.Empty; _profile = Profiles.FirstOrDefault(x => x.Id == original?.ServerProfileId) ?? Profiles.FirstOrDefault();
-        _protocol = original?.Protocol ?? TunnelProtocol.Tcp; _localHost = original?.LocalHost ?? "127.0.0.1"; _localPort = original?.LocalPort ?? 8080;
-        _remotePort = original?.RemotePort ?? 8080; _domain = original?.Domain ?? string.Empty; _enabled = original?.Enabled ?? true;
+        _name = original?.Name ?? string.Empty; _profile = original is null ? Profiles.FirstOrDefault() : Profiles.FirstOrDefault(x => x.Id == original.ServerProfileId);
+        _protocol = original?.Protocol ?? TunnelProtocol.Tcp; _localHost = original?.LocalHost ?? "127.0.0.1"; _initialLocalPort = _localPort = (original?.LocalPort ?? 8080).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _initialRemotePort = _remotePort = (original?.RemotePort ?? 8080).ToString(System.Globalization.CultureInfo.InvariantCulture); _domain = original?.Domain ?? string.Empty; _enabled = original?.Enabled ?? true;
         _encryption = original?.Encryption ?? false; _compression = original?.Compression ?? false;
-    }
-
-    [RelayCommand]
-    private async Task SaveAsync()
-    {
-        if (IsBusy) return;
-        if (Profile is null) { StatusText = Problem("tunnel.profile_not_found"); return; }        IsBusy = true;
-        try
+        _baseline = Draft;
+        PropertyChanged += (_, args) =>
         {
-            var request = new UpsertTunnelDefinitionRequest(Profile.Id, Name, Protocol, LocalHost, LocalPort,
-                UsesRemotePort ? RemotePort : null, UsesDomain && !string.IsNullOrWhiteSpace(Domain) ? Domain : null,
-                Enabled, Encryption, Compression, _original?.Revision);
-            _ = _original is null ? await _client.CreateTunnelAsync(request) : await _client.UpdateTunnelAsync(_original.Id, request);
-            StatusText = Message("tunnels.status.tunnel_saved");
-            if (SavedAsync is not null) await SavedAsync();
-            if (CloseAsync is not null) await CloseAsync();
-        }
-        catch (Exception ex) { StatusText = Problem(ex); }
-        finally { IsBusy = false; }
+            if (args.PropertyName is nameof(Name) or nameof(Profile) or nameof(Protocol) or nameof(LocalHost)
+                or nameof(LocalPort) or nameof(RemotePort) or nameof(Domain) or nameof(Enabled) or nameof(Encryption)
+                or nameof(Compression) or nameof(IsBusy) or nameof(ConfirmDelete) or nameof(ConfirmDiscard))
+                UpdateActions();
+        };
     }
 
-    [RelayCommand]
-    private async Task DeleteAsync()
-    {
-        if (!CanDelete || _original is null || RequestDeletionConfirmationAsync is null || !await RequestDeletionConfirmationAsync()) return;
-        IsBusy = true;
-        try
-        {
-            await _client.DeleteTunnelAsync(_original.Id); StatusText = Message("tunnels.status.tunnel_deleted");
-            if (SavedAsync is not null) await SavedAsync();
-            if (CloseAsync is not null) await CloseAsync();
-        }
-        catch (Exception ex) { StatusText = Problem(ex); }
-        finally { IsBusy = false; }
-    }
-
-    [RelayCommand] private Task Close() => CloseAsync?.Invoke() ?? Task.CompletedTask;
-    partial void OnIsBusyChanged(bool value) => DeleteCommand.NotifyCanExecuteChanged();
-    partial void OnProtocolChanged(TunnelProtocol value)
+    private void UpdateActions()
     {
         OnPropertyChanged(nameof(UsesRemotePort));
         OnPropertyChanged(nameof(UsesDomain));
+        OnPropertyChanged(nameof(InvalidLocalPort));
+        OnPropertyChanged(nameof(InvalidRemotePort));
+        OnPropertyChanged(nameof(MissingProfile));
+        OnPropertyChanged(nameof(HasChanges));
+        OnPropertyChanged(nameof(CanEdit));
+        OnPropertyChanged(nameof(IsConfirming));
+        OnPropertyChanged(nameof(ConfirmationText));
+        OnPropertyChanged(nameof(ConfirmLabel));
+        OnPropertyChanged(nameof(CanSave));
+        OnPropertyChanged(nameof(CanDelete));
+        SaveCommand.NotifyCanExecuteChanged();
+        DeleteCommand.NotifyCanExecuteChanged();
+        CloseCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSave))]
+    private async Task SaveAsync()
+    {
+        if (!CanSave) return;
+        var request = Draft;
+        IsBusy = true;
+        try
+        {
+            _ = _original is null ? await _client.CreateTunnelAsync(request) : await _client.UpdateTunnelAsync(_original.Id, request);
+            await FinishAsync();
+        }
+        catch (Exception ex) { StatusText = Problem(ex); }
+        finally { IsBusy = false; }
+    }
+
+    private async Task FinishAsync()
+    {
+        RequestClose?.Invoke();
+        if (SavedAsync is not null) await SavedAsync();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanDelete))]
+    private void Delete()
+    {
+        if (CanDelete) ConfirmDelete = true;
+    }
+
+    [RelayCommand]
+    private async Task ConfirmAsync()
+    {
+        if (IsBusy || !IsConfirming) return;
+        if (ConfirmDiscard)
+        {
+            RequestClose?.Invoke();
+            return;
+        }
+        if (_original is null) return;
+        IsBusy = true;
+        ConfirmDelete = false;
+        try
+        {
+            await _client.DeleteTunnelAsync(_original.Id);
+            await FinishAsync();
+        }
+        catch (Exception ex) { StatusText = Problem(ex); }
+        finally { IsBusy = false; }
+    }
+
+    [RelayCommand]
+    private void KeepEditing() => ConfirmDelete = ConfirmDiscard = false;
+
+    public bool CanCancel()
+    {
+        if (IsBusy) return false;
+        if (IsConfirming) { KeepEditing(); return false; }
+        if (!HasChanges) return true;
+        ConfirmDiscard = true;
+        return false;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanEdit))]
+    private void Close()
+    {
+        if (CanCancel()) RequestClose?.Invoke();
     }
 }
 

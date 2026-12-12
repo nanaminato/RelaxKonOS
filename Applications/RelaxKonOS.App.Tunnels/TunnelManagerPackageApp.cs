@@ -92,13 +92,13 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
             var editor = new TunnelDefinitionEditorViewModel(client, vm.Profiles, tunnel, Label)
             {
                 SavedAsync = vm.RefreshAfterChildAsync,
-                RequestDeletionConfirmationAsync = () => ConfirmAsync(Label("common.delete"), Label("tunnels.tunnel.delete_confirmation"), Label("common.delete")),
             };
             using var observation = ObserveLanguage(editor, window.Closed);
             await window.ShowDialogAsync<bool?>(
                 Label(tunnel is null ? "tunnels.tunnel.new_title" : "tunnels.tunnel.edit_title"), dialog =>
                 {
-                    editor.CloseAsync = () => { dialog.Close(true); return Task.CompletedTask; };
+                    dialog.CanCancelAsync = () => Task.FromResult(editor.CanCancel());
+                    editor.RequestClose = () => dialog.Close(true);
                     return new TunnelDefinitionEditorView { DataContext = editor };
                 }, new Size(650, 520));
         };

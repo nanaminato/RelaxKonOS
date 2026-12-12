@@ -1,4 +1,8 @@
 using System.Reflection;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using RelaxKonOS.App.Tunnels;
+using RelaxKonOS.App.Tunnels.Views;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.AppPermissions;
@@ -8,6 +12,99 @@ using RelaxKonOS.Protocol.Tunnels;
 
 internal static class TunnelCapabilityChecks
 {
+    public static void CheckEditor(ShellSettings settings, ISystemLanguage language)
+    {
+        var client = DispatchProxy.Create<IServerTunnels, TunnelCapabilityClient>();
+        var calls = (TunnelCapabilityClient)(object)client;
+        var now = DateTimeOffset.UtcNow;
+        var server = new TunnelServerProfileDto(Guid.NewGuid(), "test", "example.test", 7000, default, false, default, default, null, 1, now, now);
+        var original = new TunnelDefinitionDto(Guid.NewGuid(), server.Id, "existing", "frp", TunnelProtocol.Tcp,
+            "localhost", 8080, 8081, null, true, false, false, 42, now, now);
+        string Label(string key) => TunnelsLocalization.Resolve(language, key, key);
+        var missing = new TunnelDefinitionEditorViewModel(client, [server with { Id = Guid.NewGuid() }], original, Label);
+        Check(missing.MissingProfile && !missing.CanSave, "A missing server was silently reassigned.");
+        var savedLanguage = settings.Language;
+        try
+        {
+            foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                settings.Language = culture;
+                var vm = new TunnelDefinitionEditorViewModel(client, [server], original, Label);
+                var view = new TunnelDefinitionEditorView { DataContext = vm };
+                var window = new Window { Content = view, Width = 320, Height = 380 };
+                window.Show();
+                try
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    Check(!vm.CanSave && vm.CanCancel() && view.FindControl<Grid>("Fields")!.ColumnDefinitions.Count == 1,
+                        "Unchanged or narrow tunnel form is inconsistent.");
+                    var port = view.FindControl<TextBox>("LocalPortBox")!;
+                    port.Text = "9x";
+                    Check(vm.InvalidLocalPort && !vm.SaveCommand.CanExecute(null), "Invalid port reused the last valid value.");
+                    port.Text = "65536";
+                    Check(vm.InvalidLocalPort, "Oversize port accepted.");
+                    port.Text = "9000";
+                    vm.RemotePort = "";
+                    Check(!vm.CanSave, "TCP accepted an empty remote port.");
+                    vm.Protocol = TunnelProtocol.Https;
+                    Check(!vm.CanSave, "HTTPS accepted an empty domain.");
+                    vm.Domain = "host.example.test";
+                    Check(vm.CanSave && !vm.CanCancel() && vm.ConfirmDiscard && !vm.CanEdit, "Dirty close skipped confirmation.");
+                    Check(!vm.CanCancel() && vm.CanSave, "Esc did not return to the draft.");
+                    vm.DeleteCommand.Execute(null);
+                    Check(vm.ConfirmDelete && vm.ConfirmationText.Contains(original.Name) && !vm.CanSave, "Delete lost the original target.");
+                    vm.KeepEditingCommand.Execute(null);
+                    calls.PendingUpdate = new();
+                    var save = vm.SaveCommand.ExecuteAsync(null);
+                    Dispatcher.UIThread.RunJobs();
+                    Check(!port.IsEffectivelyEnabled && !vm.CanCancel() && !vm.CanDelete && calls.Update is
+                        { LocalPort: 9000, RemotePort: null, Domain: "host.example.test", ExpectedRevision: 42 },
+                        "Pending save did not freeze the form or sent hidden fields.");
+                    calls.PendingUpdate.SetException(new IOException("offline"));
+                    Dispatcher.UIThread.RunJobs();
+                    save.GetAwaiter().GetResult();
+                    Check(vm.CanSave && vm.StatusText.Resolve().Length > 0 && vm.LocalPort == "9000" && vm.Domain == "host.example.test",
+                        "Failed save lost the draft.");
+                    window.Width = 650;
+                    Dispatcher.UIThread.RunJobs();
+                    Check(view.FindControl<Grid>("Fields")!.ColumnDefinitions.Count == 2, "Wide editor did not restore columns.");
+                }
+                finally { window.Close(); }
+            }
+        }
+        finally { settings.Language = savedLanguage; }
+        var closed = 0;
+        var refreshed = 0;
+        var editing = new TunnelDefinitionEditorViewModel(client, [server], original, Label)
+        {
+            RequestClose = () => closed++,
+            SavedAsync = () => { refreshed++; return Task.CompletedTask; },
+            Name = "renamed"
+        };
+        editing.DeleteCommand.Execute(null);
+        Check(editing.ConfirmationText.Contains(original.Name) && !editing.ConfirmationText.Contains(editing.Name),
+            "Delete should identify the saved tunnel, not its edited name.");
+        editing.ConfirmCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(calls.Deleted == original.Id && closed == 1 && refreshed == 1, "Confirmed delete targeted the wrong tunnel.");
+        var created = new TunnelDefinitionEditorViewModel(client, [server], null, Label)
+        {
+            RequestClose = () => closed++,
+            SavedAsync = () => { refreshed++; return Task.CompletedTask; },
+            Name = "new"
+        };
+        calls.PendingUpdate = new();
+        calls.PendingUpdate.SetResult(original);
+        created.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(closed == 2 && refreshed == 2 && calls.Update is { ExpectedRevision: null, Name: "new", RemotePort: 8080 },
+            "New tunnel did not close and refresh after successful creation.");
+        Console.WriteLine("PASS: Tunnel editor validates current fields, preserves the server and retains failed edits in three languages.");
+
+        static void Check(bool ok, string message)
+        {
+            if (!ok) throw new InvalidOperationException(message);
+        }
+    }
+
     public static async Task RunAsync()
     {
         var id = new AppId("relaxkonos.tunnels");
@@ -54,12 +151,24 @@ internal static class TunnelCapabilityChecks
 
 public class TunnelCapabilityClient : DispatchProxy
 {
+    public TaskCompletionSource<TunnelDefinitionDto>? PendingUpdate;
+    public UpsertTunnelDefinitionRequest? Update;
+    public Guid? Deleted;
     public int EditorReads { get; private set; }
 
     protected override object Invoke(MethodInfo? method, object?[]? args)
     {
         switch (method?.Name)
         {
+            case nameof(IServerTunnels.DeleteTunnelAsync):
+                Deleted = (Guid)args![0]!;
+                return Task.CompletedTask;
+            case nameof(IServerTunnels.CreateTunnelAsync):
+                Update = (UpsertTunnelDefinitionRequest)args![0]!;
+                return PendingUpdate!.Task;
+            case nameof(IServerTunnels.UpdateTunnelAsync):
+                Update = (UpsertTunnelDefinitionRequest)args![1]!;
+                return PendingUpdate!.Task;
             case nameof(IServerTunnels.ListProfilesAsync):
                 return Task.FromResult<IReadOnlyList<TunnelServerProfileDto>>([]);
             case nameof(IServerTunnels.GetProfileAsync):
