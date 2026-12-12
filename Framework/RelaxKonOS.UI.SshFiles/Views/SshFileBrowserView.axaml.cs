@@ -336,6 +336,7 @@ internal partial class SshFileBrowserView : UserControl
     {
         var selected = Selection();
         var count = (EntriesGrid.ItemsSource as SshFileEntry[])?.Length ?? 0;
+        NoFilterMatches.IsVisible = !_busy && count == 0 && _entries.Length > 0 && !string.IsNullOrWhiteSpace(SearchText);
         SummaryText.Text = selected.Length == 0
             ? string.Format(T("ssh_files.count", "{0} items"), count)
             : string.Format(T("ssh_files.selected_count", "{0} selected · {1} items"), selected.Length, count);

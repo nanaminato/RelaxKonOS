@@ -101,13 +101,36 @@
                 </Grid>
                 <Grid Grid.Column="2">
                     <Border x:Name="InlineSearchHost" Height="32" CornerRadius="{DynamicResource ControlCornerRadius}" Background="{DynamicResource SurfaceSunkenBrush}" BorderThickness="1" BorderBrush="Transparent" Padding="8,0,2,0">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
                             <Path Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.2" StrokeLineCap="Round" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center" Data="{StaticResource ChromeSearchIcon}" />
-                            <TextBox x:Name="SearchBox" Grid.Column="1" Width="180" MinWidth="0" VerticalContentAlignment="Center" Text="{Binding #Root.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{views:Loc ssh_files.search}" KeyDown="SearchBox_KeyDown" />
+                            <TextBox x:Name="SearchBox" Grid.Column="1" Width="180" MinWidth="0" VerticalContentAlignment="Center"
+                                     Text="{Binding #Root.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     PlaceholderText="{views:Loc ssh_files.search}" AutomationProperties.Name="{views:Loc ssh_files.search}" KeyDown="SearchBox_KeyDown" />
+                            <Button x:Name="ClearFilterButton" Grid.Column="2" Classes="header-action" IsVisible="False"
+                                    Click="ClearFilter_Click" ToolTip.Tip="{views:Loc ssh_files.clear_filter}" AutomationProperties.Name="{views:Loc ssh_files.clear_filter}">
+                                <PathIcon Width="11" Height="11" Data="{StaticResource ChromeCloseIcon}" />
+                            </Button>
                         </Grid>
                     </Border>
-                    <Button x:Name="CompactSearchButton" Classes="header-action" IsVisible="False" ToolTip.Tip="{views:Loc ssh_files.search}" AutomationProperties.Name="{views:Loc ssh_files.search}"><Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" VerticalAlignment="Center" Width="16" Height="16" Data="{StaticResource ChromeSearchIcon}" />
-                        <Button.Flyout><Flyout><TextBox x:Name="CompactSearchBox" Width="240" Text="{Binding #Root.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{views:Loc ssh_files.search}" KeyDown="SearchBox_KeyDown" /></Flyout></Button.Flyout>
+                    <Button x:Name="CompactSearchButton" Classes="header-action" IsVisible="False"
+                            ToolTip.Tip="{views:Loc ssh_files.search}" AutomationProperties.Name="{views:Loc ssh_files.search}">
+                        <Grid>
+                            <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" VerticalAlignment="Center" Width="16" Height="16" Data="{StaticResource ChromeSearchIcon}" />
+                            <Ellipse x:Name="FilterIndicator" Width="7" Height="7" Margin="0,-3,-3,0" HorizontalAlignment="Right"
+                                     VerticalAlignment="Top" Fill="{DynamicResource FocusBorderBrush}" IsVisible="False" />
+                        </Grid>
+                        <Button.Flyout>
+                            <Flyout>
+                                <Grid ColumnDefinitions="*,Auto" Width="240">
+                                    <TextBox x:Name="CompactSearchBox" MinWidth="0" Text="{Binding #Root.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             PlaceholderText="{views:Loc ssh_files.search}" AutomationProperties.Name="{views:Loc ssh_files.search}" KeyDown="SearchBox_KeyDown" />
+                                    <Button x:Name="ClearCompactFilterButton" Grid.Column="1" Classes="header-action" IsVisible="False"
+                                            Click="ClearFilter_Click" ToolTip.Tip="{views:Loc ssh_files.clear_filter}" AutomationProperties.Name="{views:Loc ssh_files.clear_filter}">
+                                        <PathIcon Width="11" Height="11" Data="{StaticResource ChromeCloseIcon}" />
+                                    </Button>
+                                </Grid>
+                            </Flyout>
+                        </Button.Flyout>
                     </Button>
                 </Grid>
             </Grid>
@@ -324,6 +347,9 @@
                     </ContextMenu>
                 </DataGrid.ContextMenu>
             </DataGrid>
+            <TextBlock x:Name="NoFilterMatches" ZIndex="1" IsHitTestVisible="False" IsVisible="False"
+                       Text="{views:Loc ssh_files.no_matches}" Foreground="{DynamicResource TextSecondaryBrush}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="12,36,12,0" />
             </Grid>
         </Grid>
 

@@ -63,6 +63,8 @@
     "ssh_files.refresh": "更新",
     "ssh_files.rename": "名前を変更",
     "ssh_files.root": "ルート",
+    "ssh_files.clear_filter": "絞り込みを解除",
+    "ssh_files.no_matches": "一致するファイルやフォルダーがありません",
     "ssh_files.search": "このフォルダーを絞り込む",
     "ssh_files.selected_count": "{0} 件選択 · 全 {1} 項目",
     "ssh_files.show_hidden": "隠しファイルを表示",

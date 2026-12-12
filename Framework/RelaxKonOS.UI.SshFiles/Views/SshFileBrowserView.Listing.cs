@@ -47,6 +47,11 @@ internal partial class SshFileBrowserView
     private void SearchBox_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape) return;
+        ClearFilter_Click(sender, e);
+    }
+
+    private void ClearFilter_Click(object? sender, RoutedEventArgs e)
+    {
         SearchText = string.Empty;
         _searchFlyout.Hide();
         _presentation.Focus();
@@ -154,7 +159,9 @@ internal partial class SshFileBrowserView
 
     private void ApplyView()
     {
-        var query = SearchText.Trim();
+        var query = SearchText?.Trim() ?? string.Empty;
+        FilterIndicator.IsVisible = query.Length > 0;
+        ClearFilterButton.IsVisible = ClearCompactFilterButton.IsVisible = !string.IsNullOrEmpty(SearchText);
         IEnumerable<SshFileEntry> entries = _entries.Where(file =>
             (_showHidden || !file.Name.StartsWith('.')) &&
             (string.IsNullOrEmpty(query) || file.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)) &&

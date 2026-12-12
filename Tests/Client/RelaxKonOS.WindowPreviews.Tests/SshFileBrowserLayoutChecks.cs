@@ -44,7 +44,7 @@ internal static class SshFileBrowserLayoutChecks
             view.AttachWindowHeader(window);
             CheckTabs();
             CheckOptimizations();
-            foreach (var style in new[] { SystemStyleIds.WindowsLike, SystemStyleIds.MacOsLike })
+            foreach (var style in new[] { SystemStyleIds.WindowsLike, SystemStyleIds.MacOsLike, SystemStyleIds.UbuntuLike })
             foreach (var dark in new[] { false, true })
             foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
             foreach (var width in new[] { 960, 760, 620, 480, 320 })
@@ -85,6 +85,17 @@ internal static class SshFileBrowserLayoutChecks
                 Check(navigation.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()
                     .Where(path => Math.Abs(path.StrokeThickness - 1.2) < 0.01).All(path => path.Stroke is not null),
                     "Fusing SSH navigation lost toolbar icon strokes.");
+                if (width == 960)
+                {
+                    var inline = view.FindControl<TextBox>("SearchBox")!;
+                    inline.SetCurrentValue(TextBox.TextProperty, "photo"); Pump();
+                    var clearInline = view.FindControl<Button>("ClearFilterButton")!;
+                    Check(clearInline.IsEffectivelyVisible && Equals(ToolTip.GetTip(clearInline),
+                        labels.Get("ssh_files.clear_filter", "Clear filter")), "Inline clear must follow the workspace language.");
+                    var center = clearInline.TranslatePoint(new Point(clearInline.Bounds.Width / 2, clearInline.Bounds.Height / 2), host)!.Value;
+                    host.MouseDown(center, MouseButton.Left); host.MouseUp(center, MouseButton.Left); Pump();
+                    Check(view.SearchText == "" && !clearInline.IsVisible, "Clicking inline clear must restore the folder.");
+                }
                 if (style == SystemStyleIds.WindowsLike && language == "en-US" && width is 960 or 320)
                 {
                     var directory = Path.Combine(AppContext.BaseDirectory, "preview-qa", "ssh-files");
@@ -97,7 +108,19 @@ internal static class SshFileBrowserLayoutChecks
             view.FocusSearchBox(); Pump();
             var compact = view.FindControl<TextBox>("CompactSearchBox")!;
             Check(ReferenceEquals(host.FocusManager?.GetFocusedElement(), compact), "Compact SSH search did not focus its popup.");
-            compact.Text = "photo"; Pump();
+            compact.SetCurrentValue(TextBox.TextProperty, "missing"); Pump();
+            var indicator = view.FindControl<Control>("FilterIndicator")!;
+            var noMatch = view.FindControl<TextBlock>("NoFilterMatches")!;
+            var clear = view.FindControl<Button>("ClearCompactFilterButton")!;
+            Check(indicator.IsEffectivelyVisible && clear.IsEffectivelyVisible && noMatch.IsEffectivelyVisible,
+                "An unmatched SSH filter must remain visible after the file list empties.");
+            clear.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Pump();
+            Check(view.SearchText == "" && !indicator.IsVisible && !noMatch.IsVisible &&
+                view.FindControl<DataGrid>("EntriesGrid")!.ItemsSource.Cast<SshFileEntry>().Count() == 3,
+                "Clear must restore visible SSH entries without exposing hidden files.");
+            Check(view.FindControl<DataGrid>("EntriesGrid")!.IsKeyboardFocusWithin, "Clear did not return focus to the file grid.");
+            view.FocusSearchBox(); Pump();
+            compact.SetCurrentValue(TextBox.TextProperty, "photo"); Pump();
             Check(view.SearchText == "photo" && view.FindControl<DataGrid>("EntriesGrid")!.ItemsSource.Cast<SshFileEntry>().Single().Name == "photo.png",
                 "Compact SSH search does not filter the same entries as inline search.");
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();

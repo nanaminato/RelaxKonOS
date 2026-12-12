@@ -63,6 +63,8 @@
     "ssh_files.refresh": "Refresh",
     "ssh_files.rename": "Rename",
     "ssh_files.root": "Root",
+    "ssh_files.clear_filter": "Clear filter",
+    "ssh_files.no_matches": "No matching files or folders",
     "ssh_files.search": "Filter this folder",
     "ssh_files.selected_count": "{0} selected · {1} items",
     "ssh_files.show_hidden": "Show hidden",

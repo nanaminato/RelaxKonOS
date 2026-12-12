@@ -5,6 +5,8 @@
     "ssh_files.root": "Root",
     "ssh_files.quick_access": "Quick access",
     "ssh_files.address": "Remote path",
+    "ssh_files.clear_filter": "Clear filter",
+    "ssh_files.no_matches": "No matching files or folders",
     "ssh_files.search": "Filter this folder",
     "ssh_files.new_folder": "New folder",
     "ssh_files.copy": "Copy",

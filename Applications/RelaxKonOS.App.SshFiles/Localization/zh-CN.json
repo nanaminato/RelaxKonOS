@@ -63,6 +63,8 @@
     "ssh_files.refresh": "刷新",
     "ssh_files.rename": "重命名",
     "ssh_files.root": "根目录",
+    "ssh_files.clear_filter": "清除筛选",
+    "ssh_files.no_matches": "没有匹配的文件或文件夹",
     "ssh_files.search": "筛选当前文件夹",
     "ssh_files.selected_count": "已选 {0} 项 · 共 {1} 项",
     "ssh_files.show_hidden": "显示隐藏文件",
