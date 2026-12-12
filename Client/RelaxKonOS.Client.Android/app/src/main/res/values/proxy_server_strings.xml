@@ -97,7 +97,7 @@
     <string name="proxy_server_status_revisions">Revisions</string>
     <string name="proxy_server_status_statistics">Traffic statistics</string>
     <string name="proxy_server_status_version">Runtime version</string>
-    <string name="proxy_server_subscription_empty">No subscriptions issued.</string>
+    <string name="proxy_server_subscription_empty">Leave blank to disable hosting.</string>
     <string name="proxy_server_subscription_expires">Expires %1$s</string>
     <string name="proxy_server_subscription_hint">A subscription link carries the connection secret. The token is shown once and only its hash is stored.</string>
     <string name="proxy_server_subscription_issue">Issue subscription</string>
@@ -114,7 +114,7 @@
     <string name="proxy_server_validation_failed">Validation failed.</string>
     <string name="proxy_server_validation_ok">Validation passed. Publish to apply it.</string>
     <string name="proxy_server_inbound_draft_note">Save a draft, then validate and publish to apply. Remove credential grants before deleting an inbound or changing its secret type.</string>
-    <string name="proxy_server_inbound_add">Add or edit inbound</string>
+    <string name="proxy_server_inbound_add">Add inbound</string>
     <string name="proxy_server_inbound_invalid">Check required fields, ports, certificate ID and WebSocket path. The server validates addresses and protocol constraints.</string>
     <string name="proxy_server_field_name">Name</string>
     <string name="proxy_server_field_address">Listen IP address</string>
@@ -126,11 +126,13 @@
     <string name="proxy_server_field_handshake">REALITY handshake host</string>
     <string name="proxy_server_field_handshake_port">REALITY handshake port</string>
     <string name="proxy_server_field_path">WebSocket path</string>
-    <string name="proxy_server_subscription_base">Subscription base URL (HTTPS; empty disables hosting)</string>
+    <string name="proxy_server_subscription_base">Subscription base URL</string>
     <string name="proxy_server_runtime_confirm">I confirm this exact runtime plan and its data retention choice.</string>
     <string name="proxy_server_runtime_accept_facts">Confirm current host facts and resolve the unknown request</string>
     <string name="proxy_server_runtime_review_warning">Confirm the displayed operation and current host state. Emergency stop interrupts connections. Closing a transaction abandons recovery; resolving an unknown request accepts current facts and does not retry it.</string>
     <string name="proxy_server_connect_qr">Connection QR code (contains credentials)</string>
     <string name="proxy_editor_draft_hint">Closing keeps the local draft. Use Save, Apply or a confirmed action to submit changes.</string>
     <string name="proxy_server_runtime_edit">Install or update runtime…</string>
+    <string name="proxy_server_inbound_edit">Edit inbound</string>
+    <string name="proxy_server_save_draft">Save draft</string>
 </resources>

@@ -2,6 +2,8 @@ package app.relaxkonos.mobile.ui.manage.proxyserver
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import app.relaxkonos.mobile.ui.common.LocalAppContainer
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
@@ -54,7 +56,11 @@ class ProxyServerDisclosureFlowTest {
             override fun write(bytes: ByteArray) { this.bytes = bytes.copyOf() }
         })
         rule.runOnUiThread { model = ProxyServerViewModel(session, ProxyServerRepository(gateway, session, index), index); store.put("server", model) }
-        rule.setContent { MaterialTheme { ProxyServerContent(model, owner, {}) } }
+        rule.setContent {
+            CompositionLocalProvider(LocalAppContainer provides app.container) {
+                MaterialTheme { ProxyServerContent(model, owner, {}) }
+            }
+        }
         rule.waitUntil(5_000) { model.state.facts != null && !model.state.busy }
         tab(R.string.proxy_server_connect_title)
         rule.onNodeWithText("Review Alpha").performScrollTo().performClick()

@@ -97,7 +97,7 @@
     <string name="proxy_server_status_revisions">修订</string>
     <string name="proxy_server_status_statistics">流量统计</string>
     <string name="proxy_server_status_version">运行时版本</string>
-    <string name="proxy_server_subscription_empty">还没有签发订阅。</string>
+    <string name="proxy_server_subscription_empty">留空将停用订阅托管。</string>
     <string name="proxy_server_subscription_expires">%1$s 到期</string>
     <string name="proxy_server_subscription_hint">订阅链接本身携带连接秘密。令牌只显示一次，服务器只保存它的哈希。</string>
     <string name="proxy_server_subscription_issue">签发订阅</string>
@@ -114,7 +114,7 @@
     <string name="proxy_server_validation_failed">配置校验失败。</string>
     <string name="proxy_server_validation_ok">配置校验通过，发布会使其生效。</string>
     <string name="proxy_server_inbound_draft_note">保存草稿后，校验并发布才会生效。删除入站或更改秘密类型前，请先移除相关凭据授权。</string>
-    <string name="proxy_server_inbound_add">新增或编辑入站</string>
+    <string name="proxy_server_inbound_add">新增入站</string>
     <string name="proxy_server_inbound_invalid">请检查必填项、端口、证书 ID 和 WebSocket 路径。服务器还会校验地址及协议约束。</string>
     <string name="proxy_server_field_name">名称</string>
     <string name="proxy_server_field_address">监听 IP 地址</string>
@@ -126,11 +126,13 @@
     <string name="proxy_server_field_handshake">REALITY 握手目标主机</string>
     <string name="proxy_server_field_handshake_port">REALITY 握手端口</string>
     <string name="proxy_server_field_path">WebSocket 路径</string>
-    <string name="proxy_server_subscription_base">订阅基地址（HTTPS；留空禁用托管）</string>
+    <string name="proxy_server_subscription_base">订阅基地址</string>
     <string name="proxy_server_runtime_confirm">我确认此运行时计划及其数据保留选项。</string>
     <string name="proxy_server_runtime_accept_facts">核对当前宿主事实并处理未知请求</string>
     <string name="proxy_server_runtime_review_warning">请核对所选操作与当前宿主状态。紧急停止会中断连接；关闭事务将放弃恢复；处理未知请求只接受当前事实，不会重试请求。</string>
     <string name="proxy_server_connect_qr">连接二维码（包含凭据）</string>
     <string name="proxy_editor_draft_hint">关闭会保留本地草稿。保存、应用或确认操作后才会提交变更。</string>
     <string name="proxy_server_runtime_edit">安装或更新运行时…</string>
+    <string name="proxy_server_inbound_edit">编辑入站</string>
+    <string name="proxy_server_save_draft">保存草稿</string>
 </resources>
