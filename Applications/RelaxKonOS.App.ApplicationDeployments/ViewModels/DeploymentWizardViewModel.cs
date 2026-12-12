@@ -214,8 +214,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     [ObservableProperty] private double _uploadPercent;
     [ObservableProperty] private bool _uploadIndeterminate;
     [ObservableProperty] private string _uploadProgressText = string.Empty;
-    public bool HasUploadProgress => UploadProgressText.Length > 0;
-    partial void OnUploadProgressTextChanged(string value) => OnPropertyChanged(nameof(HasUploadProgress));
+
     /// <summary>What the step that failed actually printed. It is the difference between "构建镜像失败。"
     /// and an operator knowing which layer, which file, or which registry refused.</summary>
     [ObservableProperty] private string _diagnosticsText = string.Empty;
@@ -391,25 +390,24 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     [RelayCommand]
     private async Task ChooseLocalArchiveAsync()
     {
-        if (IsBusy || PickLocalArchiveAsync is null) return;
-        var archive = await PickLocalArchiveAsync();
-        if (archive is null) return;
-        using var cancellation = new CancellationTokenSource();
-        _upload = cancellation;
-        IsUploading = true;
-        UploadPercent = 0;
-        UploadIndeterminate = true;
-        UploadProgressText = Localize(DeploymentText.Prefix + ".upload_starting");
-        try
+        if (PickLocalArchiveAsync is not { } pick) return;
+        await StageAsync(async token =>
         {
-            await StageAsync(async () =>
+            var archive = await pick();
+            if (archive is null) return null;
+            token.ThrowIfCancellationRequested();
+            UploadPercent = 0;
+            UploadIndeterminate = true;
+            UploadProgressText = Localize(DeploymentText.Prefix + ".upload_starting");
+            IsUploading = true;
+            await using var stream = await archive.OpenReadAsync();
+            token.ThrowIfCancellationRequested();
+            var progress = new Progress<DeploymentUploadProgress>(value =>
             {
-                await using var stream = await archive.OpenReadAsync();
-                return await _client.UploadArchiveAsync(archive.FileName, stream,
-                    new Progress<DeploymentUploadProgress>(ReportUpload), cancellation.Token);
+                if (_upload?.Token == token && !token.IsCancellationRequested) ReportUpload(value);
             });
-        }
-        finally { IsUploading = false; _upload = null; }
+            return await _client.UploadArchiveAsync(archive.FileName, stream, progress, token);
+        });
     }
 
     private void ReportUpload(DeploymentUploadProgress progress)
@@ -432,6 +430,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
 
     public void StopObserving()
     {
+        LoadImageTagsCommand.Cancel();
         _upload?.Cancel();
         _polling?.Cancel();
     }
@@ -439,16 +438,20 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     [RelayCommand]
     private async Task ChooseServerArchiveAsync()
     {
-        if (IsBusy || PickServerArchiveAsync is null) return;
-        var path = await PickServerArchiveAsync();
-        if (string.IsNullOrWhiteSpace(path)) return;
-        await StageAsync(() => _client.CreateFileReferenceAsync(path));
+        if (PickServerArchiveAsync is not { } pick) return;
+        await StageAsync(async token =>
+        {
+            var path = await pick();
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            token.ThrowIfCancellationRequested();
+            return await _client.CreateFileReferenceAsync(path, token);
+        });
     }
 
     [RelayCommand]
     private void Next()
     {
-        if (!TryValidateCurrentStep()) return;
+        if (IsBusy || !TryValidateCurrentStep()) return;
         // The preview is the last step the operator can leave forward: submitting is what moves on.
         if (IsPreviewStep || IsProgressStep) return;
         // Moving the index re-runs the validation for the step that just became visible.
@@ -458,7 +461,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     [RelayCommand]
     private void Back()
     {
-        if (StepIndex <= 0) return;
+        if (IsBusy || StepIndex <= 0) return;
         StepIndex--;
         ValidateCurrentStep();
     }
@@ -630,33 +633,39 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             OperationText = Message(DeploymentText.Enum(DeploymentText.StatePrefix, operation.State));
     }
 
-    private async Task StageAsync(Func<Task<DeploymentStagedFileDto>> stage)
+    private async Task StageAsync(Func<CancellationToken, Task<DeploymentStagedFileDto?>> stage)
     {
+        if (IsBusy || !RequiresArchive || Submitted) return;
+        using var cancellation = new CancellationTokenSource();
+        _upload = cancellation;
         IsBusy = true;
-        ErrorText = DeploymentMessage.Literal(string.Empty);
+        ErrorText = StatusText = DeploymentMessage.Literal(string.Empty);
         try
         {
-            var staged = await stage();
+            var staged = await stage(cancellation.Token);
+            // A picker or a server may finish after the dialog closes or the upload is cancelled.
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (staged is null) return;
             ArchiveReferenceId = staged.ReferenceId;
             ArchiveFileName = staged.FileName;
-            StatusText = Message(DeploymentText.Prefix + ".archive_staged", staged.FileName);
-            if (IsUploading) UploadProgressText = Format(DeploymentText.Prefix + ".archive_staged", staged.FileName);
             ValidateCurrentStep();
         }
-        catch (OperationCanceledException) when (_upload?.IsCancellationRequested == true)
+        catch (Exception exception) when (cancellation.IsCancellationRequested &&
+            (exception is OperationCanceledException || IsExpected(exception)))
         {
-            ErrorText = DeploymentMessage.Literal(string.Empty);
-            UploadProgressText = Localize(DeploymentText.Prefix + ".upload_cancelled");
+            if (IsUploading) StatusText = Message(DeploymentText.Prefix + ".upload_cancelled");
         }
         catch (Exception exception) when (IsExpected(exception))
         {
             ErrorText = Describe(exception);
-            if (IsUploading) UploadProgressText = ErrorText.ToString();
         }
         finally
         {
-            IsBusy = false;
+            _upload = null;
+            IsUploading = false;
             UploadIndeterminate = false;
+            UploadProgressText = string.Empty;
+            IsBusy = false;
         }
     }
 

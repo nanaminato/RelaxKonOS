@@ -169,7 +169,6 @@
     "application_deployments.queuing": "配置をキューに追加しています…",
     "application_deployments.definition_saved": "定義を保存しました。",
     "application_deployments.definition_created": "アプリケーションを作成しました。",
-    "application_deployments.archive_staged": "{0} をステージングしました。",
     "application_deployments.upload_starting": "アーカイブを開いています…",
     "application_deployments.upload_progress": "{0} / {1}（{2}%）· {3}/秒",
     "application_deployments.upload_progress_bytes": "{0} を送信済み · {1}/秒（合計サイズ不明）",

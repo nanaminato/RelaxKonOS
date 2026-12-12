@@ -169,7 +169,6 @@
     "application_deployments.queuing": "正在排队部署…",
     "application_deployments.definition_saved": "定义已保存。",
     "application_deployments.definition_created": "应用已创建。",
-    "application_deployments.archive_staged": "已暂存 {0}。",
     "application_deployments.upload_starting": "正在打开归档…",
     "application_deployments.upload_progress": "已上传 {0} / {1} · {2}% · {3}/秒",
     "application_deployments.upload_progress_bytes": "已上传 {0} · {1}/秒（总大小不可用）",

@@ -159,6 +159,7 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             CatalogReceipt();
             ManagedCatalogForm();
             WizardView();
+            WizardArchives();
             CatalogUpgradeOptions();
             RetainedActions();
             BusyState(settings, output);
@@ -172,6 +173,67 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             Dispatcher.UIThread.RunJobs();
         }
         Console.WriteLine("Application deployment workspace checks passed (" + output + ").");
+    }
+
+    private static void WizardArchives()
+    {
+        var client = DispatchProxy.Create<IServerApplicationDeployments, DeploymentHostStub>();
+        var host = (DeploymentHostStub)(object)client;
+        var wizard = new DeploymentWizardViewModel(client, DeploymentWizardIntent.Create, [], DeploymentLabel);
+        wizard.SelectedSourceKind = wizard.SourceKinds.Single(option => option.Value == ApplicationSourceKind.JavaJar);
+        wizard.Name = "sample-app";
+        wizard.NextCommand.Execute(null);
+        Check(wizard.ShowEntryStep, "The archive test runs on the file selection page.");
+        wizard.PickServerArchiveAsync = () => Task.FromResult<string?>("/apps/current.jar");
+        wizard.ChooseServerArchiveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(wizard.ArchiveReferenceId == "current", "A selected server file is ready for deployment.");
+
+        wizard.PickLocalArchiveAsync = () => Task.FromResult<LocalDeploymentArchive?>(
+            new("next.jar", () => Task.FromResult<Stream>(new MemoryStream())));
+        var pending = new TaskCompletionSource<DeploymentStagedFileDto>();
+        host.Upload = pending.Task;
+        var upload = wizard.ChooseLocalArchiveCommand.ExecuteAsync(null);
+        wizard.ChooseServerArchiveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(wizard.IsUploading && wizard.IsBusy && host.FileRequests == 1,
+            "A second file cannot replace an upload in progress.");
+        var manager = new RelaxKonOS.WindowManager.WindowManager();
+        manager.Attach(new Canvas { Width = 1000, Height = 800 });
+        var owner = manager.Create(new WindowCreateOptions(new("test.archive"), "Owner", new TextBlock(),
+            new RelaxKonOS.Core.Primitives.Rect(0, 0, 800, 600)));
+        DeploymentWizardView? view = null;
+        var dialogTask = manager.ShowDialogAsync<bool>(owner, "Wizard", dialog => view = new DeploymentWizardView(wizard, dialog));
+        var escape = new Avalonia.Input.KeyEventArgs
+        {
+            RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+            Key = Avalonia.Input.Key.Escape
+        };
+        view!.RaiseEvent(escape);
+        Check(escape.Handled && !dialogTask.IsCompleted, "Esc cancels the upload without dismissing the draft.");
+        pending.SetResult(new("next", "next.jar", 42, DateTimeOffset.UtcNow.AddHours(1)));
+        Dispatcher.UIThread.RunJobs();
+        Check(upload.IsCompletedSuccessfully && !wizard.IsBusy && !wizard.IsUploading &&
+            wizard.ArchiveReferenceId == "current" && wizard.HasStatus && !wizard.HasError,
+            "A cancelled upload keeps the previous file even if the server returns success.");
+
+        host.Upload = Task.FromException<DeploymentStagedFileDto>(new IOException("transfer failed"));
+        wizard.ChooseLocalArchiveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(wizard.HasError && !wizard.HasStatus && wizard.ArchiveFileName == "current.jar",
+            "A failed replacement leaves the original file and one error.");
+        host.Upload = pending.Task;
+        wizard.ChooseLocalArchiveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!wizard.HasError && !wizard.HasStatus && wizard.ArchiveReferenceId == "next",
+            "A successful retry replaces the file and clears the error.");
+
+        var picker = new TaskCompletionSource<string?>();
+        wizard.PickServerArchiveAsync = () => picker.Task;
+        var choosing = wizard.ChooseServerArchiveCommand.ExecuteAsync(null);
+        wizard.CloseCommand.Execute(null);
+        Check(dialogTask.IsCompletedSuccessfully, "Closing the wizard ends its dialog.");
+        manager.Close(owner);
+        picker.SetResult("/apps/late.jar");
+        Dispatcher.UIThread.RunJobs();
+        Check(choosing.IsCompletedSuccessfully && host.FileRequests == 1 && !wizard.IsBusy,
+            "Closing during file selection prevents a late staging request.");
     }
 
     private static void WizardView()
@@ -636,6 +698,8 @@ public class DeploymentHostStub : DispatchProxy
     public DeploymentOperationDto? ActiveOperation { get; set; }
     public Task<ApplicationDeploymentSnapshotDto?>? NextSnapshot { get; set; }
     public Task<ApplicationImageTagsDto>? TagLookup { get; set; }
+    public Task<DeploymentStagedFileDto>? Upload { get; set; }
+    public int FileRequests { get; private set; }
     public bool FailSnapshots { get; set; }
     public CatalogApplicationTopologyDto? Topology { get; set; }
     public CatalogApplicationInstallDto? InstallReceipt { get; set; }
@@ -718,6 +782,8 @@ public class DeploymentHostStub : DispatchProxy
         "PreviewCatalogTopologyAsync" => PreviewTopology((string)args![0]!, (string)args[1]!, (int)args[2]!),
         "InstallCatalogAsync" => Install((InstallCatalogApplicationRequest)args![0]!),
         "ListApplicationsAsync" => Task.FromResult<IReadOnlyList<ApplicationDto>>([.. Applications]),
+        "UploadArchiveAsync" => Upload!,
+        "CreateFileReferenceAsync" => StageFile(),
         "ListImageTagsAsync" => TagLookup!,
         "GetSnapshotAsync" => Snapshot((Guid)args![0]!),
         "GetOperationAsync" => Task.FromResult(ActiveOperation),
@@ -737,6 +803,12 @@ public class DeploymentHostStub : DispatchProxy
     {
         InstallRequest = request;
         return Task.FromResult(InstallReceipt!);
+    }
+
+    private Task<DeploymentStagedFileDto> StageFile()
+    {
+        FileRequests++;
+        return Task.FromResult(new DeploymentStagedFileDto("current", "current.jar", 42, DateTimeOffset.UtcNow.AddHours(1)));
     }
 
     private Task<ApplicationDeploymentSnapshotDto?> Snapshot(Guid applicationId)

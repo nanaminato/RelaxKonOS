@@ -95,12 +95,11 @@
                                     IsEnabled="{Binding !IsBusy}"
                                     Command="{Binding ChooseServerArchiveCommand}" Padding="12,5" />
                         </WrapPanel>
-                        <StackPanel Spacing="6" IsVisible="{Binding HasUploadProgress}">
+                        <StackPanel Spacing="6" IsVisible="{Binding IsUploading}">
                             <ProgressBar Minimum="0" Maximum="100" Value="{Binding UploadPercent}"
                                          IsIndeterminate="{Binding UploadIndeterminate}" Height="6" />
                             <TextBlock Text="{Binding UploadProgressText}" TextWrapping="Wrap" FontSize="12" />
-                            <Button Content="{loc:Loc common.cancel}" Command="{Binding CancelUploadCommand}"
-                                    IsVisible="{Binding IsUploading}" />
+                            <Button Content="{loc:Loc common.cancel}" Command="{Binding CancelUploadCommand}" />
                         </StackPanel>
                         <TextBlock Text="{Binding ArchiveFileName}" FontSize="12" TextWrapping="Wrap"
                                    IsVisible="{Binding HasArchive}"

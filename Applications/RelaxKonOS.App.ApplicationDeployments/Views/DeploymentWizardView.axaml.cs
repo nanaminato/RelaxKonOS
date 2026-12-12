@@ -19,6 +19,12 @@ public partial class DeploymentWizardView : UserControl
     {
         InitializeComponent();
         DataContext = viewModel;
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Avalonia.Input.Key.Escape || !viewModel.IsUploading) return;
+            e.Handled = true;
+            viewModel.CancelUploadCommand.Execute(null);
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         // Follow new output unless the operator is focusing the pane to inspect/copy a line.
         LiveLogBox.TextChanged += (_, _) =>
         {
