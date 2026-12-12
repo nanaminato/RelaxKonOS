@@ -737,6 +737,30 @@ internal static class GitDockChecks
                 $"At {width} DIP the inline filters fit the strip without horizontal clipping.");
             if (width == 320)
             {
+                var backdrop = view.FindControl<Border>("SidebarBackdrop")!;
+                var sidebar = view.FindControl<Border>("SidebarHost")!;
+                project.Editor.IsSidebarVisible = true;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(backdrop.IsEffectivelyVisible && sidebar.IsEffectivelyVisible, "Narrow project tree overlays the editor.");
+                var outside = backdrop.TranslatePoint(new Point(backdrop.Bounds.Width - 8, 30), host)!.Value;
+                host.MouseDown(outside, MouseButton.Left);
+                host.MouseUp(outside, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(!sidebar.IsVisible && view.EditorView.IsEffectivelyVisible && view.EditorView.IsEffectivelyEnabled && project.IsGitVisible,
+                    "Clicking outside the sidebar restores the editor without closing Git.");
+                max.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                view.ToggleCommitTool();
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(sidebar.IsEffectivelyVisible && project.IsCommitVisible, "Commit tool restores a maximized workspace.");
+                view.FindControl<Button>("CommitToolButton")!.Focus();
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(!sidebar.IsVisible && !project.IsCommitVisible && project.IsGitVisible, "Escape dismisses just the compact sidebar.");
+                view.ToggleProjectTool();
+                project.Editor.NewDocumentCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(!sidebar.IsVisible && view.EditorView.IsEffectivelyVisible && view.EditorView.IsEffectivelyEnabled, "Opening a document reveals the narrow editor.");
                 var pages = log.FindControl<ComboBox>("CompactPage")!;
                 var activeCommit = vm.SelectedCommit;
                 var activeFile = vm.SelectedCommitFile;

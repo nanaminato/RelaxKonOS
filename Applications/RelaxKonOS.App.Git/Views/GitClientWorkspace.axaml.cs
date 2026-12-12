@@ -38,6 +38,12 @@ public partial class GitClientWorkspace : UserControl
         _project = project;
         InitializeComponent();
         ProjectSwitcher.Width = BranchBadge.Width = double.NaN;
+        WorkspaceBody.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || !SidebarBackdrop.IsEffectivelyVisible || e.KeyModifiers != KeyModifiers.None) return;
+            DismissSidebar();
+            e.Handled = true;
+        };
         MainMenu.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;
@@ -202,7 +208,11 @@ public partial class GitClientWorkspace : UserControl
         {
             case nameof(CodeEditorViewModel.ActiveDocument):
             {
-                if (_project.Editor.ActiveDocument is not null) _gitMaximized = false;
+                if (_project.Editor.ActiveDocument is not null)
+                {
+                    _gitMaximized = false;
+                    if (SidebarBackdrop.IsVisible) DismissSidebar(returnFocus: false);
+                }
                 if (!_navigating && _project.Editor.ActiveDocument is { } document)
                 {
                     if (_navigationIndex + 1 < _navigationHistory.Count) _navigationHistory.RemoveRange(_navigationIndex + 1, _navigationHistory.Count - _navigationIndex - 1);
@@ -258,6 +268,8 @@ public partial class GitClientWorkspace : UserControl
         Grid.SetColumn(SidebarHost, overlay ? 2 : 0);
         SidebarHost.Width = overlay ? width : double.NaN;
         SidebarHost.HorizontalAlignment = overlay ? Avalonia.Layout.HorizontalAlignment.Left : Avalonia.Layout.HorizontalAlignment.Stretch;
+        SidebarBackdrop.IsVisible = overlay && sidebar;
+        EditorPane.IsEnabled = !SidebarBackdrop.IsVisible;
         SidebarHost.IsVisible = sidebar;
         CommitTool.IsVisible = commit;
         ProjectTool.IsVisible = project;
@@ -300,10 +312,38 @@ public partial class GitClientWorkspace : UserControl
         SelectGitTab(tab);
     }
 
-    public void ToggleProjectTool() => _project.ToggleProjectCommand.Execute(null);
+    private void DismissSidebar(bool returnFocus = true)
+    {
+        var commit = _project.IsCommitVisible;
+        _project.IsCommitVisible = false;
+        _project.Editor.IsSidebarVisible = false;
+        if (returnFocus) (commit ? CommitToolButton : ProjectToolButton).Focus();
+    }
+
+    private void SidebarBackdrop_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        DismissSidebar();
+        e.Handled = true;
+    }
+
+    public void ToggleProjectTool()
+    {
+        if (_gitMaximized && _project.IsGitVisible)
+        {
+            _gitMaximized = false;
+            _project.IsCommitVisible = false;
+            _project.Editor.IsSidebarVisible = true;
+            UpdateLayoutState();
+            return;
+        }
+        _project.ToggleProjectCommand.Execute(null);
+    }
     public void ToggleCommitTool()
     {
-        if (_viewModel.SelectedRepository is not null) _project.ToggleCommitCommand.Execute(null);
+        if (_viewModel.SelectedRepository is null) return;
+        if (_gitMaximized && _project.IsGitVisible) ShowCommitTool();
+        else if (SidebarBackdrop.IsVisible && _project.IsCommitVisible) DismissSidebar();
+        else _project.ToggleCommitCommand.Execute(null);
     }
     public void ToggleGitTool()
     {
@@ -313,7 +353,9 @@ public partial class GitClientWorkspace : UserControl
     public void ShowCommitTool()
     {
         if (_viewModel.SelectedRepository is null) return;
+        _gitMaximized = false;
         _project.IsCommitVisible = true;
+        UpdateLayoutState();
         Dispatcher.UIThread.Post(CommitTool.FocusMessage, DispatcherPriority.Loaded);
     }
 

@@ -207,6 +207,8 @@
             </Border>
             <Grid Grid.Column="1" x:Name="MainWorkspace" Background="{DynamicResource SurfaceSunkenBrush}" ColumnDefinitions="0,0,*" ClipToBounds="True">
                 <editorApp:CodeEditorView x:Name="EditorPane" Grid.Column="2" />
+                <Border x:Name="SidebarBackdrop" Grid.Column="2" ZIndex="1" Background="#40000000"
+                        IsVisible="False" PointerPressed="SidebarBackdrop_PointerPressed" />
                 <Border x:Name="SidebarHost" Grid.Column="0" Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,1,0" ZIndex="2">
                     <Grid>
                         <Grid x:Name="ProjectTool" RowDefinitions="Auto,*">
