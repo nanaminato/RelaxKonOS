@@ -52,7 +52,8 @@ class MonitorFeedbackFlowTest {
     private fun login() = runBlocking {
         session.login(ServerConnectionIdentityRules.direct("https://monitor-review.invalid"), "review", "test".toCharArray()) {}
     }
-    private fun show() {
+    private lateinit var emitSample: (PerformanceSnapshot) -> Unit
+    private fun show(live: Boolean = false) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -70,10 +71,11 @@ class MonitorFeedbackFlowTest {
         }
         session = AuthSession(gateway); login()
         rule.runOnUiThread {
-            model = MonitorViewModel(session, SystemRepository(gateway, session), PerformanceConnectionFactory { _, _, _, _ ->
+            model = MonitorViewModel(session, SystemRepository(gateway, session), PerformanceConnectionFactory { _, _, emit, _ ->
+                emitSample = emit
                 connections++
                 object : PerformanceConnection {
-                    override suspend fun connect() { error("isolated offline transport") }
+                    override suspend fun connect() { if (!live) error("isolated offline transport") }
                     override suspend fun subscribe() = Unit
                     override suspend fun disconnect() = Unit
                 }
@@ -133,6 +135,25 @@ class MonitorFeedbackFlowTest {
         rule.onNodeWithText(text(R.string.monitor_unknown)).assertIsDisplayed()
         rule.onAllNodes(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo),
             useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun lateFrameCannotRewindLiveCpuReadings() {
+        failed = false
+        show(live = true)
+        rule.waitUntil(5_000) { model.state.value.snapshot != null }
+        fun send(sequence: Long, timestamp: String, value: Double) = rule.runOnIdle {
+            emitSample(sample.copy(sequence = sequence, timestamp = timestamp, cpu = sample.cpu.copy(totalPercent = value)))
+        }
+        send(2, "2026-10-01T00:00:02Z", 40.0)
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Live }
+        send(3, "2026-10-01T08:00:01+08:00", 91.0)
+        rule.waitForIdle()
+        rule.onNodeWithText(context.getString(R.string.home_value_percent, 40.0)).assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.home_value_percent, 91.0)).assertDoesNotExist()
+        send(4, "2026-10-01T08:00:04+08:00", 60.0)
+        rule.waitUntil(5_000) { model.state.value.snapshot?.sequence == 4L }
+        rule.onNodeWithText(context.getString(R.string.home_value_percent, 60.0)).assertIsDisplayed()
+        rule.runOnIdle { assertEquals(listOf(1L, 2L, 4L), model.state.value.history.map { it.sequence }) }
     }
 
     @Test fun failedSnapshotCanRetryAndOpenDetailsThenReturnAtLargeFont() {

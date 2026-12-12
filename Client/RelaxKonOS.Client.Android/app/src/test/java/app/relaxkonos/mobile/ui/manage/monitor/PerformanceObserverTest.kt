@@ -45,6 +45,9 @@ class PerformanceObserverTest {
         assertEquals(listOf(6L, 7L, 8L), observer.state.value.history.map { it.sequence })
         connections.single().snapshot(sample(8)); connections.single().snapshot(sample(6)); runCurrent()
         assertEquals(8L, observer.state.value.snapshot!!.sequence)
+        connections.single().snapshot(sample(9).copy(timestamp = "2026-10-01T08:00:06+08:00")); runCurrent()
+        assertEquals(8L, observer.state.value.snapshot!!.sequence)
+        assertEquals(listOf(6L, 7L, 8L), observer.state.value.history.map { it.sequence })
         connections.single().snapshot(sample(9)); runCurrent()
         assertEquals(9L, observer.state.value.snapshot!!.sequence)
         observer.stop(); runCurrent(); assertEquals(1, connections.single().stops)
@@ -181,6 +184,16 @@ class PerformanceObserverTest {
             assertEquals(PerformancePhase.Snapshot, observer.state.value.phase)
             assertNull(observer.state.value.problem)
         } finally { observer.stop(); runCurrent() }
+    }
+    @Test fun `history ignores a backwards timestamp without losing newer readings`() {
+        val existing = listOf(sample(6), sample(7))
+        val late = sample(8).copy(timestamp = sample(5).timestamp)
+        assertEquals(existing, mergePerformanceHistory(existing, listOf(late)))
+        assertEquals(existing + sample(9), mergePerformanceHistory(existing, listOf(sample(9), late)))
+        val gap = listOf(sample(6), sample(8))
+        assertEquals(gap, mergePerformanceHistory(gap, listOf(sample(7).copy(timestamp = sample(20).timestamp))))
+        assertEquals(gap, mergePerformanceHistory(gap, listOf(sample(6).copy(timestamp = sample(20).timestamp))))
+        assertEquals(existing + sample(8), mergePerformanceHistory(gap, listOf(sample(7))))
     }
     @Test fun `history retains actual gaps and bounds both seconds and point count`() {
         val samples = (0L..100L).map { sample(it) }

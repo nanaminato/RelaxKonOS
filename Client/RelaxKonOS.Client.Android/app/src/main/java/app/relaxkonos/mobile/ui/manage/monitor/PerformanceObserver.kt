@@ -101,7 +101,7 @@ internal class PerformanceObserver(private val auth: AuthSession, private val re
                         val value = (event as StreamEvent.Sample).value
                         guard()
                         val last = mutable.value.snapshot
-                        if (last == null || value.sequence > last.sequence) {
+                        if (last == null || (value.sequence > last.sequence && value.sampleTime >= last.sampleTime)) {
                             receivedSinceCheck = true
                             mutable.update { it.copy(phase = PerformancePhase.Live, snapshot = value,
                                 history = mergePerformanceHistory(it.history, listOf(value))) }
@@ -168,7 +168,7 @@ internal class PerformanceObserver(private val auth: AuthSession, private val re
         else if (history !is ApiResult.Success && problem == null) problem = failure(history)
         val previous = mutable.value.snapshot
         val restarted = snapshot is ApiResult.Success && previous != null && (snapshot.value.sequence < previous.sequence ||
-            snapshot.value.sequence == previous.sequence && snapshot.value.timestamp != previous.timestamp)
+            snapshot.value.sequence == previous.sequence && snapshot.value.sampleTime != previous.sampleTime)
         val samples = mergePerformanceHistory(if (reset || restarted) emptyList() else mutable.value.history,
             (if (history is ApiResult.Success) history.value else emptyList()) + (if (snapshot is ApiResult.Success) listOf(snapshot.value) else emptyList()))
         mutable.update { it.copy(
@@ -196,10 +196,26 @@ internal class PerformanceObserver(private val auth: AuthSession, private val re
     }
 }
 
+private val PerformanceSnapshot.sampleTime: Long get() = IsoInstant.requireEpochMillis(timestamp)
+
 /** Server timestamps define a real 60-second window. Missing seconds remain gaps, never invented points. */
 internal fun mergePerformanceHistory(existing: List<PerformanceSnapshot>, incoming: List<PerformanceSnapshot>): List<PerformanceSnapshot> {
-    val samples = (existing + incoming).associateBy { it.sequence }.values.sortedBy { it.sequence }
-    val newest = samples.lastOrNull() ?: return emptyList()
-    val latest = IsoInstant.requireEpochMillis(newest.timestamp)
-    return samples.filter { IsoInstant.requireEpochMillis(it.timestamp) in (latest - 60_000)..latest }.takeLast(60)
+    val samples = mutableListOf<PerformanceSnapshot>()
+    var latest = Long.MIN_VALUE
+    // Backfill may fill gaps, but cannot move a previously accepted point or displace its successor.
+    val backfill = incoming.filter { sample ->
+        if (existing.isEmpty() || sample.sequence > existing.last().sequence) return@filter true
+        val index = existing.binarySearchBy(sample.sequence) { it.sequence }
+        if (index >= 0) sample.sampleTime == existing[index].sampleTime
+        else sample.sampleTime <= existing[-index - 1].sampleTime
+    }
+    for (sample in (existing + backfill).sortedBy { it.sequence }) {
+        val time = sample.sampleTime
+        if (time < latest) continue
+        if (samples.lastOrNull()?.sequence == sample.sequence) samples.removeAt(samples.lastIndex)
+        samples.add(sample)
+        latest = time
+    }
+    if (samples.isEmpty()) return emptyList()
+    return samples.takeLast(60).dropWhile { it.sampleTime < latest - 60_000 }
 }
