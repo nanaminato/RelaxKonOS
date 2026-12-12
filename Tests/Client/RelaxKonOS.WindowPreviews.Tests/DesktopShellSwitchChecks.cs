@@ -52,6 +52,28 @@ internal static class DesktopShellSwitchChecks
                 Dispatcher.UIThread.RunJobs();
                 if (previous is not null) await previous.DisposeAsync();
                 previous = next;
+                void Move(Key key, PhysicalKey physical)
+                {
+                    host.KeyPress(key, RawInputModifiers.None, physical, null);
+                    host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                    Dispatcher.UIThread.RunJobs();
+                }
+                var tasks = next.View.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.CommandParameter is TaskbarGroupViewModel).ToArray();
+                var vertical = next is UbuntuLikeDesktopShell;
+                var active = windows.Windows.SingleOrDefault(window => window.IsActive);
+                tasks[0].Focus();
+                Move(vertical ? Key.Down : Key.Right, vertical ? PhysicalKey.ArrowDown : PhysicalKey.ArrowRight);
+                if (!tasks[1].IsFocused) throw new Exception($"Cannot reach the next task in {next.GetType().Name}.");
+                Move(vertical ? Key.Up : Key.Left, vertical ? PhysicalKey.ArrowUp : PhysicalKey.ArrowLeft);
+                if (!tasks[0].IsFocused) throw new Exception("Cannot return to the first task.");
+                Move(Key.End, PhysicalKey.End);
+                if (!tasks[^1].IsFocused) throw new Exception("End did not reach the last task.");
+                Move(Key.Home, PhysicalKey.Home);
+                if (!tasks[0].IsFocused || vm.OpenTaskbarGroup is not null ||
+                    windows.Windows.SingleOrDefault(window => window.IsActive) != active)
+                    throw new Exception("Taskbar navigation must only move focus.");
+                Console.WriteLine($"PASS {next.GetType().Name} taskbar focus navigation");
                 foreach (var group in vm.TaskbarGroups)
                 {
                     var button = next.View.GetVisualDescendants().OfType<Button>()
@@ -107,12 +129,6 @@ internal static class DesktopShellSwitchChecks
                         Dispatcher.UIThread.RunJobs();
                         if (menu.IsOpen || vm.OpenTaskbarGroup != groupButton.CommandParameter)
                             throw new Exception("Windows previews must take priority when enabled.");
-                        void Move(Key key, PhysicalKey physical)
-                        {
-                            host.KeyPress(key, RawInputModifiers.None, physical, null);
-                            host.KeyRelease(key, RawInputModifiers.None, physical, null);
-                            Dispatcher.UIThread.RunJobs();
-                        }
                         void ExpectPreview(ManagedWindow target)
                         {
                             if (host.FocusManager?.GetFocusedElement() is not Button focused ||
