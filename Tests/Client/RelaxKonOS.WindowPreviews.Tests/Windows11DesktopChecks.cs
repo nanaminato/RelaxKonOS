@@ -181,6 +181,18 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(search.IsFocused, "Widening the grid restores three-column navigation.");
+        Tab(true);
+        Check(footerAction.IsFocused, "Reverse navigation reaches Show desktop before compacting Start.");
+        host.Height = 360;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(!footerAction.IsEffectivelyVisible && search.IsFocused && vm.SearchQuery == "tool",
+            "Hiding the focused Start footer returns focus to search without losing the query.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(tiles[0].IsFocused, "Compact search still reaches the first result.");
+        host.Height = 700;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(tiles[0].IsFocused, "Restoring the footer does not steal result focus.");
+        Move(Key.Up, PhysicalKey.ArrowUp);
         state.PublishDesktop(state.Desktop! with { Applications = [terminal, new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.editor"), "Editor", "E", null)] });
         search.Text = "终端";
         Check(vm.SearchQuery == "终端" && vm.IsApplicationListOpen && !vm.IsPinnedOpen && vm.FilteredApplications.SequenceEqual(new[] { terminal }), "typing in Start searches localized application names.");

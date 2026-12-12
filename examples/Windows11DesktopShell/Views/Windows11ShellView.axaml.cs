@@ -73,6 +73,8 @@ public partial class Windows11ShellView : UserControl
             QuickPanel.Padding = new Thickness(e.NewSize.Height < 300 ? 8 : 16);
             var compact = e.NewSize.Height < 470;
             SearchRow.Margin = compact ? new Thickness(12, 8) : new Thickness(32, 28, 32, 18);
+            if (compact && StartFooter.IsKeyboardFocusWithin && LauncherSearch.IsEffectivelyVisible)
+                LauncherSearch.Focus(NavigationMethod.Directional);
             SectionHeading.IsVisible = StartFooter.IsVisible = !compact;
             Grid.SetRow(SectionRow, compact ? 0 : 1);
             Grid.SetColumn(SectionRow, compact ? 1 : 0);
