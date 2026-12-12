@@ -194,7 +194,7 @@ if (args.Contains("--registry-capability-only"))
     Task.Run(RegistryCapabilityChecks.RunAsync).GetAwaiter().GetResult();
     return;
 }
-static void CheckOverviewKeyboard(string recipe)
+static void CheckOverviewKeyboard(string recipe, bool scaled = false)
 {
     var surface = new Canvas();
     var panel = new Grid { Children = { surface } };
@@ -210,9 +210,20 @@ static void CheckOverviewKeyboard(string recipe)
                 new Border(), new WindowRect(0, 0, 320, 220)));
         using var controller = new WindowOverviewController(windows);
         using var systemUi = new SystemUiCoordinator(windows, controller);
-        var switcher = new WindowOverviewView { DataContext = systemUi };
+        var switcher = new WindowOverviewView { DataContext = systemUi, IsVisible = false };
         switcher.Resources[SystemStyleRecipeKeys.TaskSwitcher] = recipe;
-        panel.Children.Add(switcher);
+        if (scaled)
+        {
+            switcher.Resources["OverviewEnterDuration"] = TimeSpan.Zero;
+            panel.Children.Add(new LayoutTransformControl { Child = switcher, LayoutTransform = new ScaleTransform(2, 2) });
+        }
+        else panel.Children.Add(switcher);
+        switcher.IsVisible = true;
+        if (scaled)
+        {
+            var cards = switcher.FindControl<ItemsControl>("PART_Cards")!;
+            Check(cards.Opacity == 1 && cards.RenderTransform is null, "Reduced motion shows cards immediately.");
+        }
         systemUi.ShowOverview();
         Dispatcher.UIThread.RunJobs();
         var scroll = switcher.FindControl<ScrollViewer>("OverviewScroll")!;
@@ -224,6 +235,15 @@ static void CheckOverviewKeyboard(string recipe)
         Dispatcher.UIThread.RunJobs();
         Check(systemUi.SelectedIndex == 8 && scroll.Offset.Y > 0, "Shift+Tab reveals the last card.");
         var selected = switcher.FindControl<ItemsControl>("PART_Cards")!.ContainerFromIndex(8)!;
+        var card = selected.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("overview-card"));
+        var title = card.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Classes.Contains("overview-card-title"));
+        var close = card.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("overview-card-close"));
+        Check(title.Bounds.Height > 0 && title.Bounds.Width > 0 && !string.IsNullOrWhiteSpace(title.Text)
+              && close.Bounds.Width >= 24 && close.Bounds.Height >= 24
+              && close.TranslatePoint(new Point(0, close.Bounds.Height), card)!.Value.Y
+                 <= title.TranslatePoint(default, card)!.Value.Y, "Title and close target are distinct and visible.");
+        var left = card.TranslatePoint(default, scroll)!.Value.X;
+        Check(left >= -1 && left + card.Bounds.Width <= scroll.Viewport.Width + 1, "Card fits horizontally.");
         var top = selected.TranslatePoint(default, scroll)!.Value.Y;
         Check(top >= -1 && top + selected.Bounds.Height <= scroll.Bounds.Height + 1, "Selected card fits the viewport.");
         systemUi.HandleKey(Key.Tab, KeyModifiers.None);
@@ -237,7 +257,10 @@ static void CheckOverviewKeyboard(string recipe)
 if (args.Contains("--overview-keyboard-only"))
 {
     foreach (var recipe in new[] { TaskSwitcherRecipes.WindowsGrid, TaskSwitcherRecipes.MacOsStrip, TaskSwitcherRecipes.GnomeOverview })
+    {
         CheckOverviewKeyboard(recipe);
+        CheckOverviewKeyboard(recipe, scaled: true);
+    }
     return;
 }
 if (args.Contains("--server-monitor-only"))

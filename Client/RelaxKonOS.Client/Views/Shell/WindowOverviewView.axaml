@@ -13,6 +13,8 @@
         <!-- ── Card shell ───────────────────────────────────────────────────────────── -->
         <Style Selector="Border.overview-card">
             <Setter Property="Margin" Value="10" />
+            <Setter Property="MaxWidth" Value="{DynamicResource OverviewAvailableWidth}" />
+            <Setter Property="MaxHeight" Value="{DynamicResource OverviewAvailableHeight}" />
             <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}" />
             <Setter Property="BorderThickness" Value="{DynamicResource OverviewCardBorderThickness}" />
@@ -109,7 +111,7 @@
     <Border x:Name="PART_Root" Classes="overview-root"
             Background="{DynamicResource OverlayScrimBrush}"
             PointerPressed="Backdrop_OnPointerPressed">
-        <Grid Margin="40,44,40,26" RowDefinitions="Auto,*,Auto" RowSpacing="18">
+        <Grid x:Name="OverviewLayout" Margin="40,44,40,26" RowDefinitions="Auto,*,Auto" RowSpacing="18">
             <TextBlock Grid.Row="0" Classes="overview-heading"
                        Text="{loc:Loc shell.overview.title}"
                        FontSize="22" FontWeight="SemiBold"
@@ -174,7 +176,7 @@
                            Foreground="{DynamicResource TextSecondaryBrush}" />
             </Grid>
 
-            <TextBlock Grid.Row="2" Text="{loc:Loc shell.overview.hint}"
+            <TextBlock x:Name="OverviewHint" Grid.Row="2" Text="{loc:Loc shell.overview.hint}"
                        TextAlignment="Center" TextWrapping="Wrap"
                        FontSize="12"
                        Foreground="{DynamicResource TextSecondaryBrush}" />

@@ -54,7 +54,21 @@ public partial class WindowOverviewView : UserControl
         Loaded += (_, _) => ObserveSelection(Coordinator);
         Unloaded += (_, _) => ObserveSelection(null);
         DataContextChanged += (_, _) => { if (IsLoaded) ObserveSelection(Coordinator); };
-        OverviewScroll.SizeChanged += (_, _) => RevealSelection();
+        SizeChanged += (_, e) =>
+        {
+            var shortWindow = e.NewSize.Height < 390;
+            OverviewLayout.Margin = shortWindow || e.NewSize.Width < 500
+                ? new Thickness(12) : new Thickness(40, 44, 40, 26);
+            OverviewLayout.RowSpacing = shortWindow ? 4 : 18;
+            OverviewHint.IsVisible = !shortWindow;
+        };
+        OverviewScroll.SizeChanged += (_, e) =>
+        {
+            // Reserve both card margins and room for the vertical scrollbar.
+            Resources["OverviewAvailableWidth"] = Math.Max(0, e.NewSize.Width - 40);
+            Resources["OverviewAvailableHeight"] = Math.Max(0, e.NewSize.Height - 20);
+            RevealSelection();
+        };
         PART_Cards.Transitions = new Transitions { _panelFade, _panelScale };
         PART_Root.Transitions = new Transitions { _scrimFade };
     }
@@ -146,6 +160,13 @@ public partial class WindowOverviewView : UserControl
         _panelFade.Duration = duration;
         _panelScale.Duration = duration;
         _scrimFade.Duration = duration;
+
+        if (duration == TimeSpan.Zero)
+        {
+            PART_Root.Opacity = PART_Cards.Opacity = 1;
+            PART_Cards.RenderTransform = null;
+            return;
+        }
 
         PART_Root.Opacity = 0;
         PART_Cards.Opacity = 0;
