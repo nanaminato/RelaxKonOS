@@ -441,6 +441,17 @@ internal static class SettingsWindowChecks
             Click(window, resetStyle); Pump();
             Check(settings.SystemStyleId == originalStyle && !resetStyle.IsEffectivelyEnabled,
                 "Reset did not restore the default style.");
+            model.OpenPageCommand.Execute("system"); Pump();
+            var systemPage = view.GetVisualDescendants().OfType<RelaxKonOS.App.Settings.Views.SystemPageView>().Single();
+            var destinations = systemPage.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("destination")).ToArray();
+            Check(destinations.Length == 4 && destinations.Select(b => Avalonia.Automation.AutomationProperties.GetName(b))
+                .Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().Count() == 4, "System destinations need distinct names.");
+            var daily = systemPage.FindControl<Button>("DailySettings")!;
+            daily.BringIntoView(); Pump();
+            Click(window, daily); Pump();
+            Check(model.SelectedPage?.Route == "system/preferences", "Daily preferences row did not navigate.");
+            Click(window, view.Header.BackButton!); Pump();
+            Check(model.SelectedPage?.Route == "system", "Daily preferences back lost the system page.");
             model.OpenPageCommand.Execute("developer"); Pump();
             var developerPage = view.GetVisualDescendants()
                 .OfType<RelaxKonOS.App.Settings.Views.DeveloperPageView>().Single();

@@ -4,34 +4,52 @@
              xmlns:contracts="clr-namespace:RelaxKonOS.Settings.Contracts;assembly=RelaxKonOS.Settings.Contracts"
              x:Class="RelaxKonOS.App.Settings.Views.SystemPageView"
              x:DataType="contracts:ISystemPage" Classes="builtin-app">
-    <StackPanel Spacing="16">
-        <StackPanel Spacing="2">
-            <TextBlock Text="{loc:Loc settings.system_properties.title}" FontSize="24" FontWeight="SemiBold" />
-            <TextBlock Text="{loc:Loc settings.system_properties.description}" Opacity="0.65" TextWrapping="Wrap" />
+    <UserControl.Styles>
+        <Style Selector="Button.destination">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="14,10" />
+            <Setter Property="MinHeight" Value="48" />
+            <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+        <Style Selector="Button.destination:pointerover">
+            <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+        </Style>
+    </UserControl.Styles>
+    <StackPanel Spacing="12">
+        <StackPanel Spacing="6">
+            <Button Classes="destination" AutomationProperties.Name="{loc:Loc settings.page.daily}"
+                    x:Name="DailySettings" Click="OnDailySettingsClick">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <TextBlock Text="{loc:Loc settings.page.daily}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Path Grid.Column="1" Data="M1,1 L6,6 L1,11" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" VerticalAlignment="Center" />
+                </Grid>
+            </Button>
+            <Button Classes="destination" AutomationProperties.Name="{loc:Loc settings.performance.title}"
+                    Command="{Binding OpenPerformanceOptionsCommand}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <TextBlock Text="{loc:Loc settings.performance.title}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Path Grid.Column="1" Data="M1,1 L6,6 L1,11" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" VerticalAlignment="Center" />
+                </Grid>
+            </Button>
+            <Button Classes="destination" AutomationProperties.Name="{loc:Loc settings.workspace_environment.title}"
+                    Command="{Binding OpenWorkspaceEnvironmentCommand}" loc:SettingsSearchTarget.Id="workspace.environment">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <TextBlock Text="{loc:Loc settings.workspace_environment.title}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Path Grid.Column="1" Data="M1,1 L6,6 L1,11" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" VerticalAlignment="Center" />
+                </Grid>
+            </Button>
+            <Button Classes="destination" AutomationProperties.Name="{loc:Loc settings.environment.remote_title}"
+                    Command="{Binding OpenEnvironmentVariablesCommand}" loc:SettingsSearchTarget.Id="host.environment">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <TextBlock Text="{loc:Loc settings.environment.remote_title}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Path Grid.Column="1" Data="M1,1 L6,6 L1,11" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" VerticalAlignment="Center" />
+                </Grid>
+            </Button>
         </StackPanel>
-
-        <Button Content="{loc:Loc settings.page.daily}" Click="OnDailySettingsClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
-
-        <Border Classes="card">
-            <StackPanel Spacing="12">
-                <TextBlock Text="{loc:Loc settings.system_properties.advanced}" Classes="title" />
-                <Button loc:SettingsSearchTarget.Id="workspace.environment" Content="{loc:Loc settings.workspace_environment.title}" Command="{Binding OpenWorkspaceEnvironmentCommand}" HorizontalAlignment="Stretch" />
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
-                    <StackPanel Spacing="3">
-                        <TextBlock Text="{loc:Loc settings.performance.title}" FontWeight="SemiBold" />
-                        <TextBlock Text="{loc:Loc settings.system_properties.performance_hint}" Opacity="0.7" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Button Grid.Column="1" Content="{loc:Loc settings.system_properties.open}" Command="{Binding OpenPerformanceOptionsCommand}" VerticalAlignment="Center" />
-                </Grid>
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
-                    <StackPanel Spacing="3">
-                        <TextBlock Text="{loc:Loc settings.environment.title}" FontWeight="SemiBold" />
-                        <TextBlock Text="{loc:Loc settings.system_properties.environment_hint}" Opacity="0.7" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Button loc:SettingsSearchTarget.Id="host.environment" Grid.Column="1" Content="{loc:Loc settings.system_properties.open}" Command="{Binding OpenEnvironmentVariablesCommand}" VerticalAlignment="Center" />
-                </Grid>
-            </StackPanel>
-        </Border>
 
         <Border Classes="card">
             <StackPanel Spacing="10">
@@ -39,12 +57,12 @@
                 <TextBlock Text="{loc:Loc settings.hostname.scope}" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding HostIdentity.TargetText}" TextWrapping="Wrap" />
                 <ProgressBar IsVisible="{Binding HostIdentity.IsBusy}" IsIndeterminate="True" Height="3" />
-                <Grid ColumnDefinitions="180,*">
-                    <TextBlock Grid.Column="0" Text="{loc:Loc settings.hostname.current}" Opacity="0.7" VerticalAlignment="Center" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" TextWrapping="Wrap" Text="{loc:Loc settings.hostname.current}" Opacity="0.7" VerticalAlignment="Center" />
                     <SelectableTextBlock Grid.Column="1" Text="{Binding HostIdentity.CurrentHostName}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 </Grid>
-                <Grid ColumnDefinitions="180,*">
-                    <TextBlock Grid.Column="0" Text="{loc:Loc settings.hostname.pending}" Opacity="0.7" VerticalAlignment="Center" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10" IsVisible="{Binding HostIdentity.RestartPending}">
+                    <TextBlock Grid.Column="0" TextWrapping="Wrap" Text="{loc:Loc settings.hostname.pending}" Opacity="0.7" VerticalAlignment="Center" />
                     <SelectableTextBlock Grid.Column="1" Text="{Binding HostIdentity.PendingHostName}" TextWrapping="Wrap" />
                 </Grid>
                 <TextBlock Text="{loc:Loc settings.hostname.edit}" Opacity="0.7" />
@@ -53,7 +71,7 @@
                          AutomationProperties.Name="{loc:Loc settings.hostname}" />
                 <TextBlock IsVisible="{Binding HostIdentity.HasNameLengthHint}" Text="{Binding HostIdentity.NameLengthHint}"
                            Opacity="0.65" FontSize="12" TextWrapping="Wrap" />
-                <TextBlock IsVisible="{Binding HostIdentity.HasNameProblem}" Text="{Binding HostIdentity.NameProblem}" TextWrapping="Wrap"
+                <TextBlock IsVisible="{Binding HostIdentity.HasNameProblem}" AutomationProperties.LiveSetting="Polite" Text="{Binding HostIdentity.NameProblem}" TextWrapping="Wrap"
                            Foreground="{DynamicResource DangerBrush}" />
                 <TextBlock Text="{loc:Loc settings.hostname.restart_pending}" TextWrapping="Wrap" IsVisible="{Binding HostIdentity.RestartPending}" />
                 <TextBlock IsVisible="{Binding HostIdentity.HasDraft}" Text="{loc:Loc settings.host.draft_hint}"
@@ -72,28 +90,28 @@
         <Border Classes="card">
             <StackPanel Spacing="10">
                 <TextBlock Text="{loc:Loc settings.about}" Classes="title" />
-                <Grid ColumnDefinitions="140,*">
-                    <TextBlock Grid.Column="0" Text="{loc:Loc settings.version}" Opacity="0.7" />
-                    <TextBlock Grid.Column="1" Text="{Binding AppVersion}" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" TextWrapping="Wrap" Text="{loc:Loc settings.version}" Opacity="0.7" />
+                    <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding AppVersion}" />
                 </Grid>
-                <Grid ColumnDefinitions="140,*">
-                    <TextBlock Grid.Column="0" Text="{loc:Loc settings.connection_status}" Opacity="0.7" />
-                    <TextBlock Grid.Column="1" Text="{Binding ConnectionState}" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" TextWrapping="Wrap" Text="{loc:Loc settings.connection_status}" Opacity="0.7" />
+                    <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding ConnectionState}" />
                 </Grid>
-                <Grid ColumnDefinitions="140,*">
-                    <TextBlock Grid.Column="0" Text="{loc:Loc settings.server}" Opacity="0.7" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" TextWrapping="Wrap" Text="{loc:Loc settings.server}" Opacity="0.7" />
                     <TextBlock Grid.Column="1" Text="{Binding ServerUrl}" TextWrapping="Wrap" />
                 </Grid>
-                <Grid ColumnDefinitions="140,*">
-                    <TextBlock Grid.Column="0" Text="{loc:Loc settings.server_mode}" Opacity="0.7" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" TextWrapping="Wrap" Text="{loc:Loc settings.server_mode}" Opacity="0.7" />
                     <TextBlock Grid.Column="1" Text="{Binding ServerMode}" TextWrapping="Wrap" />
                 </Grid>
-                <Grid ColumnDefinitions="140,*">
-                    <TextBlock Grid.Column="0" Text="{loc:Loc settings.execution_identity}" Opacity="0.7" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" TextWrapping="Wrap" Text="{loc:Loc settings.execution_identity}" Opacity="0.7" />
                     <TextBlock Grid.Column="1" Text="{Binding ExecutionIdentity}" TextWrapping="Wrap" />
                 </Grid>
-                <Grid ColumnDefinitions="140,*">
-                    <TextBlock Grid.Column="0" Text="{loc:Loc settings.listener_scope}" Opacity="0.7" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" TextWrapping="Wrap" Text="{loc:Loc settings.listener_scope}" Opacity="0.7" />
                     <TextBlock Grid.Column="1" Text="{Binding ListenerScope}" TextWrapping="Wrap" />
                 </Grid>
                 <TextBlock Text="{Binding ConnectionGuidance}" Opacity="0.7" TextWrapping="Wrap" />
@@ -111,17 +129,17 @@
         <Border Classes="card">
             <StackPanel Spacing="10">
                 <TextBlock Text="{loc:Loc settings.account_workspace}" Classes="title" />
-                <Grid ColumnDefinitions="140,*">
-                    <TextBlock Grid.Column="0" Text="{loc:Loc settings.username}" Opacity="0.7" />
-                    <TextBlock Grid.Column="1" Text="{Binding UserName}" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" TextWrapping="Wrap" Text="{loc:Loc settings.username}" Opacity="0.7" />
+                    <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding UserName}" />
                 </Grid>
-                <Grid ColumnDefinitions="140,*">
-                    <TextBlock Grid.Column="0" Text="{loc:Loc settings.host_platform}" Opacity="0.7" />
-                    <TextBlock Grid.Column="1" Text="{Binding Platform}" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" TextWrapping="Wrap" Text="{loc:Loc settings.host_platform}" Opacity="0.7" />
+                    <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding Platform}" />
                 </Grid>
-                <Grid ColumnDefinitions="140,*">
-                    <TextBlock Grid.Column="0" Text="{loc:Loc settings.workspace}" Opacity="0.7" />
-                    <TextBlock Grid.Column="1" Text="{Binding WorkspaceName}" />
+                <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" TextWrapping="Wrap" Text="{loc:Loc settings.workspace}" Opacity="0.7" />
+                    <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding WorkspaceName}" />
                 </Grid>
             </StackPanel>
         </Border>
@@ -135,11 +153,11 @@
                         <DataTemplate x:DataType="contracts:ServerModuleRow">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="0,6,0,0">
                                 <StackPanel Spacing="2">
-                                    <TextBlock Text="{Binding Id}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Id}" TextWrapping="Wrap" FontWeight="SemiBold" />
                                     <TextBlock Text="{Binding CapabilitiesText}" IsVisible="{Binding HasCapabilities}" Opacity="0.65" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding NotesText}" IsVisible="{Binding HasNotes}" Opacity="0.8" TextWrapping="Wrap" />
                                 </StackPanel>
-                                <TextBlock Grid.Column="1" Text="{Binding StateText}" VerticalAlignment="Center" Opacity="0.8" />
+                                <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding StateText}" VerticalAlignment="Center" Opacity="0.8" />
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

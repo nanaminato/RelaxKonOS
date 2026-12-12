@@ -936,6 +936,12 @@ internal static class SettingsInteractionChecks
             using var model = new SystemPageViewModel(settings, new SettingsPackagePresentation(), connection, localization, hostIdentity);
             hostIdentity.RequestAuthorizationAsync = _ => Task.FromResult(true);
             hostIdentity.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            hostIdentity.DraftName = "draft-host";
+            Check(!hostIdentity.ReloadCommand.CanExecute(null), "Reload could discard the hostname draft.");
+            hostIdentity.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(hostIdentity.DraftName == "draft-host", "Programmatic reload overwrote a hostname draft.");
+            hostIdentity.ResetDraftCommand.Execute(null);
+            Check(hostIdentity.CanReload && !hostIdentity.HasDraft, "Discard did not restore hostname reload.");
             hostIdentity.DraftName = "new-host";
             var applying = hostIdentity.ApplyCommand.ExecuteAsync(null);
             stub.Pending.SetResult(stub.Result(SettingsOperationState.Applied, "r2"));
@@ -955,6 +961,9 @@ internal static class SettingsInteractionChecks
             Check(visible.Contains(hostIdentity.PendingHostName), "Confirmed host name value is no longer visible on the page.");
             Check(!staged || visible.Contains(localization.Get("settings.hostname.restart_pending", "missing")),
                 "A staged rename must keep its restart notice on the page.");
+            Check(page.GetVisualDescendants().OfType<TextBlock>()
+                .Single(block => block.Text == localization.Get("settings.hostname.pending", "missing")).IsEffectivelyVisible == staged,
+                "Pending name must only appear for a staged rename.");
             if (staged)
             {
                 using var screenshot = new RenderTargetBitmap(new PixelSize(1024, 900));

@@ -77,7 +77,7 @@ public sealed partial class HostIdentityEditorViewModel : ObservableObject, IDis
     /// <summary>The platform stages the rename until restart, so the live name is still the old one.</summary>
     public bool RestartPending => _snapshot is not null
         && !string.Equals(CurrentHostName, PendingHostName, StringComparison.Ordinal);
-    public bool CanReload => !IsBusy && !_submitted;
+    public bool CanReload => !IsBusy && !_submitted && !HasDraft;
     public bool CanApply => !IsBusy && !_submitted && _snapshot is not null && !string.IsNullOrEmpty(DraftName)
         && HostIdentityValidation.Validate(new HostnameChange(DraftName), MaximumLength) is null
         && !string.Equals(DraftName, PendingHostName, StringComparison.Ordinal);
@@ -108,11 +108,12 @@ public sealed partial class HostIdentityEditorViewModel : ObservableObject, IDis
     }
 
     [RelayCommand(CanExecute = nameof(CanReload))]
-    private Task ReloadAsync() => RunAsync(async ct =>
+    private Task ReloadAsync() => !CanReload ? Task.CompletedTask : RunAsync(async ct =>
     {
         var connection = _service.CaptureConnection();
         _connection = connection;
-        TargetText = connection.ServiceId + " · " + _session.CurrentUser?.Username;
+        var user = _session.CurrentUser?.Username;
+        TargetText = string.IsNullOrWhiteSpace(user) ? connection.ServiceId : $"{connection.ServiceId} · {user}";
         var snapshot = await _service.ReadAsync(connection, ct);
         if (_disposed) return;
         _snapshot = snapshot;
