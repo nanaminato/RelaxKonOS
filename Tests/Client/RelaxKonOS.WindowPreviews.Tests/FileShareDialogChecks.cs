@@ -118,9 +118,59 @@ internal static class FileShareDialogChecks
         finally { host.Close(); settings.Language = original; vm.RefreshLocalization(); }
     }
 
+    private static void CheckLists(ShellSettings settings)
+    {
+        var client = DispatchProxy.Create<IServerFileServices, ShareDialogClient>();
+        var fake = (ShareDialogClient)(object)client;
+        fake.Samba = true;
+        var vm = new FileServicesViewModel(client, new FirewallTestPermissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get);
+        vm.StartAsync().GetAwaiter().GetResult();
+        var workspace = new FileServicesWorkspace(vm);
+        var host = new Window { Width = 320, Height = 400, Content = workspace };
+        var original = settings.Language;
+        try
+        {
+            host.Show();
+            foreach (var lang in new[] { "zh-CN", "ja-JP", "en-US" })
+            {
+                settings.Language = lang;
+                vm.RefreshLocalization();
+                foreach (var users in new[] { false, true })
+                {
+                    workspace.FindControl<Button>(users ? "UsersButton" : "SharesButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    var page = (UserControl)workspace.FindControl<ContentControl>("ContentHost")!.Content!;
+                    var notice = page.FindControl<TextBlock>("ListNotice")!;
+                    var grid = page.GetVisualDescendants().OfType<DataGrid>().Single();
+                    Check(notice.IsEffectivelyVisible && !grid.IsVisible &&
+                          !string.IsNullOrWhiteSpace(notice.Text) && !notice.Text.Contains("file_services.") &&
+                          notice.Text == vm.Labels(users ? "file_services.users_empty" : "file_services.shares_empty"),
+                          "A successful empty read shows the relevant localized notice.");
+                    if (users) vm.Users.Add(new("sample", false, false));
+                    else vm.Shares.Add(new("sample", "Share", "/path", null, false, true, false, [], false));
+                    grid.SelectedIndex = 0;
+                    Dispatcher.UIThread.RunJobs();
+                    Check(!notice.IsVisible && grid.IsEffectivelyVisible && grid.Bounds.Height > 80 &&
+                          (users ? vm.IneligibleSelection && !vm.ToggleUserCommand.CanExecute(null)
+                                 : vm.UnmanagedSelection && !vm.DeleteShareCommand.CanExecute(null)),
+                          "Selection explains disabled actions and the table fits a narrow window.");
+                    vm.Users.Clear();
+                    vm.Shares.Clear();
+                }
+            }
+            fake.Samba = false;
+            vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            Check(workspace.FindControl<Button>("OverviewButton")!.Classes.Contains("nav-selected"),
+                  "Losing Samba support returns to the overview.");
+        }
+        finally { host.Close(); settings.Language = original; }
+    }
+
     public static void Run(ShellSettings settings)
     {
         CheckConfirmations(settings);
+        CheckLists(settings);
         CheckCapabilityAsync().GetAwaiter().GetResult();
         var vm = new FileServicesViewModel(DispatchProxy.Create<IServerFileServices, ShareDialogClient>(), new FirewallTestPermissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get);
         vm.StartAsync().GetAwaiter().GetResult();
@@ -325,10 +375,12 @@ internal static class FileShareDialogChecks
 
 public class ShareDialogClient : DispatchProxy
 {
+    public bool Samba { get; set; }
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
-        "GetCapabilitiesAsync" => Task.FromResult(new FileServiceCapabilitiesDto(true, false, false, true, false)),
+        "GetCapabilitiesAsync" => Task.FromResult(new FileServiceCapabilitiesDto(true, false, Samba, true, false)),
         "GetStatusAsync" => Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, "test", true, true)),
+        "ListUsersAsync" => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]),
         "ListSharesAsync" => Task.FromResult<IReadOnlyList<FileShareDto>>([]),
         "GetConnectionAsync" => Task.FromResult(new FileServiceConnectionInfoDto("test", 445, "test", "smb://test")),
         _ => throw new NotSupportedException(method.Name)

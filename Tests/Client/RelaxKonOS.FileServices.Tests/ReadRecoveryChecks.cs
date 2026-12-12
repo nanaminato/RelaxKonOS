@@ -105,6 +105,15 @@ internal static class ReadRecoveryChecks
         await initial.StartAsync();
         Check(!initial.FactsAvailable && initial.Capabilities is null && initial.RuntimeState is null,
             "Initial partial read cannot publish facts");
+        Check(initial.SharesNotice == string.Empty && initial.UsersNotice == string.Empty,
+            "A failed read is not reported as an empty list");
+        failed.FailRead = null;
+        failed.Linux = true;
+        failed.State = FileServiceRuntimeState.NotInstalled;
+        await initial.RefreshCommand.ExecuteAsync(null);
+        Check(initial.SharesNotice == initial.Labels("file_services.shares_unavailable")
+            && initial.UsersNotice == initial.Labels("file_services.users_unavailable")
+            && !initial.NewShareCommand.CanExecute(null), "Unavailable services cannot report empty lists");
         Console.WriteLine("PASS: SMB read failures at all five stages preserve display/draft, block mutations and recover.");
         var writeClient = new FakeClient { Linux = true };
         var writeVm = new FileServicesViewModel(writeClient, new Permissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get)

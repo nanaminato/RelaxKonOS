@@ -4,16 +4,17 @@
              xmlns:fsApp="clr-namespace:RelaxKonOS.App.FileServices"
              xmlns:views="clr-namespace:RelaxKonOS.App.FileServices.Views"
              x:Class="RelaxKonOS.App.FileServices.Views.FileServicesSharesView" x:DataType="fsApp:FileServicesViewModel" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,*" RowSpacing="12">
-        <StackPanel Spacing="12">
-            <TextBlock Text="{loc:Loc file_services.shares_help}" TextWrapping="Wrap" />
-            <WrapPanel>
-                <Button Content="{loc:Loc file_services.new_share}" Command="{Binding NewShareCommand}" />
-                <Button Content="{loc:Loc file_services.edit}" Command="{Binding EditShareCommand}" />
-                <Button Content="{loc:Loc file_services.delete}" Command="{Binding DeleteShareCommand}" />
-            </WrapPanel>
-        </StackPanel>
-        <DataGrid Grid.Row="1" ItemsSource="{Binding Shares}" SelectedItem="{Binding SelectedShare, Mode=TwoWay}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" MinHeight="160" Classes="resource-table">
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+        <WrapPanel ItemSpacing="8" LineSpacing="6">
+            <Button Classes="primary" Content="{loc:Loc file_services.new_share}" Command="{Binding NewShareCommand}" />
+            <Button Content="{loc:Loc file_services.edit}" Command="{Binding EditShareCommand}" />
+            <Button Content="{loc:Loc file_services.delete}" Command="{Binding DeleteShareCommand}" />
+        </WrapPanel>
+        <TextBlock x:Name="ListNotice" Grid.Row="1" IsVisible="{Binding !Shares.Count}" Text="{Binding SharesNotice}"
+                   Margin="8" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <TextBlock Grid.Row="2" IsVisible="{Binding UnmanagedSelection}" Text="{loc:Loc file_services.status.managed_only}"
+                   TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+        <DataGrid Grid.Row="1" ItemsSource="{Binding Shares}" SelectedItem="{Binding SelectedShare, Mode=TwoWay}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" MinHeight="0" IsVisible="{Binding !!Shares.Count}" Classes="resource-table">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="{loc:Loc file_services.column.Name}" Binding="{ReflectionBinding Name}" Width="160" MinWidth="140" />
                 <DataGridTextColumn Header="{loc:Loc file_services.column.Path}" Binding="{ReflectionBinding Path}" Width="260" MinWidth="220" />
