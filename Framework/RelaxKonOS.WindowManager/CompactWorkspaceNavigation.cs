@@ -14,8 +14,8 @@ public static class CompactWorkspaceNavigation
     {
         var sidebar = workspace.Children.OfType<Control>().First(control => Grid.GetColumn(control) == 0);
         var content = workspace.Children.OfType<Control>().Where(control => Grid.GetColumn(control) == 1).ToArray();
-        var columns = workspace.ColumnDefinitions;
-        var rows = workspace.RowDefinitions;
+        var columns = workspace.ColumnDefinitions.ToArray();
+        var rows = workspace.RowDefinitions.ToArray();
         var menu = new MenuFlyout();
         var toggle = new Button { Name = "CompactWorkspaceMenu", Content = "☰", IsVisible = false, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
             Margin = new Avalonia.Thickness(8, 4), MinWidth = 32 };
@@ -56,8 +56,20 @@ public static class CompactWorkspaceNavigation
             if (next == compact) return;
             compact = next; menu.Hide();
             sidebar.IsVisible = !compact; toggle.IsVisible = compact;
-            workspace.ColumnDefinitions = compact ? new ColumnDefinitions("*") : columns;
-            workspace.RowDefinitions = compact ? new RowDefinitions("Auto,*") : rows;
+            // Keep the grid's live collections attached across narrow/wide transitions.
+            workspace.ColumnDefinitions.Clear();
+            workspace.RowDefinitions.Clear();
+            if (compact)
+            {
+                workspace.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                workspace.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                workspace.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+            }
+            else
+            {
+                foreach (var column in columns) workspace.ColumnDefinitions.Add(column);
+                foreach (var row in rows) workspace.RowDefinitions.Add(row);
+            }
             foreach (var control in content) { Grid.SetColumn(control, compact ? 0 : 1); Grid.SetRow(control, compact ? 1 : 0); }
         };
     }

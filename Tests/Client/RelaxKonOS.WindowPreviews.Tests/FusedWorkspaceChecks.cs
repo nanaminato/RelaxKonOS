@@ -171,7 +171,17 @@ internal static class FusedWorkspaceChecks
                         Check(editorContent.ColumnDefinitions[1].Width.Value == 0, "git: project tree still consumes the narrow editor viewport.");
                 }
                 else if (view.FindControl<Grid>("WorkspaceBody") is { } body)
+                {
                     Check(body.ColumnDefinitions.Count == (view.Bounds.Width < 620 ? 1 : 2), $"{name}: sidebar still consumes the narrow content viewport.");
+                    if (view.Bounds.Width >= 620 && body.Children.OfType<Button>().Any(b => b.Name == "CompactWorkspaceMenu"))
+                    {
+                        var sidebar = body.Children.OfType<Control>().First(c => Grid.GetColumn(c) == 0);
+                        Check(sidebar.Bounds.Width > 0 && body.ColumnDefinitions[0].ActualWidth > 0 &&
+                            body.Children.OfType<Control>().Where(c => Grid.GetColumn(c) == 1 && c.IsVisible)
+                                .All(c => c.Bounds.Height <= body.Bounds.Height + 1 && c.Bounds.X >= sidebar.Bounds.Right - 1),
+                            $"{name}/{width}: restoring the sidebar must also restore the content viewport.");
+                    }
+                }
                 var controls = window.View.GetVisualDescendants().OfType<Grid>().Single(control => control.Name == "PART_WindowControls");
                 var title = window.View.HeaderCenter ?? window.View.HeaderTabs!;
                 var rect = new Rect(title.TranslatePoint(default, window.View)!.Value, title.Bounds.Size);
