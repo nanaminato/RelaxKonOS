@@ -424,6 +424,35 @@ internal static class FusedApplicationChecks
             PickerKey(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
             Check(filter.IsFocused && picker.SearchText == "" && !clear.IsVisible && !pickerResult.IsCompleted && manager.Windows.Contains(pickerWindow),
                 "Escape clears the filter without dismissing the picker.");
+            picker.NavigateToAsync("/long-picker").GetAwaiter().GetResult();
+            Pump();
+            var fileList = pickerView.FindControl<Grid>("FileList")!;
+            foreach (var mode in Enum.GetValues<RelaxKonOS.UI.FileBrowser.ExplorerViewMode>())
+            {
+                picker.ViewMode = mode;
+                Pump();
+                filter.Focus();
+                filter.Text = "note";
+                Pump();
+                PickerKey(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                Check(fileList.IsKeyboardFocusWithin && picker.SelectedEntry?.Name == "note.txt" &&
+                    picker.CanConfirmPicker && !pickerResult.IsCompleted, $"{mode}: Down selects without opening the matching file.");
+                PickerKey(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
+                Check(filter.IsFocused && picker.SearchText == "" && !picker.CanConfirmPicker && !pickerResult.IsCompleted,
+                    $"{mode}: Escape clears the filter and selection without closing the picker.");
+                PickerKey(Key.Up, PhysicalKey.ArrowUp, RawInputModifiers.None);
+                Check(fileList.IsKeyboardFocusWithin && picker.SelectedEntry == picker.Entries.Last(),
+                    $"{mode}: Up enters the final visible result.");
+                Check(picker.Entries.Count > 60 && fileList.GetVisualDescendants().OfType<Control>().Any(row =>
+                    row is DataGridRow or ListBoxItem && row.IsEffectivelyVisible && row.DataContext == picker.SelectedEntry &&
+                    row.TranslatePoint(default, fileList) is { } at && at.Y >= 0 && at.Y + row.Bounds.Height <= fileList.Bounds.Height + 1),
+                    $"{mode}: the last entry must scroll into view.");
+                PickerKey(Key.F, PhysicalKey.F);
+                filter.Text = "no-such-entry";
+                Pump();
+                PickerKey(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                Check(filter.IsFocused && !picker.CanConfirmPicker, $"{mode}: No matches leaves typing focus in the filter.");
+            }
             filter.Text = "again";
             Pump();
             clear.Focus();
@@ -570,5 +599,7 @@ public class HeaderFiles : DispatchProxy
     }
     public static DirectoryDto Directory(string path) => new(path, path, FileSystemEntryType.Directory,
         [new(path + "/folder", "folder", null, FileSystemEntryType.Directory, null, null, null, false, false, null)],
-        [new(path + "/note.txt", "note.txt", ".txt", 100, null, null, null, false, false, "text/plain")], null, null);
+        [new(path + "/note.txt", "note.txt", ".txt", 100, null, null, null, false, false, "text/plain"),
+         .. Enumerable.Range(0, path == "/long-picker" ? 80 : 0).Select(i =>
+            new FileEntryDto($"{path}/report-{i}.txt", $"report-{i}.txt", ".txt", 100, null, null, null, false, false, "text/plain"))], null, null);
 }

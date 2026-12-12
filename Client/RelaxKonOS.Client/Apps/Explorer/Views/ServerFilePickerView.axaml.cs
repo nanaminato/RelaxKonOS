@@ -81,8 +81,31 @@ public sealed partial class ServerFilePickerView : UserControl
             target.SelectAll();
             e.Handled = true;
         }
+        else if (e.KeyModifiers == KeyModifiers.None && PickerFilter.IsFocused && e.Key is Key.Down or Key.Up &&
+                 _model is { IsBusy: false, Entries.Count: > 0 } picker)
+        {
+            var index = e.Key == Key.Down ? 0 : picker.Entries.Count - 1;
+            var entry = picker.Entries[index];
+            if (EntriesTable.IsVisible)
+            {
+                EntriesTable.SelectedItem = entry;
+                EntriesTable.ScrollIntoView(entry, null);
+                EntriesTable.Focus(NavigationMethod.Directional);
+            }
+            else
+            {
+                var items = _presentation.Items;
+                items.SelectedIndex = index;
+                items.ScrollIntoView(index);
+                items.UpdateLayout();
+                if (items.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional) != true)
+                    items.Focus(NavigationMethod.Directional);
+            }
+            e.Handled = true;
+        }
         else if (e.KeyModifiers == KeyModifiers.None && e.Key == Key.Escape &&
-                 (PickerFilter.IsFocused || ClearPickerFilter.IsFocused) && !string.IsNullOrEmpty(PickerFilter.Text))
+                 (PickerFilter.IsFocused || ClearPickerFilter.IsFocused || FileList.IsKeyboardFocusWithin) &&
+                 !string.IsNullOrEmpty(PickerFilter.Text))
         {
             ClearFilter();
             e.Handled = true;
