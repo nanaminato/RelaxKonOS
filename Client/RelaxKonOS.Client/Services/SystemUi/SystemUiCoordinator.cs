@@ -138,6 +138,14 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     /// </summary>
     public bool HandleKey(Key key, KeyModifiers modifiers)
     {
+        if (key == Key.F4 && modifiers == KeyModifiers.Alt)
+        {
+            if (_overview.IsOverviewVisible) HideOverview();
+            else if (_windows.ActiveWindow is { } active) _windows.Close(active);
+            else return false;
+            return true;
+        }
+
         if (_overview.IsOverviewVisible)
         {
             switch (key)

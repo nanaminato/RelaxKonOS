@@ -79,6 +79,36 @@ internal static class NativeShellScaleChecks
         }
     }
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetKeyboardState([Out] byte[] state);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetKeyboardState(byte[] state);
+
+    [DllImport("user32.dll")]
+    private static extern nint SendMessageW(nint hwnd, uint message, nuint key, nint flags);
+
+    private static void SendAltF4(Window host, bool repeat = false, bool release = false)
+    {
+        // Only change this isolated STA's keyboard state for the synchronous message.
+        var hwnd = host.TryGetPlatformHandle()!.Handle;
+        var original = new byte[256];
+        if (!GetKeyboardState(original)) throw new System.ComponentModel.Win32Exception();
+        var state = new byte[256];
+        state[0x12] = state[0xa4] = 0x80; // VK_MENU, VK_LMENU
+        if (!release) state[0x73] = 0x80;
+        if (!SetKeyboardState(state)) throw new System.ComponentModel.Win32Exception();
+        try
+        {
+            var flags = 0x203e0001 | (repeat ? 0x40000000 : 0) | (release ? unchecked((int)0xc0000000) : 0);
+            SendMessageW(hwnd, release ? 0x105u : 0x104u, 0x73, flags);
+        }
+        finally
+        {
+            if (!SetKeyboardState(original)) throw new System.ComponentModel.Win32Exception();
+        }
+    }
+
     private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows, SystemUiCoordinator coordinator)
     {
         var draft = new TextBox { Text = "unfinished" };
@@ -98,6 +128,39 @@ internal static class NativeShellScaleChecks
         await Task.Delay(180);
         if (!close.IsFocused) throw new InvalidOperationException("Lost keyboard caption focus.");
         if (!draft.Focus()) throw new InvalidOperationException("Cannot resume editing.");
+
+        // A child editor handling function keys must not intercept the system gesture.
+        draft.KeyDown += (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.F4) e.Handled = true;
+        };
+        SendAltF4(host);
+        await Task.Delay(180);
+        if (windows.Windows.Count != 2 || windows.Windows.Last().View.Content is not ConfirmDialogView keyboardPrompt)
+            throw new InvalidOperationException("Alt+F4 did not prompt for the draft.");
+        SendAltF4(host, repeat: true);
+        SendAltF4(host, release: true);
+        await Task.Delay(180);
+        if (windows.Windows.Count != 2 || windows.Windows.Last().View.Content != keyboardPrompt)
+            throw new InvalidOperationException("Held Alt+F4 dismissed the new prompt.");
+        SendAltF4(host);
+        SendAltF4(host, release: true);
+        await Task.Delay(180);
+        if (!draft.IsFocused || windows.Windows.Single() != owner)
+            throw new InvalidOperationException("Fresh Alt+F4 did not cancel and resume editing.");
+
+        var temporary = windows.Create(new WindowCreateOptions(new AppId("test.temporary"), "Temporary",
+            new TextBlock(), new Rect(40, 40, 320, 240)));
+        await Task.Delay(180);
+        if (windows.ActiveWindow != temporary) throw new InvalidOperationException("Temporary window inactive.");
+        SendAltF4(host);
+        await Task.Delay(120);
+        SendAltF4(host, repeat: true);
+        SendAltF4(host, release: true);
+        await Task.Delay(120);
+        if (windows.Windows.Single() != owner || windows.ActiveWindow != owner)
+            throw new InvalidOperationException("Alt+F4 repeated into the next window.");
+        if (!draft.Focus()) throw new InvalidOperationException("Cannot resume draft after switching.");
 
         foreach (var minimized in new[] { false, true })
         {
@@ -194,7 +257,7 @@ internal static class NativeShellScaleChecks
                 if (closeChecks)
                 {
                     await VerifyCloseAsync(host, windows, coordinator);
-                    Console.WriteLine($"PASS: {shell.Descriptor.Id} cancel, resume editing and discard.");
+                    Console.WriteLine($"PASS: {shell.Descriptor.Id} Alt+F4 repeat isolation, overview, caption, resume editing and discard.");
                     await shell.DeactivateAsync(default);
                     windows.Detach();
                     surface.Content = null;

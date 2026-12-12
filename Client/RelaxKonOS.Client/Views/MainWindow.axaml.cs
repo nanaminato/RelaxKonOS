@@ -42,6 +42,7 @@ public partial class MainWindow : Window
     private DesktopShellViewModel? _attachedShell;
     private int _desktopLoadGeneration;
     private bool _isDisconnecting;
+    private bool _closeKeyHeld;
     private readonly DoubleTransition _disconnectOverlayFade = new() { Property = OpacityProperty };
     private readonly CancellationTokenSource _desktopLifetime = new();
 
@@ -70,6 +71,11 @@ public partial class MainWindow : Window
         // active window.  The existing XAML KeyDown hook remains the bubbling fallback for the
         // host-only keys below.
         HostSurface.AddHandler(InputElement.KeyDownEvent, PreviewSystemKey, RoutingStrategies.Tunnel);
+        AddHandler(InputElement.KeyUpEvent, (_, e) =>
+        {
+            if (e.Key == Key.F4) _closeKeyHeld = false;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        Deactivated += (_, _) => _closeKeyHeld = false;
         HostSurface.AddHandler(InputElement.PointerPressedEvent, DismissConnectionInfo, RoutingStrategies.Tunnel);
         AttachSystemUi();
         // The host opens maximized (see the markup), so the caption has to start in its restore form
@@ -396,8 +402,20 @@ public partial class MainWindow : Window
 
     private void PreviewSystemKey(object? sender, KeyEventArgs e)
     {
-        if (!e.Handled && (_isDisconnecting || _systemUi?.HandleKey(e.Key, e.KeyModifiers) == true))
+        if (e.Handled) return;
+        // A close can synchronously transfer focus to a dialog or another app.
+        // Consume repeats at the host until the original physical key is released.
+        var close = e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.Alt;
+        if (_isDisconnecting || (close && _closeKeyHeld))
+        {
             e.Handled = true;
+            return;
+        }
+        if (_systemUi?.HandleKey(e.Key, e.KeyModifiers) == true)
+        {
+            if (close) _closeKeyHeld = true;
+            e.Handled = true;
+        }
     }
 
     private void Root_OnKeyDown(object? sender, KeyEventArgs e)
