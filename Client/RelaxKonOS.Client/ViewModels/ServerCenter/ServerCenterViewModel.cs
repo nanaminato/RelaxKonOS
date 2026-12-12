@@ -278,8 +278,11 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     public string RefreshOperationText => T("server_center.refresh_operation", "Refresh selected operation from host");
     public bool HasVerifiedState => !string.IsNullOrWhiteSpace(VerifiedStateText);
     public bool HasLastProbe => !string.IsNullOrWhiteSpace(LastProbeText);
-    public string SelectedPlatformText => SelectedPlatform?.DisplayName ??
-        T("server_center.platform_detecting", "Detecting host platform…");
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SelectedPlatformText))]
+    private bool _detectingPlatform;
+    public string SelectedPlatformText => SelectedPlatform?.DisplayName ?? (DetectingPlatform
+        ? T("server_center.platform_detecting", "Detecting host platform…")
+        : T("server_center.platform_unknown", "Not detected"));
 
     [RelayCommand]
     public async Task LoadAsync(CancellationToken cancellationToken = default)

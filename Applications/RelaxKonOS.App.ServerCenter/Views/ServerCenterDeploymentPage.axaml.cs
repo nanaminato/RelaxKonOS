@@ -8,11 +8,12 @@ public partial class ServerCenterDeploymentPage : UserControl
 {
     private readonly IServerCenterDeploymentPresentation _presentation;
 
-    public ServerCenterDeploymentPage(IServerCenterDeploymentPresentation presentation)
+    public ServerCenterDeploymentPage(IServerCenterDeploymentPresentation presentation, Action addHost)
     {
         _presentation = presentation;
         InitializeComponent();
         DataContext = presentation;
+        AddHostButton.Click += (_, _) => addHost();
         AttachedToVisualTree += async (_, _) => await _presentation.EnsureSelectedHostPlatformAsync();
     }
 

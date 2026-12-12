@@ -666,6 +666,18 @@ internal static class SettingsWindowChecks
 
     private static void CheckHistoryIsolation()
     {
+        var resolver = DispatchProxy.Create<IServerCenterConnectionResolver, HostAddressSshFixture>();
+        var probeModel = new ServerCenterViewModel(null!, resolver, null!, null!, null!,
+            DispatchProxy.Create<IServerCenterReleaseSource, HostAddressSshFixture>(), new HistoryFixture(),
+            new LoginLocalizationService(new LocalLanguageStore()));
+        probeModel.SelectedHost = HostAddressSshFixture.Target;
+        probeModel.SshPassword = "one-time-fixture";
+        var preflight = probeModel.ProbeHostCommand.ExecuteAsync(null);
+        PumpUntil(() => preflight.IsCompleted);
+        Check(preflight.IsCompletedSuccessfully && ((HostAddressSshFixture)resolver).Connections == 1 &&
+            probeModel.SelectedPlatform?.Platform == RelaxKonOS.Protocol.Common.HostPlatformKind.Linux &&
+            !probeModel.DetectingPlatform && probeModel.SshPassword.Length == 0 && probeModel.HasError,
+            "The preflight uses one connection, retains the detected platform and clears the password when tools are unavailable.");
         var journal = new HistoryFixture();
         var model = new ServerCenterViewModel(null!, null!, null!, null!, null!, null!, journal,
             new LoginLocalizationService(new LocalLanguageStore()));
@@ -717,13 +729,23 @@ internal static class SettingsWindowChecks
 
     public class HostAddressSshFixture : DispatchProxy
     {
+        public int Connections { get; private set; }
+        private Task<ServerCenterHostSession> OpenSession()
+        {
+            Connections++;
+            return Task.FromResult(new ServerCenterHostSession(Target, Create<IServerCenterSshTransport, HostAddressSshFixture>()));
+        }
+
         internal static ServerHostTarget Target { get; } = ServerHostTargetRules.Create(
             "fixture.example", 22, "fixture-user", null, DateTimeOffset.UnixEpoch);
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod?.Name switch
         {
             nameof(IServerCenterConnectionResolver.ConnectAsync) when Equals(args?[0], Target.HostId) =>
-                Task.FromResult(new ServerCenterHostSession(Target, Create<IServerCenterSshTransport, HostAddressSshFixture>())),
+                OpenSession(),
+            nameof(IServerCenterSshTransport.RunAsync) when Equals(args?[0], "uname -s") =>
+                Task.FromResult(new ServerCenterSshCommandResult(0, "Linux", "")),
+            nameof(IServerCenterReleaseSource.ResolveToolsAsync) => Task.FromResult<ServerCenterDeploymentTools?>(null),
             nameof(IServerCenterSshTransport.RunAsync) when Equals(args?[0], "hostname -I") =>
                 Task.FromResult(new ServerCenterSshCommandResult(0, "2001:db8::2 invalid 192.0.2.8 192.0.2.8\n", "")),
             nameof(IAsyncDisposable.DisposeAsync) => ValueTask.CompletedTask,
@@ -888,6 +910,33 @@ internal static class SettingsWindowChecks
             Check(ReferenceEquals(pageHost.Content, history), "Forward restores the same history grid.");
             Navigate(Avalonia.Input.Key.Right);
             Check(ReferenceEquals(pageHost.Content, deployment), "Forward restores deployment.");
+            if (target == HostAddressSshFixture.Target)
+            {
+                var addHostButton = deployment.FindControl<Button>("AddHostButton")!;
+                Check(addHostButton.IsEffectivelyVisible, "Empty deployment exposes the add-host action.");
+                addHostButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                Check(ReferenceEquals(pageHost.Content, hostsPage) && hostInput.Text == "fixture.example",
+                    "The empty-state action returns to the existing host draft.");
+                model.UserName = target.SshUserName;
+                var saveHost = model.AddHostCommand.ExecuteAsync(null);
+                PumpUntil(() => saveHost.IsCompleted);
+                saveHost.GetAwaiter().GetResult();
+                Check(model.HasHosts && model.SelectedHost?.HostId == target.HostId, "Adding the host must select it.");
+                model.SelectedPlatform = model.Platforms.Single(option => option.Platform == RelaxKonOS.Protocol.Common.HostPlatformKind.Linux);
+                deploymentButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                deployment.Width = 300;
+                deployment.Height = 600;
+                Pump();
+                Check(!addHostButton.IsVisible && deployment.FindControl<ComboBox>("DeploymentHosts")!.IsEffectivelyVisible,
+                    "The Add action is replaced by the selector after a host is available.");
+                var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "server-center");
+                using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(300, 600));
+                frame.Render(deployment);
+                frame.Save(Path.Combine(output, "deployment-compact.png"), PngBitmapEncoderOptions.Default);
+                deployment.Width = deployment.Height = double.NaN;
+                Pump();
+            }
             var managementResult = model.ShowManagementDialogAsync!("details");
             PumpUntil(() => windows.Windows.Any(item => item.IsModalDialog));
             var managementWindow = windows.Windows.Single(item => item.IsModalDialog);
@@ -906,7 +955,7 @@ internal static class SettingsWindowChecks
             rollback.FindControl<Button>("CancelButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             PumpUntil(() => rollbackResult.IsCompleted && !windows.Windows.Contains(rollbackWindow));
             Check(!rollbackResult.GetAwaiter().GetResult(), "Canceling rollback approved the operation.");
-            model.SelectedHost = target;
+            model.SelectedHost = model.Hosts.Single(host => host.HostId == target.HostId);
             model.SelectedPlatform = model.Platforms.Single(option => option.Platform == RelaxKonOS.Protocol.Common.HostPlatformKind.Linux);
             var wizardResult = model.ShowInstallationWizardAsync!();
             PumpUntil(() => windows.Windows.Any(item => item.IsModalDialog));

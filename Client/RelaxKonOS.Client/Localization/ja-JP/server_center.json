@@ -1,6 +1,7 @@
 {
   "Culture": "ja-JP",
   "Strings": {
+    "server_center.platform_unknown": "未検出",
     "server_center.remove_confirm": "このデバイスのホスト記録のみを削除します。サーバー、サインイン情報、保存済みの資格情報は保持されます。",
     "server_center.history.platform": "オペレーティング システム",
     "server_center.history.confirm": "このホストの完了済みのローカル記録を消去します。進行中の操作とサーバーの記録は残ります。",
@@ -111,7 +112,7 @@
     "server_center.ssh_password": "SSH パスワード",
     "server_center.new_host_password": "SSH パスワード（任意）",
     "server_center.save_new_host_password": "このデバイスにこのパスワードを安全に保存",
-    "server_center.deployment_password": "SSH パスワード（空欄の場合は保存済みのパスワードを使用）",
+    "server_center.deployment_password": "SSH パスワード（空欄なら保存済みのパスワードを使用）",
     "server_center.selected_target": "サーバーとユーザー",
     "server_center.confirm_host_key": "この指紋を確認しました",
     "server_center.host_key_review": "信頼する前に、ホスト管理者へこの SSH ホストキー指紋を確認してください：",
@@ -126,7 +127,7 @@
     "server_center.host_key_trusted": "ホストキーを保存しました。デプロイ操作を再試行してください。",
     "server_center.host_key_save_failed": "SSH ホストキーを保存できません。",
     "server_center.password_required": "このサーバーとユーザーには保存済みの SSH 資格情報がありません。「ホスト」ページで追加するか、1 回限りのパスワードを入力してください。",
-    "server_center.host_platform": "サーバー OS（自動検出）",
+    "server_center.host_platform": "オペレーティング システム",
     "server_center.platform_detecting": "SSH でホストプラットフォームを検出中…",
     "server_center.platform_detected": "検出されたホストプラットフォーム：{0}。",
     "server_center.platform_detection_failed": "SSH ホストをサポート対象の Linux または Windows ホストとして識別できませんでした。",

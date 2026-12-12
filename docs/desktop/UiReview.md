@@ -669,7 +669,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-087 [ServerCenterDeploymentPage](../../Client/RelaxKonOS.Client/Apps/ServerCenter/Views/ServerCenterDeploymentPage.axaml) | ScrollViewer；TextBox；入口：RecoverCommand、ProbeHostCommand、OpenInstallationWizardCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
+| UI-087 [ServerCenterDeploymentPage](../../Applications/RelaxKonOS.App.ServerCenter/Views/ServerCenterDeploymentPage.axaml) | ScrollViewer；TextBox；入口：RecoverCommand、ProbeHostCommand、OpenInstallationWizardCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | Release 安装包验证空状态转到添加主机、300 宽目标选择与平台提示。模拟单连接识别平台、预检工具缺失清理一次性密码，ServerCenter 专项通过，Linux Secret Service 按平台跳过。真实 SSH 待验收 |
 | UI-088 [ServerCenterHistoryPage](../../Applications/RelaxKonOS.App.ServerCenter/Views/ServerCenterHistoryPage.axaml) | DataGrid；TextBox；入口：LoadOperationHistoryCommand、RefreshOperationCommand、ClearOperationHistoryCommand | 时间/阶段/目标；空记录与失败区别；复制与刷新；持续订阅释放 | Release 安装包验证 300 宽详情、打开读取本地记录、手动远端更新入口、跨主机迟到响应隔离、刷新保留选择、清除确认、空与失败区分。真实 SSH 待验收 |
 | UI-089 [ServerCenterHostsPage](../../Applications/RelaxKonOS.App.ServerCenter/Views/ServerCenterHostsPage.axaml) | ScrollViewer；TextBox；入口：ConfirmHostKeyCommand、RemoveHostCommand、AddHostCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | Release 安装包验证 300 宽输入布局、空列表、无效端口保留输入、凭据存储失败仍显示已保存主机、取消及确认移除本地记录。真实 SSH 待验收 |
 | UI-090 [ServerCenterManagementDialog](../../Client/RelaxKonOS.Client/Apps/ServerCenter/Views/ServerCenterManagementDialog.axaml) | ScrollViewer；TextBox；入口：RepairCommand、UninstallCommand、Close_Click | 忙碌关闭和修改确认已修复；继续目标/事实/未知写入及真实业务 | 关闭保护实际视图 headless 回归通过，完整验收待完成 |

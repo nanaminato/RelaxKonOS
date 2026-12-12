@@ -1,6 +1,7 @@
 {
   "Culture": "en-US",
   "Strings": {
+    "server_center.platform_unknown": "Not detected",
     "server_center.remove_confirm": "Only the local host record will be removed. The server, sign-ins and saved credentials will remain.",
     "server_center.history.platform": "Operating system",
     "server_center.history.confirm": "Remove completed local records for this host? Unfinished operations and server receipts will remain.",
@@ -111,7 +112,7 @@
     "server_center.ssh_password": "SSH password",
     "server_center.new_host_password": "SSH password (optional)",
     "server_center.save_new_host_password": "Save this password securely on this device",
-    "server_center.deployment_password": "SSH password (leave blank to use the saved password)",
+    "server_center.deployment_password": "SSH password (blank uses saved password)",
     "server_center.selected_target": "Server and user",
     "server_center.confirm_host_key": "I verified this fingerprint",
     "server_center.host_key_review": "Verify this SSH host-key fingerprint with the host administrator before trusting it:",
@@ -126,7 +127,7 @@
     "server_center.host_key_trusted": "Host key saved. Retry the deployment action.",
     "server_center.host_key_save_failed": "Unable to save the SSH host key.",
     "server_center.password_required": "No saved SSH credential exists for this server and user. Add one on the Hosts page or enter a one-time password.",
-    "server_center.host_platform": "Server operating system (automatically detected)",
+    "server_center.host_platform": "Operating system",
     "server_center.platform_detecting": "Detecting the host platform over SSH…",
     "server_center.platform_detected": "Detected host platform: {0}.",
     "server_center.platform_detection_failed": "The SSH host did not identify itself as a supported Linux or Windows host.",

@@ -118,32 +118,50 @@ public partial class ServerCenterViewModel
     private async Task ProbeHostAsync(CancellationToken cancellationToken = default)
     {
         var target = SelectedHost;
-        if (target is null) return;
-        if (SelectedPlatform is null)
-            await EnsureSelectedHostPlatformAsync(cancellationToken).ConfigureAwait(true);
+        if (target is null || !CanProbeHost()) return;
         var platform = SelectedPlatform;
-        if (platform is null) return;
-
         IsBusy = true;
         ErrorMessage = string.Empty;
         StatusMessage = string.Empty;
         LastProbeText = string.Empty;
         try
         {
-            var tools = await _releaseSource.ResolveToolsAsync(platform.Platform, cancellationToken).ConfigureAwait(true);
+            var tools = platform is null ? null : await _releaseSource.ResolveToolsAsync(platform.Platform, cancellationToken).ConfigureAwait(true);
+            if (platform is not null && tools is null)
+            {
+                ErrorMessage = T("server_center.install_script_unavailable", "The bundled installation script is unavailable. Rebuild or reinstall this client.");
+                return;
+            }
+            if (SelectedHost?.HostId != target.HostId) return;
+            var credential = await ResolveCredentialAsync(target, cancellationToken).ConfigureAwait(true);
+            if (credential is null || SelectedHost?.HostId != target.HostId) return;
+            await using var session = await _connections.ConnectAsync(
+                target.HostId,
+                credential,
+                DateTimeOffset.UtcNow,
+                cancellationToken).ConfigureAwait(true);
+            if (SelectedHost?.HostId != target.HostId) return;
+            if (platform is null)
+            {
+                // Detect inside this session so preflight can use the same one-time password.
+                DetectingPlatform = true;
+                var detected = await DetectHostPlatformAsync(session, cancellationToken).ConfigureAwait(true);
+                DetectingPlatform = false;
+                if (SelectedHost?.HostId != target.HostId) return;
+                if (detected is null)
+                {
+                    ErrorMessage = T("server_center.platform_detection_failed", "Unable to identify the host operating system.");
+                    return;
+                }
+                platform = SelectedPlatform = Platforms.Single(option => option.Platform == detected.Value);
+            }
+            tools ??= await _releaseSource.ResolveToolsAsync(platform.Platform, cancellationToken).ConfigureAwait(true);
             if (tools is null)
             {
                 ErrorMessage = T("server_center.install_script_unavailable", "The bundled installation script is unavailable. Rebuild or reinstall this client.");
                 return;
             }
 
-            var credential = await ResolveCredentialAsync(target, cancellationToken).ConfigureAwait(true);
-            if (credential is null) return;
-            await using var session = await _connections.ConnectAsync(
-                target.HostId,
-                credential,
-                DateTimeOffset.UtcNow,
-                cancellationToken).ConfigureAwait(true);
             var probe = await ExecuteReadOnlyAsync(session, tools, ServerDeploymentKind.Probe, null, cancellationToken).ConfigureAwait(true);
             var sudoPassword = platform.Platform == HostPlatformKind.Linux && probe.Probe?.Elevated == false && probe.Probe.PrivilegeElevationAvailable && probe.Probe.ExistingMode != ServerInstallMode.LinuxUser
                 ? (!string.IsNullOrEmpty(MaintenanceSudoPassword) ? MaintenanceSudoPassword : (credential as ServerCenterSshCredential.Password)?.Secret ?? "") : null;
@@ -163,6 +181,7 @@ public partial class ServerCenterViewModel
             }
             var status = await ExecuteReadOnlyAsync(
                 session, tools, ServerDeploymentKind.Status, StatusOptions(statusMode.Value), cancellationToken, sudoPassword).ConfigureAwait(true);
+            if (SelectedHost?.HostId != target.HostId) return;
             HasPreviousVersion = !string.IsNullOrWhiteSpace(status.Snapshot?.PreviousVersion);
             HasIncompleteInstallation = status.Snapshot?.Installed != true && platform.Platform == HostPlatformKind.Linux &&
                 (await session.Transport.RunAsync("systemctl is-active --quiet relaxkonos-server.service", cancellationToken).ConfigureAwait(true)).Succeeded;
@@ -176,7 +195,7 @@ public partial class ServerCenterViewModel
         }
         catch (ServerCenterHostKeyRejectedException rejected)
         {
-            await ApplyHostKeyRejectionAsync(rejected, cancellationToken).ConfigureAwait(true);
+            if (SelectedHost?.HostId == target.HostId) await ApplyHostKeyRejectionAsync(rejected, cancellationToken).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
@@ -188,7 +207,8 @@ public partial class ServerCenterViewModel
         }
         finally
         {
-            SshPassword = string.Empty;
+            DetectingPlatform = false;
+            if (SelectedHost?.HostId == target.HostId) SshPassword = string.Empty;
             IsBusy = false;
         }
     }
@@ -199,15 +219,17 @@ public partial class ServerCenterViewModel
         if (IsBusy || SelectedHost is null || SelectedPlatform is not null || HostKeyChanged) return;
 
         var target = SelectedHost;
+        DetectingPlatform = true;
         IsBusy = true;
         ErrorMessage = string.Empty;
         try
         {
             var credential = await ResolveCredentialAsync(target, cancellationToken).ConfigureAwait(true);
-            if (credential is null) return;
+            if (credential is null || SelectedHost?.HostId != target.HostId) return;
             await using var session = await _connections.ConnectAsync(
                 target.HostId, credential, DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(true);
             var platform = await DetectHostPlatformAsync(session, cancellationToken).ConfigureAwait(true);
+            if (SelectedHost?.HostId != target.HostId) return;
             if (platform is null)
             {
                 ErrorMessage = T("server_center.platform_detection_failed", "The SSH host did not identify itself as a supported Linux or Windows host.");
@@ -218,7 +240,7 @@ public partial class ServerCenterViewModel
         }
         catch (ServerCenterHostKeyRejectedException rejected)
         {
-            await ApplyHostKeyRejectionAsync(rejected, cancellationToken).ConfigureAwait(true);
+            if (SelectedHost?.HostId == target.HostId) await ApplyHostKeyRejectionAsync(rejected, cancellationToken).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
@@ -226,11 +248,12 @@ public partial class ServerCenterViewModel
         }
         catch (Exception)
         {
-            ErrorMessage = T("server_center.platform_detection_failed", "The SSH host did not identify itself as a supported Linux or Windows host.");
+            if (SelectedHost?.HostId == target.HostId) ErrorMessage = T("server_center.platform_detection_failed", "The SSH host did not identify itself as a supported Linux or Windows host.");
         }
         finally
         {
-            SshPassword = string.Empty;
+            DetectingPlatform = false;
+            if (SelectedHost?.HostId == target.HostId) SshPassword = string.Empty;
             IsBusy = false;
         }
     }

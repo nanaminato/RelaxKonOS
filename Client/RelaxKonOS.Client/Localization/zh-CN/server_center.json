@@ -1,6 +1,7 @@
 {
   "Culture": "zh-CN",
   "Strings": {
+    "server_center.platform_unknown": "未识别",
     "server_center.remove_confirm": "仅移除此设备上的主机记录。服务器、登录记录和已保存的凭据将保留。",
     "server_center.history.platform": "操作系统",
     "server_center.history.confirm": "仅清除此主机已结束的本地记录。进行中的操作和服务器回执将保留。",
@@ -111,7 +112,7 @@
     "server_center.ssh_password": "SSH 密码",
     "server_center.new_host_password": "SSH 密码（可选）",
     "server_center.save_new_host_password": "在此设备上安全保存此密码",
-    "server_center.deployment_password": "SSH 密码（留空则使用已保存的密码）",
+    "server_center.deployment_password": "SSH 密码（留空使用已保存的密码）",
     "server_center.selected_target": "服务器和用户",
     "server_center.confirm_host_key": "我已核对此指纹",
     "server_center.host_key_review": "信任前请向服务器管理员核对此 SSH 主机密钥指纹：",
@@ -126,7 +127,7 @@
     "server_center.host_key_trusted": "主机密钥已保存。请重试部署操作。",
     "server_center.host_key_save_failed": "无法保存 SSH 主机密钥。",
     "server_center.password_required": "此服务器和用户没有已保存的 SSH 凭据。请在“主机”页添加凭据，或输入一次性密码。",
-    "server_center.host_platform": "服务器操作系统（自动识别）",
+    "server_center.host_platform": "操作系统",
     "server_center.platform_detecting": "正在通过 SSH 检测服务器操作系统…",
     "server_center.platform_detected": "已检测到服务器操作系统：{0}。",
     "server_center.platform_detection_failed": "SSH 服务器未能识别为受支持的 Linux 或 Windows 主机。",

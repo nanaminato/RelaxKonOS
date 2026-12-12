@@ -120,6 +120,7 @@ public interface IServerCenterHistoryPresentation : INotifyPropertyChanged
 public interface IServerCenterDeploymentPresentation : INotifyPropertyChanged
 {
     string DeploymentPageTitle { get; }
+    string AddHostLabel { get; }
     string SelectedTargetLabel { get; }
     bool IsBusy { get; }
     IEnumerable<ServerHostTarget> Hosts { get; }

@@ -51,7 +51,7 @@ public partial class ServerCenterWorkspace : UserControl
             ShowPage(page, button);
     }
 
-    private void ShowPage(string page, Button button, bool fromHistory = false)
+    private void ShowPage(string page, Button button, bool fromHistory = false, bool focusPage = false)
     {
         if (button == _selectedButton) return;
         if (!fromHistory)
@@ -66,12 +66,12 @@ public partial class ServerCenterWorkspace : UserControl
         button.Classes.Add("nav-selected");
         if (!_pages.TryGetValue(page, out var content)) content = _pages[page] = page switch
         {
-            "deployment" => new ServerCenterDeploymentPage(_presentation.Deployment),
+            "deployment" => new ServerCenterDeploymentPage(_presentation.Deployment, () => ShowPage("hosts", HostsButton, focusPage: true)),
             "history" => new ServerCenterHistoryPage(_presentation.History),
             _ => new ServerCenterHostsPage(_presentation.Hosts),
         };
         ContentHost.Content = content;
-        if (!fromHistory) return;
+        if (!fromHistory && !focusPage) return;
         Dispatcher.UIThread.Post(() =>
         {
             if (!ReferenceEquals(ContentHost.Content, content)) return;
