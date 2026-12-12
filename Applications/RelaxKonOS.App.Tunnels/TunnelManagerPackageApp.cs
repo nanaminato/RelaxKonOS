@@ -89,18 +89,21 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
         };
         vm.OpenProfileEditorAsync = async profile =>
         {
-            var editableProfile = profile is null ? null : await client.GetProfileAsync(profile.Id);
-            if (profile is not null && editableProfile is null) return;
-            var editor = new TunnelProfileEditorViewModel(client, editableProfile, Label)
+            var editor = new TunnelProfileEditorViewModel(client, profile, Label, vm.Lifetime)
             {
                 SavedAsync = vm.RefreshAfterChildAsync,
+                RequestDiscardAsync = () => ConfirmAsync(Label("tunnels.server.edit_title"), Label("tunnels.tunnel.discard_prompt"), Label("tunnels.tunnel.discard")),
+                ConfirmRemoveTokenAsync = () => ConfirmAsync(Label("common.save"), Label("tunnels.server.remove_token"), Label("common.save")),
                 RequestDeletionConfirmationAsync = () => ConfirmAsync(Label("common.delete"), Label("tunnels.server.delete_confirmation"), Label("common.delete")),
             };
+            using var invalidation = vm.Lifetime.Register(editor.Invalidate);
             using var observation = ObserveLanguage(editor, window.Closed);
             await window.ShowDialogAsync<bool?>(
                 Label(profile is null ? "tunnels.server.new_title" : "tunnels.server.edit_title"), dialog =>
                 {
-                    editor.CloseAsync = () => { dialog.Close(true); return Task.CompletedTask; };
+                    dialog.CanCancelAsync = editor.CanCancelAsync;
+                    editor.Complete = () => dialog.Close(true);
+                    editor.Cancel = dialog.Cancel;
                     return new TunnelProfileEditorView { DataContext = editor };
                 }, new Size(620, 540));
         };

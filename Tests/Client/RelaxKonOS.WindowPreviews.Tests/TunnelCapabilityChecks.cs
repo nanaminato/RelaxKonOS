@@ -105,6 +105,70 @@ internal static class TunnelCapabilityChecks
         created.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(closed == 2 && refreshed == 2 && calls.Update is { ExpectedRevision: null, Name: "new", RemotePort: 8080 },
             "New tunnel did not close and refresh after successful creation.");
+        using var profileLifetime = new CancellationTokenSource();
+        var profileEditor = new TunnelProfileEditorViewModel(client, null, Label, profileLifetime.Token);
+        var profileView = new TunnelProfileEditorView { DataContext = profileEditor };
+        var profileHost = new Window { Content = profileView, Width = 320, Height = 400 };
+        profileHost.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var fields = profileView.FindControl<Grid>("Fields")!;
+            Check(fields.ColumnDefinitions.Count == 1 && !profileEditor.SaveCommand.CanExecute(null), "Profile editor initial layout.");
+            var savedProfile = server with { AuthKind = TunnelAuthKind.Token, Revision = 7 };
+            calls.Profile = savedProfile;
+            bool profileClosed = false;
+            profileEditor.Complete = () => profileClosed = true;
+            profileEditor.RequestDiscardAsync = () => Task.FromResult(false);
+            profileEditor.Name = server.Name;
+            profileEditor.Host = server.Host;
+            profileEditor.Port = "invalid";
+            profileEditor.Token = "fixture";
+            void SaveProfile() => profileEditor.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            SaveProfile();
+            Check(calls.ProfileCreates == 0 && !profileEditor.CanCancelAsync().Result &&
+                profileEditor.StatusText.Resolve() == Label("tunnels.server.endpoint_invalid"), "Invalid profile port or discard guard.");
+            profileEditor.Port = "7000";
+            var token = new TaskCompletionSource();
+            calls.TokenWrite = token.Task;
+            var first = profileEditor.SaveCommand.ExecuteAsync(null);
+            Check(!profileEditor.CanEdit && !profileEditor.CanCancelAsync().Result && !profileEditor.DeleteCommand.CanExecute(null),
+                "Pending profile save can be interrupted.");
+            token.SetException(new IOException());
+            Dispatcher.UIThread.RunJobs();
+            Check(first.IsCompletedSuccessfully && !profileClosed && profileEditor.IsEditing && profileEditor.Token == "fixture" &&
+                profileEditor.StatusText.Resolve().Contains(Label("tunnels.status.failed")), "Partial profile failure lost draft.");
+            calls.TokenWrite = Task.CompletedTask;
+            SaveProfile();
+            Check(profileClosed && calls.ProfileCreates == 1 && calls.ProfileUpdates == 0 && calls.TokenTargets.SequenceEqual(new[] { server.Id, server.Id }),
+                "Token retry recreated or rewrote the profile.");
+            var existing = new TunnelProfileEditorViewModel(client, savedProfile with { Token = "fixture", TokenConfigured = true },
+                Label, profileLifetime.Token);
+            profileView.DataContext = existing;
+            profileHost.Width = 620;
+            Dispatcher.UIThread.RunJobs();
+            Check(fields.ColumnDefinitions.Count == 2 && !existing.SaveCommand.CanExecute(null), "Existing profile appeared dirty.");
+            existing.AuthKind = TunnelAuthKind.None;
+            existing.ConfirmRemoveTokenAsync = () => Task.FromResult(false);
+            existing.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(calls.ProfileUpdates == 0, "Declined token removal was submitted.");
+            existing.AuthKind = TunnelAuthKind.Token;
+            existing.Host = "updated.test";
+            existing.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(calls.ProfileUpdates == 1 && calls.ProfileRequest?.ExpectedRevision == 7 && calls.TokenTargets.Count == 2,
+                "Profile edit lost revision or overwrote unchanged token.");
+            using var manager = new TunnelManagerViewModel(client, true, Label) { SelectedProfile = server };
+            bool opened = false;
+            manager.OpenProfileEditorAsync = _ => { opened = true; return Task.CompletedTask; };
+            manager.EditProfileCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(!opened && manager.SelectedProfile == server && manager.StatusText.Resolve() == Label("tunnels.problem.tunnel.profile_not_found"),
+                "Missing profile opened a new editor or cleared selection.");
+            using var registration = profileLifetime.Token.Register(existing.Invalidate);
+            profileLifetime.Cancel();
+            Check(existing.Token == "" && !existing.CanEdit && existing.CanCancelAsync().Result, "Disconnected profile retained token.");
+        }
+        finally { profileHost.Close(); }
+        Console.WriteLine("PASS: Server profiles guard drafts and retry only failed token writes.");
         using var shellModel = new TunnelManagerViewModel(client, true, Label);
         var input = new TextBox();
         int settingsCreated = 0;
@@ -486,6 +550,11 @@ public class TunnelCapabilityClient : DispatchProxy
     public bool FailList;
     public bool UseOverview;
     public Guid? Deleted;
+    public TunnelServerProfileDto? Profile;
+    public int ProfileCreates, ProfileUpdates;
+    public UpsertTunnelServerProfileRequest? ProfileRequest;
+    public Task? TokenWrite;
+    public List<Guid> TokenTargets = [];
     public int EditorReads { get; private set; }
 
     protected override object Invoke(MethodInfo? method, object?[]? args)
@@ -524,6 +593,16 @@ public class TunnelCapabilityClient : DispatchProxy
                 return Task.FromResult(new TunnelOperationResultDto(true, default));
             case nameof(IServerTunnels.GetManagedFrpsAsync):
                 return Overview ?? Task.FromResult(Config);
+            case nameof(IServerTunnels.CreateProfileAsync):
+                ProfileCreates++;
+                return Task.FromResult(Profile!);
+            case nameof(IServerTunnels.UpdateProfileAsync):
+                ProfileUpdates++;
+                ProfileRequest = (UpsertTunnelServerProfileRequest)args![1]!;
+                return Task.FromResult(Profile!);
+            case nameof(IServerTunnels.SetProfileTokenAsync):
+                TokenTargets.Add((Guid)args![0]!);
+                return TokenWrite!;
             case nameof(IServerTunnels.GetProfileAsync):
                 EditorReads++;
                 return Task.FromResult<TunnelServerProfileDto?>(null);

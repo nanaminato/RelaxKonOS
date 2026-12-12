@@ -80,25 +80,49 @@ public partial class TunnelManagedFrpsDiagnosticsView : UserControl
     public TunnelManagedFrpsDiagnosticsView() => InitializeComponent();
     private void CloseButton_Click(object? sender, RoutedEventArgs e) => CloseAction?.Invoke();
 }
-public partial class TunnelProfileEditorView : UserControl { public TunnelProfileEditorView() => InitializeComponent(); }
+public partial class TunnelProfileEditorView : UserControl
+{
+    public TunnelProfileEditorView()
+    {
+        InitializeComponent();
+        TunnelEditorLayout.Install(Fields);
+        foreach (var box in new[] { RuntimeModesBox, AuthKindsBox, TlsModesBox })
+        {
+            box.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<Enum>((value, _) =>
+            {
+                var label = new TextBlock();
+                label.Bind(TextBlock.TextProperty, LocExtension.CreateBinding(this, $"tunnels.option.{value}"));
+                return label;
+            });
+        }
+    }
+}
 public partial class TunnelDefinitionEditorView : UserControl
 {
     public TunnelDefinitionEditorView()
     {
         InitializeComponent();
-        Fields.SizeChanged += (_, args) =>
+        TunnelEditorLayout.Install(Fields);
+    }
+}
+
+internal static class TunnelEditorLayout
+{
+    public static void Install(Grid fields)
+    {
+        fields.SizeChanged += (_, args) =>
         {
             var narrow = args.NewSize.Width < 460;
             var columns = narrow ? 1 : 2;
-            if (Fields.ColumnDefinitions.Count == columns) return;
-            Fields.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "*,*");
-            Fields.RowDefinitions = new RowDefinitions(narrow ? "Auto,Auto,Auto,Auto,Auto,Auto,Auto" : "Auto,Auto,Auto,Auto");
-            for (var i = 0; i < Fields.Children.Count; i++)
+            if (fields.ColumnDefinitions.Count == columns) return;
+            fields.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "*,*");
+            fields.RowDefinitions = new RowDefinitions(narrow ? "Auto,Auto,Auto,Auto,Auto,Auto,Auto" : "Auto,Auto,Auto,Auto");
+            for (var i = 0; i < fields.Children.Count; i++)
             {
-                var field = Fields.Children[i];
+                var field = fields.Children[i];
                 Grid.SetRow(field, i / columns);
                 Grid.SetColumn(field, i % columns);
-                Grid.SetColumnSpan(field, i == Fields.Children.Count - 1 ? columns : 1);
+                Grid.SetColumnSpan(field, i == fields.Children.Count - 1 ? columns : 1);
             }
         };
     }

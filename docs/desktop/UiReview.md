@@ -746,7 +746,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-135 [TunnelManagedFrpsView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelManagedFrpsView.axaml) | 按状态提供启停，停止前确认，操作后核实状态，独立重试，移除误导性的工作区连接计数 | 窄窗口、键盘操作、状态反馈 | 320 宽布局、IPv6、只读、模拟启停与状态查询失败恢复、Release 包通过，未启停真实服务 |
 | UI-136 [TunnelManagerView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelManagerView.axaml) | 缓存页面、紧凑菜单标明当前页，F6 切换导航与内容，断线隐藏工作区 | 窄窗口、键盘操作、状态反馈 | 900 与 320 宽切换、菜单选择、设置输入和焦点恢复、操作记录展开、断线及 Release 包通过，设置页使用测试控件 |
 | UI-137 [TunnelOverviewView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelOverviewView.axaml) | 服务器、隧道和运行时状态行直接跳转，区分空数据与查询失败 | 窄窗口、键盘操作、状态反馈 | 320 宽窗口模拟部分失败和重试，验证统计及列表跳转。Release 包通过 |
-| UI-138 [TunnelProfileEditorView](../../Client/RelaxKonOS.Client/Apps/Tunnels/Views/TunnelProfileEditorView.axaml) | ScrollViewer；TextBox；入口：ProbeExternalRuntimeCommand、SaveCommand、CloseCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-138 [TunnelProfileEditorView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelProfileEditorView.axaml) | 配置按版本保存，令牌失败单独重试，放弃草稿与删除凭据前确认，窄屏单列 | 窄窗口、键盘操作、状态反馈 | 320 与 620 宽窗口、无效端口、缺失目标、取消、保存中锁定、令牌重试与断线测试及 Release 包通过，未修改真实配置 |
 | UI-139 [TunnelRuntimeView](../../Client/RelaxKonOS.Client/Apps/Tunnels/Views/TunnelRuntimeView.axaml) | TextBox；入口：UninstallRuntimeCommand、RollbackRuntimeCommand、ShowRuntimeDownloadCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
 | UI-140 [TunnelServersView](../../Client/RelaxKonOS.Client/Apps/Tunnels/Views/TunnelServersView.axaml) | DataGrid；入口：EditProfileCommand、NewProfileCommand、OpenLogsButton_Click | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 结构初查完成，待流程深审与运行验收 |
 

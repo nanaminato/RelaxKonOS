@@ -58,6 +58,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     [ObservableProperty] private long _frpsRevision;
     [ObservableProperty] private long? _frpsAppliedRevision;
     public bool CanManage => canManage;
+    internal CancellationToken Lifetime => _lifetime.Token;
     public bool IsConnected => !_lifetime.IsCancellationRequested;
     public bool HasSelectedProfile => SelectedProfile is not null;
     private long _definitionGeneration;
@@ -118,10 +119,25 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     [RelayCommand(CanExecute = nameof(CanManage))]
     private Task NewProfileAsync() => OpenProfileEditorAsync?.Invoke(null) ?? Task.CompletedTask;
 
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private Task EditProfileAsync() => SelectedProfile is { } profile
-        ? OpenProfileEditorAsync?.Invoke(profile) ?? Task.CompletedTask
-        : Task.CompletedTask;
+    private bool CanEditProfile => CanManage && IsConnected && !IsBusy && HasSelectedProfile;
+
+    [RelayCommand(CanExecute = nameof(CanEditProfile))]
+    private async Task EditProfileAsync()
+    {
+        if (!CanEditProfile || SelectedProfile is not { } profile || OpenProfileEditorAsync is null) return;
+        TunnelServerProfileDto? current;
+        IsBusy = true;
+        try
+        {
+            current = await client.GetProfileAsync(profile.Id, Lifetime);
+            if (!IsConnected || SelectedProfile?.Id != profile.Id) return;
+            if (current?.Id != profile.Id) { StatusText = Problem("tunnel.profile_not_found"); return; }
+            StatusText = Message("tunnels.status.ready");
+        }
+        catch (Exception ex) { if (IsConnected) StatusText = Problem(ex); return; }
+        finally { IsBusy = false; }
+        await OpenProfileEditorAsync(current);
+    }
 
     [RelayCommand(CanExecute = nameof(CanNewTunnel))]
     private Task NewTunnelAsync() => CanNewTunnel && OpenTunnelEditorAsync is { } open ? open(null) : Task.CompletedTask;
