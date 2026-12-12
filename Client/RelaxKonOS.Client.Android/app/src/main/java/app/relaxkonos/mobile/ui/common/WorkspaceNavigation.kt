@@ -23,9 +23,9 @@ import app.relaxkonos.mobile.ui.theme.Spacing
 
 data class WorkspaceDestination(val id: String, @param:StringRes val title: Int)
 
-internal class WorkspaceHeader(val screenTitle: String, initialBack: (() -> Unit)?) {
-    var back: (() -> Unit)? = initialBack
-    var hasBack by mutableStateOf(initialBack != null)
+internal class WorkspaceHeader(val screenTitle: String) {
+    // An attached pane can explicitly hide Back. Only a missing pane delegates to the host.
+    var pageBack by mutableStateOf<State<(() -> Unit)?>?>(null)
 }
 
 internal val LocalWorkspaceHeader = compositionLocalOf<WorkspaceHeader?> { null }
@@ -39,9 +39,10 @@ fun WorkspaceFrame(
     titleActions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val header = remember(selected, screenTitle) { WorkspaceHeader(screenTitle, onBack) }
+    val header = remember(selected, screenTitle) { WorkspaceHeader(screenTitle) }
+    val pageBack = header.pageBack
     Column(modifier.fillMaxSize().imePadding()) {
-        ScreenHeader(title, subtitle = subtitle?.takeUnless { it == title }, onBack = if (header.hasBack) ({ header.back?.invoke() }) else null,
+        ScreenHeader(title, subtitle = subtitle?.takeUnless { it == title }, onBack = if (pageBack == null) onBack else pageBack.value,
             modifier = Modifier.padding(Spacing.lg), trailing = titleActions, inlineTrailing = true)
         WorkspaceBody(pages, selected, onSelect, Modifier.weight(1f)) {
             CompositionLocalProvider(LocalWorkspaceHeader provides header) { content() }

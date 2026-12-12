@@ -46,6 +46,38 @@ class WorkspaceNavigationTest {
             rule.onNodeWithTag("draft").fetchSemanticsNode().boundsInRoot.top)
     }
 
+    @Test fun backTracksTheCurrentOwnerEvenWhenTheCategoryDoesNotChange() {
+        val events = mutableListOf<String>()
+        val hostAction = mutableStateOf<String?>("first")
+        val pagePresent = mutableStateOf(false)
+        val pageAction = mutableStateOf<String?>("confirm")
+        rule.setContent {
+            MaterialTheme {
+                WorkspaceFrame("Workspace", screenTitle = "Editor", pages = emptyList(), selected = "editor",
+                    onSelect = {}, onBack = hostAction.value?.let { action -> { events.add(action); Unit } }) {
+                    if (pagePresent.value) {
+                        ScreenHeader("Editor", onBack = pageAction.value?.let { action -> { events.add(action); Unit } })
+                    }
+                }
+            }
+        }
+        val back = rule.onNodeWithContentDescription(context.getString(R.string.common_back))
+        back.performClick()
+        rule.runOnIdle { hostAction.value = "second" }
+        back.performClick()
+        rule.runOnIdle { pagePresent.value = true }
+        back.performClick()
+        rule.runOnIdle { pageAction.value = "discard" }
+        back.performClick()
+        rule.runOnIdle { pageAction.value = null }
+        back.assertDoesNotExist()
+        rule.runOnIdle { pagePresent.value = false }
+        back.performClick()
+        rule.runOnIdle { hostAction.value = null }
+        back.assertDoesNotExist()
+        rule.runOnIdle { assertEquals(listOf("first", "second", "confirm", "discard", "second"), events) }
+    }
+
     @Test fun framePlacesBackAboveTabsAndKeepsTheActivePagesLeavePolicy() {
         val events = mutableListOf<String>()
         rule.setContent {

@@ -131,3 +131,7 @@ xterm 查找（2026-12-13）：原生文本的匹配位置无法定位 WebView �
 ## 工作区分类定位
 
 `emulator-5580` 上 `WorkspaceNavigationTest` 8 项和 `SettingsGroupsTest` 6 项通过。使用 Docker 八分类及模拟内容，Compose 布局高 320 dp、宽度从 320 dp 调至 1100 dp 再恢复。直接进入「卷」时窄屏标签和返回按钮可见，切换宽屏后自动显示侧栏所选项。验证手动浏览不被拉回、路由首尾切换、窄屏恢复。未连接 Docker 服务。
+
+## 工作区标题栏返回
+
+`emulator-5580` 上 `WorkspaceNavigationTest` 9 项、`SettingsGroupsTest` 6 项、`DockerWorkspaceRestorationTest` 2 项通过。同一分类中替换外层返回动作、子页接管并更改动作、隐藏按钮、移除子页后恢复外层动作，逐次点击验证调用顺序。新增用例用记录回调代表编辑确认，未实际丢弃业务数据，未覆盖系统返回手势。

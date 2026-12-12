@@ -11,7 +11,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -46,9 +47,12 @@ fun ScreenHeader(
 ) {
     val workspace = LocalWorkspaceHeader.current
     if (workspace != null && workspace.screenTitle == title) {
-        SideEffect {
-            workspace.back = onBack
-            workspace.hasBack = onBack != null
+        val pageBack = rememberUpdatedState(onBack)
+        DisposableEffect(workspace) {
+            workspace.pageBack = pageBack
+            onDispose {
+                if (workspace.pageBack === pageBack) workspace.pageBack = null
+            }
         }
         if (trailing != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { trailing() }
         return
