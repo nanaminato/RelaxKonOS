@@ -82,7 +82,7 @@
             <Setter Property="Width" Value="288" />
             <Setter Property="Height" Value="200" />
         </Style>
-        <Style Selector="TextBlock.overview-heading.recipe-macos-strip">
+        <Style Selector="Border.overview-root.recipe-macos-strip TextBlock.overview-heading">
             <Setter Property="IsVisible" Value="False" />
         </Style>
 
@@ -110,19 +110,13 @@
             Background="{DynamicResource OverlayScrimBrush}"
             PointerPressed="Backdrop_OnPointerPressed">
         <Grid Margin="40,44,40,26" RowDefinitions="Auto,*,Auto" RowSpacing="18">
-            <StackPanel Grid.Row="0" Spacing="6">
-                <TextBlock Classes="overview-heading"
-                           Text="{loc:Loc shell.overview.title}"
-                           FontSize="22" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextPrimaryBrush}" />
-                <TextBlock Classes="overview-heading"
-                           Text="{loc:Loc shell.overview.description}"
-                           FontSize="13" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextSecondaryBrush}" />
-            </StackPanel>
+            <TextBlock Grid.Row="0" Classes="overview-heading"
+                       Text="{loc:Loc shell.overview.title}"
+                       FontSize="22" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}" />
 
             <Grid Grid.Row="1">
-                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer x:Name="OverviewScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <ItemsControl x:Name="PART_Cards" Classes="overview-cards"
                               ItemsSource="{Binding Cards}"
                               HorizontalAlignment="Center"

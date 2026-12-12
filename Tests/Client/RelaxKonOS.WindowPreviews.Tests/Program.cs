@@ -23,6 +23,8 @@ using RelaxKonOS.Client.Views.Shell;
 using RelaxKonOS.Client.ViewModels.Shell;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Runtime;
+using RelaxKonOS.Protocol.Workspace.SystemStyles;
+using RelaxKonOS.UI.Themes.SystemStyle;
 using RelaxKonOS.Shell;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.WindowManager;
@@ -183,6 +185,52 @@ if (args.Contains("--browser-capability-only"))
 if (args.Contains("--registry-capability-only"))
 {
     Task.Run(RegistryCapabilityChecks.RunAsync).GetAwaiter().GetResult();
+    return;
+}
+static void CheckOverviewKeyboard(string recipe)
+{
+    var surface = new Canvas();
+    var panel = new Grid { Children = { surface } };
+    var window = new Window { Width = 680, Height = 480, Content = panel };
+    window.Show();
+    try
+    {
+        var windows = new WindowManagerService();
+        windows.Attach(surface);
+        windows.SetHostBounds(new WindowRect(0, 0, 680, 480));
+        for (var index = 0; index < 9; index++)
+            windows.Create(new WindowCreateOptions(new AppId("preview.tests"), $"Window {index}",
+                new Border(), new WindowRect(0, 0, 320, 220)));
+        using var controller = new WindowOverviewController(windows);
+        using var systemUi = new SystemUiCoordinator(windows, controller);
+        var switcher = new WindowOverviewView { DataContext = systemUi };
+        switcher.Resources[SystemStyleRecipeKeys.TaskSwitcher] = recipe;
+        panel.Children.Add(switcher);
+        systemUi.ShowOverview();
+        Dispatcher.UIThread.RunJobs();
+        var scroll = switcher.FindControl<ScrollViewer>("OverviewScroll")!;
+        var heading = switcher.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("overview-heading"));
+        Check(heading.IsVisible == (recipe != TaskSwitcherRecipes.MacOsStrip), $"Heading follows {recipe}.");
+        Check(scroll.Extent.Height > scroll.Viewport.Height, "Test requires overflowing cards.");
+        for (var i = systemUi.SelectedIndex; i > 0; i--) systemUi.HandleKey(Key.Left, KeyModifiers.None);
+        systemUi.HandleKey(Key.Tab, KeyModifiers.Shift);
+        Dispatcher.UIThread.RunJobs();
+        Check(systemUi.SelectedIndex == 8 && scroll.Offset.Y > 0, "Shift+Tab reveals the last card.");
+        var selected = switcher.FindControl<ItemsControl>("PART_Cards")!.ContainerFromIndex(8)!;
+        var top = selected.TranslatePoint(default, scroll)!.Value.Y;
+        Check(top >= -1 && top + selected.Bounds.Height <= scroll.Bounds.Height + 1, "Selected card fits the viewport.");
+        systemUi.HandleKey(Key.Tab, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Check(systemUi.SelectedIndex == 0 && scroll.Offset.Y < 10, "Tab wraps to the first visible card.");
+        Console.WriteLine("PASS: overview keyboard selection scrolls in both directions.");
+    }
+    finally { window.Close(); }
+}
+
+if (args.Contains("--overview-keyboard-only"))
+{
+    foreach (var recipe in new[] { TaskSwitcherRecipes.WindowsGrid, TaskSwitcherRecipes.MacOsStrip, TaskSwitcherRecipes.GnomeOverview })
+        CheckOverviewKeyboard(recipe);
     return;
 }
 if (args.Contains("--server-monitor-only"))
@@ -370,6 +418,8 @@ HostNetworkChecks.Run(settings, localization);
 WorkspaceEnvironmentEditorChecks.Run(settings, localization);
 if (args.Contains("--settings-interaction-only")) return;
 DesktopDisconnectChecks.Run(settings);
+foreach (var recipe in new[] { TaskSwitcherRecipes.WindowsGrid, TaskSwitcherRecipes.MacOsStrip, TaskSwitcherRecipes.GnomeOverview })
+    CheckOverviewKeyboard(recipe);
 
 var canvas = new Canvas { Width = 1200, Height = 800 };
 var root = new Grid();

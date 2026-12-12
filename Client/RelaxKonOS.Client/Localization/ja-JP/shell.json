@@ -31,7 +31,6 @@
         "shell.full_screen.enter_tooltip": "全画面表示に切り替える",
         "shell.full_screen.exit": "全画面表示を終了",
         "shell.overview.title": "ウィンドウの概要",
-        "shell.overview.description": "切り替えるウィンドウを選択してください。",
         "shell.overview.empty": "開いているウィンドウはありません。",
         "shell.overview.hint": "方向キーで選択 · Enter で切り替え · Delete で閉じる · Esc で終了",
         "shell.overview.close": "ウィンドウを閉じる",

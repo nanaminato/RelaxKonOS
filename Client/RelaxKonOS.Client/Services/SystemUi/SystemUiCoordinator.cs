@@ -147,6 +147,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
                     return true;
                 case Key.Left:
                 case Key.Up:
+                case Key.Tab when modifiers.HasFlag(KeyModifiers.Shift):
                     MoveSelection(-1);
                     return true;
                 case Key.Right:

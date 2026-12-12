@@ -51,6 +51,10 @@ public partial class WindowOverviewView : UserControl
     public WindowOverviewView()
     {
         InitializeComponent();
+        Loaded += (_, _) => ObserveSelection(Coordinator);
+        Unloaded += (_, _) => ObserveSelection(null);
+        DataContextChanged += (_, _) => { if (IsLoaded) ObserveSelection(Coordinator); };
+        OverviewScroll.SizeChanged += (_, _) => RevealSelection();
         PART_Cards.Transitions = new Transitions { _panelFade, _panelScale };
         PART_Root.Transitions = new Transitions { _scrimFade };
     }
@@ -81,9 +85,37 @@ public partial class WindowOverviewView : UserControl
         }
     }
 
+    private SystemUiCoordinator? _observed;
+    private int _lastIndex = -1;
+
+    private void ObserveSelection(SystemUiCoordinator? coordinator)
+    {
+        if (_observed is not null) _observed.Changed -= SelectionChanged;
+        _observed = coordinator;
+        if (_observed is not null) _observed.Changed += SelectionChanged;
+        RevealSelection();
+    }
+
+    private void SelectionChanged(object? sender, EventArgs e)
+    {
+        if (_observed?.SelectedIndex != _lastIndex) RevealSelection();
+    }
+
+    private void RevealSelection()
+    {
+        if (!IsVisible || _observed is not { IsOverviewVisible: true } coordinator) return;
+        _lastIndex = coordinator.SelectedIndex;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (IsEffectivelyVisible && _observed is { IsOverviewVisible: true, SelectedIndex: >= 0 } current)
+                PART_Cards.ContainerFromIndex(current.SelectedIndex)?.BringIntoView();
+        }, DispatcherPriority.Loaded);
+    }
+
     private void OnOverviewShown()
     {
         if (IsVisible) Focus();
+        RevealSelection();
     }
 
     /// <summary>
