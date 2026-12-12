@@ -641,7 +641,34 @@ internal static class GitDockChecks
             Check(inline.Length == 0 || inline.Sum(group => group.Bounds.Width) + filterStrip.Spacing * (inline.Length - 1) <= filterStripHost.Bounds.Width + 1,
                 $"At {width} DIP the inline filters fit the strip without horizontal clipping.");
             if (width == 320)
-                Check(folded.Length == filterGroups.Length, "The narrowest log width folds every filter into the flyout.");
+            {
+                var pages = log.FindControl<ComboBox>("CompactPage")!;
+                var activeCommit = vm.SelectedCommit;
+                var activeFile = vm.SelectedCommitFile;
+                Check(pages.IsEffectivelyVisible && pages.SelectedIndex == 0 &&
+                      log.FindControl<ListBox>("CommitList")!.Bounds.Width >= 250, "Narrow logs give commits the full workspace width.");
+                Check(inline.Length == 1 && inline[0] == filterGroups[0] && inline[0].Bounds.Width >= 120 &&
+                      folded.Length == filterGroups.Length - 1, "Single-pane history keeps search accessible and folds secondary filters.");
+                pages.SelectedIndex = 1;
+                Dispatcher.UIThread.RunJobs();
+                Check(log.FindControl<TreeView>("BranchTree")!.IsEffectivelyVisible, "Compact navigation exposes the branch tree.");
+                log.SetBranchesVisible(false);
+                Check(pages.SelectedIndex == 0, "The branch back action returns to the log.");
+                pages.SelectedIndex = 2;
+                Dispatcher.UIThread.RunJobs();
+                Check(log.FindControl<TreeView>("ChangedFileTree")!.IsEffectivelyVisible &&
+                      vm.SelectedCommit == activeCommit && vm.SelectedCommitFile == activeFile,
+                      "Switching compact panes preserves commit and file selection.");
+                await vm.PreviewLogFileDiffAsync(vm.CommitChangedFiles.First());
+                Dispatcher.UIThread.RunJobs();
+                Check(pages.SelectedIndex == 3 && log.FindControl<Border>("InlinePane")!.Bounds.Width >= 250,
+                    "Opening a compact diff uses the full workspace width.");
+                vm.CloseInlineDiffCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                Check(pages.SelectedIndex == 2 && vm.SelectedCommit == activeCommit, "Closing a compact diff returns to its files.");
+                pages.SelectedIndex = 0;
+                Dispatcher.UIThread.RunJobs();
+            }
             if (width == 860)
             {
                 overflowButton.Flyout!.ShowAt(overflowButton); Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

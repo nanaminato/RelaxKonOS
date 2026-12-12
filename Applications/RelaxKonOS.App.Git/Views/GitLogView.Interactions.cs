@@ -11,8 +11,8 @@ public partial class GitLogView
 {
     public void CopyPresentationFrom(GitLogView source)
     {
-        _branchWidth = source.LogLayoutRoot.ColumnDefinitions[0].Width.Value > 0 ? source.LogLayoutRoot.ColumnDefinitions[0].Width.Value : source._branchWidth;
-        _filesWidth = source.LogLayoutRoot.ColumnDefinitions[4].Width.Value;
+        _branchWidth = !source.CompactPage.IsVisible && source.LogLayoutRoot.ColumnDefinitions[0].Width.Value > 0 ? source.LogLayoutRoot.ColumnDefinitions[0].Width.Value : source._branchWidth;
+        _filesWidth = source.CompactPage.IsVisible ? source._filesWidth : source.LogLayoutRoot.ColumnDefinitions[4].Width.Value;
         _showBranches = source._showBranches; _singleClickFilters = source._singleClickFilters;
         _favorites.UnionWith(source._favorites);
         AuthorsOption.IsChecked = source.AuthorsOption.IsChecked; DatesOption.IsChecked = source.DatesOption.IsChecked; ReferencesOption.IsChecked = source.ReferencesOption.IsChecked;

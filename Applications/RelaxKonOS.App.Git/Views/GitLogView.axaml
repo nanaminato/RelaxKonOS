@@ -23,9 +23,18 @@
   <Style Selector="Button.history-path"><Setter Property="Height" Value="30"/><Setter Property="MinHeight" Value="0"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
   <Style Selector="TreeViewItem"><Setter Property="MinHeight" Value="24"/><Setter Property="Padding" Value="0"/><Setter Property="FontSize" Value="12"/></Style>
  </UserControl.Styles>
- <Grid x:Name="LogLayoutRoot" ColumnDefinitions="280,4,*,4,260,0,0">
+ <Grid RowDefinitions="Auto,*">
+  <ComboBox x:Name="CompactPage" SelectedIndex="0" IsVisible="False" HorizontalAlignment="Stretch"
+            AutomationProperties.Name="{loc:Loc git.log.pane}" Margin="4,2">
+   <ComboBoxItem Content="{loc:Loc git.log.commits}"/>
+   <ComboBoxItem Content="{loc:Loc git.editor.branches}"/>
+   <ComboBoxItem Content="{loc:Loc git.log.details}"/>
+   <ComboBoxItem x:Name="DiffPage" Content="{loc:Loc git.log.diff}" IsVisible="{Binding IsInlineDiffOpen}"/>
+  </ComboBox>
+ <Grid x:Name="LogLayoutRoot" Grid.Row="1" ColumnDefinitions="280,4,*,4,260,0,0">
   <Border x:Name="BranchPane" Grid.Column="0" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,1,0">
    <Grid ColumnDefinitions="30,*">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="1,5,1,0" Spacing="1">
      <Button Classes="log-tool" Click="HideBranches_Click" ToolTip.Tip="{loc:Loc git.dock.hide_branches}"><workspaceIcons:WorkspaceIcon Kind="Back"/></Button>
      <Button Classes="log-tool" IsEnabled="{Binding CanManage}" Command="{Binding CreateBranchFromHereCommand}" CommandParameter="{Binding SelectedBranch}" ToolTip.Tip="{loc:Loc git.branches.new_branch}"><workspaceIcons:WorkspaceIcon Kind="Plus"/></Button>
@@ -37,6 +46,7 @@
      <Button Classes="log-tool" Click="ExpandBranches_Click" ToolTip.Tip="{loc:Loc git.dock.expand_all}"><workspaceIcons:WorkspaceIcon Kind="Expand"/></Button>
      <Button Classes="log-tool" Click="CollapseBranches_Click" ToolTip.Tip="{loc:Loc git.dock.collapse_all}"><workspaceIcons:WorkspaceIcon Kind="Collapse"/></Button>
     </StackPanel>
+    </ScrollViewer>
     <Grid Grid.Column="1" RowDefinitions="Auto,*" Margin="4,4,4,0">
      <Border Classes="historyField" Margin="0,0,0,6"><Grid ColumnDefinitions="18,*" ColumnSpacing="4"><workspaceIcons:WorkspaceIcon Kind="Search" Width="14" Height="14" Foreground="{DynamicResource TextSecondaryBrush}"/><TextBox Grid.Column="1" PlaceholderText="{loc:Loc git.log.branch_search_watermark}" Text="{Binding BranchSearchText, Mode=TwoWay}"/></Grid></Border>
      <TreeView Grid.Row="1" x:Name="BranchTree" SelectionChanged="BranchTree_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto">
@@ -64,7 +74,7 @@
    </Grid>
   </Border>
   <GridSplitter x:Name="BranchSplitter" Grid.Column="1" Width="4" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent"/>
-  <Grid Grid.Column="2" RowDefinitions="Auto,*" ClipToBounds="True">
+  <Grid x:Name="CommitPane" Grid.Column="2" RowDefinitions="Auto,*" ClipToBounds="True">
    <Grid ColumnDefinitions="Auto,*,Auto" Margin="3,4,3,4">
     <Button x:Name="ShowBranchesButton" Classes="log-tool" Click="ShowBranches_Click" ToolTip.Tip="{loc:Loc git.editor.branches}"><workspaceIcons:WorkspaceIcon Kind="Branch"/></Button>
     <!-- The strip never scrolls sideways: filters that no longer fit move, in a fixed
@@ -123,8 +133,8 @@
    </ListBox>
    <TextBlock Grid.Row="1" Text="{loc:Loc git.log.no_results}" IsVisible="{Binding !Commits.Count}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" IsHitTestVisible="False"/>
   </Grid>
-  <GridSplitter Grid.Column="3" Width="4" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent"/>
-  <Border Grid.Column="4" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1,0,0,0">
+  <GridSplitter x:Name="FilesSplitter" Grid.Column="3" Width="4" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent"/>
+  <Border x:Name="FilesPane" Grid.Column="4" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1,0,0,0">
    <Grid RowDefinitions="Auto,3*,4,*">
     <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="5,4" Height="30">
      <TextBlock x:Name="CommitFileCount" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
@@ -163,7 +173,8 @@
     </Border>
    </Grid>
   </Border>
-  <GridSplitter Grid.Column="5" Width="4" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" IsVisible="{Binding IsInlineDiffOpen}"/>
-  <Border Grid.Column="6" IsVisible="{Binding IsInlineDiffOpen}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1,0,0,0"><Panel><gitAppViews:GitDiffPane CloseLabel="{loc:Loc common.close}" DataContext="{Binding InlineDiff}" CanClose="True" CloseRequested="DiffPane_CloseRequested"/><TextBlock Text="{loc:Loc git.log.diff_pane.loading}" IsVisible="{Binding IsInlineDiffLoading}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Panel></Border>
+  <GridSplitter x:Name="DiffSplitter" Grid.Column="5" Width="4" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"/>
+  <Border x:Name="InlinePane" Grid.Column="6" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1,0,0,0"><Panel><gitAppViews:GitDiffPane CloseLabel="{loc:Loc common.close}" DataContext="{Binding InlineDiff}" CanClose="True" CloseRequested="DiffPane_CloseRequested"/><TextBlock Text="{loc:Loc git.log.diff_pane.loading}" IsVisible="{Binding IsInlineDiffLoading}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Panel></Border>
+ </Grid>
  </Grid>
 </UserControl>

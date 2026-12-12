@@ -45,26 +45,67 @@ public partial class GitLogView : UserControl
     public GitLogView()
     {
         InitializeComponent();
+        CompactPage.SelectionChanged += (_, _) =>
+        {
+            if (CompactPage.IsVisible) ApplyResponsiveLayout();
+        };
         _initialized = true;
         SizeChanged += (_, _) => ApplyResponsiveLayout();
     }
 
     private void ApplyResponsiveLayout()
     {
-        var compact = !(_showBranches ?? Bounds.Width >= 800);
-        BranchPane.IsVisible = BranchSplitter.IsVisible = !compact;
-        ShowBranchesButton.IsVisible = compact;
-        LogLayoutRoot.ColumnDefinitions[0].Width = new GridLength(compact ? 0 : Math.Min(_branchWidth, Math.Max(160, Bounds.Width * .35)));
-        LogLayoutRoot.ColumnDefinitions[1].Width = new GridLength(compact ? 0 : 4);
-        LogLayoutRoot.ColumnDefinitions[4].Width = new GridLength(Math.Min(_filesWidth, Bounds.Width < 800 ? 180 : Math.Max(180, Bounds.Width * .27)));
-        var center = Bounds.Width - LogLayoutRoot.ColumnDefinitions[0].Width.Value - LogLayoutRoot.ColumnDefinitions[4].Width.Value - 8;
-        if (_vm?.IsInlineDiffOpen == true) center /= 2.5;
+        var diff = _vm?.IsInlineDiffOpen == true;
+        var single = Bounds.Width < 560 || diff && Bounds.Width < 900;
+        var page = CompactPage.SelectedIndex;
+        var branches = single ? page == 1 : _showBranches ?? Bounds.Width >= 800;
+        CompactPage.IsVisible = single;
+        BranchPane.IsVisible = branches;
+        BranchSplitter.IsVisible = branches && !single;
+        ShowBranchesButton.IsVisible = !single && !branches;
+        CommitPane.IsVisible = !single || page == 0;
+        FilesPane.IsVisible = !single || page == 2;
+        FilesSplitter.IsVisible = !single;
+        InlinePane.IsVisible = diff && (!single || page == 3);
+        DiffSplitter.IsVisible = diff && !single;
+        var columns = LogLayoutRoot.ColumnDefinitions;
+        var center = Bounds.Width;
+        if (single)
+        {
+            var active = page switch { 1 => 0, 2 => 4, 3 => 6, _ => 2 };
+            for (var i = 0; i < columns.Count; i++)
+                columns[i].Width = i == active ? GridLength.Star : new GridLength(0);
+        }
+        else
+        {
+            columns[0].Width = new GridLength(branches ? Math.Min(_branchWidth, Math.Max(160, Bounds.Width * .35)) : 0);
+            columns[1].Width = new GridLength(branches ? 4 : 0);
+            columns[2].Width = GridLength.Star;
+            columns[3].Width = new GridLength(4);
+            columns[4].Width = new GridLength(Math.Min(_filesWidth, Bounds.Width < 800 ? 180 : Math.Max(180, Bounds.Width * .27)));
+            columns[5].Width = new GridLength(diff ? 5 : 0);
+            columns[6].Width = diff ? new GridLength(1.5, GridUnitType.Star) : new GridLength(0);
+            center -= columns[0].Width.Value + columns[4].Width.Value + 8;
+            if (diff) center /= 2.5;
+        }
         ShowAuthors = AuthorsOption.IsChecked == true && center >= 400;
         ShowDates = DatesOption.IsChecked == true && center >= 550;
         ShowReferences = ReferencesOption.IsChecked == true && center >= 480;
         QueueFilterBarLayout();
     }
-    public void SetBranchesVisible(bool visible) { if (!visible && LogLayoutRoot.ColumnDefinitions[0].Width.Value > 0) _branchWidth = LogLayoutRoot.ColumnDefinitions[0].Width.Value; _showBranches = visible; ApplyResponsiveLayout(); }
+    public void SetBranchesVisible(bool visible)
+    {
+        if (CompactPage.IsVisible)
+        {
+            CompactPage.SelectedIndex = visible ? 1 : 0;
+            return;
+        }
+        if (!visible && LogLayoutRoot.ColumnDefinitions[0].Width.Value > 0)
+            _branchWidth = LogLayoutRoot.ColumnDefinitions[0].Width.Value;
+        _showBranches = visible;
+        ApplyResponsiveLayout();
+    }
+
     public GitLogView(GitClientViewModel vm) : this()
     {
         _vm = vm;
@@ -114,8 +155,8 @@ public partial class GitLogView : UserControl
         base.OnUnloaded(e);
         _attached = false;
         DetachFilterBar();
-        if (LogLayoutRoot.ColumnDefinitions[0].Width.Value > 0) _branchWidth = LogLayoutRoot.ColumnDefinitions[0].Width.Value;
-        if (LogLayoutRoot.ColumnDefinitions[4].Width.Value > 0) _filesWidth = LogLayoutRoot.ColumnDefinitions[4].Width.Value;
+        if (!CompactPage.IsVisible && LogLayoutRoot.ColumnDefinitions[0].Width.Value > 0) _branchWidth = LogLayoutRoot.ColumnDefinitions[0].Width.Value;
+        if (!CompactPage.IsVisible && LogLayoutRoot.ColumnDefinitions[4].Width.Value > 0) _filesWidth = LogLayoutRoot.ColumnDefinitions[4].Width.Value;
         if (_vm is not null)
         {
             _vm.PropertyChanged -= ViewModel_PropertyChanged;
@@ -161,18 +202,10 @@ public partial class GitLogView : UserControl
         }
     }
 
-    /// <summary>
-    /// The diff pane is a real column, not an overlay: the commit list and the file tree give up
-    /// width so the patch gets it. Collapsing the column back to zero restores the three-pane
-    /// layout exactly, including a splitter the user dragged.
-    /// </summary>
     private void ApplyDiffPaneLayout()
     {
-        var open = _vm?.IsInlineDiffOpen == true;
-        LogLayoutRoot.ColumnDefinitions[5].Width = new GridLength(open ? 5 : 0);
-        LogLayoutRoot.ColumnDefinitions[6].Width = open
-            ? new GridLength(1.5, GridUnitType.Star)
-            : new GridLength(0);
+        if (_vm?.IsInlineDiffOpen == true) CompactPage.SelectedIndex = 3;
+        else if (CompactPage.SelectedIndex == 3) CompactPage.SelectedIndex = CompactPage.IsVisible ? 2 : 0;
         ApplyResponsiveLayout();
     }
 
