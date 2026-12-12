@@ -556,10 +556,10 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-017 [DockerContainerDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerContainerDialogView.axaml) | 创建容器、放弃草稿 | 窄窗单列、端口和挂载多行、提交期间锁定、失败保留输入 | 已验证 320/720 布局、请求内容、重复提交、拒绝重试与放弃可选项。远程执行待验收。 |
 | UI-018 [DockerContainerEditDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerContainerEditDialogView.axaml) | 重命名、取消 | 固定原容器，独立草稿，成功后关闭 | 已验证空值与无变化禁用、取消保留、重复提交保护、拒绝与重试。远程执行待验收。 |
 | UI-019 [DockerContainersView](../../Applications/RelaxKonOS.App.Docker/Views/DockerContainersView.axaml) | 刷新、创建、容器操作、详情 | 按 ID 保留选择，失败保留旧行并禁用行操作，空列表给出反馈。Enter 打开选中行详情。 | 已验 320/720 工具栏、键盘、刷新失败与恢复、迟到日志与统计、删除目标变更。原生长列和远程操作待验收。 |
-| UI-020 [DockerErrorDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerErrorDialogView.axaml) | 入口：Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-020 [DockerErrorDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerErrorDialogView.axaml) | Docker 状态与反馈 | 长错误可选中、滚动和关闭 | 已验三语 320 × 180、2000 字符消息与关闭按钮。 |
 | UI-021 [DockerImageMirrorsView](../../Applications/RelaxKonOS.App.Docker/Views/DockerImageMirrorsView.axaml) | 刷新、选择、添加、删除 | 地址本地校验，添加使用服务端返回值，删除当前源提示切回 Docker Hub。读取失败保留草稿并禁用旧列表。 | 已验中英日窄窗、刷新重试、添加请求次数、选择、取消和确认删除、连接更换。真实仓库拉取待验收。 |
 | UI-022 [DockerImagesView](../../Applications/RelaxKonOS.App.Docker/Views/DockerImagesView.axaml) | 刷新、资源操作、空状态 | 按 ID、仓库和标签恢复选择，删除确认显示完整引用和 ID | 已验证三语 320/720 工具栏、刷新与失败锁定、目标消失。原生长列和远程操作待验收。 |
-| UI-023 [DockerLoginRequiredView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerLoginRequiredView.axaml) | 展示/容器，随父入口联审 | 认证入口、能力/权限区别；重登录返回原任务 | 结构初查完成，待流程深审与运行验收 |
+| UI-023 [DockerLoginRequiredView](../../Applications/RelaxKonOS.App.Docker/Views/DockerLoginRequiredView.axaml) | Docker 状态与反馈 | 提示登录服务器后重新打开应用 | 已验未登录与已登录分支、窗口标题语言切换。登录后需手动重新打开。 |
 | UI-024 [DockerManagerWorkspace](../../Applications/RelaxKonOS.App.Docker/Views/DockerManagerWorkspace.axaml) | 导航、资源入口、状态 | 重复选择当前页保留表格，窄窗下可打开状态详情。宽窄切换恢复侧栏和内容尺寸 | 已验证三语、浅深色、三种桌面样式、320/640/800 布局与资源页切换。真实引擎操作待验收。 |
 | UI-025 [创建网络](../../Applications/RelaxKonOS.App.Docker/Views/DockerResourceDialogView.axaml) | 输入、提交、取消 | 仅修改驱动也保护草稿，重试保留驱动 | 已验中英日 320 × 220 窗口按钮边界、空输入、重复提交、忙碌关闭、拒绝与重试。远程执行待验收。 |
 | UI-026 [DockerNetworksView](../../Applications/RelaxKonOS.App.Docker/Views/DockerNetworksView.axaml) | 刷新、资源操作、空状态 | 按 ID 恢复选择，Enter 打开网络详情 | 已验证三语 320/720 工具栏、刷新与失败锁定、目标消失。原生长列和远程操作待验收。 |
@@ -570,7 +570,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-031 [DockerResourceDetailsDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerResourceDetailsDialogView.axaml) | 只读详情、复制全部、关闭 | 网络与卷详情保留可选文本，选中目标改变后忽略迟到结果 | 已检查三语、320/720 布局、复制失败与关闭。系统剪贴板写入和远程读取待验收。 |
 | UI-032 [DockerStackDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerStackDialogView.axaml) | 校验、部署、取消 | 编辑锁定原项目，修改名称或 YAML 后清除旧校验，关闭后清除草稿。收到部署回执后关闭。 | 已验证三语 320 × 260 与 760 × 620 按钮和长文档、迟到校验、拒绝重试和放弃草稿。未知结果与真实部署待验收。 |
 | UI-033 [DockerStacksView](../../Applications/RelaxKonOS.App.Docker/Views/DockerStacksView.axaml) | 项目、服务、操作历史 | 选中项目后显示服务与历史，切换时清空旧数据，读取失败可重试。表格独立横向滚动。 | 已验三语页面挂载与列标题、320/720 工具栏、迟到历史、失败重试。远程项目操作待验收。 |
-| UI-034 [DockerUnavailableDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerUnavailableDialogView.axaml) | 入口：Refresh_Click、Confirm_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-034 [DockerUnavailableDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerUnavailableDialogView.axaml) | Docker 状态与反馈 | 单独检查引擎，失败可重试，不重新执行原操作 | 已验重复刷新、服务恢复、关闭后迟到响应及原操作状态保留。真实服务器待验收。 |
 | UI-035 [创建卷](../../Applications/RelaxKonOS.App.Docker/Views/DockerResourceDialogView.axaml) | 输入、提交、取消 | 单一可用驱动只读显示 | 已验中英日 320 × 220 窗口按钮边界、空输入、重复提交、忙碌关闭、拒绝与重试。远程执行待验收。 |
 | UI-036 [DockerVolumesView](../../Applications/RelaxKonOS.App.Docker/Views/DockerVolumesView.axaml) | 刷新、资源操作、空状态 | 按名称恢复选择，Enter 打开卷详情 | 已验证三语 320/720 工具栏、刷新与失败锁定、目标消失。原生长列和远程操作待验收。 |
 | UI-037 [DockerWindowsSetupGuideDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerWindowsSetupGuideDialogView.axaml) | ScrollViewer；入口：Refresh_Click、Confirm_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |

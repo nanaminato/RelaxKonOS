@@ -174,6 +174,7 @@ internal static class ModalCancellationChecks
             foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
             {
                 settings.Language = culture;
+                CheckDockerFailures(manager, owner, new DockerManagerViewModel(client, model.Labels), stub);
                 CheckDockerMirrors(canvas, model.Labels);
                 CheckDockerProxy(canvas, new DockerProxyStatusViewModel(client, model.Labels), stub);
                 CheckComposeEditor(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true });
@@ -208,6 +209,55 @@ internal static class ModalCancellationChecks
             "Discarding closes both modals and clears the Compose draft.");
         manager.Close(owner.Window);
         Console.WriteLine("Docker Compose modal cancellation checks passed.");
+    }
+
+    private static void CheckDockerFailures(WindowManagerService manager, IExternalAppWindowHandle owner,
+        DockerManagerViewModel vm, DockerSubmissionStub stub)
+    {
+        var failure = DockerManagerDialogs.ShowErrorDialogAsync(owner, vm.Labels, new string('x', 2000));
+        var window = manager.Windows.Last();
+        window.View.Width = 320;
+        window.View.Height = 180;
+        Dispatcher.UIThread.RunJobs();
+        var view = (UserControl)window.View.Content!;
+        var details = view.FindControl<SelectableTextBlock>("Details")!;
+        var close = view.FindControl<Button>("CloseError")!;
+        Check(details.Text?.Length == 2000 && details.Bounds.Width <= view.Bounds.Width &&
+            close.TranslatePoint(default, view)!.Value.Y + close.Bounds.Height <= view.Bounds.Height,
+            "Long errors remain selectable with a visible close action.");
+        close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return failure.IsCompleted; }, 2000),
+            "Error dialog closes.");
+        vm.IsLoading = true;
+        vm.StatusText = "original failure";
+        stub.StatusReads = 0;
+        stub.StatusCheck = new();
+        var result = DockerManagerDialogs.ShowDockerUnavailableAsync(owner, vm);
+        view = (UserControl)manager.Windows.Last().View.Content!;
+        var refresh = view.FindControl<Button>("Refresh")!;
+        refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(stub.StatusReads == 1 && !refresh.IsEnabled, "Busy operation permits a single independent engine check.");
+        stub.StatusCheck.SetResult(new(false, "docker.not_installed", null, null, null));
+        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return refresh.IsEnabled; }, 2000) &&
+            !result.IsCompleted && view.FindControl<SelectableTextBlock>("Problem")!.Text == vm.Labels.Get("docker.problem.not_installed"),
+            "Unavailable engine reports the localized reason and allows retry.");
+        stub.StatusCheck = new();
+        refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        stub.StatusCheck.SetResult(new(true, "", "27", "Linux", "amd64"));
+        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted; }, 2000) &&
+            vm.IsDockerAvailable && vm.StatusText.Resolve() == "original failure" && vm.IsLoading,
+            "Successful check closes without overwriting the pending operation.");
+        stub.StatusCheck = new();
+        result = DockerManagerDialogs.ShowDockerUnavailableAsync(owner, vm);
+        view = (UserControl)manager.Windows.Last().View.Content!;
+        view.FindControl<Button>("Refresh")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        manager.Close(manager.Windows.Last());
+        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted; }, 2000), "Close during probe is allowed.");
+        stub.StatusCheck.SetResult(new(false, "docker.unavailable", null, null, null));
+        Dispatcher.UIThread.RunJobs();
+        Check(vm.IsDockerAvailable, "Closed dialog ignores a late result.");
+        stub.StatusCheck = null;
     }
 
     private sealed class MirrorFixture : IServerDockerImageMirrors

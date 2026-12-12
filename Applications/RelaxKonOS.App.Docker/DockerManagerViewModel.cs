@@ -167,13 +167,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             var stacksTask = resources.ListStacksAsync();
             await Task.WhenAll(statusTask, containersTask, imagesTask, networksTask, volumesTask, stacksTask);
             var status = await statusTask;
-            IsDockerAvailable = status.IsAvailable;
-            EngineVersion = status.ServerVersion ?? "—";
-            EnginePlatform = string.Join(" / ", new[] { status.OperatingSystem, status.Architecture }.Where(value => !string.IsNullOrWhiteSpace(value)));
-            if (string.IsNullOrWhiteSpace(EnginePlatform)) EnginePlatform = "—";
-            StatusText = status.IsAvailable
-                ? text.Ref("docker.status.available", status.ServerVersion ?? "", status.OperatingSystem ?? "")
-                : text.Ref("docker.status.unavailable", status.ProblemCode);
+            ApplyEngineStatus(status);
             var selectedId = SelectedContainer?.Id;
             SelectedContainer = null;
             Replace(Containers, await containersTask);
@@ -950,7 +944,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         if (problemCode is not ("docker.unavailable" or "docker.not_installed" or "docker.api_incompatible")) return;
         IsDockerAvailable = false;
-        StatusText = text.Ref("docker.status.unavailable", problemCode);
+        StatusText = EngineProblem(problemCode);
         await ShowDockerUnavailableDialogAsync();
     }
     private async Task ShowUnavailableForExceptionAsync()
@@ -960,7 +954,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             var status = await resources.GetStatusAsync();
             if (status.IsAvailable) return;
             IsDockerAvailable = false;
-            StatusText = text.Ref("docker.status.unavailable", status.ProblemCode);
+            StatusText = EngineProblem(status.ProblemCode);
         }
         catch
         {
@@ -969,6 +963,41 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         }
         await ShowDockerUnavailableDialogAsync();
     }
+    private string EngineProblem(string code)
+    {
+        var description = ProblemText(code);
+        return description == code ? text.Format("docker.status.unavailable", code) : description;
+    }
+
+    private void ApplyEngineStatus(DockerStatusDto status, bool updateMessage = true)
+    {
+        IsDockerAvailable = status.IsAvailable;
+        EngineVersion = status.ServerVersion ?? "—";
+        EnginePlatform = string.Join(" / ", new[] { status.OperatingSystem, status.Architecture }.Where(value => !string.IsNullOrWhiteSpace(value)));
+        if (string.IsNullOrWhiteSpace(EnginePlatform)) EnginePlatform = "—";
+        if (!updateMessage) return;
+        StatusText = status.IsAvailable
+            ? text.Ref("docker.status.available", status.ServerVersion ?? "", status.OperatingSystem ?? "")
+            : EngineProblem(status.ProblemCode);
+    }
+
+    // A failed operation may still own IsLoading while the dialog is open.
+    // Probe only the engine here, without resubmitting the operation or discarding its error.
+    internal async Task<string?> CheckEngineAsync(Task dialogClosed)
+    {
+        try
+        {
+            var status = await resources.GetStatusAsync();
+            if (dialogClosed.IsCompleted) return null;
+            ApplyEngineStatus(status, updateMessage: !IsLoading);
+            return status.IsAvailable ? null : EngineProblem(status.ProblemCode);
+        }
+        catch (Exception error)
+        {
+            return text.Format("docker.status.failed", error.Message);
+        }
+    }
+
     private async Task ShowDockerUnavailableDialogAsync()
     {
         if (_isUnavailableDialogShowing || ShowDockerUnavailableAsync is null) return;
@@ -1058,7 +1087,9 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         "docker.stack_idempotency_conflict" => text.Get("docker.problem.stack_idempotency_conflict"),
         "docker.stack_not_cancellable" => text.Get("docker.problem.stack_not_cancellable"),
         "docker.stack_store_unavailable" => text.Get("docker.problem.stack_store_unavailable"),
-        "docker.unavailable" => text.Get("docker.problem.engine_unavailable"),
+        "docker.not_installed" => text.Get("docker.problem.not_installed"),
+        "docker.api_incompatible" => text.Get("docker.problem.api_incompatible"),
+        "docker.unavailable" or "" => text.Get("docker.problem.engine_unavailable"),
         _ => problemCode
     };
     private static IReadOnlyList<string> Lines(string text) => text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

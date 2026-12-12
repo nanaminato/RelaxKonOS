@@ -152,6 +152,8 @@ public class DockerSubmissionStub : DispatchProxy
     public int ActionRequests;
     public TaskCompletionSource<DockerProxyStatusDto> Proxy = new();
     public int ProxyReads;
+    public TaskCompletionSource<DockerStatusDto>? StatusCheck;
+    public int StatusReads;
     public TaskCompletionSource<DockerOperationResult> ResourceResult = new();
     public List<object> ResourceRequests = [];
     public List<string> Inspected = [];
@@ -233,7 +235,11 @@ public class DockerSubmissionStub : DispatchProxy
             Submissions++;
             return Pending.Task;
         }
-        if (method.Name == "GetStatusAsync") return Task.FromResult(new DockerStatusDto(true, "", "test", "test", "test"));
+        if (method.Name == "GetStatusAsync")
+        {
+            StatusReads++;
+            return StatusCheck?.Task ?? Task.FromResult(new DockerStatusDto(true, "", "test", "test", "test"));
+        }
         var type = method.ReturnType.GetGenericArguments().Single();
         object? value = type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyList<>)
             ? Array.CreateInstance(type.GetGenericArguments()[0], 0) : null;

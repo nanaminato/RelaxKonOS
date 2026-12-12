@@ -17,10 +17,24 @@ internal partial class DockerUnavailableDialogView : UserControl
         DataContext = viewModel;
     }
 
-    private void Refresh_Click(object? sender, RoutedEventArgs e)
+    private async void Refresh_Click(object? sender, RoutedEventArgs e)
     {
-        _dialog.Close(true);
-        _viewModel.RefreshCommand.Execute(null);
+        if (Checking.IsVisible) return;
+        Refresh.IsEnabled = Problem.IsVisible = false;
+        Checking.IsVisible = true;
+        var problem = await _viewModel.CheckEngineAsync(_dialog.Result);
+        if (_dialog.Result.IsCompleted) return;
+        Checking.IsVisible = false;
+        Refresh.IsEnabled = true;
+        if (problem is null)
+        {
+            _dialog.Close(true);
+            return;
+        }
+        Problem.Text = problem;
+        Problem.IsVisible = true;
+        Refresh.Focus();
+        Problem.BringIntoView();
     }
 
     private void Confirm_Click(object? sender, RoutedEventArgs e) => _dialog.Close(true);

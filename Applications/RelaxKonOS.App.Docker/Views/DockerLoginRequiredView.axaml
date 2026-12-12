@@ -2,5 +2,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Docker"
              x:Class="RelaxKonOS.App.Docker.Views.DockerLoginRequiredView" Classes="builtin-app">
-    <TextBlock Margin="24" Text="{loc:Loc docker.login_required}" TextWrapping="Wrap" />
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="8" Margin="20">
+            <TextBlock Text="{loc:Loc docker.sign_in}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{loc:Loc docker.login_required}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>

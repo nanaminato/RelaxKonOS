@@ -4,11 +4,17 @@
              xmlns:dockerApp="clr-namespace:RelaxKonOS.App.Docker"
              x:Class="RelaxKonOS.App.Docker.Views.DockerUnavailableDialogView"
              x:DataType="dockerApp:DockerManagerViewModel" Classes="builtin-app">
-    <Grid Margin="20" RowDefinitions="*,Auto" RowSpacing="16">
-        <TextBlock Text="{loc:Loc docker.unavailable_dialog.message}" TextWrapping="Wrap" HorizontalAlignment="Left" />
+    <Grid Margin="16" RowDefinitions="*,Auto" RowSpacing="12">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8" Margin="0,0,16,0">
+                <TextBlock Text="{loc:Loc docker.unavailable_dialog.message}" TextWrapping="Wrap" />
+                <ProgressBar x:Name="Checking" IsIndeterminate="True" IsVisible="False" />
+                <SelectableTextBlock x:Name="Problem" TextWrapping="Wrap" IsVisible="False" />
+            </StackPanel>
+        </ScrollViewer>
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Content="{loc:Loc common.refresh}" Click="Refresh_Click" HorizontalContentAlignment="Center" />
-            <Button Classes="primary" Content="{loc:Loc common.ok}" Click="Confirm_Click" HorizontalContentAlignment="Center" />
+            <Button x:Name="Refresh" Classes="primary" Content="{loc:Loc common.refresh}" Click="Refresh_Click" />
+            <Button x:Name="CloseDialog" Content="{loc:Loc common.close}" Click="Confirm_Click" />
         </StackPanel>
     </Grid>
 </UserControl>
