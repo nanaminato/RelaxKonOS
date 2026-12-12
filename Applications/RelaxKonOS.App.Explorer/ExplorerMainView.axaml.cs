@@ -328,8 +328,6 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
             _attachedViewModel.Entries.CollectionChanged -= ComputerEntriesChanged;
         }
         _attachedViewModel = ViewModel;
-        ((EntryTextConverter)Resources["SizeConverter"]!).Model = ViewModel;
-        ((EntryTextConverter)Resources["TypeTextConverter"]!).Model = ViewModel;
         ((EntryIsEditingConverter)Resources["EntryIsEditingConverter"]!).Model = ViewModel;
         ((CutEntryOpacityConverter)Resources["CutEntryOpacityConverter"]!).Model = ViewModel;
         CompactSearchBox.DataContext = DataContext;

@@ -162,6 +162,14 @@ internal static class FileBrowserPresentationChecks
         var drive = new FileSystemEntryDto("/", "/", 4096, FileSystemEntryType.Drive, null, null, null, false, false, null)
         { AvailableFreeSpace = 0 };
         var converter = new EntrySizeToStringConverter();
+        string? Cell(FileSystemEntryType type, long? size) =>
+            converter.Convert(drive with { Type = type, Size = size }, typeof(string), null, CultureInfo.InvariantCulture) as string;
+        check(Cell(FileSystemEntryType.File, 0) == "explorer.properties.size_bytes: 0"
+            && Cell(FileSystemEntryType.File, null) == "" && Cell(FileSystemEntryType.Directory, 0) == "",
+            "Empty files show zero bytes while unknown and folder sizes stay blank");
+        check(Cell(FileSystemEntryType.File, 1) == "explorer.entry_size.one_byte: 1"
+            && Cell(FileSystemEntryType.File, 1023) == "explorer.properties.size_bytes: 1023"
+            && Cell(FileSystemEntryType.File, 1024)!.EndsWith(" KB"), "Small files use localized integer byte counts up to 1 KB");
         var caption = converter.Convert(drive, typeof(string), null, CultureInfo.InvariantCulture);
         check(caption is "explorer.drive_capacity: 0 B, 4 KB", "Details show zero free space and total capacity");
         check(converter.Convert(drive with { Size = null, AvailableFreeSpace = null }, typeof(string), null, CultureInfo.InvariantCulture) is "—",

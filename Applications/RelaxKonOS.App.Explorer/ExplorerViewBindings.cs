@@ -30,18 +30,14 @@ public sealed class LocExtension(string key) : MarkupExtension
     }
 }
 
-public sealed class EntryTextConverter : IValueConverter
+public sealed class EntryTextConverter : IMultiValueConverter
 {
-    internal IExplorerBrowserModel? Model { get; set; }
     public bool ShowSize { get; set; }
 
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        Model is { } model && value is FileSystemEntryDto entry
+    public object Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture) =>
+        values[0] is FileSystemEntryDto entry && values[1] is IExplorerBrowserModel model
             ? ShowSize ? model.FormatEntrySize(entry) : model.DescribeEntry(entry)
             : string.Empty;
-
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        BindingOperations.DoNothing;
 }
 
 public sealed class EntryIsEditingConverter : IMultiValueConverter

@@ -550,8 +550,15 @@
                     <DataGridTemplateColumn Header="{Binding #Root.DataContext.TypeColumnHeader}" Width="120" MinWidth="96" SortMemberPath="Type">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate x:DataType="d:FileSystemEntryDto">
-                                <TextBlock Text="{Binding ., Converter={StaticResource TypeTextConverter}}" Padding="8,0"
+                                <TextBlock Padding="8,0"
                                            FontSize="12" VerticalAlignment="Center">
+                                    <TextBlock.Text>
+                                        <MultiBinding Converter="{StaticResource TypeTextConverter}">
+                                            <Binding Path="." />
+                                            <Binding Path="#Root.DataContext" />
+                                            <Binding Path="#Root.DataContext.Language.CurrentLanguage" />
+                                        </MultiBinding>
+                                    </TextBlock.Text>
                                     <TextBlock.Opacity>
                                         <MultiBinding Converter="{StaticResource CutEntryOpacityConverter}" ConverterParameter="secondary">
                                             <Binding Path="." />
@@ -565,9 +572,16 @@
                     <DataGridTemplateColumn Header="{Binding #Root.DataContext.SizeColumnHeader}" Width="164" MinWidth="96" SortMemberPath="Size">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate x:DataType="d:FileSystemEntryDto">
-                                <TextBlock Text="{Binding Converter={StaticResource SizeConverter}}" Padding="8,0"
-                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Converter={StaticResource SizeConverter}}"
+                                <TextBlock Padding="8,0"
+                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding $self.Text}"
                                            FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <TextBlock.Text>
+                                        <MultiBinding Converter="{StaticResource SizeConverter}">
+                                            <Binding Path="." />
+                                            <Binding Path="#Root.DataContext" />
+                                            <Binding Path="#Root.DataContext.Language.CurrentLanguage" />
+                                        </MultiBinding>
+                                    </TextBlock.Text>
                                     <TextBlock.Opacity>
                                         <MultiBinding Converter="{StaticResource CutEntryOpacityConverter}" ConverterParameter="secondary">
                                             <Binding Path="." />

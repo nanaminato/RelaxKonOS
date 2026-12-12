@@ -354,6 +354,19 @@ internal static class FusedApplicationChecks
                         explorer.NameColumnHeader, explorer.ModifiedColumnHeader, explorer.TypeColumnHeader, explorer.SizeColumnHeader,
                     }),
                     $"Explorer status, selection and sorted header did not follow {locale}.");
+                var cells = wideGrid.GetVisualDescendants().OfType<TextBlock>().ToArray();
+                foreach (var entry in explorer.Entries)
+                {
+                    if (entry.Type == FileSystemEntryType.File)
+                    {
+                        var size = LocalizedText.Format("explorer.properties.size_bytes", entry.Size);
+                        Check(cells.Any(cell => ReferenceEquals(cell.DataContext, entry) && cell.Text == size
+                            && Equals(ToolTip.GetTip(cell), size)), $"The file size and tooltip did not follow {locale}.");
+                    }
+                    var description = ((RelaxKonOS.AppSDK.IExplorerBrowserModel)explorer).DescribeEntry(entry);
+                    Check(cells.Any(cell => ReferenceEquals(cell.DataContext, entry) && cell.Text == description),
+                        $"The visible type of {entry.Name} did not follow {locale}.");
+                }
                 Check(wideGrid.SelectedItems.Cast<object>().SequenceEqual(selectedBeforeLanguage)
                     && fake.DirectoryReads == readsBeforeLanguage, "Changing language must preserve selection without reloading.");
             }

@@ -61,7 +61,7 @@ public sealed class EntrySizeToStringConverter : IValueConverter
         if (value is not FileSystemEntryDto entry) return string.Empty;
         return entry.Type == FileSystemEntryType.Drive
             ? FormatDriveCapacity(entry)
-            : FormatSize(entry.Size);
+            : entry.Type == FileSystemEntryType.File ? FormatSize(entry.Size) : string.Empty;
     }
 
     internal static string FormatDriveCapacity(FileSystemEntryDto drive)
@@ -73,7 +73,9 @@ public sealed class EntrySizeToStringConverter : IValueConverter
 
     private static string FormatSize(long? value)
     {
-        if (value is not long size || size <= 0) return string.Empty;
+        if (value is not long size || size < 0) return string.Empty;
+        if (size < 1024)
+            return LocalizedText.Format(size == 1 ? "explorer.entry_size.one_byte" : "explorer.properties.size_bytes", size);
         var mag = (int)Math.Log(size, 1024);
         if (mag >= Suffixes.Length) mag = Suffixes.Length - 1;
         var adjusted = (decimal)size / (1L << (mag * 10));

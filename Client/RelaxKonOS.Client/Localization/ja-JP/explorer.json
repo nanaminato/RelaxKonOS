@@ -121,6 +121,7 @@
         "explorer.properties.group": "グループ",
         "explorer.properties.others": "その他",
         "explorer.properties.permissions_unsupported": "ここでは POSIX 権限を編集できません。",
+        "explorer.entry_size.one_byte": "{0:N0} バイト",
         "explorer.properties.size_bytes": "{0:N0} バイト",
         "explorer.permissions.recursive": "配下のすべての項目にも適用",
         "explorer.permissions.select_then_save": "権限を選択してから、変更をサーバーに保存してください。",

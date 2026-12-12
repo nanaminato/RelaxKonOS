@@ -121,6 +121,7 @@
         "explorer.properties.group": "Group",
         "explorer.properties.others": "Others",
         "explorer.properties.permissions_unsupported": "POSIX permissions are read-only here.",
+        "explorer.entry_size.one_byte": "{0:N0} byte",
         "explorer.properties.size_bytes": "{0:N0} bytes",
         "explorer.permissions.recursive": "Also apply to all descendants",
         "explorer.permissions.select_then_save": "Select permissions, then save the changes to the server.",
