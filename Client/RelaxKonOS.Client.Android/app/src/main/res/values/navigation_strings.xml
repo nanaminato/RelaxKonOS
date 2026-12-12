@@ -76,6 +76,7 @@
     <string name="manage_processes_subtitle">Browse and end processes</string>
     <string name="manage_processes_title">Processes</string>
     <string name="manage_search_applications">Search applications</string>
+    <string name="catalog_no_applications">No apps are available for this connection.</string>
     <string name="manage_search_empty">No applications match your search.</string>
     <string name="manage_select_domain">Select a section on the left.</string>
     <!-- Manage -->

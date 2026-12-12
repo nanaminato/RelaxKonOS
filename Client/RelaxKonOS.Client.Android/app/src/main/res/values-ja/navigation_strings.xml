@@ -76,6 +76,7 @@
     <string name="manage_processes_subtitle">プロセスの一覧と終了</string>
     <string name="manage_processes_title">プロセス</string>
     <string name="manage_search_applications">アプリを検索</string>
+    <string name="catalog_no_applications">この接続で利用できるアプリはありません。</string>
     <string name="manage_search_empty">検索条件に一致するアプリはありません。</string>
     <string name="manage_select_domain">左側から項目を選択してください。</string>
     <string name="manage_title">管理</string>

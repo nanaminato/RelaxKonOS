@@ -169,6 +169,32 @@ class ApplicationCatalogTest {
         rule.onNodeWithText("Files").assertIsDisplayed()
     }
 
+    @Test fun emptyDirectoryAndUnmatchedSearchHaveDistinctRecoverableStates() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val unavailable = rule.onNodeWithText(context.getString(R.string.catalog_no_applications))
+        val unmatched = rule.onNodeWithText(context.getString(R.string.manage_search_empty))
+        var apps by mutableStateOf(emptyList<CatalogApplication>())
+        val files = CatalogApplication("files", "Files", "", DesktopIcons.navFiles) { error("Unexpected launch") }
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(apps, Modifier.requiredSize(260.dp, 180.dp))
+            }
+        }
+        unavailable.performScrollTo().assertIsDisplayed()
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        unmatched.assertDoesNotExist()
+        rule.runOnIdle { apps = listOf(files) }
+        rule.onNode(hasSetTextAction()).performTextInput("Term")
+        unmatched.performScrollTo().assertIsDisplayed()
+        unavailable.assertDoesNotExist()
+        rule.runOnIdle { apps = emptyList() }
+        unavailable.performScrollTo().assertIsDisplayed()
+        unmatched.assertDoesNotExist()
+        rule.runOnIdle { apps = listOf(files.copy(id = "term", title = "Terminal")) }
+        rule.onNode(hasSetTextAction()).assertTextContains("Term")
+        rule.onNodeWithText("Terminal").assertIsDisplayed()
+    }
+
     @Test fun searchFiltersLocallyAndOnlyClickOpensAnApplication() {
         var opened = 0
         rule.setContent {

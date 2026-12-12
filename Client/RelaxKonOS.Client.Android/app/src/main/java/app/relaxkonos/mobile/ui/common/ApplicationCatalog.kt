@@ -66,6 +66,14 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             previousTerm = term
         }
     }
+    if (applications.isEmpty()) {
+        EmptyState(
+            stringResource(R.string.catalog_no_applications),
+            modifier.verticalScroll(rememberScrollState()),
+            icon = DesktopIcons.navManage,
+        )
+        return
+    }
     fun clearSearch() {
         query = ""
         field.requestFocus()
@@ -105,7 +113,11 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             shape = MaterialTheme.shapes.large,
         )
         if (matches.isEmpty()) {
-            EmptyState(stringResource(R.string.manage_search_empty), icon = DesktopIcons.search)
+            EmptyState(
+                stringResource(R.string.manage_search_empty),
+                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                icon = DesktopIcons.search,
+            )
         } else {
             Column(Modifier.weight(1f).verticalScroll(scroll)) {
                 ApplicationTiles(matches, Modifier.focusRequester(results))

@@ -76,6 +76,7 @@
     <string name="manage_processes_subtitle">查看并结束进程</string>
     <string name="manage_processes_title">进程</string>
     <string name="manage_search_applications">搜索应用</string>
+    <string name="catalog_no_applications">当前连接没有可用的应用。</string>
     <string name="manage_search_empty">没有匹配的应用。</string>
     <string name="manage_select_domain">请在左侧选择一个能力域。</string>
     <string name="manage_title">管理</string>
