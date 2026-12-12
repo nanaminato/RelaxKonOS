@@ -199,6 +199,12 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(vm.IsAllAppsOpen && Math.Abs(catalogScroll.Offset.Y - previousOffset) < 1,
             "Clearing search restores the All apps reading position.");
+        var visibleTile = catalogScroll.GetVisualDescendants().OfType<Button>().First(button =>
+            button.Classes.Contains("start-tile") && button.TranslatePoint(default, catalogScroll) is { } point
+            && point.Y >= 0 && point.Y + button.Bounds.Height <= catalogScroll.Viewport.Height);
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(visibleTile.IsFocused && Math.Abs(catalogScroll.Offset.Y - previousOffset) < 1,
+            "Down from the empty search field enters the visible All apps page.");
         SwitchList();
         Check(vm.IsPinnedOpen && search.IsFocused, "Back returns focus to Start search.");
         SwitchList();
@@ -217,7 +223,9 @@ internal static class Windows11DesktopChecks
         StartShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
         Check(search.IsFocused && search.SelectedText == "tool", "Ctrl+F selects the existing Start query from results.");
         Move(Key.Down, PhysicalKey.ArrowDown);
-        Check(catalogScroll.IsKeyboardFocusWithin, "Down reaches a result even with the entire Start query selected.");
+        Check(catalogScroll.GetVisualDescendants().OfType<Button>().Any(button =>
+                button.IsFocused && Equals(button.DataContext, exact)),
+            "Down returns to the exact match even after scrolling and selecting the entire Start query.");
         StartShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
         Check(vm.IsAllAppsOpen && !vm.IsSearching && search.IsFocused && catalogScroll.Offset.Y == 0,
             "Alt+Left clears the query and returns to All apps.");

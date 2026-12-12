@@ -701,6 +701,10 @@ internal static class ApplicationReadinessShellChecks
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(search.IsFocused && !clear.IsVisible && Math.Abs(listScroll.Offset.Y - catalogPosition) < 1,
                     kind + " clearing by pointer restores the same catalog position.");
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                Check(listScroll.IsKeyboardFocusWithin && Math.Abs(listScroll.Offset.Y - catalogPosition) < 1,
+                    kind + " Down enters the visible catalog without discarding the restored position.");
+                LauncherShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
                 search.Text = "relaxkonos.proxy-server";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Move(Key.Escape, PhysicalKey.Escape);

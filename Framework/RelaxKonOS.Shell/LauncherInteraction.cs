@@ -147,12 +147,34 @@ public static class LauncherInteraction
         search.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && scroller.IsEffectivelyVisible
-                && ResultButtons().FirstOrDefault() is { } first)
+                && EntryButton() is { } first)
                 e.Handled = FocusResult(first);
         }, RoutingStrategies.Tunnel);
 
         IEnumerable<Button> ResultButtons() => items.GetVisualDescendants().OfType<Button>()
             .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Classes.Contains(tileClass));
+
+        Button? EntryButton()
+        {
+            var buttons = ResultButtons();
+            if (scroller.Offset.Y <= 0 || !string.IsNullOrWhiteSpace(search.Text))
+                return buttons.FirstOrDefault();
+
+            // Prefer a complete row. A very short viewport may show only fragments of two rows.
+            Button? mostVisible = null;
+            var largest = 0d;
+            foreach (var button in buttons)
+            {
+                if (button.TranslatePoint(default, scroller) is not { } origin) continue;
+                var bottom = origin.Y + button.Bounds.Height;
+                var visible = Math.Min(bottom, scroller.Viewport.Height) - Math.Max(origin.Y, 0);
+                if (visible > 0 && visible >= button.Bounds.Height - 0.5) return button;
+                if (visible <= largest) continue;
+                largest = visible;
+                mostVisible = button;
+            }
+            return mostVisible ?? buttons.FirstOrDefault();
+        }
 
         static bool FocusResult(Button button)
         {
