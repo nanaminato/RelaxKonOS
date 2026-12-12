@@ -557,7 +557,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-018 [DockerContainerEditDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerContainerEditDialogView.axaml) | 重命名、取消 | 固定原容器，独立草稿，成功后关闭 | 已验证空值与无变化禁用、取消保留、重复提交保护、拒绝与重试。远程执行待验收。 |
 | UI-019 [DockerContainersView](../../Applications/RelaxKonOS.App.Docker/Views/DockerContainersView.axaml) | 刷新、创建、容器操作、详情 | 按 ID 保留选择，失败保留旧行并禁用行操作，空列表给出反馈。Enter 打开选中行详情。 | 已验 320/720 工具栏、键盘、刷新失败与恢复、迟到日志与统计、删除目标变更。原生长列和远程操作待验收。 |
 | UI-020 [DockerErrorDialogView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerErrorDialogView.axaml) | 入口：Close_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
-| UI-021 [DockerImageMirrorsView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerImageMirrorsView.axaml) | TextBox；入口：DataContext.SelectCommand, ElementName=Root、DataContext.RemoveCommand, ElementName=Root、AddCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
+| UI-021 [DockerImageMirrorsView](../../Applications/RelaxKonOS.App.Docker/Views/DockerImageMirrorsView.axaml) | 刷新、选择、添加、删除 | 地址本地校验，添加使用服务端返回值，删除当前源提示切回 Docker Hub。读取失败保留草稿并禁用旧列表。 | 已验中英日窄窗、刷新重试、添加请求次数、选择、取消和确认删除、连接更换。真实仓库拉取待验收。 |
 | UI-022 [DockerImagesView](../../Applications/RelaxKonOS.App.Docker/Views/DockerImagesView.axaml) | 刷新、资源操作、空状态 | 按 ID、仓库和标签恢复选择，删除确认显示完整引用和 ID | 已验证三语 320/720 工具栏、刷新与失败锁定、目标消失。原生长列和远程操作待验收。 |
 | UI-023 [DockerLoginRequiredView](../../Client/RelaxKonOS.Client/Apps/Docker/Views/DockerLoginRequiredView.axaml) | 展示/容器，随父入口联审 | 认证入口、能力/权限区别；重登录返回原任务 | 结构初查完成，待流程深审与运行验收 |
 | UI-024 [DockerManagerWorkspace](../../Applications/RelaxKonOS.App.Docker/Views/DockerManagerWorkspace.axaml) | 导航、资源入口、状态 | 重复选择当前页保留表格，窄窗下可打开状态详情。宽窄切换恢复侧栏和内容尺寸 | 已验证三语、浅深色、三种桌面样式、320/640/800 布局与资源页切换。真实引擎操作待验收。 |

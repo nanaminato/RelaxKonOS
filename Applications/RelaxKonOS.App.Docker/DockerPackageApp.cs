@@ -53,6 +53,8 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
             mirrors.RefreshLocalization();
         });
 
+        mirrors.ConfirmRemovalAsync = message =>
+            owner.ConfirmAsync(text.Get("common.delete"), message, text.Get("common.delete"));
         model.RequestEngineConfirmationAsync = message =>
             owner.ConfirmAsync(text.Get("docker.engine.control"), message, text.Get("docker.engine.confirm_continue"));
         model.ShowDockerUnavailableAsync = () => DockerManagerDialogs.ShowDockerUnavailableAsync(owner, model);

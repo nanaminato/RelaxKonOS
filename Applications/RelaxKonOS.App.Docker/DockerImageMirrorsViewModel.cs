@@ -11,11 +11,24 @@ public sealed partial class DockerImageMirrorsViewModel(IServerDockerImageMirror
 {
     public ObservableCollection<DockerImageMirrorItemViewModel> Mirrors { get; } = [];
     public DockerText Labels => new(text.Get);
-    [ObservableProperty] private string _newName = string.Empty;
-    [ObservableProperty] private string _newEndpoint = string.Empty;
-    [ObservableProperty] private bool _isLoading;
+    public Func<string, Task<bool>>? ConfirmRemovalAsync { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAdd), nameof(CanEdit))]
+    private bool _listUnavailable;
+    public bool CanEdit => !IsLoading && !ListUnavailable;
+    public bool CanAdd => CanEdit && !string.IsNullOrWhiteSpace(NewName) && !string.IsNullOrWhiteSpace(NewEndpoint);
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAdd))]
+    private string _newName = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAdd))]
+    private string _newEndpoint = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAdd), nameof(CanEdit))]
+    private bool _isLoading;
     [ObservableProperty] private string _statusText = string.Empty;
     public bool HasStatus => StatusText.Length > 0;
+    [ObservableProperty] private string _addFeedback = string.Empty;
 
     public void RefreshLocalization()
     {
@@ -23,41 +36,51 @@ public sealed partial class DockerImageMirrorsViewModel(IServerDockerImageMirror
         foreach (var item in Mirrors) item.RefreshLocalization();
     }
 
+    [RelayCommand]
     public async Task LoadAsync()
     {
         if (IsLoading) return;
         IsLoading = true;
-        StatusText = string.Empty;
+        StatusText = AddFeedback = string.Empty;
         try { await ReloadAsync(); }
-        catch (Exception exception) { StatusText = text.Format("docker.mirrors.load_failed", exception.Message); }
+        catch (Exception exception) { ListUnavailable = true; StatusText = text.Format("docker.mirrors.load_failed", exception.Message); }
         finally { IsLoading = false; }
     }
 
     [RelayCommand]
     private async Task AddAsync()
     {
-        if (IsLoading) return;
-        if (string.IsNullOrWhiteSpace(NewName) || string.IsNullOrWhiteSpace(NewEndpoint))
+        if (!CanAdd) return;
+        StatusText = AddFeedback = string.Empty;
+        var endpoint = NewEndpoint.Trim();
+        var address = endpoint.Contains("://", StringComparison.Ordinal) ? endpoint : $"https://{endpoint}";
+        if (address.Length > 255 || !Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps || uri.Host.Length == 0 || uri.UserInfo.Length != 0 ||
+            uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.AbsolutePath != "/")
         {
-            StatusText = text.Get("docker.mirrors.required");
+            AddFeedback = text.Get("docker.mirrors.invalid_host");
             return;
         }
+        var name = NewName;
+        var originalEndpoint = NewEndpoint;
         IsLoading = true;
         try
         {
-            await client.CreateAsync(new CreateImageMirrorRequest(NewName.Trim(), NewEndpoint.Trim()));
-            NewName = NewEndpoint = string.Empty;
-            await ReloadAsync();
-            StatusText = text.Get("docker.mirrors.added");
+            var saved = await client.CreateAsync(new CreateImageMirrorRequest(name.Trim(), endpoint));
+            Mirrors.Add(new DockerImageMirrorItemViewModel(saved, text));
+            if (saved.IsSelected) SetSelected(saved.Id);
+            if (NewName == name && NewEndpoint == originalEndpoint) NewName = NewEndpoint = string.Empty;
+            AddFeedback = text.Get("docker.mirrors.added");
         }
-        catch (Exception exception) { StatusText = text.Format("docker.mirrors.save_failed", exception.Message); }
+        catch (Exception exception) { AddFeedback = text.Format("docker.mirrors.save_failed", exception.Message); }
         finally { IsLoading = false; }
     }
 
     [RelayCommand]
     private async Task SelectAsync(DockerImageMirrorItemViewModel? mirror)
     {
-        if (mirror is null || mirror.IsSelected || IsLoading) return;
+        if (mirror is null || mirror.IsSelected || !CanEdit || !Mirrors.Contains(mirror)) return;
+        AddFeedback = string.Empty;
         IsLoading = true;
         try
         {
@@ -69,7 +92,7 @@ public sealed partial class DockerImageMirrorsViewModel(IServerDockerImageMirror
         catch (Exception exception)
         {
             try { await ReloadAsync(); }
-            catch (Exception) { /* Keep the previously observed list when the session or grant has changed. */ }
+            catch (Exception) { ListUnavailable = true; }
             StatusText = text.Format("docker.mirrors.select_failed", exception.Message);
         }
         finally { IsLoading = false; }
@@ -78,10 +101,14 @@ public sealed partial class DockerImageMirrorsViewModel(IServerDockerImageMirror
     [RelayCommand]
     private async Task RemoveAsync(DockerImageMirrorItemViewModel? mirror)
     {
-        if (mirror is null || mirror.IsDefault || IsLoading) return;
+        if (mirror is null || mirror.IsDefault || !CanEdit || !Mirrors.Contains(mirror) || ConfirmRemovalAsync is null) return;
+        AddFeedback = string.Empty;
         IsLoading = true;
         try
         {
+            var message = text.Format(mirror.IsSelected ? "docker.mirrors.remove_active" : "docker.mirrors.remove",
+                mirror.Name, mirror.Endpoint);
+            if (!await ConfirmRemovalAsync(message)) return;
             await client.DeleteAsync(mirror.Id);
             Mirrors.Remove(mirror);
             if (mirror.IsSelected) SetSelected(Guid.Empty);
@@ -96,6 +123,7 @@ public sealed partial class DockerImageMirrorsViewModel(IServerDockerImageMirror
     private async Task ReloadAsync()
     {
         var mirrors = await client.ListAsync();
+        ListUnavailable = false;
         Mirrors.Clear();
         foreach (var mirror in mirrors) Mirrors.Add(new DockerImageMirrorItemViewModel(mirror, text));
     }

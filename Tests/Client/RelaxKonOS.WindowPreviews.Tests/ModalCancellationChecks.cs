@@ -4,6 +4,8 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using RelaxKonOS.App.Docker;
 using RelaxKonOS.Protocol.Docker;
+using RelaxKonOS.Protocol.ImageMirrors;
+using Avalonia.VisualTree;
 using RelaxKonOS.Client.Apps.Docker;
 using RelaxKonOS.App.Docker.Views;
 using RelaxKonOS.AppSDK;
@@ -172,6 +174,7 @@ internal static class ModalCancellationChecks
             foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
             {
                 settings.Language = culture;
+                CheckDockerMirrors(canvas, model.Labels);
                 CheckDockerProxy(canvas, new DockerProxyStatusViewModel(client, model.Labels), stub);
                 CheckComposeEditor(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true });
                 CheckResourceTables(canvas, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
@@ -205,6 +208,82 @@ internal static class ModalCancellationChecks
             "Discarding closes both modals and clears the Compose draft.");
         manager.Close(owner.Window);
         Console.WriteLine("Docker Compose modal cancellation checks passed.");
+    }
+
+    private sealed class MirrorFixture : IServerDockerImageMirrors
+    {
+        public int Reads, Writes, Deletes;
+        public bool Offline;
+        public Guid? Selected;
+        public Task<IReadOnlyList<ImageMirrorDto>> ListAsync(CancellationToken cancellationToken = default)
+        {
+            Reads++;
+            if (Offline) throw new IOException("offline");
+            return Task.FromResult<IReadOnlyList<ImageMirrorDto>>([new(Guid.Empty, ImageMirrorTarget.Docker, "default", "", true)]);
+        }
+
+        public Task<ImageMirrorDto> CreateAsync(CreateImageMirrorRequest request, CancellationToken cancellationToken = default)
+        {
+            Writes++;
+            return Task.FromResult(new ImageMirrorDto(Guid.NewGuid(), ImageMirrorTarget.Docker, request.Name, "mirror.example.com", false));
+        }
+
+        public Task SelectAsync(Guid? mirrorId, CancellationToken cancellationToken = default)
+        {
+            Selected = mirrorId;
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            Deletes++;
+            return Task.CompletedTask;
+        }
+    }
+
+    private static void CheckDockerMirrors(Canvas canvas, DockerText labels)
+    {
+        var client = new MirrorFixture();
+        var vm = new DockerImageMirrorsViewModel(client, labels);
+        var view = new DockerImageMirrorsView(vm) { Width = 320 };
+        canvas.Children.Add(view);
+        vm.LoadAsync().GetAwaiter().GetResult();
+        Dispatcher.UIThread.RunJobs();
+        var add = view.FindControl<Button>("Add")!;
+        Check(!add.IsEnabled, "Mirror creation requires a name and host.");
+        vm.NewName = "test";
+        vm.NewEndpoint = "https://user@example.com/path";
+        vm.AddCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(client.Writes == 0 && vm.AddFeedback == labels.Get("docker.mirrors.invalid_host"), "Reject credentials and paths locally.");
+        vm.NewEndpoint = "https://mirror.example.com";
+        client.Offline = true;
+        vm.LoadAsync().GetAwaiter().GetResult();
+        Check(!vm.CanEdit && vm.NewName == "test" && vm.NewEndpoint.Contains("mirror.example.com"),
+            "Failed reload retains the draft and disables stale actions.");
+        client.Offline = false;
+        vm.LoadAsync().GetAwaiter().GetResult();
+        Dispatcher.UIThread.RunJobs();
+        Check(add.IsEnabled, "Refresh allows retry.");
+        add.Command!.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(client.Writes == 1 && client.Reads == 3 && vm.Mirrors.Count == 2 && vm.NewEndpoint == "" &&
+            vm.Mirrors[1].Endpoint == "mirror.example.com", "Creation uses the normalized receipt without a second read.");
+        var custom = vm.Mirrors[1];
+        var radio = view.GetVisualDescendants().OfType<RadioButton>().Single(b => b.DataContext == custom);
+        radio.Command!.Execute(radio.CommandParameter);
+        Dispatcher.UIThread.RunJobs();
+        Check(client.Selected == custom.Id && radio.IsChecked == true, "Selecting the row commits the correct mirror.");
+        var remove = view.GetVisualDescendants().OfType<Button>().Single(b => b.DataContext == custom && b.Command == vm.RemoveCommand);
+        Check(remove.TranslatePoint(default, view)!.Value.X + remove.Bounds.Width <= 320, "Mirror deletion fits the compact layout.");
+        string prompt = "";
+        vm.ConfirmRemovalAsync = value => { prompt = value; return Task.FromResult(false); };
+        remove.Command!.Execute(remove.CommandParameter);
+        Check(client.Deletes == 0 && custom.IsSelected && prompt.Contains(custom.Endpoint) && prompt.Contains("Docker Hub"),
+            "Cancelling deletion preserves the selection and the prompt identifies the fallback.");
+        vm.ConfirmRemovalAsync = _ => Task.FromResult(true);
+        remove.Command.Execute(remove.CommandParameter);
+        Check(client.Deletes == 1 && vm.Mirrors.Single().IsSelected, "Confirmed removal restores the default selection.");
+        canvas.Children.Remove(view);
     }
 
     private static void CheckDockerProxy(Canvas canvas, DockerProxyStatusViewModel vm, DockerSubmissionStub stub)
