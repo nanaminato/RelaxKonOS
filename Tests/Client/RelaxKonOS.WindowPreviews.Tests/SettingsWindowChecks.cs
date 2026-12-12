@@ -391,6 +391,20 @@ internal static class SettingsWindowChecks
             var layoutPicker = layoutPage.GetVisualDescendants().OfType<ComboBox>().Single();
             Check(Equals(layoutPicker.SelectedValue, settings.SelectedShellId),
                 "The layout page lost the selected shell ID.");
+            var resetLayout = layoutPage.GetVisualDescendants().OfType<Button>().Single(b => b.Command != null);
+            var originalShell = settings.SelectedShellId;
+            var originalStyle = settings.SystemStyleId;
+            var alternate = layoutPicker.Items.OfType<RelaxKonOS.Settings.Contracts.PersonalizationOption>()
+                .First(item => !item.HasUnavailableReason && item.Id != originalShell);
+            Check(!resetLayout.IsEffectivelyEnabled, "Default layout offered a redundant reset.");
+            layoutPicker.SelectedItem = alternate;
+            Pump();
+            Check(settings.SelectedShellId == alternate.Id && resetLayout.IsEffectivelyEnabled && settings.SystemStyleId == originalStyle,
+                "Layout switch failed or unexpectedly changed the style.");
+            resetLayout.Command!.Execute(null);
+            Pump();
+            Check(settings.SelectedShellId == originalShell && Equals(layoutPicker.SelectedValue, originalShell)
+                && !resetLayout.IsEffectivelyEnabled, "Layout reset did not restore the original selection.");
             model.OpenPageCommand.Execute("personalization/style"); Pump();
             var stylePage = view.GetVisualDescendants()
                 .OfType<RelaxKonOS.App.Settings.Views.PersonalizationStyleView>().Single();

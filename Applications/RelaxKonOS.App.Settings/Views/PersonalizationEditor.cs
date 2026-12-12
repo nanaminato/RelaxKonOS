@@ -92,6 +92,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
                 OnPropertyChanged(nameof(IsUsingRecommendedStyle));
                 break;
             case nameof(ISettingsPersonalizationSource.SelectedShellId):
+                ResetLayoutCommand.NotifyCanExecuteChanged();
                 OnPropertyChanged(nameof(IsUsingRecommendedStyle));
                 break;
             case nameof(ISettingsPersonalizationSource.Shells):
@@ -420,7 +421,9 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
             // transition, not a request to select the default shell.
             if (string.IsNullOrWhiteSpace(value)) return;
 
+            if (value == SelectedShellId) return;
             if (_source.SelectShell(value)) Save();
+            else OnPropertyChanged(nameof(SelectedShellId));
         }
     }
 
@@ -437,6 +440,8 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
 
         _shellChoices = next;
         OnPropertyChanged(nameof(ShellChoices));
+        OnPropertyChanged(nameof(SelectedShellId));
+        ResetLayoutCommand.NotifyCanExecuteChanged();
     }
 
     private string LocalizeShellName(string id, string fallback) => id switch
@@ -466,7 +471,10 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     [RelayCommand]
     private void CancelAccentEdit() => AccentInput = _source.Appearance.AccentOverride ?? "";
     [RelayCommand] private void ResetStyle() => SelectedSystemStyleId = SystemStyleIds.WindowsLike;
-    [RelayCommand] private void ResetLayout() => SelectedShellId = _source.DefaultShellId;
+    private bool CanResetLayout => SelectedShellId != _source.DefaultShellId
+        && ShellChoices.Any(choice => choice.Id == _source.DefaultShellId && !choice.HasUnavailableReason);
+    [RelayCommand(CanExecute = nameof(CanResetLayout))]
+    private void ResetLayout() => SelectedShellId = _source.DefaultShellId;
     private bool CanResetBackground => !ChoosingImage && WallpaperIndex != 0;
     [RelayCommand(CanExecute = nameof(CanResetBackground))]
     private void ResetBackground() => WallpaperIndex = 0;
