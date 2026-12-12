@@ -57,15 +57,15 @@ public static class LauncherInteraction
         }, RoutingStrategies.Tunnel);
     }
 
-    /// <summary>Scroll a horizontal taskbar with an ordinary mouse wheel while preserving trackpad gestures.</summary>
-    public static void EnableHorizontalWheel(ScrollViewer strip)
+    /// <summary>Map wheel motion to horizontal DIP steps. Negative steps follow right-to-left columns.</summary>
+    public static void EnableHorizontalWheel(ScrollViewer strip, double step)
     {
         strip.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None || e.Delta.X != 0 || e.Delta.Y == 0) return;
             var limit = strip.Extent.Width - strip.Viewport.Width;
             if (limit <= 0) return;
-            var x = Math.Clamp(strip.Offset.X - e.Delta.Y * 48, 0, limit);
+            var x = Math.Clamp(strip.Offset.X - e.Delta.Y * step, 0, limit);
             if (x == strip.Offset.X) return;
             strip.Offset = new Vector(x, strip.Offset.Y);
             e.Handled = true;

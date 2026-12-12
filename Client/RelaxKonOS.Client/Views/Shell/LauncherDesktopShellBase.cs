@@ -386,15 +386,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 viewport.Offset = new Vector(Math.Max(0, limit - distance), 0);
             };
         }
-        viewport.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
-        {
-            if (e.KeyModifiers != KeyModifiers.None || e.Delta.X != 0 || e.Delta.Y == 0) return;
-            var limit = viewport.Extent.Width - viewport.Viewport.Width;
-            if (limit <= 0) return;
-            var step = mirrored ? -DesktopIconPanel.CellWidth : DesktopIconPanel.CellWidth;
-            viewport.Offset = new Vector(Math.Clamp(viewport.Offset.X - e.Delta.Y * step, 0, limit), 0);
-            e.Handled = true;
-        }, RoutingStrategies.Tunnel);
+        LauncherInteraction.EnableHorizontalWheel(viewport, mirrored ? -DesktopIconPanel.CellWidth : DesktopIconPanel.CellWidth);
         workspace.Children.Add(viewport);
         if (this is MacosLikeDesktopShell) _windowHost.Margin = new Thickness(0, 0, 0, 88);
         InstallDesktopSelection(workspace, icons, vm);

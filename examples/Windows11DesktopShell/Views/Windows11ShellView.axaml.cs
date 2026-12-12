@@ -47,7 +47,8 @@ public partial class Windows11ShellView : UserControl
             vm.OpenApplicationCommand.Execute(entry);
             e.Handled = true;
         };
-        LauncherInteraction.EnableHorizontalWheel(TaskbarApplicationScroller);
+        LauncherInteraction.EnableHorizontalWheel(TaskbarApplicationScroller, 48);
+        LauncherInteraction.EnableHorizontalWheel(DesktopScroller, 102);
         LauncherInteraction.AttachTaskbarNavigation(TaskbarApplications);
         void AlignTaskbar()
         {
@@ -89,6 +90,8 @@ public partial class Windows11ShellView : UserControl
         {
             if (!e.GetCurrentPoint(DesktopArea).Properties.IsLeftButtonPressed) return;
             if (IsWindowInput(e.Source)) return;
+            if (e.Source is Visual source && source.GetVisualAncestors().Prepend(source)
+                .Any(visual => visual is Avalonia.Controls.Primitives.ScrollBar)) return;
             for (var control = e.Source as Control; control is not null && control != DesktopArea; control = control.Parent as Control)
                 if (control is Button || control == WindowHost) return;
             if (DataContext is not Windows11ShellViewModel vm) return;

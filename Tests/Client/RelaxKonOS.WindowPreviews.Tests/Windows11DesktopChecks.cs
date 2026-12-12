@@ -264,12 +264,48 @@ internal static class Windows11DesktopChecks
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(buttons[0].IsFocused && vm.DesktopEntries[0].IsSelected, "Up returns to the shortcut.");
         var iconSurface = view.GetVisualDescendants().OfType<DesktopShortcutsView>().Single();
+        var desktopScroll = view.FindControl<ScrollViewer>("DesktopScroller")!;
+        desktopScroll.Width = 164;
         iconSurface.Height = 110;
         host.UpdateLayout();
+        bool InDesktop(int index) => buttons[index].TranslatePoint(default, desktopScroll) is { } p &&
+            p.X >= 0 && p.X + buttons[index].Bounds.Width <= desktopScroll.Viewport.Width + 1;
+        Check(InDesktop(0) && !InDesktop(1), "Desktop initially shows the first column.");
+        var desktopPoint = buttons[0].TranslatePoint(new Point(45, 45), host)!.Value;
+        void WheelDesktop(int direction)
+        {
+            host.MouseWheel(desktopPoint, new Vector(0, direction), RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        }
+        WheelDesktop(-1);
+        Check(InDesktop(1), "Wheel exposes the last desktop column.");
+        var edge = buttons[1].TranslatePoint(new Point(-5, -5), host)!.Value;
+        host.MouseDown(edge, MouseButton.Left); host.MouseMove(desktopPoint); host.MouseUp(desktopPoint, MouseButton.Left);
+        Check(vm.DesktopEntries[1].IsSelected && !vm.DesktopEntries[0].IsSelected, "Marquee targets the visible file after scrolling.");
+        WheelDesktop(1);
+        Check(InDesktop(0), "Wheel returns to the first desktop column.");
+        buttons[0].Focus(NavigationMethod.Tab);
         Move(Key.Right, PhysicalKey.ArrowRight);
-        Check(buttons[1].IsFocused && vm.DesktopEntries[1].IsSelected, "Right follows the new column after reflow.");
+        Check(InDesktop(1) && buttons[1].IsFocused && vm.DesktopEntries[1].IsSelected, "Right follows the new column after reflow.");
         Move(Key.Left, PhysicalKey.ArrowLeft);
         Check(buttons[0].IsFocused && vm.DesktopEntries[0].IsSelected, "Left returns across desktop columns.");
+        Check(InDesktop(0), "Keyboard navigation scrolls back to the first icon.");
+        var originalDesktop = state.Desktop!;
+        state.PublishDesktop(originalDesktop with
+        {
+            DesktopEntries = Enumerable.Range(0, 8).Select(i => entries[1] with { Id = $"file-{i}" }).ToArray()
+        });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        buttons = Icons();
+        for (var i = 1; i < buttons.Length; i++) WheelDesktop(-1);
+        Check(buttons.Length == 8 && InDesktop(7), "Repeated wheel input reaches the eighth desktop column.");
+        for (var i = 1; i < buttons.Length; i++) WheelDesktop(1);
+        Check(InDesktop(0), "Repeated wheel input returns to the first desktop column.");
+        state.PublishDesktop(originalDesktop);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        buttons = Icons();
+        buttons[0].Focus(NavigationMethod.Tab);
+        desktopScroll.ClearValue(Control.WidthProperty);
         iconSurface.ClearValue(Control.HeightProperty);
         host.UpdateLayout();
         actions.ClearDesktopSelection();

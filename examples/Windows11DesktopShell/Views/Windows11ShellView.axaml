@@ -42,58 +42,63 @@
 
     <Grid RowDefinitions="*,Auto" PointerPressed="Desktop_OnPointerPressed">
         <Grid x:Name="DesktopArea" Focusable="True" Grid.Row="0" ClipToBounds="True" Background="{Binding Wallpaper}">
-            <!-- The desktop menu belongs to the wallpaper surface, not to DesktopArea: DesktopArea is
-                 an ancestor of WindowHost, so a menu hung on it would also answer a right click that
-                 happens inside an application window. This border sits below the icons and windows,
-                 exactly where the empty desktop is. -->
-            <Border x:Name="DesktopBackdrop" Background="Transparent">
-                <Border.ContextMenu>
-                    <ContextMenu>
-                        <MenuItem Header="{Binding View}">
-                            <MenuItem Header="{Binding ShowDesktopIcons}" ToggleType="CheckBox"
-                                      IsChecked="{Binding AreDesktopIconsVisible}"
-                                      Command="{Binding ToggleDesktopIconsCommand}" />
-                        </MenuItem>
-                        <MenuItem Header="{Binding RefreshDesktop}" Command="{Binding RefreshDesktopCommand}" />
-                        <MenuItem Header="{Binding Paste}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding PasteDesktopCommand}" />
-                        <Separator />
-                        <MenuItem Header="{Binding ConfigureDesktopDisplay}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDisplaySettingsCommand}" />
-                        <Separator IsVisible="{Binding IsWorkspaceDesktop}" />
-                        <MenuItem Header="{Binding OpenDesktopFolder}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDesktopFolderCommand}" />
-                        <MenuItem Header="{Binding OpenFileExplorer}" Command="{Binding OpenFileExplorerCommand}" />
-                        <MenuItem Header="{Binding OpenTerminal}" Command="{Binding OpenTerminalCommand}" />
-                        <Separator />
-                        <MenuItem Header="{Binding Personalization}" Command="{Binding OpenPersonalizationCommand}" />
-                    </ContextMenu>
-                </Border.ContextMenu>
-            </Border>
+            <Grid ColumnDefinitions="*,Auto">
+                <ScrollViewer x:Name="DesktopScroller" HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled" Focusable="False">
+                    <Grid>
+                        <!-- The desktop menu belongs to the wallpaper surface, not to DesktopArea: DesktopArea is
+                             an ancestor of WindowHost, so a menu hung on it would also answer a right click that
+                             happens inside an application window. This border sits below the icons and windows,
+                             exactly where the empty desktop is. -->
+                        <Border x:Name="DesktopBackdrop" Background="Transparent">
+                            <Border.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="{Binding View}">
+                                        <MenuItem Header="{Binding ShowDesktopIcons}" ToggleType="CheckBox"
+                                                  IsChecked="{Binding AreDesktopIconsVisible}"
+                                                  Command="{Binding ToggleDesktopIconsCommand}" />
+                                    </MenuItem>
+                                    <MenuItem Header="{Binding RefreshDesktop}" Command="{Binding RefreshDesktopCommand}" />
+                                    <MenuItem Header="{Binding Paste}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding PasteDesktopCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="{Binding ConfigureDesktopDisplay}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDisplaySettingsCommand}" />
+                                    <Separator IsVisible="{Binding IsWorkspaceDesktop}" />
+                                    <MenuItem Header="{Binding OpenDesktopFolder}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDesktopFolderCommand}" />
+                                    <MenuItem Header="{Binding OpenFileExplorer}" Command="{Binding OpenFileExplorerCommand}" />
+                                    <MenuItem Header="{Binding OpenTerminal}" Command="{Binding OpenTerminalCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="{Binding Personalization}" Command="{Binding OpenPersonalizationCommand}" />
+                                </ContextMenu>
+                            </Border.ContextMenu>
+                        </Border>
+                        <views:DesktopShortcutsView Margin="14" />
+                    </Grid>
+                </ScrollViewer>
+                <Border Grid.Column="1" Margin="0,16,20,0" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding HasDesktopStyles}"
+                        Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                        BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" Padding="8">
+                    <StackPanel Width="96" Spacing="4">
+                        <TextBlock Text="{Binding DesktopStylesTitle}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" TextAlignment="Center" />
+                        <ItemsControl ItemsSource="{Binding DesktopStyleEntries}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Classes="desktop-shortcut" Height="86"
+                                            Command="{Binding $parent[UserControl].DataContext.OpenDesktopStyleCommand}"
+                                            CommandParameter="{Binding}" ToolTip.Tip="{Binding DisplayName}">
+                                        <StackPanel Spacing="3">
+                                            <TextBlock Text="▣" FontSize="32" Height="40" Foreground="{DynamicResource TextPrimaryBrush}" TextAlignment="Center" />
+                                            <TextBlock Classes="desktop-label" Text="{Binding DisplayName}" />
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </Grid>
             <!-- This is a required surface for shell-hosted modal input. It must not consume
                  ordinary desktop clicks while no modal dialog is active. -->
             <Border x:Name="InputBackdrop" IsHitTestVisible="False" />
-
-            <views:DesktopShortcutsView Margin="14" />
-
-            <Border Margin="0,16,20,0" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding HasDesktopStyles}"
-                    Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
-                    BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" Padding="8">
-                <StackPanel Width="96" Spacing="4">
-                    <TextBlock Text="{Binding DesktopStylesTitle}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" TextAlignment="Center" />
-                    <ItemsControl ItemsSource="{Binding DesktopStyleEntries}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Button Classes="desktop-shortcut" Height="86"
-                                        Command="{Binding $parent[UserControl].DataContext.OpenDesktopStyleCommand}"
-                                        CommandParameter="{Binding}" ToolTip.Tip="{Binding DisplayName}">
-                                    <StackPanel Spacing="3">
-                                        <TextBlock Text="▣" FontSize="32" Height="40" Foreground="{DynamicResource TextPrimaryBrush}" TextAlignment="Center" />
-                                        <TextBlock Classes="desktop-label" Text="{Binding DisplayName}" />
-                                    </StackPanel>
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </Border>
 
             <Canvas IsHitTestVisible="False">
                 <Border x:Name="SelectionRectangle" IsVisible="False" BorderThickness="1"
