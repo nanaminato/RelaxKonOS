@@ -69,6 +69,9 @@ public partial class DesktopShortcutsView : UserControl
     {
         if (e.Source is not Button { DataContext: ShellDesktopEntry entry } source ||
             DataContext is not Windows11ShellViewModel vm) return;
+        if (DesktopIconMenu.TryOpen(e, this, source,
+                candidate => candidate.DataContext is ShellDesktopEntry { IsSelected: true },
+                () => vm.SelectDesktopEntry(entry))) return;
         var extend = e.KeyModifiers == KeyModifiers.Shift;
         if (!extend) _selectionRange.Reset();
         var focusOnly = e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta;

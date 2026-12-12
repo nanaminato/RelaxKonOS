@@ -560,6 +560,19 @@ internal static class Windows11DesktopChecks
         Move(Key.Space, PhysicalKey.Space, RawInputModifiers.Control);
         Check(!vm.DesktopEntries[7].IsSelected && vm.DesktopEntries.Count(x => x.IsSelected) == 2,
             "Ctrl+Space removes the focused icon without launching it.");
+        Move(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
+        var selectedMenu = buttons.First(b => b.DataContext is ShellDesktopEntry { IsSelected: true }).ContextMenu!;
+        Check(selectedMenu.IsOpen && !buttons[7].ContextMenu!.IsOpen && vm.DesktopEntries.Count(x => x.IsSelected) == 2,
+            "Shift+F10 opens the multiple selection menu without adding the focused icon.");
+        selectedMenu.Close();
+        Dispatcher.UIThread.RunJobs();
+        actions.ClearDesktopSelection();
+        buttons[7].Focus();
+        Move(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
+        Check(buttons[7].ContextMenu!.IsOpen && vm.DesktopEntries.Single(x => x.IsSelected) == vm.DesktopEntries[7],
+            "Without a selection Shift+F10 selects the focused icon.");
+        buttons[7].ContextMenu!.Close();
+        Dispatcher.UIThread.RunJobs();
         state.PublishDesktop(originalDesktop);
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         buttons = Icons();

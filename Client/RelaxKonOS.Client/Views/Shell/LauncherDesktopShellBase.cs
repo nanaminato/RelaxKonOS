@@ -782,6 +782,9 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         button.AddHandler(InputElement.KeyDownEvent, (_, args) =>
         {
             if (button.FindAncestorOfType<DesktopIconPanel>() is not { } panel) return;
+            if (DesktopIconMenu.TryOpen(args, panel, button,
+                    candidate => candidate.DataContext is { } data && DesktopShellViewModel.IsDesktopItemSelected(data),
+                    () => vm.SelectDesktopItemCommand.Execute(item))) return;
             var extend = args.KeyModifiers == KeyModifiers.Shift;
             var focusOnly = args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta;
             if (!extend) panel.SelectionRange.Reset();

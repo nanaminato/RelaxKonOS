@@ -134,6 +134,14 @@ internal static class DesktopClipboardChecks
                 Dispatcher.UIThread.RunJobs();
             }
             buttons[0].Focus();
+            host.KeyPress(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
+            host.KeyRelease(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(buttons[1].ContextMenu!.IsOpen && !buttons[0].ContextMenu!.IsOpen &&
+                !icon.IsDesktopSelected && second.IsDesktopSelected, "Shift+F10 targets the selection, not Ctrl focus.");
+            buttons[1].ContextMenu!.Close();
+            Dispatcher.UIThread.RunJobs();
+            buttons[0].Focus();
             published = null;
             Shortcut(Key.C, PhysicalKey.C);
             Check(published?.Single() == second.Entry && clipboard.Operation == RemoteFileClipboardOperation.Copy,
