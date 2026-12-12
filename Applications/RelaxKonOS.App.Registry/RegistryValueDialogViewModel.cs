@@ -9,7 +9,7 @@ using RelaxKonOS.Protocol.Registry;
 namespace RelaxKonOS.App.Registry;
 
 /// <summary>Schema-driven value editor. The target address is fixed at construction and never follows a background selection.</summary>
-public sealed partial class RegistryValueDialogViewModel : RegistryLocalizedObject
+public sealed partial class RegistryValueDialogViewModel : RegistryDialogModel
 {
     private readonly IServerRegistry _client;
     private readonly Action<bool> _close;
@@ -122,55 +122,108 @@ public sealed partial class RegistryValueDialogViewModel : RegistryLocalizedObje
     public string JsonTargetLabel => _row?.Document is { } document ? TargetLabel + " → " + document.Name + " → " + string.Join(" → ", _row.JsonPath) : TargetLabel;
     [ObservableProperty] private bool _booleanValue;
 
+    private string _stringDraft = "";
+    private bool _hasJsonDraft;
+    private string _jsonDraft = "{}";
+
+    partial void OnValueTypeChanging(RegistryValueType oldValue, RegistryValueType newValue)
+    {
+        if (Entry is not null) return;
+        if (oldValue == RegistryValueType.String) _stringDraft = ValueText;
+        if (oldValue == RegistryValueType.Json) _jsonDraft = ValueText;
+    }
+
     partial void OnValueTypeChanged(RegistryValueType value)
     {
-        JsonRoots.Clear();
-        SelectedJsonNode = null;
-        if (IsJson)
+        if (Entry is null)
         {
-            ValueText = "{}";
-            var root = new RegistryJsonNode(Name, new System.Text.Json.Nodes.JsonObject()) { IsExpanded = true };
-            JsonRoots.Add(root);
-            SelectedJsonNode = root;
+            Error = null;
+            if (value == RegistryValueType.String) ValueText = _stringDraft;
+            if (IsJson) ValueText = _jsonDraft;
+            if (IsJson && !_hasJsonDraft)
+            {
+                // A new document has no leaves to edit yet. Start in the text editor.
+                _hasJsonDraft = true;
+                IsRawJson = true;
+            }
         }
         OnPropertyChanged(nameof(IsStructuredJson));
         OnPropertyChanged(nameof(IsJson)); OnPropertyChanged(nameof(IsBoolean)); OnPropertyChanged(nameof(IsText));
         OnPropertyChanged(nameof(IsNumber)); OnPropertyChanged(nameof(IsInteger));
     }
 
-    public RegistryValueDialogViewModel(RegistryEntryRow row, IServerRegistry client, Action<bool> close, Action<RegistryEntryDto> saved) : base(row.Language)
+    public RegistryValueDialogViewModel(RegistryEntryRow row, IServerRegistry client, Action<bool> close, Action<RegistryEntryDto> saved) : base(row.Language, close)
     {
         _row = row;
         Entry = row.Source; _client = client; _close = close; _saved = saved; Scope = Entry.Scope; Path = Entry.Path; Name = Entry.Name; ValueType = Entry.ValueType;
         SetValue(Entry.DesiredValue);
     }
-    public RegistryValueDialogViewModel(RegistryScope scope, string path, IServerRegistry client, Action<bool> close, Action<RegistryEntryDto> saved, ISystemLanguage? language = null) : base(language)
-    { Scope = scope; Path = path; _client = client; _close = close; _saved = saved; Name = "NewValue"; ValueType = RegistryValueType.String; ValueText = ""; }
+    public RegistryValueDialogViewModel(RegistryScope scope, string path, IServerRegistry client, Action<bool> close, Action<RegistryEntryDto> saved, ISystemLanguage? language = null) : base(language, close)
+    { Scope = scope; Path = path; _client = client; _close = close; _saved = saved; Name = ""; ValueType = RegistryValueType.String; ValueText = ""; }
 
-    [RelayCommand]
+    public override bool HasChanges
+    {
+        get
+        {
+            if (Entry is null)
+                return !string.IsNullOrWhiteSpace(Name) || ValueType != RegistryValueType.String || ValueText.Length != 0
+                    || _jsonDraft != "{}" || BooleanValue || NumberValue is not null;
+            if (IsStringList && !string.IsNullOrWhiteSpace(NewListItem)) return true;
+            try { return !JsonElement.DeepEquals(Entry.DesiredValue, ReadDraft()); }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or OverflowException or FormatException)
+            {
+                // Invalid input is still a draft, including malformed raw JSON and incomplete numbers.
+                return true;
+            }
+        }
+    }
+
+    private JsonElement ReadDraft()
+    {
+        if (Entry is { } baseline && (Name != baseline.Name || ValueType != baseline.ValueType))
+            throw new InvalidOperationException(Text.Get("registry.error.fixed_identity", "The field name and type are fixed."));
+        if (IsColor && !Avalonia.Media.Color.TryParse(ValueText, out _))
+            throw new InvalidOperationException(Text.Get("registry.error.invalid_color", "Enter a valid colour value."));
+        if (IsHex && !TryParseHex(HexText, out _))
+            throw new InvalidOperationException(Text.Get("registry.error.invalid_number", "Enter a valid number."));
+        return IsEnum ? SelectedChoice?.Value ?? throw new InvalidOperationException(Text.Get("registry.error.choose_value", "Choose a value."))
+            : IsStringList ? JsonSerializer.SerializeToElement(ListItems.Select(item => item.Value).ToArray())
+            : IsInteger ? JsonSerializer.SerializeToElement(ParseInteger())
+            : ValueType switch
+            {
+                RegistryValueType.String => JsonSerializer.SerializeToElement(ValueText),
+                RegistryValueType.Boolean => JsonSerializer.SerializeToElement(BooleanValue),
+                RegistryValueType.Number => JsonSerializer.SerializeToElement(NumberValue ?? throw new InvalidOperationException(Text.Get("registry.error.invalid_number", "Enter a valid number."))),
+                _ => !IsRawJson && JsonRoots.Count > 0 ? JsonSerializer.SerializeToElement(JsonRoots[0].BuildValue()) : JsonSerializer.Deserialize<JsonElement>(ValueText),
+            };
+    }
+
+    [RelayCommand(CanExecute = nameof(CanEdit))]
     private async Task SaveAsync()
     {
+        if (IsSaving) return;
         Error = null;
         try
         {
-            if (Entry is { } baseline && (Name != baseline.Name || ValueType != baseline.ValueType))
-                throw new InvalidOperationException(Text.Get("registry.error.fixed_identity", "The field name and type are fixed."));
-            if (IsColor && !Avalonia.Media.Color.TryParse(ValueText, out _))
-                throw new InvalidOperationException(Text.Get("registry.error.invalid_color", "Enter a valid colour value."));
-            if (IsHex && !TryParseHex(HexText, out _))
-                throw new InvalidOperationException(Text.Get("registry.error.invalid_number", "Enter a valid number."));
-            var value = IsEnum ? SelectedChoice?.Value ?? throw new InvalidOperationException(Text.Get("registry.error.choose_value", "Choose a value."))
-                : IsStringList ? JsonSerializer.SerializeToElement(ListItems.Select(item => item.Value).ToArray())
-                : IsInteger ? JsonSerializer.SerializeToElement(ParseInteger())
-                : ValueType switch
+            if (Entry is null)
+            {
+                Name = Name.Trim();
+                if (Name.Length == 0 || Name.IndexOfAny(['\\', '/', ':']) >= 0 || Name.Any(char.IsControl))
                 {
-                    RegistryValueType.String => JsonSerializer.SerializeToElement(ValueText),
-                    RegistryValueType.Boolean => JsonSerializer.SerializeToElement(BooleanValue),
-                    RegistryValueType.Number => JsonSerializer.SerializeToElement(NumberValue ?? throw new InvalidOperationException(Text.Get("registry.error.invalid_number", "Enter a valid number."))),
-                    _ => !IsRawJson && JsonRoots.Count > 0 ? JsonSerializer.SerializeToElement(JsonRoots[0].BuildValue()) : JsonSerializer.Deserialize<JsonElement>(ValueText),
-                };
+                    Error = Text.Get("registry.value.invalid_name", "Enter a valid value name.");
+                    return;
+                }
+            }
+            if (IsStringList && !string.IsNullOrWhiteSpace(NewListItem)) AddListItem();
+            var value = ReadDraft();
+            if (Entry is not null && JsonElement.DeepEquals(Entry.DesiredValue, value))
+            {
+                _close(true);
+                return;
+            }
             var request = _row is { Document: not null } projected ? RegistryJsonProjection.Write(projected.Document!, projected.JsonPath, value)
                 : new PutRegistryEntryRequest(Scope, Path, Name, ValueType, value, Entry is { } entry && entry.Name == Name ? entry.Revision : 0);
+            IsSaving = true;
             var result = await _client.SaveAsync(request);
             if (Entry is { } expected && result.Address != expected.Address) throw new InvalidOperationException("Registry response target mismatch.");
             _saved(result);
@@ -187,7 +240,11 @@ public sealed partial class RegistryValueDialogViewModel : RegistryLocalizedObje
             }
             catch { Error = Text.Get("registry.error.conflict_unknown"); }
         }
-        catch (Exception ex) { Error = string.Format(Text.Get("registry.error.invalid_value", "Invalid registry value: {0}"), ex.Message); }
+        catch (Exception ex)
+        {
+            Error = IsSaving ? ex.Message : string.Format(Text.Get("registry.error.invalid_value", "Invalid registry value: {0}"), ex.Message);
+        }
+        finally { IsSaving = false; }
     }
 
     [RelayCommand]
@@ -252,9 +309,12 @@ public sealed partial class RegistryValueDialogViewModel : RegistryLocalizedObje
     }
     [RelayCommand] private void Reset()
     {
-        if (Entry?.Schema.DefaultValue is { } value) SetValue(value);
+        if (IsSaving || Entry?.Schema.DefaultValue is not { } value) return;
+        Error = null;
+        NewListItem = "";
+        SetValue(value);
+        if (IsHex && NumberValue is { } number) HexText = FormatHex((long)number);
     }
-    [RelayCommand] private void Cancel() => _close(false);
 }
 
 /// <summary>One editable row of a structured string list.</summary>

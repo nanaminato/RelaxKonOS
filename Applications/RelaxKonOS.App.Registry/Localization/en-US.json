@@ -1,6 +1,7 @@
 {
     "Culture": "en-US",
     "Strings": {
+        "registry.value.invalid_name": "Enter a valid value name.",
         "registry.discard": "Discard",
         "registry.discard.message": "Closing will discard your unsaved changes.",
         "registry.discard.title": "Discard changes?",

@@ -1,6 +1,7 @@
 {
     "Culture": "zh-CN",
     "Strings": {
+        "registry.value.invalid_name": "请输入有效的值名称。",
         "registry.discard": "放弃",
         "registry.discard.message": "关闭后，未保存的更改将丢失。",
         "registry.discard.title": "放弃更改？",

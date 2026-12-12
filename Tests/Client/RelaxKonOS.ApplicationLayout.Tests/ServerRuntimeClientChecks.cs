@@ -42,9 +42,13 @@ internal static class ServerRuntimeClientChecks
             "Session valid toggle saves a boolean through the authorized server route.");
         var row = RegistryEntryRow.From(fields.Single(field => field.Name == "registryFlushDelayMilliseconds"));
         var model = new RegistryValueDialogViewModel(row, client, _ => { }, _ => { });
-        model.NumberValue = 1000;
+        Check(!model.HasChanges, "The loaded value must be clean.");
+        var before = handler.Last;
         await model.SaveCommand.ExecuteAsync(null);
-        Check(model.Error is null && handler.Last is { InstanceId: var expected, Name: "registryFlushDelayMilliseconds", ExpectedRevision: 1 } && expected == instance,
+        Check(ReferenceEquals(handler.Last, before), "Saving an unchanged value must not write a new revision.");
+        model.NumberValue = 1200;
+        await model.SaveCommand.ExecuteAsync(null);
+        Check(model.Error is null && handler.Last is { InstanceId: var expected, Name: "registryFlushDelayMilliseconds", ExpectedRevision: 1 } && expected == instance && handler.Last.Value.GetInt32() == 1200,
             "The server editor must preserve instance identity and revision.");
         var window = new Window { Width = 600, Height = 320, Content = new RegistryValueDialogView { DataContext = model } };
         window.Show(); Dispatcher.UIThread.RunJobs();

@@ -7,7 +7,15 @@ namespace RelaxKonOS.App.Registry;
 public partial class RegistryValueDialogView : UserControl
 {
     public IRegistryAppearancePreferences? AppearancePreferences { get; init; }
-    public RegistryValueDialogView() => InitializeComponent();
+    public RegistryValueDialogView()
+    {
+        InitializeComponent();
+        ValidationError.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.TextProperty && !string.IsNullOrEmpty(ValidationError.Text))
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => ValidationError.BringIntoView(), Avalonia.Threading.DispatcherPriority.Loaded);
+        };
+    }
     protected override void OnLoaded(RoutedEventArgs e)
     {
         base.OnLoaded(e);

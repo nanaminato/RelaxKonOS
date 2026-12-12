@@ -52,10 +52,30 @@ internal static class RegistryChecks
         vm.MoveHistory(-1);
         Check(vm.SelectedKey?.Address == own.Address, "Navigation history changed the owner.");
 
+        var create = new RegistryValueDialogViewModel(RegistryScope.Workspace, "Workspace", client.ForUser(client.Other), _ => { }, _ => { });
+        create.ValueText = "typed";
+        create.ValueType = RegistryValueType.Json;
+        Check(create.IsRawJson, "A new JSON value starts in an editable text view.");
+        create.ValueText = "{";
+        create.ValueType = RegistryValueType.String;
+        Check(create.ValueText == "typed", "Switching types restores a string draft.");
+        create.ValueType = RegistryValueType.Json;
+        Check(create.ValueText == "{", "Switching types preserves even incomplete JSON.");
         var entry = client.Value(client.Other, "alice");
         var dialog = new RegistryValueDialogViewModel(RegistryEntryRow.From(entry), client.ForUser(client.Other), _ => { }, _ => { });
         Check(dialog.ValueText == "alice" && !dialog.CanChangeIdentity, "Managed strings should not require JSON quoting.");
+        Check(!dialog.HasChanges, "An untouched string has no pending changes.");
         dialog.ValueText = "edited";
+        var write = new TaskCompletionSource<RegistryEntryDto>();
+        client.PendingWrite = write.Task;
+        var saving = dialog.SaveCommand.ExecuteAsync(null);
+        Check(dialog.IsSaving && !dialog.CancelCommand.CanExecute(null) && !await dialog.CanCancelAsync(() => Task.FromResult(true)),
+            "Writing a registry value locks the editor and window cancellation.");
+        write.SetException(new InvalidOperationException("offline"));
+        await saving;
+        Check(dialog.Error == "offline" && dialog.CanEdit && dialog.ValueText == "edited" && dialog.HasChanges,
+            "An unavailable server retains edited text without reporting an invalid value.");
+        client.PendingWrite = null;
         await dialog.SaveCommand.ExecuteAsync(null);
         Check(client.SavedOwner == client.Other && client.SavedRequest?.Value.GetString() == "edited", "Dialog lost its fixed owner or string type.");
         dialog.ResetCommand.Execute(null);
@@ -177,7 +197,7 @@ internal static class RegistryChecks
         }
         listDialog.RemoveListItemCommand.Execute(listDialog.ListItems[1]);
         listDialog.NewListItem = "relaxkonos.registry";
-        listDialog.AddListItemCommand.Execute(null);
+        Check(listDialog.HasChanges, "The uncommitted final list row is a pending edit.");
         await listDialog.SaveCommand.ExecuteAsync(null);
         Check(client.SavedRequest?.Value.GetArrayLength() == 2 && client.SavedRequest.Value[1].GetString() == "relaxkonos.registry",
             "The list editor must save a real array with the edited rows.");
@@ -217,6 +237,12 @@ internal static class RegistryChecks
         var value = JsonSerializer.Deserialize<JsonElement>("""{"nested":{"items":[{"text":"hello","enabled":true},null,1.25]},"untouched":{"large":9007199254740993}}""");
         var entry = CustomEntry(client, "document", RegistryValueType.Json, value, RegistryEditorKind.Json, value);
         var dialog = new RegistryValueDialogViewModel(RegistryEntryRow.From(entry), client.ForUser(client.Other), _ => { }, _ => { });
+        dialog.IsRawJson = true;
+        Check(!dialog.HasChanges, "Formatting JSON alone must not dirty the document.");
+        dialog.ValueText = "{";
+        Check(dialog.HasChanges && !await dialog.CanCancelAsync(() => Task.FromResult(false)), "Malformed JSON remains a protected draft.");
+        dialog.ResetCommand.Execute(null);
+        dialog.IsRawJson = false;
         var root = dialog.JsonRoots.Single();
         var nested = root.Children.Single(node => node.Name == "nested");
         Check(nested.Children.Single().Name == "…", "Nested JSON was eagerly materialized.");
@@ -464,6 +490,7 @@ internal static class RegistryChecks
         public Task<IReadOnlyList<RegistryEntryDto>>? Pending { get; set; }
         public Exception? Failure { get; set; }
         public IReadOnlyList<RegistryEntryDto>? Values { get; set; }
+        public Task<RegistryEntryDto>? PendingWrite { get; set; }
         public Guid? SavedOwner { get; private set; }
         public PutRegistryEntryRequest? SavedRequest { get; private set; }
         public Guid? RenameOwner { get; private set; }
@@ -488,6 +515,7 @@ internal static class RegistryChecks
         public Task<RegistryEntryDto> SaveAsync(PutRegistryEntryRequest request, CancellationToken cancellationToken = default)
         {
             Root.SavedOwner = _target; Root.SavedRequest = request;
+            if (Root.PendingWrite is not null) return Root.PendingWrite;
             return Task.FromResult(Root.Value(_target, "saved") with
             {
                 DesiredValue = request.Value, ValueType = request.ValueType, Path = request.Path, Name = request.Name,

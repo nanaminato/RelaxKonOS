@@ -17,14 +17,16 @@
     <Style Selector="ScrollViewer"><Setter Property="AllowAutoHide" Value="False"/></Style>
     <Style Selector="TreeViewItem"><Setter Property="MinHeight" Value="{DynamicResource RegistryTreeRowHeight}"/><Setter Property="Padding" Value="2,1"/></Style>
   </UserControl.Styles>
-  <Grid Margin="20" RowDefinitions="Auto,Auto,*,Auto,Auto">
+  <Grid RowDefinitions="*,Auto" IsEnabled="{Binding CanEdit}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <Grid Margin="16" RowDefinitions="Auto,Auto,*,Auto">
     <StackPanel Grid.Row="0" Margin="0,0,0,12" Spacing="6">
       <TextBlock Text="{Binding DisplayName}" IsVisible="{Binding IsServerRuntimeSetting}" FontWeight="SemiBold"/>
       <TextBlock Text="{Binding JsonTargetLabel}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
     </StackPanel>
 
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8" HorizontalAlignment="Stretch">
-      <TextBox Text="{Binding Name, Mode=TwoWay}" IsReadOnly="{Binding !CanChangeIdentity}" MinWidth="0" HorizontalAlignment="Stretch"/>
+      <TextBox AutomationProperties.Name="{loc:Loc registry.column.name}" PlaceholderText="{loc:Loc registry.column.name}" Text="{Binding Name, Mode=TwoWay}" IsReadOnly="{Binding !CanChangeIdentity}" MinWidth="0" HorizontalAlignment="Stretch"/>
       <ComboBox Grid.Column="1" Width="120" HorizontalAlignment="Left" IsVisible="{Binding CanChangeIdentity}" ItemsSource="{Binding ValueTypes}" SelectedItem="{Binding ValueType, Mode=TwoWay}"/>
       <TextBlock Grid.Column="1" Text="{Binding ValueTypeText}" IsVisible="{Binding !CanChangeIdentity}" VerticalAlignment="Center"/>
     </Grid>
@@ -37,14 +39,14 @@
     <!-- Number: bounded numeric entry. -->
     <StackPanel Grid.Row="2" IsVisible="{Binding IsNumber}" VerticalAlignment="Top" Spacing="6" Margin="0,12,0,0">
       <TextBlock Text="{loc:Loc registry.column.data}"/>
-      <NumericUpDown Width="280" Height="34" HorizontalAlignment="Left" Value="{Binding NumberValue, Mode=TwoWay}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"/>
+      <NumericUpDown Height="34" HorizontalAlignment="Stretch" Value="{Binding NumberValue, Mode=TwoWay}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"/>
     </StackPanel>
 
     <!-- Integer: numeric entry with an optional hexadecimal display; the server always receives a number. -->
     <StackPanel Grid.Row="2" IsVisible="{Binding IsInteger}" VerticalAlignment="Top" Spacing="8" Margin="0,12,0,0">
       <TextBlock Text="{loc:Loc registry.column.data}"/>
-      <NumericUpDown Width="280" Height="34" HorizontalAlignment="Left" IsVisible="{Binding !IsHex}" Value="{Binding NumberValue, Mode=TwoWay}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"/>
-      <TextBox Width="280" HorizontalAlignment="Left" IsVisible="{Binding IsHex}" Text="{Binding HexText, Mode=TwoWay}" FontFamily="Consolas" PlaceholderText="0x0"/>
+      <NumericUpDown Height="34" HorizontalAlignment="Stretch" IsVisible="{Binding !IsHex}" Value="{Binding NumberValue, Mode=TwoWay}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"/>
+      <TextBox HorizontalAlignment="Stretch" IsVisible="{Binding IsHex}" Text="{Binding HexText, Mode=TwoWay}" FontFamily="Consolas" PlaceholderText="0x0"/>
       <CheckBox Content="{loc:Loc registry.editor.hex}" IsChecked="{Binding IsHex, Mode=TwoWay}"/>
     </StackPanel>
 
@@ -57,10 +59,14 @@
     <Border Grid.Row="2" IsVisible="{Binding IsStringList}" Padding="8" CornerRadius="4">
       <DockPanel>
         <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,8,0,0">
-          <TextBox Text="{Binding NewListItem, Mode=TwoWay}" MinWidth="0" PlaceholderText="{loc:Loc registry.editor.list_item}"/>
+          <TextBox Text="{Binding NewListItem, Mode=TwoWay}" MinWidth="0" PlaceholderText="{loc:Loc registry.editor.list_item}">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding AddListItemCommand}"/>
+            </TextBox.KeyBindings>
+          </TextBox>
           <Button Grid.Column="1" Content="{loc:Loc registry.editor.list_add}" Command="{Binding AddListItemCommand}"/>
         </Grid>
-        <ScrollViewer MinHeight="140" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer MinHeight="140" MaxHeight="380" VerticalScrollBarVisibility="Auto">
           <StackPanel>
             <TextBlock Text="{loc:Loc registry.editor.list_empty}" Opacity="0.6" IsVisible="{Binding !HasListItems}"/>
             <ItemsControl ItemsSource="{Binding ListItems}">
@@ -68,7 +74,7 @@
                 <DataTemplate DataType="registry:RegistryListItem">
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,2">
                     <TextBox Text="{Binding Value, Mode=TwoWay}" MinWidth="0"/>
-                    <Button Grid.Column="1" Content="✕" Click="RemoveListItem_Click"/>
+                    <Button Grid.Column="1" Content="✕" AutomationProperties.Name="{loc:Loc registry.menu.delete}" Click="RemoveListItem_Click"/>
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
@@ -88,14 +94,14 @@
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate DataType="registry:RegistryColorSwatch">
-            <Button Width="28" Height="24" Margin="0,0,4,4" Padding="0" Background="{Binding Brush}" Tag="{Binding Value}" Click="PickColor_Click"/>
+            <Button Width="28" Height="24" Margin="0,0,4,4" Padding="0" Background="{Binding Brush}" AutomationProperties.Name="{Binding Value}" Tag="{Binding Value}" Click="PickColor_Click"/>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
     </StackPanel>
 
     <Grid Grid.Row="2" IsVisible="{Binding IsStructuredJson}" RowDefinitions="*,Auto" Margin="0,12,0,0">
-      <TreeView ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.AllowAutoHide="False" ItemsSource="{Binding JsonRoots}" SelectedItem="{Binding SelectedJsonNode, Mode=TwoWay}" MinHeight="180">
+      <TreeView ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.AllowAutoHide="False" ItemsSource="{Binding JsonRoots}" SelectedItem="{Binding SelectedJsonNode, Mode=TwoWay}" MinHeight="140" MaxHeight="320">
         <TreeView.Styles>
           <Style Selector="TreeViewItem"><Setter Property="IsExpanded" Value="{ReflectionBinding IsExpanded, Mode=TwoWay}"/></Style>
         </TreeView.Styles>
@@ -116,20 +122,21 @@
       </StackPanel>
     </Grid>
 
-    <TextBox IsVisible="{Binding IsText}" Grid.Row="2" Margin="0,14,0,0" Text="{Binding ValueText, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="NoWrap" MinWidth="0" MinHeight="140" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto" FontFamily="Consolas"/>
+    <TextBox IsVisible="{Binding IsText}" Grid.Row="2" Margin="0,14,0,0" Text="{Binding ValueText, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="NoWrap" MinWidth="0" MinHeight="140" MaxHeight="380" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto" FontFamily="Consolas"/>
 
     <StackPanel Grid.Row="3" Margin="0,12,0,0">
       <CheckBox IsVisible="{Binding IsJson}" Content="{loc:Loc registry.editor.raw_json}" IsChecked="{Binding IsRawJson, Mode=TwoWay}"/>
-      <TextBlock Text="{Binding Error}" Foreground="IndianRed" TextWrapping="Wrap" HorizontalAlignment="Left"/>
+      <TextBlock x:Name="ValidationError" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
+      <TextBlock Text="{Binding ApplyText}" IsVisible="{Binding !CanChangeIdentity}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
     </StackPanel>
-
-    <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="0,12,0,0">
-      <TextBlock Text="{Binding ApplyText}" Opacity="0.7" VerticalAlignment="Center" TextWrapping="Wrap"/>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-        <Button Content="{loc:Loc registry.reset}" IsVisible="{Binding CanReset}" Command="{Binding ResetCommand}"/>
-        <Button Content="{loc:Loc registry.cancel}" Command="{Binding CancelCommand}"/>
-        <Button Classes="primary" Content="{loc:Loc registry.save}" Command="{Binding SaveCommand}"/>
-      </StackPanel>
     </Grid>
+    </ScrollViewer>
+    <Border Grid.Row="1" Background="{DynamicResource SurfaceSunkenBrush}" Padding="16,12">
+      <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
+        <Button Content="{loc:Loc registry.reset}" IsVisible="{Binding CanReset}" Command="{Binding ResetCommand}"/>
+        <Button Classes="primary" Content="{loc:Loc registry.save}" Command="{Binding SaveCommand}"/>
+        <Button Content="{loc:Loc registry.cancel}" Command="{Binding CancelCommand}"/>
+      </WrapPanel>
+    </Border>
   </Grid>
 </UserControl>
