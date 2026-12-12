@@ -186,14 +186,17 @@
     "squid.basic_transport_hint": "HTTP Basic プロキシ認証を使用します。接続先が HTTPS でも、プロキシへの HTTP 接続ではパスワードは暗号化されません。信頼できる LAN または暗号化トンネルで使用してください。",
     "squid.no_enabled_accounts": "パスワード認証を適用する前に、少なくとも 1 つのプロキシアカウントを作成して有効にしてください。",
     "squid.accounts": "プロキシアカウント",
-    "squid.accounts_hint": "アカウント操作は方式の下書きとは別に、保存後の再読み込みで反映されます。パスワードは再表示されず、サーバーログインとは独立しています。認証中は最後の有効なアカウントを無効化または削除できません。",
-    "squid.account_name": "新しいユーザー名（英数字・ドット・下線・ハイフン、1～64 文字）",
-    "squid.account_password": "新しいパスワード（8～128 文字、作成または選択したアカウントの再設定用）",
+    "squid.accounts_hint": "アカウントの変更は個別に反映されます。プロキシとサーバーのログインアカウントは別です。",
+    "squid.name_format": "半角英数字で始め、英数字、ピリオド、下線、ハイフンを 64 文字以内で入力してください。",
+    "squid.name_taken": "このユーザー名は使用中です。",
+    "squid.password_format": "制御文字を含まない 8～128 文字を入力してください。",
+    "squid.account_name": "ユーザー名",
+    "squid.account_password": "新しいパスワード",
     "squid.account_create": "アカウントを作成",
-    "squid.account_reset": "選択したパスワードを再設定",
-    "squid.account_enable": "選択したアカウントを有効化",
-    "squid.account_disable": "選択したアカウントを無効化",
-    "squid.account_delete": "選択したアカウントを削除",
+    "squid.account_reset": "パスワードの再設定",
+    "squid.account_enable": "アカウントを有効化",
+    "squid.account_disable": "アカウントを無効化",
+    "squid.account_delete": "アカウントを削除",
     "squid.stop_title": "Squid を停止しますか？",
     "squid.stop_message": "既存の接続が切断される場合があります。再度起動するまでプロキシを利用できません。",
     "squid.restart_title": "Squid を再起動しますか？",
@@ -204,6 +207,6 @@
     "squid.account_disabled": "無効",
     "squid.problem.access.mode.invalid": "有効なアクセス制御方式を選択してください。",
     "squid.accounts_empty": "プロキシアカウントはまだありません。新しいユーザー名とパスワードを入力して作成してください。",
-    "squid.last_account_protected": "現在の認証方式で最後の有効なアカウントです。別のアカウントを有効にするか、IP のみの方式を適用してから無効化または削除してください。"
+    "squid.last_account_protected": "保存済み設定または下書きがパスワードを必要とします。別のアカウントを有効にするか、IP のみのモードを適用してください。"
   }
 }

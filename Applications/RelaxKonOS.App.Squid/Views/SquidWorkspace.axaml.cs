@@ -19,12 +19,22 @@ public partial class SquidWorkspace : UserControl
     {
         if (sender is not Button { Tag: string target } button || ShowEditorAsync is null) return;
         var parts = target.Split(':');
-        if (parts.Length > 1 && _viewModel is { } accountModel)
-        { accountModel.SelectedAccount = null; accountModel.NewAccountName = ""; accountModel.AccountPassword = ""; }
-        // The trigger says "编辑…"; the dialog is titled after the card it edits.
+        var account = parts[0] == "AccountEditor" ? _viewModel : null;
+        if (account is not null)
+        {
+            var creating = parts.Length == 2 && parts[1] == "new";
+            if (creating) account.SelectedAccount = null;
+            else if (!account.CanEditSelectedAccount) return;
+            account.NewAccountName = account.AccountPassword = "";
+            NewAccountFields.IsVisible = CreateAccount.IsVisible = creating;
+            AccountIdentity.IsVisible = ExistingAccountActions.IsVisible = !creating;
+        }
         var title = button.CommandParameter?.ToString() ?? button.Content?.ToString() ?? "";
-        await WorkspaceEditorContent.OpenAsync(this, parts[0], title, ShowEditorAsync);
-        if (_viewModel is { } model) model.AccountPassword = "";
+        try { await WorkspaceEditorContent.OpenAsync(this, parts[0], title, ShowEditorAsync); }
+        finally
+        {
+            if (account is not null) account.NewAccountName = account.AccountPassword = "";
+        }
     }
 
     /// <summary>The adoption notice can only be resolved where the checkbox and apply button live.</summary>

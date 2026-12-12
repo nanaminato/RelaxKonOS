@@ -186,14 +186,17 @@
     "squid.basic_transport_hint": "使用 HTTP Basic 代理认证。客户端到代理的 HTTP 连接不会自动加密密码，即使目标网站为 HTTPS；请在可信局域网或加密隧道中使用。",
     "squid.no_enabled_accounts": "请先创建并启用至少一个代理账号，再应用密码认证模式。",
     "squid.accounts": "代理账号",
-    "squid.accounts_hint": "账号操作保存后重载生效，与未应用的模式草稿分开。密码不回显，账号独立于服务器登录账号；认证生效时不能禁用或删除最后一个可用账号。",
-    "squid.account_name": "新账号名称（1–64 位字母、数字、点、下划线或连字符）",
-    "squid.account_password": "新密码（8–128 个字符；创建或重置所选账号时使用）",
+    "squid.accounts_hint": "账号变更会单独生效。代理账号与服务器登录账号相互独立。",
+    "squid.name_format": "以英文字母或数字开头，仅限英文字母、数字、点、下划线和连字符，最多 64 位。",
+    "squid.name_taken": "用户名已存在。",
+    "squid.password_format": "请输入 8–128 个字符，不能包含控制字符。",
+    "squid.account_name": "用户名",
+    "squid.account_password": "新密码",
     "squid.account_create": "创建账号",
-    "squid.account_reset": "重置所选账号密码",
-    "squid.account_enable": "启用所选账号",
-    "squid.account_disable": "禁用所选账号",
-    "squid.account_delete": "删除所选账号",
+    "squid.account_reset": "重置密码",
+    "squid.account_enable": "启用账号",
+    "squid.account_disable": "禁用账号",
+    "squid.account_delete": "删除账号",
     "squid.stop_title": "停止 Squid 服务？",
     "squid.stop_message": "现有代理连接可能中断。重新启动前，客户端无法使用此代理。",
     "squid.restart_title": "重启 Squid 服务？",
@@ -204,6 +207,6 @@
     "squid.account_disabled": "已禁用",
     "squid.problem.access.mode.invalid": "请选择有效的访问控制模式。",
     "squid.accounts_empty": "暂无代理账号。输入新账号名称和密码后创建。",
-    "squid.last_account_protected": "这是当前认证模式下最后一个启用的账号。请先启用另一个账号，或应用仅 IP 白名单模式，再禁用或删除。"
+    "squid.last_account_protected": "当前配置或草稿需要密码访问。请先启用另一个账号，或改用并应用仅 IP 模式。"
   }
 }

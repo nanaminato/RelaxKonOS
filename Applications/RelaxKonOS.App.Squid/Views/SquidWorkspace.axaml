@@ -402,19 +402,27 @@
                   <TextBlock Classes="section-hint" Text="{loc:Loc squid.mode_both_hint}" IsVisible="{Binding IsCombinedMode}" />
                   <TextBlock Classes="section-hint" Text="{loc:Loc squid.basic_transport_hint}" IsVisible="{Binding RequiresPassword}" />
                   <StackPanel x:Name="AccountEditor" IsVisible="False" Spacing="12">
-                    <TextBlock Text="{Binding SelectedAccount.Username}" FontWeight="SemiBold" />
-                    <StackPanel Spacing="4" IsEnabled="{Binding CanManageAccounts}">
+                    <StackPanel x:Name="NewAccountFields" Spacing="4">
                       <TextBlock Classes="field-label" Text="{loc:Loc squid.account_name}" />
-                      <TextBox x:Name="AccountNameBox" Text="{Binding NewAccountName, Mode=TwoWay}" MaxLength="64" />
-                      <TextBlock Classes="field-label" Text="{loc:Loc squid.account_password}" />
-                      <TextBox x:Name="AccountPasswordBox" Text="{Binding AccountPassword, Mode=TwoWay}" PasswordChar="●" MaxLength="128" />
+                      <TextBox x:Name="AccountNameBox" AutomationProperties.Name="{loc:Loc squid.account_name}" Text="{Binding NewAccountName, Mode=TwoWay}" IsEnabled="{Binding CanManageAccounts}" MaxLength="64" />
+                      <TextBlock Classes="problem" Text="{loc:Loc squid.name_format}" IsVisible="{Binding InvalidAccountName}" />
+                      <TextBlock Classes="problem" Text="{loc:Loc squid.name_taken}" IsVisible="{Binding DuplicateAccountName}" />
                     </StackPanel>
-                    <WrapPanel>
-                      <Button Margin="0,0,8,8" Content="{loc:Loc squid.account_create}" Command="{Binding CreateAccountCommand}" />
-                      <Button Margin="0,0,8,8" Content="{loc:Loc squid.account_reset}" Command="{Binding ResetAccountPasswordCommand}" />
-                      <Button Margin="0,0,8,8" Content="{Binding ToggleAccountText}" Command="{Binding ToggleAccountCommand}" />
-                      <Button Margin="0,0,8,8" Content="{loc:Loc squid.account_delete}" Command="{Binding DeleteAccountCommand}" />
-                    </WrapPanel>
+                    <TextBlock x:Name="AccountIdentity" Text="{Binding SelectedAccount.Username}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    <StackPanel Spacing="4" IsEnabled="{Binding CanManageAccounts}">
+                      <TextBlock Classes="field-label" Text="{loc:Loc squid.account_password}" />
+                      <TextBox x:Name="AccountPasswordBox" AutomationProperties.Name="{loc:Loc squid.account_password}" Text="{Binding AccountPassword, Mode=TwoWay}" PasswordChar="●" MaxLength="128" />
+                      <TextBlock Classes="problem" Text="{loc:Loc squid.password_format}" IsVisible="{Binding InvalidAccountPassword}" />
+                    </StackPanel>
+                    <Button x:Name="CreateAccount" Classes="primary" Content="{loc:Loc squid.account_create}" Command="{Binding CreateAccountCommand}" />
+                    <StackPanel x:Name="ExistingAccountActions" Spacing="8">
+                      <Button Classes="primary" Content="{loc:Loc squid.account_reset}" Command="{Binding ResetAccountPasswordCommand}" />
+                      <TextBlock Classes="section-hint" Text="{loc:Loc squid.last_account_protected}" IsVisible="{Binding IsLastEnabledAccountProtected}" />
+                      <WrapPanel IsVisible="{Binding !IsLastEnabledAccountProtected}">
+                        <Button Margin="0,0,8,8" Content="{Binding ToggleAccountText}" Command="{Binding ToggleAccountCommand}" />
+                        <Button Margin="0,0,8,8" Content="{loc:Loc squid.account_delete}" Command="{Binding DeleteAccountCommand}" />
+                      </WrapPanel>
+                    </StackPanel>
                   </StackPanel>
                 </StackPanel>
               </StackPanel>
@@ -427,8 +435,8 @@
                     <TextBlock Classes="section-hint" Text="{loc:Loc squid.accounts_hint}" />
                   </StackPanel>
                   <WrapPanel Grid.Column="1" VerticalAlignment="Top">
-                    <Button Classes="card-action" Margin="0,0,8,0" Content="{loc:Loc squid.account_create}" Tag="AccountEditor:new" CommandParameter="{loc:Loc squid.accounts}" Click="EditorButton_Click" IsEnabled="{Binding CanManageAccounts}" />
-                    <Button Classes="card-action" Content="{loc:Loc squid.edit_account}" Tag="AccountEditor" CommandParameter="{loc:Loc squid.accounts}" Click="EditorButton_Click" IsEnabled="{Binding CanEditSelectedAccount}" />
+                    <Button Classes="card-action" Margin="0,0,8,0" Content="{loc:Loc squid.account_create}" Tag="AccountEditor:new" CommandParameter="{loc:Loc squid.account_create}" Click="EditorButton_Click" IsEnabled="{Binding CanManageAccounts}" />
+                    <Button Classes="card-action" Content="{loc:Loc squid.edit_account}" Tag="AccountEditor" CommandParameter="{loc:Loc squid.edit_account}" Click="EditorButton_Click" IsEnabled="{Binding CanEditSelectedAccount}" />
                   </WrapPanel>
                 </Grid>
                 <TextBlock Classes="summary-value" Text="{Binding AccountsSummary}" IsVisible="{Binding HasAccounts}" />

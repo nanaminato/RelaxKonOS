@@ -14,6 +14,7 @@ public partial class SquidEditorDialog : UserControl
     {
         _dialog = dialog;
         DataContext = editor.DataContext;
+        DraftHint.IsVisible = editor.Name != "AccountEditor";
         EditorHost.Content = editor;
     }
 

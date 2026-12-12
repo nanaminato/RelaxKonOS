@@ -65,13 +65,18 @@ public partial class SquidViewModel : ObservableObject, IDisposable
     public bool HasAccountDraft => AccountPassword.Length > 0;
     public bool HasAccounts => Accounts.Count > 0;
     public bool IsLastEnabledAccountProtected => SelectedAccount is { Enabled: true } && Accounts.Count(x => x.Enabled) == 1
-        && Snapshot?.State.Configuration?.AccessMode is SquidAccessMode.Password or SquidAccessMode.PasswordAndIpWhitelist;
+        && (RequiresPassword || Snapshot?.State.Configuration?.AccessMode is SquidAccessMode.Password or SquidAccessMode.PasswordAndIpWhitelist);
     public bool HasEnabledAccounts => Accounts.Any(x => x.Enabled);
     public bool ShowNoEnabledAccounts => RequiresPassword && !HasEnabledAccounts;
     public bool CanManageAccounts => CanMutate;
     /// <summary>The account editor edits a selection; without one it would open an empty form.</summary>
     public bool CanEditSelectedAccount => CanManageAccounts && SelectedAccount is not null;
-    public bool CanCreateAccount => CanManageAccounts && SquidAccountValidation.ValidUsername(NewAccountName) && SquidAccountValidation.ValidPassword(AccountPassword);
+    public bool InvalidAccountName => NewAccountName.Length > 0 && !SquidAccountValidation.ValidUsername(NewAccountName);
+    public bool DuplicateAccountName => Accounts.Any(account => account.Username == NewAccountName);
+    public bool InvalidAccountPassword => HasAccountDraft && !SquidAccountValidation.ValidPassword(AccountPassword);
+    public bool CanCreateAccount => CanManageAccounts && SelectedAccount is null && !DuplicateAccountName
+        && SquidAccountValidation.ValidUsername(NewAccountName) && SquidAccountValidation.ValidPassword(AccountPassword);
+    internal Action? AccountSaved { get; set; }
     public bool CanResetAccountPassword => CanManageAccounts && SelectedAccount is not null && SquidAccountValidation.ValidPassword(AccountPassword);
     public bool CanRemoveSelectedAccount => CanManageAccounts && SelectedAccount is not null
         && !IsLastEnabledAccountProtected;
@@ -258,6 +263,7 @@ public partial class SquidViewModel : ObservableObject, IDisposable
     [
         nameof(HasAccounts), nameof(IsLastEnabledAccountProtected), nameof(RequiresPassword),
         nameof(IsIpWhitelistMode), nameof(IsPasswordMode), nameof(IsCombinedMode), nameof(HasEnabledAccounts), nameof(ShowNoEnabledAccounts), nameof(CanManageAccounts),
+        nameof(InvalidAccountName), nameof(DuplicateAccountName), nameof(InvalidAccountPassword),
         nameof(CanCreateAccount), nameof(CanEditSelectedAccount), nameof(CanResetAccountPassword), nameof(CanRemoveSelectedAccount), nameof(CanToggleAccount), nameof(ToggleAccountText),
         nameof(ShowPackageUnsupported), nameof(CanEdit), nameof(CanMutate), nameof(CanControlService), nameof(CanRefresh), nameof(CanResume),
         nameof(CanLoadStored), nameof(CanPreview), nameof(CanValidate), nameof(CanApply), nameof(CanStart),
@@ -541,6 +547,7 @@ public partial class SquidViewModel : ObservableObject, IDisposable
         // An uncertain request retains its original body only in this window's memory.
         AccountPassword = "";
         await SubmitAndWatchAsync();
+        if (!HasPending && ShowOutcomeSuccess) AccountSaved?.Invoke();
     });
 
 

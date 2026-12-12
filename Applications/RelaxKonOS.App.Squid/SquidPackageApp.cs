@@ -55,12 +55,14 @@ public sealed class SquidPackageApp : IExternalRemoteApplication
                 await window.ShowDialogAsync<bool>(title, dialog =>
                 {
                     activeEditor = dialog;
+                    if (editor.Name == "AccountEditor") model.AccountSaved = () => dialog.Close(true);
                     dialog.CanCancelAsync = () => Task.FromResult(!model.IsBusy);
                     return content = new SquidEditorDialog(editor, dialog);
                 }, new Size(720, 650));
             }
             finally
             {
+                model.AccountSaved = null;
                 activeEditor = null;
                 content?.DetachEditor();
             }

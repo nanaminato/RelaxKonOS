@@ -135,7 +135,10 @@ internal static class SquidWorkspaceChecks
         Check(!SquidConfigurationRenderer.Preview(vm.BuildConfiguration()).Configuration!.Contains("test-only-Password!92"),
             "Configuration previews never contain submitted account passwords.");
         vm.SelectedAccount = vm.Accounts.Single();
+        vm.NewAccountName = "different";
         vm.AccountPassword = "test-only-NewPass!93";
+        Check(!vm.CanCreateAccount && vm.CanResetAccountPassword, "Editing an account cannot create another user.");
+        Check(vm.IsLastEnabledAccountProtected, "An unpublished password draft protects the last account.");
         Complete(vm.ResetAccountPasswordCommand.ExecuteAsync(null));
         Check(fake.Submissions.Last().Body is SquidAccountMutation { Action: SquidAccountAction.SetPassword } && vm.AccountPassword.Length == 0,
             "Password reset is a separate typed mutation and clears the input.");
@@ -146,6 +149,7 @@ internal static class SquidWorkspaceChecks
         fake.Snapshot = fake.Snapshot with { State = fake.Snapshot.State with { Configuration = new SquidConfiguration { Port = 1270 } } };
         Complete(vm.RefreshCommand.ExecuteAsync(null));
         vm.SelectedAccount = vm.Accounts.Single();
+        vm.AccessModeIndex = (int)SquidAccessMode.IpWhitelist;
         Complete(vm.ToggleAccountCommand.ExecuteAsync(null));
         Check(!vm.Accounts.Single().Enabled, "An account can be disabled while IP mode is active.");
         Complete(vm.ToggleAccountCommand.ExecuteAsync(null));
@@ -353,6 +357,38 @@ internal static class SquidWorkspaceChecks
             foreach (var field in workspace.GetLogicalDescendants().OfType<TextBox>().Where(field => !field.IsReadOnly))
                 Check(field.GetLogicalAncestors().OfType<StackPanel>().Any(panel => panel.Name?.EndsWith("Editor", StringComparison.Ordinal) == true && !panel.IsVisible), "Editable text fields belong to an unopened editor, not the main workspace.");
         }
+        var openedAccount = 0;
+        vm.Accounts.Add(new SquidAccount("known", true));
+        view.ShowEditorAsync = (_, editor) =>
+        {
+            var creating = openedAccount++ == 0;
+            Check(view.FindControl<StackPanel>("NewAccountFields")!.IsVisible == creating &&
+                view.FindControl<Button>("CreateAccount")!.IsVisible == creating &&
+                view.FindControl<StackPanel>("ExistingAccountActions")!.IsVisible != creating,
+                "Account editor exposes only the requested mode.");
+            if (creating)
+            {
+                vm.NewAccountName = "-invalid";
+                vm.AccountPassword = "short";
+                Check(vm.InvalidAccountName && vm.InvalidAccountPassword, "Field errors explain invalid account input.");
+                vm.NewAccountName = "known";
+                vm.AccountPassword = "test-only-password";
+                Check(vm.DuplicateAccountName && !vm.CanCreateAccount, "Duplicate usernames cannot be submitted.");
+            }
+            else Check(vm.SelectedAccount?.Username == "known", "Editing retains the chosen identity.");
+            return Task.CompletedTask;
+        };
+        foreach (var tag in new[] { "AccountEditor:new", "AccountEditor" })
+        {
+            if (tag == "AccountEditor") vm.SelectedAccount = vm.Accounts.Single();
+            view.GetLogicalDescendants().OfType<Button>().Single(button => Equals(button.Tag, tag))
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Check(!vm.HasAccountDraft && vm.NewAccountName.Length == 0, "Closing clears account input.");
+        }
+        Check(openedAccount == 2, "Both account entry points open their editor.");
+        vm.SelectedAccount = null;
+        vm.Accounts.Clear();
         var editorOwner = view.FindControl<StackPanel>("AccessEditor")!.Parent;
         Complete(RelaxKonOS.WindowManager.WorkspaceEditorContent.OpenAsync((UserControl)view, "AccessEditor", "Access", (title, editor) =>
         {
