@@ -429,8 +429,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         {
             var value = name.Text?.Trim() ?? "";
             var existing = branches.FirstOrDefault(b => !b.IsRemote && b.Name == value);
-            var invalid = value.StartsWith('-') || value.Contains(' ') || value.Contains("..", StringComparison.Ordinal)
-                || value.StartsWith('/') || value.EndsWith('/') || value.Contains("//", StringComparison.Ordinal);
+            var invalid = value.Length > 0 && !IsValidBranchName(value);
             overwrite.IsVisible = existing is { IsCurrent: false };
             problem.Text = invalid ? Label("invalid") : existing?.IsCurrent == true ? Label("current") : null;
             problem.IsVisible = problem.Text is not null;
@@ -942,10 +941,16 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
 
     // ── Remote / Branch picker dialog ──
 
+    internal static bool IsValidBranchName(string name) =>
+        name.Length > 0 && name != "HEAD" && !name.StartsWith('-') && !name.EndsWith('.') &&
+        !name.Contains("..", StringComparison.Ordinal) && !name.Contains("@{", StringComparison.Ordinal) &&
+        !name.Any(c => c <= ' ' || c == 127 || "~^:?*[\\".Contains(c)) &&
+        name.Split('/').All(part => part.Length > 0 && !part.StartsWith('.') && !part.EndsWith(".lock", StringComparison.Ordinal));
+
     public Task<(string Remote, string Branch)?> ShowRemoteBranchPickerDialogAsync(
         ManagedWindow owner, string? currentRemote, string? currentBranch, GitClientViewModel vm)
         => presenter.ShowDialogAsync<(string Remote, string Branch)?>(owner,
-            Format("git.dialog.push.dialog_title_format", currentRemote ?? localize("git.dialog.push.not_selected")),
+            localize("git.dialog.push.target_title"),
             dialog => new Views.GitRemoteBranchPickerDialog(vm, dialog, currentRemote, currentBranch),
             new RelaxKonOS.Core.Primitives.Size(460, 320));
 }

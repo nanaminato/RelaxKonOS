@@ -617,7 +617,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | UI-062 [GitOverviewView](../../Applications/RelaxKonOS.App.Git/Views/GitOverviewView.axaml) | ScrollViewer；入口：PullCommand、PushCommand、FetchCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已调整操作栏、可复制路径及冲突入口。三语 320 DIP 无头测试覆盖长分支名、无上游和未加载状态 |
 | UI-063 [GitProjectPickerView](../../Applications/RelaxKonOS.App.Git/Views/GitProjectPickerView.axaml) | ScrollViewer；入口：RefreshRepositoriesCommand、OpenProjectCommand、OpenFolderCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证三语 320 DIP 布局、名称与路径筛选、回车打开唯一结果、Esc 清空、失败重试与空列表（无头测试） |
 | UI-064 [GitPushDialog](../../Applications/RelaxKonOS.App.Git/Views/GitPushDialog.axaml) | TreeView；入口：AllCommits_Click、Push_Click、Cancel_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
-| UI-065 [GitRemoteBranchPickerDialog](../../Applications/RelaxKonOS.App.Git/Views/GitRemoteBranchPickerDialog.axaml) | 入口：Confirm_Click、Cancel_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 结构初查完成，待流程深审与运行验收 |
+| UI-065 [GitRemoteBranchPickerDialog](../../Applications/RelaxKonOS.App.Git/Views/GitRemoteBranchPickerDialog.axaml) | 入口：Confirm_Click、Cancel_Click | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 三语 320 × 240 DIP 无头测试已验证按远程筛选、草稿隔离、名称校验、失败重试、延迟响应、回车确认与 Esc 取消。未实际推送 |
 | UI-066 [GitRemotesView](../../Applications/RelaxKonOS.App.Git/Views/GitRemotesView.axaml) | DataGrid / ListBox；入口：AddRemoteCommand、RefreshRemotesCommand、EditRemoteCommand | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 三语无头测试已验证 320 / 1000 DIP 切换、刷新与改名保留选择、加载失败、取消与确认删除、切换项目后丢弃旧请求。未连接真实远程仓库 |
 | UI-067 [GitWorkspaceView](../../Client/RelaxKonOS.Client/Apps/Git/Views/GitWorkspaceView.axaml) | ScrollViewer；TextBox；入口：SelectAll_Click、RefreshChangesCommand、Commit_Click | 导航状态；读取失败保留编辑器；窄窗口；切页与焦点返回 | 结构初查完成，待流程深审与运行验收 |
 

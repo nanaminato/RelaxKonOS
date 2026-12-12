@@ -237,9 +237,11 @@ public sealed partial class GitClientViewModel
     [RelayCommand]
     private async Task SelectPushRemoteBranch(ManagedWindow? owner)
     {
-        if (ShowRemoteBranchPickerDialogAsync is null) return;
+        if (ShowRemoteBranchPickerDialogAsync is null || SelectedRepository is null) return;
+        var projectVersion = _remoteProjectVersion;
         var result = await ShowRemoteBranchPickerDialogAsync(owner, PushSelectedRemote, PushSelectedBranch);
-        if (result.HasValue)
+        if (projectVersion == _remoteProjectVersion && result.HasValue &&
+            (result.Value.Remote != PushSelectedRemote || result.Value.Branch != PushSelectedBranch))
         {
             PushSelectedRemote = result.Value.Remote;
             PushSelectedBranch = result.Value.Branch;
@@ -399,27 +401,9 @@ public sealed partial class GitClientViewModel
              message.Contains("[rejected]", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>获取远程分支名称列表（从已加载的 Branches 中过滤 IsRemote=true）。
-    /// 如分支列表未加载则触发一次加载。</summary>
-    public async Task<IReadOnlyList<string>> GetRemoteBranchNamesAsync()
+    internal async Task<IReadOnlyList<GitBranchDto>> ReadPushBranchesAsync()
     {
-        if (SelectedRepository is null) return Array.Empty<string>();
-        if (Branches.Count == 0)
-        {
-            try
-            {
-                var branches = await client.ListBranchesAsync(SelectedRepository.Id);
-                Branches.Clear();
-                foreach (var b in branches) Branches.Add(b);
-            }
-            catch { /* silent */ }
-        }
-        return Branches.Where(b => b.IsRemote).Select(b =>
-        {
-            // Strip remote prefix (e.g., "origin/master" → "master")
-            var slashIdx = b.Name.IndexOf('/');
-            return slashIdx >= 0 ? b.Name.Substring(slashIdx + 1) : b.Name;
-        }).Distinct().ToList();
+        if (SelectedRepository is not { } repo) return [];
+        return Branches.Count > 0 ? Branches.ToArray() : await client.ListBranchesAsync(repo.Id);
     }
-
 }

@@ -100,6 +100,89 @@ internal static class GitDockChecks
         finally { host.Close(); settings.Language = original; }
     }
 
+    private static async Task CheckPushTargetAsync(ShellSettings settings)
+    {
+        var original = settings.Language;
+        var host = new Window { Width = 320, Height = 240 };
+        var dialogs = new GitClientDialogs(new BranchPresenter(host), LocalizedText.Get);
+        void Layout() { Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); }
+        try
+        {
+            host.Show();
+            foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                settings.Language = culture;
+                var api = DispatchProxy.Create<IServerGit, DockGitClient>();
+                var fake = (DockGitClient)(object)api;
+                var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = new("repo", "Repo", "/repo") };
+                vm.Remotes.Add(new("origin", "a"));
+                vm.Remotes.Add(new("fork", "b"));
+                fake.ReadBranches = () => Task.FromException<IReadOnlyList<GitBranchDto>>(new IOException());
+                var result = dialogs.ShowRemoteBranchPickerDialogAsync(null!, "origin", "main", vm);
+                Layout();
+                var root = (UserControl)host.Content!;
+                var remote = root.FindControl<ComboBox>("RemoteBox")!;
+                var branch = root.FindControl<ComboBox>("BranchBox")!;
+                var confirm = root.FindControl<Button>("ConfirmButton")!;
+                var failure = root.FindControl<StackPanel>("Failure")!;
+                Check(failure.IsVisible && branch.Text == "main" && confirm.IsEnabled, "Failed suggestions allow a manual push target.");
+                var pending = new TaskCompletionSource<IReadOnlyList<GitBranchDto>>();
+                fake.ReadBranches = () => pending.Task;
+                failure.Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                branch.Text = "feature/draft";
+                remote.SelectedItem = "fork";
+                Check(!confirm.IsEnabled && string.IsNullOrEmpty(branch.Text), "A new remote requires an explicit branch.");
+                branch.Text = "my/new-target";
+                pending.SetResult([new("origin/main", "a", IsRemote: true), new("fork/release/v1", "b", IsRemote: true),
+                    new("fork/HEAD", "b", IsRemote: true), new("forked/no", "c", IsRemote: true), new("fork/local", "d")]);
+                Layout();
+                Check(branch.Items.Cast<string>().SequenceEqual(["release/v1"]) && branch.Text == "my/new-target" &&
+                    !failure.IsVisible && vm.Branches.Count == 0, "Late suggestions respect the new remote and preserve its draft.");
+                remote.SelectedItem = "origin";
+                Layout();
+                Check(branch.Text == "feature/draft" && branch.Items.Cast<string>().SequenceEqual(["main"]),
+                    "Returning to a remote restores its own draft and suggestions.");
+                foreach (var invalid in new[] { "", "bad name", "bad:ref", ".hidden/main", "bad.lock", "HEAD", "a..b", "-x" })
+                {
+                    branch.Text = invalid;
+                    Check(!confirm.IsEnabled, "Invalid push targets cannot be submitted.");
+                }
+                remote.SelectedItem = "fork";
+                Layout();
+                var pos = confirm.TranslatePoint(default, host)!.Value;
+                Check(pos.Y >= 0 && pos.Y + confirm.Bounds.Height <= 240 && confirm.IsEnabled, "Short dialogs keep confirmation reachable.");
+                var folder = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "git-dock");
+                Directory.CreateDirectory(folder);
+                using var image = new RenderTargetBitmap(new PixelSize(320, 240));
+                image.Render(host);
+                image.Save(Path.Combine(folder, "target-" + culture + ".png"), new PngBitmapEncoderOptions());
+                confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(await result == ("fork", "my/new-target"), "Confirmation returns the displayed remote and branch.");
+                var selected = dialogs.ShowRemoteBranchPickerDialogAsync(null!, "fork", "draft", vm);
+                Layout();
+                root = (UserControl)host.Content!;
+                branch = root.FindControl<ComboBox>("BranchBox")!;
+                branch.SelectedIndex = 0;
+                Layout();
+                Check(branch.Text == "release/v1", "Choosing a suggested branch replaces the manual draft.");
+                branch.Focus();
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Layout();
+                Check(selected.IsCompleted && await selected == ("fork", "release/v1"), "Enter confirms the selected suggestion.");
+                var cancelled = dialogs.ShowRemoteBranchPickerDialogAsync(null!, "gone", "old", vm);
+                Layout();
+                root = (UserControl)host.Content!;
+                Check(!root.FindControl<Button>("ConfirmButton")!.IsEnabled, "A missing remote is never silently replaced.");
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Layout();
+                Check(cancelled.IsCompleted && await cancelled == null, "Escape cancels the target picker.");
+            }
+        }
+        finally { host.Close(); settings.Language = original; }
+    }
+
     private static async Task CheckRemotesAsync(ShellSettings settings)
     {
         var original = settings.Language;
@@ -612,6 +695,7 @@ internal static class GitDockChecks
         await CheckConflictsAsync();
         await CheckConflictLayoutAsync(settings);
         await CheckDiffLayoutAsync(settings);
+        await CheckPushTargetAsync(settings);
         await CheckRemotesAsync(settings);
         await CheckPickerAsync(settings);
         await CheckHistoryAsync(settings);
@@ -973,6 +1057,7 @@ public class DockGitClient : DispatchProxy
     public TaskCompletionSource<IReadOnlyList<GitConsoleEntryDto>>? PendingConsole;
     public Func<Task<IReadOnlyList<GitRepositoryDto>>>? ListProjects;
     public Func<Task<IReadOnlyList<GitRemoteDto>>> ListRemotes = () => Task.FromResult<IReadOnlyList<GitRemoteDto>>([]);
+    public Func<Task<IReadOnlyList<GitBranchDto>>>? ReadBranches;
     public List<string> RemoteWrites { get; } = [];
     public List<GitConsoleEntryDto> ConsoleEntries { get; } = [];
     protected override object? Invoke(MethodInfo? method, object?[]? args)
@@ -981,7 +1066,7 @@ public class DockGitClient : DispatchProxy
         {
             case nameof(IServerGit.ListRepositoriesAsync): return ListProjects!();
             case nameof(IServerGit.GetStatusAsync): return Task.FromResult(new GitStatusDto("main", [], [], [], [], "v"));
-            case nameof(IServerGit.ListBranchesAsync): return Task.FromResult<IReadOnlyList<GitBranchDto>>([new("main", A, IsCurrent: true), new("feature/ui", B), new("origin/main", A, IsRemote: true)]);
+            case nameof(IServerGit.ListBranchesAsync): return ReadBranches?.Invoke() ?? Task.FromResult<IReadOnlyList<GitBranchDto>>([new("main", A, IsCurrent: true), new("feature/ui", B), new("origin/main", A, IsRemote: true)]);
             case nameof(IServerGit.GetGraphAsync): return Task.FromResult<IReadOnlyList<GitGraphCommitDto>>(new GitGraphCommitDto[] { new(A, [B, C], true), new(B, [D], false), new(C, [D], false), new(D, [ExtraSha(0)], false) }.Concat(Enumerable.Range(0, 20).Select(index => new GitGraphCommitDto(ExtraSha(index), index == 19 ? [] : [ExtraSha(index + 1)], false))).ToArray());
             case nameof(IServerGit.ListTagsAsync): return Task.FromResult<IReadOnlyList<GitTagDto>>([new("v1.0", D)]);
             case nameof(IServerGit.ListRemotesAsync): return ListRemotes();
