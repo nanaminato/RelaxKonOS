@@ -9,7 +9,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -18,24 +22,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import app.relaxkonos.mobile.R
 
-/**
- * Password entry with a two-state reveal.
- *
- * The trailing eye switches the field between masked and plain text and *stays* there — it is a state,
- * not a press-and-hold gesture, so a long password can be checked without holding a key down. Only two
- * states exist: masked (the default, `PasswordVisualTransformation`) and revealed (`VisualTransformation
- * .None`).
- *
- * The state is presentation only, so it lives in `rememberSaveable`: it survives rotation and process
- * recreation of the screen but is never written to the session, the vault or any file. The password
- * itself keeps following the rule the callers already implement — a `String` only for as long as the
- * field holds it, a `CharArray` zeroed as soon as the request that needed it has finished.
- *
- * [supportingText] is where "a password is saved" is reported. It is the only place that fact may be
- * rendered: writing dots into `value`, or into a placeholder that looks identical to typed text, would
- * make the field claim the user had typed something
- * (`LoginCredentials.Design.md` §3, §6.2).
- */
+/** Reveal is limited to the current interaction. The caller owns the password value. */
 @Composable
 fun PasswordTextField(
     value: String,
@@ -45,13 +32,15 @@ fun PasswordTextField(
     enabled: Boolean = true,
     supportingText: (@Composable () -> Unit)? = null,
 ) {
-    var revealed by rememberSaveable { mutableStateOf(false) }
+    var revealed by remember(enabled) { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { revealed = false }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         label = { Text(label) },
         singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         enabled = enabled,
         // Shares the caller's field shape so the password box never looks like a different control.
         shape = MaterialTheme.shapes.medium,

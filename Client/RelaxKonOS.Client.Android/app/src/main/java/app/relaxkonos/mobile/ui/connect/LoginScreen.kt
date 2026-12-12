@@ -24,6 +24,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -183,6 +186,12 @@ fun LoginScreen(
                             onValueChange = { viewModel.changeIdentifier(it) },
                             modifier = Modifier.fillMaxWidth().focusRequester(identifierFocus),
                             label = { Text(stringResource(R.string.login_identifier)) },
+                            keyboardOptions = KeyboardOptions(
+                                imeAction = if (showPassword && !viewModel.managedLoginSelected) ImeAction.Next else ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(onNext = {
+                                if (showPassword && !viewModel.managedLoginSelected) passwordFocus.requestFocus()
+                            }),
                             singleLine = true,
                             enabled = !viewModel.isLoggingIn && viewModel.endpointDiscoveryState != EndpointDiscoveryState.Checking,
                             shape = MaterialTheme.shapes.medium,
