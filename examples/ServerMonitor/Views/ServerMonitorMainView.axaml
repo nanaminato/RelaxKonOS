@@ -3,6 +3,9 @@
              xmlns:charts="clr-namespace:RelaxKonOS.Examples.ServerMonitor.Controls"
              x:Class="RelaxKonOS.Examples.ServerMonitor.Views.ServerMonitorMainView"
              Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="F5" Command="{Binding RefreshCommand}" />
+  </UserControl.KeyBindings>
   <UserControl.Styles>
     <Style Selector="TextBlock"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /></Style>
     <Style Selector="TextBlock.muted"><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" /></Style>
@@ -18,7 +21,13 @@
   <DockPanel LastChildFill="True">
     <Grid DockPanel.Dock="Top" Margin="20,18,20,10" ColumnDefinitions="*,Auto">
       <TextBlock x:Name="MonitorTitle" Text="{Binding Labels.Title}" TextWrapping="Wrap" FontSize="25" FontWeight="SemiBold" />
-      <Button Grid.Column="1" Content="{Binding Labels.Refresh}" Command="{Binding RefreshCommand}" VerticalAlignment="Center" />
+      <Button x:Name="RefreshMetrics" Grid.Column="1" Command="{Binding RefreshCommand}" VerticalAlignment="Center"
+              ToolTip.Tip="F5" AutomationProperties.Name="{Binding Labels.Refresh}">
+        <Grid>
+          <TextBlock Text="{Binding Labels.Refresh}" IsVisible="{Binding !RefreshCommand.IsRunning}" />
+          <TextBlock x:Name="ManualRefreshStatus" Text="{Binding Labels.Refreshing}" IsVisible="{Binding RefreshCommand.IsRunning}" />
+        </Grid>
+      </Button>
     </Grid>
 
     <TabControl x:Name="MonitorTabs" Margin="20,0,20,20">

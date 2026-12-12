@@ -1,3 +1,5 @@
+using Avalonia.Headless;
+using Avalonia.Input;
 using RelaxKonOS.Examples.ServerMonitor.Services;
 using RelaxKonOS.Examples.ServerMonitor.ViewModels;
 using System.Reflection;
@@ -124,8 +126,37 @@ internal static class ServerMonitorCapabilityChecks
                     "All charts fit the visible window width.");
             }
 
-            Read(null);
             var fixture = (MonitorSampleFixture)(object)monitor;
+            var button = view.FindControl<Button>("RefreshMetrics")!;
+            var busy = view.FindControl<TextBlock>("ManualRefreshStatus")!;
+            var before = fixture.Reads;
+            fixture.Pending = new();
+            var activeTab = (TabItem)tabs.ContainerFromIndex(0)!;
+            Check(activeTab.Focus(), "The active tab receives keyboard focus.");
+            void RefreshFromKeyboard()
+            {
+                window.KeyPress(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
+                window.KeyRelease(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
+                Dispatcher.UIThread.RunJobs();
+            }
+            RefreshFromKeyboard();
+            RefreshFromKeyboard();
+            Check(fixture.Reads == before + 1 && busy.IsEffectivelyVisible && !button.IsEffectivelyEnabled,
+                "F5 shows a single pending manual refresh.");
+            window.Width = 340;
+            foreach (var language in new[] { "zh-CN", "ja-JP", "en-US" })
+            {
+                model.SelectLanguage(language);
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                Check(activeTab.IsFocused && busy.Text == model.Labels.Refreshing && button.Bounds.Right <= window.ClientSize.Width,
+                    "Manual refresh preserves tab focus and fits the narrow localized header.");
+            }
+            fixture.Pending.SetResult(new ServerMetricsResult(AppCapabilityResult.PermissionDenied, null));
+            Dispatcher.UIThread.RunJobs();
+            Check(!busy.IsEffectivelyVisible && button.IsEffectivelyEnabled && model.StatusText == model.Labels.Denied,
+                "Denied refresh restores the action and displays the reason.");
+            fixture.Pending = null;
+            Read(null);
             fixture.Pending = new();
             using var closed = new CancellationTokenSource();
             var polling = model.StartAsync(closed.Token);

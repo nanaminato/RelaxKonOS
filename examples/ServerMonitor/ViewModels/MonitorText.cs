@@ -10,6 +10,7 @@ public sealed class MonitorText(string language)
     };
 
     public string Title => Pick("服务器监控", "Server Monitor", "サーバー モニター");
+    public string Refreshing => Pick("正在刷新…", "Refreshing…", "更新中…");
     public string Refresh => Pick("刷新", "Refresh", "更新");
     public string Performance => Pick("性能", "Performance", "パフォーマンス");
     public string Memory => Pick("内存", "Memory", "メモリ");
