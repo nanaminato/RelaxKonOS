@@ -103,7 +103,7 @@
     <string name="login_tunnel_hint">服务器地址指 SSH 主机上的服务，例如 http://127.0.0.1:5000。本地端口自动分配，SSH 与服务器账号分别填写。</string>
     <string name="login_tunnel_host">SSH 主机</string>
     <string name="login_tunnel_invalid">请填写 SSH 主机、用户名和端口（1–65535）。远端 HTTP(S) 地址须使用 localhost 或 127.0.0.1 根路径，不能包含用户信息、查询或片段。</string>
-    <string name="login_tunnel_key">使用私钥（粘贴 PEM/OpenSSH 文本）</string>
+    <string name="login_tunnel_key">使用私钥</string>
     <string name="login_tunnel_missing">找不到保存的 SSH 隧道配置，请重新配置。</string>
     <string name="login_tunnel_not_saved">已连接，但 SSH 凭据未能安全保存。</string>
     <string name="login_tunnel_observed">本次连接的指纹</string>
@@ -114,7 +114,7 @@
     <string name="login_tunnel_remember">安全保存 SSH 凭据</string>
     <string name="login_tunnel_reuse_hint">共用密码只保存一份。下方保存开关同时用于 SSH 和 Server；保存和解锁各只需一次指纹验证。仅适用于密码认证。</string>
     <string name="login_tunnel_reuse_server">SSH 使用与 Server 相同的用户名和密码</string>
-    <string name="login_tunnel_secret">SSH 密码或私钥</string>
+    <string name="login_tunnel_private_key">SSH 私钥（PEM 或 OpenSSH）</string>
     <string name="login_tunnel_server_password_required">请填写 Server 密码，以便用于 SSH 认证。</string>
     <string name="login_tunnel_test">测试连接</string>
     <string name="login_tunnel_toggle">通过 SSH 隧道连接</string>

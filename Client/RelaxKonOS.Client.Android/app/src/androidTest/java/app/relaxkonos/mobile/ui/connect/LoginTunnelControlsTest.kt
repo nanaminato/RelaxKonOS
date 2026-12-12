@@ -37,13 +37,44 @@ class LoginTunnelControlsTest {
         rule.runOnIdle { assertTrue(checked.value) }
     }
 
+    @Test fun changingAuthenticationClearsOnlyTheTemporaryCredentialFields() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
+        val tunnel = LoginTunnelController(app.container)
+        rule.setContent {
+            MaterialTheme {
+                androidx.compose.foundation.layout.Column {
+                    TunnelCredentialFields(tunnel, enabled = true)
+                }
+            }
+        }
+        val mode = rule.onNodeWithText(app.getString(R.string.login_tunnel_key))
+        val password = rule.onNodeWithText(app.getString(R.string.server_center_ssh_password))
+        val key = rule.onNodeWithText(app.getString(R.string.login_tunnel_private_key))
+        password.performTextInput("sample")
+        mode.performClick()
+        key.assertIsDisplayed()
+        password.assertDoesNotExist()
+        rule.runOnIdle { assertNull(tunnel.enteredCredential(charArrayOf())) }
+        key.performTextInput("key sample")
+        rule.onNodeWithText(app.getString(R.string.login_tunnel_passphrase)).performTextInput("phrase")
+        mode.performClick()
+        password.assertIsDisplayed()
+        key.assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals("", tunnel.secret)
+            assertEquals("", tunnel.passphrase)
+            assertNull(tunnel.enteredCredential(charArrayOf()))
+        }
+    }
+
     @Test fun reuseUsesServerIdentityAndPasswordWithoutMutatingInput() {
         rule.setContent { MaterialTheme { androidx.compose.material3.Text("SSH credentials") } }
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val tunnel = LoginTunnelController(app.container)
         rule.runOnIdle {
             tunnel.host = "example.com"; tunnel.userName = "ssh-user"
-            tunnel.secret = "private-key"; tunnel.passphrase = "key-passphrase"; tunnel.usePrivateKey = true
+            tunnel.choosePrivateKey(true)
+            tunnel.secret = "private-key"; tunnel.passphrase = "key-passphrase"
             tunnel.setReuseServerCredentials(true)
             assertFalse(tunnel.usePrivateKey)
             assertEquals("", tunnel.secret)

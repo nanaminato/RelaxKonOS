@@ -104,7 +104,7 @@
     <string name="login_tunnel_hint">サーバーアドレスは SSH ホスト上のサービスです（例：http://127.0.0.1:5000）。ローカルポートは自動設定されます。SSH とサーバーの認証情報は別々に入力します。</string>
     <string name="login_tunnel_host">SSH ホスト</string>
     <string name="login_tunnel_invalid">SSH ホスト、ユーザー名、ポート（1–65535）を入力してください。リモート HTTP(S) URL は localhost または 127.0.0.1 のルートパスとし、ユーザー情報、クエリ、フラグメントは含めないでください。</string>
-    <string name="login_tunnel_key">秘密鍵を使用（PEM/OpenSSH テキストを貼り付け）</string>
+    <string name="login_tunnel_key">秘密鍵を使用</string>
     <string name="login_tunnel_missing">保存された SSH トンネル設定が見つかりません。再設定してください。</string>
     <string name="login_tunnel_not_saved">接続しましたが、SSH 認証情報を安全に保存できませんでした。</string>
     <string name="login_tunnel_observed">今回のフィンガープリント</string>
@@ -115,7 +115,7 @@
     <string name="login_tunnel_remember">SSH 認証情報を安全に保存</string>
     <string name="login_tunnel_reuse_hint">共通パスワードは一つだけ保存します。下の保存設定を SSH と Server に共用し、保存と解除はそれぞれ指紋認証一回で行います。パスワード認証のみ対応します。</string>
     <string name="login_tunnel_reuse_server">SSH に Server と同じユーザー名とパスワードを使用</string>
-    <string name="login_tunnel_secret">SSH パスワードまたは秘密鍵</string>
+    <string name="login_tunnel_private_key">SSH 秘密鍵（PEM または OpenSSH）</string>
     <string name="login_tunnel_server_password_required">SSH 認証に使用する Server パスワードを入力してください。</string>
     <string name="login_tunnel_test">接続をテスト</string>
     <string name="login_tunnel_toggle">SSH トンネル経由で接続</string>

@@ -22,6 +22,16 @@ class LoginTunnelController(private val container: AppContainer) {
     var secret by mutableStateOf("")
     var passphrase by mutableStateOf("")
     var usePrivateKey by mutableStateOf(false)
+        private set
+
+    fun choosePrivateKey(value: Boolean) {
+        if (useServerCredentials || usePrivateKey == value) return
+        clearCredential()
+        secret = ""
+        passphrase = ""
+        usePrivateKey = value
+    }
+
     var useServerCredentials by mutableStateOf(false)
         private set
     fun setReuseServerCredentials(value: Boolean) {
@@ -62,7 +72,7 @@ class LoginTunnelController(private val container: AppContainer) {
         }
         secret.isNotEmpty() -> SshCredential(
             if (usePrivateKey) SshCredentialKind.PrivateKey else SshCredentialKind.Password,
-            secret.toCharArray(), passphrase.takeIf { it.isNotEmpty() }?.toCharArray())
+            secret.toCharArray(), passphrase.takeIf { usePrivateKey && it.isNotEmpty() }?.toCharArray())
         else -> null
     }
 

@@ -43,17 +43,7 @@ fun LoginTunnelOptions(viewModel: LoginViewModel, activity: FragmentActivity) {
         } else {
         OutlinedTextField(value = tunnel.userName, onValueChange = { tunnel.userName = it }, label = { Text(stringResource(R.string.login_tunnel_user)) },
             singleLine = true, enabled = !viewModel.isLoggingIn, modifier = Modifier.fillMaxWidth())
-        LoginCheckboxRow(tunnel.usePrivateKey, stringResource(R.string.login_tunnel_key), !viewModel.isLoggingIn) { tunnel.usePrivateKey = it }
-        if (tunnel.usePrivateKey) {
-            OutlinedTextField(value = tunnel.secret, onValueChange = { tunnel.secret = it },
-                label = { Text(stringResource(R.string.login_tunnel_secret)) }, visualTransformation = PasswordVisualTransformation(),
-                enabled = !viewModel.isLoggingIn, modifier = Modifier.fillMaxWidth(), minLines = 3)
-            PasswordTextField(value = tunnel.passphrase, onValueChange = { tunnel.passphrase = it },
-                label = stringResource(R.string.login_tunnel_passphrase), enabled = !viewModel.isLoggingIn)
-        } else {
-            PasswordTextField(value = tunnel.secret, onValueChange = { tunnel.secret = it },
-                label = stringResource(R.string.login_tunnel_secret), enabled = !viewModel.isLoggingIn)
-        }
+        TunnelCredentialFields(tunnel, enabled = !viewModel.isLoggingIn)
         }
         if (!tunnel.useServerCredentials) {
             LoginCheckboxRow(tunnel.rememberCredential, stringResource(R.string.login_tunnel_remember), !viewModel.isLoggingIn) { tunnel.rememberCredential = it }
@@ -62,5 +52,28 @@ fun LoginTunnelOptions(viewModel: LoginViewModel, activity: FragmentActivity) {
         OutlinedButton(onClick = { viewModel.testTunnel(activity) }, enabled = !viewModel.isLoggingIn) {
             Text(stringResource(R.string.login_tunnel_test))
         }
+    }
+}
+
+
+@Composable
+internal fun TunnelCredentialFields(tunnel: LoginTunnelController, enabled: Boolean) {
+    LoginCheckboxRow(tunnel.usePrivateKey, stringResource(R.string.login_tunnel_key), enabled, tunnel::choosePrivateKey)
+    if (tunnel.usePrivateKey) {
+        OutlinedTextField(
+            value = tunnel.secret, onValueChange = { tunnel.secret = it },
+            label = { Text(stringResource(R.string.login_tunnel_private_key)) },
+            visualTransformation = PasswordVisualTransformation(),
+            enabled = enabled, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 5,
+        )
+        PasswordTextField(
+            value = tunnel.passphrase, onValueChange = { tunnel.passphrase = it },
+            label = stringResource(R.string.login_tunnel_passphrase), enabled = enabled,
+        )
+    } else {
+        PasswordTextField(
+            value = tunnel.secret, onValueChange = { tunnel.secret = it },
+            label = stringResource(R.string.server_center_ssh_password), enabled = enabled,
+        )
     }
 }

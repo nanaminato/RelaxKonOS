@@ -118,7 +118,7 @@
     <string name="login_tunnel_hint">Server address is on the SSH host, e.g. http://127.0.0.1:5000. The local port is automatic. SSH and Server credentials are separate.</string>
     <string name="login_tunnel_host">SSH host</string>
     <string name="login_tunnel_invalid">Enter an SSH host, username and port (1–65535). The remote HTTP(S) URL must use localhost or 127.0.0.1 at the root path, without user information, query or fragment.</string>
-    <string name="login_tunnel_key">Use a private key (paste PEM/OpenSSH text)</string>
+    <string name="login_tunnel_key">Use a private key</string>
     <string name="login_tunnel_missing">The saved SSH tunnel configuration is missing. Configure it again.</string>
     <string name="login_tunnel_not_saved">Connected, but SSH credentials could not be saved securely.</string>
     <string name="login_tunnel_observed">Observed fingerprint</string>
@@ -129,7 +129,7 @@
     <string name="login_tunnel_remember">Save SSH credentials securely</string>
     <string name="login_tunnel_reuse_hint">One saved password serves SSH and Server. Use the save option below; saving and unlocking each require one fingerprint confirmation. Password authentication only.</string>
     <string name="login_tunnel_reuse_server">Use the Server username and password for SSH</string>
-    <string name="login_tunnel_secret">SSH password or private key</string>
+    <string name="login_tunnel_private_key">SSH private key (PEM or OpenSSH)</string>
     <string name="login_tunnel_server_password_required">Enter the Server password to use it for SSH.</string>
     <string name="login_tunnel_test">Test connection</string>
     <string name="login_tunnel_toggle">Connect through an SSH tunnel</string>
