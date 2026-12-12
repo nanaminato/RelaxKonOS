@@ -173,6 +173,7 @@
         "explorer.save_permissions": "アクセス許可を保存",
         "explorer.open_with.always_use": "この拡張子のファイルには常にこのアプリケーションを使用する",
         "explorer.edit_address": "アドレスを編集 (Ctrl+L)",
+        "explorer.clear_filter": "絞り込みを解除",
         "explorer.filter_folder": "このフォルダーを絞り込み (Ctrl+F)",
         "explorer.more": "その他の操作",
         "explorer.compact": "コンパクト表示",

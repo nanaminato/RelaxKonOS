@@ -173,6 +173,7 @@
         "explorer.save_permissions": "Save permissions",
         "explorer.open_with.always_use": "Always use this application for this extension",
         "explorer.edit_address": "Edit address (Ctrl+L)",
+        "explorer.clear_filter": "Clear filter",
         "explorer.filter_folder": "Filter this folder (Ctrl+F)",
         "explorer.more": "More actions",
         "explorer.compact": "Compact view",

@@ -171,21 +171,35 @@
                 <Grid Grid.Column="2">
                     <Border x:Name="InlineSearchHost" Height="32" CornerRadius="{DynamicResource ControlCornerRadius}"
                             Background="{DynamicResource SurfaceSunkenBrush}" BorderThickness="1" BorderBrush="Transparent" Padding="8,0,2,0">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
                             <Path StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" VerticalAlignment="Center" Width="14" Height="14" Data="{StaticResource ChromeSearchIcon}"
                                       Stroke="{DynamicResource TextSecondaryBrush}" />
                             <TextBox x:Name="SearchBox" Grid.Column="1" Width="180" MinWidth="0" VerticalContentAlignment="Center"
                                      Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      PlaceholderText="{loc:Loc explorer.filter_folder}" KeyDown="SearchBox_KeyDown" />
+                        <Button x:Name="ClearFilterButton" Grid.Column="2" Classes="header-action" IsVisible="{Binding SearchText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                    Click="ClearFilter_Click" ToolTip.Tip="{loc:Loc explorer.clear_filter}" AutomationProperties.Name="{loc:Loc explorer.clear_filter}">
+                                <PathIcon Width="11" Height="11" Data="{StaticResource ChromeCloseIcon}" />
+                            </Button>
                         </Grid>
                     </Border>
                     <!-- The glyph travels with the button, so a narrow toolbar keeps the same affordance. -->
                     <Button x:Name="CompactSearchButton" Classes="header-action" IsVisible="False"
                             ToolTip.Tip="{loc:Loc explorer.filter_folder}" AutomationProperties.Name="{loc:Loc explorer.filter_folder}">
-                        <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" VerticalAlignment="Center" Width="16" Height="16" Data="{StaticResource ChromeSearchIcon}" />
+                        <Grid>
+                            <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" VerticalAlignment="Center" Width="16" Height="16" Data="{StaticResource ChromeSearchIcon}" />
+                            <Ellipse x:Name="FilterIndicator" Width="7" Height="7" Margin="0,-3,-3,0" HorizontalAlignment="Right"
+                                     VerticalAlignment="Top" Fill="{DynamicResource FocusBorderBrush}" IsVisible="{Binding SearchText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        </Grid>
                         <Button.Flyout><Flyout>
-                            <TextBox x:Name="CompactSearchBox" Width="240" Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            <Grid ColumnDefinitions="*,Auto" Width="240">
+                            <TextBox x:Name="CompactSearchBox" MinWidth="0" Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      PlaceholderText="{loc:Loc explorer.filter_folder}" KeyDown="SearchBox_KeyDown" />
+                            <Button x:Name="ClearCompactFilterButton" Grid.Column="1" Classes="header-action" IsVisible="{Binding SearchText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                    Click="ClearFilter_Click" ToolTip.Tip="{loc:Loc explorer.clear_filter}" AutomationProperties.Name="{loc:Loc explorer.clear_filter}">
+                                <PathIcon Width="11" Height="11" Data="{StaticResource ChromeCloseIcon}" />
+                            </Button>
+                        </Grid>
                         </Flyout></Button.Flyout>
                     </Button>
                 </Grid>

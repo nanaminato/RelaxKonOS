@@ -438,6 +438,11 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
     private void SearchBox_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape) return;
+        ClearFilter_Click(sender, e);
+    }
+
+    private void ClearFilter_Click(object? sender, RoutedEventArgs e)
+    {
         if (ViewModel is { } vm) vm.SearchText = string.Empty;
         _searchFlyout.Hide();
         _presentation.Focus();

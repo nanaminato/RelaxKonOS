@@ -267,6 +267,13 @@ internal static class FusedApplicationChecks
             Check(TopLevel.GetTopLevel(searchBox) is not null, "Compact search did not open a usable popup.");
             searchBox.SetCurrentValue(TextBox.TextProperty, "note"); Pump();
             Check(explorer.SearchText == "note" && explorer.Entries.Count == 1, $"Compact search lost its live filter binding: text={searchBox.Text}, model={explorer.SearchText}, entries={explorer.Entries.Count}, context={ReferenceEquals(searchBox.DataContext, explorer)}.");
+            var indicator = explorerView.FindControl<Control>("FilterIndicator")!;
+            var clearFilter = explorerView.FindControl<Button>("ClearCompactFilterButton")!;
+            Check(indicator.IsVisible && clearFilter.IsVisible, "Compact filter state is hidden.");
+            clearFilter.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Pump();
+            Check(!indicator.IsVisible && explorer.SearchText == "", "Clear did not remove the compact filter.");
+            explorerView.FocusSearchBox(); Pump();
+            searchBox.SetCurrentValue(TextBox.TextProperty, "note"); Pump();
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
             manager.Focus(explorerWindow);
             explorerView.FocusAddressBox(); Pump();

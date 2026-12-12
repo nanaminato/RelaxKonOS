@@ -173,6 +173,7 @@
         "explorer.save_permissions": "保存权限",
         "explorer.open_with.always_use": "始终使用此应用打开此扩展名的文件",
         "explorer.edit_address": "编辑地址 (Ctrl+L)",
+        "explorer.clear_filter": "清除筛选",
         "explorer.filter_folder": "筛选当前文件夹 (Ctrl+F)",
         "explorer.more": "更多操作",
         "explorer.compact": "紧凑视图",
