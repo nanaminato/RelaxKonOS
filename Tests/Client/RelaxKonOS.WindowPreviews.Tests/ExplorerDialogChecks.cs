@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -25,6 +26,7 @@ internal static class ExplorerDialogChecks
                 CheckConfirmation(host);
                 CheckInput(host);
                 CheckOpenWith(host);
+                CheckProperties(host);
             }
             CheckPropertyGuards();
             Console.WriteLine("PASS: Explorer shared dialogs in three languages.");
@@ -34,6 +36,40 @@ internal static class ExplorerDialogChecks
             host.Close();
             settings.Language = original;
         }
+    }
+
+    private static void CheckProperties(Window host)
+    {
+        var name = new string('W', 180);
+        var entry = new FilePropertiesDto("/project/" + name, name, FileSystemEntryType.Directory,
+            null, null, null, null, "0755", "Directory", 493, 0, 0);
+        var model = new FilePropertiesDialogViewModel(entry, (_, _) => Task.FromResult(entry),
+            () => { }, (_, _, _) => Task.FromResult(entry));
+        var view = new FilePropertiesDialogView { DataContext = model };
+        host.Content = view;
+        var body = view.FindControl<ScrollViewer>("Body")!;
+        foreach (var width in new[] { 320, 720, 320 })
+        {
+            host.Width = width;
+            host.Height = width == 320 ? 240 : 620;
+            Dispatcher.UIThread.RunJobs();
+            Check(view.FindControl<UniformGrid>("Metadata")!.Columns == (width == 320 ? 1 : 2) &&
+                  view.FindControl<UniformGrid>("Rights")!.Columns == (width == 320 ? 1 : 3) &&
+                  body.Extent.Width <= body.Viewport.Width + 1 && body.Extent.Height > body.Viewport.Height &&
+                  Fits(view.FindControl<Button>("CloseAction")!, view), "Properties layout at " + width);
+        }
+        var warning = view.FindControl<TextBlock>("RecursiveWarning")!;
+        Check(!warning.IsEffectivelyVisible, "Hide inactive recursion warning");
+        model.RecursivePermissions = true;
+        var octal = view.FindControl<TextBox>("Octal")!;
+        octal.Text = "888";
+        Dispatcher.UIThread.RunJobs();
+        Check(warning.IsEffectivelyVisible && model.HasPermissionOctalError &&
+              !model.SavePermissionsCommand.CanExecute(null), "Invalid recursive permissions");
+        octal.Text = "700";
+        Dispatcher.UIThread.RunJobs();
+        Check(!model.GroupRead && model.SavePermissionsCommand.CanExecute(null), "Corrected permissions");
+        host.Height = 180;
     }
 
     private static void CheckConfirmation(Window host)

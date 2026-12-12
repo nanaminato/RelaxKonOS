@@ -37,7 +37,8 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
     [ObservableProperty] private bool _isSavingOwnership;
     [ObservableProperty] private string _ownershipStatus = string.Empty;
     public bool HasUnixOwnership => Properties.UnixOwnerId is not null;
-    public bool CanEditOwnership => HasUnixOwnership && _saveUnixOwnership is not null && !IsSavingOwnership && !IsSavingPermissions;
+    public bool SupportsOwnershipEdit => HasUnixOwnership && _saveUnixOwnership is not null;
+    public bool CanEditOwnership => SupportsOwnershipEdit && !IsBusy;
 
     public bool IsBusy => IsSavingPermissions || IsSavingOwnership;
     public bool HasChanges => PermissionsChanged || OwnershipChanged;
@@ -56,7 +57,7 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
         if (string.IsNullOrWhiteSpace(OwnershipOwner) || string.IsNullOrWhiteSpace(OwnershipGroup))
         { OwnershipStatus = LocalizedText.Get("explorer.ownership.required"); return; }
         IsSavingOwnership = true;
-        OwnershipStatus = LocalizedText.Get("explorer.permissions.saving");
+        OwnershipStatus = LocalizedText.Get("explorer.ownership.saving");
         try
         {
             var result = await _saveUnixOwnership(OwnershipOwner.Trim(), OwnershipGroup.Trim(), IsDirectory && RecursiveOwnership);
@@ -68,7 +69,7 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
             OwnershipStatus = LocalizedText.Get("explorer.ownership.saved");
         }
         catch (OperationCanceledException) { OwnershipStatus = LocalizedText.Get("explorer.status.elevation_required"); }
-        catch (Exception ex) { OwnershipStatus = LocalizedText.Format("explorer.permissions.save_failed", ex.Message); }
+        catch (Exception ex) { OwnershipStatus = LocalizedText.Format("explorer.ownership.save_failed", ex.Message); }
         finally { IsSavingOwnership = false; }
     }
     public bool IsDirectory => Properties.Type == FileSystemEntryType.Directory;
@@ -86,6 +87,13 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
     [ObservableProperty] private string? _permissionOctalError;
     [ObservableProperty] private string _permissionStatus = string.Empty;
 
+    public string TypeText => LocalizedText.Get(Properties.Type switch
+    {
+        FileSystemEntryType.Drive => "explorer.entry_type.drive",
+        FileSystemEntryType.Directory => "explorer.entry_type.directory",
+        _ => "explorer.entry_type.file"
+    });
+
     public string SizeText => Properties.Size is { } size ? LocalizedText.Format("explorer.properties.size_bytes", size) : "—";
     public bool CanEditPermissions => Properties.UnixMode is not null && _saveUnixPermissions is not null;
     public bool HasValidPermissionOctal => PermissionOctalError is null;
@@ -93,6 +101,8 @@ public sealed partial class FilePropertiesDialogViewModel : ObservableObject
 
     partial void OnPropertiesChanged(FilePropertiesDto value)
     {
+        OnPropertyChanged(nameof(TypeText));
+        OnPropertyChanged(nameof(SupportsOwnershipEdit));
         OnPropertyChanged(nameof(SizeText));
         OnPropertyChanged(nameof(IsDirectory));
         OnPropertyChanged(nameof(CanEditOwnership));

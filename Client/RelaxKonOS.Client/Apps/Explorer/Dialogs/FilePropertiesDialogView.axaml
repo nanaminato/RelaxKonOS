@@ -5,139 +5,130 @@
              x:Class="RelaxKonOS.Client.Apps.Explorer.Dialogs.FilePropertiesDialogView"
              x:DataType="vm:FilePropertiesDialogViewModel"
              Background="{DynamicResource SurfaceBrush}" MinWidth="0" MinHeight="0" Classes="builtin-app">
-    <!-- The managed dialog may be resized.  Keep every section in star-sized Grid cells so
-         content consumes the available client area instead of retaining the old 560px island. -->
-    <Grid MinWidth="0" MinHeight="0">
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-            <Grid Margin="24" MinWidth="0" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="18">
-                <Grid Grid.Row="0" RowDefinitions="Auto,Auto" RowSpacing="5" MinWidth="0">
-                    <TextBlock Grid.Row="0" Text="{Binding Properties.Name}"
-                               TextWrapping="WrapWithOverflow" Classes="app-title" />
-                    <TextBlock Grid.Row="1" Text="{Binding Properties.Path}" FontSize="12" Opacity="0.62"
-                               TextWrapping="WrapWithOverflow" />
-                </Grid>
-
-            <Border Grid.Row="1" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" Padding="16" Classes="app-panel">
-                <StackPanel Spacing="12">
-                    <TextBlock Text="{loc:Loc explorer.properties.general}" FontSize="15" FontWeight="SemiBold" />
-                    <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="*,*" RowSpacing="12" ColumnSpacing="24">
-                        <StackPanel Spacing="3">
-                            <TextBlock Text="{loc:Loc common.type}" FontSize="12" Opacity="0.62" />
-                            <TextBlock Text="{Binding Properties.Type}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="3">
-                            <TextBlock Text="{loc:Loc explorer.size}" FontSize="12" Opacity="0.62" />
-                            <TextBlock Text="{Binding SizeText}" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="1" Spacing="3">
-                            <TextBlock Text="{loc:Loc explorer.properties.created}" FontSize="12" Opacity="0.62" />
-                            <TextBlock Text="{Binding Properties.Created, StringFormat='{}{0:yyyy-MM-dd HH:mm:ss}'}" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="3">
-                            <TextBlock Text="{loc:Loc explorer.modified}" FontSize="12" Opacity="0.62" />
-                            <TextBlock Text="{Binding Properties.Modified, StringFormat='{}{0:yyyy-MM-dd HH:mm:ss}'}" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="2" Spacing="3">
-                            <TextBlock Text="{loc:Loc explorer.properties.accessed}" FontSize="12" Opacity="0.62" />
-                            <TextBlock Text="{Binding Properties.Accessed, StringFormat='{}{0:yyyy-MM-dd HH:mm:ss}'}" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="2" Grid.Column="1" Spacing="3">
-                            <TextBlock Text="{loc:Loc explorer.properties.attributes}" FontSize="12" Opacity="0.62" />
-                            <TextBlock Text="{Binding Properties.Attributes}" TextWrapping="Wrap" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Spacing="3">
-                            <TextBlock Text="{loc:Loc explorer.properties.permissions_summary}" FontSize="12" Opacity="0.62" />
-                            <TextBlock Text="{Binding Properties.Permissions}" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Grid>
-                </StackPanel>
-            </Border>
-
-            <Border Grid.Row="2" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" Padding="16"
-                    IsVisible="{Binding CanEditPermissions}" Classes="app-panel">
-                <StackPanel Spacing="14" IsEnabled="{Binding !IsBusy}">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <StackPanel Spacing="3">
-                            <TextBlock Text="{loc:Loc explorer.properties.linux_permissions}" FontSize="15" FontWeight="SemiBold" />
-                            <TextBlock Text="{loc:Loc explorer.properties.permissions_note}" FontSize="12" Opacity="0.62" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Top">
-                            <TextBlock Text="{loc:Loc explorer.permissions.octal_label}" FontSize="12" Opacity="0.62" />
-                            <TextBox Text="{Binding PermissionOctalInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                     IsEnabled="{Binding !IsSavingPermissions}" Width="76" HorizontalContentAlignment="Center"
-                                     FontFamily="Consolas" FontWeight="SemiBold" MaxLength="4" />
-                            <TextBlock Text="{Binding PermissionOctalError}" IsVisible="{Binding HasPermissionOctalError}"
-                                       Foreground="{DynamicResource DangerBrush}" FontSize="11" TextWrapping="Wrap" MaxWidth="180" />
-                        </StackPanel>
-                    </Grid>
-
-                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
-                        <Border Padding="12" Classes="app-panel">
-                            <StackPanel Spacing="7">
-                                <TextBlock Text="{loc:Loc explorer.properties.owner}" FontWeight="SemiBold" />
-                                <CheckBox Content="{loc:Loc explorer.permission.read}" IsChecked="{Binding OwnerRead}" />
-                                <CheckBox Content="{loc:Loc explorer.permission.write}" IsChecked="{Binding OwnerWrite}" />
-                                <CheckBox Content="{loc:Loc explorer.permission.execute}" IsChecked="{Binding OwnerExecute}" />
+    <UserControl.Styles>
+        <Style Selector="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </UserControl.Styles>
+    <Grid RowDefinitions="*,Auto">
+        <ScrollViewer x:Name="Body" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="16,16,22,8" Spacing="12">
+                <SelectableTextBlock Text="{Binding Properties.Name}" TextWrapping="Wrap" Classes="app-title" />
+                <SelectableTextBlock Text="{Binding Properties.Path}" TextWrapping="Wrap" FontSize="12" Opacity="0.75" />
+                <Border Padding="12" Classes="app-panel">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{loc:Loc explorer.properties.general}" FontSize="15" FontWeight="SemiBold" />
+                        <UniformGrid x:Name="Metadata" Columns="1">
+                            <StackPanel Spacing="3" Margin="0,0,8,8">
+                                <TextBlock Text="{loc:Loc common.type}" FontSize="12" Opacity="0.62" />
+                                <TextBlock Text="{Binding TypeText}" />
                             </StackPanel>
-                        </Border>
-                        <Border Grid.Column="1" Padding="12" Classes="app-panel">
-                            <StackPanel Spacing="7">
-                                <TextBlock Text="{loc:Loc explorer.properties.group}" FontWeight="SemiBold" />
-                                <CheckBox Content="{loc:Loc explorer.permission.read}" IsChecked="{Binding GroupRead}" />
-                                <CheckBox Content="{loc:Loc explorer.permission.write}" IsChecked="{Binding GroupWrite}" />
-                                <CheckBox Content="{loc:Loc explorer.permission.execute}" IsChecked="{Binding GroupExecute}" />
+                            <StackPanel Spacing="3" Margin="0,0,8,8">
+                                <TextBlock Text="{loc:Loc explorer.size}" FontSize="12" Opacity="0.62" />
+                                <TextBlock Text="{Binding SizeText}" />
                             </StackPanel>
-                        </Border>
-                        <Border Grid.Column="2" Padding="12" Classes="app-panel">
-                            <StackPanel Spacing="7">
-                                <TextBlock Text="{loc:Loc explorer.properties.others}" FontWeight="SemiBold" />
-                                <CheckBox Content="{loc:Loc explorer.permission.read}" IsChecked="{Binding OthersRead}" />
-                                <CheckBox Content="{loc:Loc explorer.permission.write}" IsChecked="{Binding OthersWrite}" />
-                                <CheckBox Content="{loc:Loc explorer.permission.execute}" IsChecked="{Binding OthersExecute}" />
+                            <StackPanel Spacing="3" Margin="0,0,8,8">
+                                <TextBlock Text="{loc:Loc explorer.properties.created}" FontSize="12" Opacity="0.62" />
+                                <TextBlock Text="{Binding Properties.Created, StringFormat='{}{0:yyyy-MM-dd HH:mm:ss}'}" />
                             </StackPanel>
-                        </Border>
-                    </Grid>
-
-                    <CheckBox Content="{loc:Loc explorer.permissions.recursive}" IsChecked="{Binding RecursivePermissions}" IsVisible="{Binding IsDirectory}" IsEnabled="{Binding !IsSavingPermissions}" />
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                        <TextBlock Text="{Binding PermissionStatus}" FontSize="12" Opacity="0.72" TextWrapping="Wrap" VerticalAlignment="Center" />
-                        <Button Grid.Column="1" Content="{loc:Loc explorer.save_permissions}" Command="{Binding SavePermissionsCommand}"
-                               Classes="primary" Padding="16,7" />
-                    </Grid>
-                </StackPanel>
-            </Border>
-
-            <StackPanel Grid.Row="3" Spacing="18">
-                <Border Padding="16" Classes="app-panel" IsVisible="{Binding HasUnixOwnership}">
-                    <StackPanel Spacing="12" IsEnabled="{Binding CanEditOwnership}">
-                        <TextBlock Text="{loc:Loc explorer.ownership.title}" FontSize="15" FontWeight="SemiBold" />
-                        <TextBlock Text="{loc:Loc explorer.ownership.note}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
-                        <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="{loc:Loc explorer.ownership.owner}" />
-                                <TextBox Text="{Binding OwnershipOwner}" MaxLength="256" />
+                            <StackPanel Spacing="3" Margin="0,0,8,8">
+                                <TextBlock Text="{loc:Loc explorer.modified}" FontSize="12" Opacity="0.62" />
+                                <TextBlock Text="{Binding Properties.Modified, StringFormat='{}{0:yyyy-MM-dd HH:mm:ss}'}" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="4">
-                                <TextBlock Text="{loc:Loc explorer.ownership.group}" />
-                                <TextBox Text="{Binding OwnershipGroup}" MaxLength="256" />
+                            <StackPanel Spacing="3" Margin="0,0,8,8">
+                                <TextBlock Text="{loc:Loc explorer.properties.accessed}" FontSize="12" Opacity="0.62" />
+                                <TextBlock Text="{Binding Properties.Accessed, StringFormat='{}{0:yyyy-MM-dd HH:mm:ss}'}" />
                             </StackPanel>
-                        </Grid>
-                        <CheckBox Content="{loc:Loc explorer.permissions.recursive}" IsChecked="{Binding RecursiveOwnership}" IsVisible="{Binding IsDirectory}" />
-                        <TextBlock Text="{Binding OwnershipStatus}" FontSize="12" TextWrapping="Wrap" />
-                        <Button Content="{loc:Loc explorer.ownership.save}" Command="{Binding SaveOwnershipCommand}" HorizontalAlignment="Right" Classes="primary" />
+                            <StackPanel Spacing="3" Margin="0,0,8,8">
+                                <TextBlock Text="{loc:Loc explorer.properties.attributes}" FontSize="12" Opacity="0.62" />
+                                <TextBlock Text="{Binding Properties.Attributes}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Spacing="3" Margin="0,0,8,8">
+                                <TextBlock Text="{loc:Loc explorer.properties.permissions_summary}" FontSize="12" Opacity="0.62" />
+                                <TextBlock Text="{Binding Properties.Permissions}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </UniformGrid>
+                        <TextBlock Text="{loc:Loc explorer.properties.permissions_unsupported}"
+                                   IsVisible="{Binding !CanEditPermissions}" FontSize="12" />
                     </StackPanel>
                 </Border>
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                <Border Grid.Column="0" Padding="12" IsVisible="{Binding !CanEditPermissions}" Classes="app-panel">
-                <TextBlock Text="{loc:Loc explorer.properties.permissions_unsupported}"
-                           FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+                <Border Padding="12" Classes="app-panel" IsVisible="{Binding CanEditPermissions}">
+                    <StackPanel Spacing="8" IsEnabled="{Binding !IsBusy}">
+                        <TextBlock Text="{loc:Loc explorer.properties.linux_permissions}" FontSize="15" FontWeight="SemiBold" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock Text="{loc:Loc explorer.permissions.octal_label}" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="1" x:Name="Octal" Width="84" MaxLength="4" HorizontalContentAlignment="Center"
+                                     AutomationProperties.Name="{loc:Loc explorer.permissions.octal_label}"
+                                     Text="{Binding PermissionOctalInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </Grid>
+                        <TextBlock Text="{Binding PermissionOctalError}" IsVisible="{Binding HasPermissionOctalError}"
+                                   Foreground="{DynamicResource DangerBrush}" FontSize="12" />
+                        <UniformGrid x:Name="Rights" Columns="1">
+                            <StackPanel>
+                                <TextBlock Text="{loc:Loc explorer.properties.owner}" FontWeight="SemiBold" />
+                                <WrapPanel>
+                                    <CheckBox Margin="0,0,8,0" Content="{loc:Loc explorer.permission.read}" IsChecked="{Binding OwnerRead}" />
+                                    <CheckBox Margin="0,0,8,0" Content="{loc:Loc explorer.permission.write}" IsChecked="{Binding OwnerWrite}" />
+                                    <CheckBox Margin="0,0,8,0" Content="{loc:Loc explorer.permission.execute}" IsChecked="{Binding OwnerExecute}" />
+                                </WrapPanel>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="{loc:Loc explorer.properties.group}" FontWeight="SemiBold" />
+                                <WrapPanel>
+                                    <CheckBox Margin="0,0,8,0" Content="{loc:Loc explorer.permission.read}" IsChecked="{Binding GroupRead}" />
+                                    <CheckBox Margin="0,0,8,0" Content="{loc:Loc explorer.permission.write}" IsChecked="{Binding GroupWrite}" />
+                                    <CheckBox Margin="0,0,8,0" Content="{loc:Loc explorer.permission.execute}" IsChecked="{Binding GroupExecute}" />
+                                </WrapPanel>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="{loc:Loc explorer.properties.others}" FontWeight="SemiBold" />
+                                <WrapPanel>
+                                    <CheckBox Margin="0,0,8,0" Content="{loc:Loc explorer.permission.read}" IsChecked="{Binding OthersRead}" />
+                                    <CheckBox Margin="0,0,8,0" Content="{loc:Loc explorer.permission.write}" IsChecked="{Binding OthersWrite}" />
+                                    <CheckBox Margin="0,0,8,0" Content="{loc:Loc explorer.permission.execute}" IsChecked="{Binding OthersExecute}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </UniformGrid>
+                        <CheckBox IsChecked="{Binding RecursivePermissions}" IsVisible="{Binding IsDirectory}">
+                            <TextBlock Text="{loc:Loc explorer.permissions.recursive}" />
+                        </CheckBox>
+                        <TextBlock x:Name="RecursiveWarning" Text="{loc:Loc explorer.properties.permissions_note}"
+                                   IsVisible="{Binding RecursivePermissions}" FontSize="12" />
+                        <TextBlock Text="{Binding PermissionStatus}" FontSize="12" />
+                        <Button Content="{loc:Loc explorer.save_permissions}" Command="{Binding SavePermissionsCommand}"
+                                Classes="primary" HorizontalAlignment="Right" />
+                    </StackPanel>
                 </Border>
-
-                <Button Grid.Column="1" Content="{loc:Loc common.close}" Command="{Binding CloseCommand}"
-                        HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="20,7" />
-            </Grid>
+                <Border Padding="12" Classes="app-panel" IsVisible="{Binding HasUnixOwnership}">
+                    <StackPanel Spacing="8" IsEnabled="{Binding !IsBusy}">
+                        <TextBlock Text="{loc:Loc explorer.ownership.title}" FontSize="15" FontWeight="SemiBold" />
+                        <UniformGrid x:Name="Identity" Columns="1">
+                            <StackPanel Spacing="4" Margin="0,0,8,4">
+                                <TextBlock Text="{loc:Loc explorer.ownership.owner}" />
+                                <TextBox Text="{Binding OwnershipOwner}" MaxLength="256" IsReadOnly="{Binding !SupportsOwnershipEdit}"
+                                         AutomationProperties.Name="{loc:Loc explorer.ownership.owner}" />
+                            </StackPanel>
+                            <StackPanel Spacing="4" Margin="0,0,8,4">
+                                <TextBlock Text="{loc:Loc explorer.ownership.group}" />
+                                <TextBox Text="{Binding OwnershipGroup}" MaxLength="256" IsReadOnly="{Binding !SupportsOwnershipEdit}"
+                                         AutomationProperties.Name="{loc:Loc explorer.ownership.group}" />
+                            </StackPanel>
+                        </UniformGrid>
+                        <StackPanel Spacing="8" IsVisible="{Binding SupportsOwnershipEdit}">
+                            <CheckBox IsChecked="{Binding RecursiveOwnership}" IsVisible="{Binding IsDirectory}">
+                                <TextBlock Text="{loc:Loc explorer.permissions.recursive}" />
+                            </CheckBox>
+                            <TextBlock Text="{loc:Loc explorer.ownership.note}" FontSize="12" />
+                            <TextBlock Text="{loc:Loc explorer.ownership.recursive_note}" IsVisible="{Binding RecursiveOwnership}" FontSize="12" />
+                            <TextBlock Text="{Binding OwnershipStatus}" FontSize="12" />
+                            <Button Content="{loc:Loc explorer.ownership.save}" Command="{Binding SaveOwnershipCommand}"
+                                    HorizontalAlignment="Right" Classes="primary" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
             </StackPanel>
-            </Grid>
         </ScrollViewer>
+        <Button Grid.Row="1" x:Name="CloseAction" Content="{loc:Loc common.close}" Command="{Binding CloseCommand}"
+                HorizontalAlignment="Right" Margin="16,8,16,12" Padding="20,7" />
     </Grid>
 </UserControl>
