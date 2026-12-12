@@ -56,7 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.style.TextOverflow
+import app.relaxkonos.mobile.ui.common.DirectoryButton
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -183,7 +183,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
     var pendingDownload by remember(hostId, workspaceRevision) { mutableStateOf<Pair<SshDownloadIntent, Uri?>?>(null) }
     var launchedDownload by remember(hostId, workspaceRevision) { mutableStateOf<SshDownloadIntent?>(null) }
     var showTransferHelp by remember(hostId) { mutableStateOf(false) }
-    var editAddress by remember(hostId) { mutableStateOf(false) }
+    var editAddress by remember(hostId, state.path) { mutableStateOf(false) }
     val fileListState = rememberFileListState(state.path, state.search, hostId)
     var showSearch by remember(hostId) { mutableStateOf(state.search.isNotEmpty()) }
     var showSort by remember(hostId) { mutableStateOf(false) }
@@ -247,10 +247,10 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = model::up, enabled = state.path != "/" && !state.busy) {
-                        DesktopIcon(DesktopIcons.upload, contentDescription = stringResource(R.string.ssh_files_up))
+                        DesktopIcon(DesktopIcons.parentDirectory, contentDescription = stringResource(R.string.ssh_files_up))
                     }
-                    TextButton(onClick = { editAddress = !editAddress }, modifier = Modifier.weight(1f), enabled = !state.busy) {
-                        Text(state.path, modifier = Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    DirectoryButton(state.path, enabled = !state.busy, modifier = Modifier.weight(1f)) {
+                        editAddress = !editAddress
                     }
                     IconButton(onClick = model::backDirectory, enabled = !state.busy && state.historyIndex > 0) {
                         DesktopIcon(DesktopIcons.back, contentDescription = stringResource(R.string.ssh_files_back))
@@ -259,15 +259,15 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                         DesktopIcon(DesktopIcons.refresh, contentDescription = stringResource(R.string.ssh_files_refresh))
                     }
                 }
-                var address by remember(hostId, state.path) { mutableStateOf(state.path) }
                 if (editAddress) {
-                OutlinedTextField(value = address, onValueChange = { if (it.length <= 4096) address = it }, enabled = !state.busy, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ssh_files_address)) })
-                FlowRow {
-                    TextButton({ model.navigate(address); editAddress = false }, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_go)) }
-                    TextButton(model::forwardDirectory, enabled = !state.busy && state.historyIndex < state.history.lastIndex) { Text(stringResource(R.string.ssh_files_forward)) }
-                    TextButton({ editAddress = false }) { Text(stringResource(R.string.common_cancel)) }
-                }
+                    SshDirectoryEditor(
+                        path = state.path,
+                        busy = state.busy,
+                        canForward = state.historyIndex < state.history.lastIndex,
+                        onNavigate = { model.navigate(it) },
+                        onForward = model::forwardDirectory,
+                        onDismiss = { editAddress = false },
+                    )
                 }
                 val searching = showSearch || state.search.isNotEmpty()
                 if (searching) {
@@ -587,4 +587,31 @@ internal fun SshFileDiscardConfirmation(state: SshFilesUiState, model: SshFilesC
             confirmButton = { TextButton({ model.discardDetail(expected) }, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_discard)) } },
             dismissButton = { TextButton({ model.cancelDiscard(expected) }, enabled = !state.busy) { Text(stringResource(R.string.common_cancel)) } })
     } }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SshDirectoryEditor(
+    path: String,
+    busy: Boolean,
+    canForward: Boolean,
+    onNavigate: (String) -> Unit,
+    onForward: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var address by remember(path) { mutableStateOf(path) }
+    BackHandler(onBack = onDismiss)
+    OutlinedTextField(
+        value = address,
+        onValueChange = { if (it.length <= 4096) address = it },
+        enabled = !busy,
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(stringResource(R.string.ssh_files_address)) },
+    )
+    FlowRow {
+        TextButton({ onNavigate(address); onDismiss() }, enabled = !busy) { Text(stringResource(R.string.ssh_files_go)) }
+        TextButton(onForward, enabled = !busy && canForward) { Text(stringResource(R.string.ssh_files_forward)) }
+        TextButton(onDismiss) { Text(stringResource(R.string.common_cancel)) }
+    }
 }

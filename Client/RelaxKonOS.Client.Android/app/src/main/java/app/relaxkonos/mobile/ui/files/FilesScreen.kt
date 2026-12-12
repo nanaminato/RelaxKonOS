@@ -38,7 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import app.relaxkonos.mobile.ui.common.DirectoryButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,7 +49,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.auth.SessionState
@@ -160,10 +159,12 @@ fun FilesScreen(
                     contentDescription = stringResource(R.string.files_action_up),
                 )
             }
-            TextButton(onClick = { locationOpen = true }, modifier = Modifier.weight(1f),
-                enabled = !viewModel.batchRunning && !viewModel.mutationBusy) {
-                LocationBar(path = viewModel.path.ifBlank { stringResource(R.string.files_root) }, modifier = Modifier.fillMaxWidth())
-            }
+            DirectoryButton(
+                path = viewModel.path.ifBlank { stringResource(R.string.files_root) },
+                enabled = !viewModel.batchRunning && !viewModel.mutationBusy,
+                modifier = Modifier.weight(1f),
+                onClick = { locationOpen = true },
+            )
             IconButton(onClick = { viewModel.refresh() }, enabled = !viewModel.loading && !viewModel.mutationBusy && !viewModel.batchRunning) {
                 DesktopIcon(
                     icon = DesktopIcons.refresh,
@@ -501,30 +502,6 @@ private fun uploadFailureText(failure: UploadFailure): Int = when (failure) {
     UploadFailure.SessionLost -> R.string.files_upload_failed_session
     UploadFailure.NameUnusable -> R.string.files_upload_failed_name
     UploadFailure.Server -> R.string.files_upload_failed_server
-}
-
-/**
- * The current directory.
- *
- * It is a recessed surface rather than a heading, because it changes as often as the user taps and a
- * heading that rewrites itself reads as a title for the wrong thing. The path is truncated from the
- * end: the tail of a path is the part that says where you are.
- */
-@Composable
-private fun LocationBar(path: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Text(
-            text = path,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm + 2.dp),
-        )
-    }
 }
 
 @Composable

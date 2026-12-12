@@ -22,6 +22,10 @@
 
 `RecentOperationJournalTest`、`UploadCoordinatorTest`、`HomeViewModelTest` 和 `ManageViewModelTest` 共 29 项单元测试通过。覆盖记录容量、退出清理、旧订阅清空、拒绝迟到写入、续传完成状态归属和指标归属。emulator-5580 的 `HomeFeedbackFlowTest` 和 `ProcessFeedbackFlowTest` 共 14 项通过。首页以英文浅色、360 × 640 dp、1.6 倍字体测试同账号重新登录，验证旧目标消失、新目标可见。使用模拟网关和测试记录，未执行真实跨服务器文件传输或终止进程。
 
+## 目录路径栏
+
+文件与 SSH 文件页共用单行路径按钮，宽度不足时从开头省略，点按可编辑完整地址。SSH 地址草稿只在编辑期间保留。emulator-5580 上 `FilesNavigationTest` 13 项通过。新增浅色、1.6 倍字体测试验证 160 dp 宽按钮发生首部省略、完整路径语义，以及取消、收起键盘后系统返回、重新编辑和确认跳转。使用导航回调，未连接 SSH 服务器。
+
 ## 文件列表选择与属性
 
 普通浏览高亮正在查看的条目，多选时只高亮已勾选项。根目录和驱动器提供直接查看属性的按钮。emulator-5580 上 `FilesNavigationTest` 12 项通过，新增浅色组件测试覆盖切换多选、点选行、批处理期间移除选择动作、根目录及驱动器的属性回调。未连接真实服务器。

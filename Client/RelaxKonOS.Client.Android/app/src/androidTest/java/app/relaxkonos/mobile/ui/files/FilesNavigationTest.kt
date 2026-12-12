@@ -10,6 +10,13 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import app.relaxkonos.mobile.core.net.RemoteEntry
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextOverflow
+import app.relaxkonos.mobile.ui.common.DirectoryButton
+import app.relaxkonos.mobile.ui.servercenter.SshDirectoryEditor
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
@@ -56,6 +63,44 @@ import org.junit.Test
 
 class FilesNavigationTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test fun longDirectoryKeepsItsTailAndDismissedAddressIsDiscarded() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val path = "/projects/archive/reports/2026/december"
+        val editing = mutableStateOf(false)
+        val visits = mutableListOf<String>()
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                    Column(Modifier.width(320.dp)) {
+                        DirectoryButton(path, enabled = true, modifier = Modifier.width(160.dp)) { editing.value = true }
+                        if (editing.value) SshDirectoryEditor(path, busy = false, canForward = false,
+                            onNavigate = { visits.add(it) }, onForward = {}, onDismiss = { editing.value = false })
+                    }
+                }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText(path, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(TextOverflow.StartEllipsis, layouts.single().layoutInput.overflow)
+        assertEquals(true, layouts.single().isLineEllipsized(0))
+        fun edit() {
+            rule.onNodeWithText(path).performClick()
+            rule.onNode(hasSetTextAction() and hasText(path)).performTextReplacement("/other")
+        }
+        edit()
+        rule.onNodeWithText(context.getString(R.string.common_cancel)).performClick()
+        edit()
+        // Android gives the IME first refusal on Back. Test the editor with the keyboard dismissed.
+        Espresso.closeSoftKeyboard()
+        rule.waitForIdle()
+        Espresso.pressBack()
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        edit()
+        rule.onNodeWithText(context.getString(R.string.ssh_files_go)).performClick()
+        rule.runOnIdle { assertEquals(listOf("/other"), visits) }
+    }
 
     @Test fun rowSelectionReflectsChecksAndRootOpensPropertiesDirectly() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
