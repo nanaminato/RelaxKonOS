@@ -13,7 +13,7 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
     private readonly IWorkspaceEnvironmentEditorSession _session;
     private readonly ISystemLanguage _language;
     private readonly Func<string, string> _resolveLabel;
-    private readonly Dictionary<string, EnvironmentMutation> _draft;
+    private Dictionary<string, EnvironmentMutation> _draft;
     private readonly bool _windows;
     private IWorkspaceEnvironmentEditorConnection? _connection;
     private WorkspaceEnvironmentSnapshot? _snapshot;
@@ -41,6 +41,7 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
     [ObservableProperty] private bool _appendPath = true;
     [ObservableProperty] private bool _confirmHighImpact;
     private string _statusKey = "";
+    public bool HasStatus => _statusKey.Length > 0;
     public string Status => _statusKey.Length == 0 ? "" : _resolveLabel(_statusKey);
 
     public Func<string, string> Labels
@@ -55,6 +56,7 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
     private void SetStatus(string key)
     {
         _statusKey = key;
+        OnPropertyChanged(nameof(HasStatus));
         OnPropertyChanged(nameof(Status));
     }
 
@@ -63,14 +65,56 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
         OnPropertyChanged(nameof(Labels));
         OnPropertyChanged(nameof(Status));
     }
-    public bool CanEdit => !_disposed && !IsBusy && !_uncertain && _snapshot is not null;
+    public bool CanEdit => !_disposed && !IsBusy && !ConfirmDiscard && !_uncertain && _snapshot is not null;
     public bool HasDraft => _draft.Count > 0 || _snapshot is not null && PathMode != _snapshot.PathMode;
     public bool NeedsHighImpactConfirmation => _draft.Keys.Any(name => EnvironmentValidation.IsHighImpact(name, _windows))
         || _snapshot is not null && PathMode != _snapshot.PathMode && _snapshot.Variables.Any(value => value.Name.Equals("PATH", _windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
     public string DraftSummary => string.Join(", ", _draft.Values.Select(value => (value.Operation == EnvironmentMutationKind.Delete ? "− " : "+ ") + value.Name));
     public EnvironmentPathMode PathMode => AppendPath ? EnvironmentPathMode.Append : EnvironmentPathMode.Replace;
-    private bool CanApply() => CanEdit && HasDraft && (!NeedsHighImpactConfirmation || ConfirmHighImpact);
-    private bool CanReload() => !IsBusy && !_disposed;
+    public bool HasInput => VariableName != (SelectedVariable?.Name ?? "") || VariableValue != (SelectedVariable?.RawValue ?? "");
+    public bool CanSelect => CanEdit && !HasInput;
+    public bool InvalidName => VariableName.Length > 0 && !EnvironmentValidation.IsValidName(VariableName, _windows);
+    private bool CanSet => CanEdit && HasInput && VariableName.Length > 0 && !InvalidName
+        && Find(Variables)?.RawValue != VariableValue;
+    private bool CanDelete => CanEdit && Find(Variables) is not null && (!HasInput || SelectedVariable is null && VariableValue.Length == 0);
+    private EnvironmentVariable? Find(IEnumerable<EnvironmentVariable> items) =>
+        items.FirstOrDefault(item => _draft.Comparer.Equals(item.Name, VariableName));
+    private bool CanApply() => CanEdit && !HasInput && HasDraft && (!NeedsHighImpactConfirmation || ConfirmHighImpact);
+    private bool CanReload() => !IsBusy && !_disposed && !ConfirmDiscard;
+    private bool _reloadAfterDiscard;
+    [ObservableProperty] private bool _confirmDiscard;
+    partial void OnConfirmDiscardChanged(bool value) => Update();
+    partial void OnVariableNameChanged(string value) => Update();
+    partial void OnVariableValueChanged(string value) => Update();
+
+    [RelayCommand(CanExecute = nameof(CanEdit))]
+    private void ClearInput()
+    {
+        SelectedVariable = null;
+        VariableName = VariableValue = "";
+    }
+
+    public Task<bool> CanCancelAsync()
+    {
+        if (IsBusy) return Task.FromResult(false);
+        if (ConfirmDiscard) { ConfirmDiscard = false; return Task.FromResult(false); }
+        if (!HasInput && !HasDraft) return Task.FromResult(true);
+        _reloadAfterDiscard = false;
+        ConfirmDiscard = true;
+        return Task.FromResult(false);
+    }
+
+    [RelayCommand]
+    private void KeepEditing() => ConfirmDiscard = false;
+
+    [RelayCommand]
+    private async Task DiscardAsync()
+    {
+        if (!ConfirmDiscard || _disposed || IsBusy) return;
+        ConfirmDiscard = false;
+        if (_reloadAfterDiscard) await ReadAsync();
+        else RequestClose?.Invoke();
+    }
     partial void OnIsBusyChanged(bool value) => Update();
     partial void OnAppendPathChanged(bool value) { ConfirmHighImpact = false; Update(); }
     partial void OnConfirmHighImpactChanged(bool value) => Update();
@@ -78,35 +122,75 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
     {
         VariableName = value?.Name ?? "";
         VariableValue = value?.RawValue ?? "";
+        Update();
     }
 
     [RelayCommand(CanExecute = nameof(CanReload))]
-    private Task ReloadAsync() => RunAsync(async ct =>
+    private Task ReloadAsync()
+    {
+        if (!CanReload()) return Task.CompletedTask;
+        if (!_uncertain && (HasDraft || HasInput))
+        {
+            _reloadAfterDiscard = true;
+            ConfirmDiscard = true;
+            return Task.CompletedTask;
+        }
+        return ReadAsync();
+    }
+
+    private Task ReadAsync() => RunAsync(async ct =>
     {
         var connection = _session.CaptureConnection();
         _connection = connection;
         var snapshot = await connection.ReadAsync(ct);
         Check(connection, ct);
         Load(snapshot);
-        SetStatus("settings.workspace_environment.loaded");
+        SetStatus("");
     });
 
-    [RelayCommand(CanExecute = nameof(CanEdit))]
-    private void StageSet() => Stage(new EnvironmentMutation(VariableName, EnvironmentMutationKind.Set, VariableValue,
-        _snapshot?.Variables.FirstOrDefault(value => value.Name.Equals(VariableName, _windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))?.ValueKind ?? EnvironmentValueKind.String));
-    [RelayCommand(CanExecute = nameof(CanEdit))]
-    private void StageDelete() => Stage(new EnvironmentMutation(VariableName, EnvironmentMutationKind.Delete));
-    private void Stage(EnvironmentMutation mutation)
+    [RelayCommand(CanExecute = nameof(CanSet))]
+    private void StageSet()
     {
-        if (EnvironmentValidation.Validate(new EnvironmentChangeSet([mutation], true), _windows) is { } error)
-        { SetStatus(error); return; }
-        _draft[mutation.Name] = mutation;
+        if (CanSet) Stage(EnvironmentMutationKind.Set);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanDelete))]
+    private void StageDelete()
+    {
+        if (CanDelete) Stage(EnvironmentMutationKind.Delete);
+    }
+
+    private void Stage(EnvironmentMutationKind operation)
+    {
+        var original = Find(_snapshot!.Variables);
+        var name = original?.Name ?? VariableName;
+        var next = new Dictionary<string, EnvironmentMutation>(_draft, _draft.Comparer);
+        if (operation == EnvironmentMutationKind.Delete ? original is null : original?.RawValue == VariableValue)
+            next.Remove(name);
+        else
+            next[name] = operation == EnvironmentMutationKind.Delete
+                ? new EnvironmentMutation(name, operation)
+                : new EnvironmentMutation(name, operation, VariableValue, original?.ValueKind ?? EnvironmentValueKind.String);
+        if (next.Count > 0 && EnvironmentValidation.Validate(new EnvironmentChangeSet(next.Values.ToArray(), true), _windows) is { } error)
+        {
+            SetStatus(error == "settings.environment.invalid_value" ? "settings.workspace_environment.invalid_value"
+                : "settings.workspace_environment.limit");
+            return;
+        }
+        _draft = next;
         ConfirmHighImpact = false;
+        ClearInput();
+        Variables = _snapshot.Variables.Where(item => !_draft.ContainsKey(item.Name))
+            .Concat(_draft.Values.Where(item => item.Operation == EnvironmentMutationKind.Set)
+                .Select(item => new EnvironmentVariable(item.Name, item.Value, null, item.ValueKind, SettingsScope.Workspace,
+                    EnvironmentValidation.IsPotentiallySensitive(item.Name), false, [])))
+            .OrderBy(item => item.Name, _windows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
+        SetStatus("");
         Update();
     }
 
     [RelayCommand(CanExecute = nameof(CanApply))]
-    private Task ApplyAsync() => RunAsync(async ct =>
+    private Task ApplyAsync() => !CanApply() ? Task.CompletedTask : RunAsync(async ct =>
     {
         var connection = _connection!;
         Check(connection, ct);
@@ -132,7 +216,7 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
         if (IsBusy || _disposed) return;
         IsBusy = true;
         try { await action(_lifetime.Token); }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (_disposed || _lifetime.IsCancellationRequested) { }
         catch (Exception error)
         {
             if (!_disposed)
@@ -147,13 +231,21 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
     }
     private void Update()
     {
+        OnPropertyChanged(nameof(HasInput));
+        OnPropertyChanged(nameof(CanSelect));
+        OnPropertyChanged(nameof(InvalidName));
+        ClearInputCommand.NotifyCanExecuteChanged();
+        CloseCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanEdit)); OnPropertyChanged(nameof(HasDraft));
         OnPropertyChanged(nameof(DraftSummary)); OnPropertyChanged(nameof(NeedsHighImpactConfirmation));
         StageSetCommand.NotifyCanExecuteChanged(); StageDeleteCommand.NotifyCanExecuteChanged();
         ApplyCommand.NotifyCanExecuteChanged(); ReloadCommand.NotifyCanExecuteChanged();
     }
-    [RelayCommand]
-    private void Close() => RequestClose?.Invoke();
+    [RelayCommand(CanExecute = nameof(CanReload))]
+    private async Task CloseAsync()
+    {
+        if (await CanCancelAsync()) RequestClose?.Invoke();
+    }
     private void SessionChanged(object? sender, EventArgs args) => Dispatcher.UIThread.Post(() =>
     {
         if (_disposed || _connection is null || _connection.IsCurrent) return;

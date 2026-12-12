@@ -61,13 +61,13 @@ public sealed class SettingsPackagePresentation : ISettingsPackagePresentation
         Func<Task<string?>> browseFolder, Action cancel, Action<EnvironmentMutation> complete) =>
         EnvironmentVariableEditor.Create(existing, windows, labels, browseFolder, cancel, complete);
 
-    public (Control View, IDisposable Lifetime) CreateWorkspaceEnvironmentEditor(IWorkspaceEnvironmentEditorSession session,
+    public (Control View, IDisposable Lifetime, Func<Task<bool>> CanCancelAsync) CreateWorkspaceEnvironmentEditor(IWorkspaceEnvironmentEditorSession session,
         ISystemLanguage language, Func<string, string> labels, Action close)
     {
         var editor = new WorkspaceEnvironmentEditorViewModel(session, language, labels) { RequestClose = close };
         var view = new WorkspaceEnvironmentEditorView { DataContext = editor };
         _ = editor.ReloadCommand.ExecuteAsync(null);
-        return (view, editor);
+        return (view, editor, editor.CanCancelAsync);
     }
 
     public Control CreatePerformanceOptions(Func<WindowEffects> read, Action<WindowEffects> save, Action close,

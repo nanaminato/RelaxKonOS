@@ -6,26 +6,45 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="20" Spacing="12">
         <TextBlock Text="{vm:Loc settings.workspace_environment.description}" TextWrapping="Wrap" />
-        <ListBox ItemsSource="{Binding Variables}" SelectedItem="{Binding SelectedVariable}" Height="160" IsEnabled="{Binding CanEdit}">
+        <ListBox ItemsSource="{Binding Variables}" SelectedItem="{Binding SelectedVariable, Mode=TwoWay}" Height="160" IsEnabled="{Binding CanSelect}" AutomationProperties.Name="{vm:Loc settings.workspace_environment.title}">
           <ListBox.ItemTemplate><DataTemplate x:DataType="protocol:EnvironmentVariable"><Grid ColumnDefinitions="2*,5*" ColumnSpacing="12">
             <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="1" Text="{Binding RawValue}" TextTrimming="CharacterEllipsis" />
           </Grid></DataTemplate></ListBox.ItemTemplate>
         </ListBox>
         <TextBlock Text="{vm:Loc settings.workspace_environment.name}" />
-        <TextBox Text="{Binding VariableName, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" MaxLength="255" AutomationProperties.Name="{vm:Loc settings.workspace_environment.name}" />
+        <TextBox x:Name="VariableNameBox" Text="{Binding VariableName, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" MaxLength="255" AutomationProperties.Name="{vm:Loc settings.workspace_environment.name}" />
+        <TextBlock IsVisible="{Binding InvalidName}" Text="{vm:Loc settings.workspace_environment.invalid_name}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
         <TextBlock Text="{vm:Loc settings.workspace_environment.value}" />
         <TextBox Text="{Binding VariableValue, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" MaxLength="32767" AutomationProperties.Name="{vm:Loc settings.workspace_environment.value}" />
-        <WrapPanel><Button Content="{vm:Loc settings.workspace_environment.stage}" Command="{Binding StageSetCommand}" Margin="0,0,8,8" /><Button Content="{vm:Loc settings.workspace_environment.remove}" Command="{Binding StageDeleteCommand}" Margin="0,0,8,8" /></WrapPanel>
-        <CheckBox Content="{vm:Loc settings.workspace_environment.append_path}" IsChecked="{Binding AppendPath, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" />
+        <WrapPanel><Button Content="{vm:Loc settings.workspace_environment.stage}" Command="{Binding StageSetCommand}" Margin="0,0,8,8" /><Button Content="{vm:Loc settings.workspace_environment.remove}" Command="{Binding StageDeleteCommand}" Margin="0,0,8,8" />
+          <Button Content="{vm:Loc settings.workspace_environment.clear}" Command="{Binding ClearInputCommand}" Margin="0,0,8,8" />
+        </WrapPanel>
+        <CheckBox IsChecked="{Binding AppendPath, Mode=TwoWay}" IsEnabled="{Binding CanEdit}">
+          <TextBlock Text="{vm:Loc settings.workspace_environment.append_path}" TextWrapping="Wrap" />
+        </CheckBox>
         <TextBlock Text="{vm:Loc settings.workspace_environment.path_hint}" TextWrapping="Wrap" Opacity="0.7" />
-        <TextBlock Text="{Binding DraftSummary}" TextWrapping="Wrap" />
+        <TextBlock IsVisible="{Binding HasDraft}" Text="{Binding DraftSummary}" TextWrapping="Wrap" />
         <CheckBox IsVisible="{Binding NeedsHighImpactConfirmation}" IsChecked="{Binding ConfirmHighImpact, Mode=TwoWay}" IsEnabled="{Binding CanEdit}"><TextBlock Text="{vm:Loc settings.workspace_environment.high_impact}" TextWrapping="Wrap" /></CheckBox>
-        <ProgressBar IsVisible="{Binding IsBusy}" IsIndeterminate="True" Height="3" />
-        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+
       </StackPanel>
     </ScrollViewer>
     <Border Grid.Row="1" Padding="20,12" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,1,0,0">
-      <WrapPanel HorizontalAlignment="Right"><Button Content="{vm:Loc settings.workspace_environment.reload}" Command="{Binding ReloadCommand}" Margin="0,0,8,8" /><Button Content="{vm:Loc settings.environment.apply}" Command="{Binding ApplyCommand}" Margin="0,0,8,8" /><Button Content="{vm:Loc common.close}" Command="{Binding CloseCommand}" Margin="0,0,0,8" /></WrapPanel>
+      <StackPanel Spacing="6">
+        <ProgressBar IsVisible="{Binding IsBusy}" IsIndeterminate="True" Height="3" />
+        <TextBlock Text="{Binding Status}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        <StackPanel IsVisible="{Binding ConfirmDiscard}" Spacing="8">
+          <TextBlock Text="{vm:Loc settings.workspace_environment.discard_prompt}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+          <WrapPanel HorizontalAlignment="Right">
+            <Button x:Name="DiscardButton" Content="{vm:Loc settings.workspace_environment.discard}" Command="{Binding DiscardCommand}" Margin="0,0,8,4" />
+            <Button Content="{vm:Loc settings.workspace_environment.keep}" Command="{Binding KeepEditingCommand}" Margin="0,0,0,4" />
+          </WrapPanel>
+        </StackPanel>
+        <WrapPanel HorizontalAlignment="Right" IsVisible="{Binding !ConfirmDiscard}">
+          <Button Content="{vm:Loc settings.workspace_environment.reload}" Command="{Binding ReloadCommand}" Margin="0,0,8,4" />
+          <Button Classes="accent" Content="{vm:Loc settings.environment.apply}" Command="{Binding ApplyCommand}" Margin="0,0,8,4" />
+          <Button Content="{vm:Loc common.close}" Command="{Binding CloseCommand}" Margin="0,0,0,4" />
+        </WrapPanel>
+      </StackPanel>
     </Border>
   </Grid>
 </UserControl>

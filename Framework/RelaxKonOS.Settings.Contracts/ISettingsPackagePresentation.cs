@@ -10,7 +10,7 @@ public interface ISettingsPackagePresentation : ISettingsPageContentFactory
     Control CreateLegalText(string title, string text, Func<string, string> labels, Action close);
     Control CreateEnvironmentEditor(EnvironmentVariable? existing, bool windows, Func<string, string> labels,
         Func<Task<string?>> browseFolder, Action cancel, Action<EnvironmentMutation> complete);
-    (Control View, IDisposable Lifetime) CreateWorkspaceEnvironmentEditor(IWorkspaceEnvironmentEditorSession session,
+    (Control View, IDisposable Lifetime, Func<Task<bool>> CanCancelAsync) CreateWorkspaceEnvironmentEditor(IWorkspaceEnvironmentEditorSession session,
         ISystemLanguage language, Func<string, string> labels, Action close);
     Task<Control> CreateServerHttpsAsync(IServerCertificates certificates, IAppPermissionScope permissions,
         ISystemLanguage language, Func<string, string> labels, CancellationToken cancellationToken);

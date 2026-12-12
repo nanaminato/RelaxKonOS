@@ -1505,7 +1505,18 @@ internal static class SettingsWindowChecks
             Check(windows.Windows.Count == 2 && windows.Windows.Last().View.Content is Control editor
                 && editor.GetType().Assembly == ((Control)opened.View.Content!).GetType().Assembly,
                 "The installed Settings package did not open its workspace environment editor.");
-            windows.Close(windows.Windows.Last());
+            var environmentWindow = windows.Windows.Last();
+            var environmentView = (Control)environmentWindow.View.Content!;
+            var nameBox = environmentView.FindControl<TextBox>("VariableNameBox")!;
+            PumpUntil(() => nameBox.IsEffectivelyEnabled);
+            nameBox.Text = "UNSAVED";
+            Pump();
+            windows.Close(environmentWindow);
+            Pump();
+            var discard = environmentView.FindControl<Button>("DiscardButton")!;
+            Check(!environment.IsCompleted && discard.IsEffectivelyVisible && nameBox.Text == "UNSAVED",
+                "Window close bypassed the installed environment editor's draft guard.");
+            discard.Command!.Execute(null);
             PumpUntil(() => environment.IsCompleted);
             environment.GetAwaiter().GetResult();
             var https = system.OpenServerHttpsAsync();

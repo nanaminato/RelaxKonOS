@@ -300,6 +300,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
                     var content = dialogs.CreateWorkspaceEnvironmentEditor(editorSession, localization, LocalizedText.Get,
                         () => dialog.Close(false));
                     editor = content.Lifetime;
+                    dialog.CanCancelAsync = content.CanCancelAsync;
                     return content.View;
                 }, new Size(680, 640));
             }

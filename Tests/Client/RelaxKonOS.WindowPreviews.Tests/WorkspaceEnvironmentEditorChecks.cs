@@ -20,12 +20,43 @@ internal static class WorkspaceEnvironmentEditorChecks
         using var session = new WorkspaceEnvironmentEditorSession(client, DispatchProxy.Create<IAuthSession, LanguageSessionStub>());
         using var vm = new WorkspaceEnvironmentEditorViewModel(session, localization, key => localization.Get(key, key));
         vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        vm.VariableName = "bad=name";
+        Check(vm.InvalidName && !vm.StageSetCommand.CanExecute(null) && !vm.StageDeleteCommand.CanExecute(null),
+            "Invalid names enabled an operation.");
+        vm.VariableName = "TEMPORARY"; vm.VariableValue = "value";
+        Check(!vm.StageDeleteCommand.CanExecute(null), "A missing override offered deletion.");
+        vm.StageSetCommand.Execute(null);
+        vm.SelectedVariable = vm.Variables.Single();
+        Check(vm.VariableValue == "value" && !vm.StageSetCommand.CanExecute(null), "Staged value was not shown.");
+        vm.StageDeleteCommand.Execute(null);
+        Check(!vm.HasDraft && vm.Variables.Count == 0, "Removing a new override staged a phantom delete.");
         vm.VariableName = "EMPTY"; vm.VariableValue = ""; vm.StageSetCommand.Execute(null);
         vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(stub.Update!.Change.Changes.Single() is { Operation: EnvironmentMutationKind.Set, Value: "" } && !vm.HasDraft, "Empty value is saved, not deleted.");
+        vm.SelectedVariable = vm.Variables.Single();
+        vm.VariableValue = "edited";
+        Check(!vm.CanSelect && !vm.StageDeleteCommand.CanExecute(null), "Editing permitted switching or deleting the target.");
+        vm.StageSetCommand.Execute(null);
+        vm.SelectedVariable = vm.Variables.Single();
+        vm.VariableValue = "";
+        vm.StageSetCommand.Execute(null);
+        Check(!vm.HasDraft && !vm.ApplyCommand.CanExecute(null), "Reverting a value retained a change.");
         vm.VariableName = "PATH"; vm.VariableValue = ":/one:/one:"; vm.StageSetCommand.Execute(null);
         Check(vm.NeedsHighImpactConfirmation && !vm.ApplyCommand.CanExecute(null), "PATH requires confirmation.");
-        vm.ConfirmHighImpact = true; stub.Fail = true;
+        vm.ConfirmHighImpact = true;
+        vm.VariableName = "UNSTAGED";
+        Check(!vm.ApplyCommand.CanExecute(null), "Apply would silently discard uncommitted input.");
+        vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(vm.ConfirmDiscard && !vm.CanEdit && !vm.ApplyCommand.CanExecute(null), "Reload ignored pending changes.");
+        vm.KeepEditingCommand.Execute(null);
+        Check(vm.VariableName == "UNSTAGED" && vm.HasDraft, "Cancelled reload lost changes.");
+        vm.ClearInputCommand.Execute(null);
+        stub.Reject = true;
+        vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(vm.CanEdit && vm.HasDraft && vm.Variables.Single(item => item.Name == "PATH").RawValue == ":/one:/one:",
+            "Rejected write lost the target or value.");
+        stub.Reject = false;
+        stub.Fail = true;
         vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(vm.HasDraft && !vm.CanEdit && !vm.ApplyCommand.CanExecute(null), "Unknown write retains draft and blocks replay.");
         stub.Fail = false;
@@ -39,7 +70,7 @@ internal static class WorkspaceEnvironmentEditorChecks
         Check(stub.Update!.Change.Changes.Single().Operation == EnvironmentMutationKind.Delete, "Deletion is explicit.");
         var language = settings.Language;
         var view = new WorkspaceEnvironmentEditorView { DataContext = vm };
-        var window = new Window { Width = 640, Height = 480, Content = view };
+        var window = new Window { Width = 360, Height = 480, Content = view };
         window.Show();
         foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
         {
@@ -52,6 +83,16 @@ internal static class WorkspaceEnvironmentEditorChecks
             var point = apply.TranslatePoint(default, window)!.Value;
             Check(point.Y >= 0 && point.Y + apply.Bounds.Height <= window.ClientSize.Height, "Apply remains visible in a short window.");
         }
+        var closed = false;
+        vm.RequestClose = () => closed = true;
+        vm.VariableName = "UNSAVED";
+        vm.CloseCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!closed && vm.ConfirmDiscard && !vm.CanCancelAsync().Result && !vm.ConfirmDiscard,
+            "Escape did not dismiss the discard prompt.");
+        Check(!vm.CanCancelAsync().Result && vm.ConfirmDiscard && vm.VariableName == "UNSAVED",
+            "Window cancellation silently lost input.");
+        vm.DiscardCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(closed, "Confirmed discard did not close the editor.");
         window.Close(); settings.Language = language; Dispatcher.UIThread.RunJobs();
         vm.Dispose();
         Check(vm.Variables.Count == 0 && vm.VariableValue == "" && !vm.HasDraft && !vm.CanEdit, "Closing clears values and drafts.");
@@ -64,18 +105,28 @@ public class WorkspaceEnvironmentClientStub : DispatchProxy
     private readonly WorkspaceEnvironmentConnection _connection = new(new("test", Guid.NewGuid(), Guid.NewGuid()), Guid.NewGuid());
     public WorkspaceEnvironmentUpdate? Update;
     public bool Fail;
+    public bool Reject;
+    private readonly Dictionary<string, EnvironmentVariable> _variables = new();
+    private WorkspaceEnvironmentSnapshot Snapshot(EnvironmentPathMode mode) =>
+        new(_connection.WorkspaceId, "1", DateTimeOffset.UtcNow, _variables.Values.ToArray(), mode);
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
         "CaptureConnection" => _connection,
         "IsCurrent" => true,
-        "ReadAsync" => Task.FromResult(new WorkspaceEnvironmentSnapshot(_connection.WorkspaceId, "1", DateTimeOffset.UtcNow, [], EnvironmentPathMode.Append)),
+        "ReadAsync" => Task.FromResult(Snapshot(EnvironmentPathMode.Append)),
         "SaveAsync" => Save((WorkspaceEnvironmentUpdate)args![1]!),
         _ => throw new NotSupportedException(method.Name)
     };
     private Task<WorkspaceEnvironmentSnapshot> Save(WorkspaceEnvironmentUpdate update)
     {
         Update = update;
+        if (Reject) return Task.FromException<WorkspaceEnvironmentSnapshot>(new RelaxKonOS.Settings.Contracts.WorkspaceEnvironmentWriteRejectedException(true));
         if (Fail) return Task.FromException<WorkspaceEnvironmentSnapshot>(new HttpRequestException("Disconnect"));
-        return Task.FromResult(new WorkspaceEnvironmentSnapshot(_connection.WorkspaceId, "2", DateTimeOffset.UtcNow, [], update.PathMode));
+        foreach (var change in update.Change.Changes)
+        {
+            if (change.Operation == EnvironmentMutationKind.Delete) _variables.Remove(change.Name);
+            else _variables[change.Name] = new(change.Name, change.Value, null, change.ValueKind, SettingsScope.Workspace, false, false, []);
+        }
+        return Task.FromResult(Snapshot(update.PathMode));
     }
 }
