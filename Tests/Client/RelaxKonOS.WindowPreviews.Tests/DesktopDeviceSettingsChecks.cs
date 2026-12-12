@@ -32,7 +32,10 @@ internal static class DesktopDeviceSettingsChecks
             var accessibility = (AccessibilityPageContent)accessibilityPage.Content;
             using var dailyPage = new DailySettingsPageViewModel(settings, preferences, presentation);
             var daily = (DailySettingsPageContent)dailyPage.Content;
+            Check(!accessibility.ResetAccessibilityCommand.CanExecute(null) && accessibility.SaveStatus == "" &&
+                !accessibility.RetrySaveCommand.CanExecute(null), "Default settings offered redundant actions or a false save message.");
             accessibility.InterfaceScale = 150;
+            Check(accessibility.ResetAccessibilityCommand.CanExecute(null), "Scale changes did not enable accessibility reset.");
             accessibility.ReducedMotion = true;
             accessibility.HighContrast = true;
             Check(!preferences.SaveFailed && appearance.ReducedMotion && appearance.HighContrast, "Device choices apply immediately");
@@ -94,6 +97,7 @@ internal static class DesktopDeviceSettingsChecks
             accessibility.ResetAccessibilityCommand.Execute(null);
             Check(preferences.Value.InterfaceScale == 100 && !appearance.HighContrast && !appearance.ReducedMotion
                 && !preferences.Value.RestoreTerminals, "Accessibility reset leaves startup settings alone");
+            Check(!accessibility.ResetAccessibilityCommand.CanExecute(null), "Reset stayed enabled at default values.");
             daily.ResetDailySettingsCommand.Execute(null);
             Check(preferences.Value.RestoreTerminals && preferences.Value.NotificationsEnabled && !preferences.Value.DoNotDisturb
                 && !preferences.Value.KeepConnectionBarVisible && preferences.Value.PinnedSettings.Length == 1, "Daily reset leaves pins alone");
@@ -102,6 +106,18 @@ internal static class DesktopDeviceSettingsChecks
             var failed = new DesktopDevicePreferences(Path.Combine(blocker, "prefs.json"));
             failed.Update(p => p with { InterfaceScale = 125 });
             Check(failed.SaveFailed && failed.Value.InterfaceScale == 125, "Failed persistence preserves live choices and exposes retry");
+            using var recoveryPage = new AccessibilityPageViewModel(settings, failed, presentation);
+            var recovery = (AccessibilityPageContent)recoveryPage.Content;
+            Check(recovery.RetrySaveCommand.CanExecute(null) && recovery.SaveStatus.Length > 0, "Failed save has no retry action.");
+            recovery.RetrySaveCommand.Execute(null);
+            Check(recovery.SaveFailed && recovery.InterfaceScale == 125, "Failed retry discarded the selected scale.");
+            File.Delete(blocker);
+            recovery.RetrySaveCommand.Execute(null);
+            var saved = Path.Combine(blocker, "prefs.json");
+            Check(!recovery.RetrySaveCommand.CanExecute(null) && recovery.SaveStatus.Length > 0 &&
+                new DesktopDevicePreferences(saved).Value.InterfaceScale == 125, "Successful retry did not persist the selected scale.");
+            recovery.HighContrast = true;
+            Check(recovery.SaveStatus == "", "A later edit retained the retry confirmation.");
             File.WriteAllText(path, "{ invalid");
             Check(new DesktopDevicePreferences(path).Value.InterfaceScale == 100, "Malformed local preference file uses defaults");
             Console.WriteLine("PASS: Device preference persistence, accessibility resources, grouped reset, notification suppression and search targets.");
@@ -110,7 +126,13 @@ internal static class DesktopDeviceSettingsChecks
         {
             appearance.SetAccessibility(reducedMotion, contrast);
             Application.Current.Resources["DesktopInterfaceTransform"] = originalTransform ?? new ScaleTransform(1, 1);
-            File.Delete(path); File.Delete(blocker);
+            File.Delete(path);
+            if (Directory.Exists(blocker))
+            {
+                File.Delete(Path.Combine(blocker, "prefs.json"));
+                Directory.Delete(blocker);
+            }
+            else File.Delete(blocker);
         }
     }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }

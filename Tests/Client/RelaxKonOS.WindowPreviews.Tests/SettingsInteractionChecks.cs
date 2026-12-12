@@ -277,6 +277,29 @@ internal static class SettingsInteractionChecks
         window.Close();
     }
 
+    private static void CheckAccessibility(ShellSettings settings, string culture)
+    {
+        var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings");
+        var preferences = new DesktopDevicePreferences(Path.Combine(output, Guid.NewGuid().ToString("N") + ".json"));
+        using var page = new AccessibilityPageViewModel(settings, preferences, new SettingsPackagePresentation());
+        var view = new AccessibilityPageView { DataContext = page.Content };
+        var scroll = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        var scaled = new LayoutTransformControl { Child = scroll, LayoutTransform = new Avalonia.Media.ScaleTransform(2, 2) };
+        var window = new Window { Width = 640, Height = 1200, Content = scaled };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        foreach (var id in new[] { "client.interfaceScale", "client.reducedMotion", "client.highContrast" })
+        {
+            var target = SettingsSearchTarget.Find(view, id)!;
+            Check(target.Focus() && target.TranslatePoint(default, scroll)!.Value.X + target.Bounds.Width <= 320 &&
+                !string.IsNullOrWhiteSpace(AutomationProperties.GetName(target)), $"Inaccessible control {id} in {culture}.");
+        }
+        using var image = new RenderTargetBitmap(new PixelSize(640, 1200));
+        image.Render(window);
+        image.Save(Path.Combine(output, $"accessibility-{culture}.png"), PngBitmapEncoderOptions.Default);
+        window.Close();
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         var activation = new SettingsActivationProbe();
@@ -338,6 +361,7 @@ internal static class SettingsInteractionChecks
             CheckPermissionPrompt(culture, localization);
             CheckLegalText(culture, localization);
             CheckAbout(culture, localization);
+            CheckAccessibility(settings, culture);
             Check(!localization.Get("settings.search.location_unavailable", "missing").Equals("missing"), "Missing translated location status.");
             Check(ReferenceEquals(SettingsSearchTarget.Find(view, "workspace.region"), region), "Language change invalidated the setting target.");
         }

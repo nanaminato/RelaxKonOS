@@ -37,17 +37,38 @@ public sealed partial class AccessibilityPageContent : ObservableObject, ISettin
         set => _preferences.Accessibility = _preferences.Accessibility with { HighContrast = value };
     }
 
+    private static readonly AccessibilityOptions Defaults = new(100, false, false);
+    private bool _retried;
+    private bool CanReset() => _preferences.Accessibility != Defaults;
+    private bool CanRetry() => SaveFailed;
     public bool SaveFailed => _preferences.SaveFailed;
-    public string SaveStatus => _localize(SaveFailed ? "settings.device.save_failed" : "settings.device.saved", "Saved on this device");
+    public string SaveStatus => SaveFailed
+        ? _localize("settings.device.save_failed", "Could not save these settings. Try again.")
+        : _retried ? _localize("settings.device.saved", "Saved on this device") : "";
 
     public Func<string, string> Labels => Text;
 
-    [RelayCommand] private void ResetAccessibility() => _preferences.Accessibility = new AccessibilityOptions(100, false, false);
-    [RelayCommand] private void RetrySave() => _preferences.Save();
+    [RelayCommand(CanExecute = nameof(CanReset))]
+    private void ResetAccessibility() => _preferences.Accessibility = Defaults;
+
+    [RelayCommand(CanExecute = nameof(CanRetry))]
+    private void RetrySave()
+    {
+        if (!SaveFailed) return;
+        _preferences.Save();
+        _retried = !SaveFailed;
+        OnPropertyChanged(nameof(SaveStatus));
+    }
 
     public void RefreshLanguage() => OnPropertyChanged(string.Empty);
     public void Dispose() => _preferences.PropertyChanged -= OnPreferencesChanged;
 
     private string Text(string key) => _localize(key, key);
-    private void OnPreferencesChanged(object? sender, PropertyChangedEventArgs e) => OnPropertyChanged(string.Empty);
+    private void OnPreferencesChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        _retried = false;
+        ResetAccessibilityCommand.NotifyCanExecuteChanged();
+        RetrySaveCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(string.Empty);
+    }
 }
