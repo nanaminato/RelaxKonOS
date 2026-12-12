@@ -267,6 +267,11 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
               && close.Bounds.Width >= 24 && close.Bounds.Height >= 24
               && close.TranslatePoint(new Point(0, close.Bounds.Height), card)!.Value.Y
                  <= title.TranslatePoint(default, card)!.Value.Y, "Title and close target are distinct and visible.");
+        Check(close.Content is Avalonia.Controls.Shapes.Path { Data: not null, IsHitTestVisible: false } glyph
+              && glyph.Bounds.Width > 0 && glyph.Bounds.Height > 0 && Equals(glyph.Stroke, close.Foreground),
+            "Overview close uses a visible caption mark matching the button foreground.");
+        Check(Avalonia.Automation.AutomationProperties.GetName(close) == $"{ToolTip.GetTip(close)} {title.Text}",
+            "Overview close identifies its window by title.");
         var left = card.TranslatePoint(default, scroll)!.Value.X;
         Check(left >= -1 && left + card.Bounds.Width <= scroll.Viewport.Width + 1, "Card fits horizontally.");
         var top = selected.TranslatePoint(default, scroll)!.Value.Y;
@@ -348,6 +353,18 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Dispatcher.UIThread.RunJobs();
         Check(!editor.IsFocused && windows.ActiveWindow?.View.IsKeyboardFocusWithin == true,
             "A disabled editor falls back to its active window.");
+        systemUi.ShowOverview();
+        systemUi.HandleKey(Key.End, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        var target = systemUi.Cards.Last().WindowId;
+        var targetClose = grid.ContainerFromIndex(systemUi.SelectedIndex)!.GetVisualDescendants()
+            .OfType<Button>().Single(b => b.Classes.Contains("overview-card-close"));
+        var center = targetClose.TranslatePoint(new Point(targetClose.Bounds.Width / 2, targetClose.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseUp(center, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Check(systemUi.IsOverviewVisible && systemUi.Cards.Count == 5 && systemUi.Cards.All(item => item.WindowId != target),
+            "Clicking the caption mark closes only its card and keeps task view open.");
         Console.WriteLine("PASS: overview keyboard selection scrolls in both directions.");
     }
     finally { window.Close(); }

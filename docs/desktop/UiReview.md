@@ -308,8 +308,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 `RelaxKonOS.WindowPreviews.Tests` 由 197 → **198 项全绿**，`RelaxKonOS.Settings.Tests` 风格校验通过，客户端编译 0 错误。
 改前/改后对照图：`D:/tmp/host-caption-geometry.png`。
 
-仍未纳入本次范围：`WindowOverviewView.axaml` 的 `overview-card-close`（任务视图卡片上的关闭）仍在用 `U+00D7` 字符——
-它不是标题栏按钮，但性质相同，需要时按同一手法处理。
+任务视图的 `overview-card-close` 复用标题栏关闭图形和尺寸，悬停与按下使用主题危险色。工具提示保留简短动作名，无障碍名称追加窗口标题。Windows Release 无头测试 `--overview-keyboard-only` 覆盖 Windows 网格、macOS 条带和 GNOME 概览的默认及两倍布局缩放。六种组合均检查图形、前景色绑定、名称、标题与按钮间距，并点击图标中心验证仅关闭对应窗口且保留任务视图。`--host-titlebar-only` 通过。系统读屏器实际播报待验收。
 
 ## 动态界面与复用路由补充清单
 

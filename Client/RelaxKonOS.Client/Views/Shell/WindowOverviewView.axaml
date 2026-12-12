@@ -84,6 +84,11 @@
             <Setter Property="Foreground" Value="{DynamicResource TextOnDangerBrush}" />
         </Style>
 
+        <Style Selector="Button.overview-card-close:pressed">
+            <Setter Property="Background" Value="{DynamicResource DangerPressedBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextOnDangerBrush}" />
+        </Style>
+
         <!-- ── Recipe: windows-grid ─────────────────────────────────────────────────── -->
         <!-- Medium cards in a centred wrapping grid, with the heading above them. -->
         <Style Selector="Border.overview-root.recipe-windows-grid Border.overview-card">
@@ -170,10 +175,20 @@
                                             HorizontalAlignment="Left" VerticalAlignment="Top"
                                             Background="{DynamicResource TextSecondaryBrush}"
                                             IsHitTestVisible="False" IsVisible="{Binding Item.IsMinimized}" />
-                                    <Button Classes="overview-card-close" Content="&#x00D7;"
-                                            AutomationProperties.Name="{loc:Loc shell.overview.close}"
-                                            ToolTip.Tip="{loc:Loc shell.overview.close}"
-                                            Click="CardClose_OnClick" />
+                                    <Button Classes="overview-card-close" Tag="{loc:Loc shell.overview.close}"
+                                            ToolTip.Tip="{Binding $self.Tag}" Click="CardClose_OnClick">
+                                        <AutomationProperties.Name>
+                                            <MultiBinding StringFormat="{}{0} {1}">
+                                                <Binding Path="$self.Tag" />
+                                                <Binding Path="Item.Title" />
+                                            </MultiBinding>
+                                        </AutomationProperties.Name>
+                                        <Path Classes="caption-glyph" IsHitTestVisible="False"
+                                              Width="{DynamicResource WindowCaptionGlyphSize}"
+                                              Height="{DynamicResource WindowCaptionGlyphSize}"
+                                              Data="{DynamicResource WindowCaptionCloseGlyph}"
+                                              Stroke="{Binding $parent[Button].Foreground}" />
+                                    </Button>
                                 </Grid>
                             </Border>
                         </DataTemplate>
