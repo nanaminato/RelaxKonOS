@@ -340,6 +340,25 @@ internal static class FusedApplicationChecks
             wideGrid.SelectedItems.Clear();
             foreach (var item in explorer.Entries) wideGrid.SelectedItems.Add(item);
             Check(wideGrid.SelectedItems.Count > 1, "Wide Explorer starts with multiple selections.");
+            var selectedBeforeLanguage = wideGrid.SelectedItems.Cast<object>().ToArray();
+            var readsBeforeLanguage = fake.DirectoryReads;
+            var browserLanguage = settings.Language;
+            foreach (var locale in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                settings.Language = locale;
+                Pump();
+                var labels = explorerView.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text).ToArray();
+                Check(labels.Contains(explorer.StatusText.ToString()) && labels.Contains(explorer.SelectionSummary)
+                    && wideGrid.Columns.Select(column => column.Header).SequenceEqual(new object[]
+                    {
+                        explorer.NameColumnHeader, explorer.ModifiedColumnHeader, explorer.TypeColumnHeader, explorer.SizeColumnHeader,
+                    }),
+                    $"Explorer status, selection and sorted header did not follow {locale}.");
+                Check(wideGrid.SelectedItems.Cast<object>().SequenceEqual(selectedBeforeLanguage)
+                    && fake.DirectoryReads == readsBeforeLanguage, "Changing language must preserve selection without reloading.");
+            }
+            settings.Language = browserLanguage;
+            Pump();
             explorerView.FocusSearchBox(); Pump();
             host.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
             host.KeyRelease(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null); Pump();

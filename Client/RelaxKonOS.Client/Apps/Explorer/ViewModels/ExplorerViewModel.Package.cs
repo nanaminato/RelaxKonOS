@@ -15,6 +15,22 @@ namespace RelaxKonOS.Client.Apps.Explorer.ViewModels;
 public sealed partial class ExplorerViewModel : IExplorerBrowserModel
 {
     public ISystemLanguage Language => App.Services.GetRequiredService<LocalizationService>();
+    private ISystemLanguage? _browserLanguage;
+
+    partial void ObserveBrowserLanguage(bool enabled)
+    {
+        if (_browserLanguage is not null) _browserLanguage.LanguageChanged -= BrowserLanguageChanged;
+        _browserLanguage = enabled ? Language : null;
+        if (_browserLanguage is not null) _browserLanguage.LanguageChanged += BrowserLanguageChanged;
+    }
+
+    private void BrowserLanguageChanged(object? sender, SystemLanguageChangedEventArgs args)
+    {
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(SelectionSummary));
+        RefreshColumnHeaders();
+    }
+
     public string Localize(string key) => LocalizedText.Get(key);
     string IExplorerBrowserModel.CloudProviderName(string? protocol) => CloudProtocolText.Name(protocol);
     string IExplorerBrowserModel.FormatDriveCapacity(FileSystemEntryDto entry) => EntrySizeToStringConverter.FormatDriveCapacity(entry);

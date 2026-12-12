@@ -89,6 +89,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         if (_windowTabs is not null)
         {
             ActiveTab = _windowTabs.Open(null, null);
+            ObserveBrowserLanguage(true);
         }
     }
 
@@ -183,6 +184,11 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         NotifySelectionCommands();
         OnPropertyChanged(nameof(SelectionSummary));
         UpdatePickerEntryName();
+        RefreshColumnHeaders();
+    }
+
+    private void RefreshColumnHeaders()
+    {
         OnPropertyChanged(nameof(NameColumnHeader));
         OnPropertyChanged(nameof(ModifiedColumnHeader));
         OnPropertyChanged(nameof(TypeColumnHeader));
@@ -594,10 +600,13 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Close() => CloseAction?.Invoke();
 
+    partial void ObserveBrowserLanguage(bool enabled);
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        if (_windowTabs is not null) ObserveBrowserLanguage(false);
         if (IsPickerMode) ConfirmPickerCommand.Cancel();
         _archiveLifetime.Cancel(); _archiveLifetime.Dispose(); RequestArchivePasswordAsync = null;
         _listingGeneration++; _listingCache.Clear();
