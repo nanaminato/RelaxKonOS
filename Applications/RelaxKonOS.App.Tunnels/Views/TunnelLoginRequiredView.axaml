@@ -1,1 +1,7 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="RelaxKonOS.App.Tunnels.Views.TunnelLoginRequiredView" Classes="builtin-app"><Grid Margin="24"><TextBlock x:Name="Notice" VerticalAlignment="Center" HorizontalAlignment="Center"/></Grid></UserControl>
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="RelaxKonOS.App.Tunnels.Views.TunnelLoginRequiredView" Classes="builtin-app">
+    <ScrollViewer Margin="20,12" HorizontalScrollBarVisibility="Disabled">
+        <TextBlock x:Name="Notice" TextWrapping="Wrap" VerticalAlignment="Center" />
+    </ScrollViewer>
+</UserControl>

@@ -3,7 +3,9 @@
   "Strings": {
     "tunnels.title": "Tunnel Manager",
     "tunnels.subtitle": "Manage independent FRP client processes safely",
-    "tunnels.login_required": "Sign in to manage tunnels.",
+    "tunnels.login_required": "Sign in to the server, then reopen Tunnel Manager.",
+    "tunnels.unavailable": "This server does not support tunnels. Switch servers and reopen Tunnel Manager.",
+    "tunnels.read_required": "Allow tunnel read access in app permissions, then reopen Tunnel Manager.",
     "tunnels.workspace": "WORKSPACE",
     "tunnels.overview": "Overview",
     "tunnels.status.loading": "Loading tunnel state…",

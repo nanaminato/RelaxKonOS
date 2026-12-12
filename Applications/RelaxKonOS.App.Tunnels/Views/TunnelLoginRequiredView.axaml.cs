@@ -8,9 +8,9 @@ public partial class TunnelLoginRequiredView : UserControl
 {
     public TunnelLoginRequiredView() => InitializeComponent();
 
-    public TunnelLoginRequiredView(Func<string, string> localize, ISystemLanguage language) : this()
+    public TunnelLoginRequiredView(Func<string, string> localize, ISystemLanguage language, string key) : this()
     {
-        void Refresh() => Notice.Text = localize("tunnels.login_required");
+        void Refresh() => Notice.Text = localize(key);
 
         void LanguageChanged(object? sender, SystemLanguageChangedEventArgs args)
         {

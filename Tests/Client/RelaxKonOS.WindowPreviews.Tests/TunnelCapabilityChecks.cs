@@ -29,6 +29,14 @@ internal static class TunnelCapabilityChecks
             foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
             {
                 settings.Language = culture;
+                foreach (var key in new[] { "tunnels.login_required", "tunnels.unavailable", "tunnels.read_required" })
+                {
+                    var notice = new TunnelLoginRequiredView(Label, language, key);
+                    notice.Measure(new Avalonia.Size(260, 160));
+                    var message = notice.FindControl<TextBlock>("Notice")!;
+                    Check(message.Text == Label(key) && message.Text != key && message.DesiredSize.Width <= 220,
+                        "Missing or overflowing access notice.");
+                }
                 var vm = new TunnelDefinitionEditorViewModel(client, [server], original, Label);
                 var view = new TunnelDefinitionEditorView { DataContext = vm };
                 var window = new Window { Content = view, Width = 320, Height = 380 };

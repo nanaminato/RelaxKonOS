@@ -3,7 +3,9 @@
   "Strings": {
     "tunnels.title": "トンネル マネージャー",
     "tunnels.subtitle": "独立した FRP Client プロセスを安全に管理します",
-    "tunnels.login_required": "トンネルを管理するにはサインインしてください。",
+    "tunnels.login_required": "サーバーにサインインしてから、トンネル管理を開き直してください。",
+    "tunnels.unavailable": "このサーバーはトンネルに対応していません。サーバーを切り替えてから開き直してください。",
+    "tunnels.read_required": "アプリの権限でトンネルの読み取りを許可してから、トンネル管理を開き直してください。",
     "tunnels.workspace": "ワークスペース",
     "tunnels.overview": "概要",
     "tunnels.status.loading": "トンネル状態を読み込んでいます…",

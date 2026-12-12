@@ -3,7 +3,9 @@
   "Strings": {
     "tunnels.title": "内网穿透",
     "tunnels.subtitle": "安全管理独立运行的 FRP Client",
-    "tunnels.login_required": "登录后才能管理隧道。",
+    "tunnels.login_required": "登录服务器后，重新打开隧道管理。",
+    "tunnels.unavailable": "当前服务器不支持隧道。请切换服务器后重新打开。",
+    "tunnels.read_required": "请在应用权限中允许读取隧道，然后重新打开隧道管理。",
     "tunnels.workspace": "工作区",
     "tunnels.overview": "概览",
     "tunnels.status.loading": "正在加载隧道状态…",

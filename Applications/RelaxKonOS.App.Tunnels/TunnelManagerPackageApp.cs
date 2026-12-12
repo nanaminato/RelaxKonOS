@@ -21,25 +21,37 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
         var language = context.SystemLanguage;
         string Label(string key) => TunnelsLocalization.Resolve(language, key, key);
         var connection = context.ServerConnection;
-        if (!context.HasAuthenticatedServer || !connection.IsCurrent)
-        {
-            context.Windows.ShowWindow(Label("tunnels.title"), new TunnelLoginRequiredView(Label, language),
+        void ShowNotice(string key) =>
+            context.Windows.ShowWindow(Label("tunnels.title"), new TunnelLoginRequiredView(Label, language, key),
                 new Rect(180, 160, 470, 180), Manifest.IconGlyph, false, false, false);
-            return;
+
+        bool CheckConnection()
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!context.HasAuthenticatedServer || !connection.IsCurrent)
+                ShowNotice("tunnels.login_required");
+            else if (!connection.Capabilities.Contains(ServerCapabilities.Tunnels, StringComparer.OrdinalIgnoreCase))
+                ShowNotice("tunnels.unavailable");
+            else return true;
+            return false;
         }
 
+        if (!CheckConnection()) return;
         var permissions = context.Permissions;
         if (permissions.GetStatus(AppPermissions.ServerTunnelsRead) == AppPermissionStatus.Undecided)
             await permissions.RequestAsync(AppPermissions.ServerTunnelsRead, cancellationToken);
-        if (permissions.IsGranted(AppPermissions.ServerTunnelsRead))
+        if (!CheckConnection()) return;
+        if (!permissions.IsGranted(AppPermissions.ServerTunnelsRead))
         {
-            if (permissions.GetStatus(AppPermissions.ServerTunnelsManage) == AppPermissionStatus.Undecided)
-                await permissions.RequestAsync(AppPermissions.ServerTunnelsManage, cancellationToken);
-            if (permissions.GetStatus(AppPermissions.ServerComponentsRead) == AppPermissionStatus.Undecided)
-                await permissions.RequestAsync(AppPermissions.ServerComponentsRead, cancellationToken);
+            ShowNotice("tunnels.read_required");
+            return;
         }
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!connection.IsCurrent) return;
+        if (permissions.GetStatus(AppPermissions.ServerTunnelsManage) == AppPermissionStatus.Undecided)
+            await permissions.RequestAsync(AppPermissions.ServerTunnelsManage, cancellationToken);
+        if (!CheckConnection()) return;
+        if (permissions.GetStatus(AppPermissions.ServerComponentsRead) == AppPermissionStatus.Undecided)
+            await permissions.RequestAsync(AppPermissions.ServerComponentsRead, cancellationToken);
+        if (!CheckConnection()) return;
 
         var client = context.Tunnels;
         var vm = new TunnelManagerViewModel(client, permissions.IsGranted(AppPermissions.ServerTunnelsManage), Label);
