@@ -146,7 +146,7 @@ public partial class Windows11ShellView : UserControl
                 if (entry is not null) vm.DeleteDesktopEntryCommand.Execute(entry);
                 e.Handled = true;
             }
-            else if (e.Key == Key.V && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
+            else if (vm.IsWorkspaceDesktop && e.Key == Key.V && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
             {
                 vm.PasteDesktopCommand.Execute(null);
                 e.Handled = true;

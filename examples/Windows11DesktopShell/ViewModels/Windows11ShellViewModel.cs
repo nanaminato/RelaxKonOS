@@ -164,7 +164,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         HasPinnedApplications ? T("start.pinned", "Pinned to taskbar") : QuickActions;
     public string AllAppsButtonText => IsAllAppsOpen ? BackToPinned : AllApps;
     public bool IsSearching => !string.IsNullOrWhiteSpace(SearchQuery);
-    public bool CanConfigureDesktopDisplay => _context.State.Desktop?.CanConfigureDesktopDisplay == true;
+    public bool IsWorkspaceDesktop => _context.State.Desktop?.IsWorkspaceDesktop == true;
     public string FilteredApps => T("start.filtered_apps", "The ready-only filter hides matching apps.");
     public bool HasFilteredMatches { get; private set; }
     public bool IsSearchEmpty => IsSearching && FilteredApplications.Count == 0 && !HasFilteredMatches;
@@ -256,7 +256,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
 
     private void UpdateSearchNotice()
     {
-        HasFilteredMatches = CanConfigureDesktopDisplay && IsSearching && FilteredApplications.Count == 0
+        HasFilteredMatches = IsWorkspaceDesktop && IsSearching && FilteredApplications.Count == 0
             && _context.Actions.HasReadinessFilteredMatches(SearchQuery);
         OnPropertyChanged(nameof(HasFilteredMatches));
         OnPropertyChanged(nameof(IsSearchEmpty));
@@ -270,7 +270,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     private void ReloadDesktopState()
     {
         var state = _context.State.Desktop;
-        OnPropertyChanged(nameof(CanConfigureDesktopDisplay));
+        OnPropertyChanged(nameof(IsWorkspaceDesktop));
         Clock = state?.Clock ?? "—:—";
         Date = state?.DateText ?? "—";
         if (ConnectionUser != state?.ConnectionUser)

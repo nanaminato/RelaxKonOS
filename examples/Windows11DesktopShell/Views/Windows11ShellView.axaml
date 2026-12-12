@@ -55,11 +55,11 @@
                                       Command="{Binding ToggleDesktopIconsCommand}" />
                         </MenuItem>
                         <MenuItem Header="{Binding RefreshDesktop}" Command="{Binding RefreshDesktopCommand}" />
-                        <MenuItem Header="{Binding Paste}" Command="{Binding PasteDesktopCommand}" />
+                        <MenuItem Header="{Binding Paste}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding PasteDesktopCommand}" />
                         <Separator />
-                        <MenuItem Header="{Binding ConfigureDesktopDisplay}" IsVisible="{Binding CanConfigureDesktopDisplay}" Command="{Binding OpenDisplaySettingsCommand}" />
-                        <Separator />
-                        <MenuItem Header="{Binding OpenDesktopFolder}" Command="{Binding OpenDesktopFolderCommand}" />
+                        <MenuItem Header="{Binding ConfigureDesktopDisplay}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDisplaySettingsCommand}" />
+                        <Separator IsVisible="{Binding IsWorkspaceDesktop}" />
+                        <MenuItem Header="{Binding OpenDesktopFolder}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDesktopFolderCommand}" />
                         <MenuItem Header="{Binding OpenFileExplorer}" Command="{Binding OpenFileExplorerCommand}" />
                         <MenuItem Header="{Binding OpenTerminal}" Command="{Binding OpenTerminalCommand}" />
                         <Separator />
@@ -197,7 +197,7 @@
                             <Button Classes="start-tile" Command="{Binding OpenPersonalizationCommand}">
                                 <StackPanel Spacing="7"><Path Data="{StaticResource IconSun}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding Personalization}" FontSize="12" TextAlignment="Center" /></StackPanel>
                             </Button>
-                            <Button Classes="start-tile" IsVisible="{Binding CanConfigureDesktopDisplay}" Command="{Binding OpenDisplaySettingsCommand}">
+                            <Button Classes="start-tile" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDisplaySettingsCommand}">
                                 <StackPanel Spacing="7"><Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="27" Height="27" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding DisplaySettings}" FontSize="12" TextAlignment="Center" /></StackPanel>
                             </Button>
                             <Button Classes="start-tile" Command="{Binding RefreshDesktopCommand}">
@@ -280,7 +280,7 @@
                         <TextBlock x:Name="QuickHeading" Classes="primary" Text="{Binding QuickSettings}"
                                    FontSize="18" FontWeight="SemiBold" Margin="4,0,4,8" TextWrapping="Wrap" />
                         <Button x:Name="QuickDisplaySettings" Classes="quick-action" AutomationProperties.Name="{Binding DisplaySettings}"
-                                IsVisible="{Binding CanConfigureDesktopDisplay}" Command="{Binding OpenDisplaySettingsCommand}">
+                                IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDisplaySettingsCommand}">
                             <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
                                 <Path Data="{StaticResource IconDisplay}" Width="18" Height="18" Stretch="Uniform"
                                       Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" VerticalAlignment="Center" />

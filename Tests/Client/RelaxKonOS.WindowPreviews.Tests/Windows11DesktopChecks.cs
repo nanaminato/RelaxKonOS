@@ -23,11 +23,13 @@ internal static class Windows11DesktopChecks
             new ShellDesktopEntry("app", "App shortcut", ShellDesktopEntryKind.Application, "A", Availability: new("Missing", "Needs components", false)),
             new ShellDesktopEntry("file", "Document.txt", ShellDesktopEntryKind.File, "F"),
         };
-        state.PublishDesktop(new ShellDesktopState([], entries, true, CanConfigureDesktopDisplay: true, Wallpaper: Avalonia.Media.Brushes.Black));
+        state.PublishDesktop(new ShellDesktopState([], entries, true, IsWorkspaceDesktop: true, Wallpaper: Avalonia.Media.Brushes.Black));
         var actions = DispatchProxy.Create<IShellActions, DesktopClipboardProxy>();
         var overviewCalls = 0;
+        var pasteCalls = 0;
         ((DesktopClipboardProxy)(object)actions).Handler = (method, args) =>
         {
+            if (method.Name == nameof(IShellActions.PasteDesktopAsync)) pasteCalls++;
             if (method.Name == nameof(IShellActions.ShowWindowOverview))
             {
                 overviewCalls++;
@@ -322,7 +324,31 @@ internal static class Windows11DesktopChecks
         filterButton.Focus();
         Move(Key.Enter, PhysicalKey.Enter);
         Check(overlayCalls == 3 && !vm.IsStartOpen, "A filtered search opens display settings once.");
-        state.PublishDesktop(state.Desktop! with { CanConfigureDesktopDisplay = false });
+        void VerifyDesktopCommands(bool workspace)
+        {
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var backdrop = (Border)view.DesktopBackdropSurface;
+            var menu = backdrop.ContextMenu!;
+            menu.Open(backdrop);
+            Dispatcher.UIThread.RunJobs();
+            var visible = menu.Items.OfType<Control>().Where(item => item.IsVisible).ToArray();
+            var commands = visible.OfType<MenuItem>().Select(item => item.Command).ToArray();
+            Check(commands.Contains(vm.PasteDesktopCommand) == workspace &&
+                commands.Contains(vm.OpenDesktopFolderCommand) == workspace &&
+                commands.Contains(vm.OpenDisplaySettingsCommand) == workspace &&
+                commands.Contains(vm.OpenFileExplorerCommand) && commands.Contains(vm.OpenTerminalCommand) &&
+                visible.Zip(visible.Skip(1)).All(pair => pair.First is not Separator || pair.Second is not Separator),
+                "Desktop commands follow workspace availability: " + workspace);
+            menu.Close();
+            view.FindControl<Grid>("DesktopArea")!.Focus();
+            var before = pasteCalls;
+            host.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);
+            host.KeyRelease(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);
+            Check(pasteCalls == before + (workspace ? 1 : 0), "Desktop paste shortcut follows workspace availability.");
+        }
+        VerifyDesktopCommands(true);
+        state.PublishDesktop(state.Desktop! with { IsWorkspaceDesktop = false });
+        VerifyDesktopCommands(false);
         vm.ToggleStartCommand.Execute(null);
         vm.SearchQuery = "hidden";
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
@@ -335,7 +361,7 @@ internal static class Windows11DesktopChecks
             "Quick settings skips the unavailable display action.");
         Move(Key.Escape, PhysicalKey.Escape);
         filtered = false;
-        state.PublishDesktop(state.Desktop! with { CanConfigureDesktopDisplay = true });
+        state.PublishDesktop(state.Desktop! with { IsWorkspaceDesktop = true });
         vm.ToggleStartCommand.Execute(null);
         vm.OpenApplicationCommand.Execute(new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.launch"), "Application", "A", null));
         vm.ToggleStartCommand.Execute(null);

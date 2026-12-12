@@ -336,16 +336,19 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         {
             if (args.GetCurrentPoint(_backdrop).Properties.IsLeftButtonPressed) _backdrop.Focus();
         };
-        _backdrop.KeyBindings.Add(new KeyBinding
+        if (vm.IsWorkspaceDesktop)
         {
-            Command = vm.PasteDesktopCommand,
-            Gesture = KeyGesture.Parse("Ctrl+V"),
-        });
-        workspace.KeyBindings.Add(new KeyBinding
-        {
-            Command = vm.OpenDesktopDisplaySettingsCommand,
-            Gesture = KeyGesture.Parse("Ctrl+Shift+D"),
-        });
+            _backdrop.KeyBindings.Add(new KeyBinding
+            {
+                Command = vm.PasteDesktopCommand,
+                Gesture = KeyGesture.Parse("Ctrl+V"),
+            });
+            workspace.KeyBindings.Add(new KeyBinding
+            {
+                Command = vm.OpenDesktopDisplaySettingsCommand,
+                Gesture = KeyGesture.Parse("Ctrl+Shift+D"),
+            });
+        }
         workspace.Children.Add(_backdrop);
         var icons = new ItemsControl
         {
@@ -504,7 +507,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                     IsVisible = vm.IsWorkspaceDesktop, Command = vm.OpenDesktopDisplaySettingsCommand,
                     InputGesture = KeyGesture.Parse("Ctrl+Shift+D"),
                 },
-                new Separator(),
+                new Separator { IsVisible = vm.IsWorkspaceDesktop },
                 new MenuItem { Header = LocalizedText.Get("shell.desktop.context.open_folder", "Open desktop folder"), IsVisible = vm.IsWorkspaceDesktop, Command = vm.OpenDesktopFolderCommand },
                 new MenuItem { Header = LocalizedText.Get("shell.desktop.context.open_explorer", "Open File Explorer"), Command = vm.OpenFileExplorerCommand },
                 new MenuItem { Header = LocalizedText.Get("shell.desktop.context.open_terminal", "Open Terminal"), Command = vm.OpenTerminalCommand },

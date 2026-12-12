@@ -176,7 +176,8 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         var shortcuts = new StackPanel();
         shortcuts.Children.Add(UbuntuDockButton("explorer", "shell.launcher.files", vm.OpenFileExplorerCommand));
         shortcuts.Children.Add(UbuntuDockButton("terminal", "shell.launcher.terminal", vm.OpenTerminalCommand));
-        shortcuts.Children.Add(UbuntuDockButton("taskmanager", "shell.launcher.task_manager", vm.OpenTaskManagerCommand));
+        if (vm.IsWorkspaceDesktop)
+            shortcuts.Children.Add(UbuntuDockButton("taskmanager", "shell.launcher.task_manager", vm.OpenTaskManagerCommand));
         shortcuts.Children.Add(UbuntuDockButton("settings", "common.settings", vm.OpenSettingsCommand));
 
         var running = new ItemsControl

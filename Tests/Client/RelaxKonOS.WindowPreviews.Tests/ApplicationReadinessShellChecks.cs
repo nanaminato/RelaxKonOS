@@ -113,6 +113,21 @@ internal static class ApplicationReadinessShellChecks
             Check(vm.StartApps.Any(app => app.Id.Value == installerId)
                 && !vm.StartApps.Any(app => app.Id == appId),
                 "An SSH desktop with no external packages still lists App Installer in ready-only mode");
+            foreach (var shell in new LauncherDesktopShellBase[] { new WindowsLikeDesktopShell(), new MacosLikeDesktopShell(), new UbuntuLikeDesktopShell() })
+            {
+                var surfaces = new PreviewSurfaceRegistry(windows);
+                shell.InitializeAsync(new ShellPresentationContext(state, null!, null!, surfaces, null!), default).GetAwaiter().GetResult();
+                var host = new Window { Width = 800, Height = 600, Content = shell.View };
+                host.Show(); Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var commands = shell.View.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Command).ToList();
+                Check(!commands.Contains(vm.OpenTaskManagerCommand) && commands.Contains(vm.OpenSettingsCommand),
+                    shell.GetType().Name + " keeps settings and omits the unavailable SSH task manager.");
+                Check(!shell.View.GetVisualDescendants().OfType<Control>().SelectMany(control => control.KeyBindings)
+                    .Any(binding => binding.Command == vm.PasteDesktopCommand || binding.Command == vm.OpenDesktopDisplaySettingsCommand),
+                    shell.GetType().Name + " omits workspace desktop gestures on SSH.");
+                host.Close();
+                shell.DisposeAsync().GetAwaiter().GetResult();
+            }
             vm.LaunchCommand.Execute(new AppId(installerId));
             recovery = windows.Windows.Single();
             Check(recovery.Info.OwnerAppId.Value == installerId,

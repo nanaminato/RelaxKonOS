@@ -104,7 +104,7 @@ public sealed record ShellDesktopState(
     IReadOnlyList<ShellApplicationEntry> Applications,
     IReadOnlyList<ShellDesktopEntry> DesktopEntries,
     bool AreDesktopIconsVisible,
-    bool CanConfigureDesktopDisplay,
+    bool IsWorkspaceDesktop,
     IReadOnlyList<ShellDesktopStyleEntry>? DesktopStyles = null,
     IBrush? Wallpaper = null,
     IBrush? DesktopItemLabelForeground = null,

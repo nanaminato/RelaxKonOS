@@ -30,7 +30,7 @@ Windows 11 示例的开始菜单按任务栏顺序显示已固定且仍在应用
 
 内置工作区桌面和 Windows 11 示例启用「仅显示已就绪应用」时，若搜索仅命中因未就绪而隐藏的应用，启动器说明筛选原因并提供「配置桌面显示项目」入口。打开设置不会自动更改筛选条件。应用就绪后，当前搜索直接显示匹配结果。SSH 桌面不显示工作区设置入口。
 
-外置桌面根据 `ShellDesktopState.CanConfigureDesktopDisplay` 决定是否显示桌面显示设置。Windows 11 示例仅在可配置且搜索无结果时调用 `IShellActions.HasReadinessFilteredMatches(query)`。宿主按当前连接兼容范围与启动器搜索规则返回是否命中被隐藏的应用，不向示例提供隐藏应用列表。
+外置桌面通过 `ShellDesktopState.IsWorkspaceDesktop` 区分工作区和 SSH 会话。SSH 桌面隐藏粘贴、打开桌面文件夹和配置桌面显示的入口，不绑定相关桌面快捷键。内置 macOS 和 Ubuntu 的 Dock 在 SSH 会话下隐藏任务管理器，保留文件、终端和设置。Windows 11 示例仅在可配置且搜索无结果时调用 `IShellActions.HasReadinessFilteredMatches(query)`。宿主按当前连接兼容范围与启动器搜索规则返回是否命中被隐藏的应用，不向示例提供隐藏应用列表。
 
 创建结果列表时调用一次 `LauncherInteraction.Attach`，传入搜索框、结果控件、滚动区和应用按钮的样式类。搜索框按 ↓ 进入首项，方向键按当前布局移动，首行按 ↑ 返回搜索框。Home 和 End 定位到首尾，焦点移动时滚动到目标。输入新查询后滚动区回到顶部。搜索框有查询时按 Enter 启动首项。
 
