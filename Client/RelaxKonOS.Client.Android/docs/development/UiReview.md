@@ -147,3 +147,7 @@ xterm 查找（2026-12-13）：原生文本的匹配位置无法定位 WebView �
 ## 主导航离开主机设置
 
 `emulator-5580` 上 `HostSettingsFeedbackFlowTest` 11 项及 `SettingsGroupsTest` 6 项通过。新增用例使用生产 `ShellNavigation` 和主机设置编辑面板，Compose 宽度分别为 360、800、1240 dp，高度跟随可用空间。通过输入框修改时区，点击底栏「我的」、导航轨「首页」或侧栏「应用」，取消后保留草稿和路由，确认后进入预期路由且写入计数为零。使用模拟网关，未加载目标业务页。
+
+## 出站代理主导航
+
+`emulator-5580` 上 `OutboundProxyFeedbackFlowTest` 11 项、`HostSettingsFeedbackFlowTest` 11 项及 `SettingsGroupsTest` 6 项通过。新增用例在生产主导航和代理编辑面板中修改绕过地址，点击首页并取消后路由与草稿保持不变，再点「我的」确认后回到设置列表路由，编辑器恢复上次读取值，模拟写入为零。未连接真实代理，也未验证隐藏分类跨工作区销毁后的草稿恢复。

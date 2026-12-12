@@ -76,7 +76,10 @@ internal class OutboundProxyEditor(
             is ProxyReview.Save -> call(true) { repository.saveProxy(owner, pending.settings, confirmed = true) }
             ProxyReview.Clear -> call(true) { repository.clearProxy(owner) }
             ProxyReview.Refresh -> load()
-            ProxyReview.Leave -> (target ?: onBack)?.invoke()
+            ProxyReview.Leave -> {
+                draft = status?.settings
+                (target ?: onBack)?.invoke()
+            }
         }
     }
     private fun call(write: Boolean, action: suspend () -> ApiResult<OutboundProxyStatus>) {

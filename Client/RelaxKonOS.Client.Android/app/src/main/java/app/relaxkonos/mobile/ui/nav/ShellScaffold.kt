@@ -51,8 +51,8 @@ import app.relaxkonos.mobile.core.layout.LayoutState
 import app.relaxkonos.mobile.core.layout.layoutStateFor
 import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
-import app.relaxkonos.mobile.ui.more.LocalSettingsCategoryGuard
-import app.relaxkonos.mobile.ui.more.SettingsCategoryGuard
+import app.relaxkonos.mobile.ui.more.LocalSettingsNavigationGuard
+import app.relaxkonos.mobile.ui.more.SettingsNavigationGuard
 import app.relaxkonos.mobile.ui.terminal.LocalTerminalImmersive
 import app.relaxkonos.mobile.ui.theme.Spacing
 
@@ -97,11 +97,11 @@ internal fun ShellNavigation(
     navigator: MobileNavigator,
     host: @Composable (LayoutState, Modifier) -> Unit,
 ) {
-    val guard = remember(session.sessionInstanceId, navigator) { SettingsCategoryGuard() }
+    val guard = remember(session.sessionInstanceId, navigator) { SettingsNavigationGuard() }
     // A terminal page may ask the shell to hide the bottom bar while the user reads. The page owns
     // the preference; the shell still owns whether a navigation surface exists at all.
     val terminalImmersive = remember(session) { mutableStateOf(false) }
-    CompositionLocalProvider(LocalTerminalImmersive provides terminalImmersive, LocalSettingsCategoryGuard provides guard) {
+    CompositionLocalProvider(LocalTerminalImmersive provides terminalImmersive, LocalSettingsNavigationGuard provides guard) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val layoutState = layoutStateFor(maxWidth)
         val drawerContentLayout = layoutStateFor(maxWidth - 200.dp)
@@ -112,7 +112,7 @@ internal fun ShellNavigation(
         // the destination (design §4.1).
         BackHandler(enabled = !navigator.isAtDestinationRoot) { navigator.pop() }
 
-        fun select(destination: TopDestination) = guard.leave {
+        fun select(destination: TopDestination) = guard.leaveWorkspace {
             if (navigator.currentDestination == destination.route) {
                 navigator.popToDestinationRoot()
             } else {

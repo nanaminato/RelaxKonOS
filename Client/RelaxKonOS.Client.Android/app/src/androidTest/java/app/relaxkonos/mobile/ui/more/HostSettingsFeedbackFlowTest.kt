@@ -52,7 +52,7 @@ class HostSettingsFeedbackFlowTest {
     private val plan = HostSettingsPlan("ca57b835-8242-47bb-8a2b-c3a5f4658a6b", target, revision,
         "2099-10-01T00:00:00Z", listOf(HostSettingsDifference("host.time.zone", "UTC", "Asia/Tokyo")),
         "hostTimeChange", "host/time", "immediate", "")
-    private val categories = SettingsCategoryGuard()
+    private val categories = SettingsNavigationGuard()
     private var outerBacks = 0
     private val navigator = MobileNavigator(Routes.MORE).apply { openSettings(Routes.MORE_HOST_SETTINGS) }
     private fun show(pane: Boolean = false, shellWidth: Int? = null) {
@@ -105,7 +105,7 @@ class HostSettingsFeedbackFlowTest {
                         }
                     }
                 }
-            } else CompositionLocalProvider(LocalSettingsCategoryGuard provides categories, LocalDensity provides Density(density.density, 1.6f)) {
+            } else CompositionLocalProvider(LocalSettingsNavigationGuard provides categories, LocalDensity provides Density(density.density, 1.6f)) {
                 Box(Modifier.safeDrawingPadding().requiredSize(360.dp, 640.dp)) {
                     BackHandler { outerBacks++ }
                     val back: () -> Unit = { backNavigations++ }
@@ -210,18 +210,18 @@ class HostSettingsFeedbackFlowTest {
         show(pane = true)
         val visited = mutableListOf<String>()
         rule.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Asia/Tokyo")
-        rule.runOnIdle { categories.leave { visited.add("appearance") } }
+        rule.runOnIdle { categories.changeCategory { visited.add("appearance") } }
         button(R.string.common_cancel).performClick()
         rule.runOnIdle {
             assertTrue(visited.isEmpty())
             assertEquals("Asia/Tokyo", editor.value)
-            categories.leave { visited.add("about"); active.value = false }
+            categories.changeCategory { visited.add("about"); active.value = false }
         }
         rule.onNode(hasText(text(R.string.host_settings_discard)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
         rule.runOnIdle {
             assertFalse(editor.dirty)
             assertEquals(0, writes)
-            categories.leave { visited.add("help") }
+            categories.changeCategory { visited.add("help") }
             assertEquals(listOf("about", "help"), visited)
         }
     }

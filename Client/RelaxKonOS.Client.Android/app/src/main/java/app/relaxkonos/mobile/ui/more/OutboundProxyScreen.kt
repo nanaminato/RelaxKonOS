@@ -50,6 +50,11 @@ internal fun OutboundProxyContent(
     val available = owner?.capabilities?.contains(ServerCapabilities.DOCKER) == true
     val ownerKey = ProxyOwnerKey(owner)
     var showUrls by remember(ownerKey) { mutableStateOf(false) }
+    val guard = LocalSettingsNavigationGuard.current
+    DisposableEffect(guard, editor, active, available) {
+        if (active && available) guard?.proxy = editor
+        onDispose { if (guard != null && guard.proxy === editor) guard.proxy = null }
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(editor, lifecycle, active) {
         fun withdraw() { editor?.dismiss(); showUrls = false }

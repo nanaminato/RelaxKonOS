@@ -68,8 +68,8 @@ import app.relaxkonos.mobile.ui.more.ConnectionsScreen
 import app.relaxkonos.mobile.ui.more.DiagnosticsScreen
 import app.relaxkonos.mobile.ui.more.OutboundProxyScreen
 import app.relaxkonos.mobile.ui.more.MoreScreen
-import app.relaxkonos.mobile.ui.more.SettingsCategoryGuard
-import app.relaxkonos.mobile.ui.more.LocalSettingsCategoryGuard
+import app.relaxkonos.mobile.ui.more.SettingsNavigationGuard
+import app.relaxkonos.mobile.ui.more.LocalSettingsNavigationGuard
 import app.relaxkonos.mobile.ui.more.ServerInformationScreen
 import app.relaxkonos.mobile.ui.terminal.ServerTerminalScreen
 
@@ -315,11 +315,11 @@ internal fun MoreDestination(
         }
     }
 
-    val guard = LocalSettingsCategoryGuard.current ?: remember(navigator) { SettingsCategoryGuard() }
+    val guard = LocalSettingsNavigationGuard.current ?: remember(navigator) { SettingsNavigationGuard() }
     val selectCategory: (String) -> Unit = { target ->
-        if (target != route) guard.leave { openFeature(target) }
+        if (target != route) guard.changeCategory { openFeature(target) }
     }
-    CompositionLocalProvider(LocalSettingsCategoryGuard provides guard) {
+    CompositionLocalProvider(LocalSettingsNavigationGuard provides guard) {
         if (layoutState == LayoutState.Expanded) {
             Row(Modifier.fillMaxSize()) {
                 MoreScreen(

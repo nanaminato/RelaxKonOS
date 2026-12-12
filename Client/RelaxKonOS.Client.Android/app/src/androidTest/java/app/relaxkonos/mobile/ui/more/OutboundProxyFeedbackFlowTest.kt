@@ -21,6 +21,9 @@ import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.data.*
 import app.relaxkonos.mobile.servercenter.ServerConnectionIdentityRules
 import app.relaxkonos.mobile.ui.common.WorkspaceSection
+import app.relaxkonos.mobile.ui.nav.MobileNavigator
+import app.relaxkonos.mobile.ui.nav.Routes
+import app.relaxkonos.mobile.ui.nav.ShellNavigation
 import android.graphics.Bitmap
 import java.io.File
 import kotlinx.coroutines.*
@@ -49,7 +52,8 @@ class OutboundProxyFeedbackFlowTest {
         OutboundProxySettings(false, OutboundProxySource.Custom, "", "", "localhost", false, false, false, false),
         emptyList(), "", "", "", "", false, "linux", null)
 
-    private fun show(initiallyActive: Boolean = true, pane: Boolean = false) {
+    private val navigator = MobileNavigator(Routes.MORE).apply { openSettings(Routes.MORE_NETWORK) }
+    private fun show(initiallyActive: Boolean = true, pane: Boolean = false, shell: Boolean = false) {
         active.value = initiallyActive
         rule.activityRule.scenario.onActivity { activity ->
             activity.lifecycle.addObserver(LifecycleEventObserver { owner, _ ->
@@ -89,7 +93,13 @@ class OutboundProxyFeedbackFlowTest {
         rule.setContent { MaterialTheme {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(if (pane) 1f else density.density, 1.6f)) {
-                Box(Modifier.safeDrawingPadding().requiredSize(if (pane) 600.dp else 360.dp, 640.dp)) {
+                if (shell) {
+                    ShellNavigation(owner, navigator) { _, modifier ->
+                        if (navigator.route == Routes.MORE_NETWORK) {
+                            OutboundProxyContent(owner, editor, { navigator.pop() }, null, active.value, modifier)
+                        }
+                    }
+                } else Box(Modifier.safeDrawingPadding().requiredSize(if (pane) 600.dp else 360.dp, 640.dp)) {
                     BackHandler { shellBacks++ }
                     WorkspaceSection(active.value) {
                         val back: () -> Unit = { pageBacks++ }
@@ -119,6 +129,27 @@ class OutboundProxyFeedbackFlowTest {
         rule.onNodeWithText(text(R.string.common_dismiss)).performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText(text(R.string.common_dismiss)).fetchSemanticsNodes().isEmpty() }
     }
+    @Test fun navigationCancelsThenDiscardsOnlyTheActiveProxyDraft() {
+        show(shell = true)
+        val field = rule.onNode(hasSetTextAction() and hasText(text(R.string.proxy_no_proxy)))
+        field.performScrollTo().performTextReplacement("pending.invalid")
+        val home = rule.onNodeWithText(text(R.string.nav_home))
+        home.assertIsDisplayed().performClick()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.runOnIdle {
+            assertEquals(Routes.MORE_NETWORK, navigator.route)
+            assertEquals("pending.invalid", editor.draft?.noProxy)
+        }
+        rule.waitUntil(5_000) { rule.activity.window.decorView.hasWindowFocus() }
+        rule.onNodeWithText(text(R.string.nav_more)).performClick()
+        rule.onNodeWithText(text(R.string.proxy_discard)).performClick()
+        rule.runOnIdle {
+            assertEquals(Routes.MORE, navigator.route)
+            assertEquals(status.settings, editor.draft)
+            assertEquals(0, writes)
+        }
+    }
+
     @Test fun expandedPaneGuardsSystemBackWithoutAddingAHeaderButton() {
         show(pane = true)
         rule.onNodeWithContentDescription(text(R.string.common_back)).assertDoesNotExist()
