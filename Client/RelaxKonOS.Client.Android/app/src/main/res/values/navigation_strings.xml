@@ -81,15 +81,16 @@
     <string name="manage_select_domain">Select a section on the left.</string>
     <!-- Manage -->
     <string name="manage_title">Manage</string>
-    <string name="mobile_apps_builtin">Available native workflows</string>
-    <string name="mobile_apps_builtin_note">These workflows are part of this client version and update together. Server capabilities determine which entries are available; authorization is checked separately.</string>
-    <string name="mobile_apps_os_note">Android manages this signed application, its permissions, storage and uninstallation. Clearing its storage removes saved connections and credentials; it does not delete remote host data.</string>
+    <string name="mobile_apps_builtin">Built-in features</string>
+    <string name="mobile_apps_builtin_note">These features update with the app. Access depends on your server and permissions.</string>
+    <string name="mobile_apps_os_note">Clearing storage removes saved connections and credentials from this device. Server data stays intact.</string>
+    <string name="mobile_apps_os_failed">Could not open app settings. Go to Settings → Apps → RelaxKonOS.</string>
     <string name="mobile_apps_os_open">Open Android app settings</string>
     <string name="mobile_apps_package">Android package: %1$s</string>
-    <string name="mobile_apps_packages_note">Desktop .roapp and desktop shell packages cannot run on Android. Their versions, permissions, updates, private data and removal are managed on the target desktop client.</string>
+    <string name="mobile_apps_packages_note">Desktop .roapp and shell packages run and are managed on the desktop only.</string>
     <string name="mobile_apps_remote">Remote and desktop applications</string>
-    <string name="mobile_apps_remote_note">Manage containers, revisions and runtime installation in their native management pages. Android app permissions do not grant host administrator access.</string>
-    <string name="mobile_apps_subtitle">Client version, Android permissions and native tasks</string>
+    <string name="mobile_apps_remote_note">Manage containers and runtimes on their server pages. Android permissions cannot grant server admin access.</string>
+    <string name="mobile_apps_subtitle">Version, permissions and built-in features</string>
     <string name="mobile_apps_title">Applications</string>
     <string name="more_group_personal">Personal settings</string>
     <string name="more_group_server">Current server</string>

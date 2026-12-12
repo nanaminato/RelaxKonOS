@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.more
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -11,36 +12,96 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.BuildConfig
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.ui.common.*
+import app.relaxkonos.mobile.ui.icons.DesktopIcon
+import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import app.relaxkonos.mobile.ui.theme.Spacing
 
 @Composable
-fun MobileApplicationsScreen(onBack:(()->Unit)?,onOpenRoute:(String)->Unit,modifier:Modifier=Modifier) {
-    val context=LocalContext.current;val container=appContainer();val owner=container.activeSession
+fun MobileApplicationsScreen(onBack: (() -> Unit)?, onOpenRoute: (String) -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val container = appContainer()
+    val owner = container.session.state.collectAsStateValue() as? SessionState.Active
+    MobileApplicationsContent(
+        owner, onBack, modifier,
+        openSettings = {
+            val uri = Uri.fromParts("package", context.packageName, null)
+            try {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
+                true
+            } catch (_: ActivityNotFoundException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            }
+        },
+        onFeature = { feature ->
+            if (owner != null && container.activeSession === owner && feature.available(owner.capabilities)) {
+                onOpenRoute(feature.route)
+            }
+        },
+    )
+}
+
+@Composable
+internal fun MobileApplicationsContent(
+    owner: SessionState.Active?,
+    onBack: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    openSettings: () -> Boolean,
+    onFeature: (MobileFeature) -> Unit,
+) {
     var failed by remember { mutableStateOf(false) }
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.lg),verticalArrangement=Arrangement.spacedBy(Spacing.md)) {
-        ScreenHeader(stringResource(R.string.mobile_apps_title),onBack=onBack)
+    val scroll = key(owner?.sessionInstanceId) { rememberScrollState() }
+    Column(
+        modifier.fillMaxSize().verticalScroll(scroll).padding(Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        ScreenHeader(stringResource(R.string.mobile_apps_title), onBack = onBack)
         SectionCard(stringResource(R.string.about_client_title)) {
-            KeyValueRow(stringResource(R.string.about_client_version),BuildConfig.VERSION_NAME)
-            Text(stringResource(R.string.mobile_apps_package,context.packageName))
-            Text(stringResource(R.string.mobile_apps_os_note))
-            Button(onClick={
-                try { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",context.packageName,null)));failed=false }
-                catch(_:Exception){failed=true}
-            }) { Text(stringResource(R.string.mobile_apps_os_open)) }
-            OperationMessageDialog(if (failed) stringResource(R.string.error_generic) else null, onDismiss = { failed = false })
+            KeyValueRow(stringResource(R.string.about_client_version), BuildConfig.VERSION_NAME)
+            Text(stringResource(R.string.mobile_apps_package, LocalContext.current.packageName),
+                style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.mobile_apps_os_note), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = { failed = !openSettings() }) {
+                Text(stringResource(R.string.mobile_apps_os_open))
+            }
+            if (failed) {
+                Text(stringResource(R.string.mobile_apps_os_failed),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            }
         }
-        SectionCard(stringResource(R.string.mobile_apps_builtin)) {
-            Text(stringResource(R.string.mobile_apps_builtin_note))
-            if(owner!=null) MobileFeatureCatalog.entries.filter{it.available(owner.capabilities)}.forEach{feature->
-                TextButton(onClick={if(container.activeSession===owner&&feature.available(container.capabilities)) onOpenRoute(feature.route)}) { Text(stringResource(feature.title)) }
+        SectionCard(
+            title = stringResource(R.string.mobile_apps_builtin),
+            subtitle = if (owner != null) stringResource(R.string.mobile_apps_builtin_note) else null,
+            contentSpacing = Spacing.xs,
+        ) {
+            if (owner == null) {
+                EmptyHint(stringResource(R.string.server_information_unavailable))
+            } else {
+                MobileFeatureCatalog.entries.filter { it.available(owner.capabilities) }.forEach { feature ->
+                    key(owner.sessionInstanceId, feature.route) {
+                        ListRow(
+                            title = stringResource(feature.title),
+                            trailing = { DesktopIcon(DesktopIcons.disclosure, size = 20.dp) },
+                            onClick = { onFeature(feature) },
+                        )
+                    }
+                }
             }
         }
         SectionCard(stringResource(R.string.mobile_apps_remote)) {
-            Text(stringResource(R.string.mobile_apps_remote_note))
-            Text(stringResource(R.string.mobile_apps_packages_note))
+            Text(stringResource(R.string.mobile_apps_remote_note), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.mobile_apps_packages_note), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
