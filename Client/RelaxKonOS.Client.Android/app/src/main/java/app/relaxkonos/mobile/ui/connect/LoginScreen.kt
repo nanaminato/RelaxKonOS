@@ -134,8 +134,8 @@ fun LoginScreen(
             ) {
                 Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                     Text(stringResource(if (viewModel.logins.isEmpty()) R.string.login_title else R.string.desktop_welcome), style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        stringResource(if (viewModel.logins.isEmpty()) R.string.login_subtitle else R.string.desktop_login_subtitle),
+                    if (viewModel.logins.isEmpty()) Text(
+                        stringResource(R.string.login_subtitle),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                     )
