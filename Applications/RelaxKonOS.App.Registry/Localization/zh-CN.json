@@ -1,6 +1,9 @@
 {
     "Culture": "zh-CN",
     "Strings": {
+        "registry.path": "注册表路径",
+        "registry.forward": "前进",
+        "registry.back": "后退",
         "registry.delete.key": "删除此注册表键？",
         "registry.delete.value": "删除此注册表值？",
         "registry.value.invalid_name": "请输入有效的值名称。",
@@ -32,7 +35,7 @@
         "registry.permission.required": "需要管理员权限",
         "registry.status.loading": "正在加载注册表…",
         "registry.status.empty": "此键没有值。",
-        "registry.status.count": "{0} 个值。",
+        "registry.status.count": "{0} 个值",
         "registry.status.unavailable": "注册表不可用：{0}",
         "registry.status.failed": "无法读取此键：{0}",
         "registry.status.disconnected": "无法连接服务器：{0}",

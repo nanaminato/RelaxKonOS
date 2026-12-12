@@ -49,7 +49,8 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
     public ObservableCollection<RegistryKeyNode> Keys { get; } = [];
     public ObservableCollection<RegistryEntryRow> Entries { get; } = [];
 
-    [ObservableProperty] private RegistryLabel _statusText = new RegistryText(language).RefWithFallback("registry.status.loading", "Loading registry…");
+    public bool HasStatus => !string.IsNullOrEmpty(StatusText.Resolve());
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasStatus))] private RegistryLabel _statusText = new RegistryText(language).RefWithFallback("registry.status.loading", "Loading registry…");
     [ObservableProperty] private string _navigationPathInput = "HKEY_USERS";
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private RegistryKeyNode? _selectedKey;
@@ -61,6 +62,12 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
     public Func<RegistryEntryRow, Task>? ShowRenameDialogAsync { get; set; }
     public Func<RegistryScope, string, Task>? ShowNewValueDialogAsync { get; set; }
     public Func<RegistryScope, string, Task>? ShowNewKeyDialogAsync { get; set; }
+
+    public string TargetSummary => SelectedKey?.Address is { OwnerUserId: { } owner } address && _context is not null
+        ? owner == _context.CurrentUserId
+            ? $"{address.ServerId} · {_context.Username} · {ScopeLabel(address.Scope)}"
+            : $"{address.ServerId} · {_context.Username} → {OwnerName(owner)} · {ScopeLabel(address.Scope)}"
+        : TargetText.Resolve();
 
     /// <summary>Server, signed-in account, target owner and scope, so a write never hides who it affects.</summary>
     public RegistryLabel TargetText => RegistryLabel.Literal(_context is null ? "" : SelectedKey?.Address is { } address
@@ -100,13 +107,30 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
         _ => Text.Get("registry.scope.workspace", "Workspace"),
     };
 
+    private bool CanGoBack => _historyIndex > 0;
+    private bool CanGoForward => _historyIndex + 1 < _history.Count;
+    [RelayCommand(CanExecute = nameof(CanGoBack))] private void Back() => MoveHistory(-1);
+    [RelayCommand(CanExecute = nameof(CanGoForward))] private void Forward() => MoveHistory(1);
+
+    private void NotifyHistory()
+    {
+        BackCommand.NotifyCanExecuteChanged();
+        ForwardCommand.NotifyCanExecuteChanged();
+    }
+
+    public void CancelAddressEdit()
+    {
+        _navigationGeneration++;
+        NavigationPathInput = DisplayPath(SelectedKey);
+    }
+
     public void MoveHistory(int direction)
     {
         var next = _historyIndex + direction;
         if (next < 0 || next >= _history.Count) return;
         _movingHistory = true;
         try { _historyIndex = next; SelectedKey = _history[next]; }
-        finally { _movingHistory = false; }
+        finally { _movingHistory = false; NotifyHistory(); }
     }
 
     [RelayCommand]
@@ -150,6 +174,7 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
     private void NotifyContext()
     {
         OnPropertyChanged(nameof(TargetText));
+        OnPropertyChanged(nameof(TargetSummary));
         OnPropertyChanged(nameof(ShowPermissionNotice));
     }
 
@@ -159,9 +184,12 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
         if (!_movingHistory && value is not null)
         {
             if (_historyIndex + 1 < _history.Count) _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
-            _history.Add(value); _historyIndex = _history.Count - 1;
+            if (_historyIndex < 0 || !ReferenceEquals(_history[_historyIndex], value)) _history.Add(value);
+            _historyIndex = _history.Count - 1;
+            NotifyHistory();
         }
         OnPropertyChanged(nameof(TargetText));
+        OnPropertyChanged(nameof(TargetSummary));
         OnPropertyChanged(nameof(ShowPermissionNotice));
         NavigationPathInput = DisplayPath(value);
         OnPropertyChanged(nameof(CanCreateKey));
@@ -304,6 +332,7 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
                 _history.RemoveAt(i);
                 if (i <= _historyIndex) _historyIndex--;
             }
+            NotifyHistory();
             var parent = key.Parent;
             parent?.Children.Remove(key);
             InvalidateOwner(Keys, key.Address!);
@@ -383,29 +412,29 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
         var server = Keys.SingleOrDefault();
         RegistryKeyNode? current = null;
         var start = 1;
-        switch (input.Length)
-        {
-            case >= 2 when input[0].Equals("Server", StringComparison.OrdinalIgnoreCase) && input[1].Equals("Runtime", StringComparison.OrdinalIgnoreCase):
-                current = server?.Children.FirstOrDefault(node => node.Scope == RegistryScope.Server); start = 2;
-                break;
-            case > 0 when (input[0].Equals("HKCU", StringComparison.OrdinalIgnoreCase) || input[0].Equals("HKEY_CURRENT_USER", StringComparison.OrdinalIgnoreCase)):
-                current = server?.Children.Single(node => node.Kind == RegistryKeyKind.CurrentUser);
-                break;
-            case > 0 when (input[0].Equals("HKU", StringComparison.OrdinalIgnoreCase) || input[0].Equals("HKEY_USERS", StringComparison.OrdinalIgnoreCase)):
-            {
-                current = server?.Children.Single(node => node.Kind == RegistryKeyKind.Users);
-                if (input.Length > 1)
-                {
-                    await LoadChildrenAsync(current);
-                    current = Guid.TryParse(input[1], out var owner) ? current?.Children.SingleOrDefault(node => node.TargetUserId == owner) : null;
-                    start = 2;
-                }
-
-                break;
-            }
-        }
         try
         {
+            switch (input.Length)
+            {
+                case >= 2 when input[0].Equals("Server", StringComparison.OrdinalIgnoreCase) && input[1].Equals("Runtime", StringComparison.OrdinalIgnoreCase):
+                    current = server?.Children.FirstOrDefault(node => node.Scope == RegistryScope.Server); start = 2;
+                    break;
+                case > 0 when (input[0].Equals("HKCU", StringComparison.OrdinalIgnoreCase) || input[0].Equals("HKEY_CURRENT_USER", StringComparison.OrdinalIgnoreCase)):
+                    current = server?.Children.Single(node => node.Kind == RegistryKeyKind.CurrentUser);
+                    break;
+                case > 0 when (input[0].Equals("HKU", StringComparison.OrdinalIgnoreCase) || input[0].Equals("HKEY_USERS", StringComparison.OrdinalIgnoreCase)):
+                {
+                    current = server?.Children.Single(node => node.Kind == RegistryKeyKind.Users);
+                    if (input.Length > 1)
+                    {
+                        await LoadChildrenAsync(current);
+                        current = Guid.TryParse(input[1], out var owner) ? current?.Children.SingleOrDefault(node => node.TargetUserId == owner) : null;
+                        start = 2;
+                    }
+
+                    break;
+                }
+            }
             for (var i = start; i < input.Length && current is not null; i++)
             {
                 await LoadChildrenAsync(current);
@@ -418,7 +447,8 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
             {
                 for (var ancestor = current.Parent; ancestor is not null; ancestor = ancestor.Parent)
                     ancestor.IsExpanded = true;
-                SelectedKey = current;
+                if (ReferenceEquals(SelectedKey, current)) NavigationPathInput = DisplayPath(current);
+                else SelectedKey = current;
             }
         }
         catch (Exception error) { if (generation == _navigationGeneration) SetFailure(error); }
@@ -427,6 +457,7 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
     private async Task LoadValuesAsync(RegistryKeyNode? key, bool refreshChildren = false)
     {
         var generation = ++_loadGeneration;
+        var previous = refreshChildren && SelectedEntry?.Document is null ? SelectedEntry?.Source : null;
         Entries.Clear();
         SelectedEntry = null;
         OnPropertyChanged(nameof(ValueCountText));
@@ -441,7 +472,7 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
                     var latest = await ClientFor(document.Address).ListValuesAsync(document.Scope, document.Path);
                     if (generation != _loadGeneration || !ReferenceEquals(SelectedKey, key)) return;
                     var updated = latest.SingleOrDefault(entry => entry.Name == document.Name)
-                        ?? throw new InvalidOperationException(Text.Get("registry.status.path_not_found", "Registry key not found: {0}"));
+                        ?? throw new InvalidOperationException(Text.Format("registry.status.path_not_found", document.Name));
                     if (updated.Address != document.Address) throw new InvalidOperationException("Registry response target mismatch.");
                     UpdateJsonDocuments(Keys, updated);
                 }
@@ -497,6 +528,8 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
             if (generation != _loadGeneration || !ReferenceEquals(SelectedKey, key)) return;
             foreach (var entry in values) VerifyAddress(entry.Address, key, path);
             foreach (var entry in values) Entries.Add(RegistryEntryRow.From(entry, Language));
+            if (previous is not null)
+                SelectedEntry = Entries.FirstOrDefault(row => row.Source.Address == previous.Address && row.Source.Name == previous.Name);
             var jsonRoots = key.Children.Where(node => node.Kind == RegistryKeyKind.Json).ToDictionary(node => node.Document!.Name);
             foreach (var node in jsonRoots.Values) key.Children.Remove(node);
             AddJsonRoots(key, values, jsonRoots);

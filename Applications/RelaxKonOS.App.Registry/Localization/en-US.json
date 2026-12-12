@@ -1,6 +1,9 @@
 {
     "Culture": "en-US",
     "Strings": {
+        "registry.path": "Registry path",
+        "registry.forward": "Forward",
+        "registry.back": "Back",
         "registry.delete.key": "Delete this registry key?",
         "registry.delete.value": "Delete this registry value?",
         "registry.value.invalid_name": "Enter a valid value name.",
@@ -32,7 +35,7 @@
         "registry.permission.required": "Administrator authorization required",
         "registry.status.loading": "Loading registry…",
         "registry.status.empty": "No values in this key.",
-        "registry.status.count": "{0} value(s).",
+        "registry.status.count": "Values: {0}",
         "registry.status.unavailable": "Registry unavailable: {0}",
         "registry.status.failed": "Could not read this key: {0}",
         "registry.status.disconnected": "Cannot reach the server: {0}",

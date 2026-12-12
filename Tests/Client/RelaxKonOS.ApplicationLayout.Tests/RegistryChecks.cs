@@ -49,8 +49,19 @@ internal static class RegistryChecks
         vm.NavigationPathInput = $"HKU\\{client.Other:D}\\Workspace";
         await vm.NavigateCommand.ExecuteAsync(null);
         Check(vm.SelectedKey?.Address == other.Address, "HKU did not resolve the stable user ID.");
-        vm.MoveHistory(-1);
-        Check(vm.SelectedKey?.Address == own.Address, "Navigation history changed the owner.");
+        vm.BackCommand.Execute(null);
+        Check(vm.SelectedKey?.Address == own.Address && vm.ForwardCommand.CanExecute(null), "Navigation history changed the owner.");
+        vm.ForwardCommand.Execute(null);
+        Check(vm.SelectedKey?.Address == other.Address, "Forward navigation must preserve the target owner.");
+        vm.BackCommand.Execute(null);
+        vm.NavigationPathInput = "unfinished";
+        vm.CancelAddressEdit();
+        Check(vm.NavigationPathInput == @"HKEY_CURRENT_USER\Workspace", "Escape restores the selected path.");
+        vm.SelectedEntry = vm.Entries.Single();
+        var previous = vm.SelectedEntry;
+        await vm.RefreshAsync();
+        Check(vm.SelectedEntry?.Source.Name == previous.Source.Name && !ReferenceEquals(vm.SelectedEntry, previous),
+            "Refresh selects the new row for the same canonical value.");
 
         var create = new RegistryValueDialogViewModel(RegistryScope.Workspace, "Workspace", client.ForUser(client.Other), _ => { }, _ => { });
         create.ValueText = "typed";
@@ -510,6 +521,30 @@ internal static class RegistryChecks
                 using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(numeric ? 600 : 900, numeric ? 320 : 620));
                 bitmap.Render(window);
                 bitmap.Save(System.IO.Path.Combine(output, numeric ? "registry-number.png" : surface is RegistryView ? "registry-browser.png" : "registry-json.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+                if (surface is RegistryView browser)
+                {
+                    var table = browser.FindControl<DataGrid>("EntriesGrid")!;
+                    var tree = browser.FindControl<TreeView>("RegistryTree")!;
+                    var panes = browser.FindControl<Grid>("RegistryPanes")!;
+                    var initialWidth = panes.ColumnDefinitions[0].Width;
+                    foreach (var width in new[] { 320, 540, 900 })
+                    {
+                        window.Width = width;
+                        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+                        if (width < 650)
+                        {
+                            Check(Grid.GetRow(table) == 2 && tree.Bounds.Height > 80 && table.Bounds.Width >= width - 32
+                                && table.Columns.Sum(column => column.ActualWidth) <= table.Bounds.Width,
+                                $"Registry tree and all data columns remain accessible at {width} DIP.");
+                            using var compact = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(width, 620));
+                            compact.Render(window);
+                            compact.Save(System.IO.Path.Combine(output, $"registry-browser-{width}.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+                        }
+                        else Check(Grid.GetColumn(table) == 2 && panes.ColumnDefinitions[0].Width == initialWidth,
+                            "Expanding the browser restores the saved sidebar width.");
+                    }
+                }
             }
             window.Close();
         }

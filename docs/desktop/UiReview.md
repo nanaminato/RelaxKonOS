@@ -663,7 +663,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 |---|---|---|---|
 | UI-084 [RegistryKeyDialogView](../../Applications/RelaxKonOS.App.Registry/RegistryKeyDialogView.axaml) | TextBox；入口：CancelCommand、SaveCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 新建键与重命名已验证 320 × 240 布局、空白与未修改禁用、无效名称、放弃确认、写入锁定、失败重试与固定目标。真实服务待验收 |
 | UI-085 [RegistryValueDialogView](../../Applications/RelaxKonOS.App.Registry/RegistryValueDialogView.axaml) | TextBox；入口：CancelCommand、SaveCommand | 草稿差异与校验；忙碌锁定；取消/Esc/窗口关闭；失败保留目标及输入 | 已验证按类型比较、未改动不写入、未完成 JSON 草稿保护、跨类型切换、列表末项、保存锁定与失败重试。真实服务待验收 |
-| UI-086 [RegistryView](../../Client/RelaxKonOS.Client/Apps/Registry/RegistryView.axaml) | DataGrid；TreeView；TextBox；Menu；ContextMenu；入口：NewValueCommand、NewKeyCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 结构初查完成，待流程深审与运行验收 |
+| UI-086 [RegistryView](../../Applications/RelaxKonOS.App.Registry/RegistryView.axaml) | DataGrid；TreeView；TextBox；Menu；ContextMenu；入口：NewValueCommand、NewKeyCommand、RefreshCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 320、540、900 宽布局切换、侧栏恢复、历史导航、刷新选择、删除确认和目标变化中止已验证。Release 布局、权限隔离、.roapp 包验收通过。真实服务待验收 |
 
 ### ServerCenter
 

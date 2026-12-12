@@ -37,6 +37,8 @@ public partial class RegistryView : UserControl
     {
         if (e.PropertyName == nameof(RegistryViewModel.Appearance)) ApplyAppearance();
     }
+    private bool _stacked;
+
     private void ApplyAppearance()
     {
         if (DataContext is not RegistryViewModel vm) return;
@@ -45,12 +47,28 @@ public partial class RegistryView : UserControl
         Resources["RegistryTreeRowHeight"] = (double)appearance.TreeRowHeight;
         Resources["RegistryValueRowHeight"] = (double)appearance.ValueRowHeight;
         Resources["RegistryIconSize"] = (double)appearance.IconSize;
-        var maximum = Bounds.Width > 0 ? Math.Max(180, Bounds.Width - 200) : 600;
-        RegistryPanes.ColumnDefinitions[0].Width = new GridLength(Math.Min(appearance.SidebarWidth, maximum));
+        var stacked = Bounds.Width is > 0 and < 650;
+        if (_stacked != stacked)
+        {
+            _stacked = stacked;
+            RegistryPanes.ColumnDefinitions = new ColumnDefinitions(stacked ? "*" : "280,5,*");
+            RegistryPanes.RowDefinitions = new RowDefinitions(stacked ? "2*,5,3*" : "*");
+            Grid.SetRow(SidebarDivider, stacked ? 1 : 0);
+            Grid.SetColumn(SidebarDivider, stacked ? 0 : 1);
+            Grid.SetRow(EntriesGrid, stacked ? 2 : 0);
+            Grid.SetColumn(EntriesGrid, stacked ? 0 : 2);
+            SidebarDivider.ResizeDirection = stacked ? GridResizeDirection.Rows : GridResizeDirection.Columns;
+        }
+        if (stacked) return;
+        var sidebar = RegistryPanes.ColumnDefinitions[0];
+        sidebar.MinWidth = 180;
+        sidebar.MaxWidth = Bounds.Width > 0 ? Math.Max(180, Bounds.Width - 340) : 600;
+        sidebar.Width = new GridLength(Math.Min(appearance.SidebarWidth, sidebar.MaxWidth));
     }
+
     private async void Sidebar_DragCompleted(object? sender, Avalonia.Input.VectorEventArgs e)
     {
-        if (DataContext is not RegistryViewModel vm) return;
+        if (_stacked || DataContext is not RegistryViewModel vm) return;
         try { await vm.SaveSidebarWidthAsync((int)Math.Round(RegistryPanes.ColumnDefinitions[0].ActualWidth)); }
         catch (Exception error)
         {
@@ -102,6 +120,13 @@ public partial class RegistryView : UserControl
     private void DeleteValue_Click(object? sender, RoutedEventArgs e) => (DataContext as RegistryViewModel)?.DeleteCommand.Execute(null);
     private void NavigationPath_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && DataContext is RegistryViewModel vm)
+        {
+            vm.CancelAddressEdit();
+            EntriesGrid.Focus();
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.Enter) return;
         (DataContext as RegistryViewModel)?.NavigateCommand.Execute(null);
         e.Handled = true;

@@ -1,6 +1,9 @@
 {
     "Culture": "ja-JP",
     "Strings": {
+        "registry.path": "レジストリ パス",
+        "registry.forward": "進む",
+        "registry.back": "戻る",
         "registry.delete.key": "このレジストリ キーを削除しますか？",
         "registry.delete.value": "このレジストリ値を削除しますか？",
         "registry.value.invalid_name": "有効な値の名前を入力してください。",
@@ -32,7 +35,7 @@
         "registry.permission.required": "管理者の承認が必要です",
         "registry.status.loading": "レジストリを読み込んでいます…",
         "registry.status.empty": "このキーに値はありません。",
-        "registry.status.count": "{0} 個の値。",
+        "registry.status.count": "値の数 {0}",
         "registry.status.unavailable": "レジストリを利用できません：{0}",
         "registry.status.failed": "このキーを読み取れませんでした：{0}",
         "registry.status.disconnected": "サーバーに接続できません：{0}",

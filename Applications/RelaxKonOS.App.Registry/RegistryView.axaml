@@ -16,6 +16,10 @@
     <Style Selector="ScrollBar:horizontal, ScrollViewer /template/ ScrollBar:horizontal"><Setter Property="Height" Value="{DynamicResource RegistryScrollbarThickness}"/><Setter Property="MinHeight" Value="{DynamicResource RegistryScrollbarThickness}"/></Style>
     <Style Selector="ScrollViewer"><Setter Property="AllowAutoHide" Value="False"/></Style>
     <Style Selector="TreeViewItem"><Setter Property="MinHeight" Value="{DynamicResource RegistryTreeRowHeight}"/><Setter Property="Padding" Value="2,1"/><Setter Property="FontSize" Value="12"/></Style>
+    <Style Selector="DataGridCell TextBlock">
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+      <Setter Property="ToolTip.Tip" Value="{Binding $self.Text}"/>
+    </Style>
     <Style Selector="DataGridRow"><Setter Property="MinHeight" Value="{DynamicResource RegistryValueRowHeight}"/><Setter Property="FontSize" Value="12"/></Style>
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="4">
@@ -39,12 +43,15 @@
       </MenuItem>
     </Menu>
 
-    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,6,0,8">
-      <TextBox x:Name="AddressBox" Text="{Binding NavigationPathInput, Mode=TwoWay}" KeyDown="NavigationPath_KeyDown"/>
-      <Button Grid.Column="1" Content="{loc:Loc registry.go}" Command="{Binding NavigateCommand}"/>
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="4" Margin="4,6,4,8">
+      <Button Content="←" Command="{Binding BackCommand}" ToolTip.Tip="{loc:Loc registry.back}" AutomationProperties.Name="{loc:Loc registry.back}"/>
+      <Button Grid.Column="1" Content="→" Command="{Binding ForwardCommand}" ToolTip.Tip="{loc:Loc registry.forward}" AutomationProperties.Name="{loc:Loc registry.forward}"/>
+      <TextBox Grid.Column="2" x:Name="AddressBox" Text="{Binding NavigationPathInput, Mode=TwoWay}" KeyDown="NavigationPath_KeyDown"
+               AutomationProperties.Name="{loc:Loc registry.path}" ToolTip.Tip="{Binding NavigationPathInput}"/>
+      <Button Grid.Column="3" Content="{loc:Loc registry.go}" Command="{Binding NavigateCommand}"/>
     </Grid>
 
-    <Grid Grid.Row="2" x:Name="RegistryPanes" ColumnDefinitions="280,3,*" RowDefinitions="*,Auto">
+    <Grid Grid.Row="2" x:Name="RegistryPanes" ColumnDefinitions="280,5,*" RowDefinitions="*">
       <Border Padding="0" Classes="app-sidebar">
         <TreeView ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.AllowAutoHide="False" x:Name="RegistryTree" ItemsSource="{Binding Keys}" SelectedItem="{Binding SelectedKey, Mode=TwoWay}">
           <TreeView.Styles><Style Selector="TreeViewItem"><Setter Property="IsExpanded" Value="{ReflectionBinding IsExpanded, Mode=TwoWay}"/></Style></TreeView.Styles>
@@ -57,7 +64,7 @@
           <TreeView.ItemTemplate><TreeDataTemplate DataType="registry:RegistryKeyNode" ItemsSource="{Binding Children}"><StackPanel Orientation="Horizontal" Spacing="6"><Image Width="{DynamicResource RegistryIconSize}" Height="{DynamicResource RegistryIconSize}" Source="avares://RelaxKonOS.UI/Assets/Icons/Explorer/file-folder.png"/><TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding ToolTipText}" VerticalAlignment="Center"/></StackPanel></TreeDataTemplate></TreeView.ItemTemplate>
         </TreeView>
       </Border>
-      <GridSplitter DragCompleted="Sidebar_DragCompleted" Grid.Column="1" Width="3" ResizeDirection="Columns"/>
+      <GridSplitter x:Name="SidebarDivider" DragCompleted="Sidebar_DragCompleted" Grid.Column="1" ResizeDirection="Columns"/>
       <DataGrid x:Name="EntriesGrid" SelectionMode="Single" Grid.Column="2" ItemsSource="{Binding Entries}" SelectedItem="{Binding SelectedEntry, Mode=TwoWay}" DoubleTapped="EntriesGrid_DoubleTapped" RowHeight="{DynamicResource RegistryValueRowHeight}" ColumnHeaderHeight="30" FontSize="12" IsReadOnly="True" AutoGenerateColumns="False" CanUserResizeColumns="True" CanUserSortColumns="True" Classes="resource-table">
         <DataGrid.ContextMenu>
           <ContextMenu>
@@ -69,25 +76,22 @@
           </ContextMenu>
         </DataGrid.ContextMenu>
         <DataGrid.Columns>
-          <DataGridTextColumn Header="{ReflectionBinding #Workspace.DataContext.Text, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=registry.column.name}" Binding="{Binding Labels.Name}" SortMemberPath="Labels.Name" Width="240"/>
-          <DataGridTextColumn Header="{ReflectionBinding #Workspace.DataContext.Text, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=registry.column.type}" Binding="{Binding Labels.Type}" SortMemberPath="Labels.Type" Width="110"/>
-          <DataGridTextColumn Header="{ReflectionBinding #Workspace.DataContext.Text, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=registry.column.data}" Binding="{Binding Labels.Data}" SortMemberPath="Labels.Data" Width="*"/>
+          <DataGridTextColumn Header="{ReflectionBinding #Workspace.DataContext.Text, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=registry.column.name}" Binding="{Binding Labels.Name}" SortMemberPath="Labels.Name" Width="2*" MinWidth="96"/>
+          <DataGridTextColumn Header="{ReflectionBinding #Workspace.DataContext.Text, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=registry.column.type}" Binding="{Binding Labels.Type}" SortMemberPath="Labels.Type" Width="*" MinWidth="96"/>
+          <DataGridTextColumn Header="{ReflectionBinding #Workspace.DataContext.Text, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=registry.column.data}" Binding="{Binding Labels.Data}" SortMemberPath="Labels.Data" Width="2*" MinWidth="96"/>
         </DataGrid.Columns>
       </DataGrid>
     </Grid>
 
     <!-- Status bar: server/owner/scope, pane state and the permission requirement for another hive. -->
-    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="2,8,0,0">
-      <StackPanel Spacing="3">
-        <TextBlock Text="{Binding TargetText}" TextTrimming="CharacterEllipsis"/>
-        <TextBlock Text="{Binding StatusText}" Opacity="0.7" TextTrimming="CharacterEllipsis"/>
-      </StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center" Margin="12,0,0,0">
-        <TextBlock Text="{Binding ValueCountText}" Opacity="0.7"/>
-        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowPermissionNotice}">
-          <TextBlock Text="🔒"/>
-          <TextBlock Text="{Binding PermissionText}"/>
-        </StackPanel>
+    <Grid Grid.Row="3" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" Margin="6,6" ColumnSpacing="8">
+      <TextBlock Text="{Binding TargetSummary}" ToolTip.Tip="{Binding TargetText}" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Grid.Column="1" Text="{Binding ValueCountText}" Foreground="{DynamicResource TextSecondaryBrush}"/>
+      <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Spacing="2">
+        <TextBlock Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}" TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource TextSecondaryBrush}" IsVisible="{Binding HasStatus}"/>
+        <TextBlock IsVisible="{Binding ShowPermissionNotice}" Text="{Binding PermissionText}" TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextSecondaryBrush}"/>
       </StackPanel>
     </Grid>
   </Grid>
