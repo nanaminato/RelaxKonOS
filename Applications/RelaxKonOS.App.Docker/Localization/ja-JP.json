@@ -216,7 +216,6 @@
     "docker.volume.deleted": "ボリューム {0} を削除しました。",
     "docker.volume.delete_failed": "ボリュームを削除できませんでした: {0}",
     "docker.volume.delete_confirmation": "ボリューム「{0}」を削除しますか？この操作は元に戻せません。",
-    "docker.container.section.identity": "コンテナー識別情報",
     "docker.container.section.runtime": "実行設定",
     "docker.container.section.connectivity": "ネットワークとストレージ",
     "docker.container.section.configuration": "環境とコマンド",

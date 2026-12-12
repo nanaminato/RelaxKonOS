@@ -7,7 +7,7 @@ namespace RelaxKonOS.App.Docker.Views;
 public static class DockerManagerDialogs
 {
     public static Task ShowCreateContainerAsync(IExternalAppWindowHandle owner, DockerManagerViewModel vm) =>
-        owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.container.create"), dialog => new DockerContainerDialogView(vm, dialog), new Size(720, 690));
+        owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.container.create"), dialog => new DockerContainerDialogView(vm, dialog, owner), new Size(720, 690));
 
     public static Task ShowEditContainerAsync(IExternalAppWindowHandle owner, DockerManagerViewModel vm) =>
         owner.ShowDialogAsync<bool>(vm.Labels.Get("docker.container.edit"), dialog => new DockerContainerEditDialogView(vm, dialog, owner), new Size(520, 250));

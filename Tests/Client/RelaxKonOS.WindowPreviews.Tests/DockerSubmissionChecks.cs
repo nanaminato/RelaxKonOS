@@ -60,6 +60,8 @@ public class DockerSubmissionStub : DispatchProxy
     public DockerStackDeployRequest? Request;
     public int Submissions;
     public int ActionRequests;
+    public TaskCompletionSource<DockerOperationResult> CreateResult = new();
+    public List<DockerContainerCreateRequest> Created = [];
     public TaskCompletionSource<DockerOperationResult> RenameResult = new();
     public List<(string Id, string Name)> Renames = [];
 
@@ -69,6 +71,11 @@ public class DockerSubmissionStub : DispatchProxy
         {
             ActionRequests++;
             throw new InvalidOperationException("Unexpected Docker action.");
+        }
+        if (method.Name == "CreateContainerAsync")
+        {
+            Created.Add((DockerContainerCreateRequest)args![0]!);
+            return CreateResult.Task;
         }
         if (method.Name == "UpdateContainerAsync")
         {

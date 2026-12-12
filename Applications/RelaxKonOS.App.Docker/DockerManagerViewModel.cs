@@ -520,24 +520,30 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             operationName: text.Format("docker.operation.pull", imageReference));
     }
 
-    [RelayCommand] private Task CreateContainerAsync() => TryCreateContainerAsync();
-
-    /// <summary>Queues container creation and reports whether the dialog can close immediately.</summary>
-    public async Task<bool> TryCreateContainerAsync()
+    internal async Task<bool> TryCreateContainerAsync()
     {
         if (IsLoading) return false;
-        if (string.IsNullOrWhiteSpace(ContainerName) || string.IsNullOrWhiteSpace(ContainerImage)) { StatusText = text.Ref("docker.container.required"); return false; }
-        var name = ContainerName.Trim();
-        return await RunOperationAsync(
-            () => resources.CreateContainerAsync(new DockerContainerCreateRequest(
-                name, ContainerImage.Trim(), Lines(ContainerArguments), Lines(ContainerPorts), Lines(ContainerEnvironment), Lines(ContainerMounts), ContainerNetwork, ContainerRestartPolicy)),
-            result => result.Success ? text.Ref("docker.container.created", name) : text.Ref("docker.container.create_failed", ProblemText(result.ProblemCode)),
+        if (string.IsNullOrWhiteSpace(ContainerName) || string.IsNullOrWhiteSpace(ContainerImage))
+        {
+            StatusText = text.Ref("docker.container.required");
+            return false;
+        }
+        if (!await EnsureDockerAvailableAsync()) return false;
+        var request = new DockerContainerCreateRequest(ContainerName.Trim(), ContainerImage.Trim(),
+            Lines(ContainerArguments), Lines(ContainerPorts), Lines(ContainerEnvironment), Lines(ContainerMounts),
+            ContainerNetwork, ContainerRestartPolicy);
+        IsLoading = true;
+        BeginOperation(text.Format("docker.operation.create_container", request.Name));
+        return await CompleteOperationAsync(
+            () => resources.CreateContainerAsync(request),
+            result => result.Success ? text.Ref("docker.container.created", request.Name) : text.Ref("docker.container.create_failed", ProblemText(result.ProblemCode)),
             onSuccess: () =>
             {
                 ContainerName = ContainerImage = ContainerArguments = ContainerPorts = ContainerEnvironment = ContainerMounts = string.Empty;
-                ContainerNetwork = "bridge"; ContainerRestartPolicy = "unless-stopped";
+                ContainerNetwork = "bridge";
+                ContainerRestartPolicy = "unless-stopped";
             },
-            operationName: text.Format("docker.operation.create_container", name));
+            refreshOnFailure: false);
     }
 
     [RelayCommand(CanExecute = nameof(CanDeleteImage))] private async Task DeleteImageAsync()

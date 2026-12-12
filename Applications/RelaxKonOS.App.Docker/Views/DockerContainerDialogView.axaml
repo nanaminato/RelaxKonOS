@@ -4,52 +4,56 @@
              xmlns:dockerApp="clr-namespace:RelaxKonOS.App.Docker"
              x:Class="RelaxKonOS.App.Docker.Views.DockerContainerDialogView"
              x:DataType="dockerApp:DockerManagerViewModel" Classes="builtin-app">
-    <!-- Fixed description -> scrolling form -> fixed action row. This form has three field groups, so it
-         scrolls as a whole instead of squeezing the environment/command boxes when the window is short. -->
-    <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="12">
-        <TextBlock Grid.Row="0" Text="{loc:Loc docker.containers_hint}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-
-        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" MinWidth="0" MinHeight="0">
-            <!-- Fluent scrollbars overlay their content. Reserve a gutter so they never cover the fields. -->
-            <StackPanel Margin="0,0,20,0" MinWidth="0" Spacing="16">
-                <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,*" RowSpacing="4" ColumnSpacing="10">
-                    <TextBlock Grid.ColumnSpan="2" Text="{loc:Loc docker.container.section.identity}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Row="1" Text="{loc:Loc docker.container.name}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{loc:Loc docker.container.image}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBox Grid.Row="2" Text="{Binding ContainerName, Mode=TwoWay}" />
-                    <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ContainerImage, Mode=TwoWay}" PlaceholderText="{loc:Loc docker.image.placeholder}" />
-                </Grid>
-
-                <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,*" RowSpacing="4" ColumnSpacing="10">
-                    <TextBlock Grid.ColumnSpan="2" Text="{loc:Loc docker.container.section.runtime}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Row="1" Text="{loc:Loc docker.container.network}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{loc:Loc docker.container.restart}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <ComboBox Grid.Row="2" ItemsSource="{Binding AvailableNetworks}" SelectedItem="{Binding ContainerNetwork, Mode=TwoWay}" />
-                    <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding RestartPolicies}" SelectedItem="{Binding ContainerRestartPolicy, Mode=TwoWay}" />
-                </Grid>
-
-                <!-- Every row is Auto: the enclosing ScrollViewer measures this grid with an unbounded height,
-                     so star rows would just collapse back to the MinHeight of the two multi-line boxes. -->
-                <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="*,*" RowSpacing="4" ColumnSpacing="10">
-                    <TextBlock Grid.ColumnSpan="2" Text="{loc:Loc docker.container.section.connectivity}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Row="1" Text="{loc:Loc docker.container.ports}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{loc:Loc docker.container.mounts}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBox Grid.Row="2" Text="{Binding ContainerPorts, Mode=TwoWay}" PlaceholderText="{loc:Loc docker.container.ports_placeholder}" />
-                    <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ContainerMounts, Mode=TwoWay}" PlaceholderText="{loc:Loc docker.container.mounts_placeholder}" />
-                    <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Text="{loc:Loc docker.container.section.configuration}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0" />
-                    <TextBlock Grid.Row="4" Grid.ColumnSpan="2" Text="{loc:Loc docker.container.environment}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBox Grid.Row="5" Grid.ColumnSpan="2" Text="{Binding ContainerEnvironment, Mode=TwoWay}" PlaceholderText="{loc:Loc docker.container.environment_placeholder}"
-                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="66" />
-                    <TextBlock Grid.Row="6" Grid.ColumnSpan="2" Text="{loc:Loc docker.container.arguments}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0" />
-                    <TextBox Grid.Row="7" Grid.ColumnSpan="2" Text="{Binding ContainerArguments, Mode=TwoWay}"
-                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="66" />
-                </Grid>
+    <Grid Margin="16" RowDefinitions="*,Auto" RowSpacing="12">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="Form" Margin="0,0,16,0" Spacing="12">
+                <UniformGrid x:Name="Identity" Columns="2" ColumnSpacing="12" RowSpacing="10">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{loc:Loc docker.container.name}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <TextBox x:Name="NameField" AutomationProperties.Name="{loc:Loc docker.container.name}" Text="{Binding ContainerName, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{loc:Loc docker.container.image}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <TextBox x:Name="ImageField" AutomationProperties.Name="{loc:Loc docker.container.image}" Text="{Binding ContainerImage, Mode=TwoWay}" PlaceholderText="{loc:Loc docker.image.placeholder}" />
+                    </StackPanel>
+                </UniformGrid>
+                <TextBlock Text="{loc:Loc docker.container.section.runtime}" FontWeight="SemiBold" />
+                <UniformGrid x:Name="Runtime" Columns="2" ColumnSpacing="12" RowSpacing="10">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{loc:Loc docker.container.network}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <ComboBox x:Name="NetworkField" AutomationProperties.Name="{loc:Loc docker.container.network}" HorizontalAlignment="Stretch" ItemsSource="{Binding AvailableNetworks}" SelectedItem="{Binding ContainerNetwork, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{loc:Loc docker.container.restart}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <ComboBox x:Name="RestartPolicyField" AutomationProperties.Name="{loc:Loc docker.container.restart}" HorizontalAlignment="Stretch" ItemsSource="{Binding RestartPolicies}" SelectedItem="{Binding ContainerRestartPolicy, Mode=TwoWay}" />
+                    </StackPanel>
+                </UniformGrid>
+                <TextBlock Text="{loc:Loc docker.container.section.connectivity}" FontWeight="SemiBold" />
+                <UniformGrid x:Name="Connectivity" Columns="2" ColumnSpacing="12" RowSpacing="10">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{loc:Loc docker.container.ports}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <TextBox x:Name="PortsField" AutomationProperties.Name="{loc:Loc docker.container.ports}" Text="{Binding ContainerPorts, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" MaxHeight="160" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="{loc:Loc docker.container.ports_placeholder}" />
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{loc:Loc docker.container.mounts}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <TextBox x:Name="MountsField" AutomationProperties.Name="{loc:Loc docker.container.mounts}" Text="{Binding ContainerMounts, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" MaxHeight="160" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="{loc:Loc docker.container.mounts_placeholder}" />
+                    </StackPanel>
+                </UniformGrid>
+                <TextBlock Text="{loc:Loc docker.container.section.configuration}" FontWeight="SemiBold" />
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{loc:Loc docker.container.environment}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBox x:Name="EnvironmentField" AutomationProperties.Name="{loc:Loc docker.container.environment}" Text="{Binding ContainerEnvironment, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" MaxHeight="160" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="{loc:Loc docker.container.environment_placeholder}" />
+                </StackPanel>
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{loc:Loc docker.container.arguments}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBox x:Name="ArgumentsField" AutomationProperties.Name="{loc:Loc docker.container.arguments}" Text="{Binding ContainerArguments, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" MaxHeight="160" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                </StackPanel>
+                <TextBlock x:Name="Failure" TextWrapping="Wrap" IsVisible="False" />
             </StackPanel>
         </ScrollViewer>
-
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Content="{loc:Loc common.cancel}" Click="Cancel_Click" HorizontalContentAlignment="Center" />
-            <Button Classes="primary" Content="{loc:Loc docker.container.create}" Click="Create_Click" HorizontalContentAlignment="Center" />
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button x:Name="Create" Classes="primary" Content="{loc:Loc common.create}" Click="Create_Click" />
+            <Button x:Name="Cancel" Content="{loc:Loc common.cancel}" Click="Cancel_Click" />
         </StackPanel>
     </Grid>
 </UserControl>

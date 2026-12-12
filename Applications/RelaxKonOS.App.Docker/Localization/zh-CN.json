@@ -216,7 +216,6 @@
     "docker.volume.deleted": "已删除卷 {0}。",
     "docker.volume.delete_failed": "无法删除卷：{0}",
     "docker.volume.delete_confirmation": "要删除卷“{0}”吗？此操作无法撤销。",
-    "docker.container.section.identity": "容器标识",
     "docker.container.section.runtime": "运行设置",
     "docker.container.section.connectivity": "网络与存储",
     "docker.container.section.configuration": "环境与命令",

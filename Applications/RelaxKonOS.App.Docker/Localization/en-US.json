@@ -216,7 +216,6 @@
     "docker.volume.deleted": "Deleted volume {0}.",
     "docker.volume.delete_failed": "Could not delete volume: {0}",
     "docker.volume.delete_confirmation": "Delete volume \"{0}\"? This cannot be undone.",
-    "docker.container.section.identity": "Container identity",
     "docker.container.section.runtime": "Runtime",
     "docker.container.section.connectivity": "Network and storage",
     "docker.container.section.configuration": "Environment and command",

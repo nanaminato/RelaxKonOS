@@ -142,6 +142,7 @@ internal static class ModalCancellationChecks
             && renameModel.ContainerName == "create-draft" && stub.Renames.Count == 2,
             "Successful retry closes the dialog without changing the create draft.");
         Console.WriteLine("Docker rename dialog checks passed.");
+        CheckContainerCreation(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
         var result = DockerManagerDialogs.ShowDeployStackAsync(owner, model);
         var draft = manager.Windows.Last();
         model.ComposeYaml = "services: {}";
@@ -165,6 +166,64 @@ internal static class ModalCancellationChecks
         Check(result.IsCompleted && manager.Windows.Count == 1, "Discarding the Docker Compose draft closes both modals.");
         manager.Close(owner.Window);
         Console.WriteLine("Docker Compose modal cancellation checks passed.");
+    }
+
+    private static void CheckContainerCreation(WindowManagerService manager, IExternalAppWindowHandle owner,
+        DockerManagerViewModel vm, DockerSubmissionStub stub)
+    {
+        var result = DockerManagerDialogs.ShowCreateContainerAsync(owner, vm);
+        var window = manager.Windows.Last();
+        var view = (UserControl)window.View.Content!;
+        var create = view.FindControl<Button>("Create")!;
+        var ports = view.FindControl<TextBox>("PortsField")!;
+        var mounts = view.FindControl<TextBox>("MountsField")!;
+        foreach (var width in new[] { 320, 720 })
+        {
+            view.Measure(new Avalonia.Size(width, 260));
+            view.Arrange(new Avalonia.Rect(0, 0, width, 260));
+            Dispatcher.UIThread.RunJobs();
+            foreach (var group in new[] { "Identity", "Runtime", "Connectivity" })
+                Check(view.FindControl<Avalonia.Controls.Primitives.UniformGrid>(group)!.Columns == (width == 320 ? 1 : 2),
+                    "Create fields must stack on compact windows.");
+        }
+        Check(!create.IsEnabled && ports.AcceptsReturn && mounts.AcceptsReturn, "Require both identifiers and accept multiple mappings.");
+        view.FindControl<TextBox>("NameField")!.Text = " app ";
+        view.FindControl<TextBox>("ImageField")!.Text = " image:v1 ";
+        ports.Text = "8080:80\n8081:81";
+        mounts.Text = "first:/data\nsecond:/config";
+        view.FindControl<TextBox>("EnvironmentField")!.Text = "OPTION=yes";
+        Dispatcher.UIThread.RunJobs();
+        Check(create.IsEnabled, "Valid container draft enables creation.");
+        create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        manager.Close(window);
+        Check(!result.IsCompleted && !create.IsEnabled && stub.Created.Count == 1 &&
+            stub.Created[0] is { Name: "app", Image: "image:v1", Ports: ["8080:80", "8081:81"],
+                Mounts: ["first:/data", "second:/config"], Environment: ["OPTION=yes"] },
+            "Creation sends all lines exactly once and guards closure while pending.");
+        stub.CreateResult.SetResult(new(false, "docker.test_refused"));
+        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return create.IsEnabled; }, 2000) &&
+            view.FindControl<TextBlock>("Failure")!.IsVisible && vm.ContainerEnvironment == "OPTION=yes",
+            "Rejected creation exposes the failure and preserves all options.");
+        manager.Close(window);
+        var confirm = (ConfirmDialogViewModel)((Control)manager.Windows.Last().View.Content!).DataContext!;
+        confirm.NoCommand.Execute(null);
+        SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return manager.Windows.Count == 2; }, 2000);
+        Check(!result.IsCompleted && vm.ContainerName == " app ", "Keep editing preserves the original input.");
+        stub.CreateResult = new();
+        create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        stub.CreateResult.SetResult(new(true, ""));
+        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted; }, 2000)
+            && stub.Created.Count == 2 && vm.ContainerEnvironment == "" && vm.ContainerName == "",
+            "A successful retry closes the editor and clears its draft.");
+        result = DockerManagerDialogs.ShowCreateContainerAsync(owner, vm);
+        vm.ContainerArguments = "changed";
+        manager.Close(manager.Windows.Last());
+        confirm = (ConfirmDialogViewModel)((Control)manager.Windows.Last().View.Content!).DataContext!;
+        confirm.YesCommand.Execute(null);
+        Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return result.IsCompleted; }, 2000)
+            && vm.ContainerArguments == "", "Discard restores optional fields even if required fields were untouched.");
+        Console.WriteLine("Docker container creation checks passed.");
     }
 
     public static void Run()
