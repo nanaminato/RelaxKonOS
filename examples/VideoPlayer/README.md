@@ -1,6 +1,6 @@
 # RelaxKonOS Video Player example
 
-This is a Windows `win-x64` development package that uses `LibVLCSharp.Avalonia` 3.10.0 and the official `VideoLAN.LibVLC.Windows` 3.0.23.1 runtime. The native runtime makes the resulting `.roapp` large (roughly 100 MB), but allows broad codec support without requiring VLC to be installed separately.
+This is a Windows `win-x64` development package that uses `LibVLCSharp.Avalonia` 3.10.1 and the official `VideoLAN.LibVLC.Windows` 3.0.24 runtime. The native runtime makes the resulting `.roapp` large (roughly 100 MB), but allows broad codec support without requiring VLC to be installed separately.
 
 Build and package it:
 

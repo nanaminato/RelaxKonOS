@@ -2,6 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>
+    <VlcWindowsArm64Enabled>false</VlcWindowsArm64Enabled>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
@@ -18,4 +20,7 @@
   <ItemGroup>
     <Content Include="Localization\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- VideoLAN normally collects content before Build, which publishing without a build skips. -->
+  <Target Name="IncludeVideoPlayerRuntime" BeforeTargets="AssignTargetPaths"
+          DependsOnTargets="CollectVlcFilesToCopyWindows" />
 </Project>
