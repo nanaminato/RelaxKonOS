@@ -41,6 +41,7 @@ internal static class PortForwardSubmissionChecks
                 settings.Language = culture;
                 CheckConnection(language);
                 CheckWorkspace(language);
+                CheckEditor(language);
             }
         }
         finally { settings.Language = previous; }
@@ -197,6 +198,71 @@ internal static class PortForwardSubmissionChecks
         probe.GetAwaiter().GetResult();
         if (probeVm.StatusText != beforeProbeStatus) throw new Exception("Closed probe changed the disposed window's status.");
     }
+    private static void CheckEditor(ISystemLanguage language)
+    {
+        var service = DispatchProxy.Create<IPortForwardingService, PendingForwardService>();
+        var fake = (PendingForwardService)service;
+        var row = new PortForwardInfo(Guid.NewGuid(), "localhost", 80, 7300, "http", "/", DateTimeOffset.UtcNow, "Running");
+        fake.Items = [row];
+        using var model = new PortForwardingViewModel(service, key => PortForwardingLocalization.Resolve(language, key, key))
+            { SelectedForward = row, SshUser = "test" };
+        model.SaveConnectionSettingsCommand.Execute(null);
+        model.SshPassword = "temporary";
+        model.ShowForwardEditorAsync = selected =>
+        {
+            var manager = new RelaxKonOS.WindowManager.WindowManager();
+            manager.Attach(new Canvas { Width = 960, Height = 640 });
+            var owner = manager.Create(new WindowCreateOptions(new("test.editor"), "Owner", new TextBlock(),
+                new RelaxKonOS.Core.Primitives.Rect(0, 0, 800, 600)));
+            ModalDialog<bool>? handle = null;
+            var result = manager.ShowDialogAsync<bool>(owner, "Editor", dialog => { handle = dialog; return new Border(); });
+            var view = new PortForwardingEditorDialogView(model, handle!, selected != null, RelaxKonOS.Client.Services.Dialogs.DraftDialogGuard.Attach);
+            var window = new Window { Width = 320, Height = 260, Content = view };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var target = view.FindControl<TextBox>("TargetInput")!;
+                var save = view.FindControl<Button>("SaveButton")!;
+                if (!target.IsFocused || target.SelectedText != model.TargetAddress || model.HasStatus)
+                    throw new Exception("The editor must select its target and clear unrelated status.");
+                target.Text = "invalid";
+                window.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
+                window.KeyRelease(Key.Enter, default, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+                if (!model.HasStatus || fake.UpdatedId != null || fake.Saves != 1 || model.SshPassword.Length == 0)
+                    throw new Exception("Invalid Enter submission must retain the draft without writing.");
+                target.Text = "http://localhost:7000";
+                if (model.HasStatus) throw new Exception("Correcting a target did not clear validation.");
+                fake.Items = [row with { StartedAt = row.StartedAt.AddSeconds(1) }];
+                model.RefreshCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                if (!model.EditorTargetChanged || save.IsEffectivelyEnabled || !model.HasStatus ||
+                    save.TranslatePoint(default, view)!.Value.Y + save.Bounds.Height > 260)
+                    throw new Exception("A replaced forward must invalidate the editor and keep the action row visible.");
+                var output = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "port-forwarding");
+                using var bitmap = new RenderTargetBitmap(new PixelSize(320, 260));
+                bitmap.Render(window);
+                bitmap.Save(Path.Combine(output, $"editor-{language.CurrentLanguage}.png"), PngBitmapEncoderOptions.Default);
+            }
+            finally
+            {
+                window.Close();
+                handle!.Close(false);
+                Pump(() => result.IsCompleted);
+                manager.Close(owner);
+            }
+            return Task.CompletedTask;
+        };
+        model.OpenEditForwardCommand.ExecuteAsync(row).GetAwaiter().GetResult();
+        if (model.SshPassword.Length != 0 || model.EditorTargetChanged)
+            throw new Exception("Editor close must release temporary credentials and conflict state.");
+        model.ShowForwardEditorAsync = _ => Task.CompletedTask;
+        model.OpenCreateForwardCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        if (model.SelectedForward?.Id != row.Id) throw new Exception("Cancelling creation lost the prior selection.");
+        Console.WriteLine($"PASS: {language.CurrentLanguage} compact forward editor, Enter, replacement detection and credential cleanup.");
+    }
+
     private static void CheckWorkspace(ISystemLanguage language)
     {
         var service = DispatchProxy.Create<IPortForwardingService, PendingForwardService>();

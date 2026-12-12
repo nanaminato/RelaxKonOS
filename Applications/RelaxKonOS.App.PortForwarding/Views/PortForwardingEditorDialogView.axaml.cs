@@ -20,15 +20,20 @@ public partial class PortForwardingEditorDialogView : UserControl
         Action<ModalDialog<bool>, Func<bool>, Func<bool>> attachDraftGuard)
         : this()
     {
+        viewModel.BeginEditorFeedback();
         DataContext = viewModel;
+        Loaded += (_, _) =>
+        {
+            TargetInput.Focus();
+            TargetInput.SelectAll();
+        };
         _dialog = dialog;
-        SaveButton.Content = viewModel.Labels(isEditing ? "port_forwarding.update" : "port_forwarding.start");
+        SaveButton.Bind(ContentControl.ContentProperty,
+            LocExtension.CreateBinding(this, isEditing ? "port_forwarding.update" : "port_forwarding.start"));
         SaveButton.Command = isEditing ? viewModel.UpdateSelectedCommand : viewModel.StartCommand;
-        var initial = (viewModel.TargetAddress, viewModel.PreferredLocalPortText, viewModel.SshHost,
-            viewModel.SshUser, viewModel.SshPortText, viewModel.SshPassword);
+        var initial = (viewModel.TargetAddress, viewModel.PreferredLocalPortText);
         attachDraftGuard(dialog, () => viewModel.IsBusy,
-            () => initial != (viewModel.TargetAddress, viewModel.PreferredLocalPortText, viewModel.SshHost,
-                viewModel.SshUser, viewModel.SshPortText, viewModel.SshPassword));
+            () => initial != (viewModel.TargetAddress, viewModel.PreferredLocalPortText));
     }
 
     private void Cancel_Click(object? sender, RoutedEventArgs e) => _dialog?.Cancel();

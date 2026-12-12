@@ -68,7 +68,6 @@ public sealed class PortForwardingPackageApp : IExternalRemoteApplication
             finally
             {
                 model.CloseForwardEditorAsync = null;
-                model.SshPassword = string.Empty;
             }
         };
 

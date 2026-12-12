@@ -74,11 +74,10 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
         if (_disposed || IsBusy || _editorOpen) return;
         TargetAddress = "http://localhost:7000";
         PreferredLocalPortText = "7000";
-        SelectedForward = null;
         _editorOpen = true;
         _editorForwardId = null;
         try { await (ShowForwardEditorAsync?.Invoke(null) ?? Task.CompletedTask); }
-        finally { _editorOpen = false; _editorForwardId = null; }
+        finally { EndEditor(); }
     }
 
     [RelayCommand(CanExecute = nameof(HasSelectedForward))]
@@ -94,7 +93,37 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
         _editorForwardId = forward.Id;
         _editorForwardBaseline = forward;
         try { await (ShowForwardEditorAsync?.Invoke(forward) ?? Task.CompletedTask); }
-        finally { _editorOpen = false; _editorForwardId = null; _editorForwardBaseline = null; }
+        finally { EndEditor(); }
+    }
+
+    internal void BeginEditorFeedback() => SetStatus(null);
+
+    private void EndEditor()
+    {
+        _editorOpen = false;
+        _editorForwardId = null;
+        _editorForwardBaseline = null;
+        EditorTargetChanged = false;
+        SshPassword = string.Empty;
+    }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(UpdateSelectedCommand))]
+    private bool _editorTargetChanged;
+
+    private bool CanUpdate => HasSelectedForward && !EditorTargetChanged;
+
+    private static bool MatchesOriginal(PortForwardInfo current, PortForwardInfo original) =>
+        current.Id == original.Id && current.StartedAt == original.StartedAt &&
+        (current.RemoteHost, current.RemotePort, current.LocalPort, current.Scheme, current.PathAndQuery) ==
+        (original.RemoteHost, original.RemotePort, original.LocalPort, original.Scheme, original.PathAndQuery);
+
+    partial void OnTargetAddressChanged(string value) => ClearEditorFeedback();
+    partial void OnPreferredLocalPortTextChanged(string value) => ClearEditorFeedback();
+
+    private void ClearEditorFeedback()
+    {
+        if (_editorOpen && !IsBusy && !EditorTargetChanged) SetStatus(null);
     }
 
     public bool HasInvalidSshPort => !int.TryParse(SshPortText, out var port) || port is < 1 or > 65535;
@@ -199,15 +228,18 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
         }
     }
 
-    [RelayCommand(CanExecute = nameof(HasSelectedForward))]
+    [RelayCommand(CanExecute = nameof(CanUpdate))]
     private async Task UpdateSelectedAsync()
     {
         if (_disposed || IsBusy) return;
         var selectedId = _editorOpen ? _editorForwardId : SelectedForward?.Id;
-        if (selectedId is null || !_service.List().Any(forward => forward.Id == selectedId
-            && (_editorForwardBaseline is null || (forward.RemoteHost, forward.RemotePort, forward.LocalPort, forward.Scheme, forward.PathAndQuery)
-                == (_editorForwardBaseline.RemoteHost, _editorForwardBaseline.RemotePort, _editorForwardBaseline.LocalPort, _editorForwardBaseline.Scheme, _editorForwardBaseline.PathAndQuery))))
-        { SetStatus(Message("port_forwarding.error.target_changed")); return; }
+        if (EditorTargetChanged || selectedId is null || !TryReadForwards(out var current) ||
+            !current.Any(row => row.Id == selectedId && (_editorForwardBaseline is null || MatchesOriginal(row, _editorForwardBaseline))))
+        {
+            EditorTargetChanged = _editorOpen;
+            SetStatus(Message(AccessDenied ? "port_forwarding.permission.required" : "port_forwarding.error.target_changed"));
+            return;
+        }
         PortForwardRequest request;
         try { request = ParseRequest(); }
         catch (ArgumentException ex) { SetStatus(() => ex.Message); return; }
@@ -216,6 +248,7 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
         {
             var forward = await _service.UpdateAsync(selectedId.Value, request, SshPassword);
             if (_disposed) return;
+            if (_editorOpen) _editorForwardBaseline = forward;
             SelectedForward = forward;
             SetStatus(Message("port_forwarding.status.updated", forward.LocalUri));
         });
@@ -332,22 +365,35 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
     private void OnForwardsChanged(object? sender, EventArgs args)
         => Dispatcher.UIThread.Post(RefreshForwards);
 
-    private void RefreshForwards()
+    private bool TryReadForwards(out IReadOnlyList<PortForwardInfo> current)
     {
-        if (_disposed) return;
-        IReadOnlyList<PortForwardInfo> current;
-        try { current = _service.List(); }
+        try
+        {
+            current = _service.List();
+            AccessDenied = false;
+            return true;
+        }
         catch (Exception ex) when (ex is UnauthorizedAccessException or OperationCanceledException)
         {
+            current = [];
             AccessDenied = true;
-            SetStatus(null);
+            SetStatus(_editorOpen ? Message("port_forwarding.permission.required") : null);
             SshPassword = string.Empty;
             SelectedForward = null;
             Forwards.Clear();
             OnPropertyChanged(nameof(ShowEmptyList));
-            return;
+            return false;
         }
-        AccessDenied = false;
+    }
+
+    private void RefreshForwards()
+    {
+        if (_disposed || !TryReadForwards(out var current)) return;
+        if (_editorForwardBaseline is { } original && !IsBusy && !current.Any(row => MatchesOriginal(row, original)))
+        {
+            EditorTargetChanged = true;
+            SetStatus(Message("port_forwarding.error.target_changed"));
+        }
         // Clearing ItemsSource may synchronously clear the two-way ListBox selection.
         var selectedId = SelectedForward?.Id;
         Forwards.Clear();
