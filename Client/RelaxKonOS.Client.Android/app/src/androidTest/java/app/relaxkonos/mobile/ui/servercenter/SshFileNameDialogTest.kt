@@ -7,12 +7,42 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.servercenter.SshFileEntry
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
 class SshFileNameDialogTest {
     @get:Rule val rule = createComposeRule()
+    @Test fun renameSelectsStemAndOnlySubmitsAChangedSafeName() {
+        val entry = SshFileEntry("/archive.tar.gz", "archive.tar.gz", false, false)
+        val value = mutableStateOf(entry.name)
+        val submitted = mutableListOf<String>()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        rule.setContent { MaterialTheme {
+            NameDialog("Rename", value.value, { value.value = it }, { submitted.add(value.value) }, {},
+                false, false, null, entry)
+        } }
+        val field = rule.onNode(hasSetTextAction())
+        field.assertIsFocused().performImeAction()
+        field.performTextInput("backup")
+        field.performImeAction()
+        field.performTextReplacement("../invalid")
+        rule.onNodeWithText(context.getString(R.string.ssh_files_invalid_name)).assertExists()
+        field.performImeAction()
+        rule.runOnIdle { assertEquals(listOf("backup.gz"), submitted) }
+    }
+
+    @Test fun restoredDraftPlacesCursorAfterTheEditedName() {
+        val entry = SshFileEntry("/original.txt", "original.txt", false, false)
+        val value = mutableStateOf("edited")
+        rule.setContent { MaterialTheme {
+            NameDialog("Rename", value.value, { value.value = it }, {}, {}, false, false, null, entry)
+        } }
+        rule.onNode(hasSetTextAction()).performTextInput(".txt")
+        rule.runOnIdle { assertEquals("edited.txt", value.value) }
+    }
+
     @Test fun busyAndUnknownPreserveDraftAndRecoveryAllowsCorrection() {
         val busy = mutableStateOf(true)
         val unknown = mutableStateOf(false)
@@ -23,7 +53,7 @@ class SshFileNameDialogTest {
         rule.setContent { MaterialTheme {
             NameDialog("Review name", value.value, { value.value = it }, { submitted++ }, { closed++ }, busy.value, unknown.value, null)
         } }
-        val save = rule.onNodeWithText(context.getString(R.string.common_save))
+        val save = rule.onNodeWithText(context.getString(R.string.common_create))
         save.assertIsNotEnabled()
         rule.onNodeWithText(context.getString(R.string.common_cancel)).assertIsNotEnabled()
         Espresso.pressBackUnconditionally()

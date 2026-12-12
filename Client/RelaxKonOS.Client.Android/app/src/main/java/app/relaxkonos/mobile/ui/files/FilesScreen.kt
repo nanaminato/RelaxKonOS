@@ -40,14 +40,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.Composable
+import app.relaxkonos.mobile.ui.common.FileNameField
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -808,16 +802,10 @@ internal fun RenameDialog(entry: RemoteEntry, canConfirm: Boolean, onDismiss: ()
 private fun FileNameDialog(path: String, entry: RemoteEntry?, canConfirm: Boolean, onDismiss: () -> Unit,
     onConfirm: (String) -> Unit, busy: Boolean, error: UiMessage?) {
     val initial = entry?.name.orEmpty()
-    var name by remember(path, entry) {
-        val dot = initial.lastIndexOf('.')
-        val end = if (entry?.isDirectory == false && dot > 0 && dot < initial.lastIndex) dot else initial.length
-        mutableStateOf(TextFieldValue(initial, TextRange(0, end)))
-    }
-    val focus = remember { FocusRequester() }
-    val valid = FileBrowserPolicy.validName(name.text)
-    val invalid = !valid && name.text.isNotEmpty()
-    val enabled = !busy && canConfirm && valid && name.text != initial
-    fun submit() { if (enabled) onConfirm(name.text) }
+    var name by remember(path, entry) { mutableStateOf(initial) }
+    val valid = FileBrowserPolicy.validName(name)
+    val enabled = !busy && canConfirm && valid && name != initial
+    fun submit() { if (enabled) onConfirm(name) }
     AlertDialog(
         modifier = Modifier.imePadding(),
         onDismissRequest = { if (!busy) onDismiss() },
@@ -826,20 +814,10 @@ private fun FileNameDialog(path: String, entry: RemoteEntry?, canConfirm: Boolea
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(if (entry == null) stringResource(R.string.files_new_directory_body, path.ifBlank { "/" }) else path)
                 error?.let { Text(it.text(), color = MaterialTheme.colorScheme.error) }
-                OutlinedTextField(
-                    modifier = Modifier.focusRequester(focus),
-                    value = name,
-                    enabled = !busy,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.files_label_name)) },
-                    isError = invalid,
-                    supportingText = if (invalid) { { Text(stringResource(R.string.files_invalid_name)) } } else null,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    shape = MaterialTheme.shapes.medium,
-                )
-                LaunchedEffect(path, entry) { if (!busy) focus.requestFocus() }
+                androidx.compose.runtime.key(path, entry) {
+                    FileNameField(name, { name = it }, initial, entry?.isDirectory == false, !busy,
+                        R.string.files_invalid_name.takeUnless { valid }, ::submit)
+                }
             }
         },
         confirmButton = {

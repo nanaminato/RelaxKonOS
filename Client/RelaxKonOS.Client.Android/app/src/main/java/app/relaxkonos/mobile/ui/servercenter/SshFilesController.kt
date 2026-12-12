@@ -241,6 +241,7 @@ class SshFilesController(
         if (!nameReady(expected, writing = true)) return
         val snapshot = state.value
         val entry = snapshot.renameTarget ?: return; val name = snapshot.renameName.trim()
+        if (name == entry.name) return
         if (!SshFileTransferRules.safeName(name)) { problem("invalid-name"); return }
         val destination = SshFileTransferRules.child(parent(entry.path), name)
         execute(listOf(entry.path, destination)) { transport, dispatch ->

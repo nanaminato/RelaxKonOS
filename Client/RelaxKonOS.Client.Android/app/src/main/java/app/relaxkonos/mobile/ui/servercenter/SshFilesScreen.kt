@@ -7,6 +7,7 @@ import app.relaxkonos.mobile.ui.common.rememberUsageOpenDocumentTree
 import app.relaxkonos.mobile.ui.common.rememberUsageOpenMultipleDocuments
 
 import app.relaxkonos.mobile.ui.common.ActionLabel
+import app.relaxkonos.mobile.ui.common.FileNameField
 import app.relaxkonos.mobile.ui.common.OperationMessageDialog
 import android.app.Application
 import android.graphics.Bitmap
@@ -455,26 +456,39 @@ internal fun SshFileNameEditor(state: SshFilesUiState, model: SshFilesController
             { text -> nameIntent?.let { model.setNewDirectory(text, it) } },
             { nameIntent?.let(model::createDirectory) }, { nameIntent?.let(model::cancelCreateDirectory) },
             state.busy || nameIntent == null, state.unknown, state.problem) }
-        state.renameTarget?.let { NameDialog(stringResource(R.string.ssh_files_rename), state.renameName,
+        state.renameTarget?.let { entry -> NameDialog(stringResource(R.string.ssh_files_rename), state.renameName,
             { text -> nameIntent?.let { model.setRename(text, it) } },
             { nameIntent?.let(model::rename) }, { nameIntent?.let(model::cancelRename) },
-            state.busy || nameIntent == null, state.unknown, state.problem) }
+            state.busy || nameIntent == null, state.unknown, state.problem, entry) }
     }
 }
 
-@Composable internal fun NameDialog(title: String, value: String, onValue: (String) -> Unit, onConfirm: () -> Unit, onDismiss: () -> Unit,
-    busy: Boolean, unknown: Boolean, problem: String?) = AlertDialog(
-    modifier = Modifier.imePadding(),
-    onDismissRequest = { if (!busy) onDismiss() }, title = { Text(title) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            problem?.let { Text(problemText(it), color = MaterialTheme.colorScheme.error) }
-            if (unknown) Text(stringResource(R.string.ssh_files_unknown), color = MaterialTheme.colorScheme.error)
-            OutlinedTextField(value, onValue, label = { Text(title) }, singleLine = true, enabled = !busy && !unknown)
-        }
-    },
-    confirmButton = { TextButton(onConfirm, enabled = !busy && !unknown && SshFileTransferRules.safeName(value.trim())) { ActionLabel(R.string.common_save) } },
-    dismissButton = { TextButton(onDismiss, enabled = !busy) { Text(stringResource(R.string.common_cancel)) } },
-)
+@Composable
+internal fun NameDialog(title: String, value: String, onValue: (String) -> Unit, onConfirm: () -> Unit, onDismiss: () -> Unit,
+    busy: Boolean, unknown: Boolean, problem: String?, target: SshFileEntry? = null) {
+    val valid = SshFileTransferRules.safeName(value.trim())
+    val allowed = !busy && !unknown && valid && value.trim() != target?.name
+    fun submit() { if (allowed) onConfirm() }
+    AlertDialog(
+        modifier = Modifier.imePadding(),
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                problem?.let { Text(problemText(it), color = MaterialTheme.colorScheme.error) }
+                if (unknown) Text(stringResource(R.string.ssh_files_unknown), color = MaterialTheme.colorScheme.error)
+                FileNameField(value, onValue, target?.name.orEmpty(), target?.isDirectory == false, !busy && !unknown,
+                    R.string.ssh_files_invalid_name.takeUnless { valid }, ::submit)
+            }
+        },
+        confirmButton = {
+            Button(onClick = ::submit, enabled = allowed) {
+                Text(stringResource(if (target == null) R.string.common_create else R.string.ssh_files_rename))
+            }
+        },
+        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text(stringResource(R.string.common_cancel)) } },
+    )
+}
 
 @Composable
 internal fun SshFilesFeedback(state: SshFilesUiState) {

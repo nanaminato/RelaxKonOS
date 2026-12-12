@@ -204,6 +204,17 @@ class SshFilesControllerTest {
         connectFailure = null; model.createDirectory(intent); model.createDirectory(intent); dispatcher.drain()
         assertEquals(1, writes); assertNull(model.state.value.newDirectory); assertNull(model.state.value.nameIntent); assertCleared()
     }
+    @Test fun unchangedRenameDoesNotReconnectOrWrite() {
+        val original = SshFileEntry("/notes.txt", "notes.txt", false, false, 1)
+        model.resume("isolated-host"); dispatcher.drain(); model.beginRename(original)
+        val intent = requireNotNull(model.state.value.nameIntent)
+        val before = connects
+        model.setRename(" notes.txt ", intent)
+        model.rename(intent); dispatcher.drain()
+        assertEquals(before, connects); assertEquals(0, writes); assertNull(model.state.value.problem)
+        assertSame(original, model.state.value.renameTarget)
+    }
+
     @Test fun renamePreconditionFailureKeepsNameAndCanRetryExactOriginalTarget() {
         val original = SshFileEntry("/first", "first", false, false, 1)
         model.resume("isolated-host"); dispatcher.drain(); model.beginRename(original)
@@ -251,12 +262,12 @@ class SshFilesControllerTest {
         rule.onNode(hasSetTextAction()).performTextInput("visible-draft")
         androidx.test.espresso.Espresso.closeSoftKeyboard()
         rule.runOnIdle { connectFailure = IllegalStateException("private failure") }
-        rule.onNodeWithText(rule.activity.getString(R.string.common_save)).performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.common_create)).performClick()
         rule.runOnIdle { dispatcher.drain() }
         rule.onNodeWithText(rule.activity.getString(R.string.ssh_files_connection_failed)).assertIsDisplayed()
         rule.onNodeWithText("visible-draft").assertIsDisplayed()
         rule.runOnIdle { connectFailure = null }
-        rule.onNodeWithText(rule.activity.getString(R.string.common_save)).performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.common_create)).performClick()
         rule.runOnIdle { dispatcher.drain(); assertEquals(1, writes) }
         rule.onNodeWithText("visible-draft").assertDoesNotExist()
     }
@@ -264,14 +275,14 @@ class SshFilesControllerTest {
         model.resume("isolated-host"); dispatcher.drain(); model.beginCreateDirectory(); showNameEditor()
         rule.onNode(hasSetTextAction()).performTextInput("first")
         androidx.test.espresso.Espresso.closeSoftKeyboard()
-        val oldSave = nameAction(R.string.common_save); val oldClose = nameAction(R.string.common_cancel)
+        val oldSave = nameAction(R.string.common_create); val oldClose = nameAction(R.string.common_cancel)
         rule.runOnIdle {
             model.cancelCreateDirectory(requireNotNull(model.state.value.nameIntent)); model.beginCreateDirectory()
             model.setNewDirectory("second", requireNotNull(model.state.value.nameIntent))
         }
         rule.onNodeWithText("second").assertIsDisplayed()
         rule.runOnIdle { oldSave(); oldClose(); dispatcher.drain(); assertEquals(0, writes); assertEquals("second", model.state.value.newDirectory) }
-        rule.onNodeWithText(rule.activity.getString(R.string.common_save)).performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.common_create)).performClick()
         rule.runOnIdle { dispatcher.drain(); assertEquals(1, writes) }
     }
 
