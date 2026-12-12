@@ -110,7 +110,7 @@ internal static class MemoryLifecycleChecks
     private static void CheckIconDisposal(IServiceProvider services)
     {
         var apps = new ApplicationManager(new WindowManagerService(), services);
-        var icons = new[] { "terminal", "explorer", "settings", "welcome", "browser", "docker" };
+        var icons = new[] { "terminal", "explorer", "settings", "welcome", "browser", "launchpad" };
         using (var warmup = new AppEntryViewModel(new ApplicationInfo(new AppId("memory.icon"), "Icon", IconPath: Icon), apps)) { }
         Collect();
         var before = PrivateBytes();
@@ -119,7 +119,7 @@ internal static class MemoryLifecycleChecks
             {
                 using var entry = new AppEntryViewModel(new ApplicationInfo(new AppId("memory.icon"), "Icon",
                     IconPath: $"avares://RelaxKonOS.Client/Assets/AppIcons/{icon}.png"), apps);
-                Require(entry.IconImage is Bitmap, "The stress-test icon decoded successfully.");
+                Require(entry.IconImage is Bitmap, $"Could not decode the desktop icon {icon}.png.");
             }
         var growth = PrivateBytes() - before;
         // Do not force GC here: native bitmap ownership must work without finalizer help.

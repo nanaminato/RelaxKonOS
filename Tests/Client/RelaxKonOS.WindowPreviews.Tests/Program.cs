@@ -96,6 +96,7 @@ if (args is ["--catalog-live-desktop", var liveCatalogServer, var liveCatalogPac
     return;
 }
 if (args.Contains("--windows11-only")) { Windows11DesktopChecks.RunAsync().GetAwaiter().GetResult(); return; }
+if (args.Contains("--memory-lifecycle-only")) { MemoryLifecycleChecks.Run(settings, localization, services); return; }
 if (args.Contains("--readiness-only")) { ApplicationReadinessShellChecks.Run(settings, localization, services); return; }
 if (args.Contains("--websites-only"))
 {
