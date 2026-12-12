@@ -87,6 +87,7 @@ function scheduleFit() {
     const cols = Math.min(500, size.cols), rows = Math.min(200, size.rows);
     const atBottom = terminal.buffer.active.viewportY >= terminal.buffer.active.baseY;
     terminal.resize(cols, rows);
+    if (query) scheduleSearch();
     if (atBottom) terminal.scrollToBottom();
     updateLatest();
     const key = `${cols}:${rows}`;
@@ -99,7 +100,59 @@ function scheduleFit() {
 new ResizeObserver(scheduleFit).observe(document.getElementById('terminal'));
 // Includes automatic VT responses such as cursor-position reports needed by Windows.
 terminal.onData(data => { if (connected) NativeTerminal.send(data); });
-window.updateTerminal = (text, reset, fontSize, online, latestLabel) => {
+// Search visible cells and scrollback, joining soft wraps but never separate commands.
+// Map UTF-16 match offsets to terminal columns (including wide and combining glyphs).
+let query = '', matchIndex = 0, searchFrame = 0;
+function scheduleSearch() {
+  if (searchFrame) return;
+  searchFrame = requestAnimationFrame(() => {
+    searchFrame = 0;
+    if (!query) return;
+    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+    const buffer = terminal.buffer.active;
+    let count = 0, target = null;
+    for (let row = 0; row < buffer.length && count < 5000;) {
+      let text = '';
+      const first = row;
+      do {
+        const wrapped = buffer.getLine(row + 1)?.isWrapped;
+        text += buffer.getLine(row).translateToString(!wrapped);
+        row++;
+      } while (row < buffer.length && buffer.getLine(row).isWrapped);
+      pattern.lastIndex = 0;
+      let hit;
+      while (count < 5000 && (hit = pattern.exec(text))) {
+        if (count <= matchIndex) target = { first, row, from:hit.index, to:pattern.lastIndex };
+        count++;
+      }
+    }
+    terminal.clearSelection();
+    if (target) {
+      cancelAnimationFrame(inertia);
+      let start, end, offset = 0;
+      for (let y = target.first; y < target.row && offset < target.to; y++) {
+        const line = buffer.getLine(y);
+        for (let x = 0; x < terminal.cols && offset < target.to; x++) {
+          const cell = line.getCell(x);
+          if (!cell.getWidth()) continue;
+          offset += cell.getChars().length || 1;
+          if (offset > target.from && start === undefined) start = y * terminal.cols + x;
+          end = y * terminal.cols + x + cell.getWidth();
+        }
+      }
+      const row = Math.floor(start / terminal.cols);
+      terminal.scrollToLine(Math.max(0, row - Math.floor(terminal.rows / 2)));
+      terminal.select(start % terminal.cols, row, end - start);
+      updateLatest();
+    }
+    NativeTerminal.matches(query, count);
+  });
+}
+window.updateTerminal = (text, reset, fontSize, online, latestLabel, search, index) => {
+  const changed = query !== search || matchIndex !== index;
+  if (query && !search) terminal.clearSelection();
+  query = search;
+  matchIndex = index;
   latest.setAttribute('aria-label', latestLabel);
   latest.title = latestLabel;
   if (reset) terminal.reset();
@@ -107,6 +160,10 @@ window.updateTerminal = (text, reset, fontSize, online, latestLabel) => {
   if (terminal.options.fontSize !== fontSize) terminal.options.fontSize = fontSize;
   if (online && !connected) lastSize = '';
   connected = online;
-  if (text) terminal.write(text, updateLatest);
+  if (text) terminal.write(text, () => {
+    updateLatest();
+    if (query) scheduleSearch();
+  });
+  else if (query && (changed || reset)) scheduleSearch();
   if (needsFit) scheduleFit();
 };

@@ -15,6 +15,53 @@ import org.junit.Test
 class XtermTerminalTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun searchNavigatesRenderedScrollbackAndClearsWithoutWriting() {
+        lateinit var view: XtermView
+        val query = mutableStateOf("")
+        val index = mutableStateOf(0)
+        val result = AtomicReference<Pair<String, Int>>()
+        val sent = mutableListOf<String>()
+        val output = mutableStateOf("前缀\u001b[32m日本[.*]\u001b[0m\r\n" + "history\r\n".repeat(80) + "日本[.*]")
+        rule.setContent {
+            AndroidView(factory = { XtermView(it).also { created ->
+                view = created
+                created.bridge.send = { sent += it }
+                created.bridge.reportMatches = { text, count -> result.set(text to count) }
+            } }, modifier = Modifier.width(320.dp).height(200.dp),
+                onRelease = { it.release() }, update = { it.update(output.value, 13f, true, query.value, index.value) })
+        }
+        fun checkJs(condition: String): Boolean {
+            val answer = AtomicReference<String?>()
+            rule.runOnIdle { view.evaluateJavascript("typeof terminal !== 'undefined' && ($condition)") { answer.set(it) } }
+            rule.waitUntil(5000) { answer.get() != null }
+            return answer.get() == "true"
+        }
+        rule.waitUntil(10000) { checkJs("terminal.buffer.active.baseY > 50 && terminal.rows < 24") }
+        rule.runOnIdle { query.value = "日本[.*]" }
+        rule.waitUntil(5000) { result.get() == ("日本[.*]" to 2) }
+        rule.waitUntil(5000) { checkJs("terminal.getSelection() === '日本[.*]' && terminal.buffer.active.viewportY === 0") }
+        rule.runOnIdle { index.value = 1 }
+        rule.waitUntil(5000) { checkJs("terminal.getSelection() === '日本[.*]' && terminal.buffer.active.viewportY > 50") }
+        rule.runOnIdle { query.value = "missing" }
+        rule.waitUntil(5000) { result.get() == ("missing" to 0) }
+        assertTrue(checkJs("!terminal.hasSelection()"))
+        rule.runOnIdle { query.value = "HISTORY" }
+        rule.waitUntil(5000) { result.get() == ("HISTORY" to 80) }
+        val wrapped = "wrap".repeat(20) + "tail"
+        rule.runOnIdle { query.value = wrapped; index.value = 0 }
+        rule.waitUntil(5000) { result.get() == (wrapped to 0) }
+        rule.runOnIdle { output.value += "\r\n" + wrapped }
+        rule.waitUntil(5000) { result.get() == (wrapped to 1) }
+        assertTrue(checkJs("terminal.getSelection() === '$wrapped'"))
+        rule.runOnIdle { query.value = "historyhistory" }
+        rule.waitUntil(5000) { result.get() == ("historyhistory" to 0) }
+        rule.runOnIdle { query.value = "tail" }
+        rule.waitUntil(5000) { result.get() == ("tail" to 1) }
+        rule.runOnIdle { query.value = "" }
+        rule.waitUntil(5000) { checkJs("!terminal.hasSelection()") }
+        rule.runOnIdle { assertTrue(sent.isEmpty()) }
+    }
+
     @Test fun windowsRedrawSurvivesViewportResizeAndQueryReplies() {
         lateinit var view: XtermView
         val height = mutableStateOf(300.dp)

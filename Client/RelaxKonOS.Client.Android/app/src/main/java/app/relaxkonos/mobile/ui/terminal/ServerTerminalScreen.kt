@@ -173,7 +173,8 @@ internal fun ServerTerminalContent(
     val clipboard = LocalClipboard.current
     val clipboardContext = LocalContext.current
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val searchText = if (waiting || !outputReady) "" else state.frame.text
+    var xtermCount by remember(state.sessionId, terminalType, presentation.search) { mutableStateOf(0) }
+    val searchText = if (terminalType == TerminalType.Xterm || waiting || !outputReady) "" else state.frame.text
     val matches = remember(searchText, presentation.search) { TerminalInputPolicy.matches(searchText, presentation.search) }
     fun cellSpan(cell: TerminalCellStyle): SpanStyle {
         val normalForeground = cell.foreground?.let { Color(0xff000000L or it.toLong()) } ?: terminalColor(presentation.settings.foregroundColor)
@@ -246,7 +247,8 @@ internal fun ServerTerminalContent(
     val inputGeneration = state.connectionGeneration.takeIf { state.connected && state.exitCode == null }
     LaunchedEffect(state.sessionId, inputGeneration) { presentation.bindSession(state.sessionId, inputGeneration) }
     LaunchedEffect(state.sessionId) { outputHorizontal.scrollTo(0) }
-    LaunchedEffect(matches.size) { presentation.searchIndex = presentation.searchIndex.coerceIn(0, (matches.size - 1).coerceAtLeast(0)) }
+    val matchCount = if (terminalType == TerminalType.Xterm) xtermCount else matches.size
+    LaunchedEffect(matchCount) { presentation.searchIndex = presentation.searchIndex.coerceIn(0, (matchCount - 1).coerceAtLeast(0)) }
     LaunchedEffect(presentation.searchIndex, presentation.search, textLayout) {
         val match = matches.getOrNull(presentation.searchIndex)
         val layout = textLayout
@@ -475,6 +477,7 @@ internal fun ServerTerminalContent(
             if (terminalType == TerminalType.Xterm) {
                 XtermTerminal(
                 sessionId = state.sessionId.orEmpty(), output = state.rawOutput,
+                query = presentation.search, matchIndex = presentation.searchIndex, onMatches = { xtermCount = it },
                 fontSize = fontSize.toFloat() * fontScale, connected = state.canInput,
                 onSend = { onSend(it) }, onResize = onResize,
                 onZoom = { step -> fontChange(step) }, modifier = Modifier.fillMaxSize(),
@@ -554,7 +557,7 @@ internal fun ServerTerminalContent(
             Button(onClick = { sendLine() }, enabled = state.canInput) { Text(stringResource(R.string.terminal_send)) }
         }
     }, collapsedInput = {
-        if (presentation.searchOpen) TerminalSearch(presentation, matches.size)
+        if (presentation.searchOpen) TerminalSearch(presentation, matchCount)
         else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = { onInputCollapsedChange(false) },
                 modifier = Modifier.testTag("terminal-input-collapsed")) {

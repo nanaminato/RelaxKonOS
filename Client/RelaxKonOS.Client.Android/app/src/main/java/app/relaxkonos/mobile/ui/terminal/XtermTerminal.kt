@@ -29,6 +29,10 @@ internal class TerminalBridge(private val view: WebView) {
     var send: (String) -> Unit = {}
     var resize: (Int, Int) -> Unit = { _, _ -> }
     var active = true
+    var reportMatches: (String, Int) -> Unit = { _, _ -> }
+    @JavascriptInterface fun matches(query: String, count: Int) {
+        view.post { if (active) reportMatches(query, count) }
+    }
     @JavascriptInterface fun send(value: String) { view.post { if (active) send.invoke(value) } }
     @JavascriptInterface fun resize(columns: Int, rows: Int) {
         view.post { if (active) resize.invoke(columns, rows) }
@@ -47,6 +51,8 @@ internal class XtermView(context: android.content.Context) : WebView(context) {
     private var output = ""
     private var fontSize = 13f
     private var online = false
+    private var search = ""
+    private var index = 0
 
     init {
         setBackgroundColor(Color.rgb(16, 24, 32))
@@ -85,7 +91,9 @@ internal class XtermView(context: android.content.Context) : WebView(context) {
         loadUrl("https://terminal.local/terminal/index.html")
     }
 
-    fun update(value: String, size: Float, connected: Boolean) {
+    fun update(value: String, size: Float, connected: Boolean, query: String = "", matchIndex: Int = 0) {
+        search = query
+        index = matchIndex
         output = value
         fontSize = size
         online = connected
@@ -98,7 +106,7 @@ internal class XtermView(context: android.content.Context) : WebView(context) {
         val delta = if (reset) output else output.substring(applied.length)
         applied = output
         val latestLabel = JSONObject.quote(context.getString(R.string.terminal_latest_output))
-        evaluateJavascript("window.updateTerminal(${JSONObject.quote(delta)},$reset,$fontSize,$online,$latestLabel)", null)
+        evaluateJavascript("window.updateTerminal(${JSONObject.quote(delta)},$reset,$fontSize,$online,$latestLabel,${JSONObject.quote(search)},$index)", null)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -135,7 +143,7 @@ internal class XtermView(context: android.content.Context) : WebView(context) {
 @Composable
 internal fun XtermTerminal(sessionId: String, output: String, fontSize: Float, connected: Boolean,
     onSend: (String) -> Unit, onResize: (Int, Int) -> Unit, modifier: Modifier = Modifier,
-    onZoom: (Int) -> Unit = {}) {
+    onZoom: (Int) -> Unit = {}, query: String = "", matchIndex: Int = 0, onMatches: (Int) -> Unit = {}) {
     key(sessionId) {
         var initialized by remember { mutableStateOf(false) }
         Box(modifier.clipToBounds()) {
@@ -144,7 +152,8 @@ internal fun XtermTerminal(sessionId: String, output: String, fontSize: Float, c
                     it.bridge.send = onSend
                     it.bridge.resize = onResize
                     it.onZoom = onZoom
-                    it.update(output, fontSize, connected)
+                    it.bridge.reportMatches = { text, count -> if (text == query) onMatches(count) }
+                    it.update(output, fontSize, connected, query, matchIndex)
                 })
             if (!initialized) TerminalLoading()
         }
