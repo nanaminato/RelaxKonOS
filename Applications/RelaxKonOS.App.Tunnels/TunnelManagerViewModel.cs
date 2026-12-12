@@ -35,17 +35,6 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     [ObservableProperty] private string _frpsBindAddress = "0.0.0.0";
     [ObservableProperty] private int _frpsBindPort = 7000;
     [ObservableProperty] private string _frpsAllowPorts = string.Empty;
-    [ObservableProperty] private int? _frpsHttpPort;
-    [ObservableProperty] private int? _frpsHttpsPort;
-    [ObservableProperty] private bool _frpsForceTls;
-    [ObservableProperty] private string _frpsToken = string.Empty;
-    [ObservableProperty] private bool _frpsTokenConfigured;
-    [ObservableProperty] private bool _frpsDashboardEnabled;
-    [ObservableProperty] private string _frpsDashboardAddress = "127.0.0.1";
-    [ObservableProperty] private int? _frpsDashboardPort;
-    [ObservableProperty] private string _frpsDashboardUser = string.Empty;
-    [ObservableProperty] private string _frpsDashboardPassword = string.Empty;
-    [ObservableProperty] private bool _frpsDashboardPasswordConfigured;
     [ObservableProperty] private bool _isFrpsLoaded;
     [ObservableProperty] private bool _frpsLoadFailed;
     [ObservableProperty] private ManagedFrpsState _frpsState = ManagedFrpsState.NotConfigured;
@@ -57,13 +46,12 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     public Func<TunnelServerProfileDto?, Task>? OpenProfileEditorAsync { get; set; }
     public Func<TunnelDefinitionDto?, Task>? OpenTunnelEditorAsync { get; set; }
     public Func<TunnelServerProfileDto, Task>? OpenLogsWindowAsync { get; set; }
-    public Func<Task>? ShowManagedFrpsConfigurationAsync { get; set; }
+    public Func<ManagedFrpsEditor, Task>? ShowManagedFrpsConfigurationAsync { get; set; }
     public Func<Task>? ShowManagedFrpsDiagnosticsAsync { get; set; }
     public Func<string, string, Task<bool>>? RequestConfirmationAsync { get; set; }
 
     [ObservableProperty] private long _frpsRevision;
     [ObservableProperty] private long? _frpsAppliedRevision;
-    private long? _frpsEditingRevision;
     public bool CanManage => canManage;
     public bool HasSelectedProfile => SelectedProfile is not null;
     private long _definitionGeneration;
@@ -141,33 +129,21 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
 
     [RelayCommand(CanExecute = nameof(CanApplySelected))] private Task ApplySelectedAsync() => RunProfileOperationAsync(profile => client.ApplyAsync(profile.Id, _lifetime.Token));
     [RelayCommand(CanExecute = nameof(CanApplySelected))] private Task StopSelectedAsync() => RunProfileOperationAsync(profile => client.StopAsync(profile.Id, _lifetime.Token));
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task SaveManagedFrpsAsync()
-    {
-        if (IsBusy) return;
-        if (!await ConfirmAsync("common.save", "tunnels.frps.save_confirmation")) return;
-        IsBusy = true;
-        try
-        {
-            var saved = await client.UpdateManagedFrpsAsync(new UpdateManagedFrpsConfigurationRequest(true, FrpsBindAddress, FrpsBindPort, ParsePortRanges(FrpsAllowPorts), FrpsHttpPort, FrpsHttpsPort, FrpsForceTls,
-                string.IsNullOrWhiteSpace(FrpsToken) ? null : FrpsToken, FrpsDashboardEnabled, FrpsDashboardAddress, FrpsDashboardPort,
-                string.IsNullOrWhiteSpace(FrpsDashboardUser) ? null : FrpsDashboardUser, string.IsNullOrWhiteSpace(FrpsDashboardPassword) ? null : FrpsDashboardPassword, _frpsEditingRevision ?? FrpsRevision), _lifetime.Token);
-            ApplyFrps(saved); _frpsEditingRevision = saved.Revision; StatusText = Message("tunnels.status.frps_saved");
-        }
-        catch (Exception ex) { StatusText = Problem(ex); }
-        finally { IsBusy = false; }
-    }
     [RelayCommand(CanExecute = nameof(CanManage))] private Task StartManagedFrpsAsync() => RunFrpsOperationAsync(() => client.StartManagedFrpsAsync(_lifetime.Token));
     [RelayCommand(CanExecute = nameof(CanManage))] private Task StopManagedFrpsAsync() => RunFrpsOperationAsync(() => client.StopManagedFrpsAsync(_lifetime.Token));
     [RelayCommand(CanExecute = nameof(CanManageFrps))]
     private Task ToggleManagedFrpsAsync() => FrpsIsRunning
         ? RunFrpsOperationAsync(() => client.StopManagedFrpsAsync(_lifetime.Token))
         : RunFrpsOperationAsync(() => client.StartManagedFrpsAsync(_lifetime.Token));
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task OpenManagedFrpsConfigurationAsync()
     {
-        await RefreshManagedFrpsAsync();
-        if (ShowManagedFrpsConfigurationAsync is not null) await ShowManagedFrpsConfigurationAsync();
+        if (!CanManage || _lifetime.IsCancellationRequested || ShowManagedFrpsConfigurationAsync is null) return;
+        var editor = new ManagedFrpsEditor(client, Localize, _lifetime.Token, ApplyFrps,
+            (title, message) => RequestConfirmationAsync?.Invoke(title, message) ?? Task.FromResult(false));
+        var loading = editor.ReloadCommand.ExecuteAsync(null);
+        try { await ShowManagedFrpsConfigurationAsync(editor); }
+        finally { editor.Dispose(); await loading; }
     }
     [RelayCommand]
     private async Task OpenManagedFrpsDiagnosticsAsync()
@@ -194,24 +170,6 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         }
         catch (Exception ex) { StatusText = Problem(ex); }
     }
-
-    public async Task LoadManagedFrpsForEditingAsync()
-    {
-        var current = await client.GetManagedFrpsForEditingAsync(_lifetime.Token);
-        ApplyFrps(current); _frpsEditingRevision = current.Revision;
-    }
-
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task ReloadManagedFrpsEditingAsync()
-    {
-        if (IsBusy || !await ConfirmAsync("common.refresh", "tunnels.frps.reload_confirmation")) return;
-        IsBusy = true;
-        try { var current = await client.GetManagedFrpsAsync(_lifetime.Token); ApplyFrps(current); _frpsEditingRevision = current.Revision; }
-        catch (Exception ex) { StatusText = Problem(ex); }
-        finally { IsBusy = false; }
-    }
-
-    public void EndManagedFrpsEditing() { FrpsToken = string.Empty; FrpsDashboardPassword = string.Empty; _frpsEditingRevision = null; }
 
     private bool CanApplySelected => CanManage && HasSelectedProfile && !IsBusy;
     private bool CanManageFrps => CanManage && !IsBusy && !FrpsIsStarting;
@@ -262,9 +220,6 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         ApplySelectedCommand.NotifyCanExecuteChanged(); StopSelectedCommand.NotifyCanExecuteChanged();
         EditProfileCommand.NotifyCanExecuteChanged();
     }
-
-    private async Task<bool> ConfirmAsync(string titleKey, string messageKey, params object[] arguments) =>
-        RequestConfirmationAsync is not null && await RequestConfirmationAsync(Localize(titleKey), Format(messageKey, arguments));
 
     private async Task RunProfileOperationAsync(Func<TunnelServerProfileDto, Task<TunnelOperationResultDto>> operation)
     {
@@ -378,8 +333,19 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         return string.Join(" · ", new[] { entry.Timestamp.ToLocalTime().ToString("g"), action, result, problem }.Where(x => !string.IsNullOrWhiteSpace(x)));
     }
     private async Task RunFrpsOperationAsync(Func<Task<TunnelOperationResultDto>> operation) { if (IsBusy) return; IsBusy = true; try { var result = await operation(); StatusText = result.Succeeded ? Message("tunnels.status.frps_updated") : Problem(result.ProblemCode); } catch (Exception ex) { StatusText = Problem(ex); } finally { IsBusy = false; } await RefreshManagedFrpsAsync(); }
-    private void ApplyFrps(ManagedFrpsConfigurationDto value) {
-        FrpsRevision = value.Revision; FrpsAppliedRevision = value.AppliedRevision; FrpsBindAddress = value.BindAddress; FrpsBindPort = value.BindPort; FrpsAllowPorts = string.Join(", ", value.AllowPorts.Select(x => x.Start == x.End ? x.Start.ToString() : $"{x.Start}-{x.End}")); FrpsHttpPort = value.VhostHttpPort; FrpsHttpsPort = value.VhostHttpsPort; FrpsForceTls = value.ForceTls; FrpsTokenConfigured = value.TokenConfigured; FrpsToken = value.Token ?? string.Empty; FrpsDashboardPassword = value.DashboardPassword ?? string.Empty; FrpsDashboardEnabled = value.DashboardEnabled; FrpsDashboardAddress = value.DashboardAddress; FrpsDashboardPort = value.DashboardPort; FrpsDashboardUser = value.DashboardUser ?? string.Empty; FrpsDashboardPasswordConfigured = value.DashboardPasswordConfigured; FrpsState = value.State; FrpsStartedAt = value.StartedAt; FrpsStateText = string.IsNullOrEmpty(value.ProblemCode) ? string.Empty : Problem(value.ProblemCode).Resolve(); IsFrpsLoaded = true; FrpsLoadFailed = false; }
-    private static IReadOnlyList<TunnelPortRangeDto> ParsePortRanges(string value) => string.IsNullOrWhiteSpace(value) ? [] : value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(x => { var parts = x.Split('-', StringSplitOptions.TrimEntries); return parts.Length switch { 1 when int.TryParse(parts[0], out var single) => new TunnelPortRangeDto(single, single), 2 when int.TryParse(parts[0], out var start) && int.TryParse(parts[1], out var end) => new TunnelPortRangeDto(start, end), _ => throw new TunnelRequestException("tunnel.frps_invalid_allow_ports") }; }).ToArray();
+    private void ApplyFrps(ManagedFrpsConfigurationDto value)
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        FrpsRevision = value.Revision;
+        FrpsAppliedRevision = value.AppliedRevision;
+        FrpsBindAddress = value.BindAddress;
+        FrpsBindPort = value.BindPort;
+        FrpsAllowPorts = string.Join(", ", value.AllowPorts.Select(x => x.Start == x.End ? x.Start.ToString() : $"{x.Start}-{x.End}"));
+        FrpsState = value.State;
+        FrpsStartedAt = value.StartedAt;
+        FrpsStateText = string.IsNullOrEmpty(value.ProblemCode) ? string.Empty : Problem(value.ProblemCode).Resolve();
+        IsFrpsLoaded = true;
+        FrpsLoadFailed = false;
+    }
     public void Dispose() => _lifetime.Cancel();
 }

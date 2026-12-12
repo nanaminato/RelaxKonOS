@@ -105,6 +105,64 @@ internal static class TunnelCapabilityChecks
         created.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(closed == 2 && refreshed == 2 && calls.Update is { ExpectedRevision: null, Name: "new", RemotePort: 8080 },
             "New tunnel did not close and refresh after successful creation.");
+        using var connection = new CancellationTokenSource();
+        ManagedFrpsConfigurationDto? overview = null;
+        bool accept = false;
+        int confirmations = 0;
+        using var config = new ManagedFrpsEditor(client, Label, connection.Token, value => overview = value,
+            (_, _) => { confirmations++; return Task.FromResult(accept); });
+        var form = new TunnelManagedFrpsConfigurationView { DataContext = config };
+        var configHost = new Window { Content = form, Width = 320, Height = 380 };
+        configHost.Show();
+        try
+        {
+            void Reload() => config.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            void Save() => config.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Reload();
+            Dispatcher.UIThread.RunJobs();
+            Check(config.CanEdit && !config.SaveCommand.CanExecute(null) && config.FrpsToken == "fixture"
+                && overview is { Token: null, DashboardPassword: null } && form.FindControl<Grid>("NetworkFields")!.ColumnDefinitions.Count == 1,
+                "Configuration not loaded or secrets leaked into overview.");
+            config.FrpsBindPort = "70000";
+            Save();
+            config.FrpsBindPort = "7001";
+            config.FrpsAllowPorts = "5000-4000";
+            Save();
+            config.FrpsAllowPorts = "6000, 6100-6105";
+            config.FrpsHttpPort = "7001";
+            Save();
+            Check(confirmations == 0 && calls.FrpsUpdate is null && overview!.BindPort == 7000, "Invalid draft reached confirmation or overview.");
+            config.FrpsHttpPort = "";
+            Reload();
+            Check(config.FrpsBindPort == "7001" && !config.CanCancelAsync().Result, "Draft discarded without consent.");
+            accept = true;
+            calls.FrpsResult = Task.FromException<ManagedFrpsConfigurationDto>(new IOException());
+            Save();
+            Check(config.SaveCommand.CanExecute(null) && config.FrpsBindPort == "7001" &&
+                calls.FrpsUpdate is { ExpectedRevision: 4, AllowPorts.Count: 2 }, "Save failure lost the draft or revision.");
+            calls.FrpsResult = Task.FromResult(calls.Config with { Revision = 5, BindPort = 7001 });
+            Save();
+            Check(!config.SaveCommand.CanExecute(null) && config.CanCancelAsync().Result && overview!.Revision == 5, "Saved draft still dirty.");
+            configHost.Width = 720;
+            Dispatcher.UIThread.RunJobs();
+            Check(form.FindControl<Grid>("NetworkFields")!.ColumnDefinitions.Count == 2, "FRPS fields failed to expand.");
+            config.RevealSecrets = true;
+            config.FrpsBindPort = "7100";
+            Reload();
+            Check(!config.RevealSecrets && config.FrpsBindPort == "7000" && config.FrpsToken == "fixture", "Reload did not restore editable configuration.");
+            config.FrpsBindPort = "7200";
+            var pending = new TaskCompletionSource<ManagedFrpsConfigurationDto>();
+            calls.FrpsResult = pending.Task;
+            var saving = config.SaveCommand.ExecuteAsync(null);
+            Check(!config.CanEdit && !config.CanCancelAsync().Result, "Pending save can be edited or dismissed.");
+            connection.Cancel();
+            pending.SetResult(calls.Config with { Revision = 6 });
+            Dispatcher.UIThread.RunJobs();
+            Check(saving.IsCompletedSuccessfully && !config.CanEdit && config.FrpsToken == "" && config.FrpsDashboardPassword == ""
+                && overview!.Revision == 4 && config.CanCancelAsync().Result, "Late save restored credentials.");
+        }
+        finally { configHost.Close(); }
+        Console.WriteLine("PASS: FRPS configuration validates drafts, protects revisions and clears credentials after disconnect.");
         using var logs = new TunnelLogViewModel(client, server with { Name = new string('A', 180) }, Label);
         var logView = new TunnelLogWindowView { DataContext = logs };
         var logHost = new Window { Content = logView, Width = 320, Height = 280 };
@@ -237,6 +295,10 @@ public class TunnelCapabilityClient : DispatchProxy
     public IReadOnlyList<TunnelServerProfileDto> Profiles = [];
     public IReadOnlyList<TunnelDefinitionDto> Items = [];
     public Task<IReadOnlyList<TunnelLogEntryDto>> Logs = Task.FromResult<IReadOnlyList<TunnelLogEntryDto>>([]);
+    public ManagedFrpsConfigurationDto Config = new("127.0.0.1", 7000, [new(6000,6000)], null, null, false,
+        true, false, "127.0.0.1", null, null, true, default, 4, null, Token: "fixture", DashboardPassword: "fixture");
+    public UpdateManagedFrpsConfigurationRequest? FrpsUpdate;
+    public Task<ManagedFrpsConfigurationDto>? FrpsResult;
     public bool FailList;
     public bool UseOverview;
     public Guid? Deleted;
@@ -261,6 +323,11 @@ public class TunnelCapabilityClient : DispatchProxy
                 return Logs;
             case nameof(IServerTunnels.ListAsync):
                 return FailList ? Task.FromException<IReadOnlyList<TunnelDefinitionDto>>(new IOException()) : Task.FromResult(Items);
+            case nameof(IServerTunnels.GetManagedFrpsForEditingAsync):
+                return Task.FromResult(Config);
+            case nameof(IServerTunnels.UpdateManagedFrpsAsync):
+                FrpsUpdate = (UpdateManagedFrpsConfigurationRequest)args![0]!;
+                return FrpsResult!;
             case nameof(IServerTunnels.GetManagedFrpsAsync):
                 return Task.FromResult(new ManagedFrpsConfigurationDto("127.0.0.1", 7000, [], null, null, false, false, false, "localhost", null, null, false, default, 1, null));
             case nameof(IServerTunnels.GetProfileAsync):

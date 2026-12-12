@@ -128,6 +128,7 @@
     "tunnels.frps.http_port": "HTTP 仮想ホストポート",
     "tunnels.frps.https_port": "HTTPS 仮想ホストポート",
     "tunnels.frps.allow_ports": "許可するプロキシポート（例: 6000, 10000-10100）",
+    "tunnels.frps.reveal": "トークンとパスワードを表示",
     "tunnels.frps.allow_ports_short": "許可するプロキシポート",
     "tunnels.frps.allow_ports_unset": "未設定",
     "tunnels.frps.force_tls": "クライアント TLS を必須にする",

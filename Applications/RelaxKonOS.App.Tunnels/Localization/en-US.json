@@ -128,6 +128,7 @@
     "tunnels.frps.http_port": "HTTP virtual-host port",
     "tunnels.frps.https_port": "HTTPS virtual-host port",
     "tunnels.frps.allow_ports": "Allowed proxy ports (for example 6000, 10000-10100)",
+    "tunnels.frps.reveal": "Show token and password",
     "tunnels.frps.allow_ports_short": "Allowed proxy ports",
     "tunnels.frps.allow_ports_unset": "Not set",
     "tunnels.frps.force_tls": "Require client TLS",

@@ -1,65 +1,63 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:loc="clr-namespace:RelaxKonOS.App.Tunnels.Views" xmlns:vm="clr-namespace:RelaxKonOS.App.Tunnels" x:Class="RelaxKonOS.App.Tunnels.Views.TunnelManagedFrpsConfigurationView" x:DataType="vm:TunnelManagerViewModel" Classes="builtin-app">
-  <!-- Fixed heading and status -> scrolling form -> fixed action row. The title, hint and the current
-       frps state used to live inside the scroll viewer, so they scrolled out of sight with the fields. -->
-  <Grid RowDefinitions="Auto,*,Auto">
-    <StackPanel Grid.Row="0" Spacing="6" Margin="22,22,22,12">
-      <TextBlock Text="{loc:Loc tunnels.frps.configuration}" FontSize="19" FontWeight="SemiBold"/>
-      <TextBlock Text="{loc:Loc tunnels.frps_hint}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
-      <TextBlock Text="{Binding FrpsStateText}" Foreground="{DynamicResource TextSecondaryBrush}" FontWeight="SemiBold"/>
-      <TextBlock Text="{Binding FrpsRevisionText}" TextWrapping="Wrap"/>
-      <TextBlock Text="{Binding FrpsApplicationText}" TextWrapping="Wrap"/>
-    </StackPanel>
-    <!-- Fluent scrollbars overlay their content. Reserve a gutter so they never cover the fields. -->
-    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" MinWidth="0" MinHeight="0">
-      <StackPanel Spacing="12" Margin="22,0,42,14">
-        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="14" RowSpacing="9">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:loc="clr-namespace:RelaxKonOS.App.Tunnels.Views" xmlns:vm="clr-namespace:RelaxKonOS.App.Tunnels" x:Class="RelaxKonOS.App.Tunnels.Views.TunnelManagedFrpsConfigurationView" x:DataType="vm:ManagedFrpsEditor" Classes="builtin-app">
+  <Grid RowDefinitions="*,Auto" Margin="16">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="12" Margin="0,0,18,12" IsEnabled="{Binding CanEdit}">
+        <Grid x:Name="NetworkFields" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="14" RowSpacing="9">
           <StackPanel>
-            <TextBlock Text="{loc:Loc tunnels.frps.bind_address}"/>
-            <TextBox Text="{Binding FrpsBindAddress, Mode=TwoWay}"/>
+            <TextBlock Text="{loc:Loc tunnels.frps.bind_address}" TextWrapping="Wrap"/>
+            <TextBox AutomationProperties.Name="{loc:Loc tunnels.frps.bind_address}" Text="{Binding FrpsBindAddress, Mode=TwoWay}"/>
           </StackPanel>
           <StackPanel Grid.Column="1">
-            <TextBlock Text="{loc:Loc tunnels.frps.bind_port}"/>
-            <TextBox Text="{Binding FrpsBindPort, Mode=TwoWay}"/>
+            <TextBlock Text="{loc:Loc tunnels.frps.bind_port}" TextWrapping="Wrap"/>
+            <TextBox AutomationProperties.Name="{loc:Loc tunnels.frps.bind_port}" Text="{Binding FrpsBindPort, Mode=TwoWay}"/>
           </StackPanel>
           <StackPanel Grid.Row="1">
-            <TextBlock Text="{loc:Loc tunnels.frps.http_port}"/>
-            <TextBox Text="{Binding FrpsHttpPort, Mode=TwoWay}"/>
+            <TextBlock Text="{loc:Loc tunnels.frps.http_port}" TextWrapping="Wrap"/>
+            <TextBox AutomationProperties.Name="{loc:Loc tunnels.frps.http_port}" Text="{Binding FrpsHttpPort, Mode=TwoWay}"/>
           </StackPanel>
           <StackPanel Grid.Row="1" Grid.Column="1">
-            <TextBlock Text="{loc:Loc tunnels.frps.https_port}"/>
-            <TextBox Text="{Binding FrpsHttpsPort, Mode=TwoWay}"/>
+            <TextBlock Text="{loc:Loc tunnels.frps.https_port}" TextWrapping="Wrap"/>
+            <TextBox AutomationProperties.Name="{loc:Loc tunnels.frps.https_port}" Text="{Binding FrpsHttpsPort, Mode=TwoWay}"/>
           </StackPanel>
           <StackPanel Grid.Row="2" Grid.ColumnSpan="2">
-            <TextBlock Text="{loc:Loc tunnels.frps.allow_ports}"/>
-            <TextBox Text="{Binding FrpsAllowPorts, Mode=TwoWay}" PlaceholderText="6000, 10000-10100"/>
+            <TextBlock Text="{loc:Loc tunnels.frps.allow_ports_short}" TextWrapping="Wrap"/>
+            <TextBox AutomationProperties.Name="{loc:Loc tunnels.frps.allow_ports_short}" Text="{Binding FrpsAllowPorts, Mode=TwoWay}" PlaceholderText="6000, 10000-10100"/>
           </StackPanel>
         </Grid>
         <CheckBox Content="{loc:Loc tunnels.frps.force_tls}" IsChecked="{Binding FrpsForceTls, Mode=TwoWay}"/>
         <StackPanel Spacing="4">
-          <TextBlock Text="{loc:Loc tunnels.field.token}"/>
-          <TextBox Text="{Binding FrpsToken, Mode=TwoWay}" PlaceholderText="{loc:Loc tunnels.frps.token_hint}"/>
+          <TextBlock Text="{loc:Loc tunnels.field.token}" TextWrapping="Wrap"/>
+          <TextBox AutomationProperties.Name="{loc:Loc tunnels.field.token}" PasswordChar="●" RevealPassword="{Binding RevealSecrets}" Text="{Binding FrpsToken, Mode=TwoWay}" PlaceholderText="{loc:Loc tunnels.frps.token_hint}"/>
         </StackPanel>
+        <CheckBox IsChecked="{Binding RevealSecrets, Mode=TwoWay}" Content="{loc:Loc tunnels.frps.reveal}" />
         <CheckBox Content="{loc:Loc tunnels.frps.dashboard}" IsChecked="{Binding FrpsDashboardEnabled, Mode=TwoWay}"/>
-        <Grid IsVisible="{Binding FrpsDashboardEnabled}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="14" RowSpacing="9">
+        <Grid x:Name="DashboardFields" IsVisible="{Binding FrpsDashboardEnabled}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="14" RowSpacing="9">
           <StackPanel>
-            <TextBlock Text="{loc:Loc tunnels.frps.dashboard_address}"/>
-            <TextBox Text="{Binding FrpsDashboardAddress, Mode=TwoWay}"/>
+            <TextBlock Text="{loc:Loc tunnels.frps.dashboard_address}" TextWrapping="Wrap"/>
+            <TextBox AutomationProperties.Name="{loc:Loc tunnels.frps.dashboard_address}" Text="{Binding FrpsDashboardAddress, Mode=TwoWay}"/>
           </StackPanel>
           <StackPanel Grid.Column="1">
-            <TextBlock Text="{loc:Loc tunnels.frps.dashboard_port}"/>
-            <TextBox Text="{Binding FrpsDashboardPort, Mode=TwoWay}"/>
+            <TextBlock Text="{loc:Loc tunnels.frps.dashboard_port}" TextWrapping="Wrap"/>
+            <TextBox AutomationProperties.Name="{loc:Loc tunnels.frps.dashboard_port}" Text="{Binding FrpsDashboardPort, Mode=TwoWay}"/>
           </StackPanel>
           <StackPanel Grid.Row="1">
-            <TextBlock Text="{loc:Loc tunnels.frps.dashboard_user}"/>
-            <TextBox Text="{Binding FrpsDashboardUser, Mode=TwoWay}"/>
+            <TextBlock Text="{loc:Loc tunnels.frps.dashboard_user}" TextWrapping="Wrap"/>
+            <TextBox AutomationProperties.Name="{loc:Loc tunnels.frps.dashboard_user}" Text="{Binding FrpsDashboardUser, Mode=TwoWay}"/>
           </StackPanel>
           <StackPanel Grid.Row="1" Grid.Column="1">
-            <TextBlock Text="{loc:Loc tunnels.frps.dashboard_password}"/>
-            <TextBox Text="{Binding FrpsDashboardPassword, Mode=TwoWay}" PlaceholderText="{loc:Loc tunnels.frps.password_hint}"/>
+            <TextBlock Text="{loc:Loc tunnels.frps.dashboard_password}" TextWrapping="Wrap"/>
+            <TextBox AutomationProperties.Name="{loc:Loc tunnels.frps.dashboard_password}" PasswordChar="●" RevealPassword="{Binding RevealSecrets}" Text="{Binding FrpsDashboardPassword, Mode=TwoWay}" PlaceholderText="{loc:Loc tunnels.frps.password_hint}"/>
           </StackPanel>
         </Grid>
       </StackPanel>
     </ScrollViewer>
-    <Border Grid.Row="2" Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Padding="18,12"><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Classes="primary" Content="{loc:Loc common.save}" Command="{Binding SaveManagedFrpsCommand}" Margin="0,0,8,0"/><Button Content="{loc:Loc common.refresh}" Command="{Binding ReloadManagedFrpsEditingCommand}" Margin="0,0,8,0"/><Button Content="{loc:Loc common.close}" Click="CloseButton_Click"/></StackPanel></Border>
+    <StackPanel Grid.Row="1" Spacing="8" Margin="0,8,0,0">
+      <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" />
+      <WrapPanel HorizontalAlignment="Right">
+        <Button Classes="primary" Content="{loc:Loc common.save}" Command="{Binding SaveCommand}" Margin="0,0,8,4"/>
+        <Button Content="{loc:Loc common.refresh}" Command="{Binding ReloadCommand}" Margin="0,0,8,4"/>
+        <Button Content="{loc:Loc common.close}" Click="CloseButton_Click" Margin="0,0,0,4"/>
+      </WrapPanel>
+    </StackPanel>
   </Grid>
 </UserControl>

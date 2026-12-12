@@ -128,6 +128,7 @@
     "tunnels.frps.http_port": "HTTP 虚拟主机端口",
     "tunnels.frps.https_port": "HTTPS 虚拟主机端口",
     "tunnels.frps.allow_ports": "允许代理端口（例如 6000, 10000-10100）",
+    "tunnels.frps.reveal": "显示令牌和密码",
     "tunnels.frps.allow_ports_short": "允许代理端口",
     "tunnels.frps.allow_ports_unset": "尚未设置",
     "tunnels.frps.force_tls": "强制客户端 TLS",

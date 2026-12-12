@@ -70,12 +70,14 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
             window.ConfirmAsync(title, message, confirmLabel);
 
         vm.RequestConfirmationAsync = (title, message) => ConfirmAsync(title, message, title);
-        vm.ShowManagedFrpsConfigurationAsync = async () =>
+        vm.ShowManagedFrpsConfigurationAsync = async editor =>
         {
-            await vm.LoadManagedFrpsForEditingAsync();
-            try { await window.ShowDialogAsync<bool?>(Label("tunnels.frps.configuration"), dialog =>
-                new TunnelManagedFrpsConfigurationView { DataContext = vm, CloseAction = dialog.Cancel }, new Size(720, 690)); }
-            finally { vm.EndManagedFrpsEditing(); }
+            using var observation = ObserveLanguage(editor, window.Closed);
+            await window.ShowDialogAsync<bool?>(Label("tunnels.frps.configuration"), dialog =>
+            {
+                dialog.CanCancelAsync = editor.CanCancelAsync;
+                return new TunnelManagedFrpsConfigurationView { DataContext = editor, CloseAction = dialog.Cancel };
+            }, new Size(720, 690));
         };
         vm.ShowManagedFrpsDiagnosticsAsync = async () =>
         {

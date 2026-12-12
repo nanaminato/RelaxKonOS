@@ -40,7 +40,30 @@ public partial class TunnelManagedFrpsView : UserControl { public TunnelManagedF
 public partial class TunnelManagedFrpsConfigurationView : UserControl
 {
     public Action? CloseAction { get; set; }
-    public TunnelManagedFrpsConfigurationView() => InitializeComponent();
+    public TunnelManagedFrpsConfigurationView()
+    {
+        InitializeComponent();
+        SizeChanged += (_, args) =>
+        {
+            var narrow = args.NewSize.Width < 540;
+            ArrangeFields(NetworkFields, narrow);
+            ArrangeFields(DashboardFields, narrow);
+        };
+    }
+
+    private static void ArrangeFields(Grid grid, bool narrow)
+    {
+        int columns = narrow ? 1 : 2;
+        if (grid.ColumnDefinitions.Count == columns) return;
+        grid.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "*,*");
+        grid.RowDefinitions = new RowDefinitions(string.Join(",", Enumerable.Repeat("Auto", (grid.Children.Count + columns - 1) / columns)));
+        for (int i = 0; i < grid.Children.Count; i++)
+        {
+            Grid.SetRow(grid.Children[i], i / columns);
+            Grid.SetColumn(grid.Children[i], i % columns);
+            Grid.SetColumnSpan(grid.Children[i], i == 4 ? columns : 1);
+        }
+    }
     private void CloseButton_Click(object? sender, RoutedEventArgs e) => CloseAction?.Invoke();
 }
 public partial class TunnelManagedFrpsDiagnosticsView : UserControl
