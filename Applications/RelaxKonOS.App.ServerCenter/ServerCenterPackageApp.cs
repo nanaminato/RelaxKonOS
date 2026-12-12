@@ -24,6 +24,7 @@ public sealed class ServerCenterPackageApp : IExternalRemoteApplication
             var content = new ServerCenterWorkspace(presentation);
             var host = context.Windows.ShowWindow(presentation.Title, content,
                 new Rect(70, 50, 1120, 760), Manifest.IconGlyph);
+            presentation.Hosts.ConfirmRemoveHostAsync = host.ConfirmAsync;
             presentation.History.ConfirmClearHistoryAsync = host.ConfirmAsync;
             var window = host.Window;
             content.AttachWindowHeader(window);

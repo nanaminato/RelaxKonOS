@@ -17,9 +17,14 @@ namespace RelaxKonOS.Client.ViewModels.ServerCenter;
 
 public partial class ServerCenterViewModel
 {
-    [RelayCommand]
+    public Func<string, string, string, Task<bool>>? ConfirmRemoveHostAsync { get; set; }
+    private bool CanAddHost => !IsBusy && !string.IsNullOrWhiteSpace(Host) &&
+        !string.IsNullOrWhiteSpace(Port) && !string.IsNullOrWhiteSpace(UserName);
+
+    [RelayCommand(CanExecute = nameof(CanAddHost))]
     private async Task AddHostAsync(CancellationToken cancellationToken = default)
     {
+        if (IsBusy) return;
         ErrorMessage = string.Empty;
         StatusMessage = string.Empty;
         if (!int.TryParse(Port, out var port) || !ServerHostTargetRules.IsValidEndpoint(Host, port, UserName))
@@ -32,15 +37,21 @@ public partial class ServerCenterViewModel
         try
         {
             var target = ServerHostTargetRules.Create(Host, port, UserName, DisplayName, DateTimeOffset.UtcNow);
+            var password = SaveNewHostPassword ? NewHostPassword : null;
             var saved = await _targets.UpsertAsync(target, cancellationToken).ConfigureAwait(true);
             var passwordWasSaved = false;
             var passwordSaveFailed = false;
-            if (SaveNewHostPassword && !string.IsNullOrEmpty(NewHostPassword))
+            if (!string.IsNullOrEmpty(password))
             {
-                var endpoint = ServerCenterSshEndpoint.Create(saved.SshHost, saved.SshPort, saved.SshUserName);
-                passwordWasSaved = await _sshCredentials.SaveAsync(
-                    SshCredentialRecord.From(endpoint, new ServerCenterSshCredential.Password(NewHostPassword), DateTimeOffset.UtcNow),
-                    cancellationToken).ConfigureAwait(true) == SshCredentialSaveResult.Saved;
+                // The host store already committed. A vault failure must not hide that record.
+                try
+                {
+                    var endpoint = ServerCenterSshEndpoint.Create(saved.SshHost, saved.SshPort, saved.SshUserName);
+                    passwordWasSaved = await _sshCredentials.SaveAsync(
+                        SshCredentialRecord.From(endpoint, new ServerCenterSshCredential.Password(password), DateTimeOffset.UtcNow),
+                        cancellationToken).ConfigureAwait(true) == SshCredentialSaveResult.Saved;
+                }
+                catch (Exception) { passwordWasSaved = false; }
                 passwordSaveFailed = !passwordWasSaved;
             }
             var incumbent = Hosts.FirstOrDefault(item => item.HostId == saved.HostId);
@@ -74,7 +85,11 @@ public partial class ServerCenterViewModel
     private async Task RemoveHostAsync(CancellationToken cancellationToken = default)
     {
         var target = SelectedHost;
-        if (target is null) return;
+        if (target is null || !CanRemoveHost() || ConfirmRemoveHostAsync is null) return;
+        var endpoint = ServerHostTargetRules.EndpointIdentity(target.SshHost, target.SshPort);
+        var message = T("server_center.remove_confirm", "Only the local record will be removed. The server and saved credentials will remain.");
+        if (!await ConfirmRemoveHostAsync(RemoveText, $"{target.DisplayName}\n{target.SshUserName}@{endpoint}\n\n{message}", RemoveText)
+            || !ReferenceEquals(SelectedHost, target) || !CanRemoveHost() || cancellationToken.IsCancellationRequested) return;
 
         IsBusy = true;
         ErrorMessage = string.Empty;
@@ -84,9 +99,10 @@ public partial class ServerCenterViewModel
             {
                 Hosts.Remove(target);
                 OnPropertyChanged(nameof(HasHosts));
-                SelectedHost = null;
+                if (ReferenceEquals(SelectedHost, target)) SelectedHost = null;
                 StatusMessage = T("server_center.host_removed", "The local host record was removed. No server, data, login, or SSH credential was changed.");
             }
+            else ErrorMessage = T("server_center.remove_failed", "Unable to remove the local host record.");
         }
         catch (Exception)
         {

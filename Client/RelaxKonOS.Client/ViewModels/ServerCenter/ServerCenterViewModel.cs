@@ -96,16 +96,16 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     public bool HasOperations => Operations.Count > 0;
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
 
-    [ObservableProperty] private string _host = string.Empty;
-    [ObservableProperty] private string _port = "22";
-    [ObservableProperty] private string _userName = string.Empty;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(AddHostCommand))] private string _host = string.Empty;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(AddHostCommand))] private string _port = "22";
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(AddHostCommand))] private string _userName = string.Empty;
     [ObservableProperty] private string _displayName = string.Empty;
     [ObservableProperty] private string _newHostPassword = string.Empty;
     [ObservableProperty] private bool _saveNewHostPassword = true;
     [ObservableProperty] private ServerHostTarget? _selectedHost;
     [ObservableProperty] private string _statusMessage = string.Empty;
     [ObservableProperty] private string _errorMessage = string.Empty;
-    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(AddHostCommand))] private bool _isBusy;
     [ObservableProperty] private double _deploymentTransferProgress;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsDeploymentProgressIndeterminate))]

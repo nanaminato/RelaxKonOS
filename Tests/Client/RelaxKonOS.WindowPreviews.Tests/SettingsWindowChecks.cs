@@ -596,7 +596,7 @@ internal static class SettingsWindowChecks
                     .AddSingleton(ssh)
                     .AddSingleton<ISystemLanguage>(localization)
                     .AddTransient(_ => new ServerCenterViewModel(targets,
-                        resolver, hostKeys, null!, ssh, new FileServerCenterReleaseSource(), journal,
+                        resolver, hostKeys, DispatchProxy.Create<ISshCredentialStore, HostAddressSshFixture>(), ssh, new FileServerCenterReleaseSource(), journal,
                         new LoginLocalizationService(new LocalLanguageStore())))
                     .BuildServiceProvider();
                 var hostWorkspace = new ServerCenterHostWorkspace(hostServices, windows);
@@ -773,6 +773,50 @@ internal static class SettingsWindowChecks
             hostInput.SetCurrentValue(TextBox.TextProperty, "fixture.example");
             Pump();
             Check(model.Host == "fixture.example", "Editing the package hosts page did not update the host draft.");
+            if (target == HostAddressSshFixture.Target)
+            {
+                hostsPage.Width = 300;
+                hostsPage.Height = 600;
+                Pump();
+                Check(!model.AddHostCommand.CanExecute(null) && hostInput.Bounds.Width > 180 &&
+                    hostsPage.FindControl<TextBox>("UserInput")!.Bounds.Width > 180 &&
+                    !hostsPage.FindControl<ListBox>("HostsList")!.IsVisible,
+                    "Compact host fields span the card and the empty inventory does not reserve list space.");
+                model.UserName = "fixture-user";
+                model.Port = "65536";
+                model.NewHostPassword = "temporary-test-value";
+                model.SaveNewHostPassword = true;
+                var invalid = model.AddHostCommand.ExecuteAsync(null);
+                PumpUntil(() => invalid.IsCompleted);
+                Check(model.HasError && !model.HasHosts && model.Host == "fixture.example", "Invalid input retains the draft.");
+                model.Port = "22";
+                var added = model.AddHostCommand.ExecuteAsync(null);
+                PumpUntil(() => added.IsCompleted);
+                added.GetAwaiter().GetResult();
+                Check(model.Hosts.Count == 1 && model.SelectedHost?.HostId == target.HostId &&
+                    model.NewHostPassword.Length == 0 && !model.HasError && !string.IsNullOrEmpty(model.StatusMessage),
+                    "The local record survives a rejected credential write and the password is cleared.");
+                Pump();
+                var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "server-center");
+                Directory.CreateDirectory(output);
+                using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(300, 600));
+                frame.Render(hostsPage);
+                frame.Save(Path.Combine(output, "hosts-compact.png"), PngBitmapEncoderOptions.Default);
+                var remove = model.RemoveHostCommand.ExecuteAsync(null);
+                PumpUntil(() => windows.Windows.Any(item => item.IsModalDialog));
+                windows.Close(windows.Windows.Single(item => item.IsModalDialog));
+                PumpUntil(() => remove.IsCompleted);
+                Check(model.Hosts.Count == 1 && model.HasSelectedHost, "Dismissal must not remove the host.");
+                var confirm = model.ConfirmRemoveHostAsync;
+                model.ConfirmRemoveHostAsync = (_, message, _) => Task.FromResult(message.Contains("fixture-user@fixture.example:22"));
+                remove = model.RemoveHostCommand.ExecuteAsync(null);
+                PumpUntil(() => remove.IsCompleted);
+                Check(!model.HasHosts && !model.HasSelectedHost, "Only the confirmed local record should be removed.");
+                model.ConfirmRemoveHostAsync = confirm;
+                hostsPage.Width = hostsPage.Height = double.NaN;
+                model.Host = "fixture.example";
+                Pump();
+            }
             hostInput.SelectionStart = hostInput.SelectionEnd = 4;
             if (target == HostAddressSshFixture.Target)
             {
