@@ -79,6 +79,7 @@ internal static class ImageViewerWorkspaceChecks
             Check(model.ZoomPercent == 100, "The title bar percentage locks actual size.");
             ClickZoom(wideZoom);
             Check(model.ZoomPercent > 100, "The title bar percentage restores fit.");
+            Check(wideZoom.Focus(NavigationMethod.Tab), "Keyboard focus reaches the title bar zoom.");
             officialView.Width = 360;
             officialView.Height = 320;
             host.UpdateLayout();
@@ -91,6 +92,14 @@ internal static class ImageViewerWorkspaceChecks
             var compact = officialView.FindControl<Button>("CompactZoomLabel")!;
             Check(compact.IsEffectivelyVisible && Equals(compact.Content, model.ZoomText) && model.ZoomPercent < 400,
                 "Narrow view lost the current zoom.");
+            Check(compact.IsFocused, "Narrowing the viewer keeps focus on the compact zoom control.");
+            officialView.Width = 650;
+            host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            Check(wideZoom.IsFocused, "Widening the viewer returns focus to the title bar zoom.");
+            officialWindow.View.Focus();
+            officialView.Width = 360;
+            host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            Check(officialWindow.View.IsFocused, "Reflow does not steal unrelated focus.");
             var fitted = model.ZoomPercent;
             void DoubleClickImage()
             {
@@ -178,6 +187,28 @@ internal static class ImageViewerWorkspaceChecks
                 Check(Math.Abs(current.X - detail.X) < 0.005 && Math.Abs(current.Y - detail.Y) < 0.005,
                     $"{source} moved the detail away from the center: {detail} -> {current}");
             }
+            officialView.Width = 310;
+            officialView.Height = 201;
+            host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            CheckDetail("Narrower viewport");
+            officialView.Width = 360;
+            officialView.Height = 215;
+            host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            CheckDetail("Restored viewport");
+            officialView.Height = 480;
+            host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            Check(viewport.Extent.Height <= viewport.Viewport.Height && viewport.Extent.Width > viewport.Viewport.Width,
+                "Only the horizontal axis should scroll in the wide-image fixture.");
+            var wideDetail = CenterFraction().X;
+            officialView.Width = 310;
+            officialView.Height = 455;
+            host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            Check(Math.Abs(CenterFraction().X - wideDetail) < 0.005, "A wide image retains its horizontal center when only width overflows.");
+            officialView.Width = 360;
+            officialView.Height = 215;
+            host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            viewport.Offset = new Vector(70, 60);
+            host.UpdateLayout();
             KeyPress(officialWindow, Key.OemMinus, KeyModifiers.Control);
             CheckDetail("Keyboard zoom out");
             var zoomButton = ((StackPanel)officialWindow.View.HeaderTrailing!).GetVisualDescendants()

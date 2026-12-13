@@ -97,8 +97,12 @@ public partial class ImageViewerView : UserControl
         Header.IconSource = Icon.Value;
         SizeChanged += (_, e) =>
         {
-            ZoomLabel.IsVisible = e.NewSize.Width >= 600;
-            CompactZoomLabel.IsVisible = !ZoomLabel.IsVisible;
+            var wide = e.NewSize.Width >= 600;
+            var incoming = wide ? ZoomLabel : CompactZoomLabel;
+            var outgoing = wide ? CompactZoomLabel : ZoomLabel;
+            incoming.IsVisible = true;
+            if (outgoing.IsFocused) incoming.Focus(NavigationMethod.Directional);
+            outgoing.IsVisible = false;
             ShortcutHint.IsVisible = e.NewSize.Width >= 640;
         };
         EnableImagePan();
@@ -131,6 +135,15 @@ public partial class ImageViewerView : UserControl
             if (e.ExtentDelta == default && e.ViewportDelta == default) return;
             Stop();
             PreviewImage.Cursor = CanPan() ? move : null;
+            // Resizing an already enlarged image should not pan away from the detail in view.
+            // Zoom changes the extent and has its own pointer/keyboard anchor.
+            if (e.ViewportDelta == default || !CanPan()) return;
+            var offset = ImageViewport.Offset;
+            var previousOffset = offset - e.OffsetDelta;
+            // A centered, non-scrolling axis follows the viewport extent independently.
+            ImageViewport.Offset = new Vector(
+                e.ExtentDelta.X == 0 && e.ViewportDelta.X != 0 ? previousOffset.X - e.ViewportDelta.X / 2 : offset.X,
+                e.ExtentDelta.Y == 0 && e.ViewportDelta.Y != 0 ? previousOffset.Y - e.ViewportDelta.Y / 2 : offset.Y);
         };
         PreviewImage.PropertyChanged += (_, e) =>
         {
