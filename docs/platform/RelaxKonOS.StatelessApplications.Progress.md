@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-28 · P1-05 05-3 终端外观条件写入
+
+Windows E0 使用 Server.Tests --settings-only 的回环服务和桌面客户端，读取缺失根修订 0，漏传前提返回 428，首次成功保存修订 1。旧请求收到 409 且没有发布成功通知。注册表字段修改字号后根修订为 2，终端使用修订 1 保存其他字段被拒，字号保持为注册表的新值。WindowPreviews --terminal-tabs-only、ApplicationLayout --registry-only 通过，覆盖连续编辑修订 7 → 8、失败后重试沿用 8、连接切换、过期通知和外观变更不重启 PTY。
+
+Android 同步验证见[终端功能说明](../../Client/RelaxKonOS.Client.Android/docs/features/TerminalAutomation.md)。本次在临时副本运行 Gradle :app:testDebugUnitTest --tests '*TerminalSettings*'，16 项通过，四个变更 Kotlin 文件与工作区哈希一致。项目指定 JDK 25 报目录不可写，改用本地 JDK 21 和离线依赖缓存，未更改仓库构建配置。未验证指定 JDK 25 构建或真实多端联机。
+
 ## E0-27 · P1-05 05-3 窗口布局条件写入
 
 Windows E0 运行 Server.Tests --settings-only 通过。使用桌面 HTTP 客户端和回环 Kestrel 验证缺失根修订 0、缺少前提 428、负数和非法尺寸 400、归一化后首次保存修订 1、旧请求 409 与并发写入一胜一冲突。WindowPreviews --host-titlebar-only 通过，覆盖同工作空间更换登录、读取和保存迟到、读取期间调整尺寸、读取失败不写入、冲突后不重放以及限时断开和 SSH 断开。未在真实多设备上验证。冲突后的尺寸仅留在当前会话，重新登录按服务端状态恢复。

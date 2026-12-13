@@ -272,6 +272,7 @@ internal static class SettingsSystemVerification
                 }
             }, RelaxKonOsJsonOptions.Default);
             Check(paletteSaved.IsSuccessStatusCode, "A full imported palette could not be saved through the preference endpoint.");
+            await VerifyTerminalSettingsAsync(http, workspace.Id, owner);
             await VerifyWindowLayoutsAsync(http, workspace.Id);
             await VerifyWallpaperHttpAsync(http, workspace.Id, route);
             await WallpaperPersistenceChecks.RunAsync(root, app.Services.GetRequiredService<WorkspaceWallpaperStore>());
@@ -311,6 +312,41 @@ internal static class SettingsSystemVerification
         {
             DesktopExperience = experience with { Appearance = experience.Appearance with { Mode = mode } },
         };
+    }
+
+    private static async Task VerifyTerminalSettingsAsync(HttpClient http, Guid id, Guid owner)
+    {
+        var changes = new desktopclient::RelaxKonOS.Client.Services.PresentationSettingsChanges();
+        var client = new desktopclient::RelaxKonOS.Client.Apps.Terminal.TerminalSettingsClient(http, changes);
+        var server = http.BaseAddress!.AbsoluteUri;
+        var route = WorkspaceApiRoutes.TerminalSettings.Replace("{id}", id.ToString());
+        var initial = await client.GetAsync(server, "test", id);
+        Check(initial is { Revision: 0, PersistedRevision: null }, "Terminal default acquired a stored revision.");
+        using var missing = await http.PutAsJsonAsync(route, new { value = initial.Value }, RelaxKonOsJsonOptions.Default);
+        Check((int)missing.StatusCode == 428, "Terminal write lacked a revision guard.");
+        var notifications = 0;
+        changes.TerminalSaved += (_, _, _) => notifications++;
+        var saved = await client.SaveAsync(server, "test", id, new(initial.Value with { FontSize = 18 }, 0));
+        Check(saved.Revision == 1 && saved.Value.FontSize == 18, "Terminal write lost its revision.");
+        try
+        {
+            await client.SaveAsync(server, "test", id, new(initial.Value, 0));
+            throw new Exception("Stale terminal save succeeded.");
+        }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.Conflict) { }
+        Check(notifications == 1 && (await client.GetAsync(server, "test", id)).Value.FontSize == 18,
+            "A stale terminal save published a change or damaged the root.");
+        using var edited = await http.PutAsJsonAsync(RegistryApiRoutes.ForUser(RegistryApiRoutes.Values, owner),
+            new PutRegistryEntryRequest(RegistryScope.Workspace, WorkspaceConfigurationRegistry.TerminalPath,
+                "fontSize", RegistryValueType.Number, JsonSerializer.SerializeToElement(21), saved.Revision),
+            RelaxKonOsJsonOptions.Default);
+        edited.EnsureSuccessStatusCode();
+        using var obsolete = await http.PutAsJsonAsync(route, new WorkspaceSettingsUpdate<TerminalSettingsDto>(
+            saved.Value with { CursorBlink = false }, saved.Revision), RelaxKonOsJsonOptions.Default);
+        var latest = await client.GetAsync(server, "test", id);
+        Check(obsolete.StatusCode == HttpStatusCode.Conflict && latest.Revision == 2 && latest.Value.FontSize == 21,
+            "Terminal editor bypassed a newer registry field edit.");
+        Console.WriteLine("PASS: Terminal appearance revision, registry conflict, stale draft rejection and notification isolation.");
     }
 
     private static async Task VerifyWindowLayoutsAsync(HttpClient http, Guid id)

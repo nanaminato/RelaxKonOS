@@ -123,7 +123,8 @@ internal static class PresentationPreferencesChecks
         await delayed;
         Check(preferences.Registry.ScrollbarThickness == 8, "A delayed read overwrote a newer successful write notification.");
         var terminal = TerminalSettingsDto.Default with { ScrollbackLines = 0, CursorStyle = "bar", CursorBlink = false };
-        changes.Publish("https://example.test", workspace, terminal);
+        changes.Publish("https://example.test", workspace, new(terminal, 42, null));
+        changes.Publish("https://example.test", workspace, new(TerminalSettingsDto.Default, 41, 41));
         Check(preferences.Terminal == terminal, "Terminal settings writes must notify other active views.");
         var hkcu = vm.Keys.Single().Children.Single(node => node.Kind == RegistryKeyKind.CurrentUser);
         hkcu.IsExpanded = true;

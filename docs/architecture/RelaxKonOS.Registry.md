@@ -4,7 +4,7 @@
 
 登录不创建默认配置。授权后按用户、范围和范围 ID 查询。Workspace 的 Desktop、Terminal、WindowManager、Explorer、Browser 和 Device 的 Client 下 Terminal、Synchronization、Registry 均由模式提供缺失时的字段和键树。未知路径不产生默认记录。字段响应的 `source` 区分 Default 和 Stored，默认投影的 `revision` 为 0，`desiredUpdatedAt`、`appliedAt` 和 `appliedRevision` 为空。缓存接受写入后的修订不能用作刷盘凭据。
 
-注册表字段和桌面偏好首次显式保存传入修订 0。不同字段共享根修订，一个写入成功后旧修订收到 HTTP 409，缺少修订返回 428。受管根读取或字段修改发现无效文档时返回 409 和 `settings.invalid_document`，不会自动覆盖原始数据。终端和窗口布局独立保存接口的条件写入仍待 P1-05 后续改造。
+注册表字段和桌面偏好首次显式保存传入修订 0。不同字段共享根修订，一个写入成功后旧修订收到 HTTP 409，缺少修订返回 428。受管根读取或字段修改发现无效文档时返回 409 和 `settings.invalid_document`，不会自动覆盖原始数据。终端和窗口布局接口以 value 和 expectedRevision 保存，与各自的注册表字段共享根修订。
 
 > 本文档定义 RelaxKonOS 的服务端注册表（Registry）架构：它如何成为可编辑配置的期望状态数据来源、如何在多用户/多设备下隔离，以及如何将变更安全地同步为有效配置与运行时状态。
 >

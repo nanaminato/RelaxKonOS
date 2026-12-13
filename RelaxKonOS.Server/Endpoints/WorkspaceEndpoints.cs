@@ -39,22 +39,16 @@ public static class WorkspaceEndpoints
         app.MapGet(WorkspaceApiRoutes.TerminalSettings, (Guid id, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
-            if (workspace is null) return Results.NotFound();
-            try { return Results.Ok(ReadTerminalSettings(registry, workspace)); }
-            catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
+            return workspace is null ? Results.NotFound() : ReadRoot<TerminalSettingsDto>(registry, workspace,
+                WorkspaceConfigurationRegistry.TerminalPath, TryNormalize);
         }).RequireAuthorization().WithTags("Workspace");
 
-        app.MapPut(WorkspaceApiRoutes.TerminalSettings, (Guid id, TerminalSettingsDto request, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
+        app.MapPut(WorkspaceApiRoutes.TerminalSettings, (Guid id, WorkspaceSettingsUpdate<TerminalSettingsDto> request,
+            ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
-            if (workspace is null)
-                return Results.NotFound();
-
-            if (!TryNormalize(request, out var normalized))
-                return Results.BadRequest(new { message = "Invalid terminal appearance settings." });
-
-            WriteTerminalSettings(registry, workspace, normalized, workspace.UserId.ToString("D"));
-            return Results.Ok(normalized);
+            return workspace is null ? Results.NotFound() : SaveRoot(registry, workspace,
+                WorkspaceConfigurationRegistry.TerminalPath, request, TryNormalize);
         }).RequireAuthorization().WithTags("Workspace");
 
         // Workspace preference snapshots and conditional writes share the independent domain service.
@@ -213,16 +207,6 @@ public static class WorkspaceEndpoints
             backend, request.ScrollbackLines, request.CursorStyle, request.CursorBlink);
         return true;
     }
-
-    private static TerminalSettingsDto ReadTerminalSettings(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace)
-    {
-        var value = WorkspaceConfigurationRegistry.Read<TerminalSettingsDto>(registry, workspace, WorkspaceConfigurationRegistry.TerminalPath);
-        if (TryNormalize(value, out var normalized)) return normalized;
-        throw new InvalidDataException("Invalid workspace settings.");
-    }
-
-    private static void WriteTerminalSettings(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace, TerminalSettingsDto settings, string updatedBy) =>
-        WorkspaceConfigurationRegistry.Write(registry, workspace, WorkspaceConfigurationRegistry.TerminalPath, settings, updatedBy);
 
     private delegate bool Normalize<T>(T value, out T normalized);
 

@@ -175,7 +175,8 @@ ITerminalSurface                                BuiltInTerminalSurface（桌面�
 
 #### 2.4.4 协议与设置界面
 
-- 服务端 `PUT /api/v1.0/workspaces/{id}/terminal-settings` 校验未知 token 并返回 400（规范化后写入）；`GET` 返回规范化结果。
+- GET `/api/v1.0/workspaces/{id}/terminal-settings` 返回 `{value, revision, persistedRevision}`。PUT 提交 `{value, expectedRevision}`，成功返回同型快照。未知后端、非法值或负修订返回 400，缺少修订返回 428。终端外观与注册表字段共用 Workspace\\Terminal 根，任一侧的过期写入返回 409。
+- 桌面 SDK 公开当前外观修订。只有实际读取的默认值可用修订 0 创建。连续编辑使用上次成功回执的修订，失败保留本地外观和原修订，重试不能绕过冲突。重新打开并加载最新外观后可重新编辑。
 - 注册表 `Workspace\Terminal\backend` 仍由 `RegistryConfigurationFields` 呈现为枚举下拉（取值来自 `TerminalBackends.All`），默认值 `builtin`；管理员改它不会让桌面换引擎，只影响文档里的记录值。
 - 终端设置提供字体、字号、配色及 VT 引擎下拉。VT 引擎为设备级 `TerminalVtEngine`，与 Workspace `backend` 字段独立；SSH 桌面使用自己的 device.json。默认 Auto：优先 Ghostty，加载不可用或创建失败时使用 Managed；Managed 强制 C# 处理器；Native 强制 Ghostty，不可用时报错。选择对新建终端生效，当前会话保持运行。
 

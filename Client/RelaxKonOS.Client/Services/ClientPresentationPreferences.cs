@@ -13,13 +13,13 @@ namespace RelaxKonOS.Client.Services;
 public sealed class PresentationSettingsChanges
 {
     public event Action<RegistryEntryDto>? RegistrySaved;
-    public event Action<string, Guid, TerminalSettingsDto>? TerminalSaved;
+    public event Action<string, Guid, WorkspaceSettingsSnapshot<TerminalSettingsDto>>? TerminalSaved;
     public event Action<string, RelaxKonOS.Protocol.Hubs.RegistrySettingsChanged>? RegistryInvalidated;
     public event Action<string, Guid>? RecoveryRequested;
     public void Invalidate(string origin, RelaxKonOS.Protocol.Hubs.RegistrySettingsChanged change) => RegistryInvalidated?.Invoke(origin, change);
     public void RequestRecovery(string origin, Guid workspace) => RecoveryRequested?.Invoke(origin, workspace);
     public void Publish(RegistryEntryDto entry) => RegistrySaved?.Invoke(entry);
-    public void Publish(string origin, Guid workspace, TerminalSettingsDto settings) => TerminalSaved?.Invoke(origin, workspace, settings);
+    public void Publish(string origin, Guid workspace, WorkspaceSettingsSnapshot<TerminalSettingsDto> settings) => TerminalSaved?.Invoke(origin, workspace, settings);
 }
 
 /// <summary>Current authenticated client's presentation settings. Device geometry never follows another device.</summary>
@@ -50,6 +50,8 @@ public sealed class ClientPresentationPreferences : IDisposable, IRegistryAppear
     public RegistryAppearanceSettings Registry { get; private set; } = RegistryAppearanceSettings.Default;
     public TerminalPaddingSettings TerminalPadding { get; private set; } = TerminalPaddingSettings.Default;
     public TerminalSettingsDto Terminal { get; private set; } = TerminalSettingsDto.Default;
+    public long? TerminalRevision => _session.CurrentWorkspace is { } workspace &&
+        _revisions.TryGetValue((RegistryScope.Workspace, workspace.Id, "Workspace\\Terminal"), out var revision) ? revision : null;
     public string? ReadError { get; private set; }
     public event EventHandler? Changed;
 
@@ -143,11 +145,12 @@ public sealed class ClientPresentationPreferences : IDisposable, IRegistryAppear
             _revisions[(RegistryScope.Device, deviceId, ClientPresentationPaths.Terminal)] = paddingRevision;
             _revisions[(RegistryScope.Device, deviceId, ClientPresentationPaths.Synchronization)] = synchronizationRevision;
         }
+        var revisionChanged = TerminalRevision != terminalRevision;
         if (workspace is { } workspaceId) _revisions[(RegistryScope.Workspace, workspaceId, "Workspace\\Terminal")] = terminalRevision;
         var unchanged = Registry == registry.Result && TerminalPadding == padding.Result && Terminal == terminal.Result && Synchronization == synchronization.Result;
         Synchronization = synchronization.Result;
         ConfigurePolling();
-        if (unchanged) return;
+        if (unchanged && !revisionChanged) return;
         Registry = registry.Result; TerminalPadding = padding.Result; Terminal = terminal.Result;
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -175,6 +178,8 @@ public sealed class ClientPresentationPreferences : IDisposable, IRegistryAppear
     {
         if (!IsCurrent(entry.Address)) return;
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => OnRegistrySaved(entry)); return; }
+        if (_revisions.TryGetValue((entry.Scope, entry.Address.ScopeId, entry.Path), out var applied)
+            && entry.Revision <= applied) return;
         switch (entry.Scope)
         {
             case RegistryScope.Device when (entry.Address.ScopeId == _session.CurrentDevice?.Id):
@@ -213,11 +218,13 @@ public sealed class ClientPresentationPreferences : IDisposable, IRegistryAppear
         else _revisions[key] = entry.Revision;
         Changed?.Invoke(this, EventArgs.Empty);
     }
-    private void OnTerminalSaved(string origin, Guid workspace, TerminalSettingsDto settings)
+    private void OnTerminalSaved(string origin, Guid workspace, WorkspaceSettingsSnapshot<TerminalSettingsDto> settings)
     {
         if (_session.State != AuthSessionState.Authenticated || !SameOrigin(origin, _session.EffectiveBaseUrl) || workspace != _session.CurrentWorkspace?.Id) return;
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => OnTerminalSaved(origin, workspace, settings)); return; }
-        ++_generation; Terminal = settings;
+        if (TerminalRevision is { } previous && previous >= settings.Revision) return;
+        _revisions[(RegistryScope.Workspace, workspace, "Workspace\\Terminal")] = settings.Revision;
+        ++_generation; Terminal = settings.Value;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

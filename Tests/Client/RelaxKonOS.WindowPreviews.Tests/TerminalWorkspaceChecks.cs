@@ -270,10 +270,15 @@ internal static class TerminalWorkspaceChecks
         var ssh = new RelaxKonOS.Client.Services.ServerCenter.SshDesktopSession(null!, new ShellSettings(null!));
         var terminal = new ExternalTerminal(connection, ssh, null);
         var appearance = TerminalSettingsDto.Default with { FontSize = 18 };
-        sdk.SaveAsync(appearance).GetAwaiter().GetResult();
+        sdk.SaveAsync(new(appearance, 0)).GetAwaiter().GetResult();
         Check(client.Saved == appearance && client.Writes == 1, "Terminal appearance writes through the scoped SDK");
         ((EventAlertsAuthFixture)(object)auth).ServiceId = "https://replacement.invalid";
-        sdk.SaveAsync(appearance with { FontSize = 20 }).GetAwaiter().GetResult();
+        try
+        {
+            sdk.SaveAsync(new(appearance with { FontSize = 20 }, 1)).GetAwaiter().GetResult();
+            throw new Exception("Stale save reported success.");
+        }
+        catch (OperationCanceledException) { }
         Check(client.Writes == 1, "A stale Terminal SDK cannot save settings to a replacement server");
         try
         {
@@ -285,21 +290,21 @@ internal static class TerminalWorkspaceChecks
 
     private sealed class DelayedAppearance : ITerminalWorkspacePreferences
     {
+        public long? AppearanceRevision => 7;
+        public List<long?> Revisions { get; } = [];
         public TerminalSettingsDto Appearance => TerminalSettingsDto.Default;
         public RelaxKonOS.Protocol.Registry.TerminalPaddingSettings Padding => RelaxKonOS.Protocol.Registry.TerminalPaddingSettings.Default;
         public IDisposable Observe(Action changed) => new CancellationTokenSource();
         public Task LoadAsync() => Task.CompletedTask;
         public List<TerminalSettingsDto> Writes { get; } = [];
         public TaskCompletionSource First { get; } = new();
-        public Task SaveAsync(TerminalSettingsDto appearance)
+        public async Task<WorkspaceSettingsSnapshot<TerminalSettingsDto>> SaveAsync(WorkspaceSettingsUpdate<TerminalSettingsDto> update)
         {
-            Writes.Add(appearance);
-            return Writes.Count switch
-            {
-                1 => First.Task,
-                2 => Task.FromException(new IOException("offline")),
-                _ => Task.CompletedTask,
-            };
+            Writes.Add(update.Value);
+            Revisions.Add(update.ExpectedRevision);
+            if (Writes.Count == 1) await First.Task;
+            if (Writes.Count == 2) throw new IOException("offline");
+            return new(update.Value, update.ExpectedRevision!.Value + 1, null);
         }
     }
 
@@ -308,15 +313,15 @@ internal static class TerminalWorkspaceChecks
         public int Writes { get; private set; }
         public TerminalSettingsDto? Saved { get; private set; }
 
-        public Task<TerminalSettingsDto> GetAsync(string serverUrl, string accessToken, Guid workspaceId, CancellationToken ct = default) =>
+        public Task<WorkspaceSettingsSnapshot<TerminalSettingsDto>> GetAsync(string serverUrl, string accessToken, Guid workspaceId, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<TerminalSettingsDto> SaveAsync(string serverUrl, string accessToken, Guid workspaceId,
-            TerminalSettingsDto settings, CancellationToken ct = default)
+        public Task<WorkspaceSettingsSnapshot<TerminalSettingsDto>> SaveAsync(string serverUrl, string accessToken, Guid workspaceId,
+            WorkspaceSettingsUpdate<TerminalSettingsDto> settings, CancellationToken ct = default)
         {
             Writes++;
-            Saved = settings;
-            return Task.FromResult(settings);
+            Saved = settings.Value;
+            return Task.FromResult(new WorkspaceSettingsSnapshot<TerminalSettingsDto>(settings.Value, settings.ExpectedRevision!.Value + 1, null));
         }
     }
 
@@ -494,6 +499,7 @@ internal static class TerminalWorkspaceChecks
                 $"The workspace tab controls must follow the application language ({language}).");
         }
         modelWithStore.RetrySaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(store.Revisions.SequenceEqual([7L, 8L, 8L]), "Retry must retain the revision of the failed edit.");
         Check(!modelWithStore.SaveFailed && store.Writes.Count == 3 && store.Writes.Last().FontSize == 24,
             "Retry did not save the retained appearance.");
         shellSettings.Language = originalLanguage;

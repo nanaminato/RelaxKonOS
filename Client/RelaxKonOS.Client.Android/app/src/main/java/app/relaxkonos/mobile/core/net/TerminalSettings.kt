@@ -25,7 +25,8 @@ object TerminalBackends {
 data class TerminalSettings(val fontFamily: String, val fontSize: Double, val colorScheme: String,
     val backgroundColor: String, val foregroundColor: String, val cursorColor: String,
     val backend: String = TerminalBackends.BUILT_IN,
-    val scrollbackLines: Int = 10000, val cursorStyle: String = "block", val cursorBlink: Boolean = true) {
+    val scrollbackLines: Int = 10000, val cursorStyle: String = "block", val cursorBlink: Boolean = true,
+    val revision: Long? = null, val persistedRevision: Long? = null) {
     companion object { val Default = TerminalSettings("Cascadia Mono", 14.0, "Campbell", "#0C0C0C", "#CCCCCC", "#FFFFFF", TerminalBackends.BUILT_IN) }
 }
 object TerminalSettingsWire {
@@ -45,23 +46,40 @@ object TerminalSettingsWire {
         require(s.scrollbackLines in 0..100000 && s.cursorStyle in listOf("block", "underline", "bar"))
         require(TerminalBackends.isKnown(s.backend)) { "Unsupported terminal backend." }
     }
-    fun parse(raw: String): TerminalSettings = JSONObject(raw).let { j ->
+    private fun readRevision(value: Any): Long {
+        require(value is Int || value is Long)
+        return (value as Number).toLong().also { require(it >= 0) }
+    }
+
+    fun parse(raw: String): TerminalSettings {
+        val snapshot = JSONObject(raw)
+        val revision = readRevision(snapshot.get("revision"))
+        val persisted = snapshot.get("persistedRevision").let { if (it === JSONObject.NULL) null else readRevision(it) }
+        require(persisted == null || persisted in 1L..revision)
+        val j = snapshot.getJSONObject("value")
         require(j.get("fontSize") is Number)
         require(j.get("scrollbackLines") is Number && j.getDouble("scrollbackLines") == j.getInt("scrollbackLines").toDouble())
         require(j.get("cursorBlink") is Boolean)
-        TerminalSettings(j.getString("fontFamily"), j.getDouble("fontSize"),
+        return TerminalSettings(j.getString("fontFamily"), j.getDouble("fontSize"),
         j.getString("colorScheme"), j.getString("backgroundColor"), j.getString("foregroundColor"), j.getString("cursorColor"),
-        TerminalBackends.normalize(readBackend(j)), j.getInt("scrollbackLines"), j.getString("cursorStyle"), j.getBoolean("cursorBlink")).also(::validate) }
+        TerminalBackends.normalize(readBackend(j)), j.getInt("scrollbackLines"), j.getString("cursorStyle"), j.getBoolean("cursorBlink"), revision, persisted).also(::validate)
+    }
     /** The server writes either a string token or nothing at all; any other JSON type is a malformed document. */
     private fun readBackend(j: JSONObject): String? {
         val value = j.opt("backend")
         require(value == null || value === JSONObject.NULL || value is String) { "Unsupported terminal backend." }
         return if (value === JSONObject.NULL) null else value as String?
     }
-    fun body(s: TerminalSettings): JsonBody { validate(s); return JsonBody().string("fontFamily", s.fontFamily)
+    fun body(s: TerminalSettings): JsonBody {
+        validate(s)
+        val expected = requireNotNull(s.revision)
+        require(expected >= 0)
+        val value = JsonBody().string("fontFamily", s.fontFamily)
         .raw("fontSize", s.fontSize.toString()).string("colorScheme", s.colorScheme).string("backgroundColor", s.backgroundColor)
         .string("foregroundColor", s.foregroundColor).string("cursorColor", s.cursorColor).string("backend", s.backend)
-        .raw("scrollbackLines", s.scrollbackLines.toString()).string("cursorStyle", s.cursorStyle).raw("cursorBlink", s.cursorBlink.toString()) }
+        .raw("scrollbackLines", s.scrollbackLines.toString()).string("cursorStyle", s.cursorStyle).raw("cursorBlink", s.cursorBlink.toString())
+        return JsonBody().objectField("value", value).raw("expectedRevision", expected.toString())
+    }
     fun scheme(current: TerminalSettings, name: String): TerminalSettings = when (name) {
         "One Half Dark" -> current.copy(colorScheme = name, backgroundColor = "#282C34", foregroundColor = "#DCDFE4", cursorColor = "#FFFFFF")
         "Solarized Dark" -> current.copy(colorScheme = name, backgroundColor = "#002B36", foregroundColor = "#839496", cursorColor = "#93A1A1")

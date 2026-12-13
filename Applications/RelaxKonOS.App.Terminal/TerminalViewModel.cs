@@ -18,11 +18,14 @@ public partial class TerminalViewModel : TerminalTabViewModel
         _devicePreferences?.SetVtEngine(value);
     private readonly ITerminalWorkspacePreferences? _preferences;
     private IDisposable? _preferenceObservation;
+    private long? _appearanceRevision;
     public override RelaxKonOS.Protocol.Registry.TerminalPaddingSettings Padding => _preferences?.Padding ?? RelaxKonOS.Protocol.Registry.TerminalPaddingSettings.Default;
     private void OnPreferencesChanged()
     {
         OnPropertyChanged(nameof(Padding));
-        if (_preferences is null || SavingAppearance || SaveFailed || Appearance == _preferences.Appearance) return;
+        if (_preferences is null || SavingAppearance || SaveFailed) return;
+        _appearanceRevision = _preferences.AppearanceRevision;
+        if (Appearance == _preferences.Appearance) return;
         ApplyAppearance(_preferences.Appearance);
         Surface?.ApplyAppearance(Appearance);
     }
@@ -86,6 +89,8 @@ public partial class TerminalViewModel : TerminalTabViewModel
     {
         _devicePreferences = devicePreferences;
         _preferences = preferences;
+        _appearanceRevision = preferences?.AppearanceRevision;
+        if (_appearanceRevision.HasValue) ApplyAppearance(preferences!.Appearance);
         _terminal = terminal;
         _resumeSessionId = initialSessionId;
         _reservedSessionId = initialSessionId;
@@ -230,10 +235,16 @@ public partial class TerminalViewModel : TerminalTabViewModel
             while (_pendingAppearance is { } next)
             {
                 _pendingAppearance = null;
-                try { await _preferences.SaveAsync(next); }
+                try
+                {
+                    if (_appearanceRevision is not { } revision) throw new InvalidOperationException("settings.revision_required");
+                    var saved = await _preferences.SaveAsync(new(next, revision));
+                    _appearanceRevision = saved.Revision;
+                }
                 catch
                 {
-                    if (_pendingAppearance is null) SaveFailed = true;
+                    _pendingAppearance = null;
+                    SaveFailed = true;
                 }
             }
         }

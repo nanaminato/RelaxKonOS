@@ -117,13 +117,13 @@ SSH 会话列表、选中状态、草稿、命令和输出只保留在进程内�
 
 Ctrl+Shift+F/C/V 分别打开查找、复制输出、打开粘贴确认；输入框为空时物理键盘发送 VT 扩展键，草稿存在时保留 Android 编辑行为。方向/Home/End 和 F1–F12 采用当前应用方向键模式与 xterm Shift/Alt/Ctrl 参数；软扩展键的 Ctrl/Alt 为一次性修饰，已接受的发送后复位。
 
-外观设置直接使用当前 `/api/v1.0/workspaces/{id}/terminal-settings` GET/PUT，登录 `workspace.id` 是必需的当前字段。六个字段为 fontFamily、fontSize（有限 8–40，保留小数）、colorScheme、backgroundColor、foregroundColor、cursorColor；四个预设与桌面一致，三个 RGB 颜色可分别编辑。
+外观设置直接使用当前 `/api/v1.0/workspaces/{id}/terminal-settings` GET/PUT，登录 `workspace.id` 是必需的当前字段。编辑字段为 fontFamily、fontSize（有限 8–40，保留小数）、colorScheme、backgroundColor、foregroundColor、cursorColor。保存时一并保留 backend、scrollbackLines、cursorStyle 和 cursorBlink。四个预设与桌面一致，三个 RGB 颜色可分别编辑。
 
 Android 没有安装桌面指定字体时使用系统等宽字体，但保存/读取保留原字体名，供桌面使用。A−/A+ 是本页调整；设置保存后按已核实的工作区值显示。读取不可用时默认外观仍可使用，未核实当前值时禁用保存。保存前重新读取（401 刷新后的发送也重新读取），若已变更则拒绝覆盖；成功回执还要回读一致才报告已保存。
 
 读取取消或意外异常撤销旧设置的保存资格并显示读取不可用；保存取消或意外异常显示结果待核实，不自动重放。显式重读成功后才恢复保存。设置请求绑定当前登录与请求代次，旧登录的迟到结果或忙碌清理不会影响新登录。
 
-当前 Server 契约没有原子 CAS，预读不能保证并发最后写入竞争完全消失；无响应或回执不一致只显示未核实，要求刷新，不自动重发。请求和迟到回执绑定当前登录对象，不污染另一身份。
+GET 与保存成功回执包含 value、revision 和可空的 persistedRevision。PUT 提交 value 和来自编辑基线的 expectedRevision。只有实际读取的默认快照允许以修订 0 创建。服务端按根修订原子校验，409 后需要重读。回读核实要求值与修订均匹配，单独的刷盘进度变化不构成编辑冲突。发送前再次核对登录，拒绝跨账号提交。
 
 切换页面默认 detach，不关闭远端会话；关闭会话和发送中断分别表达。重新连接先查询并调用 `AttachExisting` 附加已有会话；该调用找不到会话时只报错，不会创建新 shell。关闭任一会话走服务端的 `CloseSession(sessionId)`（服务端校验会话归属当前用户），因此非当前会话也能直接关掉，不必先附加再关闭。
 
