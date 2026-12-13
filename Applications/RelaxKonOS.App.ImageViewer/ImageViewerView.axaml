@@ -62,13 +62,13 @@
                                 <TextBlock Text="▧" FontSize="25" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                         </Grid>
-                        <TextBlock x:Name="EmptyHint" Text="{Binding StatusText}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="340" />
+                        <TextBlock x:Name="EmptyHint" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="340" />
                         <WrapPanel HorizontalAlignment="Center" ItemSpacing="8" LineSpacing="8" MaxWidth="{Binding #EmptyHint.MaxWidth}">
-                            <Button x:Name="ImagePermissions" Content="{Binding PermissionsText}"
+                            <Button x:Name="ImagePermissions" Classes="primary" Content="{Binding PermissionsText}"
                                     Command="{Binding ShowPermissionsCommand}" IsVisible="{Binding NeedsPermission}" />
                             <Button x:Name="RetryImage" Content="{Binding RetryText}"
                                     Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
-                            <Button Classes="primary" Content="{Binding OpenText}"
+                            <Button x:Name="OpenImage" Classes.primary="{Binding !NeedsPermission}" Content="{Binding OpenText}"
                                     Command="{Binding OpenImageCommand}" IsVisible="{Binding !IsLoading}" />
                         </WrapPanel>
                     </StackPanel>
@@ -85,14 +85,20 @@
         </Grid>
 
         <Border Grid.Row="2" Classes="app-statusbar" IsVisible="{Binding HasImage}">
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                <Button x:Name="RetryReplacement" Grid.Column="2" Content="{Binding RetryText}" Padding="8,2"
+            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock x:Name="ReplacementNotice" Grid.ColumnSpan="3" Text="{Binding StatusText}"
+                           IsVisible="{Binding NeedsPermission}" TextWrapping="Wrap" Margin="0,0,0,8"
+                           Foreground="{DynamicResource TextPrimaryBrush}" AutomationProperties.LiveSetting="Polite" />
+                <Button x:Name="ReplacementPermissions" Grid.Row="1" Classes="primary" HorizontalAlignment="Left"
+                        Content="{Binding PermissionsText}" Command="{Binding ShowPermissionsCommand}"
+                        IsVisible="{Binding NeedsPermission}" Padding="8,4" />
+                <Button x:Name="RetryReplacement" Grid.Row="1" Grid.Column="2" Content="{Binding RetryText}" Padding="8,2"
                         Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
-                <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                <Button x:Name="CompactZoomLabel" Grid.Column="1" IsVisible="False" Classes="viewer-tool" Padding="5,2"
+                <TextBlock Grid.Row="1" IsVisible="{Binding !NeedsPermission}" Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                <Button x:Name="CompactZoomLabel" Grid.Row="1" Grid.Column="1" IsVisible="False" Classes="viewer-tool" Padding="5,2"
                         Content="{Binding ZoomText}" Command="{Binding ToggleZoomCommand}"
                         ToolTip.Tip="{Binding ToggleZoomText}" AutomationProperties.Name="{Binding ToggleZoomText}" />
-                <TextBlock x:Name="ShortcutHint" Grid.Column="1" Text="{Binding ShortcutsText}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" />
+                <TextBlock x:Name="ShortcutHint" Grid.Row="1" Grid.Column="1" Text="{Binding ShortcutsText}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" />
             </Grid>
         </Border>
     </Grid>

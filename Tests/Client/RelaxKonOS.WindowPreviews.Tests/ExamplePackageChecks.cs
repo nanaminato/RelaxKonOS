@@ -144,6 +144,25 @@ internal static class ExamplePackageChecks
             if (expected == "EmptyHint" && (view.FindControl<TextBlock>(expected)?.Text is not { Length: > 0 } ||
                 view.FindControl<LayoutTransformControl>("OrientedImage") is null))
                 throw new InvalidOperationException("Expected the current image viewer with rotation and an empty-state message.");
+            if (expected == "EmptyHint")
+            {
+                view.Width = 320;
+                view.Height = 220;
+                host.UpdateLayout();
+                var open = view.FindControl<Button>("OpenImage")!;
+                var access = view.FindControl<Button>("ImagePermissions")!;
+                if (!open.Focus() || access.IsEffectivelyVisible || !open.Classes.Contains("primary"))
+                    throw new InvalidOperationException("Installed image viewer did not offer the open action.");
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                if (!access.IsEffectivelyVisible || !access.Classes.Contains("primary") || open.Classes.Contains("primary") ||
+                    requests.Opened != null || !access.Focus())
+                    throw new InvalidOperationException("Image permission denial must offer explicit recovery.");
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                if (requests.Opened != new AppId(id)) throw new InvalidOperationException("Image permissions targeted another app.");
+            }
             if (expected == "OpenPermissions" && view.FindControl<Button>(expected)?.IsEffectivelyEnabled != true)
                 throw new InvalidOperationException("Permission recovery is disabled.");
             if (expected == "OpenVideo")

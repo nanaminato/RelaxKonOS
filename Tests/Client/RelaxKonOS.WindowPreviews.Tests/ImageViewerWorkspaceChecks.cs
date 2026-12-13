@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.VisualTree;
 using Avalonia.Headless;
+using Avalonia.Media.Imaging;
 using Avalonia.Input.Raw;
 using System.Reflection;
 using System.Text;
@@ -477,10 +478,43 @@ internal static class ImageViewerWorkspaceChecks
             Check(deniedView.FindControl<Button>("RetryReplacement")!.IsEffectivelyVisible &&
                 ReferenceEquals(original, denied.ImageSource) && denied.ZoomPercent == 100 && denied.Rotation == 90,
                 "A denied replacement must preserve the original image, zoom and retry action.");
+            var access = deniedView.FindControl<Button>("ReplacementPermissions")!;
+            var notice = deniedView.FindControl<TextBlock>("ReplacementNotice")!;
+            var retryReplacement = deniedView.FindControl<Button>("RetryReplacement")!;
+            deniedView.Width = 320;
+            deniedView.Height = 220;
+            foreach (var culture in new[] { "en-US", "ja-JP", "zh-CN" })
+            {
+                settings.Language = culture;
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                var start = access.TranslatePoint(default, deniedView)!.Value;
+                var retryStart = retryReplacement.TranslatePoint(default, deniedView)!.Value;
+                Check(access.IsEffectivelyVisible && access.IsEffectivelyEnabled && notice.Text == denied.StatusText &&
+                    start.X + access.Bounds.Width <= retryStart.X && retryStart.X + retryReplacement.Bounds.Width <= 320 &&
+                    start.Y + access.Bounds.Height <= 220 && deniedViewport.Bounds.Height > 60,
+                    $"{culture} replacement permission and retry controls must fit below the image.");
+                using var preview = new RenderTargetBitmap(new PixelSize(320, 220));
+                preview.Render(deniedView);
+                preview.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", $"image-permission-{culture}.png"),
+                    PngBitmapEncoderOptions.Default);
+            }
+            var visits = fixture.SettingsVisits;
+            fixture.SettingsResult = Task.CompletedTask;
+            Check(access.Focus(), "Replacement permissions must be keyboard accessible.");
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(fixture.SettingsVisits == visits + 1 && denied.CanRetry && denied.NeedsPermission &&
+                ReferenceEquals(original, denied.ImageSource) && denied.ZoomPercent == 100 && denied.Rotation == 90,
+                "Opening permissions must preserve the current image and pending replacement.");
             denied.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(!denied.CanRetry && denied.NeedsPermission, "Picker denial must not retry an unrelated path.");
             fixture.ReadPermission = AppPermissionStatus.Granted;
             denied.OpenPathAsync("/test/replacement.svg").GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            Check(!access.IsEffectivelyVisible && !notice.IsEffectivelyVisible && !retryReplacement.IsEffectivelyVisible,
+                "Successful replacement must clear the permission notice and retry.");
             Check(denied.Rotation == 0 && denied.HasImage && !ReferenceEquals(original, denied.ImageSource),
                 "A successful replacement starts at the source orientation.");
             Console.WriteLine("PASS IMAGE VIEWER: rotation, fit, manual scale and replacement orientation.");
