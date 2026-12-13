@@ -427,8 +427,10 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         catch (Exception exception)
         {
             if (revision != _draftRevision) return;
-            var reason = exception is DockerStackRequestException refusal ? ProblemText(refusal.ProblemCode) : exception.Message;
-            StatusText = text.Ref("docker.action.failed", text.Get("docker.stack.validate"), reason);
+            StatusText = exception is DockerStackRequestException refusal
+                ? text.Ref("docker.action.failed", text.Get("docker.stack.validate"),
+                    ProblemText(refusal.ProblemCode, "docker.stack.validation_failed"))
+                : text.Ref("docker.stack.validation_failed");
             StackPreviewText = StatusText.Resolve();
         }
         finally { IsLoading = false; }
@@ -454,6 +456,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         IsLoading = true;
         BeginOperation(title);
         var definition = new DockerStackDefinitionDto(name, ComposeYaml);
+        var submitting = false;
         try
         {
             // The deployment carries the identity of the exact document the operator approved, so an
@@ -461,6 +464,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             // here rather than reusing an earlier click's answer.
             var preview = await resources.PreviewStackAsync(definition);
             AppendOperationLog(Lines(FormatPreview(preview)));
+            submitting = true;
             var operation = await resources.DeployStackAsync(
                 new DockerStackDeployRequest(definition, preview.DefinitionVersion),
                 StackKey(DockerStackOperationKind.Deploy, name, preview.DefinitionVersion));
@@ -469,7 +473,17 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         }
         catch (Exception exception)
         {
-            await FailStackOperationAsync(exception);
+            if (exception is DockerStackRequestException refusal)
+            {
+                StatusText = text.Ref("docker.action.failed", text.Get("docker.stack.deploy"),
+                    ProblemText(refusal.ProblemCode, "docker.stack.refused"));
+                await ShowUnavailableForProblemAsync(refusal.ProblemCode);
+            }
+            else
+            {
+                // A status probe cannot establish whether the server recorded this deployment.
+                StatusText = text.Ref(submitting ? "docker.stack.receipt_unknown" : "docker.stack.validation_failed");
+            }
             StackPreviewText = StatusText.Resolve();
             CompleteOperation(StatusText);
             IsOperationRunning = false;
@@ -1067,7 +1081,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     /// operator has to be able to act on, so every code this client can provoke is named here rather
     /// than being printed as the raw protocol identifier.
     /// </summary>
-    private string ProblemText(string problemCode) => problemCode switch
+    private string ProblemText(string problemCode, string? fallbackKey = null) => problemCode switch
     {
         "docker.operation_timeout" => text.Get("docker.problem.timeout"),
         "docker.operation_failed" or "docker.compose_failed" => text.Get("docker.problem.failed"),
@@ -1090,7 +1104,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         "docker.not_installed" => text.Get("docker.problem.not_installed"),
         "docker.api_incompatible" => text.Get("docker.problem.api_incompatible"),
         "docker.unavailable" or "" => text.Get("docker.problem.engine_unavailable"),
-        _ => problemCode
+        _ => fallbackKey is null ? problemCode : text.Get(fallbackKey)
     };
     private static IReadOnlyList<string> Lines(string text) => text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     private string FormatContainerDetails(DockerContainerDetailsDto details) => string.Join(Environment.NewLine, new[]

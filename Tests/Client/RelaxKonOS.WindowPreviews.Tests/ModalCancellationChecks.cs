@@ -187,7 +187,7 @@ internal static class ModalCancellationChecks
                 CheckDockerFailures(manager, owner, new DockerManagerViewModel(client, model.Labels), stub);
                 CheckDockerMirrors(canvas, model.Labels);
                 CheckDockerProxy(canvas, new DockerProxyStatusViewModel(client, model.Labels), stub);
-                CheckComposeEditor(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true });
+                CheckComposeEditor(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
                 CheckResourceTables(canvas, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
                 CheckResourceDialogs(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
             }
@@ -388,7 +388,7 @@ internal static class ModalCancellationChecks
         canvas.Children.Remove(view);
     }
 
-    private static void CheckComposeEditor(WindowManagerService manager, IExternalAppWindowHandle owner, DockerManagerViewModel vm)
+    private static void CheckComposeEditor(WindowManagerService manager, IExternalAppWindowHandle owner, DockerManagerViewModel vm, DockerSubmissionStub stub)
     {
         vm.StackName = "existing";
         vm.ComposeYaml = string.Join(Environment.NewLine, Enumerable.Repeat("# long line " + new string('x', 200), 80));
@@ -416,6 +416,56 @@ internal static class ModalCancellationChecks
         view.FindControl<Button>("Validate")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
         Check(vm.HasStackPreview, "Validating an existing project exposes feedback.");
+        window.View.Width = 320;
+        window.View.Height = 260;
+        Dispatcher.UIThread.RunJobs();
+        var feedback = view.FindControl<SelectableTextBlock>("Preview")!;
+        var scroll = feedback.GetVisualAncestors().OfType<ScrollViewer>().First();
+        var before = stub.Submissions;
+        var document = vm.ComposeYaml;
+        var deployButton = view.FindControl<Button>("Deploy")!;
+        stub.Pending = new();
+        deployButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Check(vm.IsLoading && !yaml.IsEffectivelyEnabled && !deployButton.IsEffectivelyEnabled &&
+            stub.Submissions == before + 1, "Compose submission locks the editor until the host responds.");
+        stub.Pending.SetException(new DockerStackRequestException("docker.stack_invalid_compose"));
+        Dispatcher.UIThread.RunJobs();
+        stub.Pending = new();
+        var top = feedback.TranslatePoint(default, scroll)!.Value.Y;
+        Check(!edit.IsCompleted && yaml.IsEffectivelyEnabled && deployButton.IsEffectivelyEnabled &&
+            vm.ComposeYaml == document && feedback.Text == vm.StackPreviewText &&
+            vm.StackPreviewText.Contains(vm.Labels.Get("docker.problem.stack_invalid_compose")) &&
+            top >= -1 && top < scroll.Bounds.Height - 12, $"Rejection keeps YAML and exposes the error at {top}.");
+        stub.PendingPreview = new();
+        stub.PendingPreview.SetException(new IOException("private provider detail"));
+        view.FindControl<Button>("Validate")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Check(feedback.Text == vm.Labels.Get("docker.stack.validation_failed") && vm.ComposeYaml == document,
+            "Validation connection failure keeps the draft and hides provider details.");
+        deployButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Check(feedback.Text == vm.Labels.Get("docker.stack.validation_failed") && stub.Submissions == before + 1,
+            "A failed preflight sends no deployment.");
+        stub.PendingPreview = null;
+        deployButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        stub.Pending.SetException(new IOException("private provider detail"));
+        Dispatcher.UIThread.RunJobs();
+        stub.Pending = new();
+        Check(feedback.Text == vm.Labels.Get("docker.stack.receipt_unknown") && !edit.IsCompleted &&
+            feedback.Text.Contains(vm.Labels.Get("docker.stack.operations")) &&
+            vm.ComposeYaml == document && !vm.IsLoading && stub.Submissions == before + 2,
+            "A lost receipt directs the user to operation history without retrying.");
+        stub.PendingPreview = new();
+        stub.PendingPreview.SetResult(new("existing", new string('c', 64), [],
+            Enumerable.Range(1, 80).Select(i => $"volume-{i}").ToArray(), []));
+        view.FindControl<Button>("Validate")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        stub.PendingPreview = null;
+        top = feedback.TranslatePoint(default, scroll)!.Value.Y;
+        Check(feedback.Bounds.Height > scroll.Bounds.Height && Math.Abs(top) <= 1 &&
+            feedback.Text!.Contains(new string('c', 12)) && stub.Submissions == before + 2,
+            $"Retry shows the start of a long Compose preview without deploying again (top {top}).");
         manager.Close(window);
         Check(WaitForDialogClosed(manager, edit)
             && !vm.HasStackPreview && !vm.HasStackInput, "Unchanged edit closes without leaving a preview.");
